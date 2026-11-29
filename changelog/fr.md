@@ -8,7 +8,7 @@ Ceci est la traduction de `CHANGELOG.md`. La version anglaise fait autorité. Le
 
 **La prise en charge des mises à jour officielles a été ajoutée ou améliorée pour 21 apps.** Acorn 8, CleanClip, Cutter, Dataflare, Gifox 2, GitButler, Gray, Integrity, Kodi, LICEcap, MagicQuit, Mixxx, One Switch, OpenCode (Rune), Pareto Security, PPSSPP, Rune Player, Sigil, TaskPaper, Ukelele et Xmind.
 
-**RawTherapee affiche la dernière version officielle compatible avec votre Mac.** Ouvrez la page de téléchargement pour l’installer manuellement.
+**Pour les installations stables de RawTherapee, DuoUpdater affiche la dernière version officielle compatible avec votre Mac.** Ouvrez la page de téléchargement pour l’installer manuellement.
 
 **Les notes de version d’ONLYOFFICE et de Royal TSX ont été améliorées.** Les anciennes bêtas de Royal TSX 26 peuvent aussi trouver des bêtas plus récentes.
 

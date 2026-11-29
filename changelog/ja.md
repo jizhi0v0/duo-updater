@@ -8,7 +8,7 @@
 
 **21 個のアプリで公式アップデートへの対応を追加または改善しました。** Acorn 8、CleanClip、Cutter、Dataflare、Gifox 2、GitButler、Gray、Integrity、Kodi、LICEcap、MagicQuit、Mixxx、One Switch、OpenCode (Rune)、Pareto Security、PPSSPP、Rune Player、Sigil、TaskPaper、Ukelele、Xmind が対象です。
 
-**RawTherapee は、お使いの Mac に対応する最新の公式バージョンを表示します。** ダウンロードページを開いて手動でインストールできます。
+**RawTherapee の安定版をインストールしている場合、お使いの Mac に対応する最新の公式バージョンが表示されます。** ダウンロードページを開いて手動でインストールできます。
 
 **ONLYOFFICE と Royal TSX のリリースノートを改善しました。** Royal TSX 26 の古いベータ版でも新しいベータビルドを検出できます。
 

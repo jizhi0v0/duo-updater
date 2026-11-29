@@ -8,7 +8,7 @@ Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce 
 
 **21 uygulama için resmî güncelleme desteği eklendi veya iyileştirildi.** Acorn 8, CleanClip, Cutter, Dataflare, Gifox 2, GitButler, Gray, Integrity, Kodi, LICEcap, MagicQuit, Mixxx, One Switch, OpenCode (Rune), Pareto Security, PPSSPP, Rune Player, Sigil, TaskPaper, Ukelele ve Xmind.
 
-**RawTherapee için Mac’inizle uyumlu en yeni resmî sürüm gösterilir.** Elle yüklemek için indirme sayfasını açın.
+**Kararlı RawTherapee kurulumları için Mac’inizle uyumlu en yeni resmî sürüm gösterilir.** Elle yüklemek için indirme sayfasını açın.
 
 **ONLYOFFICE ve Royal TSX sürüm notları iyileştirildi.** Royal TSX 26’nın eski beta sürümleri daha yeni beta derlemelerini de bulabilir.
 

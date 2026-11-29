@@ -8,7 +8,7 @@
 
 **新增或改进了 21 款应用的官方更新支持。** 包括 Acorn 8、CleanClip、Cutter、Dataflare、Gifox 2、GitButler、Gray、Integrity、Kodi、LICEcap、MagicQuit、Mixxx、One Switch、OpenCode (Rune)、Pareto Security、PPSSPP、Rune Player、Sigil、TaskPaper、Ukelele 和 Xmind。
 
-**RawTherapee 会显示与你的 Mac 兼容的最新官方版本。** 可打开下载页面手动安装。
+**如果你安装的是 RawTherapee 正式版，DuoUpdater 会显示与你的 Mac 兼容的最新官方版本。** 可打开下载页面手动安装。
 
 **改进了 ONLYOFFICE 和 Royal TSX 的更新日志。** 较早的 Royal TSX 26 测试版也能检测到更新的测试构建。
 

@@ -8,7 +8,7 @@
 
 **Добавлена или улучшена поддержка официальных обновлений для 21 приложения.** Acorn 8, CleanClip, Cutter, Dataflare, Gifox 2, GitButler, Gray, Integrity, Kodi, LICEcap, MagicQuit, Mixxx, One Switch, OpenCode (Rune), Pareto Security, PPSSPP, Rune Player, Sigil, TaskPaper, Ukelele и Xmind.
 
-**Для RawTherapee отображается последняя официальная версия, совместимая с вашим Mac.** Откройте страницу загрузки, чтобы установить её вручную.
+**Для установленных стабильных версий RawTherapee отображается последняя официальная версия, совместимая с вашим Mac.** Откройте страницу загрузки, чтобы установить её вручную.
 
 **Улучшены примечания к выпускам ONLYOFFICE и Royal TSX.** Старые бета-версии Royal TSX 26 также находят более новые бета-сборки.
 

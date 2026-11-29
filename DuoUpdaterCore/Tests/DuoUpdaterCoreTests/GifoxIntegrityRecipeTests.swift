@@ -14,13 +14,20 @@ import Testing
                 sparkle:version="021000.00" sparkle:shortVersionString="2.10.0+0"/></item>
               <item><enclosure url="https://d1fqctmfkpkkcg.cloudfront.net/gifox/030000.00.dmg"
                 sparkle:version="030000.00" sparkle:shortVersionString="3.0.0+0"/></item>
+              <item><enclosure url="https://d1fqctmfkpkkcg.cloudfront.net/gifox/030000.00.dmg"
+                sparkle:version="030000.00" sparkle:shortVersionString="2.99.0+0"/></item>
+              <item><enclosure url="https://d1fqctmfkpkkcg.cloudfront.net/gifox/021000.03.dmg"
+                sparkle:version="021000.03" sparkle:shortVersionString="2.10.0-beta.3"/></item>
             </channel></rss>
             """#
         let data = Data(xml.utf8)
         let items = SparkleAppcastSource.parsedItems(data, feedURL: feed, bundleID: bundleID)
         #expect(items.map(\.shortVersionString) == ["2.10.0+0"])
         #expect(items.first?.version == "021000.00")
-        #expect(SparkleAppcastSource.parsedItems(data, feedURL: feed, bundleID: "com.gifox.gifox").count == 3)
+        let alternate = try #require(URL(string: "https://api.gifox.app/appcast"))
+        #expect(SparkleAppcastSource.parsedItems(
+            data, feedURL: alternate, bundleID: bundleID).map(\.version) == ["021000.00"])
+        #expect(SparkleAppcastSource.parsedItems(data, feedURL: feed, bundleID: "com.gifox.gifox").count == 5)
     }
 
     @Test func gifoxHistoryUsesTheNotesInTheSameSection() throws {

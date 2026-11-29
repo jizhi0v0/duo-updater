@@ -10,7 +10,7 @@
 | Mac App Store、Setapp | 由各自的商店管理。厂商说明直装、Mac App Store、Setapp 许可证各自独立。 |
 | Homebrew `gifox` | Cask 指向官网下载包，由已有 Homebrew 所有权策略处理。 |
 
-公共 feed 同时列出 Gifox 1 和 Gifox 2。Duo 的 Gifox 2 规则只接受第二代发布。厂商为 Gifox 3 公布了不同的授权方案，因此即使将来共用 feed 也保留跨代升级给厂商。 [分发与许可](https://gifox.app/docs/getting-started) · [Gifox 3 公告](https://gifox.app/gifox-3) · [正式 feed](https://gifox.app/sparkle?prereleases=false) · [发布记录](https://gifox.app/changelog)
+公共 feed 同时列出 Gifox 1 和 Gifox 2。Duo 按 Gifox 2 的 bundle ID 应用同一规则，要求展示版本和构建号都属于第 2 代，并核对签名包内的构建号。厂商为 Gifox 3 公布了不同的授权方案，跨代升级由厂商处理。 [分发与许可](https://gifox.app/docs/getting-started) · [Gifox 3 公告](https://gifox.app/gifox-3) · [正式 feed](https://gifox.app/sparkle?prereleases=false) · [发布记录](https://gifox.app/changelog)
 
 ## 历史与实测
 

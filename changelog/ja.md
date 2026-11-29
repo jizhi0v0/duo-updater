@@ -2,6 +2,22 @@
 
 このページは `CHANGELOG.md` の日本語訳です。英語版が権威あるバージョンであり、ここに記載されていないバージョンは自動的に英語版へフォールバックします。
 
+## 0.5.33
+
+**アップデートの確認中はメニューバーの矢印が回転します。** 確認が終わると、保留中のアップデート件数が再び表示されます。「一般」設定でアニメーションを無効にできます。
+
+**21 個のアプリで公式アップデートへの対応を追加または改善しました。** Acorn 8、CleanClip、Cutter、Dataflare、Gifox 2、GitButler、Gray、Integrity、Kodi、LICEcap、MagicQuit、Mixxx、One Switch、OpenCode (Rune)、Pareto Security、PPSSPP、Rune Player、Sigil、TaskPaper、Ukelele、Xmind が対象です。
+
+**RawTherapee は、お使いの Mac に対応する最新の公式バージョンを表示します。** ダウンロードページを開いて手動でインストールできます。
+
+**ONLYOFFICE と Royal TSX のリリースノートを改善しました。** Royal TSX 26 の古いベータ版でも新しいベータビルドを検出できます。
+
+**WeChat DevTools Nightly で Apple Silicon 向けの公式 PKG を再び検出できるようになりました。**
+
+**CLI ツールで単独インストールした kido を検出し、公式のアップデートコマンドを表示します。**
+
+**Homebrew の警告に表示されるテキストとコマンドがスクロールバーに隠れなくなりました。**
+
 ## 0.5.32
 
 **メニューバーと Workbench で Homebrew の更新件数が一致するようになりました。** Homebrew の詳細では、「すべて更新」の対象になり得る依存パッケージと、取得できた更新先バージョンを確認できます。

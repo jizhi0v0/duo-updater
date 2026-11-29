@@ -2,6 +2,22 @@
 
 Ceci est la traduction de `CHANGELOG.md`. La version anglaise fait autorité. Les versions non énumérées ici reviennent automatiquement à l’anglais.
 
+## 0.5.33
+
+**Les flèches de la barre des menus tournent pendant la recherche de mises à jour.** Le nombre de mises à jour en attente réapparaît à la fin de la recherche. Vous pouvez désactiver l’animation dans les réglages généraux.
+
+**La prise en charge des mises à jour officielles a été ajoutée ou améliorée pour 21 apps.** Acorn 8, CleanClip, Cutter, Dataflare, Gifox 2, GitButler, Gray, Integrity, Kodi, LICEcap, MagicQuit, Mixxx, One Switch, OpenCode (Rune), Pareto Security, PPSSPP, Rune Player, Sigil, TaskPaper, Ukelele et Xmind.
+
+**RawTherapee affiche la dernière version officielle compatible avec votre Mac.** Ouvrez la page de téléchargement pour l’installer manuellement.
+
+**Les notes de version d’ONLYOFFICE et de Royal TSX ont été améliorées.** Les anciennes bêtas de Royal TSX 26 peuvent aussi trouver des bêtas plus récentes.
+
+**WeChat DevTools Nightly retrouve le PKG officiel pour les Mac à puce Apple.**
+
+**Les outils CLI détectent les installations autonomes de kido et affichent la commande officielle de mise à jour.**
+
+**Le texte et les commandes des avertissements Homebrew restent lisibles à côté de la barre de défilement.**
+
 ## 0.5.32
 
 **Le nombre de mises à jour Homebrew est cohérent entre la barre des menus et Workbench.** Les détails indiquent aussi les dépendances que « Tout mettre à jour » peut traiter, avec les versions disponibles lorsqu’elles sont indiquées.

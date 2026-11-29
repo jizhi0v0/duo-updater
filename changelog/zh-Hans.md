@@ -2,6 +2,22 @@
 
 本文档是 CHANGELOG.md 的简体中文翻译。英文版本是权威参考。未在本文档中列出的版本将自动回退至英文显示。
 
+## 0.5.33
+
+**检查更新时，菜单栏箭头会旋转。** 检查结束后恢复显示待更新数量。你可以在「通用」设置中关闭动画。
+
+**新增或改进了 21 款应用的官方更新支持。** 包括 Acorn 8、CleanClip、Cutter、Dataflare、Gifox 2、GitButler、Gray、Integrity、Kodi、LICEcap、MagicQuit、Mixxx、One Switch、OpenCode (Rune)、Pareto Security、PPSSPP、Rune Player、Sigil、TaskPaper、Ukelele 和 Xmind。
+
+**RawTherapee 会显示与你的 Mac 兼容的最新官方版本。** 可打开下载页面手动安装。
+
+**改进了 ONLYOFFICE 和 Royal TSX 的更新日志。** 较早的 Royal TSX 26 测试版也能检测到更新的测试构建。
+
+**微信开发者工具 Nightly 恢复识别官方 Apple Silicon PKG 安装包。**
+
+**CLI 工具现在能跟踪独立安装的 kido，并显示官方升级命令。**
+
+**Homebrew 警告弹窗的滚动条不再遮挡文字和命令。**
+
 ## 0.5.32
 
 **菜单栏与 Workbench 的 Homebrew 更新数量现在一致。** Homebrew 详情会列出「全部升级」可能包含的依赖，以及检测到的可用版本。

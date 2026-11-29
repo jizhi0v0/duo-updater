@@ -463,14 +463,14 @@
       "sweepsSinceComment" : 0
     },
     "install:github:burakgon\/OpenScreens:stable" : {
-      "consecutiveActionable" : 11,
+      "consecutiveActionable" : 12,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 2219,
       "lastCommentedAt" : "2026-11-24T17:02:28Z",
       "lastSignature" : "identityChanged: Sparkle key none → Zah\/",
       "previousSignature" : "identityChanged: Sparkle key none → Zah\/",
-      "sweepsSinceComment" : 9
+      "sweepsSinceComment" : 10
     },
     "install:github:chekusu\/yomado:stable" : {
       "closedAt" : "2026-10-29T03:05:32Z",
@@ -1103,14 +1103,14 @@
       "sweepsSinceComment" : 0
     },
     "install:github:ollama\/ollama:stable" : {
-      "consecutiveActionable" : 10,
+      "consecutiveActionable" : 11,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 2222,
       "lastCommentedAt" : "2026-11-25T02:21:34Z",
       "lastSignature" : "inventoryEntryMissing: a previously trac",
       "previousSignature" : "inventoryEntryMissing: a previously trac",
-      "sweepsSinceComment" : 8
+      "sweepsSinceComment" : 9
     },
     "install:github:onebadidea\/swiftquit:stable" : {
       "consecutiveActionable" : 0,
@@ -1627,14 +1627,14 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:com.cindori.Backdrop:stable" : {
-      "consecutiveActionable" : 10,
+      "consecutiveActionable" : 11,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 2221,
       "lastCommentedAt" : "2026-11-25T02:21:32Z",
       "lastSignature" : "identityChanged: architectures arm64+x86",
       "previousSignature" : "identityChanged: architectures arm64+x86",
-      "sweepsSinceComment" : 8
+      "sweepsSinceComment" : 9
     },
     "install:sparkle:com.coconut-flavour.coconutBattery:stable" : {
       "consecutiveActionable" : 0,
@@ -1673,6 +1673,12 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:com.flyingmeat.Acorn8:stable" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
+    "install:sparkle:com.gifox.gifox2:stable" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
@@ -2099,14 +2105,14 @@
       "sweepsSinceComment" : 0
     },
     "install:vendor:app.getmoshi.desktop.tauri:stable" : {
-      "consecutiveActionable" : 37,
+      "consecutiveActionable" : 38,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 1167,
       "lastCommentedAt" : "2026-11-22T14:22:27Z",
       "lastSignature" : "inventoryEntryMissing: a previously trac",
       "previousSignature" : "inventoryEntryMissing: a previously trac",
-      "sweepsSinceComment" : 14
+      "sweepsSinceComment" : 15
     },
     "install:vendor:app.getmoshi.desktop:stable" : {
       "consecutiveActionable" : 0,
@@ -2644,6 +2650,12 @@
       "consecutiveInstallTransient" : 0,
       "sweepsSinceComment" : 0
     },
+    "install:vendor:com.peacockmedia.integrity:stable" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
     "install:vendor:com.philandro.anydesk:stable" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
@@ -2925,14 +2937,14 @@
       "sweepsSinceComment" : 0
     },
     "install:vendor:com.youqu.todesk.mac:stable" : {
-      "consecutiveActionable" : 13,
+      "consecutiveActionable" : 14,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 2201,
       "lastCommentedAt" : "2026-11-23T17:32:30Z",
       "lastSignature" : "install.content",
       "previousSignature" : "install.content",
-      "sweepsSinceComment" : 11
+      "sweepsSinceComment" : 12
     },
     "install:vendor:com.zarifpour.superconductor:nightly" : {
       "consecutiveActionable" : 0,
@@ -3322,5 +3334,5 @@
     }
   },
   "schemaVersion" : 1,
-  "updatedAt" : "2026-11-28T23:41:02Z"
+  "updatedAt" : "2026-11-29T04:38:57Z"
 }

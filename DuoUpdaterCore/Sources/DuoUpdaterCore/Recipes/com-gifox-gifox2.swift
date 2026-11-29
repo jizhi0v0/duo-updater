@@ -19,7 +19,7 @@ enum com_gifox_gifox2 {
             ChangelogRecipe(
                 bundleID: bundleID,
                 source: history,
-                entryPattern: #"<section\b[^>]*\bid="year-[^"]+"[^>]*>\s*<div\b[^>]*>\s*<div\b[^>]*>\s*<time\s+dateTime="(?<date>\d{4}-\d{2}-\d{2})"[^>]*>[^<]*</time>\s*<h2\s+id="version-(?<version>[0-9]+\.[0-9]+\.[0-9]+)"[^>]*>"#
+                entryPattern: #"<section\b[^>]*\bclass="Releases__ReleaseSection-[^"]+"[^>]*>\s*<div\b[^>]*>\s*<div\b[^>]*>\s*<time\s+dateTime="(?<date>\d{4}-\d{2}-\d{2})"[^>]*>[^<]*</time>\s*<h2\s+id="version-(?<version>2\.[0-9]+\.[0-9]+)"[^>]*>"#
                     + #"(?:(?!</section>)<[^>]*>|[^<]++)*?"#
                     + #"<div\b[^>]*\bclass="Releases__ReleaseNotes-[^"]+"[^>]*>(?<body>.*?)</section>"#,
                 itemPatterns: [#"<li\b[^>]*>(?<item>.*?)</li>"#],

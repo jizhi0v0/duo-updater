@@ -15,6 +15,8 @@
 
 2026-11-29 在 Apple Silicon macOS 27.2 VM 核对官网三个包。实际包内营销版本为 10.4.13、12.10.2 和 12.13.1，均为 universal、ID 为 `com.peacockmedia.integrity`、Team 为 `L2D93H338X`。三者均通过严格签名和 Gatekeeper 公证，均未声明 `SUFeedURL`。可用的 12.10.2 历史镜像文件名为 `integrity12103.dmg`，以包内版本为准。
 
+签名 Release CLI 用官网滚动 DMG 将 12.10.2/12.10.20 原地升至 12.13.1/12.13.10，安装后复查为最新。
+
 ## 夜扫覆盖
 
 - `vendor:com.peacockmedia.integrity:stable` 检查免费版当前版本。

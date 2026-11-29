@@ -26,14 +26,22 @@ import Testing
     @Test func gifoxHistoryUsesTheNotesInTheSameSection() throws {
         let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "com.gifox.gifox2"))
         let html = #"""
-            <section id="year-2026-version-2.11"><div><div><time dateTime="2026-11-20">November 20, 2026</time>
+            <section id="year-2026-version-3.0" class="Releases__ReleaseSection-sc-example"><div><div><time dateTime="2026-11-28">November 28, 2026</time>
+              <h2 id="version-3.0.0">Gifox 3.0.0</h2></div></div>
+              <div class="Releases__ReleaseNotes-sc-example"><ul><li>Gifox 3 change</li></ul></div>
+            </section>
+            <section class="Releases__ReleaseSection-sc-example"><div><div><time dateTime="2026-11-20">November 20, 2026</time>
               <h2 id="version-2.11.0">Gifox 2.11.0</h2></div></div></section>
-            <section id="year-2026-version-2.10"><div><div><time dateTime="2026-06-30">June 30, 2026</time>
+            <section class="Releases__ReleaseSection-sc-example"><div><div><time dateTime="2026-06-30">June 30, 2026</time>
               <h2 id="version-2.10.0">Gifox 2.10.0</h2></div><ul><li>Download controls</li></ul></div>
               <div class="Releases__ReleaseNotes-sc-example">
                 <h2><span><img src="icon"/></span>Improvements</h2><ul><li>New quick controls</li></ul>
                 <h2>Fixes</h2><ul><li>Fixed a mouse cursor capture bug</li></ul>
               </div>
+            </section>
+            <section id="year-2018-version-1.6" class="Releases__ReleaseSection-sc-example"><div><div><time dateTime="2018-01-01">January 1, 2018</time>
+              <h2 id="version-1.6.1">Gifox 1.6.1</h2></div></div>
+              <div class="Releases__ReleaseNotes-sc-example"><ul><li>Gifox 1 change</li></ul></div>
             </section>
             """#
         let entries = try #require(ChangelogExtractor.extract(from: html, using: recipe)).entries

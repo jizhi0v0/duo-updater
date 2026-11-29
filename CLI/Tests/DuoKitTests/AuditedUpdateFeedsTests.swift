@@ -114,6 +114,11 @@ import Testing
                 #expect(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems == [
                     URLQueryItem(name: "beta", value: "1"),
                 ])
+            } else if entry.recipeID == "sparkle:com.gifox.gifox2:stable" {
+                #expect(url == SparkleFeedCatalog.feed(forBundleID: entry.bundleID))
+                #expect(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems == [
+                    URLQueryItem(name: "prereleases", value: "false"),
+                ])
             } else {
                 #expect(url.query == nil, "query in catalog URL: \(entry.recipeID)")
             }
@@ -149,7 +154,7 @@ import Testing
         let excludedDocuments = Set(AuditedUpdateFeeds.uncoveredRows.map(\.auditDocument))
 
         #expect(electronEntries.count == 12)
-        #expect(sparkleEntries.count == 83)
+        #expect(sparkleEntries.count == 84)
         #expect(electronDocuments == electronRows)
         #expect(sparkleDocuments.isDisjoint(with: excludedDocuments))
         #expect(sparkleDocuments.union(excludedDocuments) == sparkleRows)
@@ -365,7 +370,7 @@ import Testing
         let gaps = AuditedUpdateFeeds.unavailablePublicKeys
         let gapBundleIDs = Set(gaps.map(\.bundleID))
 
-        #expect(keyedBundleIDs.count == 27)
+        #expect(keyedBundleIDs.count == 28)
         #expect(missingBundleIDs.count == 36)
         #expect(gapBundleIDs == missingBundleIDs)
         #expect(gaps.count == gapBundleIDs.count)

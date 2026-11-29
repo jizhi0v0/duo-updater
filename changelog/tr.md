@@ -2,6 +2,22 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## 0.5.33
+
+**DuoUpdater güncellemeleri denetlerken menü çubuğundaki oklar döner.** Denetim bitince bekleyen güncelleme sayısı yeniden görünür. Animasyonu Genel ayarlardan kapatabilirsiniz.
+
+**21 uygulama için resmî güncelleme desteği eklendi veya iyileştirildi.** Acorn 8, CleanClip, Cutter, Dataflare, Gifox 2, GitButler, Gray, Integrity, Kodi, LICEcap, MagicQuit, Mixxx, One Switch, OpenCode (Rune), Pareto Security, PPSSPP, Rune Player, Sigil, TaskPaper, Ukelele ve Xmind.
+
+**Kararlı RawTherapee kurulumları için Mac’inizle uyumlu en yeni resmî sürüm gösterilir.** Elle yüklemek için indirme sayfasını açın.
+
+**ONLYOFFICE ve Royal TSX sürüm notları iyileştirildi.** Royal TSX 26’nın eski beta sürümleri daha yeni beta derlemelerini de bulabilir.
+
+**WeChat DevTools Nightly, Apple Silicon için resmî PKG dosyasını yeniden bulabiliyor.**
+
+**CLI Araçları bağımsız kido kurulumlarını algılıyor ve resmî güncelleme komutunu gösteriyor.**
+
+**Homebrew uyarılarındaki metin ve komutlar kaydırma çubuğunun yanında okunaklı kalır.**
+
 ## 0.5.32
 
 **Homebrew güncelleme sayıları menü çubuğunda ve Workbench’te artık aynı.** Homebrew ayrıntıları, “Tümünü Güncelle” işlemine dahil olabilecek bağımlılıkları ve bildirilen kullanılabilir sürümlerini gösteriyor.

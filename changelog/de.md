@@ -2,6 +2,22 @@
 
 Dies ist eine deutsche Übersetzung von `CHANGELOG.md`. Die englische Fassung ist maßgeblich; frühere Versionen, die hier nicht aufgeführt sind, fallen automatisch auf Englisch zurück.
 
+## 0.5.33
+
+**Während der Updatesuche drehen sich die Pfeile in der Menüleiste.** Danach wird wieder die Anzahl der ausstehenden Updates angezeigt. Die Animation lässt sich in den allgemeinen Einstellungen deaktivieren.
+
+**Offizielle Updates für 21 Apps werden neu oder besser unterstützt.** Acorn 8, CleanClip, Cutter, Dataflare, Gifox 2, GitButler, Gray, Integrity, Kodi, LICEcap, MagicQuit, Mixxx, One Switch, OpenCode (Rune), Pareto Security, PPSSPP, Rune Player, Sigil, TaskPaper, Ukelele und Xmind.
+
+**Für stabile RawTherapee-Installationen wird die neueste offizielle Version angezeigt, die mit deinem Mac kompatibel ist.** Über die Downloadseite kannst du sie manuell installieren.
+
+**Die Versionshinweise für ONLYOFFICE und Royal TSX wurden verbessert.** Ältere Betaversionen von Royal TSX 26 finden auch neuere Betaversionen.
+
+**WeChat DevTools Nightly findet wieder das offizielle PKG für Apple Silicon.**
+
+**CLI-Werkzeuge erfasst jetzt eigenständig installiertes kido und zeigt den offiziellen Updatebefehl an.**
+
+**Die Scrollleiste verdeckt in Homebrew-Warnungen weder Text noch Befehle.**
+
 ## 0.5.32
 
 **Die Anzahl der Homebrew-Updates stimmt in Menüleiste und Workbench überein.** Die Homebrew-Details zeigen jetzt auch Abhängigkeiten, die „Alle aktualisieren“ erfassen kann, samt verfügbaren Versionen, sofern gemeldet.

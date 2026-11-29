@@ -19,6 +19,22 @@ release note is debugging our code:
 
 Versions before 0.3.80 are the old long-form style; leave them as shipped.
 
+## 0.5.33
+
+**The menu bar arrows spin while DuoUpdater checks for updates.** The pending count returns when the check finishes. You can turn the animation off in General settings.
+
+**Added or improved official update support for 21 apps.** Acorn 8, CleanClip, Cutter, Dataflare, Gifox 2, GitButler, Gray, Integrity, Kodi, LICEcap, MagicQuit, Mixxx, One Switch, OpenCode (Rune), Pareto Security, PPSSPP, Rune Player, Sigil, TaskPaper, Ukelele, and Xmind.
+
+**RawTherapee stable installations show the latest official release compatible with your Mac.** Open the download page to install it manually.
+
+**Improved release notes for ONLYOFFICE and Royal TSX.** Older Royal TSX 26 betas can also find newer beta builds.
+
+**WeChat DevTools Nightly finds the official Apple Silicon PKG again.**
+
+**CLI Tools now tracks standalone kido and shows its official upgrade command.**
+
+**Homebrew warning text and commands stay clear of the scrollbar.**
+
 ## 0.5.32
 
 **Homebrew update counts are consistent between the menu bar and Workbench.** Homebrew details now list dependencies that Upgrade All can include, with available versions when reported.

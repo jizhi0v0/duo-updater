@@ -2,6 +2,22 @@
 
 Esta é a tradução para o português do Brasil do arquivo CHANGELOG.md. A versão em inglês prevalece em caso de divergência. Os números de versão que não aparecem aqui são mostrados automaticamente em inglês na janela Novidades.
 
+## 0.5.33
+
+**As setas da barra de menus giram enquanto o DuoUpdater busca atualizações.** A contagem de atualizações pendentes reaparece ao fim da busca. Você pode desativar a animação nos ajustes gerais.
+
+**O suporte a atualizações oficiais foi adicionado ou melhorado para 21 apps.** Acorn 8, CleanClip, Cutter, Dataflare, Gifox 2, GitButler, Gray, Integrity, Kodi, LICEcap, MagicQuit, Mixxx, One Switch, OpenCode (Rune), Pareto Security, PPSSPP, Rune Player, Sigil, TaskPaper, Ukelele e Xmind.
+
+**Para instalações estáveis do RawTherapee, o DuoUpdater mostra a versão oficial mais recente compatível com o seu Mac.** Abra a página de download para instalá-la manualmente.
+
+**As notas de versão do ONLYOFFICE e do Royal TSX foram melhoradas.** As versões beta antigas do Royal TSX 26 também encontram builds beta mais recentes.
+
+**O WeChat DevTools Nightly volta a encontrar o PKG oficial para Apple Silicon.**
+
+**As ferramentas de CLI detectam instalações independentes do kido e mostram o comando oficial de atualização.**
+
+**O texto e os comandos dos avisos do Homebrew ficam visíveis ao lado da barra de rolagem.**
+
 ## 0.5.32
 
 **A contagem de atualizações do Homebrew é a mesma na barra de menus e no Workbench.** Os detalhes do Homebrew agora mostram as dependências que podem ser incluídas em “Atualizar tudo” e as versões disponíveis informadas.

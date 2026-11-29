@@ -11,11 +11,15 @@ enum com_gifox_gifox2 {
     }
 
     static func accepts(_ item: SparkleAppcastItem) -> Bool {
-        // The signed bundle's build number encodes the major in its first
-        // two digits. Validate it independently of the display version.
-        item.version?.range(of: #"\A02[0-9]{4}\.[0-9]{2}\z"#, options: .regularExpression) != nil
-            && item.shortVersionString?.range(
-                of: #"\A2\.[0-9]+\.[0-9]+(?:\+[0-9]+)?\z"#, options: .regularExpression) != nil
+        // The build that the signed package must carry encodes the version
+        // and revision in two digits each. The stable feed has untagged items.
+        guard SparkleAppcastSource.normalizeChannel(item.channel) == nil,
+              let version = item.shortVersionString,
+              let fields = version.wholeMatch(of: /2\.([0-9]{1,2})\.([0-9]{1,2})(?:\+([0-9]{1,2}))?/),
+              let minor = Int(fields.1), let patch = Int(fields.2),
+              let revision = Int(fields.3 ?? "0")
+        else { return false }
+        return item.version == String(format: "02%02d%02d.%02d", minor, patch, revision)
     }
 
     // History: docs/app-audits/com-gifox-gifox2.md#历史与实测

@@ -3,7 +3,7 @@ import Testing
 @testable import DuoUpdaterCore
 
 @Suite struct GifoxIntegrityRecipeTests {
-    @Test func gifoxAppcastKeepsOnlyTheSecondMajor() throws {
+    @Test func gifoxAppcastKeepsOnlyMatchingStableBuildsInTheSecondMajor() throws {
         let bundleID = com_gifox_gifox2.bundleID
         let feed = try #require(SparkleFeedCatalog.feed(forBundleID: bundleID))
         let xml = #"""
@@ -16,8 +16,13 @@ import Testing
                 sparkle:version="030000.00" sparkle:shortVersionString="3.0.0+0"/></item>
               <item><enclosure url="https://d1fqctmfkpkkcg.cloudfront.net/gifox/030000.00.dmg"
                 sparkle:version="030000.00" sparkle:shortVersionString="2.99.0+0"/></item>
+              <item><enclosure url="https://d1fqctmfkpkkcg.cloudfront.net/gifox/021000.00.dmg"
+                sparkle:version="021000.00" sparkle:shortVersionString="2.99.0+0"/></item>
               <item><enclosure url="https://d1fqctmfkpkkcg.cloudfront.net/gifox/021000.03.dmg"
                 sparkle:version="021000.03" sparkle:shortVersionString="2.10.0-beta.3"/></item>
+              <item><sparkle:channel>beta</sparkle:channel>
+                <enclosure url="https://d1fqctmfkpkkcg.cloudfront.net/gifox/021000.03.dmg"
+                sparkle:version="021000.03" sparkle:shortVersionString="2.10.0+3"/></item>
             </channel></rss>
             """#
         let data = Data(xml.utf8)
@@ -27,7 +32,7 @@ import Testing
         let alternate = try #require(URL(string: "https://api.gifox.app/appcast"))
         #expect(SparkleAppcastSource.parsedItems(
             data, feedURL: alternate, bundleID: bundleID).map(\.version) == ["021000.00"])
-        #expect(SparkleAppcastSource.parsedItems(data, feedURL: feed, bundleID: "com.gifox.gifox").count == 5)
+        #expect(SparkleAppcastSource.parsedItems(data, feedURL: feed, bundleID: "com.gifox.gifox").count == 7)
     }
 
     @Test func gifoxHistoryUsesTheNotesInTheSameSection() throws {

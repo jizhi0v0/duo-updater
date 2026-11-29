@@ -1710,7 +1710,11 @@ public struct VendorProbeSource: UpdateSource {
         let shortVersion = bundle.map(\.marketing) ?? (recipe.versionIsBuild ? display : version)
         // The Xmind redirect names both the exact bundle marketing version and
         // the archive timestamp. A later repack cannot demote the marketing version.
-        let requiresExactPackageVersion = if case .opencodeRuneManifest = recipe.mode { true } else { false }
+        let requiresExactPackageVersion = switch recipe.mode {
+        case .opencodeRuneManifest: true
+        // Integrity's rolling DMG can lag the website's advertised version.
+        default: recipe.bundleID == com_peacockmedia_integrity.bundleID
+        }
         let marketingMatchesBundle = bundle != nil || requiresExactPackageVersion
             || (recipe.bundleID == net_xmind_vana_app.bundleID && display != nil)
         // A `headBuildPattern` recipe keeps its marketing version in `shortVersion`

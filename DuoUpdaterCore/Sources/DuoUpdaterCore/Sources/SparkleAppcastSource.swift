@@ -41,6 +41,14 @@ public struct SparkleAppcastSource: UpdateSource {
               !com_antiless_cleanclip_mac.usesObsoleteAppcast(app, feedURL: feedURL)
         else { return nil }
 
+        let isGifox2 = com_gifox_gifox2.matchesBundleID(app.bundleID)
+        // Gifox's licensing differs by distribution, including Setapp copies
+        // which may share the same bundle ID. Require the direct updater's key.
+        if isGifox2, app.sparkleEdPublicKey != com_gifox_gifox2.publicKey
+            || SetappCatalogSource.plausiblySetapp(app) {
+            return nil
+        }
+
         let request = Self.feedRequest(url: feedURL, headers: app.sparkleFeedHeaders)
 
         let (data, response) = try await session.versionFeedData(
@@ -171,7 +179,7 @@ public struct SparkleAppcastSource: UpdateSource {
             sourceName: name,
             minimumAutoupdateVersion: best.minimumAutoupdateVersion,
             sparklePackageEnclosure: best.installationType == "package",
-            requiresMatchingSparkleBuild: isRogueAmoebaFeed || isAcornFeed,
+            requiresMatchingSparkleBuild: isRogueAmoebaFeed || isAcornFeed || isGifox2,
             downloadHeaders: isRogueAmoebaFeed ? RogueAmoebaAppcast.downloadHeaders : [:],
             releaseNotesHTML: best.descriptionHTML,
             structuredChangelog: structured,
@@ -370,8 +378,11 @@ public struct SparkleAppcastSource: UpdateSource {
         let isRogueAmoebaFeed = offeredMajor != nil
             || com_rogueamoeba_audiohijack.matchesFeed(bundleID: bundleID, feedURL: feedURL)
         let isUkeleleFeed = org_sil_ukelele.matchesFeed(bundleID: bundleID, feedURL: feedURL)
+        let isGifox2 = com_gifox_gifox2.matchesBundleID(bundleID)
         return SparkleAppcastParser.parse(content, relativeTo: feedURL).compactMap { parsed in
             var item = parsed
+            // The shared appcast contains Gifox 1. Gifox 3 is a separate paid upgrade.
+            if isGifox2, !com_gifox_gifox2.accepts(item) { return nil }
             if let offeredMajor {
                 guard RogueAmoebaAppcast.acceptsVersion(item.version, onMajor: offeredMajor) else { return nil }
                 if let maximum = RogueAmoebaAppcast.maximumSystemVersion(bundleID: bundleID, offeredMajor: offeredMajor),

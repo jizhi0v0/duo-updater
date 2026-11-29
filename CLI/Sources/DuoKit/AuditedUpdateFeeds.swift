@@ -125,6 +125,10 @@ enum AuditedUpdateFeeds {
                 feed: "https://fireball.studio/api/release_manager/studio.fireball.OneSwitchOfficial.xml?beta=1",
                 publicKey: oneSwitchPublicKey,
                 audit: "docs/app-audits/studio-fireball-OneSwitch.md"),
+        sparkle("Gifox 2", "com.gifox.gifox2", .stable,
+                feed: SparkleFeedCatalog.feed(forBundleID: "com.gifox.gifox2")!.absoluteString,
+                publicKey: "ETerE7iTMAnI6LQbqIPFslNzz9mJrLxaWU5SSjscYvc=",
+                audit: "docs/app-audits/com-gifox-gifox2.md"),
         // Audit: docs/app-audits/com-moonshot-kimichat.md
         electron("Kimi", "com.moonshot.kimichat", .stable,
                  url: "https://kimi-img.moonshot.cn/app/upgrade/", channel: "latest",

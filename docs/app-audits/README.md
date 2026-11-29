@@ -159,6 +159,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
+- [x] [**Integrity**](com-peacockmedia-integrity.md) · `com.peacockmedia.integrity` — P+C · 官网免费版正式 DMG 与结构化发布记录 · 2026-11-29
+
 - [x] [**RawTherapee**](com-rawtherapee-rawtherapee5.md) · `com.rawtherapee.RawTherapee`、`com.rawtherapee.rawtherapee5` — P+C · 两代官网正式版按 macOS 兼容范围检测，版本化结构日志 · 一键缺口为 ZIP 内套 DMG 与 bundle ID 迁移 · 2026-11-28
 
 - [x] [**Dataflare**](app-dataflare-desktop.md) · `app.dataflare.desktop` — P+C · 官方正式版更新接口、版本化 arm64 DMG 和 Markdown 日志 · 2026-11-28
@@ -458,6 +460,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Mayoi**](dev-mayoi-editor.md) · `dev.mayoi.editor` — C（历史读仓库 `CHANGELOG.md`，19 版全）· 检测与 tar.gz/delta 一键走 MyGoUpdateSource · Developer ID + 公证 · MyGo delta ✓ · 真包 0.1.0/0.10.0/0.11.0 ✓ · 一键端到端 ✓ · 2026-10-18
 
 ## Sparkle-covered (auto-detected, no custom recipe)
+
+- [x] [**Gifox 2**](com-gifox-gifox2.md) · `com.gifox.gifox2` — S+C · 官网正式 feed 与结构化发布记录 · 2026-11-29
 
 - [x] [**One Switch**](studio-fireball-OneSwitch.md) · `studio.fireball.OneSwitch` — S+B（官网正式版与显式开启的 Beta）+ C（所选版本和语言的发布页）· VM 一键升级 429 → 440 及主进程和 XPC 重启通过 · 1.x → 2.x 由厂商更新器处理 · 2026-11-28
 

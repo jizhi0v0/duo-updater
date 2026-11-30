@@ -27,7 +27,7 @@ struct NuiProviderTests {
 
     @Test(arguments: NuiRelease.Architecture.allCases)
     func verifiesOldBytesAndReplacesWithThePinnedRelease(architecture: NuiRelease.Architecture) async throws {
-        let fixture = try Fixture(architecture: architecture)
+        let fixture = try await Fixture(architecture: architecture)
         defer { fixture.cleanup() }
         let provider = fixture.provider()
         let report = await provider.check()
@@ -45,7 +45,7 @@ struct NuiProviderTests {
     }
 
     @Test func sourceBuildAndSymlinkAreVisibleAndWithheld() async throws {
-        let fixture = try Fixture()
+        let fixture = try await Fixture()
         defer { fixture.cleanup() }
         try (Self.binary("0.14.12") + Data([0xff])).write(to: fixture.path)
         let provider = fixture.provider()
@@ -63,7 +63,7 @@ struct NuiProviderTests {
     }
 
     @Test func customFileMetadataPreventsReplacement() async throws {
-        let fixture = try Fixture()
+        let fixture = try await Fixture()
         defer { fixture.cleanup() }
         var value: UInt8 = 1
         try #require(setxattr(fixture.path.path, "dev.nanoui.test", &value, 1, 0, XATTR_NOFOLLOW) == 0)
@@ -75,7 +75,7 @@ struct NuiProviderTests {
     }
 
     @Test func staleOfferAndBadArchiveLeaveTheCurrentFileAlone() async throws {
-        let fixture = try Fixture()
+        let fixture = try await Fixture()
         defer { fixture.cleanup() }
         let provider = fixture.provider(badTargetChecksum: true)
         let row = try #require(await provider.check().statuses.first)
@@ -105,7 +105,7 @@ struct NuiProviderTests {
         let archives: [String: Data]
         let architecture: NuiRelease.Architecture
 
-        init(architecture: NuiRelease.Architecture = .arm64) throws {
+        init(architecture: NuiRelease.Architecture = .arm64) async throws {
             self.architecture = architecture
             let fm = FileManager.default
             root = fm.temporaryDirectory.appendingPathComponent("nui-tests-\(UUID().uuidString)")
@@ -113,7 +113,7 @@ struct NuiProviderTests {
             try fm.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
             do {
                 try Self.write(NuiProviderTests.binary("0.14.12", architecture: architecture), to: path)
-                archives = try [
+                archives = try await [
                     "v0.14.12": Self.archive(version: "0.14.12", in: root, architecture: architecture),
                     "v0.14.13": Self.archive(version: "0.14.13", in: root, architecture: architecture),
                 ]
@@ -148,17 +148,18 @@ struct NuiProviderTests {
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path.path)
         }
 
-        private static func archive(version: String, in root: URL, architecture: NuiRelease.Architecture) throws -> Data {
+        private static func archive(version: String, in root: URL, architecture: NuiRelease.Architecture) async throws -> Data {
             let directory = root.appendingPathComponent(architecture.directory)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try write(NuiProviderTests.binary(version, architecture: architecture), to: directory.appendingPathComponent("nui"))
             let archive = root.appendingPathComponent("\(version).tar.gz")
-            let tar = Process()
-            tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-            tar.arguments = ["-czf", archive.path, "-C", root.path, architecture.directory]
-            try tar.run()
-            tar.waitUntilExit()
-            try #require(tar.terminationStatus == 0)
+            let tar = try await ChildProcess.run(
+                "/usr/bin/tar", ["-czf", archive.path, "-C", root.path, architecture.directory],
+                environment: ["PATH": "/usr/bin:/bin"],
+                standardOutput: .discard, standardError: .discard,
+                deadline: .init(terminateAfter: .seconds(10), killAfter: .seconds(12)),
+                onCancel: .terminateChild)
+            try #require(tar.succeeded)
             return try Data(contentsOf: archive)
         }
     }

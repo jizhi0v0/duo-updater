@@ -2,6 +2,16 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## 0.5.34
+
+**CLI yöneticileri artık yönettikleri araçlarla birlikte gösteriliyor.** uv ve kurulu Python sürümlerini bir arada görebilir, mise, nvm ve Rust araçlarını kendi gruplarında bulabilirsiniz. Güncellemeden sonra grup yenilenir.
+
+**Codex CLI’nin alfa sürümü yüklüyse güncellemeler alfa kanalından alınır.** Bağımsız kurulan Codex, uv, Atuin, TerminalMac ve Junie için yerel sürüm kayıtları uyuşmadığında da güncellemeler algılanabilir.
+
+**NanoUI’nin bağımsız nui komutu artık destekleniyor.**
+
+**Çalışma alanında CPython, Cursor CLI, Gradle ve Homebrew ile kurulan araçlar dahil daha fazla aracın resmî sürüm notlarını okuyabilirsiniz.**
+
 ## 0.5.33
 
 **DuoUpdater güncellemeleri denetlerken menü çubuğundaki oklar döner.** Denetim bitince bekleyen güncelleme sayısı yeniden görünür. Animasyonu Genel ayarlardan kapatabilirsiniz.

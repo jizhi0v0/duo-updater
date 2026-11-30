@@ -9,7 +9,7 @@ import Testing
             <item>
               <title>Cursor CLI: v2026.11.17</title>
               <category>cli</category>
-              <pubDate>Tue, 17 Nov 2026 00:00:00 GMT</pubDate>
+              <pubDate>2026-11-17</pubDate>
               <notes:encoded><![CDATA[<h3>Agent</h3><ul><li>Earlier fix.</li></ul>]]></notes:encoded>
             </item>
             <item>
@@ -46,6 +46,7 @@ import Testing
     @Test func readsFullCLIEntriesInDateOrder() throws {
         let notes = try #require(CursorAgentChangelog.parse(Self.feed))
         #expect(notes.entries.map(\.version) == ["v2026.11.24", "v2026.11.19", "v2026.11.17"])
+        #expect(notes.entries.last?.date == "2026-11-17")
         let entry = try #require(notes.entries.first { $0.version == "v2026.11.19" })
         #expect(entry.date == "2026-11-19")
         #expect(entry.items == ["Verify updates. Check each package.", "Read agent --help & the docs."])

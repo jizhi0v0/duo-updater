@@ -26,8 +26,8 @@ enum CursorAgentChangelog {
                   !versions.contains(version)
             else { continue }
 
-            let date = ReleaseDate.parse(item.elements(forName: "pubDate").first?.stringValue)?
-                .ISO8601Format(.iso8601.year().month().day().dateSeparator(.dash))
+            let date = ReleaseDate.parseWithPrecision(item.elements(forName: "pubDate").first?.stringValue)?
+                .date.ISO8601Format(.iso8601.year().month().day().dateSeparator(.dash))
             if let entry = AppcastHTMLChangelogParser.entry(
                 html: html, version: version, date: date, preserveSingleHeading: true
             ) {

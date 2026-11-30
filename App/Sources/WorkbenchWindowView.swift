@@ -1215,7 +1215,10 @@ struct WorkbenchWindowView: View {
     }
 
     private func revealHomebrewFormula(_ formula: BrewInstalledFormula, prefix: String) {
-        guard prefix == BrewFormulaService.selectedPrefix else { return }
+        guard prefix == BrewFormulaService.selectedPrefix else {
+            Task { await model.brewLane.handle(.afterAction("Homebrew installation changed")) }
+            return
+        }
         searchText = ""
         homebrewRevealing = true
         let tag = formula.workbenchRowID

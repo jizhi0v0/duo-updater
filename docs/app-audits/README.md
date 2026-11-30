@@ -100,6 +100,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**fix-storage**](fix-storage.md) · 官方脚本默认安装 · GitHub 稳定版检测、结构化日志、手动更新 · 2026-11-21
 - [x] [**nospeaker**](nospeaker.md) · 官方脚本默认安装 · GitHub 稳定版检测、结构化发布说明、签名校验后原位更新 · 2026-11-23
 - [x] [**kido**](kido.md) · 独立 CLI · GitHub 稳定版检测、结构化发布说明、厂商升级命令 · 2026-11-28
+- [x] [**nui**](nui.md) · 独立 CLI · GitHub 稳定版检测、发布说明、官方归档校验后原位更新 · 2026-11-30
 
 ## Multi-channel families (audit covers all channels)
 

@@ -277,6 +277,17 @@ public struct CLIToolStatus: Sendable, Equatable {
     /// kind's raw value unless one tool has several documents (rustup's own
     /// changelog and Rust's, one per npm package).
     public let releaseNotesKey: String
+    /// Version bounds in the vendor's release notes. Cursor publishes dated
+    /// notes, while installs carry a date and a commit. The bounds select what
+    /// to show and do not identify the installed build in the notes.
+    public var releaseNotesVersionBounds: (installed: String?, latest: String?) {
+        guard kind == .cursorAgent else { return (installedVersion, latestVersion) }
+        func versionDay(_ build: String?) -> String? {
+            guard let build, CursorAgentRelease.isVersion(build) else { return nil }
+            return "v" + build.prefix(10)
+        }
+        return (versionDay(installedVersion), versionDay(latestVersion))
+    }
     /// The tool's own view of the install, for its detail pane.
     public let detail: Detail
     /// `oneClick` runs as root, behind the system's administrator panel

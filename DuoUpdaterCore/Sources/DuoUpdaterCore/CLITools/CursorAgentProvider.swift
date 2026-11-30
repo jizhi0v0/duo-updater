@@ -4,8 +4,13 @@ import Foundation
 /// scanner, check and updater (`CursorAgent*`), seen through `CLIToolProvider`.
 public struct CursorAgentProvider: CLIToolProvider {
     public var kind: CLIToolKind { .cursorAgent }
+    private let notesSession: URLSession
 
-    public init() {}
+    public init() { self.init(notesSession: .updates) }
+
+    init(notesSession: URLSession) {
+        self.notesSession = notesSession
+    }
 
     public func scan() async -> [CLIToolSighting] {
         await offCooperativePool { CursorAgentScanner().scan() }.map { [Self.sighting($0)] } ?? []
@@ -45,10 +50,17 @@ public struct CursorAgentProvider: CLIToolProvider {
         await CursorAgentUpdater().update(status, progress: progress)
     }
 
-    /// Cursor publishes the CLI's notes only as a web page (cursor.com/changelog,
-    /// mixed with the editor's), not with its releases; an empty changelog, which
-    /// the pane words as such.
     public func releaseNotes(for status: CLIToolStatus, force: Bool) async throws -> Changelog {
-        Changelog(entries: [])
+        let url = CursorAgentChangelog.source
+        let request = URLRequest(url: url,
+                                 cachePolicy: force ? .reloadIgnoringLocalCacheData : URLRequest.versionFeedCachePolicy,
+                                 timeoutInterval: 15)
+        let (data, response) = try await notesSession.countedData(for: request, purpose: .changelog)
+        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+            throw CLIToolReleaseNotesError.status(http, url: url)
+        }
+        let notes = await offCooperativePool { CursorAgentChangelog.parse(data) }
+        guard let notes else { throw CLIToolReleaseNotesError.noSections }
+        return notes
     }
 }

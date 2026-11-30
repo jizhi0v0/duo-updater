@@ -376,7 +376,14 @@ final class CLIToolsModel {
     /// sections on 2026-09-30), so switching between installs should not fetch and
     /// parse it again. By `CLIToolStatus.releaseNotesKey`, since a tool can have
     /// several (rustup's and Rust's; one per npm package).
-    @ObservationIgnored private var releaseNotesCache: [String: Changelog] = [:]
+    @ObservationIgnored private var releaseNotesCache: [String: CachedReleaseNotes] = [:]
+
+    private struct CachedReleaseNotes {
+        let changelog: Changelog
+        // Cursor's feed can trail the installer. Reuse it for the same pair
+        // of days even when it has no notes for the newest build's day.
+        let cursorBounds: (installed: String?, latest: String?)?
+    }
 
     init(
         providers: [any CLIToolProvider] = CLITools.providers(),
@@ -959,8 +966,8 @@ final class CLIToolsModel {
             guard let now = statuses.first(where: { $0.toolID == id }), range(now) == range(status),
                   CLIToolChangelog.readsForBreaking(now)
             else { continue }
-            let versions = CLIToolChangelog.breakingVersions(
-                in: notes, installed: status.installedVersion, latest: status.latestVersion)
+            let bounds = status.releaseNotesVersionBounds
+            let versions = CLIToolChangelog.breakingVersions(in: notes, installed: bounds.installed, latest: bounds.latest)
             breaking[id] = versions.isEmpty ? nil : versions
             breakingRead[id] = range(status)
         }
@@ -1773,20 +1780,25 @@ final class CLIToolsModel {
 
     // MARK: - Release notes
 
-    /// The release notes `status` reads, from its provider, kept for the session —
-    /// unless the kept copy predates its `latestVersion`: the channel moved on since
-    /// it was fetched, and the one section the reader most wants would be missing.
+    /// The release notes `status` reads, kept for the session. A missing latest
+    /// section usually triggers a re-fetch. Cursor re-fetches when either day
+    /// used to select its notes changes.
     func releaseNotes(for status: CLIToolStatus, force: Bool) async throws -> Changelog {
         let key = status.releaseNotesKey
-        if !force, let cached = releaseNotesCache[key],
-           status.latestVersion.map({ latest in cached.entries.contains { $0.version == latest } }) ?? true {
-            return cached
+        let bounds = status.releaseNotesVersionBounds
+        if !force, let cached = releaseNotesCache[key] {
+            if let cursorBounds = cached.cursorBounds {
+                if cursorBounds == bounds { return cached.changelog }
+            } else if bounds.latest.map({ version in cached.changelog.entries.contains { $0.version == version } }) ?? true {
+                return cached.changelog
+            }
         }
         guard let provider = providers.first(where: { $0.id == status.providerID }) else { throw NoProvider() }
         let changelog = try await RequestAttribution.withApp(Self.attributionID(status)) {
             try await provider.releaseNotes(for: status, force: force)
         }
-        releaseNotesCache[key] = changelog
+        releaseNotesCache[key] = CachedReleaseNotes(
+            changelog: changelog, cursorBounds: status.kind == .cursorAgent ? bounds : nil)
         return changelog
     }
 

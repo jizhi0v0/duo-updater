@@ -44,6 +44,7 @@ final class JunieSandbox {
         let contents = root.appendingPathComponent("Applications/junie.app/Contents")
         try write(contents.appendingPathComponent("MacOS/junie"), signer, executable: true)
         let plist: [String: Any] = [
+            "CFBundleIdentifier": "com.intellij.ml.llm.matterhorn.ej.app.cli.standalone",
             "CFBundleShortVersionString": bundleVersion ?? version, "CFBundleVersion": bundleVersion ?? version,
         ]
         try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
@@ -397,6 +398,36 @@ final class JunieSandbox {
         #expect(status.state == .unknown)
         #expect(status.withheld == .versionMismatch)
         #expect(status.oneClick == nil)
+    }
+
+    @Test func signedBundleAndItsPlatformJarRecoverAStaleFolder() async throws {
+        let box = try JunieSandbox()
+        try box.install("4100.10", channelFile: "release", jarChannel: nil)
+        try box.build("4100.10", bundleVersion: "4100.11", jarChannel: nil)
+        let app = box.data.appendingPathComponent("versions/4100.10/Applications/junie.app/Contents/app")
+        try box.write(app.appendingPathComponent("junie-release-4100.11-\(JunieRelease.platform()).jar"), "jar")
+        let executable = app.deletingLastPathComponent().appendingPathComponent("MacOS/junie")
+        try Data([0xcf, 0xfa, 0xed, 0xfe, HostArch.current == .arm64 ? 0x0c : 7, 0, 0, 1]).write(to: executable)
+        let scanner = JunieScanner(home: box.home, checkSignature: { _ in .vendor })
+        let scanned = try #require(scanner.scan().first)
+        let verified = scanner.withSignature(scanned)
+        let status = await Self.check("4171.7").status(of: verified, settings: .init(), busy: nil)
+        #expect(status.installedVersion == "4100.11")
+        #expect(status.oneClick != nil)
+        let equal = await Self.check("4100.11").status(of: verified, settings: .init(), busy: nil)
+        #expect(equal.state == .upToDate)
+        let untrusted = await Self.check().status(of: scanned.with(signature: .otherSigner), settings: .init(), busy: nil)
+        #expect(untrusted.withheld == .versionMismatch)
+        let foreign = box.home.appendingPathComponent("foreign/4100.10")
+        try FileManager.default.createDirectory(at: foreign, withIntermediateDirectories: true)
+        try box.current(foreign.path)
+        let redirected = try #require(scanner.scan().first)
+        #expect(redirected.problem == .bundleMismatch)
+        let refused = await Self.check("4171.7").status(of: redirected, settings: .init(), busy: nil)
+        #expect(refused.oneClick == nil)
+        try box.current(box.data.appendingPathComponent("versions/4100.10").path)
+        try box.write(app.appendingPathComponent("junie-eap-4100.11.jar"), "jar")
+        #expect(box.scanner.scan().first?.problem == .bundleMismatch)
     }
 
     @Test func problemsAreBrokenAndAFeedFailureIsChannelUnreadable() async {

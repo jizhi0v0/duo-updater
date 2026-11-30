@@ -93,7 +93,8 @@ import CryptoKit
         /// A real zip of the archive's shape, with an `install.sh` that copies
         /// the bundle it ships and repoints the launcher (the vendor's own two
         /// effects; the rest is codesign and locking). Blocking.
-        func archive(build: String = "6", leaves leavesBuild: String? = nil) async throws -> Data {
+        func archive(build: String = "6", leaves leavesBuild: String? = nil,
+                     directoryBuild: String? = nil) async throws -> Data {
             let version = "0.2.0"
             let leaves = leavesBuild ?? build
             let stem = "terminal-mac-\(version)-\(build)-macos-arm64"
@@ -111,7 +112,7 @@ import CryptoKit
                   esac
                 done
                 source_dir="${0%/*}"
-                destination="$prefix/lib/terminal-mac/\(version)-\(leaves)-\(TerminalMacTests.digest)"
+                destination="$prefix/lib/terminal-mac/\(version)-\(directoryBuild ?? leaves)-\(TerminalMacTests.digest)"
                 mkdir -p "$prefix/bin" "$prefix/lib/terminal-mac"
                 ditto "$source_dir/TerminalMac.app" "$destination/TerminalMac.app"
                 ln -sfn "$destination/TerminalMac.app/Contents/MacOS/terminal-mac" "$prefix/bin/terminal-mac"
@@ -192,9 +193,8 @@ import CryptoKit
         #expect(install.writable)
     }
 
-    /// Mutations: accept a plain file, a link outside the installer's layout, a
-    /// foreign bundle, a plist with no build, or a directory name that disagrees
-    /// with the bundle.
+    /// Mutations: accept a plain file, a link outside the installer's layout,
+    /// a foreign bundle, or a directory with a malformed release label.
     @Test func onlyTheInstallersLauncherIsItsOwn() throws {
         let box = try Sandbox()
         try box.install("0.2.0", build: "6")
@@ -218,8 +218,7 @@ import CryptoKit
         try box.install("0.2.0", build: "6", identifier: "com.example.something-else")
         #expect(box.scanner.scan().first?.problem == .foreignBundle)
 
-        // A directory name that says 5 while the bundle says 6.
-        try box.install("0.2.0", build: "6", directory: "0.2.0-5-\(TerminalMacTests.digest)")
+        try box.install("0.2.0", build: "6", directory: "0.2.0-5-arbitrary")
         #expect(box.scanner.scan().first?.problem == .notInstallerLayout)
     }
 
@@ -354,12 +353,13 @@ import CryptoKit
     /// newer version instead of the checked one; skip the argument.
     @Test func installsTheCheckedArchive() async throws {
         let box = try Sandbox()
-        try box.install("0.2.0", build: "5")
+        try box.install("0.2.0", build: "5", directory: "0.2.0-4-\(Self.digest)")
         let zip = try await box.archive(build: "6")
         let digest = SHA256.hash(data: zip).map { String(format: "%02x", $0) }.joined()
         let published = try box.published(build: "6", digest: digest)
         let status = await TerminalMacCheck(latest: { published }).status(
             of: try #require(box.scanner.scan().first), busy: nil)
+        #expect(status.installedVersion == "0.2.0 (5)")
         #expect(status.oneClick != nil)
 
         let updater = TerminalMacUpdater(
@@ -375,7 +375,28 @@ import CryptoKit
             .contains("/0.2.0-6-"))
         // The vendor's installer leaves the old copy where it was.
         #expect(FileManager.default.fileExists(atPath: box.library
-            .appendingPathComponent("0.2.0-5-\(Self.digest)").path))
+            .appendingPathComponent("0.2.0-4-\(Self.digest)").path))
+    }
+
+    @Test func aNewBundleMustStillLandInItsMatchingReleaseDirectory() async throws {
+        let box = try Sandbox()
+        try box.install("0.2.0", build: "5")
+        let zip = try await box.archive(build: "6", directoryBuild: "7")
+        let digest = SHA256.hash(data: zip).map { String(format: "%02x", $0) }.joined()
+        let published = try box.published(build: "6", digest: digest)
+        let status = await TerminalMacCheck(latest: { published }).status(
+            of: try #require(box.scanner.scan().first), busy: nil)
+        let updater = TerminalMacUpdater(
+            busy: { _ in nil }, scanner: box.scanner,
+            release: TerminalMacRelease(fetch: { _ in (box.release(build: "6", digest: digest), 200) }),
+            download: { _ in zip }, environment: { [:] })
+
+        let outcome = await updater.update(status)
+        #expect(box.scanner.scan().first?.build == "6")
+        guard case .failed = outcome else {
+            Issue.record("An installer that left a mismatched directory should fail the postcheck")
+            return
+        }
     }
 
     /// The row offered 0.2.0 (6); by the click, latest is 0.2.0 (7). The

@@ -75,7 +75,7 @@ public struct CodexUpdater: Sendable {
         _ status: CLIToolStatus, progress: @escaping @Sendable (String) -> Void = { _ in }
     ) async -> CLIToolUpdateOutcome {
         guard let command = status.oneClick, case .codex(let install) = status.detail,
-              let before = install.version, let target = install.target
+              let before = install.installedVersion, let target = install.target
         else { return .notOffered }
         let busy = self.busy
         if let running = await offCooperativePool({ busy(install) }) {
@@ -84,9 +84,10 @@ public struct CodexUpdater: Sendable {
         let settings = self.settings
         guard await offCooperativePool({ settings() }).checkForUpdates else { return .notOffered }
         let scanner = self.scanner
-        guard let now = await offCooperativePool({ scanner.scan().first.map(scanner.withSignature) }),
-              now.path == install.path, now.root == install.root, now.problem == nil, !now.quarantined,
-              now.version == before, now.target == target
+        guard let now = await scanner.checkedInstall(),
+              now.path == install.path, now.root == install.root, now.problem == nil || now.compiledVersion != nil, !now.quarantined,
+              now.installedVersion == before, now.version == install.version, now.binary == install.binary,
+              now.packageVersion == install.packageVersion, now.target == target
         else {
             return .failed(message: "not run: \(install.path) is no longer the Codex install that was checked", output: "")
         }
@@ -155,6 +156,9 @@ public struct CodexUpdater: Sendable {
         }
 
         let after = await offCooperativePool { scanner.scan().first.map(scanner.withSignature) }
+        if install.compiledVersion != nil, after?.target != target {
+            return .failed(message: "the installer did not select the checked Codex architecture", output: run.text)
+        }
         if let version = after?.version, version != offered, CodexRelease.compare(version, before) == .orderedDescending {
             return .failed(message: "The installer did not select the requested Codex version.", output: run.text)
         }

@@ -296,11 +296,18 @@ import Foundation
         #expect(ahead.oneClick == nil)
     }
 
-    /// Kills: dropping the receipt/run comparison.
-    @Test func runVersionMustMatchTheReceipt() async {
-        let status = await Self.status(Self.standalone(version: "0.12.20", receipt: "0.12.19"))
-        #expect(status.withheld == .versionMismatch)
-        #expect(status.oneClick == nil)
+    @Test func aSignedCopyUsesItsVersionWhenTheReceiptDrifts() async {
+        let status = await Self.status(Self.standalone(version: "0.13.4", receipt: "0.13.5"),
+                                       latest: "0.13.10")
+        #expect(status.installedVersion == "0.13.4")
+        #expect(status.latestVersion == "0.13.10")
+        #expect(status.state == .updateAvailable)
+        #expect(status.withheld == nil && status.oneClick != nil)
+        #expect(status.note?.contains("0.13.5") == true)
+
+        let current = await Self.status(Self.standalone(version: "0.13.10", receipt: "0.13.5"),
+                                        latest: "0.13.10")
+        #expect(current.state == .upToDate && current.oneClick == nil)
     }
 
     /// An unsigned file whose receipt names a signed release cannot be it.

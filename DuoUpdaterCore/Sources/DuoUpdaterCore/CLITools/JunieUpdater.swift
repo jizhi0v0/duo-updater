@@ -88,7 +88,7 @@ public struct JunieUpdater: Sendable {
     ) async -> CLIToolUpdateOutcome {
         guard let command = status.oneClick, case .junie(let install) = status.detail,
               let channel = install.channel, let installer = JunieRelease.installer(channel: channel),
-              let before = install.version
+              let before = install.bundleVersion
         else { return .notOffered }
         let busy = self.busy
         if let running = await offCooperativePool({ busy(install) }) {
@@ -105,8 +105,16 @@ public struct JunieUpdater: Sendable {
         if let pending = now.pendingUpdate {
             return .busy("Junie has downloaded \(pending) and installs it the next time it starts")
         }
-        if now.version != before {
+        if now.version != install.version || now.bundleVersion != before {
             return .busy("Junie is now \(now.version ?? "unreadable"), not the \(before) that was checked")
+        }
+
+        let recovering = install.version != before
+        if recovering {
+            guard let offered = status.latestVersion, JunieScanner.isBuild(offered),
+                  JunieRelease.compare(offered, before) == .orderedDescending, offered != now.version,
+                  await offCooperativePool({ scanner.withSignature(now).signature }) == .vendor
+            else { return .notOffered }
         }
 
         let script: Data
@@ -134,6 +142,8 @@ public struct JunieUpdater: Sendable {
         var environment = self.environment()
         // Pins and one-shot mode change what the installer does; neither is ours.
         for key in ["JUNIE_VERSION", "JUNIE_ONESHOT", "JUNIE_ONESHOT_VERSION_FILE"] { environment[key] = nil }
+        // Recovery must install into a directory distinct from the active build.
+        if recovering { environment["JUNIE_VERSION"] = status.latestVersion }
         environment["HOME"] = scanner.home.path
         environment["PATH"] = CLIToolCommandRunner.path(prefix: command.pathPrefix)
         // Its `mktemp` zip lands here, and goes with the directory.
@@ -153,6 +163,9 @@ public struct JunieUpdater: Sendable {
         }
 
         let after = await offCooperativePool { scanner.scan().first.map(scanner.withSignature) }
+        if recovering, after?.version != status.latestVersion {
+            return .failed(message: "the installer did not select the requested Junie build", output: run.text)
+        }
         return Self.verdict(after: after, before: before, channel: channel, output: run.text)
     }
 

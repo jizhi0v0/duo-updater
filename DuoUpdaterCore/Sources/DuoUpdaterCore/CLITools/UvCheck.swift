@@ -12,10 +12,9 @@ import Foundation
 ///    found it byte for byte the published release (`UvVerifier`). A copy found
 ///    not to be is withheld as `.unverified`, and stays so until the file
 ///    changes.
-/// 3. **What the file is must be what the receipt says.** `uv self update`
-///    trusts its own compiled version over the receipt's, so a disagreement does
-///    not misdirect the update — but it means the copy is not the release the
-///    receipt recorded, which is what the hash check compares against.
+/// 3. **The signed file supplies the version**, as in `uv self update`. The
+///    receipt identifies the install. Its version still identifies the archive
+///    to verify for an old unsigned copy.
 /// 4. **Never race an update already running** (`UvActivity`).
 ///
 /// uv has no auto-update and no setting that turns `self update` off, so there is
@@ -63,13 +62,14 @@ public struct UvCheck: Sendable {
     func status(
         of install: UvInstall, busy: UvActivity.Busy?, latest: () async throws -> String
     ) async -> CLIToolStatus {
+        var receiptNote: String?
         func verdict(
             _ state: CLIToolState, latest: String? = nil, oneClick: CLIToolCommand? = nil,
             note: String? = nil, withheld: CLIToolWithheld? = nil
         ) -> CLIToolStatus {
             CLIToolStatus(
                 kind: .uv, path: install.path, installedVersion: install.version, latestVersion: latest,
-                channel: nil, state: state, oneClick: oneClick, withheld: withheld, note: note,
+                channel: nil, state: state, oneClick: oneClick, withheld: withheld, note: note ?? receiptNote,
                 releaseNotesKey: UvChangelog.releaseNotesKey(installed: install.version),
                 detail: .uv(install))
         }
@@ -108,8 +108,7 @@ public struct UvCheck: Sendable {
                 return verdict(.unknown, note: "uv --version printed no version", withheld: .versionUnreadable)
             }
             if let receipt = install.receiptVersion, receipt != ran {
-                return verdict(.unknown, note: "the file is uv \(ran) but its install receipt says \(receipt)",
-                               withheld: .versionMismatch)
+                receiptNote = "the file is uv \(ran) but its install receipt says \(receipt)"
             }
             installed = ran
         } else if install.needsHash {

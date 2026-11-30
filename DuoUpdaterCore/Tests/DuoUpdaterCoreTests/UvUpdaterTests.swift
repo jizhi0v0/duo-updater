@@ -245,6 +245,30 @@ import CryptoKit
         #expect(lines.all.contains { $0.hasPrefix("success: Upgraded uv from v0.9.18 to v0.12.21!") })
     }
 
+    @Test func selfUpdateRepairsASignedCopiesStaleReceipt() async throws {
+        let box = try Sandbox()
+        try box.install(version: "0.12.19", signer: "vendor", selfUpdate: box.installerBody(to: "0.12.21"))
+        try box.receipt("0.12.20")
+        let status = try await box.status()
+        let outcome = await updater(box).update(status)
+        #expect(outcome == .updated(version: "0.12.21"))
+        #expect(box.ran)
+        #expect(UvReceipt.read(home: box.home)?.version == "0.12.21")
+    }
+
+    @Test func aSuccessfulExitWithTheSameVersionIsNotAnUpdate() async throws {
+        let box = try Sandbox()
+        try box.install(version: "0.12.20", signer: "vendor",
+                        selfUpdate: "echo ran > '\(box.root.path)/ARGS'; exit 0")
+        let outcome = await updater(box).update(try await box.status())
+        #expect(box.ran)
+        guard case .failed(let message, _) = outcome else {
+            Issue.record("A successful invocation without an upgrade was reported as \(outcome)")
+            return
+        }
+        #expect(message.contains("0.12.20"))
+    }
+
     /// An unsigned copy is compared with the published release before it runs,
     /// and the answer is remembered for the files as they were.
     @Test func unsignedCopyIsVerifiedAgainstTheReleaseFirst() async throws {

@@ -56,6 +56,8 @@ public struct JunieInstall: Sendable, Equatable, Codable {
         case channelUnknown
         /// The `channel` file and the jar's name disagree.
         case channelConflict
+        /// Its version label differs and the local bundle or channel cannot be independently identified.
+        case bundleMismatch
     }
 
     /// The launcher, `~/.local/bin/junie`: the row's identity.
@@ -222,9 +224,26 @@ public struct JunieScanner: Sendable {
         guard fm.isExecutableFile(atPath: app.appendingPathComponent("Contents/MacOS/junie").path) else {
             return broken(.appMissing, version: version)
         }
-        let bundleVersion = Self.bundleVersion(of: app)
+        let info = Self.bundleInfo(of: app)
+        let bundleVersion = info?.version
         let fromFile = Self.channelFile(in: root)
-        let fromJar = Self.jarChannel(in: app, version: version)
+        let drift = bundleVersion != version
+        let fromJar = bundleVersion.flatMap { Self.jarChannel(in: app, version: $0) }
+        if drift {
+            // Only the signed Junie bundle and its own build's jar can establish the
+            // active channel when the installer's directory label is stale.
+            guard let dataRoot = CLIToolProcesses.realpath(dataDirectory.path) else { return broken(.bundleMismatch, version: version) }
+            let expectedRoot = "\(dataRoot)/versions/\(version)"
+            guard let bundleVersion, Self.isBuild(bundleVersion), fromJar != nil,
+                  info?.identifier == "com.intellij.ml.llm.matterhorn.ej.app.cli.standalone",
+                  ClaudeCodeRelease.platform(of: app.appendingPathComponent("Contents/MacOS/junie"))
+                    == (HostArch.current == .arm64 ? "darwin-arm64" : "darwin-x64"),
+                  CLIToolProcesses.realpath(current.path) == expectedRoot,
+                  CLIToolProcesses.realpath(app.path) == expectedRoot + "/Applications/junie.app",
+                  launcher.deletingLastPathComponent().resolvingSymlinksInPath()
+                    .appendingPathComponent("junie").path == launcher.resolvingSymlinksInPath().path
+            else { return broken(.bundleMismatch, version: version) }
+        }
         let channel: String?
         let problem: JunieInstall.Problem?
         switch (fromFile, fromJar) {
@@ -262,11 +281,12 @@ public struct JunieScanner: Sendable {
         return nil
     }
 
-    static func bundleVersion(of app: URL) -> String? {
+    static func bundleInfo(of app: URL) -> (version: String?, identifier: String?)? {
         guard let data = try? Data(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         else { return nil }
-        return (plist["CFBundleShortVersionString"] as? String) ?? (plist["CFBundleVersion"] as? String)
+        return ((plist["CFBundleShortVersionString"] as? String) ?? (plist["CFBundleVersion"] as? String),
+                plist["CFBundleIdentifier"] as? String)
     }
 
     /// `<build>/channel`, trimmed; nil when absent or empty.
@@ -282,12 +302,13 @@ public struct JunieScanner: Sendable {
     /// this very build counts.
     static func jarChannel(in app: URL, version: String) -> String? {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: app.appendingPathComponent("Contents/app").path)) ?? []
-        let suffix = "-\(version).jar"
-        for name in names.sorted() where name.hasPrefix("junie-") && name.hasSuffix(suffix) {
+        let suffixes = ["-\(version).jar", "-\(version)-\(JunieRelease.platform()).jar"]
+        let channels = Set(names.compactMap { name -> String? in
+            guard name.hasPrefix("junie-"), let suffix = suffixes.first(where: { name.hasSuffix($0) }) else { return nil }
             let channel = String(name.dropFirst("junie-".count).dropLast(suffix.count))
-            if isChannelName(channel) { return channel }
-        }
-        return nil
+            return isChannelName(channel) ? channel : nil
+        })
+        return channels.count == 1 ? channels.first : nil
     }
 
     static func isChannelName(_ s: String) -> Bool {

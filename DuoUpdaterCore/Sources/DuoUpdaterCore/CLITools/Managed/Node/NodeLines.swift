@@ -195,9 +195,10 @@ public enum NodeChangelog {
 
     /// One entry per release section that yields any change, newest first;
     /// nil when there is none.
-    public static func parse(_ markdown: String) -> Changelog? {
-        let entries = sections(markdown).compactMap { section in
-            GitHubMarkdownParser.parse(body: section.body.joined(separator: "\n"), version: section.version, date: section.date)?
+    public static func parse(_ markdown: String, version: String? = nil) -> Changelog? {
+        let entries = sections(markdown).compactMap { section -> Changelog.Entry? in
+            guard version == nil || section.version == version else { return nil }
+            return GitHubMarkdownParser.parse(body: section.body.joined(separator: "\n"), version: section.version, date: section.date)?
                 .entries.first
         }
         return entries.isEmpty ? nil : Changelog(entries: entries, itemSyntax: .markdown)

@@ -12,9 +12,64 @@ struct BrewTraditionalChangelogTests {
         let text: String
     }
 
+    private static let pangoNotes = """
+        Overview of changes in 1.58.2, 05-08-2026
+        =========================================
+
+        * No changes
+
+        Overview of changes in 1.58.1, 03-08-2026
+        =========================================
+
+        * Require harfbuzz 11
+        * Require glib 2.88
+        """
+
     // Use adjacent releases with the same numeric prefix to exercise both
     // matching the requested header and stopping at the next release.
     static let samples: [Sample] = [
+        .init(formula: .glib, version: "2.90.2", date: "2026-11-25",
+              items: ["Various security fixes", "#4078 Deadlock getting various singletons during `GNetworkMonitorNetlink.can_reach_async()` with `GProxyResolverGnome` (Thomas Hebb)",
+                      "Portuguese (Hugo Carvalho)"],
+              content: [.note("Various security fixes"), .heading("Bugs fixed"),
+                        .note("#4078 Deadlock getting various singletons during `GNetworkMonitorNetlink.can_reach_async()` with `GProxyResolverGnome` (Thomas Hebb)"),
+                        .heading("Translation updates"), .note("Portuguese (Hugo Carvalho)")], text: """
+              Overview of changes in GLib 2.90.2, 2026-11-25
+              ==============================================
+
+              * Various security fixes
+
+              * Bugs fixed:
+                - #4078 Deadlock getting various singletons during
+                  `GNetworkMonitorNetlink.can_reach_async()` with `GProxyResolverGnome`
+                  (Thomas Hebb)
+
+              * Translation updates:
+                - Portuguese (Hugo Carvalho)
+              """),
+        .init(formula: .gdkPixbuf, version: "2.44.8", date: nil,
+              items: ["glycin: Support x-/y-dpi options for png, tiff and jpeg", "Translation updates"], text: """
+              2.44.8
+              ======
+
+              - glycin: Support x-/y-dpi options for png, tiff and jpeg
+              - Translation updates
+
+              2.44.7
+              ===
+              - glycin: Fix the build on 32bit
+              """),
+        .init(formula: .gdkPixbuf, version: "2.40.0", date: nil,
+              items: ["Allow creating a GdkPixbuf instance without any property [Federico Mena Quintero, #91]"], text: """
+              2.40.0 (stable)
+              ===
+
+               - Allow creating a GdkPixbuf instance without any property [Federico Mena
+                 Quintero, #91]
+              """),
+        .init(formula: .pango, version: "1.58.2", date: "05-08-2026", items: ["No changes"], text: pangoNotes),
+        .init(formula: .pango, version: "1.58.1", date: "03-08-2026",
+              items: ["Require harfbuzz 11", "Require glib 2.88"], text: pangoNotes),
         .init(formula: .librsvg, version: "2.63.4", date: nil,
               items: ["Read the EXIF orientation and apply image-orientation. In some cases set the style on the image element.",
                       "Honor the <image> tag."], text: """
@@ -224,6 +279,9 @@ struct BrewTraditionalChangelogTests {
     @Test func usesOfficialFilesAndBrowserPages() throws {
         let svg = try #require(BrewCLIChangelog.librsvg.document(version: "2.63.4"))
         #expect(svg.source.absoluteString == "https://download.gnome.org/sources/librsvg/2.63/librsvg-2.63.4.news")
+
+        let priorPango = try #require(BrewCLIChangelog.pango.document(version: "1.58.1"))
+        #expect(priorPango.source.absoluteString == "https://download.gnome.org/sources/pango/1.58/pango-1.58.2.news")
 
         let wget = try #require(BrewCLIChangelog.wget.document(version: "1.25.0"))
         #expect(wget.source.absoluteString == "https://cgit.git.savannah.gnu.org/cgit/wget.git/plain/NEWS?h=v1.25.0")

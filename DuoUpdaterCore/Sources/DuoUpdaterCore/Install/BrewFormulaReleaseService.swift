@@ -43,6 +43,7 @@ public actor BrewFormulaReleaseService {
     private enum DedicatedNotes {
         case azureCLI
         case gradle
+        case node
         case cpython
         case qemu
         case socat
@@ -62,6 +63,8 @@ public actor BrewFormulaReleaseService {
                 self = .project(.openJDK)
             } else if name == "gradle" || name.wholeMatch(of: /gradle@[0-9]+/) != nil {
                 self = .gradle
+            } else if name == "node" || name.wholeMatch(of: /node@[0-9]+/) != nil {
+                self = .node
             } else if name == "python" || name.wholeMatch(of: /python@3\.[0-9]+/) != nil {
                 self = .cpython
             } else if name.wholeMatch(of: /go@[0-9]+\.[0-9]+/) != nil {
@@ -80,7 +83,7 @@ public actor BrewFormulaReleaseService {
         var supportsCask: Bool {
             switch self {
             case .azureCLI, .zulu: return true
-            case .gradle, .cpython, .qemu, .socat: return false
+            case .gradle, .node, .cpython, .qemu, .socat: return false
             case .project(let project): return project.kind == .cask
             }
         }
@@ -107,6 +110,15 @@ public actor BrewFormulaReleaseService {
                 guard kind == .formula, let page = GradleChangelog.source(for: upstream) else { return nil }
                 return BrewChangelogDocument(source: page, page: page, notFoundPage: GradleChangelog.releases) {
                     GradleChangelog.parse($0, version: upstream)
+                }
+            case .node:
+                let upstream = BrewFormulaReleaseService.upstreamVersion(version)
+                guard kind == .formula, let parsed = NpmVersion(upstream), parsed.prerelease.isEmpty,
+                      parsed.description == upstream,
+                      let page = URL(string: "https://nodejs.org/en/blog/release/v\(upstream)")
+                else { return nil }
+                return BrewChangelogDocument(source: NodeChangelog.source(major: parsed.major), page: page) {
+                    NodeChangelog.parse($0, version: upstream)
                 }
             case .cpython:
                 let upstream = BrewFormulaReleaseService.upstreamVersion(version)
@@ -136,7 +148,7 @@ public actor BrewFormulaReleaseService {
     /// Fetch large archives and multi-request notes only when the user opens them.
     public nonisolated static func prefetchesUncachedNotes(for name: String) -> Bool {
         switch DedicatedNotes(name: name) {
-        case .cpython?, .qemu?, .socat?: return false
+        case .node?, .cpython?, .qemu?, .socat?: return false
         default: return true
         }
     }
@@ -145,7 +157,7 @@ public actor BrewFormulaReleaseService {
     /// that the structured summary cannot carry.
     public nonisolated static func linksToOfficialNotes(for name: String) -> Bool {
         switch DedicatedNotes(name: name) {
-        case .gradle?, .cpython?, .qemu?, .socat?, .zulu?, .project?: return true
+        case .gradle?, .node?, .cpython?, .qemu?, .socat?, .zulu?, .project?: return true
         default: return false
         }
     }

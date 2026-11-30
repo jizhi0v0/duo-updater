@@ -1192,13 +1192,14 @@ struct WorkbenchWindowView: View {
             candidate.kind == BrewOutdatedFormula.Kind.formula && candidate.name == owner.name
         } : nil
         if let formula {
-            let title = formula.availableVersion.map { "→ \($0)" } ?? String(localized: "Homebrew")
+            let ownerName = "Homebrew"
+            let title = formula.availableVersion.map { "→ \($0)" } ?? ownerName
             Button(action: { revealHomebrewFormula(formula, prefix: owner.prefix) }) {
                 Label(title, systemImage: "arrow.up.right.square")
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel(Text("Homebrew"))
-            .help("Homebrew")
+            .accessibilityLabel(Text(verbatim: ownerName))
+            .help(ownerName)
         }
     }
 

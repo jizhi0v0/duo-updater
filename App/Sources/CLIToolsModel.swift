@@ -1821,9 +1821,15 @@ final class CLIToolsModel {
             }
             return cached.changelog
         }
-        if !force, !isCursor, let cached = releaseNotesCache[key],
-           bounds.latest.map({ version in cached.entries.contains { $0.version == version } }) ?? true {
-            return cached
+        if !force, !isCursor, let cached = releaseNotesCache[key] {
+            // A local Cargo install has no latest version. Its exact release can
+            // become readable after GitHub sign-in or when the tag is published.
+            let wanted: String? = if case .gitHubRelease(_, _, _, let version) = status.managedItem?.notes {
+                version
+            } else { bounds.latest }
+            if wanted.map({ version in cached.entries.contains { $0.version == version } }) ?? true {
+                return cached
+            }
         }
 
         guard let provider = providers.first(where: { $0.id == status.providerID }) else { throw NoProvider() }

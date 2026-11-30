@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 @testable import DuoUpdaterCore
@@ -62,6 +63,7 @@ struct CargoAdapterTests {
         var host: CargoAdapter.Host {
             CargoAdapter.Host(
                 contents: { path in self.lock.withLock { self.files[path] } },
+                manifestContents: { path in self.lock.withLock { self.files[path] } },
                 resolve: { path in self.lock.withLock { self.links[path] } },
                 rustup: { home in
                     #expect(home == CargoAdapterTests.root)
@@ -138,6 +140,17 @@ struct CargoAdapterTests {
 
         host.files[manifest] = Data("""
         [package]
+        authors = [
+            "An author",
+        ]
+        name = "tuic-client"
+        repository = 'git@github.com:EAimTY/tuic.git'
+        """.utf8)
+        let ssh = await adapter.scan()
+        #expect(ssh.items.first { $0.key == "tuic-client" }?.notes == tuic.notes)
+
+        host.files[manifest] = Data("""
+        [package]
         name = "tuic-client"
         repository = "https://github.com/another-owner/tuic"
         [package.metadata]
@@ -147,6 +160,91 @@ struct CargoAdapterTests {
         let fork = try #require(rescanned.items.first { $0.key == "tuic-client" })
         #expect(fork.notes == nil)
         #expect(rescanned.states[fork.identity] != scan.states[tuic.identity])
+    }
+
+    @Test func localCheckoutSuppliesOnlyAnExactReleaseForItsOwnPackage() async throws {
+        let host = try FakeHost()
+        let record = Self.root + "/.crates.toml"
+        let file = "/work/local tool/Cargo.toml"
+        let source = "path+file:///work/local%20tool"
+        func track(_ source: String, version: String = "1.2.3") {
+            host.files[record] = Data("""
+            [v1]
+            "local-tool \(version) (\(source))" = ["local-tool"]
+            """.utf8)
+        }
+        func write(_ text: String) { host.files[file] = Data(text.utf8) }
+
+        track(source)
+        let manifest = """
+        [package] # this checkout has moved on since cargo install
+        name = "local-tool"
+        version = "1.3.0"
+        authors = [
+            "Author [maintainer]", # another ] is only a comment
+        ]
+        repository = 'https://github.com/example/local-tool.git/' # upstream
+        keywords = [
+            "release",
+        ]
+        [package.metadata]
+        repository = "https://github.com/unrelated/local-tool"
+        """
+        write(manifest)
+        let adapter = Self.adapter(host)
+        let scan = await adapter.scan()
+        let item = try #require(scan.items.first)
+        #expect(item.notes == .gitHubRelease(owner: "example", repo: "local-tool", tag: "v1.2.3", version: "1.2.3"))
+        #expect(CargoAdapter.notIndexed(item) != nil)
+        #expect(ManagedCheck.releaseNotesKey(item).hasSuffix("|example/local-tool@v1.2.3"))
+        write(manifest.replacingOccurrences(of: "github.com/example/", with: "github.com/moved/"))
+        let moved = await adapter.scan()
+        #expect(moved.states[item.identity] != scan.states[item.identity])
+
+        for unproved in [
+            manifest.replacingOccurrences(of: #"name = "local-tool""#, with: #"name = "another-tool""#),
+            manifest.replacingOccurrences(of: "/local-tool.git/", with: "/monorepo"),
+            manifest.replacingOccurrences(of: "//github.com/", with: "//git.example/"),
+            manifest.replacingOccurrences(of: "repository = 'https://github.com/example/local-tool.git/'", with: "repository.workspace = true"),
+            "description = \"\"\"\n" + manifest + "\n\"\"\"",
+            "[package]\nmetadata = {\nname = 'local-tool',\nrepository = 'https://github.com/example/local-tool'\n}",
+            "[package]\nname = 'local-tool'\n[package.metadata]\nrepository = 'https://github.com/example/local-tool'",
+        ] {
+            write(unproved)
+            let rescanned = await adapter.scan()
+            #expect(rescanned.items.count == 1 && rescanned.items.first?.notes == nil)
+        }
+        write(manifest)
+        for (origin, version) in [(source, "1.2.3-rc.1"), ("path+file://server/work/local%20tool", "1.2.3"),
+                                  ("git+https://github.com/example/local-tool#deadbeef", "1.2.3")] {
+            track(origin, version: version)
+            let rescanned = await adapter.scan()
+            #expect(rescanned.items.count == 1 && rescanned.items.first?.notes == nil)
+        }
+    }
+
+    @Test func liveLocalScanSkipsOversizedAndNonregularManifests() async throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let cargo = home.appending(path: ".cargo")
+        try FileManager.default.createDirectory(at: cargo, withIntermediateDirectories: true)
+        try Data("""
+        [v1]
+        "sample 1.0.0 (path+\(home.absoluteString))" = ["sample"]
+        """.utf8).write(to: cargo.appending(path: ".crates.toml"))
+        let manifest = home.appending(path: "Cargo.toml")
+        let text = "[package]\nname = 'sample'\nrepository = 'https://github.com/example/sample'\n"
+        try Data(text.utf8).write(to: manifest)
+        let adapter = CargoAdapter(home: home)
+        let normal = await adapter.scan()
+        #expect(normal.items.first?.notes == .gitHubRelease(owner: "example", repo: "sample", tag: "v1.0.0", version: "1.0.0"))
+        try Data((text + "#" + String(repeating: "x", count: 300_000)).utf8).write(to: manifest)
+        let oversized = await adapter.scan()
+        #expect(oversized.items.count == 1 && oversized.items.first?.notes == nil)
+        try FileManager.default.removeItem(at: manifest)
+        try #require(mkfifo(manifest.path, 0o600) == 0)
+        let fifo = await adapter.scan()
+        #expect(fifo.items.count == 1 && fifo.items.first?.notes == nil)
     }
 
     /// v1 names every package, its binaries on one line or several; v2 adds

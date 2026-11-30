@@ -2162,6 +2162,29 @@ struct CLIToolsModelTests {
         #expect(await notes.fetches == 2)
     }
 
+    @Test func reopensAnEmptyExactReleaseAndThenKeepsThePublishedNotes() async throws {
+        let item = ManagedItem(
+            descriptor: CargoAdapter.descriptor, root: "/cargo", key: "sample", name: "sample",
+            installPath: "/cargo/bin/sample", shape: .package, installed: "1.2.3",
+            backend: "path+file:///work/sample",
+            notes: .gitHubRelease(owner: "example", repo: "sample", tag: "v1.2.3", version: "1.2.3"))
+        let status = CLIToolStatus(kind: .managed, path: item.installPath, installedVersion: item.installed,
+                                   latestVersion: nil, channel: nil, state: .unknown, oneClick: nil, withheld: nil,
+                                   note: nil, detail: .managed(item))
+        let notes = FakeNotes(Changelog(entries: []))
+        let cargo = FakeProvider(kind: .managed, checker: FakeCheck([(Self.report(.managed, [status]), nil)]),
+                                 notes: notes, providerID: status.providerID)
+        let model = Self.model([cargo])
+        let first = try await model.releaseNotes(for: status, force: false)
+        #expect(first.entries.isEmpty)
+        let published = Changelog(entries: [.init(version: "1.2.3", date: nil, items: ["Fixed a bug"])])
+        await notes.publish(published)
+        let second = try await model.releaseNotes(for: status, force: false)
+        let third = try await model.releaseNotes(for: status, force: false)
+        #expect(second == published && third == published)
+        #expect(await notes.fetches == 2)
+    }
+
     /// Mutations: require a section for Cursor's latest build day, never revisit
     /// a lagging feed, or ignore one day when deciding whether to reuse it.
     @Test func cursorReleaseNotesCacheReusesHistoryWhileNotesLag() async throws {

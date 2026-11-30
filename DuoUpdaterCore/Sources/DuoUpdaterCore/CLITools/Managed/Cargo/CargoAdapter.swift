@@ -41,6 +41,8 @@ public struct CargoAdapter: ManagerAdapter {
     struct Host: Sendable {
         /// A file's bytes, nil when there is none. Blocking.
         var contents: @Sendable (String) -> Data?
+        /// A local source checkout's bounded, regular Cargo.toml. Blocking.
+        var manifestContents: @Sendable (String) -> Data?
         /// The path with every link followed; nil when nothing is there.
         var resolve: @Sendable (String) -> String?
         /// rustup's binary under a cargo home, hashed (`RustScanner.rustup`). Blocking.
@@ -55,6 +57,7 @@ public struct CargoAdapter: ManagerAdapter {
 
         init(
             contents: @escaping @Sendable (String) -> Data?,
+            manifestContents: @escaping @Sendable (String) -> Data?,
             resolve: @escaping @Sendable (String) -> String?,
             rustup: @escaping @Sendable (String) -> RustScanner.Rustup?,
             toolchain: @escaping @Sendable (String) -> String?,
@@ -63,6 +66,7 @@ public struct CargoAdapter: ManagerAdapter {
             processes: @escaping @Sendable () -> [NpmActivity.Process]
         ) {
             self.contents = contents
+            self.manifestContents = manifestContents
             self.resolve = resolve
             self.rustup = rustup
             self.toolchain = toolchain
@@ -72,7 +76,8 @@ public struct CargoAdapter: ManagerAdapter {
         }
 
         static let live = Host(
-            contents: NvmNodeAdapter.Host.live.contents, resolve: NvmNodeAdapter.Host.live.resolve,
+            contents: NvmNodeAdapter.Host.live.contents, manifestContents: LocalCargoManifest.read,
+            resolve: NvmNodeAdapter.Host.live.resolve,
             rustup: { RustScanner(cargoHome: URL(fileURLWithPath: $0), rustupHome: URL(fileURLWithPath: "/")).rustup() },
             toolchain: { CargoAdapter.defaultToolchainVersion(rustupHome: $0) },
             identify: { sha256, triple, claimed in
@@ -116,7 +121,7 @@ public struct CargoAdapter: ManagerAdapter {
             for package in packages {
                 let byBinstall = binstalled.contains("\(package.name) \(package.version)")
                 let item = Self.item(package, root: root, descriptor: descriptor, byBinstall: byBinstall,
-                                     contents: host.contents)
+                                     contents: host.manifestContents)
                 items.append(item)
                 states[item.identity] = [package.version, package.source, package.features.joined(separator: "+"),
                                          package.allFeatures ? "all" : "-", package.noDefaultFeatures ? "nodefault" : "-",
@@ -235,7 +240,15 @@ public struct CargoAdapter: ManagerAdapter {
     }
 
     public func releaseNotes(for item: ManagedItem, force: Bool) async throws -> Changelog {
-        try await ManagedNotes.fetch(item.notes, force: force)
+        do {
+            return try await ManagedNotes.fetch(item.notes, force: force)
+        } catch CLIToolReleaseNotesError.http(404) {
+            // Same-name local repositories may have no release tagged v<version>.
+            guard case .gitHubRelease(_, let repo, _, _) = item.notes,
+                  repo.lowercased() == item.key.lowercased(),
+                  case .path = CrateTracker.origin(of: item.backend ?? "") else { throw CLIToolReleaseNotesError.http(404) }
+            return Changelog(entries: [])
+        }
     }
 
     // MARK: - The parts
@@ -284,28 +297,35 @@ public struct CargoAdapter: ManagerAdapter {
 
     private static func notes(for package: CrateTracker.Package, contents: (String) -> Data?) -> ManagedItem.NotesSource? {
         if package.origin == .cratesIO { return .crate(package.name) }
-        guard package.name == "hexyl" || package.name == "tuic-client",
-              package.version.wholeMatch(of: /[0-9]+(?:\.[0-9]+){2}/) != nil else { return nil }
-        let repositoryURL: String?
+        guard let version = NpmVersion(package.version), !version.isPrerelease,
+              version.description == package.version else { return nil }
+        let repository: NpmChangelog.Repository
         switch package.origin {
-        case .git(let remote):
+        case .git(let remote) where package.name == "hexyl" || package.name == "tuic-client":
             var url = URLComponents(string: remote)
             url?.query = nil
-            repositoryURL = url?.string
-        case .path(let location) where package.name == "tuic-client":
-            guard let url = URL(string: location), url.isFileURL, url.host?.isEmpty ?? true,
-                  let data = contents(url.appendingPathComponent("Cargo.toml").path) else { return nil }
-            let lines = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline)
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-            let packageSection = lines.drop(while: { $0 != "[package]" }).dropFirst()
-                .prefix(while: { !$0.hasPrefix("[") })
-            repositoryURL = packageSection.lazy.compactMap {
-                $0.firstMatch(of: /^repository\s*=\s*["']([^"']+)["']/).map { String($0.1) }
-            }.first
+            guard let upstream = NpmChangelog.gitHubRepository(url?.string) else { return nil }
+            repository = upstream
+        case .path(let location):
+            guard let local = URLComponents(string: location), local.scheme == "file",
+                  local.host?.isEmpty != false, local.user == nil, local.password == nil, local.port == nil,
+                  local.query == nil, local.fragment == nil, local.path.hasPrefix("/"),
+                  !local.path.hasPrefix("//"), !local.path.utf8.contains(0),
+                  let url = local.url, let data = contents(url.appendingPathComponent("Cargo.toml").path),
+                  let raw = LocalCargoManifest.repositoryURL(in: data, package: package.name),
+                  let upstream = NpmChangelog.gitHubRepository(raw.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+            else { return nil }
+            // The known TUIC aliases below already identify the upstream, including
+            // SSH remotes. A generic crate needs an explicit HTTPS repository URL.
+            if package.name != "tuic-client" {
+                guard raw.wholeMatch(of: /https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._-]*\/?/) != nil,
+                      upstream.name.lowercased() == package.name.lowercased() else { return nil }
+                return .gitHubRelease(owner: upstream.owner, repo: upstream.name, tag: "v" + package.version, version: package.version)
+            }
+            repository = upstream
         default:
             return nil
         }
-        guard let repository = NpmChangelog.gitHubRepository(repositoryURL) else { return nil }
         switch (package.name, repository.owner.lowercased(), repository.name.lowercased()) {
         case ("hexyl", "sharkdp", "hexyl"):
             return .gitHubRelease(owner: "sharkdp", repo: "hexyl", tag: "v" + package.version, version: package.version)

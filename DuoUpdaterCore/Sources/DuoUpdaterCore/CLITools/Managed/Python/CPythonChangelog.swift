@@ -37,10 +37,11 @@ struct CPythonChangelog {
         let recipe = ChangelogRecipe(
             bundleID: "cpython", source: source,
             entryPattern: #"<h2\b[^>]*>\s*Python (?<version>"# + versionPattern
-                + #") (?:final|(?<title>release candidate [0-9]+))(?:<a\b[^>]*>[^<]*</a>)?</h2>\s*"#
+                + #")(?: (?:final|(?<title>release candidate [0-9]+)))?(?:<a\b[^>]*>[^<]*</a>)?</h2>\s*"#
                 + #"(?:<p><em>Release date:\s*(?<date>[^<]+)</em></p>)?"#
                 + #"(?<body>.*?)(?=<h2\b|</(?:main|article|body)>|\z)"#,
             itemPatterns: [Self.listItemPattern, #"<p\b[^>]*>(?<item>.*?)</p>"#],
+            decodeEntities: false,
             maxEntries: nil,
             headingPattern: #"<h3\b[^>]*>\s*(?<heading>[^<]+)"#)
         guard let log = ChangelogExtractor.extract(from: html, using: recipe) else { return nil }
@@ -59,14 +60,26 @@ struct CPythonChangelog {
                 }
             }
             return Changelog.Entry(
-                version: freeThreaded ? final.version + "t" : final.version, date: final.date,
-                items: final.items + stages.flatMap(\.items), content: content)
+                version: freeThreaded ? final.version + "t" : final.version, date: final.date.map(Self.decodeHTMLText),
+                items: (final.items + stages.flatMap(\.items)).map(Self.decodeHTMLText), content: content.map {
+                    switch $0 {
+                    case .heading(let text): return .heading(Self.decodeHTMLText(text))
+                    case .note(let text): return .note(Self.decodeHTMLText(text))
+                    case .image: return $0
+                    }
+                })
         }
         return finals.isEmpty ? nil : Changelog(entries: finals)
     }
 
     private static func blocks(_ entry: Changelog.Entry) -> [Changelog.Entry.Block] {
         entry.content.isEmpty ? entry.items.map(Changelog.Entry.Block.note) : entry.content
+    }
+
+    private static func decodeHTMLText(_ text: String) -> String {
+        // The generic recipe decoder also reads JSON escapes. Python's
+        // changelog names literal escapes such as \u2028 in code examples.
+        ChangelogExtractor.collapseWhitespace(ChangelogExtractor.decodeHTMLEntities(text))
     }
 
     static func archive(installed: String?, latest: String?) -> Self? {

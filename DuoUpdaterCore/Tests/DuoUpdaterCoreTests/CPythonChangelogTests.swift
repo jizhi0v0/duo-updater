@@ -130,6 +130,32 @@ struct CPythonChangelogTests {
         #expect(history.entries.last?.items == ["Prior patch fix.", "Prior patch candidate fix."])
     }
 
+    @Test func recognizesLegacyFinalHeadingsWithoutASuffix() throws {
+        let archive = try #require(CPythonChangelog(version: "3.6.2"))
+        let entry = try #require(archive.parse("""
+            <h2>Python 3.6.2<a class="headerlink" href="#python-3-6-2">¶</a></h2>
+            <p><em>Release date: 2017-07-17</em></p>
+            <ul><li>No changes since release candidate 2</li></ul>
+            <h2>Python 3.6.1</h2>
+            <ul><li>Older patch changes.</li></ul>
+            """)?.entries.first)
+        #expect(entry.version == "3.6.2")
+        #expect(entry.date == "2017-07-17")
+        #expect(entry.items == ["No changes since release candidate 2"])
+    }
+
+    @Test func keepsPythonUnicodeEscapesLiteralWhileDecodingHTMLEntities() throws {
+        let archive = try #require(CPythonChangelog(version: "3.12.4"))
+        let entry = try #require(archive.parse(#"""
+            <h2>Python 3.12.4 final</h2>
+            <h3>Core &amp; Builtins</h3>
+            <ul><li><p>Handle separators <code>\u2028</code> &amp; <code>\u2029</code>.</p></li></ul>
+            """#)?.entries.first)
+        let note = #"Handle separators \u2028 & \u2029."#
+        #expect(entry.items == [note])
+        #expect(entry.content == [.heading("Core & Builtins"), .note(note)])
+    }
+
     @Test func pythonUpdatesDeferArchiveDownloadsUntilTheNotesPaneOpens() {
         let item = ManagedItem(
             descriptor: UvPythonAdapter.descriptor, root: "/uv", key: "cpython-3.11-macos-aarch64-none",

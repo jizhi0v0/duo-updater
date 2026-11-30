@@ -305,6 +305,19 @@ struct BrewTraditionalChangelogTests {
         #expect(missing.parse(sample.text) == nil)
     }
 
+    @Test func indentedGlibItemKeepsItsTrailingColon() throws {
+        let document = try #require(BrewCLIChangelog.glib.document(version: "2.90.2"))
+        let notes = document.parse("""
+            Overview of changes in GLib 2.90.2
+            ==================================
+
+            * Bugs fixed:
+              - Preserve a trailing colon:
+              - Another issue
+            """)
+        #expect(notes?.entries.first?.items == ["Preserve a trailing colon:", "Another issue"])
+    }
+
     @Test func usesOfficialFilesAndBrowserPages() throws {
         let svg = try #require(BrewCLIChangelog.librsvg.document(version: "2.63.4"))
         #expect(svg.source.absoluteString == "https://download.gnome.org/sources/librsvg/2.63/librsvg-2.63.4.news")

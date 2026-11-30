@@ -74,7 +74,7 @@ extension BrewCLIChangelog {
             gnomeNews(archiveVersion), version: version,
             like: #"(?m)^"# + header + #"[ \t]*\r?\n(?:=+[ \t]*\r?\n)?"#
                 + #"(?<body>.*?)(?=^Overview of changes |^[0-9]+\.[^\r\n]*\r?\n=|\z)"#,
-            items: [#"(?m)^[ \t]*[-*][ \t]+(?![^\r\n]*"# + nestedList + #")(?<item>\S[^\r\n]*"#
+            items: [#"(?m)^(?![-*][ \t]+[^\r\n]*"# + nestedList + #")[ \t]*[-*][ \t]+(?<item>\S[^\r\n]*"#
                 + #"(?:\r?\n(?:[ \t]*\r?\n)*[ \t]+(?![ \t]|[-*][ \t])\S[^\r\n]*)*)"#],
             headings: #"(?m)^[-*][ \t]+(?<heading>[^\r\n]+?)(?="# + nestedList + ")",
             html: false, notFound: gnomeArchive)

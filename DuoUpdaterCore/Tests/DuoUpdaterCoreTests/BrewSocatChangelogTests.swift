@@ -29,7 +29,7 @@ struct BrewSocatChangelogTests {
                 Corrections:
                   A later release.
 
-                ####################### V 1.7.4.4:
+                ####################### V 1.7.4.4
 
                 Corrections:
                   Retry receiving packets when the
@@ -62,6 +62,24 @@ struct BrewSocatChangelogTests {
                 93kTjb/xCSZqw/16n6SiMyr2stCy+ZZYrJqgpxdTq8viluT/PVF8Cv+S/9vvmbPNfb1f2bz7f7Px0P6/x
                 DeXl6Tb8yAz0NgFtOmVQmVij65Mohry6p+1Pis1aU6r+vRoN4ke7e26w1vlovuBYYIAAAAAAAAAAAAAAD
                 Az70DQD9nPwAoAAA=
+                """, options: .ignoreUnknownCharacters)!
+                respond(with: archive, url: url)
+                return
+            case "https://distfiles.alpinelinux.org/distfiles/v3.21/socat-1.8.0.1.tar.gz":
+                // A regular CHANGES member one byte over the output limit.
+                let archive = Data(base64Encoded: """
+                H4sIAAAAAAAA/+3SsYrCUBAF0NT5igfWZhMVEbsgi1Y2in1QEWExYOJ+vw93LQRLEdFzmhkuAzPFNPW6
+                artFNsryrPiazMr59HuRPFYeDQeDS41uau/SFtfsLy/ieD8J+YPvuOvUtNUxrn/GrhfUuS+swv9PjNN0
+                uW3a/WE3TkMow2/1s9+EQ91uszQGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAdIAAAAAAAAAHgH
+                Z87BKq8AIAgA
                 """, options: .ignoreUnknownCharacters)!
                 respond(with: archive, url: url)
                 return
@@ -113,6 +131,12 @@ struct BrewSocatChangelogTests {
         #expect(entry.items == [note])
         #expect(entry.content == [.heading("Testing"), .note(note)])
         #expect(release.pageURL?.absoluteString == "https://repo.or.cz/socat.git/blob/refs/tags/tag-1.8.1.2:/CHANGES")
+    }
+
+    @Test func rejectsArchiveNotesOverTheOutputLimit() async {
+        let release = await BrewSocatChangelog.release(version: "1.8.0.1", session: session)
+        #expect(release.changelog == nil)
+        #expect(release.pageURL?.absoluteString == "https://sources.debian.org/src/socat/")
     }
 
     @Test(arguments: ["1.7.4", "1.8.1.3"])

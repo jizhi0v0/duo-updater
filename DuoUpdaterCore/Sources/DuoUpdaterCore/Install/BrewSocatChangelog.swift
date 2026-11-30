@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 enum BrewSocatChangelog {
     private static let origin = "https://sources.debian.org"
@@ -6,6 +7,9 @@ enum BrewSocatChangelog {
     private static let packagePage = URL(string: origin + "/src/socat/")!
     private static let compressedLimit = 2 * 1024 * 1024
     private static let archiveLimit = 8 * 1024 * 1024
+    private static let notesLimit = 512 * 1024
+    // Alpine retains older Homebrew releases in their stable series after edge drops them.
+    private static let retainedArchives = ["1.8.1.1": "v3.24", "1.8.0.1": "v3.21"]
 
     private struct Package: Decodable {
         struct Version: Decodable {
@@ -36,9 +40,8 @@ enum BrewSocatChangelog {
             page = URL(string: origin + "/src/socat/\(revision)/CHANGES/")!
             notes = await fetch(source, session: session)
         } else {
-            // Homebrew's upstream tarball mirror. Alpine retains 1.8.1.1
-            // under v3.24 after removing it from edge.
-            let directory = version == "1.8.1.1" ? "v3.24" : "edge"
+            // Homebrew's upstream tarball mirror.
+            let directory = retainedArchives[version, default: "edge"]
             source = URL(string: "https://distfiles.alpinelinux.org/distfiles/\(directory)/socat-\(version).tar.gz")!
             page = URL(string: "https://repo.or.cz/socat.git/blob/refs/tags/tag-\(version):/CHANGES")!
             notes = await archiveChanges(source, version: version, session: session)
@@ -111,13 +114,24 @@ enum BrewSocatChangelog {
 
         // Read a single member to stdout, with no extracted files. Give tar a
         // file rather than a large stdin pipe it might close before reading.
+        // A sparse member can expand beyond the tar file's size.
+        let notes = Mutex<Data?>(Data())
         let outcome = try? await ChildProcess.run(
             "/usr/bin/tar", ["-xqOf", archive.path, "--", "socat-\(version)/CHANGES"],
-            workingDirectory: scratch, standardError: .discard,
+            workingDirectory: scratch, standardOutput: .discard, standardError: .discard,
             deadline: .init(terminateAfter: .seconds(10), killAfter: .seconds(12)),
-            onCancel: .terminateChild)
+            onCancel: .terminateChild,
+            onOutputChunk: { chunk in
+                notes.withLock { buffer in
+                    guard let count = buffer?.count, chunk.count <= notesLimit - count else {
+                        buffer = nil
+                        return
+                    }
+                    buffer?.append(chunk)
+                }
+            })
         guard let outcome, outcome.succeeded, !outcome.timedOut else { return nil }
-        return outcome.standardOutput
+        return notes.withLock { $0 }
     }
 
     private static func parse(_ text: String, version: String, source: URL) -> Changelog? {
@@ -125,7 +139,7 @@ enum BrewSocatChangelog {
         let heading = #"#{3,}[ \t]+V[ \t]+"#
         let recipe = ChangelogRecipe(
             bundleID: "socat", source: source,
-            entryPattern: #"(?m)^\uFEFF?"# + heading + exact + #":[ \t]*\r?\n(?<body>.*?)(?=^"# + heading + #"|\z)"#,
+            entryPattern: #"(?m)^\uFEFF?"# + heading + exact + #":?[ \t]*\r?\n(?<body>.*?)(?=^"# + heading + #"|\z)"#,
             itemPatterns: [#"(?m)^[ \t]+(?<item>\S[^\r\n]*(?:\r?\n[ \t]+\S[^\r\n]*)*)"#],
             stripTags: false, decodeEntities: false, maxEntries: 1, versionFromTemplate: true,
             headingPattern: #"(?m)^(?<heading>[A-Za-z][A-Za-z &/-]*):[ \t]*(?=\r?\n|\z)"#)

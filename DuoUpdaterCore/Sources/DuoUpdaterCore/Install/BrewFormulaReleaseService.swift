@@ -103,6 +103,12 @@ public actor BrewFormulaReleaseService {
         name == "codex" || DedicatedNotes(name: name)?.supportsCask == true
     }
 
+    /// CPython archives include the full release history and can be several MB.
+    public nonisolated static func prefetchesUncachedNotes(for name: String) -> Bool {
+        if case .cpython = DedicatedNotes(name: name) { return false }
+        return true
+    }
+
     /// These project documents may point readers to issue or advisory details
     /// that the structured summary cannot carry.
     public nonisolated static func linksToOfficialNotes(for name: String) -> Bool {

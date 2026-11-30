@@ -148,5 +148,8 @@ struct CPythonChangelogTests {
         #expect(BrewFormulaReleaseService.linksToOfficialNotes(for: "python@3.11"))
         #expect(!BrewFormulaReleaseService.hasCaskNotes(for: "python"))
         #expect(!BrewFormulaReleaseService.hasDedicatedNotes(for: "other/tap/python@3.11"))
+        #expect(!BrewFormulaReleaseService.prefetchesUncachedNotes(for: "python"))
+        #expect(!BrewFormulaReleaseService.prefetchesUncachedNotes(for: "python@3.11"))
+        #expect(BrewFormulaReleaseService.prefetchesUncachedNotes(for: "curl"))
     }
 }

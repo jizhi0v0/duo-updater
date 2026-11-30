@@ -196,11 +196,25 @@ enum CLIToolPresentation {
                                        groups: [group], homebrewFormula: binary?.homebrewFormula,
                                        path: binary?.path ?? group.root))
         }
+        let other = standalone.filter { !owners.contains($0.toolID) }
+        let otherTitles = Set(groups(other).map(\.title))
         let counts = Dictionary(grouping: levels, by: \.title).mapValues(\.count)
         for index in levels.indices {
-            levels[index].distinguishesCopies = counts[levels[index].title, default: 0] > 1
+            let title = levels[index].title
+            levels[index].distinguishesCopies = counts[title, default: 0] > 1 || otherTitles.contains(title)
         }
-        return (levels, standalone.filter { !owners.contains($0.toolID) })
+        return (levels, other)
+    }
+
+    static func otherGroupLabel(_ group: Group, managerTitles: Set<String>, home: String) -> String {
+        if let prefix = group.prefix {
+            return "\(group.title) · \(prefixLabel(prefix, home: home))"
+        }
+        guard managerTitles.contains(group.title) else { return group.title }
+        if group.statuses.count == 1, let status = group.statuses.first {
+            return "\(group.title) · \(ClaudeCodePresentation.abbreviate(status.path, home: home))"
+        }
+        return "\(group.title) · " + String(localized: "Other tools")
     }
 
     private static func managerRows(

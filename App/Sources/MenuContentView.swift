@@ -1145,9 +1145,9 @@ struct ToolsPage: View {
         // packages, as Homebrew is.
         let organization = CLIToolPresentation.organization(tools.statuses, contexts: tools.managedContexts)
         let managers = organization.managers.map { ($0.id, $0.label(home: home), $0.groups.map(\.title), $0.statuses) }
+        let managerTitles = Set(organization.managers.map(\.title))
         let other = CLIToolPresentation.groups(organization.other).map { group in
-            let title = group.prefix.map { "\(group.title) · \(CLIToolPresentation.prefixLabel($0, home: home))" }
-                ?? group.title
+            let title = CLIToolPresentation.otherGroupLabel(group, managerTitles: managerTitles, home: home)
             return (group.id, title, [String](), group.statuses)
         }
         let entries: [Entry] = (managers + other).compactMap { id, title, subgroupTitles, statuses in

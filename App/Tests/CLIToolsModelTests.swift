@@ -1258,7 +1258,8 @@ struct CLIToolsModelTests {
         #expect(organization.other.map(\.toolID) == (homebrew ? [uv.toolID, other.toolID] : [other.toolID]))
     }
 
-    @Test func managerLevelsDisambiguateTwoInstallations() {
+    @Test(arguments: [false, true])
+    func managerLevelsDisambiguateTwoInstallations(_ bothHaveNode: Bool) {
         let descriptor = NvmNodeAdapter.descriptor
         let paths = ["/Users/u/.nvm", "/Users/u/.config/nvm"]
         let roots = paths.map { path in
@@ -1266,21 +1267,26 @@ struct CLIToolsModelTests {
                         binary: .init(path: path + "/nvm.sh", version: "0.40.8", trust: .exempt(reason: "fixture")))
         }
         let owners = roots.map { Self.status($0.path + "/nvm.sh", kind: .nvm) }
-        let nodes = roots.map { root in
+        let nodeRoots = bothHaveNode ? roots : Array(roots.prefix(1))
+        let nodes = nodeRoots.map { root in
             let item = ManagedItem(descriptor: descriptor, root: root.path, key: "22", name: "Node 22",
                                    installPath: root.path + "/versions/node/v22.15.0", shape: .line, installed: "22.15.0")
             return CLIToolStatus(kind: .managed, path: item.installPath, installedVersion: item.installed,
                 latestVersion: item.installed, channel: nil, state: .upToDate, oneClick: nil,
                 withheld: nil, note: nil, detail: .managed(item))
         }
-        let context = ManagerContext(descriptor: descriptor, roots: roots)
+        let context = ManagerContext(descriptor: descriptor, roots: nodeRoots)
         let organization = CLIToolPresentation.organization(owners + nodes, contexts: [descriptor.id: context])
 
-        #expect(organization.managers.map { $0.label(home: "/Users/u") } == [
+        let labels = [
             "nvm · ~/.nvm/nvm.sh", "nvm · ~/.config/nvm/nvm.sh",
-        ])
-        #expect(organization.managers.map { $0.owners.map(\.toolID) } == owners.map { [$0.toolID] })
-        #expect(organization.other.isEmpty)
+        ]
+        #expect(organization.managers.map { $0.label(home: "/Users/u") } == Array(labels.prefix(nodeRoots.count)))
+        #expect(organization.managers.map { $0.owners.map(\.toolID) } == owners.prefix(nodeRoots.count).map { [$0.toolID] })
+        let otherLabels = CLIToolPresentation.groups(organization.other).map {
+            CLIToolPresentation.otherGroupLabel($0, managerTitles: ["nvm"], home: "/Users/u")
+        }
+        #expect(otherLabels == Array(labels.dropFirst(nodeRoots.count)))
     }
 
 

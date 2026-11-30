@@ -198,9 +198,9 @@ final class CodexSandbox {
 
     /// The channel answer as releases.openai.com gives it (2026-10-04), cut to the
     /// assets that matter.
-    static func channel(tag: String = "rust-v0.160.0", targets: [String] = ["aarch64-apple-darwin", "x86_64-apple-darwin"], archiveState: String? = "uploaded") -> Data {
+    static func channel(tag: String = "rust-v0.160.0", targets: [String] = ["aarch64-apple-darwin", "x86_64-apple-darwin"], archiveState: String? = "uploaded", checksumDigest: String = "sha256:" + String(repeating: "a", count: 64)) -> Data {
         var assets: [[String: String]] = [
-            ["name": "codex-package_SHA256SUMS", "state": "uploaded", "digest": "sha256:" + String(repeating: "a", count: 64)],
+            ["name": "codex-package_SHA256SUMS", "state": "uploaded", "digest": checksumDigest],
             ["name": "bwrap", "digest": "sha256:" + String(repeating: "b", count: 64)],
         ]
         for target in targets {
@@ -284,8 +284,11 @@ final class CodexSandbox {
         try box.install("0.160.0-alpha.9")
         let release = CodexRelease(fetch: { url in
             if url == CodexChangelog.tags {
-                let versions = ["1.0.0", "0.160.0-alpha.9", "0.160.0-alpha.10", "0.160.0-alpha.11", "0.160.0-alpha.12", "0.160.0-alpha.13", "0.160.0-alpha.14"]
+                let versions = ["1.0.0", "0.160.0-alpha.9", "0.160.0-alpha.10", "0.160.0-alpha.11", "0.160.0-alpha.12", "0.160.0-alpha.13", "0.160.0-alpha.14", "0.160.0-alpha.15"]
                 return (try JSONSerialization.data(withJSONObject: versions.map { ["ref": "refs/tags/rust-v" + $0] }), 200)
+            }
+            if url.absoluteString == CodexChangelog.api + "0.160.0-alpha.15" {
+                return (Self.channel(tag: "rust-v0.160.0-alpha.15", checksumDigest: ""), 200)
             }
             if url.absoluteString == CodexChangelog.api + "0.160.0-alpha.14" {
                 return (Self.channel(tag: "rust-v0.160.0-alpha.14", archiveState: "starter"), 200)

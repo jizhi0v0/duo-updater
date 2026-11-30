@@ -107,6 +107,7 @@ public struct CodexRelease: Sendable {
             if requiresUploadedState || asset["state"] != nil {
                 guard asset["state"] as? String == "uploaded" else { return nil }
             }
+            guard GitHubReleasesSource.sha256Digest(asset["digest"]) != nil else { return nil }
             return asset["name"] as? String
         })
         guard names.contains("codex-package-\(target).tar.gz"), names.contains("codex-package_SHA256SUMS") else {

@@ -10,7 +10,7 @@ extension BrewCLIChangelog {
             return recipe(
                 source + "/plain/NEWS?h=v\(version)", page: source + "/tree/NEWS?h=v\(version)", version: version,
                 like: #"(?m)^\*[ \t]+(?:Noteworthy changes in release|Changes in Wget)[ \t]+"# + exact
-                    + #"(?:[ \t]+\((?<date>[0-9-]+)\))?(?:[ \t]+\[[^\]\r\n]+\])?[ \t]*\r?$\n"#
+                    + #"(?:[ \t]+\((?<date>[0-9-]+)\))?(?:[ \t]+\[[^\]\r\n]+\])?[ \t]*\r?\n"#
                     + #"(?<body>.*?)(?=^\*[ \t]+|\z)"#,
                 items: [#"(?m)^\*\*[ \t]+(?<item>\S[^\r\n]*(?:\r?\n[ \t]+\S[^\r\n]*)*)"#],
                 html: false, notFound: source + "/tree/NEWS")
@@ -18,14 +18,14 @@ extension BrewCLIChangelog {
             let date = #"[A-Za-z]+[ \t]+[0-9]{1,2},[ \t]+[0-9]{4}"#
             return recipe(
                 "https://potrace.sourceforge.net/NEWS", version: version,
-                like: #"(?m)^(?<date>"# + date + #"):[ \t]+Release[ \t]+"# + exact + #"[ \t]*\r?$\n"#
+                like: #"(?m)^(?<date>"# + date + #"):[ \t]+Release[ \t]+"# + exact + #"[ \t]*\r?\n"#
                     + #"(?<body>.*?)(?=^"# + date + #":[ \t]+Release[ \t]+|\z)"#,
                 items: [#"(?m)^[ \t]+(?<item>\S[^\r\n]*(?:\r?\n[ \t]+\S[^\r\n]*)*)"#], html: false)
         case .automake:
             let source = "https://cgit.git.savannah.gnu.org/cgit/automake.git"
             return recipe(
                 source + "/plain/NEWS?h=v\(version)", page: source + "/tree/NEWS?h=v\(version)", version: version,
-                like: #"(?m)^New in "# + exact + #"(?:[ \t]+\((?<date>[0-9-]+)\))?:[ \t]*\r?$\n"#
+                like: #"(?m)^New in "# + exact + #"(?:[ \t]+\((?<date>[0-9-]+)\))?:[ \t]*\r?\n"#
                     + #"(?<body>.*?)(?=^~{3,}[ \t]*\r?$|^New in |\z)"#,
                 items: [#"(?m)^  -[ \t]+(?<item>\S[^\r\n]*(?:\r?\n(?:[ \t]*\r?\n)* {4,}\S[^\r\n]*)*)"#],
                 headings: #"(?m)^\*[ \t]+(?<heading>\S[^\r\n]*)"#,
@@ -35,7 +35,7 @@ extension BrewCLIChangelog {
             let file = "poppler-\(version)/NEWS"
             return recipe(
                 source + "raw/" + file, page: source + "blob/" + file, version: version,
-                like: #"(?m)^Release[ \t]+"# + exact + #":[ \t]*\r?$\n(?<body>.*?)(?=^Release[ \t]+|\z)"#,
+                like: #"(?m)^Release[ \t]+"# + exact + #":[ \t]*\r?\n(?<body>.*?)(?=^Release[ \t]+|\z)"#,
                 items: [#"(?m)^[ \t]+\*[ \t]+(?<item>\S[^\r\n]*(?:\r?\n(?: {10,}|\t{2,})\S[^\r\n]*)*)"#],
                 headings: #"(?m)^[ \t]+(?<heading>[^\s*:][^:\r\n]*):[ \t]*(?=\r?\n[ \t]+\*[ \t])"#,
                 html: false, notFound: "https://poppler.freedesktop.org/releases.html")
@@ -54,12 +54,12 @@ extension BrewCLIChangelog {
         let crateVersion = #"librsvg(?:-rebind)? crate version\b"#
         return recipe(
             archive + "\(series)/librsvg-\(version).news", version: version,
-            like: #"(?m)^Version[ \t]+"# + exact + #"[ \t]*\r?$\n=+[ \t]*\r?$\n"#
+            like: #"(?m)^Version[ \t]+"# + exact + #"[ \t]*\r?\n=+[ \t]*\r?\n"#
                 + #"(?<body>.*?)(?=^Version[ \t]+[0-9]|\z)"#,
             items: [
-                #"(?m)^(?!"# + category + #":[ \t]*\r?$|"# + crateVersion + #")(?:[-*][ \t]+)?"#
+                #"(?m)^(?:"# + category + #":[ \t]*(?=\r?\n|\z)|(?!"# + crateVersion + #")(?:[-*][ \t]+)?"#
                     + #"(?<item>\S[^\r\n]*(?:\r?\n(?![-*][ \t])[ \t]*\S[^\r\n]*"#
-                    + #"|\r?\n(?:[ \t]*\r?\n)+[ \t]+\S[^\r\n]*)*)"#,
+                    + #"|\r?\n(?:[ \t]*\r?\n)+[ \t]+\S[^\r\n]*)*))"#,
                 #"(?m)^(?<item>"# + crateVersion + #"[^\r\n]*)"#
             ],
             headings: #"(?m)^(?<heading>"# + category + #"):[ \t]*\r?$"#,
@@ -82,8 +82,8 @@ extension BrewCLIChangelog {
         return recipe(
             page + "?format=raw", page: page, version: version,
             like: #"(?m)^"# + exact + #"(?:[ \t]+(?:change set(?:[ \t]+as of)?[ \t]+)?"#
-                + #"\((?:(?:release,|as of)[ \t]+)?(?<date>[^\r\n)]+)\))?[ \t]*\r?$\n"#
-                + #"-{3,}[ \t]*\r?$\n(?<body>.*?)(?=^[0-9]+(?:\.[0-9]+)+[^\r\n]*\r?\n-{3,}[ \t]*\r?$|\z)"#,
+                + #"\((?:(?:release,|as of)[ \t]+)?(?<date>[^\r\n)]+)\))?[ \t]*\r?\n"#
+                + #"-{3,}[ \t]*\r?\n(?<body>.*?)(?=^[0-9]+(?:\.[0-9]+)+[^\r\n]*\r?\n-{3,}[ \t]*\r?$|\z)"#,
             items: [#"(?m)^o[ \t]+(?<item>\S[^\r\n]*(?:\r?\n[ \t]+\S[^\r\n]*)*)"#],
             html: false, notFound: "https://sourceforge.net/projects/iperf2/files/")
     }

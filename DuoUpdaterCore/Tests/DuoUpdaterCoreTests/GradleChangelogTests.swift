@@ -109,15 +109,45 @@ struct GradleChangelogTests {
         #expect(GradleChangelog.parse(html, version: "7.3.2") == nil)
     }
 
+    @Test func readsPublicationDateWhenReleasedPrecedesTheParenthesis() throws {
+        let html = """
+        <title>Gradle 9.3.1 Release Notes</title>
+        <h1>Gradle Release Notes</h1>
+        <p>Gradle 9.3.1 has been released (<a href="https://gradle.org/releases/">2026-01-29</a>).</p>
+        <p>This patch release includes bug fixes and improvements.</p>
+        <p>The following issues were resolved:</p>
+        <ul><li>Excluding dependencies from included builds doesn't work in Gradle 9.3.0</li></ul>
+        <hr>
+        """
+        let entry = try #require(GradleChangelog.parse(html, version: "9.3.1")?.entries.first)
+        #expect(entry.date == "2026-01-29")
+        #expect(entry.items.count == 1)
+    }
+
     private final class Document: URLProtocol, @unchecked Sendable {
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func startLoading() {
             guard let url = request.url else { return }
-            let found = url.absoluteString == "https://docs.gradle.org/9.9.2/release-notes.html"
-            let response = HTTPURLResponse(url: url, statusCode: found ? 200 : 404, httpVersion: nil, headerFields: nil)!
+            let page: String?
+            switch url.absoluteString {
+            case "https://docs.gradle.org/9.9.2/release-notes.html", "https://docs.gradle.org/9.9.1/release-notes.html":
+                page = GradleChangelogTests.patch
+            case "https://docs.gradle.org/8.14.8/release-notes.html":
+                page = """
+                <title>Gradle 8.14.8 Release Notes</title>
+                <h1>Gradle Release Notes</h1>
+                <p>Gradle 8.14.8 is the eighth patch release for Gradle 8.14 (released <a href="https://gradle.org/releases/">2026-11-19</a>).</p>
+                <p>This release addresses four security vulnerabilities:</p>
+                <ul><li>SFTP repositories do not verify host keys - 8.9 High</li></ul>
+                <p>Issues fixed in the seventh patch release:</p>
+                """
+            default:
+                page = nil
+            }
+            let response = HTTPURLResponse(url: url, statusCode: page == nil ? 404 : 200, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            if found { client?.urlProtocol(self, didLoad: Data(GradleChangelogTests.patch.utf8)) }
+            if let page { client?.urlProtocol(self, didLoad: Data(page.utf8)) }
             client?.urlProtocolDidFinishLoading(self)
         }
         override func stopLoading() {}
@@ -148,10 +178,15 @@ struct GradleChangelogTests {
 
         let versioned = await service.release(for: "gradle@8", version: "8.14.8_1", token: nil)
         #expect(versioned.pageURL?.absoluteString == "https://docs.gradle.org/8.14.8/release-notes.html")
+        #expect(versioned.changelog?.entries.first?.version == "8.14.8")
 
-        let missing = await service.release(for: "gradle", version: "9.9.3", token: nil)
+        let mismatched = await service.release(for: "gradle", version: "9.9.1", token: nil)
+        #expect(mismatched.changelog == nil)
+        #expect(mismatched.pageURL?.absoluteString == "https://docs.gradle.org/9.9.1/release-notes.html")
+
+        let missing = await service.release(for: "gradle", version: "99.99.99", token: nil)
         #expect(missing.changelog == nil)
-        #expect(missing.pageURL?.absoluteString == "https://docs.gradle.org/9.9.3/release-notes.html")
-        #expect(await service.cached(for: "gradle", version: "9.9.3") == nil)
+        #expect(missing.pageURL?.absoluteString == "https://gradle.org/releases/")
+        #expect(await service.cached(for: "gradle", version: "99.99.99") == nil)
     }
 }

@@ -55,16 +55,16 @@ public actor BrewFormulaReleaseService {
         }
 
         func resolve(for version: String, kind: BrewOutdatedFormula.Kind)
-            -> (source: URL, page: URL, parse: @Sendable (String) -> Changelog?)? {
+            -> (source: URL, page: URL, notFoundPage: URL?, parse: @Sendable (String) -> Changelog?)? {
             switch self {
             case .azureCLI:
-                return (AzureCLIChangelog.source, AzureCLIChangelog.page, {
+                return (AzureCLIChangelog.source, AzureCLIChangelog.page, nil, {
                     AzureCLIChangelog.parse($0, version: version)
                 })
             case .gradle:
                 let upstream = BrewFormulaReleaseService.upstreamVersion(version)
                 guard kind == .formula, let page = GradleChangelog.source(for: upstream) else { return nil }
-                return (page, page, { GradleChangelog.parse($0, version: upstream) })
+                return (page, page, GradleChangelog.releases, { GradleChangelog.parse($0, version: upstream) })
             }
         }
     }
@@ -169,14 +169,18 @@ public actor BrewFormulaReleaseService {
             request.cachePolicy = URLRequest.versionFeedCachePolicy
             request.timeoutInterval = 30
             request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-            if let (data, response) = try? await session.countedData(for: request, purpose: .changelog),
-               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
-                let changelog = await offCooperativePool {
-                    notes.parse(String(decoding: data, as: UTF8.self))
-                }
-                return FormulaRelease(changelog: changelog, pageURL: notes.page)
+            guard let (data, response) = try? await session.countedData(for: request, purpose: .changelog),
+                  let http = response as? HTTPURLResponse else {
+                return FormulaRelease(changelog: nil, pageURL: notes.page)
             }
-            return FormulaRelease(changelog: nil, pageURL: notes.page)
+            guard (200..<300).contains(http.statusCode) else {
+                let page = http.statusCode == 404 ? notes.notFoundPage ?? notes.page : notes.page
+                return FormulaRelease(changelog: nil, pageURL: page)
+            }
+            let changelog = await offCooperativePool {
+                notes.parse(String(decoding: data, as: UTF8.self))
+            }
+            return FormulaRelease(changelog: changelog, pageURL: notes.page)
         }
         if kind == .cask {
             guard name == "codex", CodexRelease.isVersion(version) else {

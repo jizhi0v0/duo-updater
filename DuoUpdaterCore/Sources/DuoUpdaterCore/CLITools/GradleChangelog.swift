@@ -1,6 +1,8 @@
 import Foundation
 
 enum GradleChangelog {
+    static let releases = URL(string: "https://gradle.org/releases/")!
+
     // The document title identifies the release. Patch pages list their fixes
     // before repeating the earlier patches and the base release's highlights.
     private static let recipe = ChangelogRecipe(
@@ -9,14 +11,15 @@ enum GradleChangelog {
         entryPattern:
             #"<title>\s*Gradle (?<version>[0-9]+(?:\.[0-9]+)+) Release Notes\s*</title>.*?"#
             + #"<h1>\s*Gradle Release Notes\s*</h1>\s*(?:<h3 class="releaseinfo">[^<]*</h3>\s*)?"#
-            + #"<p>(?:[^<]*?\(released\s*<a\b[^>]*>(?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})</a>\))?.*?</p>\s*"#
+            + #"<p>(?:[^<]*?\((?:released\s+)?<a\b[^>]*>(?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})</a>\))?.*?</p>\s*"#
             + #"(?<body>.*?)(?=<p>\s*(?:Issues fixed in the |We would like to thank|Be sure to check out)"#
             + #"|<hr\b|<section\b[^>]*class="table-of-contents"|<h2\b)"#,
         itemPatterns: [
             // Feature releases can mix prose highlights and security lists.
             // Skip the list labels here because headingPattern renders them.
             #"(?!<p>\s*(?:We recommend (?:users )?upgrad"#
-            + #"|This is the [^<]*patch release for Gradle|[^<]+:\s*</p>\s*<ul\b))"#
+            + #"|This is the [^<]*patch release for Gradle|This patch release includes bug fixes and improvements\."#
+            + #"|[^<]+:\s*</p>\s*<ul\b))"#
             + #"<(?<tag>li|p)\b[^>]*>(?<item>.*?)</\k<tag>>"#,
         ],
         maxEntries: 1,

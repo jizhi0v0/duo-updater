@@ -145,7 +145,8 @@ struct NodeAdapterTests {
         #expect(scan.items[0].effects == [.oldKept(for: nil)])
         #expect(scan.roots == [ManagedRoot(
             manager: NvmNodeAdapter.id, path: Self.nvmDir,
-            binary: ManagedRoot.Binary(path: Self.nvmDir + "/nvm.sh", version: "0.40.8", trust: .homebrewKeg))])
+            binary: ManagedRoot.Binary(path: Self.nvmDir + "/nvm.sh", version: "0.40.8", trust: .homebrewKeg,
+                homebrewFormula: .init(name: "nvm", prefix: "/opt/homebrew")))])
         #expect(host.indexReads == 0)
     }
 
@@ -247,7 +248,8 @@ struct NodeAdapterTests {
         #expect(node24.effects == [.oldKept(for: nil), .defaultStays("24.12.0"), .packagesNotCarried])
         #expect(scan.items[1].effects == [.oldKept(for: nil), .packagesNotCarried])
         #expect(scan.roots.first?.binary == ManagedRoot.Binary(
-            path: "/opt/homebrew/bin/fnm", version: "1.39.0", trust: .homebrewKeg))
+            path: "/opt/homebrew/bin/fnm", version: "1.39.0", trust: .homebrewKeg,
+                homebrewFormula: .init(name: "fnm", prefix: "/opt/homebrew")))
     }
 
     /// `fnm --fnm-dir <root> install 24`, and the new patch read back.

@@ -1187,32 +1187,31 @@ struct WorkbenchWindowView: View {
 
     @ViewBuilder
     private func homebrewOwnerLink(_ owner: ManagedRoot.Binary.HomebrewFormula) -> some View {
-        if owner.prefix == model.brewInventoryPrefix,
-           let formula = model.brewFormulae.first(where: { $0.kind == .formula && $0.name == owner.name }) {
-            Button {
-                guard owner.prefix == BrewFormulaService.selectedPrefix else { return }
-                searchText = ""
-                homebrewRevealing = true
-                selection = formula.workbenchRowID
-                detailSelection = selection
-                cliRevealTarget = selection
-                cliRevealAnchor = .center
-                cliRevealRequest += 1
-            } label: {
-                Label {
-                    if let available = formula.availableVersion {
-                        Text(verbatim: "→ \(available)")
-                    } else {
-                        Text("Homebrew")
-                    }
-                } icon: {
-                    Image(systemName: "arrow.up.right.square")
-                }
-                .accessibilityLabel(Text("Homebrew"))
+        let canReveal = owner.prefix == model.brewInventoryPrefix
+        let formula: BrewInstalledFormula? = canReveal ? model.brewFormulae.first { candidate in
+            candidate.kind == BrewOutdatedFormula.Kind.formula && candidate.name == owner.name
+        } : nil
+        if let formula {
+            let title = formula.availableVersion.map { "→ \($0)" } ?? String(localized: "Homebrew")
+            Button(action: { revealHomebrewFormula(formula, prefix: owner.prefix) }) {
+                Label(title, systemImage: "arrow.up.right.square")
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel(Text("Homebrew"))
             .help("Homebrew")
         }
+    }
+
+    private func revealHomebrewFormula(_ formula: BrewInstalledFormula, prefix: String) {
+        guard prefix == BrewFormulaService.selectedPrefix else { return }
+        searchText = ""
+        homebrewRevealing = true
+        let tag = formula.workbenchRowID
+        selection = tag
+        detailSelection = tag
+        cliRevealTarget = tag
+        cliRevealAnchor = .center
+        cliRevealRequest += 1
     }
 
     /// The managed group's info affordance: hover shows the abbreviated paths,

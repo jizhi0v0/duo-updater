@@ -32,26 +32,41 @@ struct CPythonChangelog {
         let versionPattern = includeHistory
             ? NSRegularExpression.escapedPattern(for: minor) + #"\.[0-9]+"#
             : NSRegularExpression.escapedPattern(for: version)
-        // The TOC repeats the titles as links. Match the actual h2, and let
-        // any next h2 end the body, including headings for prereleases.
+        // Match the actual release headings, since the TOC repeats them as
+        // links. The next heading ends each section, including alpha and beta.
         let recipe = ChangelogRecipe(
             bundleID: "cpython", source: source,
             entryPattern: #"<h2\b[^>]*>\s*Python (?<version>"# + versionPattern
-                + #") final(?:<a\b[^>]*>[^<]*</a>)?</h2>\s*"#
+                + #") (?:final|(?<title>release candidate [0-9]+))(?:<a\b[^>]*>[^<]*</a>)?</h2>\s*"#
                 + #"(?:<p><em>Release date:\s*(?<date>[^<]+)</em></p>)?"#
                 + #"(?<body>.*?)(?=<h2\b|</(?:main|article|body)>|\z)"#,
-            itemPatterns: [
-                Self.listItemPattern,
-                #"<p>\s*(?<item>There were no new changes in version [0-9.]+\.)\s*</p>"#,
-            ],
-            maxEntries: includeHistory ? nil : 1,
+            itemPatterns: [Self.listItemPattern, #"<p\b[^>]*>(?<item>.*?)</p>"#],
+            maxEntries: nil,
             headingPattern: #"<h3\b[^>]*>\s*(?<heading>[^<]+)"#)
         guard let log = ChangelogExtractor.extract(from: html, using: recipe) else { return nil }
-        guard freeThreaded else { return log }
-        // The workbench matches entries against the versions on the pyenv row.
-        return Changelog(entries: log.entries.map {
-            Changelog.Entry(version: $0.version + "t", date: $0.date, items: $0.items, content: $0.content)
-        })
+        // A maintenance release can ship changes documented in its release
+        // candidate. Keep those under the official stage heading in the final
+        // entry, so the workbench's installed/available versions still match.
+        let candidates = Dictionary(grouping: log.entries.filter { $0.title != nil }, by: \.version)
+        let finals = log.entries.filter { $0.title == nil }.map { final in
+            let stages = candidates[final.version] ?? []
+            var content = final.content
+            if !stages.isEmpty {
+                content = Self.blocks(final)
+                for stage in stages {
+                    if let title = stage.title { content.append(.heading("Python \(final.version) \(title)")) }
+                    content.append(contentsOf: Self.blocks(stage))
+                }
+            }
+            return Changelog.Entry(
+                version: freeThreaded ? final.version + "t" : final.version, date: final.date,
+                items: final.items + stages.flatMap(\.items), content: content)
+        }
+        return finals.isEmpty ? nil : Changelog(entries: finals)
+    }
+
+    private static func blocks(_ entry: Changelog.Entry) -> [Changelog.Entry.Block] {
+        entry.content.isEmpty ? entry.items.map(Changelog.Entry.Block.note) : entry.content
     }
 
     static func archive(installed: String?, latest: String?) -> Self? {

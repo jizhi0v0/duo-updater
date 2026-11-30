@@ -88,17 +88,46 @@ struct CPythonChangelogTests {
         ])
     }
 
-    @Test func keepsTheOfficialNoChangesNoteForAFinalRelease() throws {
-        let archive = try #require(CPythonChangelog(version: "3.15.0"))
+    @Test func keepsTheWholeParagraphForAReleaseWithoutNewChanges() throws {
+        let archive = try #require(CPythonChangelog(version: "3.5.9"))
         let entry = try #require(archive.parse("""
-            <h2>Python 3.15.0 final</h2>
-            <p><em>Release date: 2026-10-09</em></p>
-            <p>There were no new changes in version 3.15.0.</p>
-            <h2>Python 3.15.0 release candidate 3</h2>
-            <ul><li>Release candidate notes</li></ul>
+            <h2>Python 3.5.9 final</h2>
+            <p><em>Release date: 2019-11-01</em></p>
+            <p>There were no new changes in version 3.5.9.
+            The release corrected a problem with a cached <code>3.5.8</code> tarball.</p>
             """, includeHistory: true)?.entries.first)
-        #expect(entry.version == "3.15.0")
-        #expect(entry.items == ["There were no new changes in version 3.15.0."])
+        #expect(entry.version == "3.5.9")
+        #expect(entry.items == [
+            "There were no new changes in version 3.5.9. The release corrected a problem with a cached 3.5.8 tarball.",
+        ])
+    }
+
+    @Test func groupsReleaseCandidatesUnderTheirMatchingFinalRelease() throws {
+        let archive = try #require(CPythonChangelog(version: "3.14.5"))
+        let html = """
+            <h2>Python 3.14.5 final</h2>
+            <p><em>Release date: 2026-05-10</em></p>
+            <ul><li>Final release fix.</li></ul>
+            <h2>Python 3.14.5 release candidate 1</h2>
+            <h3>Core and Builtins</h3>
+            <ul><li>Restore generational garbage collection.</li></ul>
+            <h2>Python 3.14.4 final</h2>
+            <ul><li>Prior patch fix.</li></ul>
+            <h2>Python 3.14.4 release candidate 1</h2>
+            <ul><li>Prior patch candidate fix.</li></ul>
+            """
+        let exact = try #require(archive.parse(html))
+        #expect(exact.entries.map(\.version) == ["3.14.5"])
+        let release = try #require(exact.entries.first)
+        #expect(release.date == "2026-05-10")
+        #expect(release.items == ["Final release fix.", "Restore generational garbage collection."])
+        #expect(release.content == [
+            .note("Final release fix."), .heading("Python 3.14.5 release candidate 1"),
+            .heading("Core and Builtins"), .note("Restore generational garbage collection."),
+        ])
+        let history = try #require(archive.parse(html, includeHistory: true))
+        #expect(history.entries.map(\.version) == ["3.14.5", "3.14.4"])
+        #expect(history.entries.last?.items == ["Prior patch fix.", "Prior patch candidate fix."])
     }
 
     @Test func pythonUpdatesDeferArchiveDownloadsUntilTheNotesPaneOpens() {

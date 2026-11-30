@@ -14,11 +14,15 @@ public struct ManagedRoot: Sendable, Equatable {
         public let path: String
         public let version: String?
         public let trust: Trust
+        /// The formula that owns this executable, established by its keg
+        /// receipt when the adapter finds it.
+        public let homebrewFormula: String?
 
-        public init(path: String, version: String?, trust: Trust) {
+        public init(path: String, version: String?, trust: Trust, homebrewFormula: String? = nil) {
             self.path = path
             self.version = version
             self.trust = trust
+            self.homebrewFormula = homebrewFormula
         }
     }
 
@@ -319,10 +323,16 @@ public struct ManagedScan: Sendable, Equatable {
 
     /// The sightings the popover reserves rows from, one per item, by identity.
     public func sightings() -> [CLIToolSighting] {
-        items.map { item in
-            CLIToolSighting(
+        guard !items.isEmpty else { return [] }
+        let runners = Dictionary(roots.compactMap { root in
+            root.binary.map { (root.path, CLIToolSighting.Runner(path: $0.path, version: $0.version, trust: $0.trust.english)) }
+        }, uniquingKeysWith: { first, _ in first })
+        return items.map { item in
+            var sighting = CLIToolSighting(
                 kind: .managed, path: item.installPath, version: item.installed,
                 state: states[item.identity] ?? "", identity: item.identity, name: item.name)
+            sighting.runner = runners[item.root]
+            return sighting
         }
     }
 }

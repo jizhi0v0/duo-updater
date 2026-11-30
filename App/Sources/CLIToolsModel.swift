@@ -329,15 +329,10 @@ final class CLIToolsModel {
     /// The running confirmation window per install, so a second update restarts it.
     @ObservationIgnored private var confirmationTimers: [CLIToolID: Task<Void, Never>] = [:]
 
-    /// What the last check's own scans saw, for `refreshOnOpen` to hold a fresh
-    /// scan against.
-    @ObservationIgnored private var checkedSightings: [CLIToolSighting] = []
-
     /// Per provider (by index in `providers`), when the check whose report is on
     /// screen started; no entry until one has landed. Per provider because the
-    /// background check asks only the tools whose turn it is (`isDue`), and an
-    /// update re-checks only its own: each tool's report is as old as its own
-    /// last check.
+    /// background check asks only the tools whose turn it is (`isDue`), and a
+    /// local change re-checks the affected tools: unrelated reports keep their age.
     @ObservationIgnored private var checkedAt: [Int: Date] = [:]
     /// How old a report may get before an open of the popover checks again.
     static let recheckInterval: TimeInterval = 15 * 60
@@ -351,7 +346,7 @@ final class CLIToolsModel {
     /// popover open can start one, and each update ends with one — and a check
     /// started before an update finished must not land after the re-check that
     /// follows it and put the stale "outdated" verdict back.
-    /// `AppListModel.readBrewFormulae`'s rule, per tool: an update re-checks only its own.
+    /// `AppListModel.readBrewFormulae`'s rule, per tool.
     @ObservationIgnored private var refreshGeneration = 0
     /// Per provider (by index in `providers`), the generation of the latest check
     /// started that asks it.
@@ -392,7 +387,7 @@ final class CLIToolsModel {
     /// row's space is known before any check. Run once at launch; a check that has
     /// already landed is newer and wins, so this never overwrites it.
     func scanInstalls() async {
-        let found = await scanAll()
+        let found = await scanAll().flatMap(\.1)
         guard !checked else { return }
         sightings = found
     }
@@ -438,7 +433,7 @@ final class CLIToolsModel {
         case .workbenchFocus: return await onFocus()
         case .diskChanged: return await onInstallMoved()
         case .backgroundTick(let interval): return await onTick(interval: interval)
-        case .afterAction: return .skip(because: "an update re-checks its own tool by itself")
+        case .afterAction: return await onFocus(allowCheckInFlight: true)
         // The button asks for a fresh answer from everything: every tool, past
         // the age and unanswered throttles. Still not while an update runs: it
         // re-checks by itself, and a check mid-run reads a half-done copy.
@@ -460,11 +455,8 @@ final class CLIToolsModel {
     /// passed since that copy was asked. An update re-checks by itself and does
     /// not go through here.
     ///
-    /// A change the scan sees, or an unanswered copy, re-checks every tool, as one
-    /// check of all of them (`refresh`) did before the reports had ages of their
-    /// own. Age alone re-checks only the tools whose report is that old: the
-    /// background check (`backgroundCheck`) keeps those ages too, so an open
-    /// right after it asks nothing again.
+    /// A local change re-checks the affected tools; the age and unanswered
+    /// rules can ask for other reports too.
     ///
     /// One open at a time: the lane's (`RefreshLane`). Only opens and the other
     /// triggers this lane decides queue behind one another; an update's re-check
@@ -477,14 +469,7 @@ final class CLIToolsModel {
     private func onOpen() async -> RefreshDecision<Set<Int>> {
         let all = Set(providers.indices)
         guard !checkedAt.isEmpty else { return .run(all, because: "no report yet") }
-        let found = await scanAll()
-        // What the scan can see change without a check: which copies of which
-        // tool there are, the version each one reads as, and the rest of what its
-        // verdict rests on (`CLIToolSighting.state`) — held against what the last
-        // check's own scan saw, built by the same rule.
-        if Set(found) != Set(checkedSightings) {
-            return .run(all, because: "the scan disagrees with the last check")
-        }
+        let changed = await changedProviders()
         let now = now()
         var held: String?
         let unanswered = unchecked.filter(Self.mayClearByItself)
@@ -501,12 +486,14 @@ final class CLIToolsModel {
         let stale = providers.indices.filter { index in
             checkedAt[index].map { now.timeIntervalSince($0) >= Self.recheckInterval } ?? true
         }
-        guard !stale.isEmpty else { return .skip(because: held ?? "every report is fresh and the scan agrees") }
-        return .run(Set(stale), because: "\(stale.count) report(s) \(Int(Self.recheckInterval / 60)) min old or more: \(names(stale))")
+        let due = changed.union(stale)
+        guard !due.isEmpty else { return .skip(because: held ?? "every report is fresh and the scan agrees") }
+        let reason = changed.isEmpty ? "reports aged out" : "local scan changed"
+        return .run(due, because: "\(reason): \(names(due.sorted()))")
     }
 
     /// What the workbench becoming key again does: a local scan, and a check of
-    /// every tool only when the scan disagrees with the report on screen (a
+    /// tools whose scan disagrees with the report on screen (a
     /// copy appeared or went, or its version moved — a tool installed in a
     /// terminal while the window was open). The apps' rule on the same event
     /// (`AppListModel.refreshLocal`): a disk re-read, never the network for its
@@ -554,13 +541,14 @@ final class CLIToolsModel {
         return .run(indices, because: why)
     }
 
-    private func onFocus() async -> RefreshDecision<Set<Int>> {
+    private func onFocus(allowCheckInFlight: Bool = false) async -> RefreshDecision<Set<Int>> {
         guard !checkedAt.isEmpty else { return .skip(because: "no report yet; the open checks") }
-        guard !checking else { return .skip(because: "an update's re-check is out") }
+        guard allowCheckInFlight || !checking else { return .skip(because: "a check is in flight") }
         guard updating.isEmpty, !updatingAll else { return .skip(because: "an update is running") }
-        let found = await scanAll()
-        guard Set(found) != Set(checkedSightings) else { return .skip(because: "the scan agrees with the last check") }
-        return .run(Set(providers.indices), because: "the scan disagrees with the last check")
+        let changed = await changedProviders()
+        guard updating.isEmpty, !updatingAll else { return .skip(because: "an update started during the scan") }
+        guard !changed.isEmpty else { return .skip(because: "the scan agrees with the last check") }
+        return .run(changed, because: "local scan changed: \(names(changed.sorted()))")
     }
 
     /// What a tick of the app's background schedule does for these tools: check
@@ -684,8 +672,18 @@ final class CLIToolsModel {
         apply(current, startedAt: started)
     }
 
-    private func scanAll() async -> [CLIToolSighting] {
-        await inProviderOrder(Array(providers.indices)) { await $0.scan() }.flatMap { $0.1 }
+    private func scanAll() async -> [(Int, [CLIToolSighting])] {
+        await inProviderOrder(Array(providers.indices)) { await $0.scan() }
+    }
+
+    /// Compare with the inputs to each published report, including providers
+    /// whose previous scan was empty. A command can create another provider's
+    /// installs (nvm copies globals), or replace the runner their checks use.
+    private func changedProviders() async -> Set<Int> {
+        let found = await scanAll()
+        return Set(found.compactMap { index, installed in
+            Set(installed) == Set(reports[index]?.sightings ?? []) ? nil : index
+        })
     }
 
     /// `work` run on the providers at `indices` at once, each answer with its
@@ -712,8 +710,7 @@ final class CLIToolsModel {
         }, uniquingKeysWith: { a, _ in a })
         checkedStatuses = ordered.flatMap(\.statuses)
         publishStatuses()
-        checkedSightings = ordered.flatMap(\.sightings)
-        sightings = checkedSightings
+        sightings = ordered.flatMap(\.sightings)
         checked = true
         let byID = Dictionary(statuses.map { ($0.toolID, $0) }, uniquingKeysWith: { a, _ in a })
         // By provider id, not kind: every manager's provider is `.managed`.
@@ -983,6 +980,7 @@ final class CLIToolsModel {
         if effects.contains(.raisePanel(id)) {
             await runClaimed(id, needsAdministrator: true)
             release(id)
+            await lane.handle(.afterAction("CLI tool update"))
             return
         }
         guard effects.contains(.enqueue(id)) else { return }
@@ -994,7 +992,10 @@ final class CLIToolsModel {
         let ran = await runQueue.perform(.tool(id), whenCancelled: { self.release(id) }) {
             await self.runClaimed(id, needsAdministrator: false)
         }
-        if ran { release(id) }
+        if ran {
+            release(id)
+            await lane.handle(.afterAction("CLI tool update"))
+        }
     }
 
     /// The update of a copy already claimed (`updating`), at its turn, then its
@@ -1488,6 +1489,7 @@ final class CLIToolsModel {
         }
         for run in rootRuns { await run.value }
         if !ended { endUpdateAll() }
+        await lane.handle(.afterAction("CLI Update All"))
     }
 
     /// Start the update of `id`, claimed by `updateAll`, and return once its

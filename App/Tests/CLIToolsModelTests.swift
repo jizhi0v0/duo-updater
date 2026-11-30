@@ -182,12 +182,15 @@ struct CLIToolsModelTests {
     actor FakeCheck {
         private var script: [(CLIToolReport, Gate?)]
         private(set) var calls = 0
+        private(set) var sightings: [CLIToolSighting] = []
 
         init(_ script: [(CLIToolReport, Gate?)]) { self.script = script }
 
         func next() -> (CLIToolReport, Gate?) {
             calls += 1
-            return script.count > 1 ? script.removeFirst() : script[0]
+            let next = script.count > 1 ? script.removeFirst() : script[0]
+            sightings = next.0.sightings
+            return next
         }
     }
 
@@ -306,7 +309,7 @@ struct CLIToolsModelTests {
         let kind: CLIToolKind
         let checker: FakeCheck
         var updater = FakeUpdater()
-        var scanner: @Sendable () async -> [CLIToolSighting] = { [] }
+        var scanner: (@Sendable () async -> [CLIToolSighting])? = nil
         var notes = FakeNotes(Changelog(entries: []))
         var readsGitHubAPI = false
         /// What the check answers when its task was cancelled while it waited —
@@ -319,7 +322,10 @@ struct CLIToolsModelTests {
 
         var id: String { providerID ?? kind.rawValue }
 
-        func scan() async -> [CLIToolSighting] { await scanner() }
+        func scan() async -> [CLIToolSighting] {
+            if let scanner { return await scanner() }
+            return await checker.sightings
+        }
 
         func check() async -> CLIToolReport {
             let (report, gate) = await checker.next()
@@ -341,7 +347,7 @@ struct CLIToolsModelTests {
                       scan: (@Sendable () async -> [CLIToolSighting])? = nil, clock: Clock = Clock(),
                       confirmationWindow: Duration = .seconds(3600),
                       others: [FakeProvider] = []) -> CLIToolsModel {
-        let claudeCode = FakeProvider(kind: .claudeCode, checker: check, updater: updater, scanner: scan ?? { [] })
+        let claudeCode = FakeProvider(kind: .claudeCode, checker: check, updater: updater, scanner: scan)
         return model([claudeCode] + others, clock: clock, confirmationWindow: confirmationWindow)
     }
 
@@ -1125,6 +1131,134 @@ struct CLIToolsModelTests {
 
     // MARK: across tools
 
+    @Test(arguments: [false, true])
+    func aUvUpdateRefreshesManagedGroups(_ updateAll: Bool) async {
+        let uvPath = "/Users/u/.local/bin/uv"
+        let root = "/Users/u/.local/share/uv/python"
+        let descriptor = UvPythonAdapter.descriptor
+        let python = ManagedItem(
+            descriptor: descriptor, root: root, key: "cpython-3.12-macos-aarch64-none",
+            name: "Python 3.12", installPath: root + "/cpython-3.12.15-macos-aarch64-none",
+            shape: .line, installed: "3.12.15")
+        func pythonReport(uvVersion: String, latest: String, state: CLIToolState) -> CLIToolReport {
+            let binary = ManagedRoot.Binary(path: uvPath, version: uvVersion, trust: .vendorSigned(team: "Astral"))
+            let context = ManagerContext(descriptor: descriptor, roots: [
+                ManagedRoot(manager: descriptor.id, path: root, binary: binary),
+            ])
+            let row = CLIToolStatus(
+                kind: .managed, path: python.installPath, installedVersion: python.installed,
+                latestVersion: latest, channel: nil, state: state, oneClick: nil,
+                withheld: nil, note: nil, detail: .managed(python))
+            let sightings = [CLIToolSighting(kind: .managed, path: row.path, version: row.installedVersion,
+                                            state: uvVersion, identity: row.identity)]
+            return CLIToolReport(kind: .managed, statuses: [row], context: .managed(context), sightings: sightings)
+        }
+
+        let before = Self.status(uvPath, kind: .uv, version: "0.13.4", latest: "0.13.10")
+        let after = Self.status(uvPath, kind: .uv, version: "0.13.10", state: .upToDate,
+                                latest: "0.13.10", oneClick: false)
+        let uvCheck = FakeCheck([(Self.report(.uv, [before]), nil), (Self.report(.uv, [after]), nil)])
+        let uvUpdater = FakeUpdater()
+        await uvUpdater.set(before.toolID, .updated(version: "0.13.10"))
+        let oldPython = pythonReport(uvVersion: "0.13.4", latest: "3.12.15", state: .upToDate)
+        let newPython = pythonReport(uvVersion: "0.13.10", latest: "3.12.16", state: .updateAvailable)
+        let pythonCheck = FakeCheck([(oldPython, nil), (newPython, nil)])
+        let tools = UvToolAdapter.descriptor
+        // A newly discovered group is checked even though its old report was empty.
+        let newTool = CLIToolSighting(kind: .managed, path: "/Users/u/.local/share/uv/tools/ruff", version: "0.14.0")
+        let emptyTools = CLIToolReport(kind: .managed, statuses: [], context: .managed(ManagerContext(descriptor: tools, roots: [])))
+        let discoveredTools = CLIToolReport(
+            kind: .managed, statuses: [], context: emptyTools.context, sightings: [newTool])
+        let toolsCheck = FakeCheck([(emptyTools, nil), (discoveredTools, nil)])
+        let fxCheck = FakeCheck([(Self.report(.fx, []), nil)])
+        let model = Self.model([
+            FakeProvider(kind: .uv, checker: uvCheck, updater: uvUpdater),
+            FakeProvider(kind: .managed, checker: pythonCheck, scanner: {
+                await uvUpdater.calls.isEmpty ? oldPython.sightings : newPython.sightings
+            }, providerID: descriptor.providerID),
+            FakeProvider(kind: .managed, checker: toolsCheck, scanner: {
+                await uvUpdater.calls.isEmpty ? [] : [newTool]
+            }, providerID: tools.providerID),
+            FakeProvider(kind: .fx, checker: fxCheck),
+        ])
+        await model.refresh()
+
+        if updateAll { await model.updateAll() } else { await model.update(before.toolID) }
+
+        #expect(await uvUpdater.calls == [before.toolID])
+        #expect(await uvCheck.calls == 2)
+        #expect(await pythonCheck.calls == 2)
+        #expect(await toolsCheck.calls == 2)
+        #expect(await fxCheck.calls == 1)
+        #expect(model.managedContexts[descriptor.id]?.roots.first?.binary?.version == "0.13.10")
+        let pythonStatus = model.statuses.first { $0.providerID == descriptor.providerID }
+        #expect(pythonStatus?.installedVersion == "3.12.15")
+        #expect(pythonStatus?.latestVersion == "3.12.16")
+        #expect(pythonStatus?.state == .updateAvailable)
+    }
+
+    @Test func aHomebrewUpgradeChecksTheChangedManagerReport() async {
+        let status = Self.status("/Users/u/.local/share/uv/python/cpython-3.12.15-macos-aarch64-none", kind: .managed)
+        let descriptor = UvPythonAdapter.descriptor
+        let context = CLIToolReport.Context.managed(ManagerContext(descriptor: descriptor, roots: []))
+        let before = Self.sighting(status)
+        let after = CLIToolSighting(kind: before.kind, path: before.path, version: before.version,
+                                     state: "new runner", identity: before.identity)
+        let check = FakeCheck([
+            (CLIToolReport(kind: .managed, statuses: [status], context: context, sightings: [before]), nil),
+            (CLIToolReport(kind: .managed, statuses: [status], context: context, sightings: [after]), nil),
+        ])
+        let scan = ScanResult([])
+        scan.sightings = [before]
+        let unrelated = FakeCheck([(Self.report(.fx, []), nil)])
+        let model = Self.model([
+            FakeProvider(kind: .managed, checker: check, scanner: { scan.sightings }, providerID: descriptor.providerID),
+            FakeProvider(kind: .fx, checker: unrelated),
+        ])
+        await model.refresh()
+
+        scan.sightings = [after]
+        await model.lane.handle(.afterAction("brew upgrade"))
+        await model.lane.handle(.afterAction("brew upgrade"))
+
+        #expect(await check.calls == 2)
+        #expect(await unrelated.calls == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func uvGroupsBelongToTheRunnerThatTheyActuallyUse(_ homebrew: Bool) {
+        let uvPath = "/Users/u/.local/bin/uv"
+        let otherPath = "/Users/u/.cargo/bin/uv"
+        let uv = Self.status(uvPath, kind: .uv, version: "0.13.4", latest: "0.13.10")
+        let other = Self.status(otherPath, kind: .uv, version: "0.13.3", latest: "0.13.10")
+        let path = homebrew ? "/opt/homebrew/bin/uv" : uvPath
+        let runner = ManagedRoot.Binary(path: path, version: "0.13.4",
+            trust: homebrew ? .homebrewKeg : .vendorSigned(team: "Astral"),
+            homebrewFormula: homebrew ? "uv" : nil)
+        let descriptors = [UvPythonAdapter.descriptor, UvToolAdapter.descriptor]
+        var statuses = [uv, other]
+        var contexts: [ManagerID: ManagerContext] = [:]
+        for descriptor in descriptors {
+            let root = "/Users/u/.local/share/uv/" + descriptor.id.rawValue
+            let item = ManagedItem(descriptor: descriptor, root: root, key: "example", name: "example",
+                                   installPath: root + "/example", shape: .package, installed: "1")
+            statuses.append(CLIToolStatus(kind: .managed, path: item.installPath, installedVersion: "1",
+                latestVersion: "1", channel: nil, state: .upToDate, oneClick: nil, withheld: nil,
+                note: nil, detail: .managed(item)))
+            contexts[descriptor.id] = ManagerContext(descriptor: descriptor,
+                roots: [ManagedRoot(manager: descriptor.id, path: root, binary: runner)])
+        }
+
+        let organization = CLIToolPresentation.organization(statuses, contexts: contexts)
+
+        #expect(organization.managers.count == 1)
+        #expect(organization.managers.first?.groups.count == 2)
+        #expect(organization.managers.first?.owners.map(\.toolID) == (homebrew ? [] : [uv.toolID]))
+        #expect(organization.managers.first?.homebrewFormula == (homebrew ? "uv" : nil))
+        #expect(organization.other.map(\.toolID) == (homebrew ? [uv.toolID, other.toolID] : [other.toolID]))
+    }
+
+
     /// One update re-checks its own tool only: the others keep their verdicts,
     /// and their checks — each a network round — are not run for nothing.
     ///
@@ -1432,31 +1566,32 @@ struct CLIToolsModelTests {
 
     /// (c) The scan disagreeing with the report — a version moved (a `claude
     /// update` in a terminal), a copy appeared, or a copy of another tool did —
-    /// re-checks at once, and re-checks every tool.
-    ///
-    /// Mutation: drop `moved ||` from the `refresh()` condition.
+    /// re-checks the affected provider at once.
     @Test func aScanThatDisagreesRechecks() async {
         let status = Self.status(Self.native)
         let found = ScanResult([status])
         let fxFound = ScanResult([])
-        let check = FakeCheck([(Self.report(status), nil)])
-        let fxCheck = FakeCheck([(Self.report(.fx, []), nil)])
+        let updated = Self.status(Self.native, version: "2.1.285")
+        let npm = Self.status(Self.npm, method: "npm")
+        let check = FakeCheck([(Self.report(status), nil), (Self.report(updated), nil), (Self.report(updated, npm), nil)])
+        let newFX = Self.status(Self.fx, kind: .fx)
+        let fxCheck = FakeCheck([(Self.report(.fx, []), nil), (Self.report(.fx, [newFX]), nil)])
         let fx = FakeProvider(kind: .fx, checker: fxCheck, scanner: { fxFound.sightings })
         let model = Self.model(check: check, scan: { found.sightings }, others: [fx])
         await model.refresh()
 
-        found.set([Self.status(Self.native, version: "2.1.285")])
+        found.set([updated])
         await model.refreshOnOpen()
         #expect(await check.calls == 2)
 
-        found.set([status, Self.status(Self.npm, method: "npm")])
+        found.set([updated, npm])
         await model.refreshOnOpen()
         #expect(await check.calls == 3)
 
-        fxFound.set([Self.status(Self.fx, kind: .fx)])
+        fxFound.set([newFX])
         await model.refreshOnOpen()
-        #expect(await check.calls == 4)
-        #expect(await fxCheck.calls == 4)
+        #expect(await check.calls == 3)
+        #expect(await fxCheck.calls == 2)
     }
 
     /// (d) A report that left a copy unanswered (offline, say) is retried on an
@@ -1669,7 +1804,7 @@ struct CLIToolsModelTests {
     /// focused again, and checked. Focusing again with nothing new asks nothing.
     ///
     /// Mutations: `refreshOnFocus` returning before its scan; dropping the
-    /// `Set(found) != Set(checkedSightings)` guard.
+    /// comparison with the published provider report.
     @Test func aFocusFindsAToolInstalledMeanwhile() async {
         let status = Self.status(Self.native)
         let found = ScanResult([status])
@@ -1689,7 +1824,7 @@ struct CLIToolsModelTests {
         helmFound.set([helm])
         await model.refreshOnFocus()
         #expect(await helmCheck.calls == 2)
-        #expect(await check.calls == 2)
+        #expect(await check.calls == 1)
         #expect(model.status(helm.toolID) != nil)
 
         await model.refreshOnFocus()

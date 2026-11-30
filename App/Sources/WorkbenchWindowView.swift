@@ -224,6 +224,9 @@ struct WorkbenchWindowView: View {
         /// `CLIToolKind.allCases` order and npm's by prefix — the order the groups
         /// are drawn in (`CLIToolPresentation.groups`).
         let cliTools: [CLIToolStatus]
+        let cliManagers: [CLIToolPresentation.ManagerLevel]
+        let cliOtherTools: [CLIToolStatus]
+        let visibleCLIToolIDs: Set<CLIToolID>
         let brewFormulae: [BrewInstalledFormula]
         let brewUnchecked: [BrewUncheckedPackage]
         /// App-less casks Homebrew deprecated or disabled (`BrewCaskLifecycle`).
@@ -251,6 +254,8 @@ struct WorkbenchWindowView: View {
             + lifecycleCasks.count + (model.homebrewSelfUpdate == nil ? 0 : 1)
         let cliTools = CLIToolPresentation.holding(
             CLIToolPresentation.updatesFirst(model.cliTools.statuses), to: heldCLIOrder, id: \.toolID.tag)
+        let organization = CLIToolPresentation.organization(cliTools, contexts: model.cliTools.managedContexts)
+        let visibleTools = CLIToolPresentation.groups(cliTools.filter(matchesSearch)).flatMap(\.statuses)
         let formulae = CLIToolPresentation.holding(
             CLIToolPresentation.outdatedFirst(installedFormulae, \.hasUpdate), to: heldCLIOrder, id: \.workbenchRowID)
         // Unfiltered, the same array as the last pass (`model.results`). Read
@@ -280,7 +285,8 @@ struct WorkbenchWindowView: View {
                 appMatches.apps, standIns: standInIDs, grouping: appGrouping,
                 group: model.sourceGroup(for:)),
             ignoredAppCount: ignoredCount,
-            cliTools: CLIToolPresentation.groups(cliTools.filter(matchesSearch)).flatMap(\.statuses),
+            cliTools: visibleTools, cliManagers: organization.managers, cliOtherTools: organization.other,
+            visibleCLIToolIDs: Set(visibleTools.map(\.toolID)),
             brewFormulae: formulae.filter { matchesSearch($0.name) },
             brewUnchecked: model.brewUnchecked.filter { matchesSearch($0.fullName) },
             brewLifecycleCasks: lifecycleCasks.filter { matchesSearch($0.token) },
@@ -708,13 +714,14 @@ struct WorkbenchWindowView: View {
     private func applyRequestedCLITool() {
         guard let tag = model.requestedWorkbenchCLITool else { return }
         model.requestedWorkbenchCLITool = nil
-        guard let status = model.cliTools.statuses.first(where: { $0.toolID.tag == tag }) else { return }
+        guard model.cliTools.statuses.contains(where: { $0.toolID.tag == tag }) else { return }
         // A search could hide the row.
         searchText = ""
         sidebarTab = .cli
         // A level the user closed in this window opens for it.
-        collapsedManagerLevels.remove(CLIToolPresentation.Group.key(
-            kind: status.kind, prefix: nil, manager: status.managedItem?.manager, root: status.managedItem?.root))
+        if let level = sidebarLists.cliManagers.first(where: { $0.statuses.contains { $0.toolID.tag == tag } }) {
+            collapsedManagerLevels.remove(level.id)
+        }
         selection = tag
         detailSelection = tag
         cliRevealTarget = tag
@@ -998,9 +1005,9 @@ struct WorkbenchWindowView: View {
             return SidebarSelection.cliOrder(
                 homebrewExpanded: homebrewExpanded(lists), homebrew: brew,
                 otherToolsExpanded: otherToolsExpanded(lists),
-                tools: lists.cliTools.filter { $0.managedItem == nil }.map(\.toolID.tag),
-                managers: managerLevels(lists.cliTools).map {
-                    (managerLevelExpanded($0, lists), $0.statuses.map(\.toolID.tag))
+                tools: visibleCLI(lists.cliOtherTools, in: lists).map(\.toolID.tag),
+                managers: lists.cliManagers.map {
+                    (managerLevelExpanded($0, lists), visibleCLI($0.statuses, in: lists).map(\.toolID.tag))
                 })
         case .rollback:
             return lists.rollbackable.map(\.id)
@@ -1031,59 +1038,52 @@ struct WorkbenchWindowView: View {
     /// matches inside it, or one of its rows is selected.
     private func otherToolsExpanded(_ lists: SidebarLists) -> Bool {
         otherToolsExpandedPreference || otherToolsRevealing || otherToolsSearchHits(lists)
-            || isOtherToolsRow(selection)
+            || isOtherToolsRow(selection, lists)
     }
 
     /// A search is typed and matches a row of the tool groups.
     private func otherToolsSearchHits(_ lists: SidebarLists) -> Bool {
-        !searchQuery.isEmpty && lists.cliTools.contains { $0.managedItem == nil }
+        !searchQuery.isEmpty && lists.cliOtherTools.contains { lists.visibleCLIToolIDs.contains($0.toolID) }
     }
 
-    private func isOtherToolsRow(_ id: String?) -> Bool {
+    private func isOtherToolsRow(_ id: String?, _ lists: SidebarLists) -> Bool {
         guard let id else { return false }
-        return model.cliTools.statuses.contains { $0.managedItem == nil && $0.toolID.tag == id }
+        return lists.cliOtherTools.contains { $0.toolID.tag == id }
     }
 
     /// The copies under "Other tools": every tool but a manager's items, which
     /// have a level of their own (`managerLevels`).
-    private var standaloneScope: Set<CLIToolID> {
-        Set(model.cliTools.statuses.filter { $0.managedItem == nil }.map(\.toolID))
+    private func standaloneScope(_ lists: SidebarLists) -> Set<CLIToolID> {
+        Set(lists.cliOtherTools.map(\.toolID))
     }
 
     // MARK: - Managers' own levels
 
-    /// Each manager's items ("mise tools") as a level of their own beside
-    /// Homebrew and "Other tools": the same shape as Homebrew, one manager and
-    /// its many packages, with its own counts and its own Update All. In the
-    /// order the groups are drawn (`CLIToolPresentation.groups`), from `statuses`.
-    private func managerLevels(_ statuses: [CLIToolStatus]) -> [CLIToolPresentation.Group] {
-        CLIToolPresentation.managerGroups(CLIToolPresentation.groups(statuses))
+    private func visibleCLI(_ statuses: [CLIToolStatus], in lists: SidebarLists) -> [CLIToolStatus] {
+        statuses.filter { lists.visibleCLIToolIDs.contains($0.toolID) }
     }
 
     /// The whole level's copies, not the search's: what its counts and its
     /// Update All cover.
-    private func scope(of level: CLIToolPresentation.Group) -> Set<CLIToolID> {
-        Set(model.cliTools.statuses.filter {
-            CLIToolPresentation.Group.key(kind: $0.kind, prefix: nil, manager: $0.managedItem?.manager,
-                                          root: $0.managedItem?.root) == level.id
-        }.map(\.toolID))
+    private func scope(of level: CLIToolPresentation.ManagerLevel) -> Set<CLIToolID> {
+        Set(level.statuses.map(\.toolID))
     }
 
     /// Open unless the user closed it in this window — not remembered, like
     /// the popover's stack — or while a search matches inside it or one of its
     /// rows is selected.
-    private func managerLevelExpanded(_ level: CLIToolPresentation.Group, _ lists: SidebarLists) -> Bool {
+    private func managerLevelExpanded(_ level: CLIToolPresentation.ManagerLevel, _ lists: SidebarLists) -> Bool {
         !collapsedManagerLevels.contains(level.id) || managerLevelSearchHits(level, lists)
             || level.statuses.contains { $0.toolID.tag == selection }
     }
 
-    private func managerLevelSearchHits(_ level: CLIToolPresentation.Group, _ lists: SidebarLists) -> Bool {
-        !searchQuery.isEmpty && managerLevels(lists.cliTools).contains { $0.id == level.id }
+    private func managerLevelSearchHits(_ level: CLIToolPresentation.ManagerLevel, _ lists: SidebarLists) -> Bool {
+        !searchQuery.isEmpty && level.statuses.contains { lists.visibleCLIToolIDs.contains($0.toolID) }
     }
 
     /// A click on a manager level's header or summary. Closing it moves a
     /// selection that was one of its rows off it, since that row is going.
-    private func toggleManagerLevel(_ level: CLIToolPresentation.Group, _ lists: SidebarLists) {
+    private func toggleManagerLevel(_ level: CLIToolPresentation.ManagerLevel, _ lists: SidebarLists) {
         if managerLevelExpanded(level, lists) {
             collapsedManagerLevels.insert(level.id)
             if level.statuses.contains(where: { $0.toolID.tag == selection }) {
@@ -1113,7 +1113,7 @@ struct WorkbenchWindowView: View {
         let closing = otherToolsExpanded(lists)
         otherToolsExpandedPreference = !closing
         otherToolsRevealing = false
-        if closing, isOtherToolsRow(selection) {
+        if closing, isOtherToolsRow(selection, lists) {
             selection = nil
             detailSelection = nil
         }
@@ -1121,7 +1121,8 @@ struct WorkbenchWindowView: View {
 
     /// Counts for Other tools and for each package manager's group.
     private func toolsSummary(
-        scope: Set<CLIToolID>, trailing: String? = nil, info: ManagedHeaderInfo? = nil
+        scope: Set<CLIToolID>, trailing: String? = nil, info: ManagedHeaderInfo? = nil,
+        homebrewFormula: String? = nil
     ) -> some View {
         let tools = model.cliTools
         let inScope = { (status: CLIToolStatus) in scope.contains(status.toolID) }
@@ -1177,6 +1178,21 @@ struct WorkbenchWindowView: View {
             }
             if let info {
                 ManagedPathsInfoButton(info: info, summary: trailing)
+            }
+            if let homebrewFormula,
+               let formula = model.brewFormulae.first(where: { $0.kind == .formula && $0.name == homebrewFormula }) {
+                Button {
+                    searchText = ""
+                    homebrewRevealing = true
+                    selection = formula.workbenchRowID
+                    detailSelection = selection
+                    cliRevealTarget = selection
+                    cliRevealAnchor = .center
+                    cliRevealRequest += 1
+                } label: {
+                    Label("Homebrew", systemImage: "arrow.up.right.square")
+                }
+                .buttonStyle(.borderless)
             }
         }
         .font(.caption)
@@ -1272,8 +1288,8 @@ struct WorkbenchWindowView: View {
     /// landing mid-run can hold back every copy left ("npm is busy in this
     /// prefix", its own run's npm), and the header took its spinner and Cancel
     /// with it (2026-10-20, #1498 real-Mac check).
-    private var otherToolsBulkUpdate: some View {
-        OtherToolsUpdateAllButton(tools: model.cliTools, scope: standaloneScope)
+    private func otherToolsBulkUpdate(_ lists: SidebarLists) -> some View {
+        OtherToolsUpdateAllButton(tools: model.cliTools, scope: standaloneScope(lists))
     }
 
     // MARK: - Homebrew group
@@ -1504,7 +1520,7 @@ struct WorkbenchWindowView: View {
 
     private enum CLIHeader: Identifiable {
         case homebrew(expanded: Bool)
-        case manager(CLIToolPresentation.Group, expanded: Bool)
+        case manager(CLIToolPresentation.ManagerLevel, expanded: Bool)
         case otherTools(expanded: Bool)
         case tool(CLIToolPresentation.Group)
 
@@ -1525,7 +1541,8 @@ struct WorkbenchWindowView: View {
         case formula(BrewInstalledFormula)
         case cask(BrewCaskLifecycle)
         case unchecked(BrewUncheckedPackage)
-        case managerSummary(CLIToolPresentation.Group)
+        case managerSummary(CLIToolPresentation.ManagerLevel)
+        case managerSubgroup(CLIToolPresentation.Group)
         case otherToolsSummary
         case tool(CLIToolStatus)
 
@@ -1538,6 +1555,7 @@ struct WorkbenchWindowView: View {
             case .cask(let cask): cask.workbenchRowID
             case .unchecked(let package): package.workbenchRowID
             case .managerSummary(let level): "cli-manager-summary:\(level.id)"
+            case .managerSubgroup(let group): "cli-manager-subgroup:\(group.id)"
             case .otherToolsSummary: "cli:other-tools-summary"
             case .tool(let status): status.toolID.tag
             }
@@ -1562,17 +1580,23 @@ struct WorkbenchWindowView: View {
             }
         }
 
-        for level in managerLevels(lists.cliTools) {
+        for level in lists.cliManagers where level.statuses.contains(where: { lists.visibleCLIToolIDs.contains($0.toolID) }) {
             let expanded = managerLevelExpanded(level, lists)
             entries += [.header(.manager(level, expanded: expanded)), .managerSummary(level)]
             if expanded {
-                entries += level.statuses.map(CLIEntry.tool)
+                entries += visibleCLI(level.owners, in: lists).map(CLIEntry.tool)
+                for group in level.groups {
+                    let rows = visibleCLI(group.statuses, in: lists)
+                    guard !rows.isEmpty else { continue }
+                    if group.title != level.title { entries.append(.managerSubgroup(group)) }
+                    entries += rows.map(CLIEntry.tool)
+                }
             }
         }
 
-        let standalone = lists.cliTools.filter { $0.managedItem == nil }
+        let standalone = visibleCLI(lists.cliOtherTools, in: lists)
         let othersExpanded = otherToolsExpanded(lists)
-        if searchQuery.isEmpty ? !standaloneScope.isEmpty : !standalone.isEmpty {
+        if searchQuery.isEmpty ? !lists.cliOtherTools.isEmpty : !standalone.isEmpty {
             entries += [.header(.otherTools(expanded: othersExpanded)), .otherToolsSummary]
         }
         if othersExpanded {
@@ -1631,7 +1655,7 @@ struct WorkbenchWindowView: View {
                     if model.cliTools.checking && !model.cliTools.updatingAll {
                         ProgressView().controlSize(.mini)
                     }
-                    otherToolsBulkUpdate
+                    otherToolsBulkUpdate(lists)
                 }
                 .padding(.trailing, Self.sectionHeaderTrailingInset)
             case .tool(let group):
@@ -1664,10 +1688,14 @@ struct WorkbenchWindowView: View {
                 highlighted: highlightUnchecked)
                 .sidebarRow(entry.id, selection: $selection)
         case .managerSummary(let level):
-            toolsSummary(scope: scope(of: level), trailing: cliToolHeaderSummary(level), info: managedHeaderInfo(level))
+            let group = level.groups[0]
+            toolsSummary(scope: scope(of: level), trailing: cliToolHeaderSummary(group), info: managedHeaderInfo(group),
+                         homebrewFormula: level.homebrewFormula)
                 .sidebarStaticRow()
+        case .managerSubgroup(let group):
+            cliToolHeader(group).sidebarStaticRow()
         case .otherToolsSummary:
-            toolsSummary(scope: standaloneScope).sidebarStaticRow()
+            toolsSummary(scope: standaloneScope(lists)).sidebarStaticRow()
         case .tool(let status):
             CLIToolSidebarRow(status: status, cli: model.cliTools,
                               showsRuntime: model.prefs.showCLIRuntimeTags)

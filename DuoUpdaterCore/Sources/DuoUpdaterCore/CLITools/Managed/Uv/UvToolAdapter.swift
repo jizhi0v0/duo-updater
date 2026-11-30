@@ -41,7 +41,7 @@ public struct UvToolAdapter: ManagerAdapter {
         tint: .rgb(red: 0xDE / 255, green: 0x5F / 255, blue: 0xE9 / 255),
         // `uv self update` replaces the binary these rows' commands run, and
         // uv's own `.lock` serialises list, install and upgrade (UV-19).
-        lane: "uv", versionOrder: .pep440)
+        lane: "uv", managerKind: .uv, versionOrder: .pep440)
 
     public var descriptor: ManagerDescriptor { Self.descriptor }
 

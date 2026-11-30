@@ -5003,6 +5003,7 @@ final class AppListModel {
         // fails the run after the new keg is poured — skipping this left every
         // upgraded formula counted as outdated (2026-10-11).
         await brewLane.handle(.afterAction("brew upgrade"))
+        await cliTools.lane.handle(.afterAction("brew upgrade"))
     }
 
     /// Upgrade a single formula (`brew upgrade --formula <name>`), or an
@@ -5088,9 +5089,11 @@ final class AppListModel {
         }
         if let failure {
             formulaUpgradeErrors[name] = failure.localizedDescription
+            if wasFormula { await cliTools.lane.handle(.afterAction("brew upgrade \(name)")) }
             return
         }
         await brewLane.handle(.afterAction("brew upgrade \(name)"))
+        if wasFormula { await cliTools.lane.handle(.afterAction("brew upgrade \(name)")) }
     }
 
     /// The registry's ids for our brew runs (`BrewRowRuns`).

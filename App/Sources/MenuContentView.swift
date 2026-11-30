@@ -1142,17 +1142,20 @@ struct ToolsPage: View {
         // The managers' groups first, as the workbench draws their levels
         // above "Other tools" (owner, 2026-10-24): one manager and its many
         // packages, as Homebrew is.
-        let groups = CLIToolPresentation.groups(tools.statuses)
-        let ordered = CLIToolPresentation.managerGroups(groups) + groups.filter { $0.manager == nil }
-        let entries: [Entry] = ordered.compactMap { group in
-            let scope = Set(group.statuses.map(\.toolID))
-            let snapshot = tools.rowSnapshot(in: scope)
-            guard kept.contains(group.id) || snapshot.tools.contains(where: {
-                $0.phase != .idle || $0.error != nil || $0.state == .updateAvailable
-            }) else { return nil }
+        let organization = CLIToolPresentation.organization(tools.statuses, contexts: tools.managedContexts)
+        let managers = organization.managers.map { ($0.id, $0.title, $0.statuses) }
+        let other = CLIToolPresentation.groups(organization.other).map { group in
             let title = group.prefix.map { "\(group.title) · \(CLIToolPresentation.prefixLabel($0, home: home))" }
                 ?? group.title
-            return Entry(id: group.id, title: title, statuses: group.statuses, scope: scope, snapshot: snapshot)
+            return (group.id, title, group.statuses)
+        }
+        let entries: [Entry] = (managers + other).compactMap { id, title, statuses in
+            let scope = Set(statuses.map(\.toolID))
+            let snapshot = tools.rowSnapshot(in: scope)
+            guard kept.contains(id) || snapshot.tools.contains(where: {
+                $0.phase != .idle || $0.error != nil || $0.state == .updateAvailable
+            }) else { return nil }
+            return Entry(id: id, title: title, statuses: statuses, scope: scope, snapshot: snapshot)
         }
         return CLIToolPresentation.holding(entries, to: keeping.isEmpty ? nil : keeping, id: \.id)
     }

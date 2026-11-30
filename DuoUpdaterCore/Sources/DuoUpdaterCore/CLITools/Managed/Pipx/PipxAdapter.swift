@@ -300,10 +300,10 @@ public struct PipxAdapter: ManagerAdapter {
     func locateBinary() -> ManagedRoot.Binary? {
         for prefix in homebrewRoots {
             let link = prefix + "/bin/pipx"
-            guard let resolved = host.resolve(link), let version = kegVersion(resolved, prefix: prefix, formula: "pipx")
+            guard let resolved = host.resolve(link), let keg = kegInstallation(resolved, prefix: prefix, formula: "pipx")
             else { continue }
             let trust: ManagedRoot.Trust = host.isQuarantined(resolved) ? .quarantined : .homebrewKeg
-            return ManagedRoot.Binary(path: link, version: version, trust: trust)
+            return ManagedRoot.Binary(path: link, version: keg.version, trust: trust, homebrewFormula: keg.name)
         }
         guard let resolved = host.resolve(userBinary) else { return nil }
         // `<venv>/bin/pipx`: the venv's own dist-info says which pipx it is.
@@ -319,8 +319,8 @@ public struct PipxAdapter: ManagerAdapter {
     /// Homebrew's pipx 1.18.4 is `bin/pipx -> ../libexec/bin/pipx`, a script
     /// whose shebang names `libexec/bin/python` (measured 2026-10-27). No
     /// other file under the keg counts.
-    func kegVersion(_ resolved: String, prefix: String, formula: String) -> String? {
-        HomebrewKeg.version(
+    func kegInstallation(_ resolved: String, prefix: String, formula: String) -> HomebrewKeg.Installation? {
+        HomebrewKeg.installation(
             of: resolved, prefix: prefix, formula: formula, paths: [["bin", formula], ["libexec", "bin", formula]],
             contents: host.contents)
     }

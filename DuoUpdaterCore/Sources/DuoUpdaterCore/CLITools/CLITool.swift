@@ -467,6 +467,27 @@ public struct CLIToolSighting: Sendable, Hashable {
     /// thing (`CLIToolStatus.name`) and the scan already knows it — a managed
     /// item's; nil otherwise, as `duo list` prints the tool's name then.
     public let name: String?
+    /// The executable this install's check or update depends on, when it is
+    /// different from the installed item.
+    var runner: Runner?
+
+    struct Runner: Sendable, Hashable {
+        let path: String
+        let target: String
+        let file: UvVerifiedFiles.FileIdentity?
+        let version: String?
+        let trust: String?
+
+        /// Disk only. A new keg or a replacement at the same path may have no
+        /// version until the provider runs it during the check.
+        init(path: String, version: String? = nil, trust: String? = nil) {
+            self.path = path
+            target = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+            file = UvVerifiedFiles.fileIdentity(target)
+            self.version = version
+            self.trust = trust
+        }
+    }
 
     public init(
         kind: CLIToolKind, path: String, version: String?, state: String = "", identity: String? = nil,
@@ -478,6 +499,7 @@ public struct CLIToolSighting: Sendable, Hashable {
         self.state = state
         self.identity = identity ?? path
         self.name = name
+        runner = nil
     }
 }
 

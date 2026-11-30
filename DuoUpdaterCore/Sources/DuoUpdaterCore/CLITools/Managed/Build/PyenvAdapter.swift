@@ -161,7 +161,7 @@ public struct PyenvAdapter: ManagerAdapter {
         for prefix in homebrewRoots {
             let link = prefix + "/bin/pyenv"
             guard let resolved = host.resolve(link),
-                  let version = HomebrewKeg.version(
+                  let keg = HomebrewKeg.installation(
                     of: resolved, prefix: prefix, formula: "pyenv", paths: [["libexec", "pyenv"], ["bin", "pyenv"]],
                     contents: host.contents)
             else { continue }
@@ -171,8 +171,8 @@ public struct PyenvAdapter: ManagerAdapter {
             } else {
                 trust = checkoutInstalls ? .untrusted(nil) : .homebrewKeg
             }
-            let binary = ManagedRoot.Binary(path: link, version: version, trust: trust)
-            return checkoutInstalls ? (binary, nil, checkoutVersion) : (binary, Self.repository(of: resolved), version)
+            let binary = ManagedRoot.Binary(path: link, version: keg.version, trust: trust, homebrewFormula: keg.name)
+            return checkoutInstalls ? (binary, nil, checkoutVersion) : (binary, Self.repository(of: resolved), keg.version)
         }
         let own = root + "/bin/pyenv"
         guard let resolved = host.resolve(own) else { return nil }

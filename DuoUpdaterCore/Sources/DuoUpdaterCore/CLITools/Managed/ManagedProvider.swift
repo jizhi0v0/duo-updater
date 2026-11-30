@@ -169,13 +169,15 @@ public struct ManagedProvider: CLIToolProvider {
 
     /// Disk only (`ManagerAdapter.scan`): one sighting per item, by identity.
     public func scan() async -> [CLIToolSighting] {
-        await adapter.scan().sightings()
+        let found = await adapter.scan()
+        return await offCooperativePool { found.sightings() }
     }
 
     public func check() async -> CLIToolReport {
         let found = await adapter.scan()
         // The sightings stay the scan's own, so the next scan compares equal
         // to this report while the disk is unchanged (`CLIToolsModel.onOpen`).
+        let sightings = await offCooperativePool { found.sightings() }
         var scan = found
         if !found.items.isEmpty { scan = await adapter.resolve(found) }
         let context = CLIToolReport.Context.managed(ManagerContext(descriptor: adapter.descriptor, roots: scan.roots))
@@ -190,7 +192,7 @@ public struct ManagedProvider: CLIToolProvider {
                 upgrade: root.flatMap { adapter.upgrade(verdict.item, root: $0)?.command },
                 unpin: root.flatMap { adapter.unpin(verdict.item, root: $0) })
         }
-        return CLIToolReport(kind: .managed, statuses: statuses, context: context, sightings: found.sightings())
+        return CLIToolReport(kind: .managed, statuses: statuses, context: context, sightings: sightings)
     }
 
     /// Runs `status.oneClick` — the adapter's upgrade command — and nothing

@@ -2970,7 +2970,15 @@ private struct FormulaDetailPane: View {
         switch model.formulaReleaseState(for: formula, version: notesVersion) {
         case .loaded(let release):
             if let changelog = release.changelog {
-                ChangelogEntriesView(changelog: changelog)
+                VStack(alignment: .leading, spacing: 0) {
+                    if let page = ChangelogURLPolicy.displayable(release.pageURL), page.host == "docs.gradle.org" {
+                        Link("Release Notes", destination: page)
+                            .font(.caption)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                    }
+                    ChangelogEntriesView(changelog: changelog)
+                }
             } else if let url = ChangelogURLPolicy.displayable(release.pageURL) {
                 CachedWebView(url: url)
             } else {

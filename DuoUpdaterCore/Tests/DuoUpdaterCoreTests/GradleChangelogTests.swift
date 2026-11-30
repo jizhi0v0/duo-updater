@@ -82,19 +82,36 @@ struct GradleChangelogTests {
 
     @Test func readsOlderReleaseWithoutPublicationDate() throws {
         let html = """
-        <title>Gradle 7.6.4 Release Notes</title>
+        <title>Gradle 7.6.6 Release Notes</title>
         <h1>Gradle Release Notes</h1>
-        <h3 class="releaseinfo">Version 7.6.4</h3>
-        <p>The Gradle team is excited to announce Gradle 7.6.4.</p>
-        <p>This is the fourth patch release for Gradle 7.6.</p>
-        <p>This release addresses security vulnerabilities:</p>
-        <ul><li>Apache Ant insecure temporary file vulnerability</li></ul>
-        <p>Issues fixed in the third patch release:</p>
-        <ul><li>Backport cgroups fix to 7.6.x</li></ul>
+        <h3 class="releaseinfo">Version 7.6.6</h3>
+        <p>The Gradle team is excited to announce Gradle 7.6.6.</p>
+        <p>This is the sixth patch release for Gradle 7.6.</p>
+        <p>Issues fixed in this release:</p>
+        <ul><li>[Backport 7.x] Missing dependency even if all paths do not exclude it</li></ul>
+        <p>Issues fixed in the fifth patch release:</p>
+        <ul><li>Backport dependency updates</li></ul>
         """
-        let entry = try #require(GradleChangelog.parse(html, version: "7.6.4")?.entries.first)
+        let entry = try #require(GradleChangelog.parse(html, version: "7.6.6")?.entries.first)
         #expect(entry.date == nil)
-        #expect(entry.items == ["Apache Ant insecure temporary file vulnerability"])
+        #expect(entry.items == ["[Backport 7.x] Missing dependency even if all paths do not exclude it"])
+    }
+
+    @Test func excludesPriorPatchWhenHeadingOmitsArticle() throws {
+        let html = """
+        <title>Gradle 7.3.3 Release Notes</title>
+        <h1>Gradle Release Notes</h1>
+        <h3 class="releaseinfo">Version 7.3.3</h3>
+        <p>The Gradle team is excited to announce Gradle 7.3.3.</p>
+        <p>This is the third patch release for Gradle 7.3.</p>
+        <p>It fixes the following issue:</p>
+        <ul><li><a href="https://github.com/gradle/gradle/issues/19360">#19360</a> Upgrade checks to Log4j 2.17.0</li></ul>
+        <p>Issues fixed in second patch release:</p>
+        <ul><li>Mitigations for log4j vulnerability in Gradle builds</li></ul>
+        <hr>
+        """
+        let entry = try #require(GradleChangelog.parse(html, version: "7.3.3")?.entries.first)
+        #expect(entry.items == ["#19360 Upgrade checks to Log4j 2.17.0"])
     }
 
     @Test func leavesCopiedFeatureHighlightsOnTheOfficialPatchPage() {

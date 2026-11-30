@@ -12,7 +12,8 @@ enum GradleChangelog {
             #"<title>\s*Gradle (?<version>[0-9]+(?:\.[0-9]+)+) Release Notes\s*</title>.*?"#
             + #"<h1>\s*Gradle Release Notes\s*</h1>\s*(?:<h3 class="releaseinfo">[^<]*</h3>\s*)?"#
             + #"<p>(?:[^<]*?\((?:released\s+)?<a\b[^>]*>(?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})</a>\))?.*?</p>\s*"#
-            + #"(?<body>.*?)(?=<p>\s*(?:Issues fixed in the |We would like to thank|Be sure to check out)"#
+            + #"(?<body>.*?)(?=<p>\s*(?:Issues fixed in (?:the )?(?!this\b|current\b)[\w-]+ patch release"#
+            + #"|We would like to thank|Be sure to check out)"#
             + #"|<hr\b|<section\b[^>]*class="table-of-contents"|<h2\b)"#,
         itemPatterns: [
             // Feature releases can mix prose highlights and security lists.

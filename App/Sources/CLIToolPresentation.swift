@@ -158,8 +158,15 @@ enum CLIToolPresentation {
         let owners: [CLIToolStatus]
         var groups: [Group]
         let homebrewFormula: ManagedRoot.Binary.HomebrewFormula?
+        let path: String?
+        var distinguishesCopies = false
 
         var statuses: [CLIToolStatus] { owners + groups.flatMap(\.statuses) }
+
+        func label(home: String) -> String {
+            guard distinguishesCopies, let path else { return title }
+            return "\(title) · \(ClaudeCodePresentation.abbreviate(path, home: home))"
+        }
     }
 
     /// Use the program the check actually chose. A second standalone copy of
@@ -186,7 +193,12 @@ enum CLIToolPresentation {
             levelIndices[id] = levels.count
             let title = binary == nil ? group.title : kind?.displayName ?? group.title
             levels.append(ManagerLevel(id: id, title: title, owners: linked,
-                                       groups: [group], homebrewFormula: binary?.homebrewFormula))
+                                       groups: [group], homebrewFormula: binary?.homebrewFormula,
+                                       path: binary?.path ?? group.root))
+        }
+        let counts = Dictionary(grouping: levels, by: \.title).mapValues(\.count)
+        for index in levels.indices {
+            levels[index].distinguishesCopies = counts[levels[index].title, default: 0] > 1
         }
         return (levels, standalone.filter { !owners.contains($0.toolID) })
     }

@@ -1395,11 +1395,21 @@ struct WorkbenchWindowView: View {
     /// verdicts tool-wide. Claude Code's channel and whether auto-update is on —
     /// which decides whether any of them can offer one-click at all; fx's channel;
     /// nothing for bub, which has neither.
-    private func cliToolHeader(_ group: CLIToolPresentation.Group) -> some View {
-        HStack(spacing: 6) {
+    private func cliToolHeader(_ group: CLIToolPresentation.Group, managerSubgroup: Bool = false) -> some View {
+        let summary: String?
+        if managerSubgroup {
+            // The parent names the shared runner. A label here is only needed
+            // to tell multiple roots of the same subgroup apart.
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            let multipleRoots = group.manager.flatMap { model.cliTools.managedContexts[$0]?.roots.count } ?? 0
+            summary = multipleRoots > 1 ? group.root.map { ClaudeCodePresentation.abbreviate($0, home: home) } : nil
+        } else {
+            summary = cliToolHeaderSummary(group)
+        }
+        return HStack(spacing: 6) {
             Text(verbatim: group.title)
             Spacer()
-            if let summary = cliToolHeaderSummary(group) {
+            if let summary {
                 // Several languages say "auto-update off" in twice the English width;
                 // shrunk a little, then cut in the middle, with the whole line on
                 // hover. Middle, not tail: a managed group's root comes last, and
@@ -1414,7 +1424,7 @@ struct WorkbenchWindowView: View {
             // Where the manager's binary and data root are: the header keeps
             // the name, version and (for a multi-root manager) the root, and the
             // full paths stay out of the way until asked for.
-            if let info = managedHeaderInfo(group) {
+            if !managerSubgroup, let info = managedHeaderInfo([group]) {
                 ManagedPathsInfoButton(info: info, summary: nil)
             }
             // The node an npm prefix runs has notices: one mark for the node,
@@ -1473,18 +1483,15 @@ struct WorkbenchWindowView: View {
     /// the real paths to copy, when there is a binary to name. Nil for every
     /// other kind and for a group whose manager was not found (its summary is
     /// the root alone).
-    private func managedHeaderInfo(_ group: CLIToolPresentation.Group) -> ManagedHeaderInfo? {
-        guard group.kind == .managed, let manager = group.manager,
-              let context = model.cliTools.managedContexts[manager]
-        else { return nil }
-        let root = group.root.flatMap { path in context.roots.first { $0.path == path } }
-            ?? (group.root == nil ? context.roots.first : nil)
-        guard root?.binary != nil else { return nil }
-        let paths = context.headerPaths(root: group.root)
-        guard !paths.isEmpty, let tooltip = context.headerTooltip(
-            home: FileManager.default.homeDirectoryForCurrentUser.path, root: group.root)
-        else { return nil }
-        return ManagedHeaderInfo(tooltip: tooltip, paths: paths)
+    private func managedHeaderInfo(_ groups: [CLIToolPresentation.Group]) -> ManagedHeaderInfo? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let contexts = groups.compactMap { group -> ManagerContext? in
+            guard let manager = group.manager, let context = model.cliTools.managedContexts[manager] else { return nil }
+            return ManagerContext(descriptor: context.descriptor, roots: context.roots.filter { $0.path == group.root })
+        }
+        guard contexts.contains(where: { $0.roots.contains { $0.binary != nil } }) else { return nil }
+        return ManagedHeaderInfo(tooltip: contexts.compactMap { $0.headerTooltip(home: home) }.joined(separator: "\n\n"),
+                                 paths: contexts.flatMap { $0.headerPaths() })
     }
 
     /// The Apps tab's list. Ignored apps are not drawn here: they are managed in
@@ -1649,7 +1656,7 @@ struct WorkbenchWindowView: View {
                 homebrewHeader(lists, expanded: expanded, isFixed: isFixed)
             case .manager(let level, let expanded):
                 HomebrewGroupHeader(
-                    title: level.title,
+                    title: level.label(home: FileManager.default.homeDirectoryForCurrentUser.path),
                     scrollID: header.id,
                     isFixed: isFixed,
                     expanded: expanded,
@@ -1705,11 +1712,11 @@ struct WorkbenchWindowView: View {
                 .sidebarRow(entry.id, selection: $selection)
         case .managerSummary(let level):
             let group = level.groups[0]
-            toolsSummary(scope: scope(of: level), trailing: cliToolHeaderSummary(group), info: managedHeaderInfo(group),
+            toolsSummary(scope: scope(of: level), trailing: cliToolHeaderSummary(group), info: managedHeaderInfo(level.groups),
                          homebrewFormula: level.homebrewFormula)
                 .sidebarStaticRow()
         case .managerSubgroup(let group):
-            cliToolHeader(group).sidebarStaticRow()
+            cliToolHeader(group, managerSubgroup: true).sidebarStaticRow()
         case .otherToolsSummary:
             toolsSummary(scope: standaloneScope(lists)).sidebarStaticRow()
         case .tool(let status):

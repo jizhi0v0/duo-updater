@@ -78,6 +78,8 @@ NON_APP = {
     "nospeaker.md",
     # kido is a standalone executable installed with helpers, without an app bundle.
     "kido.md",
+    # nui is a standalone CLI distributed without an app bundle.
+    "nui.md",
     # A channel, not an app: Setapp editions of many apps share one audit.
     "com-setapp-managed.md",
 }

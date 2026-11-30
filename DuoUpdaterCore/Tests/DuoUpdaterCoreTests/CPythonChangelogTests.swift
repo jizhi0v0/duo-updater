@@ -63,6 +63,55 @@ struct CPythonChangelogTests {
             .entries.map(\.version) == ["3.11.18t", "3.11.17t"])
     }
 
+    @Test func keepsTheWholeNoteAroundANestedList() throws {
+        // The 3.14.2 dataclasses entry contains two list items and a credit
+        // paragraph inside the outer change item.
+        let archive = try #require(CPythonChangelog(version: "3.14.2"))
+        let entry = try #require(archive.parse("""
+            <h2>Python 3.14.2 final</h2>
+            <h3>Library</h3>
+            <ul>
+            <li><p>Fix two regressions in <code>dataclasses</code>.</p>
+            <ul>
+            <li><p>Handle an initializer without annotations.</p></li>
+            <li><p>Handle fields missing from class annotations.</p></li>
+            </ul>
+            <p>Patch by Jelle Zijlstra.</p>
+            </li>
+            <li><p>Another release note.</p></li>
+            </ul>
+            """)?.entries.first)
+        #expect(entry.items == [
+            "Fix two regressions in dataclasses. Handle an initializer without annotations. "
+                + "Handle fields missing from class annotations. Patch by Jelle Zijlstra.",
+            "Another release note.",
+        ])
+    }
+
+    @Test func keepsTheOfficialNoChangesNoteForAFinalRelease() throws {
+        let archive = try #require(CPythonChangelog(version: "3.15.0"))
+        let entry = try #require(archive.parse("""
+            <h2>Python 3.15.0 final</h2>
+            <p><em>Release date: 2026-10-09</em></p>
+            <p>There were no new changes in version 3.15.0.</p>
+            <h2>Python 3.15.0 release candidate 3</h2>
+            <ul><li>Release candidate notes</li></ul>
+            """, includeHistory: true)?.entries.first)
+        #expect(entry.version == "3.15.0")
+        #expect(entry.items == ["There were no new changes in version 3.15.0."])
+    }
+
+    @Test func pythonUpdatesDeferArchiveDownloadsUntilTheNotesPaneOpens() {
+        let item = ManagedItem(
+            descriptor: UvPythonAdapter.descriptor, root: "/uv", key: "cpython-3.11-macos-aarch64-none",
+            name: "Python 3.11", installPath: "/uv/python", shape: .line,
+            installed: "3.11.17", latestOverall: "3.11.18", notes: .cpython)
+        let status = ManagedCheck.status(
+            .init(item: item, vendorWouldUpgrade: true), root: nil, upgrade: nil, unpin: nil)
+        #expect(status.state == .updateAvailable)
+        #expect(!CLIToolChangelog.readsForBreaking(status))
+    }
+
     @Test func managedCacheKeyFollowsTheArchiveEvenWhenTheCheckLosesItsCandidate() {
         let item = ManagedItem(
             descriptor: UvPythonAdapter.descriptor, root: "/uv", key: "cpython-3.11-macos-aarch64-none",

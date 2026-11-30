@@ -20,6 +20,14 @@ struct CPythonChangelog {
         URL(string: "https://docs.python.org/release/\(version)/whatsnew/changelog.html")!
     }
 
+    // Sphinx notes can contain a sublist followed by more paragraphs. Keep
+    // the child items inside the outer match so its trailing text survives.
+    private static let listItemPattern: String = {
+        let text = #"[^<]++|<(?!/?li\b)"#
+        let child = #"<li\b[^>]*>(?:"# + text + #")*+</li>"#
+        return #"<li\b[^>]*>(?<item>(?:"# + text + "|" + child + #")*+)</li>"#
+    }()
+
     func parse(_ html: String, includeHistory: Bool = false) -> Changelog? {
         let versionPattern = includeHistory
             ? NSRegularExpression.escapedPattern(for: minor) + #"\.[0-9]+"#
@@ -32,7 +40,10 @@ struct CPythonChangelog {
                 + #") final(?:<a\b[^>]*>[^<]*</a>)?</h2>\s*"#
                 + #"(?:<p><em>Release date:\s*(?<date>[^<]+)</em></p>)?"#
                 + #"(?<body>.*?)(?=<h2\b|</(?:main|article|body)>|\z)"#,
-            itemPatterns: [#"<li\b[^>]*>(?<item>.*?)</li>"#],
+            itemPatterns: [
+                Self.listItemPattern,
+                #"<p>\s*(?<item>There were no new changes in version [0-9.]+\.)\s*</p>"#,
+            ],
             maxEntries: includeHistory ? nil : 1,
             headingPattern: #"<h3\b[^>]*>\s*(?<heading>[^<]+)"#)
         guard let log = ChangelogExtractor.extract(from: html, using: recipe) else { return nil }

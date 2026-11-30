@@ -4588,6 +4588,7 @@ final class AppListModel {
         }
         let clock = ContinuousClock()
         let started = clock.now
+        let previousPrefix = brewInventoryPrefix
         // Paint a first inventory quickly. A refresh keeps the old tree up until
         // all reads land together, so opening the window does not remove badges.
         brewReadsInFlight += 1
@@ -4600,9 +4601,10 @@ final class AppListModel {
             readErrors.append("brew leaves: \(error.localizedDescription)")
         }
         let leavesRead = clock.now - started
-        if generation == brewRefreshGeneration, brewPackageInventory.isEmpty, let leaves {
+        if generation == brewRefreshGeneration, brewPackageInventory.isEmpty, let leaves,
+           prefix == BrewFormulaService.selectedPrefix {
             brewFormulae = leaves
-            brewInventoryPrefix = prefix == BrewFormulaService.selectedPrefix ? prefix : nil
+            brewInventoryPrefix = prefix
         }
 
         // Phase 2 — the slower `brew outdated` read: learn which leaves have an
@@ -4633,16 +4635,18 @@ final class AppListModel {
         // Only the latest refresh may publish data or failures. An older pass can
         // finish after a newer one, including after Homebrew was uninstalled.
         guard generation == brewRefreshGeneration else { return }
+        guard prefix == BrewFormulaService.selectedPrefix else {
+            brewInventoryPrefix = nil
+            return
+        }
+        let retainsPrevious = previousPrefix == prefix
         let previous = BrewReadMerge(
             inventory: brewPackageInventory, outdated: brewPackageOutdated,
             unchecked: brewUnchecked, caskLifecycles: brewCaskLifecycles, appCasks: brewAppCasks)
         let merged = previous.merging(
-            leaves: leaves, formulaUpdates: outdated, caskUpdates: outdatedCasks, report: installed)
-        if prefix != BrewFormulaService.selectedPrefix || (leaves == nil && brewInventoryPrefix != prefix) {
-            brewInventoryPrefix = nil
-        } else {
-            brewInventoryPrefix = prefix
-        }
+            leaves: leaves, formulaUpdates: outdated, caskUpdates: outdatedCasks, report: installed,
+            retainingPrevious: retainsPrevious)
+        brewInventoryPrefix = retainsPrevious || leaves != nil ? prefix : nil
         brewFormulae = merged.inventory
         brewOutdatedFormulae = merged.outdated
         brewUnchecked = merged.unchecked
@@ -5097,8 +5101,8 @@ final class AppListModel {
         }
         if let failure {
             formulaUpgradeErrors[name] = failure.localizedDescription
-            if wasFormula { await cliTools.lane.handle(.afterAction("brew upgrade \(name)")) }
-            return
+            // A formula can already be linked when its post-install step fails.
+            if !wasFormula { return }
         }
         await brewLane.handle(.afterAction("brew upgrade \(name)"))
         if wasFormula { await cliTools.lane.handle(.afterAction("brew upgrade \(name)")) }

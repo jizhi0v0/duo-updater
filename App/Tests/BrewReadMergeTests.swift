@@ -71,6 +71,22 @@ struct BrewReadMergeTests {
         #expect(merged.outdated.map(\.name) == ["zzfixture-tool"])
     }
 
+    @Test func aPrefixChangeKeepsFreshLeavesAndDropsOldResultsWhenReadsFail() {
+        let formula = BrewInstalledFormula(
+            name: Self.formula.name, installedVersion: "3.0", availableVersion: nil)
+        let merged = Self.previous.merging(
+            leaves: [formula], formulaUpdates: nil, caskUpdates: nil,
+            report: Self.failedInfo, retainingPrevious: false)
+
+        #expect(merged.inventory.map(\.key) == [formula.key])
+        #expect(merged.inventory.first?.installedVersion == "3.0")
+        #expect(merged.inventory.first?.availableVersion == nil)
+        #expect(merged.inventory.first?.head == nil)
+        #expect(merged.inventory.first?.lifecycle == nil)
+        #expect(merged.outdated.isEmpty && merged.unchecked.isEmpty)
+        #expect(merged.caskLifecycles.isEmpty && merged.appCasks.isEmpty)
+    }
+
     /// Mutating the metadata assignments to always use report's empty maps loses
     /// both the deprecation and the explicit HEAD interpretation.
     @Test func aFailedInfoReadKeepsWarningsHEADAndAppAssociation() {

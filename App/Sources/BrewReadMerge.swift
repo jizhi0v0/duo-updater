@@ -2,8 +2,8 @@ import Foundation
 import DuoUpdaterCore
 
 /// The complete Brew tree after one refresh. Each failed read keeps only its
-/// previous answer; a successful empty read clears it. Update eligibility is
-/// unchanged while a check fails — the UI explains that these are last results.
+/// previous answer for the same prefix; a successful empty read clears it.
+/// The UI explains when update eligibility comes from the last results.
 struct BrewReadMerge {
     var inventory: [BrewInstalledFormula]
     var outdated: [BrewOutdatedFormula]
@@ -12,9 +12,9 @@ struct BrewReadMerge {
     var appCasks: [BrewAppCask]
 
     init(
-        inventory: [BrewInstalledFormula], outdated: [BrewOutdatedFormula],
-        unchecked: [BrewUncheckedPackage], caskLifecycles: [BrewCaskLifecycle],
-        appCasks: [BrewAppCask]
+        inventory: [BrewInstalledFormula] = [], outdated: [BrewOutdatedFormula] = [],
+        unchecked: [BrewUncheckedPackage] = [], caskLifecycles: [BrewCaskLifecycle] = [],
+        appCasks: [BrewAppCask] = []
     ) {
         self.inventory = inventory
         self.outdated = outdated
@@ -27,17 +27,19 @@ struct BrewReadMerge {
     /// `report` has the same distinction per kind and for its extra warning reads.
     func merging(
         leaves: [BrewInstalledFormula]?, formulaUpdates: [BrewOutdatedFormula]?,
-        caskUpdates: [BrewOutdatedFormula]?, report: BrewFormulaService.InstalledReport
+        caskUpdates: [BrewOutdatedFormula]?, report: BrewFormulaService.InstalledReport,
+        retainingPrevious: Bool = true
     ) -> Self {
-        let formulaRows = leaves ?? inventory.filter { $0.kind == .formula }
+        let previous = retainingPrevious ? self : Self()
+        let formulaRows = leaves ?? previous.inventory.filter { $0.kind == .formula }
         let caskRows = report.casksRead
             ? report.appLessCasks + report.appCasks.map(\.row)
-            : inventory.filter { $0.kind == .cask }
-        let formulae = formulaUpdates ?? outdated.filter { $0.kind == .formula }
+            : previous.inventory.filter { $0.kind == .cask }
+        let formulae = formulaUpdates ?? previous.outdated.filter { $0.kind == .formula }
         let rowTokens = Set(caskRows.map(\.name))
         // A blocked package still displays an available version, but is absent
         // from the actionable count (`outdated`). Keep its badge as well.
-        let priorCaskUpdates = inventory.compactMap { row -> BrewOutdatedFormula? in
+        let priorCaskUpdates = previous.inventory.compactMap { row -> BrewOutdatedFormula? in
             guard row.kind == .cask, let version = row.availableVersion else { return nil }
             return BrewOutdatedFormula(
                 name: row.name, installedVersion: row.installedVersion,
@@ -51,15 +53,15 @@ struct BrewReadMerge {
 
         let formulaWarnings = report.uncheckedFormulaeRead
             ? report.unchecked.filter { $0.kind == .formula }
-            : unchecked.filter { $0.kind == .formula }
+            : previous.unchecked.filter { $0.kind == .formula }
         let caskWarnings = report.uncheckedCasksRead
             ? report.unchecked.filter { $0.kind == .cask }
-            : unchecked.filter { $0.kind == .cask }
+            : previous.unchecked.filter { $0.kind == .cask }
         let warnings = (formulaWarnings + caskWarnings).sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
         let shadowed = Set(warnings.compactMap(\.leafName))
-        let previousRows = Dictionary(inventory.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        let previousRows = Dictionary(previous.inventory.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         let rows = BrewFormulaService.merge(formulaRows + caskRows, outdated: formulae + casks)
             .filter { $0.kind == .cask || !shadowed.contains($0.name) }
             .map { row in
@@ -72,7 +74,7 @@ struct BrewReadMerge {
         return Self(
             inventory: rows, outdated: formulae + casks.filter { !blocked.contains($0.name) },
             unchecked: warnings,
-            caskLifecycles: report.casksRead ? report.caskLifecycles : caskLifecycles,
-            appCasks: report.casksRead ? report.appCasks : appCasks)
+            caskLifecycles: report.casksRead ? report.caskLifecycles : previous.caskLifecycles,
+            appCasks: report.casksRead ? report.appCasks : previous.appCasks)
     }
 }

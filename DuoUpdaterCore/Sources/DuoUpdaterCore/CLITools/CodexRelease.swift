@@ -33,7 +33,7 @@ public struct CodexRelease: Sendable {
             var request = URLRequest(url: url)
             request.cachePolicy = URLRequest.versionFeedCachePolicy
             request.timeoutInterval = 15
-            if let token = await ChangelogService.gitHubToken() {
+            if ChangelogService.isGitHubAPI(url), let token = await ChangelogService.gitHubToken() {
                 request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             }
             let (data, response) = try await session.countedData(for: request, purpose: .versionCheck)
@@ -53,19 +53,35 @@ public struct CodexRelease: Sendable {
             let versions = await offCooperativePool {
                 CodexChangelog.versions(refs, alpha: true).sorted { Self.compare($0, $1) == .orderedDescending }
             }
-            // Bound retries when tags exist without published releases.
-            for version in versions.prefix(3) {
+            for version in versions {
+                try Task.checkCancellation()
                 let (data, status) = try await fetch(URL(string: CodexChangelog.api + version)!)
                 if status == 404 { continue } // A tag can precede publication.
                 guard status == 200 else { throw Failure.http(status) }
-                let published = try Self.parse(data, target: target)
+                let published: String
+                do {
+                    published = try Self.parse(data, target: target)
+                } catch Failure.noPackage {
+                    continue // This target may still be uploading.
+                }
                 guard published == version else { throw Failure.unreadable }
                 return published
             }
             throw Failure.unreadable
         }
-        let (data, status) = try await fetch(Self.channel)
-        guard status == 200 else { throw Failure.http(status) }
+        // The installer also publishes stable metadata without GitHub credentials or quota.
+        let stable = URL(string: "https://releases.openai.com/codex/channels/latest")!
+        let data: Data
+        do {
+            let (body, status) = try await fetch(Self.channel)
+            guard status == 200 else { throw Failure.http(status) }
+            data = body
+        } catch {
+            try Task.checkCancellation()
+            let (body, status) = try await fetch(stable)
+            guard status == 200 else { throw Failure.http(status) }
+            data = body
+        }
         let version = try Self.parse(data, target: target)
         guard !version.contains("-") else { throw Failure.unreadable }
         return version

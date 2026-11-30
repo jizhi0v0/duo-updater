@@ -273,8 +273,11 @@ final class CodexSandbox {
         try box.install("0.160.0-alpha.9")
         let release = CodexRelease(fetch: { url in
             if url == CodexChangelog.tags {
-                let versions = ["1.0.0", "0.160.0-alpha.9", "0.160.0-alpha.10", "0.160.0-alpha.11"]
+                let versions = ["1.0.0", "0.160.0-alpha.9", "0.160.0-alpha.10", "0.160.0-alpha.11", "0.160.0-alpha.12"]
                 return (try JSONSerialization.data(withJSONObject: versions.map { ["ref": "refs/tags/rust-v" + $0] }), 200)
+            }
+            if url.absoluteString == CodexChangelog.api + "0.160.0-alpha.12" {
+                return (Self.channel(tag: "rust-v0.160.0-alpha.12", targets: []), 200)
             }
             if url.absoluteString == CodexChangelog.api + "0.160.0-alpha.11" { return (Data(), 404) }
             #expect(url.absoluteString == CodexChangelog.api + "0.160.0-alpha.10")

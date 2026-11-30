@@ -5,6 +5,7 @@ import Foundation
 public struct NuiInstall: Sendable, Equatable {
     public let path: String
     public let version: String
+    fileprivate let architecture: NuiRelease.Architecture
     fileprivate let executable: String
     fileprivate let file: StandaloneCLIFileStamp
     fileprivate let directory: CLIToolProcesses.FileID
@@ -12,7 +13,7 @@ public struct NuiInstall: Sendable, Equatable {
     fileprivate var target: String?
 }
 
-/// The Apple Silicon standalone compiler frontend from justrach/nanoui.
+/// The standalone compiler frontend from justrach/nanoui.
 public struct NuiProvider: CLIToolProvider {
     // History: docs/app-audits/nui.md#历史与实测
     public let kind: CLIToolKind = .nui
@@ -72,11 +73,11 @@ public struct NuiProvider: CLIToolProvider {
 
     private func installed(at path: String) -> NuiInstall? {
         guard let executable = CLIToolProcesses.realpath(path), !FlyctlScanner.isOtherOwner(executable) else { return nil }
-        let url = URL(fileURLWithPath: executable)
-        let parent = url.deletingLastPathComponent().path
+        let parent = URL(fileURLWithPath: executable).deletingLastPathComponent().path
         guard let file = StandaloneCLIFileStamp.read(at: executable), file.bytes <= NuiRelease.executableLimit,
               let directory = CLIToolProcesses.fileID(parent),
-              let data = Self.readExecutable(at: executable, stamp: file), let version = Self.version(in: data),
+              let data = Self.readExecutable(at: executable, stamp: file),
+              let architecture = NuiRelease.Architecture(header: data), let version = Self.version(in: data),
               CLIToolProcesses.realpath(path) == executable, StandaloneCLIFileStamp.read(at: executable) == file,
               CLIToolProcesses.fileID(parent) == directory
         else { return nil }
@@ -84,9 +85,25 @@ public struct NuiProvider: CLIToolProvider {
         let replaceable = StandaloneCLIFileStamp.read(at: path) == file
             && file.links == 1 && file.owner == geteuid() && file.mode & 0o7000 == 0
             && access(path, W_OK) == 0 && access(parent, W_OK | X_OK) == 0
-            && !CLIToolTrust.hasQuarantine(url)
-        return NuiInstall(path: path, version: version, executable: executable, file: file, directory: directory,
-                          replaceable: replaceable)
+            && Self.canReplaceMetadata(at: executable)
+        return NuiInstall(path: path, version: version, architecture: architecture, executable: executable,
+                          file: file, directory: directory, replaceable: replaceable)
+    }
+
+    private static func canReplaceMetadata(at path: String) -> Bool {
+        // The shared replacement preserves mode, owner and ACL. An inode's
+        // system provenance can be regenerated; leave other attributes in place.
+        let size = listxattr(path, nil, 0, XATTR_NOFOLLOW)
+        if size == 0 { return true }
+        guard size > 0, size <= 64 * 1024 else { return false }
+        var names = [UInt8](repeating: 0, count: size)
+        let read = names.withUnsafeMutableBytes { buffer in
+            listxattr(path, buffer.baseAddress?.assumingMemoryBound(to: CChar.self), size, XATTR_NOFOLLOW)
+        }
+        guard read == size else { return false }
+        return names.split(separator: 0).allSatisfy {
+            $0.elementsEqual("com.apple.provenance".utf8)
+        }
     }
 
     // The default ref in `nui start` is "v" ++ build_options.version. The
@@ -107,8 +124,6 @@ public struct NuiProvider: CLIToolProvider {
     }
 
     static func version(in data: Data) -> String? {
-        // MH_MAGIC_64 and CPU_TYPE_ARM64 in Mach-O's little-endian header.
-        guard data.starts(with: [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0x00, 0x00, 0x01]) else { return nil }
         var from = data.startIndex
         var version: String?
         while let marker = data.range(of: versionMarker, in: from..<data.endIndex) {
@@ -131,7 +146,7 @@ public struct NuiProvider: CLIToolProvider {
         guard install.replaceable else {
             return verdict(install, latest: latest.version, state: .updateAvailable, withheld: .unsupportedInstaller)
         }
-        guard latest.hasArchive else {
+        guard latest.architectures.contains(install.architecture) else {
             return verdict(install, latest: latest.version, state: .updateAvailable, withheld: .unverified)
         }
         do {
@@ -167,7 +182,7 @@ public struct NuiProvider: CLIToolProvider {
         do {
             try await offCooperativePool(recheck)
             progress("Downloading and verifying nui \(target)")
-            return try await release.withExecutable(version: target, purpose: .install) { binary, _ in
+            return try await release.withExecutable(version: target, architecture: install.architecture, purpose: .install) { binary, _ in
                 progress("Replacing nui \(install.version) with \(target)")
                 return try await InstallCommit.run("nui replacement") {
                     try await offCooperativePool {
@@ -195,7 +210,7 @@ public struct NuiProvider: CLIToolProvider {
     }
 
     private func verifyInstalled(_ install: NuiInstall) async throws {
-        try await release.withExecutable(version: install.version, purpose: .versionCheck) { _, official in
+        try await release.withExecutable(version: install.version, architecture: install.architecture, purpose: .versionCheck) { _, official in
             try await offCooperativePool {
                 guard Self.readExecutable(at: install.executable, stamp: install.file) == official,
                       StandaloneCLIFileStamp.read(at: install.executable) == install.file
@@ -236,7 +251,21 @@ public struct NuiProvider: CLIToolProvider {
 
 struct NuiRelease: Sendable {
     static let repository = "justrach/nanoui"
-    static let archiveName = "nui-macos-aarch64.tar.gz"
+    enum Architecture: String, Sendable, CaseIterable {
+        case arm64 = "aarch64"
+        case intel = "x86_64"
+
+        init?(header: Data) {
+            // MH_MAGIC_64 and the CPU type in the thin Mach-O header.
+            if header.starts(with: [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]) { self = .arm64 }
+            else if header.starts(with: [0xcf, 0xfa, 0xed, 0xfe, 0x07, 0, 0, 1]) { self = .intel }
+            else { return nil }
+        }
+
+        var directory: String { "nui-macos-\(rawValue)" }
+        var archive: String { directory + ".tar.gz" }
+    }
+
     static let executableLimit = 8 * 1024 * 1024
     private static let tagPattern = #"^v([0-9]+\.[0-9]+\.[0-9]+)$"#
     private static let api = URL(string: "https://api.github.com/repos/\(repository)/releases")!
@@ -246,7 +275,7 @@ struct NuiRelease: Sendable {
 
     struct Published: Sendable {
         let version: String
-        let hasArchive: Bool
+        let architectures: Set<Architecture>
     }
 
     private struct GitHubRelease: Decodable {
@@ -264,7 +293,7 @@ struct NuiRelease: Sendable {
             switch self {
             case .invalidRelease: "GitHub did not return a stable NanoUI release."
             case .checksum: "The nui archive could not be verified against its official SHA256SUMS."
-            case .wrongExecutable: "The archive does not contain the expected Apple Silicon nui executable."
+            case .wrongExecutable: "The archive does not contain a nui executable of the expected version and architecture."
             case .unverifiedInstall: "The installed nui does not match the official release."
             }
         }
@@ -285,10 +314,11 @@ struct NuiRelease: Sendable {
               Self.stableVersion(String(info.tag_name.dropFirst())) != nil
         else { throw Failure.invalidRelease }
         let names = info.assets.map(\.name)
-        return Published(version: String(info.tag_name.dropFirst()),
-                         hasArchive: [Self.archiveName, "SHA256SUMS"].allSatisfy { name in
-                             names.filter { $0 == name }.count == 1
-                         })
+        let sumsAvailable = names.filter { $0 == "SHA256SUMS" }.count == 1
+        let architectures = Architecture.allCases.filter { architecture in
+            sumsAvailable && names.filter { $0 == architecture.archive }.count == 1
+        }
+        return Published(version: String(info.tag_name.dropFirst()), architectures: Set(architectures))
     }
 
     func notes(force: Bool) async throws -> Changelog {
@@ -302,7 +332,7 @@ struct NuiRelease: Sendable {
         return notes
     }
 
-    static func digest(in data: Data) -> String? {
+    static func digest(in data: Data, archiveName: String) -> String? {
         let matches = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).compactMap { line -> String? in
             let words = line.split(whereSeparator: \.isWhitespace)
             guard words.count == 2, words[1] == archiveName || words[1] == "*" + archiveName,
@@ -316,13 +346,14 @@ struct NuiRelease: Sendable {
     }
 
     func withExecutable<T: Sendable>(
-        version: String, purpose: RequestPurpose, use: (URL, Data) async throws -> T
+        version: String, architecture: Architecture, purpose: RequestPurpose,
+        use: (URL, Data) async throws -> T
     ) async throws -> T {
         guard Self.stableVersion(version) != nil else { throw Failure.invalidRelease }
         let base = URL(string: "https://github.com/\(Self.repository)/releases/download/v\(version)/")!
         let sums = try await fetch(base.appendingPathComponent("SHA256SUMS"), purpose, false, 64 * 1024)
-        guard let expected = Self.digest(in: sums) else { throw Failure.checksum }
-        let archive = try await fetch(base.appendingPathComponent(Self.archiveName), purpose, false, Self.executableLimit)
+        guard let expected = Self.digest(in: sums, archiveName: architecture.archive) else { throw Failure.checksum }
+        let archive = try await fetch(base.appendingPathComponent(architecture.archive), purpose, false, Self.executableLimit)
         let actual = SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
         guard CLIToolTrust.matches(actual, published: expected) else { throw Failure.checksum }
 
@@ -335,13 +366,14 @@ struct NuiRelease: Sendable {
         }
         defer { await removeItemOffCooperativePool(at: directory) }
 
-        let packed = directory.appendingPathComponent(Self.archiveName)
+        let packed = directory.appendingPathComponent(architecture.archive)
         try await offCooperativePool { try archive.write(to: packed) }
-        let executable = try await StandaloneCLIArchive.executable(named: "nui-macos-aarch64/nui", in: packed,
+        let executable = try await StandaloneCLIArchive.executable(named: architecture.directory + "/nui", in: packed,
                                                                    limit: Self.executableLimit)
         let binary = directory.appendingPathComponent("nui")
         try await offCooperativePool {
-            guard NuiProvider.version(in: executable) == version else { throw Failure.wrongExecutable }
+            guard Architecture(header: executable) == architecture, NuiProvider.version(in: executable) == version
+            else { throw Failure.wrongExecutable }
             if purpose == .install { try executable.write(to: binary) }
         }
         return try await use(binary, executable)

@@ -1,0 +1,90 @@
+import Foundation
+
+extension BrewCLIChangelog {
+    func traditionalDocument(version: String, exact: String) -> BrewChangelogDocument? {
+        switch self {
+        case .librsvg:
+            return librsvgDocument(version: version, exact: exact)
+        case .wget:
+            let source = "https://cgit.git.savannah.gnu.org/cgit/wget.git"
+            return recipe(
+                source + "/plain/NEWS?h=v\(version)", page: source + "/tree/NEWS?h=v\(version)", version: version,
+                like: #"(?m)^\*[ \t]+(?:Noteworthy changes in release|Changes in Wget)[ \t]+"# + exact
+                    + #"(?:[ \t]+\((?<date>[0-9-]+)\))?(?:[ \t]+\[[^\]\r\n]+\])?[ \t]*\r?$\n"#
+                    + #"(?<body>.*?)(?=^\*[ \t]+|\z)"#,
+                items: [#"(?m)^\*\*[ \t]+(?<item>\S[^\r\n]*(?:\r?\n[ \t]+\S[^\r\n]*)*)"#],
+                html: false, notFound: source + "/tree/NEWS")
+        case .potrace:
+            let date = #"[A-Za-z]+[ \t]+[0-9]{1,2},[ \t]+[0-9]{4}"#
+            return recipe(
+                "https://potrace.sourceforge.net/NEWS", version: version,
+                like: #"(?m)^(?<date>"# + date + #"):[ \t]+Release[ \t]+"# + exact + #"[ \t]*\r?$\n"#
+                    + #"(?<body>.*?)(?=^"# + date + #":[ \t]+Release[ \t]+|\z)"#,
+                items: [#"(?m)^[ \t]+(?<item>\S[^\r\n]*(?:\r?\n[ \t]+\S[^\r\n]*)*)"#], html: false)
+        case .automake:
+            let source = "https://cgit.git.savannah.gnu.org/cgit/automake.git"
+            return recipe(
+                source + "/plain/NEWS?h=v\(version)", page: source + "/tree/NEWS?h=v\(version)", version: version,
+                like: #"(?m)^New in "# + exact + #"(?:[ \t]+\((?<date>[0-9-]+)\))?:[ \t]*\r?$\n"#
+                    + #"(?<body>.*?)(?=^~{3,}[ \t]*\r?$|^New in |\z)"#,
+                items: [#"(?m)^  -[ \t]+(?<item>\S[^\r\n]*(?:\r?\n(?:[ \t]*\r?\n)* {4,}\S[^\r\n]*)*)"#],
+                headings: #"(?m)^\*[ \t]+(?<heading>\S[^\r\n]*)"#,
+                html: false, notFound: source + "/tree/NEWS")
+        case .poppler:
+            let source = "https://gitlab.freedesktop.org/poppler/poppler/-/"
+            let file = "poppler-\(version)/NEWS"
+            return recipe(
+                source + "raw/" + file, page: source + "blob/" + file, version: version,
+                like: #"(?m)^Release[ \t]+"# + exact + #":[ \t]*\r?$\n(?<body>.*?)(?=^Release[ \t]+|\z)"#,
+                items: [#"(?m)^[ \t]+\*[ \t]+(?<item>\S[^\r\n]*(?:\r?\n(?: {10,}|\t{2,})\S[^\r\n]*)*)"#],
+                headings: #"(?m)^[ \t]+(?<heading>[^\s*:][^:\r\n]*):[ \t]*(?=\r?\n[ \t]+\*[ \t])"#,
+                html: false, notFound: "https://poppler.freedesktop.org/releases.html")
+        case .iperf:
+            return iperfDocument(version: version, exact: exact)
+        default:
+            return nil
+        }
+    }
+
+    private func librsvgDocument(version: String, exact: String) -> BrewChangelogDocument {
+        let series = version.split(separator: ".").prefix(2).joined(separator: ".")
+        let archive = "https://download.gnome.org/sources/librsvg/"
+        let category = #"(?:New features since|Fixes since|Special thanks for this release cycle)"#
+            + #"[^:\r\n]*(?:\r?\n[^:\r\n]+)?"#
+        let crateVersion = #"librsvg(?:-rebind)? crate version\b"#
+        return recipe(
+            archive + "\(series)/librsvg-\(version).news", version: version,
+            like: #"(?m)^Version[ \t]+"# + exact + #"[ \t]*\r?$\n=+[ \t]*\r?$\n"#
+                + #"(?<body>.*?)(?=^Version[ \t]+[0-9]|\z)"#,
+            items: [
+                #"(?m)^(?!"# + category + #":[ \t]*\r?$|"# + crateVersion + #")(?:[-*][ \t]+)?"#
+                    + #"(?<item>\S[^\r\n]*(?:\r?\n(?![-*][ \t])[ \t]*\S[^\r\n]*"#
+                    + #"|\r?\n(?:[ \t]*\r?\n)+[ \t]+\S[^\r\n]*)*)"#,
+                #"(?m)^(?<item>"# + crateVersion + #"[^\r\n]*)"#
+            ],
+            headings: #"(?m)^(?<heading>"# + category + #"):[ \t]*\r?$"#,
+            html: false, notFound: archive)
+    }
+
+    private func iperfDocument(version: String, exact: String) -> BrewChangelogDocument {
+        let ref: String
+        switch version {
+        case "2.2.1", "2.1.6", "2.1.2":
+            // The 2.2.1 snapshot also records older releases whose tagged
+            // notes are unavailable or omit their own release section.
+            ref = "5fe98129177e1a9a5b3313ecda88b1a8a308b05e"
+        case "2.2.0", "2.1.9", "2.1.8", "2.1.7", "2.1.5", "2.1.4", "2.1.3", "2.1.1":
+            ref = version.replacingOccurrences(of: ".", with: "-")
+        default:
+            ref = version
+        }
+        let page = "https://sourceforge.net/p/iperf2/code/ci/\(ref)/tree/doc/RELEASE_NOTES"
+        return recipe(
+            page + "?format=raw", page: page, version: version,
+            like: #"(?m)^"# + exact + #"(?:[ \t]+(?:change set(?:[ \t]+as of)?[ \t]+)?"#
+                + #"\((?:(?:release,|as of)[ \t]+)?(?<date>[^\r\n)]+)\))?[ \t]*\r?$\n"#
+                + #"-{3,}[ \t]*\r?$\n(?<body>.*?)(?=^[0-9]+(?:\.[0-9]+)+[^\r\n]*\r?\n-{3,}[ \t]*\r?$|\z)"#,
+            items: [#"(?m)^o[ \t]+(?<item>\S[^\r\n]*(?:\r?\n[ \t]+\S[^\r\n]*)*)"#],
+            html: false, notFound: "https://sourceforge.net/projects/iperf2/files/")
+    }
+}

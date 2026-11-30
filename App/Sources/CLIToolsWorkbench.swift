@@ -1256,8 +1256,9 @@ private struct CLIToolReleaseNotesView: View {
 
     private func load(force: Bool) async {
         if force { state = .loading }
+        let cursorRevision = kind == .cursorAgent ? cli.cursorReleaseNotesRevision : nil
         func failure(_ message: String) -> LoadState {
-            .failed(message, cursorRevision: kind == .cursorAgent ? cli.cursorReleaseNotesRevision : nil)
+            .failed(message, cursorRevision: cursorRevision)
         }
         let result: LoadState
         do {

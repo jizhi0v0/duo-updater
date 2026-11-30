@@ -1979,35 +1979,41 @@ struct CLIToolsModelTests {
         #expect(await notes.fetches == 2)
     }
 
-    /// Mutations: require a section for Cursor's latest build day or omit one
-    /// of the two days when deciding whether cached notes can be reused.
+    /// Mutations: require a section for Cursor's latest build day, never revisit
+    /// a lagging feed, or ignore one day when deciding whether to reuse it.
     @Test func cursorReleaseNotesCacheReusesHistoryWhileNotesLag() async throws {
+        let clock = Clock()
         let notes = FakeNotes(Changelog(entries: [.init(version: "v2026.11.19", date: nil, items: ["fix"])]))
         let cursor = FakeProvider(kind: .cursorAgent, checker: FakeCheck([(Self.report(.cursorAgent, []), nil)]),
                                   notes: notes)
-        let model = Self.model([cursor])
+        let model = Self.model([cursor], clock: clock)
         let lagging = Self.status("/cursor", kind: .cursorAgent, version: "2026.11.17-abcdef0",
                                   latest: "2026.11.22-e9042b2")
         _ = try await model.releaseNotes(for: lagging, force: false)
         _ = try await model.releaseNotes(for: lagging, force: false)
         #expect(await notes.fetches == 1)
 
+        clock.now += CLIToolsModel.recheckInterval
+        _ = try await model.releaseNotes(for: lagging, force: false)
+        _ = try await model.releaseNotes(for: lagging, force: false)
+        #expect(await notes.fetches == 2)
+
         let installedChanged = Self.status("/cursor", kind: .cursorAgent, version: "2026.11.22-e9042b2",
                                            state: .upToDate, latest: "2026.11.22-e9042b2")
         _ = try await model.releaseNotes(for: installedChanged, force: false)
-        #expect(await notes.fetches == 2)
+        #expect(await notes.fetches == 3)
 
         let hashChanged = Self.status("/cursor", kind: .cursorAgent, version: "2026.11.22-e9042b2",
                                       latest: "2026.11.22-ccccccc")
         _ = try await model.releaseNotes(for: hashChanged, force: false)
-        #expect(await notes.fetches == 2)
+        #expect(await notes.fetches == 3)
 
         let latestChanged = Self.status("/cursor", kind: .cursorAgent, version: "2026.11.22-e9042b2",
                                         latest: "2026.11.24-abcdef0")
         _ = try await model.releaseNotes(for: latestChanged, force: false)
-        #expect(await notes.fetches == 3)
-        _ = try await model.releaseNotes(for: latestChanged, force: true)
         #expect(await notes.fetches == 4)
+        _ = try await model.releaseNotes(for: latestChanged, force: true)
+        #expect(await notes.fetches == 5)
     }
 
     /// Each tool keeps its own: Claude Code's notes never answer for fx's.

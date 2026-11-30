@@ -383,6 +383,8 @@ final class CLIToolsModel {
         // Cursor's feed can trail the installer. Reuse it for the same pair
         // of days even when it has no notes for the newest build's day.
         let cursorBounds: (installed: String?, latest: String?)?
+        // For a lagging feed, check again on the next visit after this time.
+        let revalidateAfter: Date?
     }
 
     init(
@@ -1782,13 +1784,15 @@ final class CLIToolsModel {
 
     /// The release notes `status` reads, kept for the session. A missing latest
     /// section usually triggers a re-fetch. Cursor re-fetches when either day
-    /// used to select its notes changes.
+    /// changes or when the pane revisits a lagging feed after the check interval.
     func releaseNotes(for status: CLIToolStatus, force: Bool) async throws -> Changelog {
         let key = status.releaseNotesKey
         let bounds = status.releaseNotesVersionBounds
         if !force, let cached = releaseNotesCache[key] {
             if let cursorBounds = cached.cursorBounds {
-                if cursorBounds == bounds { return cached.changelog }
+                if cursorBounds == bounds, cached.revalidateAfter.map({ now() < $0 }) ?? true {
+                    return cached.changelog
+                }
             } else if bounds.latest.map({ version in cached.changelog.entries.contains { $0.version == version } }) ?? true {
                 return cached.changelog
             }
@@ -1797,8 +1801,15 @@ final class CLIToolsModel {
         let changelog = try await RequestAttribution.withApp(Self.attributionID(status)) {
             try await provider.releaseNotes(for: status, force: force)
         }
+        let cursorBounds = status.kind == .cursorAgent ? bounds : nil
+        let revalidateAfter: Date?
+        if let latest = cursorBounds?.latest, !changelog.entries.contains(where: { $0.version == latest }) {
+            revalidateAfter = now().addingTimeInterval(Self.recheckInterval)
+        } else {
+            revalidateAfter = nil
+        }
         releaseNotesCache[key] = CachedReleaseNotes(
-            changelog: changelog, cursorBounds: status.kind == .cursorAgent ? bounds : nil)
+            changelog: changelog, cursorBounds: cursorBounds, revalidateAfter: revalidateAfter)
         return changelog
     }
 

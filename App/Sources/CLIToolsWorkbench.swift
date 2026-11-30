@@ -1154,9 +1154,17 @@ private struct CLIToolReleaseNotesView: View {
         case .loading:
             ProgressView().controlSize(.small)
         case .loaded(let changelog?):
-            ChangelogEntriesView(changelog: changelog, runningVersion: installed,
-                                 breakingVersions: cli.breaking[status.toolID] ?? [],
-                                 breakingJump: breakingJump)
+            VStack(alignment: .leading, spacing: 0) {
+                if kind == .cursorAgent {
+                    cursorNotesActions
+                        .font(.caption)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                }
+                ChangelogEntriesView(changelog: changelog, runningVersion: installed,
+                                     breakingVersions: cli.breaking[status.toolID] ?? [],
+                                     breakingJump: breakingJump)
+            }
         case .loaded(nil):
             ContentUnavailableView {
                 Label("No release notes", systemImage: "doc.text.magnifyingglass")
@@ -1171,9 +1179,11 @@ private struct CLIToolReleaseNotesView: View {
                 } else if case .npm(let package) = status.detail {
                     // An npm, bun, pnpm or Yarn package's notes are its own, not its group's.
                     Text("\(package.install.name)’s release notes have no section for these versions yet.")
-                } else {
+                } else if kind != .cursorAgent {
                     Text("\(kind.displayName)’s release notes have no section for these versions yet.")
                 }
+            } actions: {
+                if kind == .cursorAgent { cursorNotesActions }
             }
         case .failed(let message):
             VStack(spacing: 10) {
@@ -1190,6 +1200,13 @@ private struct CLIToolReleaseNotesView: View {
                 Button("Try Again") { Task { await load(force: true) } }
                     .font(.callout)
             }
+        }
+    }
+
+    private var cursorNotesActions: some View {
+        HStack {
+            Link("Release Notes", destination: URL(string: "https://cursor.com/docs/cli/changelog")!)
+            Button("Refresh", systemImage: "arrow.clockwise") { Task { await load(force: true) } }
         }
     }
 

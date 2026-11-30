@@ -62,6 +62,7 @@ import Testing
         let box = try CursorAgentSandbox()
         try box.install("2026.11.17-aaaaaaa")
         let update = try await CursorAgentTests.status(box, latest: "2026.11.19-abcdef0")
+        #expect(CLIToolChangelog.readsForBreaking(update))
         let updateBounds = update.releaseNotesVersionBounds
         let unseen = CLIToolChangelog.relevant(notes, installed: updateBounds.installed, latest: updateBounds.latest,
                                                minimum: 0)
@@ -82,6 +83,7 @@ import Testing
         let sameDay = try await CursorAgentTests.status(box, latest: "2026.11.19-0000001")
         let sameDayBounds = sameDay.releaseNotesVersionBounds
         #expect(sameDay.state == .updateAvailable)
+        #expect(!CLIToolChangelog.readsForBreaking(sameDay))
         #expect(CLIToolChangelog.relevant(notes, installed: sameDayBounds.installed, latest: sameDayBounds.latest,
                                           minimum: 0) == nil)
     }

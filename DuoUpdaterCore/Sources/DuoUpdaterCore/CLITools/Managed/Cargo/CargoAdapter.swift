@@ -240,7 +240,15 @@ public struct CargoAdapter: ManagerAdapter {
     }
 
     public func releaseNotes(for item: ManagedItem, force: Bool) async throws -> Changelog {
-        try await ManagedNotes.fetch(item.notes, force: force)
+        do {
+            return try await ManagedNotes.fetch(item.notes, force: force)
+        } catch CLIToolReleaseNotesError.http(404) {
+            // Same-name local repositories may have no release tagged v<version>.
+            guard case .gitHubRelease(_, let repo, _, _) = item.notes,
+                  repo.lowercased() == item.key.lowercased(),
+                  case .path = CrateTracker.origin(of: item.backend ?? "") else { throw CLIToolReleaseNotesError.http(404) }
+            return Changelog(entries: [])
+        }
     }
 
     // MARK: - The parts
@@ -304,8 +312,16 @@ public struct CargoAdapter: ManagerAdapter {
                   local.query == nil, local.fragment == nil, local.path.hasPrefix("/"),
                   !local.path.hasPrefix("//"), !local.path.utf8.contains(0),
                   let url = local.url, let data = contents(url.appendingPathComponent("Cargo.toml").path),
-                  let upstream = LocalCargoManifest.repository(in: data, package: package.name)
+                  let raw = LocalCargoManifest.repositoryURL(in: data, package: package.name),
+                  let upstream = NpmChangelog.gitHubRepository(raw.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
             else { return nil }
+            // The known TUIC aliases below already identify the upstream, including
+            // SSH remotes. A generic crate needs an explicit HTTPS repository URL.
+            if package.name != "tuic-client" {
+                guard raw.wholeMatch(of: /https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._-]*\/?/) != nil,
+                      upstream.name.lowercased() == package.name.lowercased() else { return nil }
+                return .gitHubRelease(owner: upstream.owner, repo: upstream.name, tag: "v" + package.version, version: package.version)
+            }
             repository = upstream
         default:
             return nil
@@ -317,8 +333,7 @@ public struct CargoAdapter: ManagerAdapter {
             return .gitHubRelease(owner: "tuic-protocol", repo: "tuic",
                                   tag: "tuic-client-" + package.version, version: package.version)
         default:
-            guard case .path = package.origin, repository.name.lowercased() == package.name.lowercased() else { return nil }
-            return .gitHubRelease(owner: repository.owner, repo: repository.name, tag: "v" + package.version, version: package.version)
+            return nil
         }
     }
 

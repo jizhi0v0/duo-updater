@@ -17,22 +17,24 @@ enum LocalCargoManifest {
     }
 
     /// Read only explicit fields of [package]. Inherited workspace fields and
-    /// multiline values before or within the table cannot establish identity here.
-    static func repository(in data: Data, package: String) -> NpmChangelog.Repository? {
+    /// multiline strings cannot establish identity here. Array and inline-table
+    /// members (including multiline ones) are not package fields.
+    static func repositoryURL(in data: Data, package: String) -> String? {
         guard let text = String(data: data, encoding: .utf8) else { return nil }
         var inPackage = false
         var name: String?
         var repository: String?
+        var closing: [Character] = []
         for raw in text.split(whereSeparator: { $0 == "\n" || $0 == "\r\n" }) {
             let line = raw.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
             if line.isEmpty || line.hasPrefix("#") { continue }
-            if inPackage, line.hasPrefix("[") { break }
+            if inPackage, closing.isEmpty, line.hasPrefix("[") { break }
             if line.contains("\"\"\"") || line.contains("'''") { return nil }
             if !inPackage {
                 inPackage = line.wholeMatch(of: /\[package\][ \t]*(?:#.*)?/) != nil
                 continue
             }
-            if let field = line.wholeMatch(of: /(name|repository)[ \t]*=[ \t]*(?:"([^"\\]+)"|'([^']+)')[ \t]*(?:#.*)?/) {
+            if closing.isEmpty, let field = line.wholeMatch(of: /(name|repository)[ \t]*=[ \t]*(?:"([^"\\]+)"|'([^']+)')[ \t]*(?:#.*)?/) {
                 guard let value = field.2 ?? field.3 else { return nil }
                 if field.1 == "name" {
                     guard name == nil else { return nil }
@@ -42,17 +44,19 @@ enum LocalCargoManifest {
                     repository = String(value)
                 }
             } else {
-                // An array or inline table can continue on later lines. Ignore
-                // only complete single-line values; their contents may quote brackets.
+                // Only unquoted delimiters change the nesting of a TOML value.
                 let syntax = line.replacing(/"(?:\\.|[^"\\])*"|'[^']*'|#.*/, with: "")
-                guard !syntax.contains(/["']/),
-                      syntax.count(of: "[") == syntax.count(of: "]"),
-                      syntax.count(of: "{") == syntax.count(of: "}") else { return nil }
+                guard !syntax.contains(/["']/) else { return nil }
+                for character in syntax {
+                    switch character {
+                    case "[": closing.append("]")
+                    case "{": closing.append("}")
+                    case "]", "}": guard closing.popLast() == character else { return nil }
+                    default: break
+                    }
+                }
             }
         }
-        guard name == package, let repository,
-              repository.wholeMatch(of: /https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._-]*\/?/) != nil
-        else { return nil }
-        return NpmChangelog.gitHubRepository(repository.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+        return closing.isEmpty && name == package ? repository : nil
     }
 }

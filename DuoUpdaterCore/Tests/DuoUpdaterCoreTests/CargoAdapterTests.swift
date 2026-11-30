@@ -140,6 +140,17 @@ struct CargoAdapterTests {
 
         host.files[manifest] = Data("""
         [package]
+        authors = [
+            "An author",
+        ]
+        name = "tuic-client"
+        repository = 'git@github.com:EAimTY/tuic.git'
+        """.utf8)
+        let ssh = await adapter.scan()
+        #expect(ssh.items.first { $0.key == "tuic-client" }?.notes == tuic.notes)
+
+        host.files[manifest] = Data("""
+        [package]
         name = "tuic-client"
         repository = "https://github.com/another-owner/tuic"
         [package.metadata]
@@ -169,8 +180,13 @@ struct CargoAdapterTests {
         [package] # this checkout has moved on since cargo install
         name = "local-tool"
         version = "1.3.0"
-        authors = ["Author [maintainer]"]
+        authors = [
+            "Author [maintainer]", # another ] is only a comment
+        ]
         repository = 'https://github.com/example/local-tool.git/' # upstream
+        keywords = [
+            "release",
+        ]
         [package.metadata]
         repository = "https://github.com/unrelated/local-tool"
         """

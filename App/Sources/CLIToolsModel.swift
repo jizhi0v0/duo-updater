@@ -380,10 +380,11 @@ final class CLIToolsModel {
     /// The pane observes the same accepted Cursor snapshot as the compatibility hint.
     private var cursorNotesCache: CachedCursorNotes?
     /// A pane refresh and the compatibility pass can fetch Cursor's one feed concurrently.
-    @ObservationIgnored private var cursorNotesRequest: UUID?
+    @ObservationIgnored private var cursorNotesRequestSequence = 0
 
     private struct CachedCursorNotes {
         let changelog: Changelog
+        let revision: Int
         // Cursor's feed can trail the installer. Reuse it for the same pair
         // of days even when it has no notes for the newest build's day.
         let bounds: (installed: String?, latest: String?)
@@ -392,6 +393,7 @@ final class CLIToolsModel {
     }
 
     var cursorReleaseNotes: Changelog? { cursorNotesCache?.changelog }
+    var cursorReleaseNotesRevision: Int? { cursorNotesCache?.revision }
 
     private var cursorNotesAreDue: Bool {
         cursorNotesCache?.revalidateAfter.map { now() >= $0 } ?? false
@@ -1823,10 +1825,13 @@ final class CLIToolsModel {
         }
 
         guard let provider = providers.first(where: { $0.id == status.providerID }) else { throw NoProvider() }
-        let cursorRequest = isCursor ? UUID() : nil
-        if let cursorRequest {
+        let cursorRequest: Int?
+        if isCursor {
             try Task.checkCancellation()
-            cursorNotesRequest = cursorRequest
+            cursorNotesRequestSequence += 1
+            cursorRequest = cursorNotesRequestSequence
+        } else {
+            cursorRequest = nil
         }
         let changelog = try await RequestAttribution.withApp(Self.attributionID(status)) {
             try await provider.releaseNotes(for: status, force: force)
@@ -1836,7 +1841,8 @@ final class CLIToolsModel {
             return changelog
         }
         try Task.checkCancellation()
-        guard cursorRequest == cursorNotesRequest else { return cursorReleaseNotes ?? changelog }
+        // Only an accepted response can supersede this successful fetch.
+        if let cached = cursorNotesCache, cached.revision > cursorRequest { return cached.changelog }
         if let current = statuses.first(where: { $0.toolID == status.toolID }),
            current.releaseNotesVersionBounds != bounds { return cursorReleaseNotes ?? changelog }
         let revalidateAfter: Date?
@@ -1845,7 +1851,8 @@ final class CLIToolsModel {
         } else {
             revalidateAfter = nil
         }
-        cursorNotesCache = CachedCursorNotes(changelog: changelog, bounds: bounds, revalidateAfter: revalidateAfter)
+        cursorNotesCache = CachedCursorNotes(
+            changelog: changelog, revision: cursorRequest, bounds: bounds, revalidateAfter: revalidateAfter)
         recordBreakingNotes(changelog, for: status)
         return changelog
     }

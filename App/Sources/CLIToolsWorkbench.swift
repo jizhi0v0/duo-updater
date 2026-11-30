@@ -1136,7 +1136,7 @@ private struct CLIToolReleaseNotesView: View {
     private enum LoadState {
         case loading
         case loaded(Changelog?)
-        case failed(String)
+        case failed(String, cursorRevision: Int?)
     }
     @State private var state: LoadState = .loading
     @State private var refreshRevision = 0
@@ -1191,7 +1191,7 @@ private struct CLIToolReleaseNotesView: View {
             } actions: {
                 if kind == .cursorAgent { cursorNotesActions }
             }
-        case .failed(let message):
+        case .failed(let message, _):
             VStack(spacing: 10) {
                 Image(systemName: "wifi.exclamationmark")
                     .font(.system(size: 26))
@@ -1213,10 +1213,24 @@ private struct CLIToolReleaseNotesView: View {
     }
 
     private var cursorNotesActions: some View {
-        HStack {
-            cursorArchiveLink
-            Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                cursorArchiveLink
+                Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
+                    .disabled(isLoading)
+                if isLoading { ProgressView().controlSize(.small) }
+            }
+            if case .failed(let message, let revision) = state, revision == cli.cursorReleaseNotesRevision {
+                Text(verbatim: message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
+    }
+
+    private var isLoading: Bool {
+        if case .loading = state { return true }
+        return false
     }
 
     private var cursorArchiveLink: some View {
@@ -1224,9 +1238,9 @@ private struct CLIToolReleaseNotesView: View {
     }
 
     private var visibleState: LoadState {
-        // A background recheck can publish newer Cursor notes while the pane
-        // is open. Use that same snapshot as the compatibility links.
-        guard kind == .cursorAgent, case .loaded = state, let changelog = cli.cursorReleaseNotes else { return state }
+        // Keep the accepted notes through a refresh or error. A background
+        // recheck can publish a new snapshot for both the pane and Compatibility.
+        guard kind == .cursorAgent, let changelog = cli.cursorReleaseNotes else { return state }
         return .loaded(relevantNotes(changelog))
     }
 
@@ -1242,22 +1256,25 @@ private struct CLIToolReleaseNotesView: View {
 
     private func load(force: Bool) async {
         if force { state = .loading }
+        func failure(_ message: String) -> LoadState {
+            .failed(message, cursorRevision: kind == .cursorAgent ? cli.cursorReleaseNotesRevision : nil)
+        }
         let result: LoadState
         do {
             let changelog = try await cli.releaseNotes(for: status, force: force)
             result = .loaded(relevantNotes(changelog))
         } catch CLIToolReleaseNotesError.http(let status) {
-            result = .failed(String(localized: "The server answered HTTP \(status)."))
+            result = failure(String(localized: "The server answered HTTP \(status)."))
         } catch CLIToolReleaseNotesError.rateLimited {
             // The rows' own words for the same refusal (`CLIToolWithheld.rateLimited`).
-            result = .failed(String(localized: "Hitting GitHub’s rate limit"))
+            result = failure(String(localized: "Hitting GitHub’s rate limit"))
         } catch is GitHubRateLimitGate.Refused {
             // Held back unsent: the same spent budget, in the same words.
-            result = .failed(String(localized: "Hitting GitHub’s rate limit"))
+            result = failure(String(localized: "Hitting GitHub’s rate limit"))
         } catch CLIToolReleaseNotesError.noSections {
-            result = .failed(String(localized: "The file loaded but carried no release sections."))
+            result = failure(String(localized: "The file loaded but carried no release sections."))
         } catch {
-            result = .failed(error.localizedDescription)
+            result = failure(error.localizedDescription)
         }
         if !Task.isCancelled { state = result }
     }

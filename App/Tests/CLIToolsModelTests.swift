@@ -296,18 +296,25 @@ struct CLIToolsModelTests {
 
     /// Counts release-notes fetches and can hold a response while the feed changes.
     actor FakeNotes {
+        enum Failure: Error { case unavailable }
+
         private var changelog: Changelog
         private var nextGate: Gate?
+        private var nextFetchFails = false
         private(set) var fetches = 0
         init(_ changelog: Changelog) { self.changelog = changelog }
         func publish(_ changelog: Changelog) { self.changelog = changelog }
         func holdNextFetch(on gate: Gate) { nextGate = gate }
-        func fetch() async -> Changelog {
+        func failNextFetch() { nextFetchFails = true }
+        func fetch() async throws -> Changelog {
             fetches += 1
             let result = changelog
             let gate = nextGate
+            let fails = nextFetchFails
             nextGate = nil
+            nextFetchFails = false
             await gate?.wait()
+            if fails { throw Failure.unavailable }
             return result
         }
     }
@@ -345,7 +352,7 @@ struct CLIToolsModelTests {
             await updater.run(status, progress)
         }
 
-        func releaseNotes(for status: CLIToolStatus, force: Bool) async throws -> Changelog { await notes.fetch() }
+        func releaseNotes(for status: CLIToolStatus, force: Bool) async throws -> Changelog { try await notes.fetch() }
     }
 
     static func model(check: FakeCheck, updater: FakeUpdater = FakeUpdater(),
@@ -2130,9 +2137,56 @@ struct CLIToolsModelTests {
         #expect(model.breaking[status.toolID] == ["v2026.11.22"])
         #expect(await notes.fetches == 3)
 
+        let acceptedRevision = try #require(model.cursorReleaseNotesRevision)
+        await notes.failNextFetch()
+        await #expect(throws: FakeNotes.Failure.self) {
+            try await model.releaseNotes(for: status, force: true)
+        }
+        #expect(model.cursorReleaseNotes == cached)
+        #expect(model.cursorReleaseNotesRevision == acceptedRevision)
+        #expect(model.breaking[status.toolID] == ["v2026.11.22"])
+
         await notes.publish(Changelog(entries: [.init(version: "v2026.11.22", date: nil, items: ["fix"])]))
         _ = try await model.releaseNotes(for: status, force: true)
         #expect(model.breaking[status.toolID] == nil)
+    }
+
+    /// Mutation: advance the cutoff for accepted Cursor responses when a request
+    /// starts. The cancelled pane request must not block the older check.
+    @Test func cancelledCursorPaneLoadDoesNotDiscardAnOlderSuccessfulCheck() async throws {
+        let clock = Clock()
+        let notes = FakeNotes(Changelog(entries: [.init(version: "v2026.11.19", date: nil, items: ["fix"])]))
+        let status = Self.status("/cursor", kind: .cursorAgent, version: "2026.11.17-abcdef0",
+                                 latest: "2026.11.22-e9042b2")
+        let check = FakeCheck([(Self.report(.cursorAgent, [status]), nil)])
+        let model = Self.model([FakeProvider(kind: .cursorAgent, checker: check, notes: notes)], clock: clock)
+
+        await model.refresh()
+        await model.loadBreaking()
+        #expect(model.breaking[status.toolID] == nil)
+        await notes.publish(Changelog(entries: [
+            .init(version: "v2026.11.22", date: nil, items: ["Breaking change: a new format"])
+        ]))
+        clock.now += CLIToolsModel.recheckInterval
+
+        let backgroundGate = Gate()
+        await notes.holdNextFetch(on: backgroundGate)
+        let background = Task { await model.loadBreaking() }
+        await until { await backgroundGate.arrived == 1 }
+
+        let paneGate = Gate()
+        await notes.holdNextFetch(on: paneGate)
+        let pane = Task { try await model.releaseNotes(for: status, force: false) }
+        await until { await paneGate.arrived == 1 }
+        pane.cancel()
+
+        await backgroundGate.open()
+        await background.value
+        #expect(model.breaking[status.toolID] == ["v2026.11.22"])
+        #expect(model.cursorReleaseNotes?.entries.map(\.version) == ["v2026.11.22"])
+
+        await paneGate.open()
+        await #expect(throws: CancellationError.self) { try await pane.value }
     }
 
     /// Mutation: skip checking a lagging Cursor feed for an unchanged build range.

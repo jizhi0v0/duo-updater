@@ -87,6 +87,22 @@ struct BrewReadMergeTests {
         #expect(merged.caskLifecycles.isEmpty && merged.appCasks.isEmpty)
     }
 
+    @Test func aPrefixChangeCanRecordFreshCasksWhenLeavesFail() {
+        var report = BrewFormulaService.InstalledReport()
+        let cask = BrewInstalledFormula(
+            name: "other-prefix-cask", installedVersion: "3.0", availableVersion: nil, kind: .cask)
+        report.appLessCasks = [cask]
+        let newPrefix = Self.previous.merging(
+            leaves: nil, formulaUpdates: nil, caskUpdates: [Self.update(cask, version: "4.0")],
+            report: report, retainingPrevious: false)
+        let samePrefix = newPrefix.merging(
+            leaves: nil, formulaUpdates: nil, caskUpdates: nil, report: Self.failedInfo)
+
+        #expect(samePrefix.inventory.map(\.key) == [cask.key])
+        #expect(samePrefix.inventory.first?.availableVersion == "4.0")
+        #expect(samePrefix.outdated.map(\.name) == [cask.name])
+    }
+
     /// Mutating the metadata assignments to always use report's empty maps loses
     /// both the deprecation and the explicit HEAD interpretation.
     @Test func aFailedInfoReadKeepsWarningsHEADAndAppAssociation() {

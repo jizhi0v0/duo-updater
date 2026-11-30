@@ -4559,6 +4559,16 @@ final class AppListModel {
             brewIsIdle: brewIsIdle)
     }
 
+    private func clearBrewInventory() {
+        brewInventoryPrefix = nil
+        brewOutdatedFormulae = []
+        brewFormulae = []
+        brewUnchecked = []
+        brewCaskLifecycles = []
+        brewAppCasks = []
+        brewReadError = nil
+    }
+
     /// `brewLane`'s read-only pass. Failed reads retain their previous answers;
     /// successful empty results clear them. A failure never disables Update.
     private func readBrewFormulae() async {
@@ -4575,14 +4585,8 @@ final class AppListModel {
         }
         brewRefreshGeneration += 1
         let generation = brewRefreshGeneration
-        guard let prefix = BrewFormulaService.selectedPrefix else {
-            brewInventoryPrefix = nil
-            brewOutdatedFormulae = []
-            brewFormulae = []
-            brewUnchecked = []
-            brewCaskLifecycles = []
-            brewAppCasks = []
-            brewReadError = nil
+        guard let (prefix, service) = BrewFormulaService.selectedInstallation() else {
+            clearBrewInventory()
             brewChecked = true
             return
         }
@@ -4596,7 +4600,7 @@ final class AppListModel {
         var readErrors: [String] = []
         var leaves: [BrewInstalledFormula]?
         do {
-            leaves = try await brewFormulaService.installedLeaves()
+            leaves = try await service.installedLeaves()
         } catch {
             readErrors.append("brew leaves: \(error.localizedDescription)")
         }
@@ -4617,16 +4621,16 @@ final class AppListModel {
         // overlap it rather than queueing behind it.
         // The person's own scan folders give an app a row too (`caskFacts`).
         let extraFolders = prefs.customScanPaths
-        async let report = brewFormulaService.installedReport(extraFolders: extraFolders)
+        async let report = service.installedReport(extraFolders: extraFolders)
         var outdated: [BrewOutdatedFormula]?
         do {
-            outdated = try await brewFormulaService.outdated()
+            outdated = try await service.outdated()
         } catch {
             readErrors.append("brew outdated --formula: \(error.localizedDescription)")
         }
         var outdatedCasks: [BrewOutdatedFormula]?
         do {
-            outdatedCasks = try await brewFormulaService.outdatedCasks(extraFolders: extraFolders)
+            outdatedCasks = try await service.outdatedCasks(extraFolders: extraFolders)
         } catch {
             readErrors.append("brew outdated --cask: \(error.localizedDescription)")
         }
@@ -4636,17 +4640,17 @@ final class AppListModel {
         // finish after a newer one, including after Homebrew was uninstalled.
         guard generation == brewRefreshGeneration else { return }
         guard prefix == BrewFormulaService.selectedPrefix else {
-            brewInventoryPrefix = nil
+            clearBrewInventory()
+            Task { await brewLane.handle(.afterAction("Homebrew installation changed")) }
             return
         }
-        let retainsPrevious = previousPrefix == prefix
         let previous = BrewReadMerge(
             inventory: brewPackageInventory, outdated: brewPackageOutdated,
             unchecked: brewUnchecked, caskLifecycles: brewCaskLifecycles, appCasks: brewAppCasks)
         let merged = previous.merging(
             leaves: leaves, formulaUpdates: outdated, caskUpdates: outdatedCasks, report: installed,
-            retainingPrevious: retainsPrevious)
-        brewInventoryPrefix = retainsPrevious || leaves != nil ? prefix : nil
+            retainingPrevious: previousPrefix == prefix)
+        brewInventoryPrefix = prefix
         brewFormulae = merged.inventory
         brewOutdatedFormulae = merged.outdated
         brewUnchecked = merged.unchecked
@@ -4919,6 +4923,10 @@ final class AppListModel {
     /// `brew upgrade` but formula-scoped) and refresh the list when it finishes.
     func upgradeBrewFormulae() async {
         guard !brewUpgrading else { return }
+        guard let prefix = brewInventoryPrefix, prefix == BrewFormulaService.selectedPrefix else {
+            await brewLane.handle(.afterAction("Homebrew installation changed"))
+            return
+        }
         brewUpgrading = true
         brewUpgradeError = nil
         let jobID = Self.upgradeAllJobID
@@ -4932,13 +4940,16 @@ final class AppListModel {
             brewCancels[jobID] = nil
         }
         if cliTools.runQueue.running != nil { brewUpgradeNote = String(localized: "Queued") }
-        if await cliTools.runQueue.perform(.upgradeAll, whenCancelled: end, { await self.runUpgradeAll() }) {
+        if await cliTools.runQueue.perform(.upgradeAll, whenCancelled: end, {
+            await self.runUpgradeAll(prefix: prefix)
+        }) {
             end()
         }
     }
 
     /// Upgrade All's turn.
-    private func runUpgradeAll() async {
+    private func runUpgradeAll(prefix: String) async {
+        guard brewInventoryPrefix == prefix else { return }
         brewUpgradeNote = String(localized: "Starting…")
         // Snapshot the target set so dependency formulae brew pulls in (which also
         // emit a 🍺 line) don't inflate the count past the user-visible total.
@@ -4971,6 +4982,9 @@ final class AppListModel {
         }) { @MainActor [weak self] () -> ((any Error)?, Bool) in
             guard let self else { return (nil, false) }
             await self.afterBackgroundHomebrewUpdate()
+            guard self.brewInventoryPrefix == prefix,
+                  let (selected, service) = BrewFormulaService.selectedInstallation(), selected == prefix
+            else { return (nil, false) }
             // Read at the run, after any wait above: an app cask listed through
             // `BrewAppCask.unclaimed` whose app changed on disk since the last
             // scan is left out (`BrewAppCask.onDiskAtRecord`).
@@ -4991,7 +5005,7 @@ final class AppListModel {
             }
             var failure: (any Error)?
             do {
-                let upgradedCasks = try await self.brewFormulaService.upgradeAll(
+                let upgradedCasks = try await service.upgradeAll(
                     casks: caskTokens, password: BrewSudoPasswordPanel.prompt, onOutput: onOutput)
                 self.brewUpgradeTotal -= caskTokens.count - upgradedCasks
                 self.brewUpgradeDone = min(self.brewUpgradeDone + upgradedCasks, self.brewUpgradeTotal)
@@ -5025,6 +5039,10 @@ final class AppListModel {
     func upgradeBrewFormula(named name: String) async {
         guard !upgradingFormulae.contains(name),
               brewFormulae.contains(where: { $0.key == name && $0.canUpgrade }) else { return }
+        guard let prefix = brewInventoryPrefix, prefix == BrewFormulaService.selectedPrefix else {
+            await brewLane.handle(.afterAction("Homebrew installation changed"))
+            return
+        }
         upgradingFormulae.insert(name)
         formulaUpgradeErrors[name] = nil
         let jobID = Self.formulaJobID(name)
@@ -5044,15 +5062,16 @@ final class AppListModel {
         let ran = await cliTools.runQueue.perform(.upgradeFormula(name), whenCancelled: end) {
             // Read again at its turn: an Upgrade All queued ahead of it may have
             // upgraded it already.
-            guard self.brewFormulae.contains(where: { $0.key == name && $0.canUpgrade }) else { return }
+            guard self.brewInventoryPrefix == prefix,
+                  self.brewFormulae.contains(where: { $0.key == name && $0.canUpgrade }) else { return }
             self.formulaUpgradeNotes[name] = String(localized: "Starting…")
-            await self.runFormulaUpgrade(name)
+            await self.runFormulaUpgrade(name, prefix: prefix)
         }
         if ran { end() }
     }
 
     /// One formula's upgrade, at its turn.
-    private func runFormulaUpgrade(_ name: String) async {
+    private func runFormulaUpgrade(_ name: String, prefix: String) async {
         let jobID = Self.formulaJobID(name)
         // A job of its own (`InstallJobs.run`), so the row's Cancel reaches the
         // wait for a background `brew update` and brew's downloads ahead of the
@@ -5062,7 +5081,9 @@ final class AppListModel {
         }) { @MainActor [weak self] () -> ((any Error)?, Bool, Bool) in
             guard let self else { return (nil, false, false) }
             await self.afterBackgroundHomebrewUpdate()
-            guard let row = self.brewFormulae.first(where: { $0.key == name && $0.canUpgrade })
+            guard self.brewInventoryPrefix == prefix,
+                  let (selected, service) = BrewFormulaService.selectedInstallation(), selected == prefix,
+                  let row = self.brewFormulae.first(where: { $0.key == name && $0.canUpgrade })
             else { return (nil, false, false) }
             var failure: (any Error)?
             // Map brew's noisy raw output to a clean phase word; ignore lines we
@@ -5078,10 +5099,10 @@ final class AppListModel {
                         Log.app.notice("brew upgrade \(row.name, privacy: .public): skipped — its app changed on disk since the last check")
                         return (BrewAppCaskChangedOnDisk(), false, false)
                     }
-                    try await self.brewFormulaService.upgrade(
+                    try await service.upgrade(
                         cask: row.name, password: BrewSudoPasswordPanel.prompt, onOutput: onOutput)
                 } else {
-                    try await self.brewFormulaService.upgrade(formula: name, onOutput: onOutput)
+                    try await service.upgrade(formula: name, onOutput: onOutput)
                 }
             } catch {
                 failure = error

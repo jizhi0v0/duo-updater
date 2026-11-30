@@ -44,17 +44,32 @@ public actor BrewFormulaReleaseService {
         case azureCLI
         case gradle
         case cpython
+        case qemu
+        case socat
+        case zulu
         case project(BrewCLIChangelog)
 
         init?(name: String) {
             if name == "azure-cli" {
                 self = .azureCLI
+            } else if name == "qemu" {
+                self = .qemu
+            } else if name == "socat" {
+                self = .socat
+            } else if ["zulu", "zulu@11", "zulu@17", "zulu@21", "zulu@25"].contains(name) {
+                self = .zulu
+            } else if name == "openjdk@17" || name == "openjdk@21" {
+                self = .project(.openJDK)
             } else if name == "gradle" || name.wholeMatch(of: /gradle@[0-9]+/) != nil {
                 self = .gradle
             } else if name == "python" || name.wholeMatch(of: /python@3\.[0-9]+/) != nil {
                 self = .cpython
             } else if name.wholeMatch(of: /go@[0-9]+\.[0-9]+/) != nil {
                 self = .project(.go)
+            } else if name.wholeMatch(of: /ffmpeg@[0-9]+(?:\.[0-9]+)?/) != nil {
+                self = .project(.ffmpeg)
+            } else if name == "oven-sh/bun/bun" {
+                self = .project(.bun)
             } else if let project = BrewCLIChangelog(rawValue: name) {
                 self = .project(project)
             } else {
@@ -64,9 +79,20 @@ public actor BrewFormulaReleaseService {
 
         var supportsCask: Bool {
             switch self {
-            case .azureCLI: return true
-            case .gradle, .cpython: return false
+            case .azureCLI, .zulu: return true
+            case .gradle, .cpython, .qemu, .socat: return false
             case .project(let project): return project.kind == .cask
+            }
+        }
+
+        func cacheSource(for version: String, kind: BrewOutdatedFormula.Kind) -> URL? {
+            switch self {
+            case .qemu where kind == .formula:
+                return BrewQEMUChangelog(version: BrewFormulaReleaseService.upstreamVersion(version))?.archive
+            case .socat where kind == .formula:
+                return BrewSocatChangelog.index
+            default:
+                return resolve(for: version, kind: kind)?.source
             }
         }
 
@@ -88,6 +114,10 @@ public actor BrewFormulaReleaseService {
                 return BrewChangelogDocument(source: archive.source, page: archive.source) {
                     archive.parse($0)
                 }
+            case .qemu, .socat:
+                return nil
+            case .zulu:
+                return kind == .cask ? BrewZuluChangelog.document(version: version) : nil
             case .project(let project):
                 guard kind == project.kind else { return nil }
                 return project.document(version: BrewFormulaReleaseService.upstreamVersion(version))
@@ -103,17 +133,19 @@ public actor BrewFormulaReleaseService {
         name == "codex" || DedicatedNotes(name: name)?.supportsCask == true
     }
 
-    /// CPython archives include the full release history and can be several MB.
+    /// Fetch large archives and multi-request notes only when the user opens them.
     public nonisolated static func prefetchesUncachedNotes(for name: String) -> Bool {
-        if case .cpython = DedicatedNotes(name: name) { return false }
-        return true
+        switch DedicatedNotes(name: name) {
+        case .cpython?, .qemu?, .socat?: return false
+        default: return true
+        }
     }
 
     /// These project documents may point readers to issue or advisory details
     /// that the structured summary cannot carry.
     public nonisolated static func linksToOfficialNotes(for name: String) -> Bool {
         switch DedicatedNotes(name: name) {
-        case .gradle?, .cpython?, .project?: return true
+        case .gradle?, .cpython?, .qemu?, .socat?, .zulu?, .project?: return true
         default: return false
         }
     }
@@ -173,8 +205,8 @@ public actor BrewFormulaReleaseService {
               stored.parserGeneration == Changelog.parserGeneration
         else { return nil }
         // Discard older fallback entries and retry transient document misses.
-        if let notes = DedicatedNotes(name: name)?.resolve(for: version, kind: kind),
-           stored.dedicatedSource != notes.source || stored.release.changelog == nil {
+        if let source = DedicatedNotes(name: name)?.cacheSource(for: version, kind: kind),
+           stored.dedicatedSource != source || stored.release.changelog == nil {
             return nil
         }
         // Retry old homepage-only entries for the newly routed formulae once.
@@ -205,23 +237,46 @@ public actor BrewFormulaReleaseService {
     private func compute(
         name: String, version: String, token: String?, kind: BrewOutdatedFormula.Kind
     ) async -> FormulaRelease {
-        if let notes = DedicatedNotes(name: name)?.resolve(for: version, kind: kind) {
+        let dedicated = DedicatedNotes(name: name)
+        if case .qemu? = dedicated, kind == .formula,
+           let qemu = BrewQEMUChangelog(version: Self.upstreamVersion(version)) {
+            return await qemu.release(session: session)
+        }
+        if case .socat? = dedicated, kind == .formula {
+            return await BrewSocatChangelog.release(version: Self.upstreamVersion(version), session: session)
+        }
+        if let notes = dedicated?.resolve(for: version, kind: kind) {
+            let fallbackPage = notes.missingNotesPage ?? notes.page
             var request = URLRequest(url: notes.source)
             request.cachePolicy = URLRequest.versionFeedCachePolicy
             request.timeoutInterval = 30
-            request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-            guard let (data, response) = try? await session.countedData(for: request, purpose: .changelog),
-                  let http = response as? HTTPURLResponse else {
-                return FormulaRelease(changelog: nil, pageURL: notes.page)
+            // These raw-text endpoints answer browser identities with a
+            // challenge page or HTTP 403. Use the same app identity as GitHub.
+            switch dedicated {
+            case .project(.potrace)?, .project(.iperf)?, .project(.poppler)?:
+                request.setValue("DuoUpdater/0.1", forHTTPHeaderField: "User-Agent")
+            default:
+                request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
             }
-            guard (200..<300).contains(http.statusCode) else {
-                let page = http.statusCode == 404 ? notes.notFoundPage ?? notes.page : notes.page
-                return FormulaRelease(changelog: nil, pageURL: page)
+            var unavailablePage = fallbackPage
+            if let (data, response) = try? await session.countedData(for: request, purpose: .changelog),
+               let http = response as? HTTPURLResponse {
+                if (200..<300).contains(http.statusCode),
+                   let changelog = await offCooperativePool({ notes.parse(String(decoding: data, as: UTF8.self)) }) {
+                    return FormulaRelease(changelog: changelog, pageURL: notes.page)
+                }
+                if http.statusCode == 404 {
+                    unavailablePage = notes.notFoundPage ?? fallbackPage
+                }
             }
-            let changelog = await offCooperativePool {
-                notes.parse(String(decoding: data, as: UTF8.self))
+            if case .project(.bun)? = dedicated, !Task.isCancelled {
+                let upstream = Self.upstreamVersion(version)
+                let ref = GitHubRef(owner: "oven-sh", repo: "bun", tag: "bun-v" + upstream)
+                return await githubRelease(
+                    ref, version: upstream, token: token, skipSections: ["Contributors"],
+                    prepareBody: BrewCLIChangelog.bunGitHubNotesBody)
             }
-            return FormulaRelease(changelog: changelog, pageURL: notes.page)
+            return FormulaRelease(changelog: nil, pageURL: unavailablePage)
         }
         if kind == .cask {
             guard name == "codex", CodexRelease.isVersion(version) else {
@@ -241,7 +296,8 @@ public actor BrewFormulaReleaseService {
     }
 
     private func githubRelease(
-        _ gh: GitHubRef, version: String, token: String?, homepage: URL? = nil, skipSections: [String] = []
+        _ gh: GitHubRef, version: String, token: String?, homepage: URL? = nil,
+        skipSections: [String] = [], prepareBody: @Sendable (String) -> String = { $0 }
     ) async -> FormulaRelease {
         let tagPage = URL(string:
             "https://github.com/\(gh.owner)/\(gh.repo)/releases/tag/\(Self.encode(gh.tag))")
@@ -255,7 +311,7 @@ public actor BrewFormulaReleaseService {
         if let release = try? await fetchRelease(owner: gh.owner, repo: gh.repo, tag: gh.tag, token: token) {
             let changelog = release.body.flatMap {
                 $0.isEmpty ? nil : GitHubMarkdownParser.parse(
-                    body: $0, version: version, date: release.publishedAt, skipSections: skipSections)
+                    body: prepareBody($0), version: version, date: release.publishedAt, skipSections: skipSections)
             }
             return FormulaRelease(changelog: changelog, pageURL: release.htmlURL ?? tagPage)
         }
@@ -298,7 +354,7 @@ public actor BrewFormulaReleaseService {
         do {
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
             let stored = Stored(release: onDisk, parserGeneration: Changelog.parserGeneration,
-                                dedicatedSource: DedicatedNotes(name: name)?.resolve(for: version, kind: kind)?.source,
+                                dedicatedSource: DedicatedNotes(name: name)?.cacheSource(for: version, kind: kind),
                                 formulaRoutingGeneration: Self.formulaRoutingGeneration)
             try JSONEncoder().encode(stored).write(to: file, options: .atomic)
         } catch {

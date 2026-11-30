@@ -14,6 +14,48 @@ import Foundation
 /// comment for why.
 struct BrewFormulaReleaseServiceTests {
 
+    @Test func bunUsesTheExactGitHubReleaseWhenRSSFails() async throws {
+        try await withScratchDirectory { cache in
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [BunFallbackProtocol.self]
+            let service = BrewFormulaReleaseService(session: URLSession(configuration: configuration),
+                                                    cacheDirectory: cache)
+            let release = await service.release(for: "oven-sh/bun/bun", version: "1.1.36", token: nil)
+            let entry = try #require(release.changelog?.entries.first)
+            #expect(entry.version == "1.1.36")
+            #expect(entry.items == ["Corrected a release process issue."])
+            #expect(release.pageURL?.absoluteString == "https://github.com/oven-sh/bun/releases/tag/bun-v1.1.36")
+        }
+    }
+
+    private final class BunFallbackProtocol: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+        override func startLoading() {
+            guard let url = request.url else { return }
+            let status: Int
+            let body: String
+            switch url.absoluteString {
+            case "https://bun.com/rss.xml":
+                status = 503
+                body = ""
+            case "https://api.github.com/repos/oven-sh/bun/releases/tags/bun-v1.1.36":
+                status = 200
+                body = #"{"body":"Corrected a release process issue.","published_at":"2024-11-19T23:33:59Z"}"#
+            default:
+                status = 404
+                body = ""
+            }
+            let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+
+        override func stopLoading() {}
+    }
+
     private static func makeRelease(itemText: String = "Fixed a thing") -> FormulaRelease {
         FormulaRelease(
             changelog: Changelog(entries: [

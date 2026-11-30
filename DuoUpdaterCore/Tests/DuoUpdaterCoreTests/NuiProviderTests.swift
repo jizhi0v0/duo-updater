@@ -10,24 +10,22 @@ struct NuiProviderTests {
         #expect(NuiProvider.version(in: binary) == "0.14.12")
         var foreign = binary
         foreign[4] = 0x07
-        #expect(NuiRelease.Architecture(header: binary) == .arm64)
-        #expect(NuiRelease.Architecture(header: foreign) == .intel)
-        #expect(NuiRelease.Architecture(header: Data()) == nil)
+        #expect(NuiProvider.version(in: foreign) == nil)
+        #expect(NuiProvider.version(in: Data()) == nil)
         #expect(NuiProvider.version(in: binary + NuiProvider.versionMarker + Data("0.14.13\0".utf8)) == nil)
         #expect(NuiProvider.version(in: Self.binary("0.14.12-rc.1")) == nil)
     }
 
     @Test func sumsRequireTheExactAssetAndOneDigest() {
         let hash = String(repeating: "a", count: 64)
-        let asset = NuiRelease.Architecture.arm64.archive
-        #expect(NuiRelease.digest(in: Data("\(hash)  \(asset)\n".utf8), archiveName: asset) == hash)
-        #expect(NuiRelease.digest(in: Data("\(hash)  \(asset).other\n".utf8), archiveName: asset) == nil)
-        #expect(NuiRelease.digest(in: Data("\(hash)  \(asset)\n\(hash) *\(asset)\n".utf8), archiveName: asset) == nil)
+        let asset = NuiRelease.archiveName
+        #expect(NuiRelease.digest(in: Data("\(hash)  \(asset)\n".utf8)) == hash)
+        #expect(NuiRelease.digest(in: Data("\(hash)  \(asset).other\n".utf8)) == nil)
+        #expect(NuiRelease.digest(in: Data("\(hash)  \(asset)\n\(hash) *\(asset)\n".utf8)) == nil)
     }
 
-    @Test(arguments: NuiRelease.Architecture.allCases)
-    func verifiesOldBytesAndReplacesWithThePinnedRelease(architecture: NuiRelease.Architecture) async throws {
-        let fixture = try await Fixture(architecture: architecture)
+    @Test func verifiesOldBytesAndReplacesWithThePinnedRelease() async throws {
+        let fixture = try await Fixture()
         defer { fixture.cleanup() }
         let provider = fixture.provider()
         let report = await provider.check()
@@ -40,7 +38,7 @@ struct NuiProviderTests {
             return
         }
         #expect(version == "0.14.13")
-        #expect(try Data(contentsOf: fixture.path) == Self.binary("0.14.13", architecture: architecture))
+        #expect(try Data(contentsOf: fixture.path) == Self.binary("0.14.13"))
         #expect(await provider.check().statuses.first?.state == .upToDate)
     }
 
@@ -95,27 +93,25 @@ struct NuiProviderTests {
         #expect(try Data(contentsOf: fixture.path) == altered)
     }
 
-    private static func binary(_ version: String, architecture: NuiRelease.Architecture = .arm64) -> Data {
-        Data([0xcf, 0xfa, 0xed, 0xfe, architecture == .arm64 ? 0x0c : 0x07, 0, 0, 1]) + NuiProvider.versionMarker + Data((version + "\0").utf8)
+    private static func binary(_ version: String) -> Data {
+        Data([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]) + NuiProvider.versionMarker + Data((version + "\0").utf8)
     }
 
     private struct Fixture {
         let root: URL
         let path: URL
         let archives: [String: Data]
-        let architecture: NuiRelease.Architecture
 
-        init(architecture: NuiRelease.Architecture = .arm64) async throws {
-            self.architecture = architecture
+        init() async throws {
             let fm = FileManager.default
             root = fm.temporaryDirectory.appendingPathComponent("nui-tests-\(UUID().uuidString)")
             path = root.appendingPathComponent(".local/bin/nui")
             try fm.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
             do {
-                try Self.write(NuiProviderTests.binary("0.14.12", architecture: architecture), to: path)
+                try Self.write(NuiProviderTests.binary("0.14.12"), to: path)
                 archives = try await [
-                    "v0.14.12": Self.archive(version: "0.14.12", in: root, architecture: architecture),
-                    "v0.14.13": Self.archive(version: "0.14.13", in: root, architecture: architecture),
+                    "v0.14.12": Self.archive(version: "0.14.12", in: root),
+                    "v0.14.13": Self.archive(version: "0.14.13", in: root),
                 ]
             } catch {
                 try? fm.removeItem(at: root)
@@ -130,16 +126,16 @@ struct NuiProviderTests {
                 if url.lastPathComponent == "latest" {
                     return Data("""
                     {"tag_name":"v0.14.13","draft":false,"prerelease":false,"assets":[
-                      {"name":"\(architecture.archive)"},{"name":"SHA256SUMS"}]}
+                      {"name":"\(NuiRelease.archiveName)"},{"name":"SHA256SUMS"}]}
                     """.utf8)
                 }
                 let tag = url.deletingLastPathComponent().lastPathComponent
                 let archive = try #require(archives[tag])
-                if url.lastPathComponent == architecture.archive { return archive }
+                if url.lastPathComponent == NuiRelease.archiveName { return archive }
                 #expect(url.lastPathComponent == "SHA256SUMS")
                 let digest = badTargetChecksum && tag == "v0.14.13" ? String(repeating: "0", count: 64)
                     : SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
-                return Data("\(digest)  \(architecture.archive)\n".utf8)
+                return Data("\(digest)  \(NuiRelease.archiveName)\n".utf8)
             }))
         }
 
@@ -148,13 +144,13 @@ struct NuiProviderTests {
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path.path)
         }
 
-        private static func archive(version: String, in root: URL, architecture: NuiRelease.Architecture) async throws -> Data {
-            let directory = root.appendingPathComponent(architecture.directory)
+        private static func archive(version: String, in root: URL) async throws -> Data {
+            let directory = root.appendingPathComponent(NuiRelease.archiveDirectory)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try write(NuiProviderTests.binary(version, architecture: architecture), to: directory.appendingPathComponent("nui"))
+            try write(NuiProviderTests.binary(version), to: directory.appendingPathComponent("nui"))
             let archive = root.appendingPathComponent("\(version).tar.gz")
             let tar = try await ChildProcess.run(
-                "/usr/bin/tar", ["-czf", archive.path, "-C", root.path, architecture.directory],
+                "/usr/bin/tar", ["-czf", archive.path, "-C", root.path, NuiRelease.archiveDirectory],
                 environment: ["PATH": "/usr/bin:/bin"],
                 standardOutput: .discard, standardError: .discard,
                 deadline: .init(terminateAfter: .seconds(10), killAfter: .seconds(12)),

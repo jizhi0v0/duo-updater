@@ -83,7 +83,7 @@ public enum CLIToolKind: String, Sendable, Codable, CaseIterable {
     case nospeaker
     /// Standalone kido from the vendor's script and release archive.
     case kido
-    /// NanoUI’s standalone CLI, usually ~/.local/bin/nui.
+    /// NanoUI’s standalone Apple Silicon CLI, usually ~/.local/bin/nui.
     case nui
     /// Every item any manager keeps — mise's tools, uv's tools and Pythons,
     /// pipx venvs, nvm's and fnm's Nodes, pyenv's and rbenv's lines, cargo's

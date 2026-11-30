@@ -12,12 +12,16 @@ public struct CodexRelease: Sendable {
     public enum Failure: Error, Equatable, CustomStringConvertible {
         case http(Int)
         case unreadable
+        case draft
+        case noPublishedAlpha(String)
         /// The release has no package for this Mac.
         case noPackage(String)
 
         public var description: String {
             switch self {
             case .http(let status): return "HTTP \(status)"
+            case .draft: return "the release is a draft"
+            case .noPublishedAlpha(let target): return "no published standalone package for \(target) among the eight newest alpha tags"
             case .unreadable: return "the answer could not be read"
             case .noPackage(let target): return "the release has no package for \(target)"
             }
@@ -53,7 +57,9 @@ public struct CodexRelease: Sendable {
             let versions = await offCooperativePool {
                 CodexChangelog.versions(refs, alpha: true).sorted { Self.compare($0, $1) == .orderedDescending }
             }
-            for version in versions {
+            // Bound API usage if upstream stops publishing standalone archives.
+            // An inconclusive search is reported as unknown, never up-to-date.
+            for version in versions.prefix(8) {
                 try Task.checkCancellation()
                 let (data, status) = try await fetch(URL(string: CodexChangelog.api + version)!)
                 if status == 404 { continue } // A tag can precede publication.
@@ -61,13 +67,15 @@ public struct CodexRelease: Sendable {
                 let published: String
                 do {
                     published = try Self.parse(data, target: target)
+                } catch Failure.draft {
+                    continue
                 } catch Failure.noPackage {
                     continue // This target may still be uploading.
                 }
                 guard published == version else { throw Failure.unreadable }
                 return published
             }
-            throw Failure.unreadable
+            throw Failure.noPublishedAlpha(target)
         }
         // The installer also publishes stable metadata without GitHub credentials or quota.
         let stable = URL(string: "https://releases.openai.com/codex/channels/latest")!
@@ -89,9 +97,9 @@ public struct CodexRelease: Sendable {
 
     static func parse(_ data: Data, target: String) throws -> String {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              json["draft"] as? Bool != true,
               let tag = json["tag_name"] as? String, tag.hasPrefix("rust-v")
         else { throw Failure.unreadable }
+        if json["draft"] as? Bool == true { throw Failure.draft }
         let version = String(tag.dropFirst("rust-v".count))
         guard isVersion(version) else { throw Failure.unreadable }
         let names = Set(((json["assets"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String })

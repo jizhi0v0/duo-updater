@@ -282,8 +282,11 @@ final class CodexSandbox {
         try box.install("0.160.0-alpha.9")
         let release = CodexRelease(fetch: { url in
             if url == CodexChangelog.tags {
-                let versions = ["1.0.0", "0.160.0-alpha.9", "0.160.0-alpha.10", "0.160.0-alpha.11", "0.160.0-alpha.12"]
+                let versions = ["1.0.0", "0.160.0-alpha.9", "0.160.0-alpha.10", "0.160.0-alpha.11", "0.160.0-alpha.12", "0.160.0-alpha.13"]
                 return (try JSONSerialization.data(withJSONObject: versions.map { ["ref": "refs/tags/rust-v" + $0] }), 200)
+            }
+            if url.absoluteString == CodexChangelog.api + "0.160.0-alpha.13" {
+                return (try JSONSerialization.data(withJSONObject: ["draft": true, "tag_name": "rust-v0.160.0-alpha.13"]), 200)
             }
             if url.absoluteString == CodexChangelog.api + "0.160.0-alpha.12" {
                 return (Self.channel(tag: "rust-v0.160.0-alpha.12", targets: []), 200)
@@ -297,6 +300,20 @@ final class CodexSandbox {
         #expect(status.channel == "alpha")
         #expect(status.latestVersion == "0.160.0-alpha.10")
         #expect(status.oneClick?.arguments.suffix(2) == ["--release", "0.160.0-alpha.10"])
+    }
+
+    @Test func incompleteAlphaPublicationHasABoundedRequestBudget() async throws {
+        let release = CodexRelease(fetch: { url in
+            if url == CodexChangelog.tags {
+                let refs = (1...20).map { ["ref": "refs/tags/rust-v1.0.0-alpha.\($0)"] }
+                return (try JSONSerialization.data(withJSONObject: refs), 200)
+            }
+            #expect((13...20).contains { url.absoluteString == CodexChangelog.api + "1.0.0-alpha.\($0)" })
+            return (Data(), 404)
+        })
+        await #expect(throws: CodexRelease.Failure.noPublishedAlpha("aarch64-apple-darwin")) {
+            try await release.latest(target: "aarch64-apple-darwin", alpha: true)
+        }
     }
 
     /// Mutations: offer a click to `.ahead`; compare with the shared comparator,

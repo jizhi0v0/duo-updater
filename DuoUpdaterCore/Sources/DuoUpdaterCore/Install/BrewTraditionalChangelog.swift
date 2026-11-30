@@ -63,13 +63,13 @@ extension BrewCLIChangelog {
         if self == .gdkPixbuf {
             header = exact + #"(?:[ \t]+\([^)\r\n]+\))?"#
         } else {
-            let project = self == .glib ? "GLib " : ""
-            header = "Overview of changes in " + project + exact + #"(?:,[ \t]+(?<date>[0-9-]+))?"#
+            let prefix = self == .glib ? "in GLib " : #"(?:in |between [0-9]+(?:\.[0-9]+)+ and )"#
+            header = "Overview of changes " + prefix + exact + #"(?:,[ \t]+(?<date>[0-9-]+))?"#
         }
         let nestedList = #":[ \t]*\r?\n[ \t]+[-*][ \t]"#
         return recipe(
             gnomeNews(archiveVersion), version: version,
-            like: #"(?m)^"# + header + #"[ \t]*\r?\n=+[ \t]*\r?\n"#
+            like: #"(?m)^"# + header + #"[ \t]*\r?\n(?:=+[ \t]*\r?\n)?"#
                 + #"(?<body>.*?)(?=^Overview of changes |^[0-9]+\.[^\r\n]*\r?\n=|\z)"#,
             items: [#"(?m)^[ \t]*[-*][ \t]+(?![^\r\n]*"# + nestedList + #")(?<item>\S[^\r\n]*"#
                 + #"(?:\r?\n[ \t]+(?![ \t]|[-*][ \t])\S[^\r\n]*)*)"#],

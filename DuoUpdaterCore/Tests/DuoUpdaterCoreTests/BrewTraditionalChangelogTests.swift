@@ -67,6 +67,18 @@ struct BrewTraditionalChangelogTests {
                - Allow creating a GdkPixbuf instance without any property [Federico Mena
                  Quintero, #91]
               """),
+        .init(formula: .pango, version: "1.40.14", date: nil,
+              items: ["Fix char break problem introduced in 1.40.13 (#789625)", "Add tests for char breaking"], text: """
+              Overview of changes between 1.40.13 and 1.40.14
+              ===============================================
+              - Fix char break problem introduced in 1.40.13 (#789625)
+              - Add tests for char breaking
+              """),
+        .init(formula: .pango, version: "1.56.0", date: "09-01-2025",
+              items: ["Support setting font features in font descriptions"], text: """
+              Overview of changes in 1.56.0, 09-01-2025
+              - Support setting font features in font descriptions
+              """),
         .init(formula: .pango, version: "1.58.2", date: "05-08-2026", items: ["No changes"], text: pangoNotes),
         .init(formula: .pango, version: "1.58.1", date: "03-08-2026",
               items: ["Require harfbuzz 11", "Require glib 2.88"], text: pangoNotes),

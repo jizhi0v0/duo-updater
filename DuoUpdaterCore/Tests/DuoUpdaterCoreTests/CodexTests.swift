@@ -198,13 +198,15 @@ final class CodexSandbox {
 
     /// The channel answer as releases.openai.com gives it (2026-10-04), cut to the
     /// assets that matter.
-    static func channel(tag: String = "rust-v0.160.0", targets: [String] = ["aarch64-apple-darwin", "x86_64-apple-darwin"]) -> Data {
+    static func channel(tag: String = "rust-v0.160.0", targets: [String] = ["aarch64-apple-darwin", "x86_64-apple-darwin"], archiveState: String? = "uploaded") -> Data {
         var assets: [[String: String]] = [
-            ["name": "codex-package_SHA256SUMS", "digest": "sha256:" + String(repeating: "a", count: 64)],
+            ["name": "codex-package_SHA256SUMS", "state": "uploaded", "digest": "sha256:" + String(repeating: "a", count: 64)],
             ["name": "bwrap", "digest": "sha256:" + String(repeating: "b", count: 64)],
         ]
         for target in targets {
-            assets.append(["name": "codex-package-\(target).tar.gz", "digest": "sha256:" + String(repeating: "c", count: 64)])
+            var asset = ["name": "codex-package-\(target).tar.gz", "digest": "sha256:" + String(repeating: "c", count: 64)]
+            asset["state"] = archiveState
+            assets.append(asset)
         }
         return try! JSONSerialization.data(withJSONObject: ["tag_name": tag, "assets": assets])
     }
@@ -212,7 +214,7 @@ final class CodexSandbox {
     @Test func latestIsTheChannelsTag() async throws {
         let release = CodexRelease(fetch: { url in
             #expect(url == CodexRelease.channel)
-            return (Self.channel(), 200)
+            return (Self.channel(archiveState: nil), 200)
         })
         #expect(try await release.latest(target: "aarch64-apple-darwin") == "0.160.0")
         await #expect(throws: CodexRelease.Failure.noPackage("aarch64-apple-darwin")) {
@@ -282,8 +284,11 @@ final class CodexSandbox {
         try box.install("0.160.0-alpha.9")
         let release = CodexRelease(fetch: { url in
             if url == CodexChangelog.tags {
-                let versions = ["1.0.0", "0.160.0-alpha.9", "0.160.0-alpha.10", "0.160.0-alpha.11", "0.160.0-alpha.12", "0.160.0-alpha.13"]
+                let versions = ["1.0.0", "0.160.0-alpha.9", "0.160.0-alpha.10", "0.160.0-alpha.11", "0.160.0-alpha.12", "0.160.0-alpha.13", "0.160.0-alpha.14"]
                 return (try JSONSerialization.data(withJSONObject: versions.map { ["ref": "refs/tags/rust-v" + $0] }), 200)
+            }
+            if url.absoluteString == CodexChangelog.api + "0.160.0-alpha.14" {
+                return (Self.channel(tag: "rust-v0.160.0-alpha.14", archiveState: "starter"), 200)
             }
             if url.absoluteString == CodexChangelog.api + "0.160.0-alpha.13" {
                 return (try JSONSerialization.data(withJSONObject: ["draft": true, "tag_name": "rust-v0.160.0-alpha.13"]), 200)

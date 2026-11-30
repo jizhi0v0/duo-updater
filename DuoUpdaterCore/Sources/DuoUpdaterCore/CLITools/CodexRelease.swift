@@ -66,7 +66,7 @@ public struct CodexRelease: Sendable {
                 guard status == 200 else { throw Failure.http(status) }
                 let published: String
                 do {
-                    published = try Self.parse(data, target: target)
+                    published = try Self.parse(data, target: target, requiresUploadedState: true)
                 } catch Failure.draft {
                     continue
                 } catch Failure.noPackage {
@@ -90,19 +90,25 @@ public struct CodexRelease: Sendable {
     private func stableVersion(at url: URL, target: String) async throws -> String {
         let (data, status) = try await fetch(url)
         guard status == 200 else { throw Failure.http(status) }
-        let version = try Self.parse(data, target: target)
+        let version = try Self.parse(data, target: target, requiresUploadedState: url != Self.channel)
         guard !version.contains("-") else { throw Failure.unreadable }
         return version
     }
 
-    static func parse(_ data: Data, target: String) throws -> String {
+    static func parse(_ data: Data, target: String, requiresUploadedState: Bool) throws -> String {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tag = json["tag_name"] as? String, tag.hasPrefix("rust-v")
         else { throw Failure.unreadable }
         if json["draft"] as? Bool == true { throw Failure.draft }
         let version = String(tag.dropFirst("rust-v".count))
         guard isVersion(version) else { throw Failure.unreadable }
-        let names = Set(((json["assets"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String })
+        let assets = json["assets"] as? [[String: Any]] ?? []
+        let names = Set(assets.compactMap { asset -> String? in
+            if requiresUploadedState || asset["state"] != nil {
+                guard asset["state"] as? String == "uploaded" else { return nil }
+            }
+            return asset["name"] as? String
+        })
         guard names.contains("codex-package-\(target).tar.gz"), names.contains("codex-package_SHA256SUMS") else {
             throw Failure.noPackage(target)
         }

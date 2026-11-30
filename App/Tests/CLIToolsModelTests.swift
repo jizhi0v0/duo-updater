@@ -2120,9 +2120,11 @@ struct CLIToolsModelTests {
         ]))
         _ = try await model.releaseNotes(for: status, force: true)
         #expect(model.breaking[status.toolID] == ["v2026.11.22"])
+        #expect(model.cursorReleaseNotes?.entries.map(\.version) == ["v2026.11.22"])
 
         await gate.open()
-        _ = try await slow.value
+        let superseded = try await slow.value
+        #expect(superseded == model.cursorReleaseNotes)
         let cached = try await model.releaseNotes(for: status, force: false)
         #expect(cached.entries.map(\.version) == ["v2026.11.22"])
         #expect(model.breaking[status.toolID] == ["v2026.11.22"])
@@ -2131,6 +2133,36 @@ struct CLIToolsModelTests {
         await notes.publish(Changelog(entries: [.init(version: "v2026.11.22", date: nil, items: ["fix"])]))
         _ = try await model.releaseNotes(for: status, force: true)
         #expect(model.breaking[status.toolID] == nil)
+    }
+
+    /// Mutation: skip checking a lagging Cursor feed for an unchanged build range.
+    @Test func cursorCompatibilityRechecksAnExpiredLaggingFeed() async {
+        let clock = Clock()
+        let notes = FakeNotes(Changelog(entries: [.init(version: "v2026.11.19", date: nil, items: ["fix"])]))
+        let status = Self.status("/cursor", kind: .cursorAgent, version: "2026.11.17-abcdef0",
+                                 latest: "2026.11.22-e9042b2")
+        let check = FakeCheck([(Self.report(.cursorAgent, [status]), nil)])
+        let model = Self.model([FakeProvider(kind: .cursorAgent, checker: check, notes: notes)], clock: clock)
+
+        await model.refresh()
+        await model.loadBreaking()
+        #expect(await notes.fetches == 1)
+        #expect(model.breaking[status.toolID] == nil)
+
+        await notes.publish(Changelog(entries: [
+            .init(version: "v2026.11.22", date: nil, items: ["Breaking change: a new format"])
+        ]))
+        await model.refresh()
+        await model.loadBreaking()
+        #expect(await notes.fetches == 1)
+        #expect(model.breaking[status.toolID] == nil)
+
+        clock.now += CLIToolsModel.recheckInterval
+        await model.refresh()
+        await model.loadBreaking()
+        #expect(await notes.fetches == 2)
+        #expect(model.breaking[status.toolID] == ["v2026.11.22"])
+        #expect(model.cursorReleaseNotes?.entries.map(\.version) == ["v2026.11.22"])
     }
 
     // MARK: wording

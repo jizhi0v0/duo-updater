@@ -1156,7 +1156,7 @@ private struct CLIToolReleaseNotesView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch state {
+        switch visibleState {
         case .loading:
             ProgressView().controlSize(.small)
         case .loaded(let changelog?):
@@ -1223,6 +1223,18 @@ private struct CLIToolReleaseNotesView: View {
         Link("Release Notes", destination: URL(string: "https://cursor.com/docs/cli/changelog")!)
     }
 
+    private var visibleState: LoadState {
+        // A background recheck can publish newer Cursor notes while the pane
+        // is open. Use that same snapshot as the compatibility links.
+        guard kind == .cursorAgent, case .loaded = state, let changelog = cli.cursorReleaseNotes else { return state }
+        return .loaded(relevantNotes(changelog))
+    }
+
+    private func relevantNotes(_ changelog: Changelog) -> Changelog? {
+        let bounds = status.releaseNotesVersionBounds
+        return CLIToolChangelog.relevant(changelog, installed: bounds.installed, latest: bounds.latest)
+    }
+
     private func refresh() {
         forceNextLoad = true
         refreshRevision += 1
@@ -1233,8 +1245,7 @@ private struct CLIToolReleaseNotesView: View {
         let result: LoadState
         do {
             let changelog = try await cli.releaseNotes(for: status, force: force)
-            let bounds = status.releaseNotesVersionBounds
-            result = .loaded(CLIToolChangelog.relevant(changelog, installed: bounds.installed, latest: bounds.latest))
+            result = .loaded(relevantNotes(changelog))
         } catch CLIToolReleaseNotesError.http(let status) {
             result = .failed(String(localized: "The server answered HTTP \(status)."))
         } catch CLIToolReleaseNotesError.rateLimited {

@@ -136,7 +136,7 @@ public enum ManagedCheck {
         return CLIToolStatus(
             kind: .managed, path: item.installPath, identity: item.identity, installedVersion: installed,
             latestVersion: latest, channel: nil, state: state, oneClick: oneClick, withheld: withheld, note: note,
-            manualCommand: manual, name: item.name, releaseNotesKey: releaseNotesKey(item),
+            manualCommand: manual, name: item.name, releaseNotesKey: releaseNotesKey(item, latest: latest),
             // The root's trust rides on the item, so the wording can tell a
             // quarantined binary from another signer's (`CLIToolWording.reason`).
             detail: .managed(item.with(binaryTrust: root?.binary?.trust)))
@@ -145,10 +145,19 @@ public enum ManagedCheck {
     /// One document per (manager, item key): two roots with the same item read
     /// the same notes. A mise Node request can switch between documents as its
     /// selected version changes, including when the update check fails.
-    public static func releaseNotesKey(_ item: ManagedItem) -> String {
+    public static func releaseNotesKey(_ item: ManagedItem, latest: String? = nil) -> String {
         let key = "managed:\(item.manager.rawValue):\(item.key)"
         if item.manager == MiseToolsAdapter.id, case .rawMarkdown(let url) = item.notes {
             return key + "|" + url.absoluteString
+        }
+        if case .gitHubRelease(let owner, let repo, let tag, _) = item.notes {
+            return key + "|\(owner)/\(repo)@\(tag)"
+        }
+        if item.manager == MiseToolsAdapter.id, item.backend == "npm:prettier",
+           let ceiling = latest ?? item.installed {
+            // Recent releases and an archive-only result can answer different
+            // checks of the same request, including when the channel goes offline.
+            return key + "|" + ceiling
         }
         return key
     }

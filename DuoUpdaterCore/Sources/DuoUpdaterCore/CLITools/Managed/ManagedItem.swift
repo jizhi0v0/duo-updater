@@ -158,6 +158,8 @@ public struct ManagedItem: Sendable, Equatable {
         /// `1.8.2` — so a tag of another product in the same repository is
         /// never read as this item's.
         case gitHubReleases(owner: String, repo: String, tagPrefix: String)
+        /// An identified upstream release for a specific installed version.
+        case gitHubRelease(owner: String, repo: String, tag: String, version: String)
         /// A raw Markdown document with one heading per version (Node's
         /// `CHANGELOG_V<major>.md`).
         case rawMarkdown(URL)

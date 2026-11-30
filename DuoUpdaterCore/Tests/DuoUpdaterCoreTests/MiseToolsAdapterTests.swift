@@ -615,6 +615,20 @@ struct MiseToolsAdapterTests {
         #expect(MiseToolsAdapter.gitHubRelease("https://example.com/x/y/releases/tag/1.0", version: "1.0") == nil)
     }
 
+    @Test func archiveNotesDoNotReuseTheCacheOfAnExactPinsManualUpgrade() async throws {
+        let host = try Self.standard()
+        let provider = Self.provider(host)
+        let pin = try #require(Self.status(await provider.check(), "npm:prettier@2.0.0"))
+        #expect(pin.state == .pinned)
+        #expect(pin.releaseNotesKey.hasSuffix("|3.9.10"))
+
+        host.respond(["outdated", "--bump", "--json"], with: nil)
+        host.respond(["latest", "npm:prettier"], with: Data(), exitStatus: 1)
+        let offline = try #require(Self.status(await provider.check(), "npm:prettier@2.0.0"))
+        #expect(offline.latestVersion == nil)
+        #expect(offline.releaseNotesKey.hasSuffix("|2.0.0"))
+    }
+
     @Test func pinnedNodeNotesFollowTheBumpAndAnUnreadableCheckUsesTheInstalledMajor() async throws {
         let host = try Self.standard()
         host.respond(["ls", "--json"], with: Data(#"""

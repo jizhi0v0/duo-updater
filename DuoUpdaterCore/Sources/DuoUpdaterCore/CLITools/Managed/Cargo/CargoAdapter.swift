@@ -115,11 +115,12 @@ public struct CargoAdapter: ManagerAdapter {
             var states: [String: String] = [:]
             for package in packages {
                 let byBinstall = binstalled.contains("\(package.name) \(package.version)")
-                let item = Self.item(package, root: root, descriptor: descriptor, byBinstall: byBinstall)
+                let item = Self.item(package, root: root, descriptor: descriptor, byBinstall: byBinstall,
+                                     contents: host.contents)
                 items.append(item)
                 states[item.identity] = [package.version, package.source, package.features.joined(separator: "+"),
                                          package.allFeatures ? "all" : "-", package.noDefaultFeatures ? "nodefault" : "-",
-                                         byBinstall ? "binstall" : "-"]
+                                         byBinstall ? "binstall" : "-", ManagedCheck.releaseNotesKey(item)]
                     .joined(separator: ",")
             }
             return ManagedScan(roots: [ManagedRoot(manager: Self.id, path: root, binary: binary)], items: items, states: states)
@@ -261,7 +262,8 @@ public struct CargoAdapter: ManagerAdapter {
     /// which the one-click replaces by building from source, as the other
     /// facts here say how a package was built.
     static func item(
-        _ package: CrateTracker.Package, root: String, descriptor: ManagerDescriptor, byBinstall: Bool = false
+        _ package: CrateTracker.Package, root: String, descriptor: ManagerDescriptor, byBinstall: Bool = false,
+        contents: (String) -> Data? = { _ in nil }
     ) -> ManagedItem {
         var facts: [ManagedItem.Fact] = [.backend(package.source)]
         var built: [String] = []
@@ -277,7 +279,42 @@ public struct CargoAdapter: ManagerAdapter {
             descriptor: descriptor, root: root, key: package.name, name: package.name,
             installPath: root + "/bin/" + (package.bins.first ?? package.name), shape: .package,
             installed: package.version, backend: package.source,
-            notes: package.origin == .cratesIO ? .crate(package.name) : nil, effects: effects, facts: facts)
+            notes: notes(for: package, contents: contents), effects: effects, facts: facts)
+    }
+
+    private static func notes(for package: CrateTracker.Package, contents: (String) -> Data?) -> ManagedItem.NotesSource? {
+        if package.origin == .cratesIO { return .crate(package.name) }
+        guard package.name == "hexyl" || package.name == "tuic-client",
+              package.version.wholeMatch(of: /[0-9]+(?:\.[0-9]+){2}/) != nil else { return nil }
+        let repositoryURL: String?
+        switch package.origin {
+        case .git(let remote):
+            var url = URLComponents(string: remote)
+            url?.query = nil
+            repositoryURL = url?.string
+        case .path(let location) where package.name == "tuic-client":
+            guard let url = URL(string: location), url.isFileURL, url.host?.isEmpty ?? true,
+                  let data = contents(url.appendingPathComponent("Cargo.toml").path) else { return nil }
+            let lines = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            let packageSection = lines.drop(while: { $0 != "[package]" }).dropFirst()
+                .prefix(while: { !$0.hasPrefix("[") })
+            repositoryURL = packageSection.lazy.compactMap {
+                $0.firstMatch(of: /^repository\s*=\s*["']([^"']+)["']/).map { String($0.1) }
+            }.first
+        default:
+            return nil
+        }
+        guard let repository = NpmChangelog.gitHubRepository(repositoryURL) else { return nil }
+        switch (package.name, repository.owner.lowercased(), repository.name.lowercased()) {
+        case ("hexyl", "sharkdp", "hexyl"):
+            return .gitHubRelease(owner: "sharkdp", repo: "hexyl", tag: "v" + package.version, version: package.version)
+        case ("tuic-client", "tuic-protocol", "tuic"), ("tuic-client", "eaimty", "tuic"):
+            return .gitHubRelease(owner: "tuic-protocol", repo: "tuic",
+                                  tag: "tuic-client-" + package.version, version: package.version)
+        default:
+            return nil
+        }
     }
 
     /// Why a package is on no index the check reads; nil for crates.io's.

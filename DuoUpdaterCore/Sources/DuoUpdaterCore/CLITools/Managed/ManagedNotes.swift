@@ -10,6 +10,17 @@ enum ManagedNotes {
         switch notes {
         case .gitHubReleases(let owner, let repo, let tagPrefix)?:
             return try await gitHubReleases(owner: owner, repo: repo, tagPrefix: tagPrefix, force: force)
+        case .gitHubRelease(let owner, let repo, let tag, let version)?:
+            guard let repository = NpmChangelog.gitHubRepository(owner + "/" + repo),
+                  tag.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._-]*/) != nil else { return Changelog(entries: []) }
+            let source = URL(string: "https://api.github.com/repos/\(repository.owner)/\(repository.name)/releases/tags/\(tag)")!
+            return try await DenoChangelog.gitHubReleases(source, force: force, session: .updates) { data in
+                guard let release = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      release["tag_name"] as? String == tag, (release["draft"] as? Bool) != true
+                else { return nil }
+                let entry = NpmChangelog.entry(release, version: version)
+                return Changelog(entries: entry.map { [$0] } ?? [], itemSyntax: .markdown)
+            }
         case .pypiProject(let project)?:
             let data = try await PyPIProject.fetch(project)
             guard let document = PyPIProject.parse(data),

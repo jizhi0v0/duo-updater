@@ -43,28 +43,45 @@ public actor BrewFormulaReleaseService {
     private enum DedicatedNotes {
         case azureCLI
         case gradle
+        case project(BrewCLIChangelog)
 
         init?(name: String) {
             if name == "azure-cli" {
                 self = .azureCLI
             } else if name == "gradle" || name.wholeMatch(of: /gradle@[0-9]+/) != nil {
                 self = .gradle
+            } else if name.wholeMatch(of: /go@[0-9]+\.[0-9]+/) != nil {
+                self = .project(.go)
+            } else if let project = BrewCLIChangelog(rawValue: name) {
+                self = .project(project)
             } else {
                 return nil
             }
         }
 
-        func resolve(for version: String, kind: BrewOutdatedFormula.Kind)
-            -> (source: URL, page: URL, notFoundPage: URL?, parse: @Sendable (String) -> Changelog?)? {
+        var supportsCask: Bool {
+            switch self {
+            case .azureCLI: return true
+            case .gradle: return false
+            case .project(let project): return project.kind == .cask
+            }
+        }
+
+        func resolve(for version: String, kind: BrewOutdatedFormula.Kind) -> BrewChangelogDocument? {
             switch self {
             case .azureCLI:
-                return (AzureCLIChangelog.source, AzureCLIChangelog.page, nil, {
+                return BrewChangelogDocument(source: AzureCLIChangelog.source, page: AzureCLIChangelog.page) {
                     AzureCLIChangelog.parse($0, version: version)
-                })
+                }
             case .gradle:
                 let upstream = BrewFormulaReleaseService.upstreamVersion(version)
                 guard kind == .formula, let page = GradleChangelog.source(for: upstream) else { return nil }
-                return (page, page, GradleChangelog.releases, { GradleChangelog.parse($0, version: upstream) })
+                return BrewChangelogDocument(source: page, page: page, notFoundPage: GradleChangelog.releases) {
+                    GradleChangelog.parse($0, version: upstream)
+                }
+            case .project(let project):
+                guard kind == project.kind else { return nil }
+                return project.document(version: BrewFormulaReleaseService.upstreamVersion(version))
             }
         }
     }
@@ -74,7 +91,16 @@ public actor BrewFormulaReleaseService {
     }
 
     public nonisolated static func hasCaskNotes(for name: String) -> Bool {
-        DedicatedNotes(name: name) == .azureCLI || name == "codex"
+        name == "codex" || DedicatedNotes(name: name)?.supportsCask == true
+    }
+
+    /// These project documents may point readers to issue or advisory details
+    /// that the structured summary cannot carry.
+    public nonisolated static func linksToOfficialNotes(for name: String) -> Bool {
+        switch DedicatedNotes(name: name) {
+        case .gradle?, .project?: return true
+        default: return false
+        }
     }
 
     private let session: URLSession

@@ -13,6 +13,9 @@ struct BrewChangelogDocument {
 enum BrewCLIChangelog: String {
     case curl, go, exiftool, nmap, mtr, upx, mitmproxy
     case bun, ffmpeg, tmux
+    case librsvg, wget, potrace, automake, poppler, iperf
+    case cmake, imagemagick, zig, socat
+    case binutils = "x86_64-linux-gnu-binutils"
     case androidPlatformTools = "android-platform-tools"
 
     var kind: BrewOutdatedFormula.Kind {
@@ -23,12 +26,30 @@ enum BrewCLIChangelog: String {
     }
 
     func document(version: String) -> BrewChangelogDocument? {
-        let validVersion = self == .tmux
-            ? version.wholeMatch(of: /[0-9]+(?:\.[0-9]+)+[a-z]?/) != nil
-            : version.wholeMatch(of: /[0-9]+(?:\.[0-9]+)+/) != nil
+        let validVersion: Bool
+        switch self {
+        case .tmux: validVersion = version.wholeMatch(of: /[0-9]+(?:\.[0-9]+)+[a-z]?/) != nil
+        case .imagemagick: validVersion = version.wholeMatch(of: /[0-9]+(?:\.[0-9]+)+(?:-[0-9]+)?/) != nil
+        default: validVersion = version.wholeMatch(of: /[0-9]+(?:\.[0-9]+)+/) != nil
+        }
         guard validVersion else { return nil }
         let exact = NSRegularExpression.escapedPattern(for: version)
         switch self {
+        case .librsvg, .wget, .potrace, .automake, .poppler, .iperf:
+            return traditionalDocument(version: version, exact: exact)
+        case .cmake, .imagemagick, .zig, .binutils:
+            return platformDocument(version: version, exact: exact)
+        case .socat:
+            let tag = "refs/tags/tag-\(version)"
+            let repo = "https://repo.or.cz/socat.git"
+            return recipe(
+                "\(repo)/blob_plain/\(tag):/CHANGES",
+                page: "\(repo)/blob/\(tag):/CHANGES", version: version,
+                like: #"(?m)^#{3,}[ \t]+V[ \t]+"# + exact
+                    + #":[ \t]*\r?$\n(?<body>.*?)(?=^#{3,}[ \t]+V[ \t]+|\z)"#,
+                items: [#"(?m)^[ \t]+(?<item>\S[^\r\n]*(?:\r?\n[ \t]+\S[^\r\n]*)*)"#],
+                headings: #"(?m)^(?<heading>[A-Za-z][A-Za-z &/-]*):[ \t]*\r?$"#,
+                html: false, notFound: repo)
         case .bun:
             return bunDocument(version: version)
         case .ffmpeg:
@@ -164,7 +185,7 @@ enum BrewCLIChangelog: String {
         }
     }
 
-    private func recipe(
+    func recipe(
         _ address: String, page: String? = nil, version: String, like entry: String, items: [String],
         headings: String? = nil, html: Bool = true, notFound: String? = nil, missingNotes: String? = nil
     ) -> BrewChangelogDocument {

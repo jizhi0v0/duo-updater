@@ -122,6 +122,19 @@ struct BrewCLIChangelogTests {
 
               * Earlier release
               """),
+        .init(package: .socat, version: "1.8.1.3", date: nil,
+              items: ["Fixed a false positive in the shell test."], document: """
+              ####################### V 1.8.1.3:
+
+              Testing:
+              \tFixed a false positive in
+              \tthe shell test.
+
+              ####################### V 1.8.1.2:
+
+              Security:
+              \tSome other fix.
+              """),
         .init(package: .curl, version: "8.23.0", date: "October 14 2026",
               items: ["SMB: drop support", "base64: optimize decode lookup table"], document: """
               <h1> Changes in 8.23.0 - October 14 2026 </h1>

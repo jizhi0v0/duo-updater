@@ -45,6 +45,7 @@ public actor BrewFormulaReleaseService {
         case gradle
         case cpython
         case qemu
+        case socat
         case zulu
         case project(BrewCLIChangelog)
 
@@ -53,6 +54,8 @@ public actor BrewFormulaReleaseService {
                 self = .azureCLI
             } else if name == "qemu" {
                 self = .qemu
+            } else if name == "socat" {
+                self = .socat
             } else if ["zulu", "zulu@11", "zulu@17", "zulu@21", "zulu@25"].contains(name) {
                 self = .zulu
             } else if name == "openjdk@17" || name == "openjdk@21" {
@@ -77,16 +80,20 @@ public actor BrewFormulaReleaseService {
         var supportsCask: Bool {
             switch self {
             case .azureCLI, .zulu: return true
-            case .gradle, .cpython, .qemu: return false
+            case .gradle, .cpython, .qemu, .socat: return false
             case .project(let project): return project.kind == .cask
             }
         }
 
         func cacheSource(for version: String, kind: BrewOutdatedFormula.Kind) -> URL? {
-            if case .qemu = self, kind == .formula {
+            switch self {
+            case .qemu where kind == .formula:
                 return BrewQEMUChangelog(version: BrewFormulaReleaseService.upstreamVersion(version))?.archive
+            case .socat where kind == .formula:
+                return BrewSocatChangelog.index
+            default:
+                return resolve(for: version, kind: kind)?.source
             }
-            return resolve(for: version, kind: kind)?.source
         }
 
         func resolve(for version: String, kind: BrewOutdatedFormula.Kind) -> BrewChangelogDocument? {
@@ -107,7 +114,7 @@ public actor BrewFormulaReleaseService {
                 return BrewChangelogDocument(source: archive.source, page: archive.source) {
                     archive.parse($0)
                 }
-            case .qemu:
+            case .qemu, .socat:
                 return nil
             case .zulu:
                 return kind == .cask ? BrewZuluChangelog.document(version: version) : nil
@@ -126,10 +133,10 @@ public actor BrewFormulaReleaseService {
         name == "codex" || DedicatedNotes(name: name)?.supportsCask == true
     }
 
-    /// CPython archives include the full release history and can be several MB.
+    /// Fetch large archives and multi-request notes only when the user opens them.
     public nonisolated static func prefetchesUncachedNotes(for name: String) -> Bool {
         switch DedicatedNotes(name: name) {
-        case .cpython?, .qemu?: return false
+        case .cpython?, .qemu?, .socat?: return false
         default: return true
         }
     }
@@ -138,7 +145,7 @@ public actor BrewFormulaReleaseService {
     /// that the structured summary cannot carry.
     public nonisolated static func linksToOfficialNotes(for name: String) -> Bool {
         switch DedicatedNotes(name: name) {
-        case .gradle?, .cpython?, .qemu?, .zulu?, .project?: return true
+        case .gradle?, .cpython?, .qemu?, .socat?, .zulu?, .project?: return true
         default: return false
         }
     }
@@ -235,6 +242,9 @@ public actor BrewFormulaReleaseService {
            let qemu = BrewQEMUChangelog(version: Self.upstreamVersion(version)) {
             return await qemu.release(session: session)
         }
+        if case .socat? = dedicated, kind == .formula {
+            return await BrewSocatChangelog.release(version: Self.upstreamVersion(version), session: session)
+        }
         if let notes = dedicated?.resolve(for: version, kind: kind) {
             let fallbackPage = notes.missingNotesPage ?? notes.page
             var request = URLRequest(url: notes.source)
@@ -243,7 +253,7 @@ public actor BrewFormulaReleaseService {
             // These raw-text endpoints answer browser identities with a
             // challenge page or HTTP 403. Use the same app identity as GitHub.
             switch dedicated {
-            case .project(.potrace)?, .project(.iperf)?, .project(.poppler)?, .project(.socat)?:
+            case .project(.potrace)?, .project(.iperf)?, .project(.poppler)?:
                 request.setValue("DuoUpdater/0.1", forHTTPHeaderField: "User-Agent")
             default:
                 request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")

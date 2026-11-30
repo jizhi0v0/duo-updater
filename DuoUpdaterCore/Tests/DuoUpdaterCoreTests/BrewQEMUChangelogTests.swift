@@ -42,8 +42,8 @@ struct BrewQEMUChangelogTests {
         let qemu = try #require(BrewQEMUChangelog(version: "11.1.0"))
         let feed = """
         <entry><id>/2026/04/22/qemu-11-0-0</id></entry>
-        <entry><id>/2026/08/11/qemu-11-1-0</id></entry>
         <entry><id>/2026/09/01/qemu-11-1-01</id></entry>
+        <entry><id>/2026/08/11/qemu-11-1-0</id></entry>
         """
         #expect(qemu.blogPage(in: feed)?.absoluteString == "https://www.qemu.org/2026/08/11/qemu-11-1-0/")
         let html = """

@@ -19,11 +19,12 @@ struct BrewQEMUChangelog {
 
     func release(session: URLSession) async -> FormulaRelease {
         let fallback = FormulaRelease(changelog: nil, pageURL: Self.downloads)
+        var triedBlogPage: URL?
         if !isPatch,
            let (feed, _) = await response(Self.blogFeed, session: session),
-           let page = blogPage(in: String(decoding: feed, as: UTF8.self)),
-           let release = await blogRelease(page, session: session) {
-            return release
+           let page = blogPage(in: String(decoding: feed, as: UTF8.self)) {
+            triedBlogPage = page
+            if let release = await blogRelease(page, session: session) { return release }
         }
 
         guard !Task.isCancelled,
@@ -40,7 +41,7 @@ struct BrewQEMUChangelog {
                 guard !Task.isCancelled else { return fallback }
                 let path = day.formatted(style).replacingOccurrences(of: "-", with: "/")
                 let page = URL(string: "https://www.qemu.org/\(path)/qemu-\(slug)/")!
-                if let result = await blogRelease(page, session: session) { return result }
+                if page != triedBlogPage, let result = await blogRelease(page, session: session) { return result }
             }
             return fallback
         }

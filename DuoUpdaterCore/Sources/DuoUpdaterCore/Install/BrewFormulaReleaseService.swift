@@ -40,9 +40,19 @@ public struct FormulaRelease: Sendable, Codable, Equatable {
 /// and check `Changelog.parserGeneration` for the same reason and by the same
 /// rule as `ChangelogDiskCache` — see its doc comment and `Changelog.parserGeneration`'s.
 public actor BrewFormulaReleaseService {
-    private enum DedicatedNotes: String {
-        case azureCLI = "azure-cli"
+    private enum DedicatedNotes {
+        case azureCLI
         case gradle
+
+        init?(name: String) {
+            if name == "azure-cli" {
+                self = .azureCLI
+            } else if name == "gradle" || name.wholeMatch(of: /gradle@[0-9]+/) != nil {
+                self = .gradle
+            } else {
+                return nil
+            }
+        }
 
         func resolve(for version: String, kind: BrewOutdatedFormula.Kind)
             -> (source: URL, page: URL, parse: @Sendable (String) -> Changelog?)? {
@@ -60,11 +70,11 @@ public actor BrewFormulaReleaseService {
     }
 
     public nonisolated static func hasDedicatedNotes(for name: String) -> Bool {
-        DedicatedNotes(rawValue: name) != nil
+        DedicatedNotes(name: name) != nil
     }
 
     public nonisolated static func hasCaskNotes(for name: String) -> Bool {
-        name == DedicatedNotes.azureCLI.rawValue || name == "codex"
+        DedicatedNotes(name: name) == .azureCLI || name == "codex"
     }
 
     private let session: URLSession
@@ -122,7 +132,7 @@ public actor BrewFormulaReleaseService {
               stored.parserGeneration == Changelog.parserGeneration
         else { return nil }
         // Discard older fallback entries and retry transient document misses.
-        if let notes = DedicatedNotes(rawValue: name)?.resolve(for: version, kind: kind),
+        if let notes = DedicatedNotes(name: name)?.resolve(for: version, kind: kind),
            stored.dedicatedSource != notes.source || stored.release.changelog == nil {
             return nil
         }
@@ -154,7 +164,7 @@ public actor BrewFormulaReleaseService {
     private func compute(
         name: String, version: String, token: String?, kind: BrewOutdatedFormula.Kind
     ) async -> FormulaRelease {
-        if let notes = DedicatedNotes(rawValue: name)?.resolve(for: version, kind: kind) {
+        if let notes = DedicatedNotes(name: name)?.resolve(for: version, kind: kind) {
             var request = URLRequest(url: notes.source)
             request.cachePolicy = URLRequest.versionFeedCachePolicy
             request.timeoutInterval = 30
@@ -243,7 +253,7 @@ public actor BrewFormulaReleaseService {
         do {
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
             let stored = Stored(release: onDisk, parserGeneration: Changelog.parserGeneration,
-                                dedicatedSource: DedicatedNotes(rawValue: name)?.resolve(for: version, kind: kind)?.source,
+                                dedicatedSource: DedicatedNotes(name: name)?.resolve(for: version, kind: kind)?.source,
                                 formulaRoutingGeneration: Self.formulaRoutingGeneration)
             try JSONEncoder().encode(stored).write(to: file, options: .atomic)
         } catch {

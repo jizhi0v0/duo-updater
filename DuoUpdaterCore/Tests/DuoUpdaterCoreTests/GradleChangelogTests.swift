@@ -58,12 +58,35 @@ struct GradleChangelogTests {
         ])
     }
 
+    @Test func keepsFeatureHighlightsAndSecurityFixesOnTheSamePage() throws {
+        let html = """
+        <title>Gradle 9.3.0 Release Notes</title>
+        <h1>Gradle Release Notes</h1>
+        <p>We are excited to announce Gradle 9.3.0 (released <a href="https://gradle.org/releases/">2026-01-16</a>).</p>
+        <p>This release brings <a href="#test-reporting-improvements">test reporting improvements</a>.</p>
+        <p>Finally, this release addresses two security vulnerabilities:</p>
+        <ul>
+          <li><a href="https://github.com/gradle/gradle/security/advisories/GHSA-w78c-w6vf-rw82">Failure to disable repositories with an unknown host can expose builds to malicious artifacts</a></li>
+          <li><a href="https://github.com/gradle/gradle/security/advisories/GHSA-mqwm-5m85-gmcv">Failure to disable repositories failing to answer can expose builds to malicious artifacts</a></li>
+        </ul>
+        <p>Review the advisories above for mitigation strategies if an immediate upgrade is not feasible.</p>
+        <section class="table-of-contents">
+        """
+        let entry = try #require(GradleChangelog.parse(html, version: "9.3.0")?.entries.first)
+        #expect(entry.items.count == 4)
+        #expect(entry.items.first == "This release brings test reporting improvements.")
+        #expect(entry.items.dropFirst().first?.contains("unknown host") == true)
+        #expect(entry.content.dropFirst().first == .heading("Finally, this release addresses two security vulnerabilities"))
+        #expect(entry.items.last?.hasPrefix("Review the advisories") == true)
+    }
+
     @Test func readsOlderReleaseWithoutPublicationDate() throws {
         let html = """
         <title>Gradle 7.6.4 Release Notes</title>
         <h1>Gradle Release Notes</h1>
         <h3 class="releaseinfo">Version 7.6.4</h3>
         <p>The Gradle team is excited to announce Gradle 7.6.4.</p>
+        <p>This is the fourth patch release for Gradle 7.6.</p>
         <p>This release addresses security vulnerabilities:</p>
         <ul><li>Apache Ant insecure temporary file vulnerability</li></ul>
         <p>Issues fixed in the third patch release:</p>
@@ -72,6 +95,18 @@ struct GradleChangelogTests {
         let entry = try #require(GradleChangelog.parse(html, version: "7.6.4")?.entries.first)
         #expect(entry.date == nil)
         #expect(entry.items == ["Apache Ant insecure temporary file vulnerability"])
+    }
+
+    @Test func leavesCopiedFeatureHighlightsOnTheOfficialPatchPage() {
+        let html = """
+        <title>Gradle 7.3.2 Release Notes</title>
+        <h1>Gradle Release Notes</h1>
+        <h3 class="releaseinfo">Version 7.3.2</h3>
+        <p>The Gradle team is excited to announce Gradle 7.3.2.</p>
+        <p>This release <a href="#test-suites">introduces a declarative test suite API</a> for JVM projects.</p>
+        <section class="table-of-contents">
+        """
+        #expect(GradleChangelog.parse(html, version: "7.3.2") == nil)
     }
 
     private final class Document: URLProtocol, @unchecked Sendable {
@@ -109,6 +144,10 @@ struct GradleChangelogTests {
         #expect(await service.cached(for: "gradle", version: version) == release)
         #expect(!BrewFormulaReleaseService.hasCaskNotes(for: "gradle"))
         #expect(!BrewFormulaReleaseService.hasDedicatedNotes(for: "other/tap/gradle"))
+        #expect(!BrewFormulaReleaseService.hasDedicatedNotes(for: "other/tap/gradle@8"))
+
+        let versioned = await service.release(for: "gradle@8", version: "8.14.8_1", token: nil)
+        #expect(versioned.pageURL?.absoluteString == "https://docs.gradle.org/8.14.8/release-notes.html")
 
         let missing = await service.release(for: "gradle", version: "9.9.3", token: nil)
         #expect(missing.changelog == nil)

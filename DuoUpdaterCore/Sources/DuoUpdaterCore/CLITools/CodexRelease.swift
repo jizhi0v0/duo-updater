@@ -3,7 +3,7 @@ import Foundation
 /// Published standalone packages for the installed Codex track.
 public struct CodexRelease: Sendable {
 
-    public static let channel = URL(string: "https://api.github.com/repos/openai/codex/releases/latest")!
+    public static let channel = URL(string: "https://releases.openai.com/codex/channels/latest")!
 
     static func isAlpha(_ version: String?) -> Bool {
         version?.contains("-alpha") == true
@@ -77,13 +77,13 @@ public struct CodexRelease: Sendable {
             }
             throw Failure.noPublishedAlpha(target)
         }
-        // The installer also publishes stable metadata without GitHub credentials or quota.
-        let stable = URL(string: "https://releases.openai.com/codex/channels/latest")!
+        // Follow the installer’s stable feed, including its GitHub fallback.
+        let fallback = URL(string: "https://api.github.com/repos/openai/codex/releases/latest")!
         do {
             return try await stableVersion(at: Self.channel, target: target)
         } catch {
             try Task.checkCancellation()
-            return try await stableVersion(at: stable, target: target)
+            return try await stableVersion(at: fallback, target: target)
         }
     }
 

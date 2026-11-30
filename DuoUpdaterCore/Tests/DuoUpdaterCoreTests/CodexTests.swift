@@ -268,10 +268,10 @@ final class CodexSandbox {
         #expect(command.pathPrefix == box.home.path + "/.local/bin")
     }
 
-    @Test func stableFeedStillWorksWhileGitHubAssetsAreUploading() async throws {
+    @Test func stableUsesGitHubWhenTheOfficialFeedLacksAssets() async throws {
         let release = CodexRelease(fetch: { url in
-            if url == CodexRelease.channel { return (Self.channel(targets: []), 200) }
-            #expect(url.absoluteString == "https://releases.openai.com/codex/channels/latest")
+            if url.absoluteString == "https://releases.openai.com/codex/channels/latest" { return (Self.channel(targets: []), 200) }
+            #expect(url.absoluteString == "https://api.github.com/repos/openai/codex/releases/latest")
             return (Self.channel(), 200)
         })
         #expect(try await release.latest(target: "aarch64-apple-darwin") == "0.160.0")

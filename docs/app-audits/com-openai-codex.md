@@ -120,7 +120,8 @@ back into the fight this recipe exists to end.
 The standalone installer records the selected version in the target of
 `~/.codex/packages/standalone/current`. Duo follows the alpha tags in
 [OpenAI's releases](https://github.com/openai/codex/releases) for an installed
-alpha and verifies that the release has the standalone archive for this Mac and
+alpha. Stable follows the official channels/latest feed with GitHub as fallback.
+Duo verifies that the release has the standalone archive for this Mac and
 the checksum manifest. The official installer receives the displayed version
 via `--release`. Global npm copies follow the npm prefix's own alpha dist-tag and
 upgrade independently. Manually unpacked binaries are outside these two paths.

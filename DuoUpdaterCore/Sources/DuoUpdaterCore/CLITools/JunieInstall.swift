@@ -232,13 +232,13 @@ public struct JunieScanner: Sendable {
         if drift {
             // Only the signed Junie bundle and its own build's jar can establish the
             // active channel when the installer's directory label is stale.
-            let expected = dataDirectory.resolvingSymlinksInPath().appendingPathComponent(
-                "versions/\(version)/Applications/junie.app")
+            let expectedRoot = dataDirectory.resolvingSymlinksInPath().appendingPathComponent("versions/\(version)")
             guard let bundleVersion, Self.isBuild(bundleVersion), fromJar != nil,
                   info?.identifier == "com.intellij.ml.llm.matterhorn.ej.app.cli.standalone",
                   ClaudeCodeRelease.platform(of: app.appendingPathComponent("Contents/MacOS/junie"))
                     == (HostArch.current == .arm64 ? "darwin-arm64" : "darwin-x64"),
-                  expected.path == app.resolvingSymlinksInPath().path,
+                  CLIToolProcesses.realpath(current.path) == expectedRoot.path,
+                  expectedRoot.appendingPathComponent("Applications/junie.app").path == app.resolvingSymlinksInPath().path,
                   launcher.deletingLastPathComponent().resolvingSymlinksInPath()
                     .appendingPathComponent("junie").path == launcher.resolvingSymlinksInPath().path
             else { return broken(.bundleMismatch, version: version) }

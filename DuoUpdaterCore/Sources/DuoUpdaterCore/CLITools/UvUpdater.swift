@@ -89,7 +89,7 @@ public struct UvUpdater: Sendable {
             return .busy(running.description)
         }
         guard let current = await scanner.reread(install), current.layout == .standalone, !current.quarantined,
-              current.path == command.executable, let before = current.version
+              current.path == command.executable
         else {
             return .failed(
                 message: "not run: \(install.path) is no longer the standalone uv that was checked", output: "")
@@ -121,6 +121,9 @@ public struct UvUpdater: Sendable {
             }
         } else if !current.isVendorSigned {
             return .failed(message: "not run: \(install.path) is not signed by Astral", output: "")
+        }
+        guard let before = current.version else {
+            return .failed(message: "not run: \(install.path) did not report a version", output: "")
         }
         // Asked again: the check above can download Astral's ~19 MB archive, long
         // enough for a `uv self update` started in a terminal to be under way.

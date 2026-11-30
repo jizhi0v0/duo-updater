@@ -170,7 +170,8 @@ import CryptoKit
         let box = try Sandbox()
         let atuin = try box.install(version: "18.22.0")
         #expect(box.scanner.scan() == [
-            AtuinInstall(path: atuin.path, binary: atuin.path, version: "18.22.0", installDirectory: box.bin.path),
+            AtuinInstall(path: atuin.path, binary: atuin.path, version: "18.22.0",
+                         binaryVersion: "18.22.0", installDirectory: box.bin.path),
         ])
     }
 

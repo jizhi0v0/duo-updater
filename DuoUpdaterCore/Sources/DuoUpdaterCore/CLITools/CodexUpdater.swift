@@ -85,7 +85,7 @@ public struct CodexUpdater: Sendable {
         guard await offCooperativePool({ settings() }).checkForUpdates else { return .notOffered }
         let scanner = self.scanner
         guard let now = await scanner.checkedInstall(),
-              now.path == install.path, now.root == install.root, now.problem == nil || now.reportedVersion != nil, !now.quarantined,
+              now.path == install.path, now.root == install.root, now.problem == nil || now.compiledVersion != nil, !now.quarantined,
               now.installedVersion == before, now.version == install.version, now.binary == install.binary,
               now.packageVersion == install.packageVersion, now.target == target
         else {
@@ -156,7 +156,7 @@ public struct CodexUpdater: Sendable {
         }
 
         let after = await offCooperativePool { scanner.scan().first.map(scanner.withSignature) }
-        if install.reportedVersion != nil, after?.target != target {
+        if install.compiledVersion != nil, after?.target != target {
             return .failed(message: "the installer did not select the checked Codex architecture", output: run.text)
         }
         if let version = after?.version, version != offered, CodexRelease.compare(version, before) == .orderedDescending {

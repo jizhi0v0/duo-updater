@@ -29,7 +29,7 @@ import Foundation
 ///   Team as uv's newer builds.
 ///
 /// Scanning reads the release directory and package manifest. Checking resolves
-/// conflicting version labels by asking the verified executable. The copy the ChatGPT desktop app
+/// conflicting version labels from the verified executable’s compiled-in version. The copy the ChatGPT desktop app
 /// carries (`ChatGPT.app/Contents/Resources/codex`) is the app's and is never
 /// looked at; npm, bun and Homebrew installs are their package managers'.
 public struct CodexInstall: Sendable, Equatable, Codable {
@@ -67,14 +67,14 @@ public struct CodexInstall: Sendable, Equatable, Codable {
     public let problem: Problem?
     /// Populated only for an otherwise intact package with two different version labels.
     let packageVersion: String?
-    /// The signed executable's answer when checking such a package.
-    let reportedVersion: String?
-    var installedVersion: String? { reportedVersion ?? version }
+    /// The workspace version embedded in the signed executable of such a package.
+    let compiledVersion: String?
+    var installedVersion: String? { compiledVersion ?? version }
 
     public init(
         path: String, root: String? = nil, version: String?, target: String? = "aarch64-apple-darwin",
         binary: String? = nil, signature: CLIToolTrust.Signature? = nil, quarantined: Bool = false,
-        problem: Problem? = nil, packageVersion: String? = nil, reportedVersion: String? = nil
+        problem: Problem? = nil, packageVersion: String? = nil, compiledVersion: String? = nil
     ) {
         self.path = path
         self.root = root ?? URL(fileURLWithPath: path)
@@ -87,14 +87,14 @@ public struct CodexInstall: Sendable, Equatable, Codable {
         self.quarantined = quarantined
         self.problem = problem
         self.packageVersion = packageVersion
-        self.reportedVersion = reportedVersion
+        self.compiledVersion = compiledVersion
     }
 
-    func with(signature: CLIToolTrust.Signature?, reportedVersion: String? = nil) -> CodexInstall {
+    func with(signature: CLIToolTrust.Signature?, compiledVersion: String? = nil) -> CodexInstall {
         CodexInstall(
             path: path, root: root, version: version, target: target, binary: binary,
             signature: signature, quarantined: quarantined, problem: problem,
-            packageVersion: packageVersion, reportedVersion: reportedVersion)
+            packageVersion: packageVersion, compiledVersion: compiledVersion)
     }
 }
 
@@ -199,33 +199,42 @@ public struct CodexScanner: Sendable {
         return install.with(signature: check(URL(fileURLWithPath: binary)))
     }
 
-    /// Normal installs need only their signed layout. In a version-only conflict, ask
-    /// the installer-owned executable, after confirming its identity and architecture.
-    func checkedInstall(
-        readVersion: @Sendable (URL) async -> String? = CodexScanner.runVersion
-    ) async -> CodexInstall? {
-        guard let raw = await offCooperativePool({ self.install() }) else { return nil }
-        let identity = raw.packageVersion.flatMap { _ in raw.binary.flatMap(UvVerifiedFiles.fileIdentity) }
-        let install = await offCooperativePool { self.withSignature(raw) }
-        guard let package = install.packageVersion, let binary = install.binary, install.signature == .vendor,
-              !install.quarantined, let target = install.target else { return install }
-        let url = URL(fileURLWithPath: binary)
-        guard let identity, identity == UvVerifiedFiles.fileIdentity(binary), LuvusScanner.target(of: url) == target,
-              let version = await readVersion(url), version == package || version == install.version,
-              identity == UvVerifiedFiles.fileIdentity(binary), await offCooperativePool({ self.install() }) == raw
-        else { return install }
-        return install.with(signature: .vendor, reportedVersion: version)
+    /// Normal installs need only their signed layout. Resolve conflicting labels by
+    /// reading the signed executable the install owns, without launching it.
+    func checkedInstall() async -> CodexInstall? {
+        await offCooperativePool {
+            guard let raw = self.install() else { return nil }
+            let identity = raw.packageVersion.flatMap { _ in raw.binary.flatMap(UvVerifiedFiles.fileIdentity) }
+            let install = self.withSignature(raw)
+            guard let package = install.packageVersion, let binary = install.binary, install.signature == .vendor,
+                  !install.quarantined, let target = install.target, let identity else { return install }
+            let url = URL(fileURLWithPath: binary)
+            guard LuvusScanner.target(of: url) == target, let version = Self.embeddedVersion(in: url),
+                  version == package || version == install.version,
+                  identity == UvVerifiedFiles.fileIdentity(binary), self.install() == raw
+            else { return install }
+            return install.with(signature: .vendor, compiledVersion: version)
+        }
     }
 
-    static func runVersion(_ executable: URL) async -> String? {
-        guard let result = try? await ChildProcess.run(
-            executable.path, ["--version"], environment: ["PATH": CLIToolCommandRunner.systemPath],
-            standardOutput: .capture, standardError: .discard,
-            deadline: .init(terminateAfter: .seconds(10), killAfter: .seconds(11)), onCancel: .terminateChild),
-              result.succeeded, !result.timedOut else { return nil }
-        let words = String(decoding: result.standardOutput, as: UTF8.self).split(whereSeparator: \.isWhitespace)
-        guard words.count == 2, words[0] == "codex-cli", CodexRelease.isVersion(String(words[1])) else { return nil }
-        return String(words[1])
+    /// rmcp-client/src/utils.rs builds MCP_USER_AGENT from this prefix and
+    /// CARGO_PKG_VERSION. The crate inherits the Codex workspace version.
+    /// The linked Rust strings in 0.171 and 0.172 end in NUL or another control byte.
+    private static func embeddedVersion(in executable: URL) -> String? {
+        let marker = Data("codex-mcp-client/".utf8)
+        guard let windows = ExecutableBytes.windows(in: executable, marker: marker, before: 0, after: 41) else {
+            return nil
+        }
+        var version: String?
+        for window in windows {
+            let bytes = window.dropFirst(marker.count)
+            guard let end = bytes.firstIndex(where: { $0 < 0x20 }) else { continue }
+            let candidate = String(decoding: bytes[..<end], as: UTF8.self)
+            guard CodexRelease.isVersion(candidate) else { continue }
+            if let version, version != candidate { return nil }
+            version = candidate
+        }
+        return version
     }
 
     /// nil when there is no standalone root with a `current` entry: a Codex from

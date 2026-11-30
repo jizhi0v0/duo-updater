@@ -60,7 +60,7 @@ public struct CodexCheck: Sendable {
         switch install.problem {
         case .versionUnreadable:
             return verdict(.unknown, note: Self.describe(.versionUnreadable, install: install), withheld: .versionUnreadable)
-        case .packageMismatch where install.reportedVersion == nil:
+        case .packageMismatch where install.compiledVersion == nil:
             return verdict(.unknown, note: Self.describe(.packageMismatch, install: install), withheld: .versionMismatch)
         case .noCurrent, .binaryMissing:
             return verdict(.unknown, note: Self.describe(install.problem!, install: install), withheld: .broken)

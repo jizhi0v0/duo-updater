@@ -4,6 +4,8 @@ enum BrewSocatChangelog {
     private static let origin = "https://sources.debian.org"
     static let index = URL(string: origin + "/api/src/socat/")!
     private static let packagePage = URL(string: origin + "/src/socat/")!
+    private static let compressedLimit = 2 * 1024 * 1024
+    private static let archiveLimit = 8 * 1024 * 1024
 
     private struct Package: Decodable {
         struct Version: Decodable {
@@ -21,15 +23,27 @@ enum BrewSocatChangelog {
               let data = await fetch(index, session: session),
               let catalog = try? JSONDecoder().decode(Package.self, from: data),
               catalog.package == "socat",
-              let revision = debianVersion(for: version, in: catalog),
               !Task.isCancelled
         else { return fallback }
 
-        // The upstream file can relabel old entries in later releases. Fetch
-        // the file packaged for this upstream version, rather than /latest/.
-        let source = URL(string: origin + "/data/main/s/socat/\(revision)/CHANGES")!
-        let page = URL(string: origin + "/src/socat/\(revision)/CHANGES/")!
-        guard let notes = await fetch(source, session: session) else { return fallback }
+        let source: URL
+        let page: URL
+        let notes: Data?
+        if let revision = debianVersion(for: version, in: catalog) {
+            // Later versions can relabel old entries. Fetch the file packaged
+            // for this exact upstream version.
+            source = URL(string: origin + "/data/main/s/socat/\(revision)/CHANGES")!
+            page = URL(string: origin + "/src/socat/\(revision)/CHANGES/")!
+            notes = await fetch(source, session: session)
+        } else {
+            // Homebrew's upstream tarball mirror. Alpine retains 1.8.1.1
+            // under v3.24 after removing it from edge.
+            let directory = version == "1.8.1.1" ? "v3.24" : "edge"
+            source = URL(string: "https://distfiles.alpinelinux.org/distfiles/\(directory)/socat-\(version).tar.gz")!
+            page = URL(string: "https://repo.or.cz/socat.git/blob/refs/tags/tag-\(version):/CHANGES")!
+            notes = await archiveChanges(source, version: version, session: session)
+        }
+        guard let notes else { return fallback }
         let changelog = await offCooperativePool {
             parse(String(decoding: notes, as: UTF8.self), version: version, source: source)
         }
@@ -46,15 +60,64 @@ enum BrewSocatChangelog {
     }
 
     private static func fetch(_ url: URL, session: URLSession) async -> Data? {
+        guard let (data, response) = try? await session.countedData(for: request(url), purpose: .changelog),
+              isExactSuccess(response, url: url)
+        else { return nil }
+        return data
+    }
+
+    private static func request(_ url: URL) -> URLRequest {
         var request = URLRequest(url: url)
         request.cachePolicy = URLRequest.versionFeedCachePolicy
         request.timeoutInterval = 15
         request.setValue("DuoUpdater/0.1", forHTTPHeaderField: "User-Agent")
-        guard let (data, response) = try? await session.countedData(for: request, purpose: .changelog),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              http.url == url
+        return SameSite.confine(request)
+    }
+
+    private static func isExactSuccess(_ response: URLResponse, url: URL) -> Bool {
+        guard let http = response as? HTTPURLResponse else { return false }
+        return http.url == url && (200..<300).contains(http.statusCode)
+    }
+
+    private static func archiveChanges(_ url: URL, version: String, session: URLSession) async -> Data? {
+        guard let (bytes, response) = try? await session.countedBytes(for: request(url), purpose: .changelog),
+              isExactSuccess(response, url: url),
+              response.expectedContentLength <= Int64(compressedLimit)
         else { return nil }
-        return data
+
+        var compressed = Data()
+        do {
+            for try await byte in bytes {
+                guard compressed.count < compressedLimit else { return nil }
+                compressed.append(byte)
+            }
+        } catch {
+            return nil
+        }
+        guard !Task.isCancelled,
+              let tar = await offCooperativePool({ [compressed] in
+                  GzipDecode.decompress(compressed, limit: archiveLimit)
+              })
+        else { return nil }
+
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DuoUpdater-socat-\(UUID().uuidString)", isDirectory: true)
+        guard await offCooperativePool({
+            (try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false)) != nil
+        }) else { return nil }
+        defer { await removeItemOffCooperativePool(at: scratch) }
+        let archive = scratch.appendingPathComponent("source.tar")
+        guard await offCooperativePool({ (try? tar.write(to: archive)) != nil }) else { return nil }
+
+        // Read a single member to stdout, with no extracted files. Give tar a
+        // file rather than a large stdin pipe it might close before reading.
+        let outcome = try? await ChildProcess.run(
+            "/usr/bin/tar", ["-xqOf", archive.path, "--", "socat-\(version)/CHANGES"],
+            workingDirectory: scratch, standardError: .discard,
+            deadline: .init(terminateAfter: .seconds(10), killAfter: .seconds(12)),
+            onCancel: .terminateChild)
+        guard let outcome, outcome.succeeded, !outcome.timedOut else { return nil }
+        return outcome.standardOutput
     }
 
     private static func parse(_ text: String, version: String, source: URL) -> Changelog? {

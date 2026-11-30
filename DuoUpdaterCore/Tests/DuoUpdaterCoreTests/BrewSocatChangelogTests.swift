@@ -53,13 +53,29 @@ struct BrewSocatChangelogTests {
                 Testing:
                   An unrelated release.
                 """
+            case "https://distfiles.alpinelinux.org/distfiles/edge/socat-1.8.1.2.tar.gz":
+                // This tar has a README with a different note for the same
+                // version and a CHANGES member with the exact release notes.
+                let archive = Data(base64Encoded: """
+                H4sIAAAAAAAA/+3UwUrDQBCA4Z7zFAOeXbNpG6S3okEvKtTifUkHEygNZFfRZ/PgI/kKbkMRLYWqhOrh
+                /y4zbMjOLsmMb0oXjq05NdZkJ7Nien5VDHqWRvlo1MVoO6bW2o+8W7fpeJgNJO37ILs8+ODaWP4Qtf6ho
+                93kTjb/xCSZqw/16n6SiMyr2stCy+ZZYrJqgpxdTq8viluT/PVF8Cv+S/9vvmbPNfb1f2bz7f7Px0P6/x
+                DeXl6Tb8yAz0NgFtOmVQmVij65Mohry6p+1Pis1aU6r+vRoN4ke7e26w1vlovuBYYIAAAAAAAAAAAAAAD
+                Az70DQD9nPwAoAAA=
+                """, options: .ignoreUnknownCharacters)!
+                respond(with: archive, url: url)
+                return
             default:
                 client?.urlProtocol(self, didFailWithError: URLError(.fileDoesNotExist))
                 return
             }
+            respond(with: Data(body.utf8), url: url)
+        }
+
+        private func respond(with data: Data, url: URL) {
             let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
         }
 
@@ -85,6 +101,18 @@ struct BrewSocatChangelogTests {
             .heading("Testing"), .note("Add coverage for <stdio>.")
         ])
         #expect(release.pageURL?.absoluteString == "https://sources.debian.org/src/socat/1.7.4.4-2/CHANGES/")
+    }
+
+    @Test func readsOnlyTheExactArchiveMemberOnCatalogMiss() async throws {
+        let release = await BrewSocatChangelog.release(version: "1.8.1.2", session: session)
+        let changelog = try #require(release.changelog)
+        let entry = try #require(changelog.entries.first)
+        let note = "Restore the exact archive release notes."
+        #expect(changelog.entries.count == 1)
+        #expect(entry.version == "1.8.1.2")
+        #expect(entry.items == [note])
+        #expect(entry.content == [.heading("Testing"), .note(note)])
+        #expect(release.pageURL?.absoluteString == "https://repo.or.cz/socat.git/blob/refs/tags/tag-1.8.1.2:/CHANGES")
     }
 
     @Test(arguments: ["1.7.4", "1.8.1.3"])

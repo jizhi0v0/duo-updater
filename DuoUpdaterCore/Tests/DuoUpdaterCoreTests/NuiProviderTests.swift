@@ -13,7 +13,7 @@ struct NuiProviderTests {
         #expect(NuiRelease.Architecture(header: binary) == .arm64)
         #expect(NuiRelease.Architecture(header: foreign) == .intel)
         #expect(NuiRelease.Architecture(header: Data()) == nil)
-        #expect(NuiProvider.version(in: binary + NuiProvider.versionMarker + Data("0.14.13\0".utf8), archiveName: asset) == nil)
+        #expect(NuiProvider.version(in: binary + NuiProvider.versionMarker + Data("0.14.13\0".utf8)) == nil)
         #expect(NuiProvider.version(in: Self.binary("0.14.12-rc.1")) == nil)
     }
 

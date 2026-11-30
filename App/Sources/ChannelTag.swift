@@ -17,15 +17,27 @@ struct ChannelTag: View {
         name = channel == .stable ? nil : channel.rawValue
     }
 
+    init(tool: CLIToolStatus) {
+        if case .flyctl(let install) = tool.detail, install.followsPrerelease {
+            name = install.channel
+        } else if case .npm(let package) = tool.detail, let tag = package.tag, tag != "latest",
+                  let newest = package.newest, NpmVersion(newest)?.isPrerelease == true {
+            // npm dist-tags are publisher-defined (for example, "insiders").
+            name = tag
+        } else {
+            name = Self.prereleaseName(tool.channel)
+        }
+    }
+
     /// CLI providers also report production aliases, numeric maintenance lines
     /// and package-specific dist-tags. Only known prerelease tracks get a chip.
-    init(cliChannel: String?) {
-        switch cliChannel {
+    private static func prereleaseName(_ channel: String?) -> String? {
+        switch channel {
         case "alpha", "beta", "rc", "ptb", "dev", "canary", "nightly", "preview",
              "unstable", "next", "eap", "experimental", "edge", "staging":
-            name = cliChannel
+            channel
         default:
-            name = nil
+            nil
         }
     }
 
@@ -46,6 +58,7 @@ struct ChannelTag: View {
     var body: some View {
         if let name {
             Text(verbatim: name.uppercased())
+                .lineLimit(1)
                 .font(.system(size: 9, weight: .semibold))
                 .tracking(0.3)
                 .padding(.horizontal, 5)

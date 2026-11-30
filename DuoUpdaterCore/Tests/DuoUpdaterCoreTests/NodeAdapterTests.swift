@@ -298,6 +298,47 @@ struct NodeAdapterTests {
             == "https://raw.githubusercontent.com/nodejs/node/main/doc/changelogs/CHANGELOG_V22.md")
     }
 
+    @Test func brewFormulaSelectsOnlyTheRequestedNodePatch() async throws {
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NodeNotesProtocol.self]
+        let service = BrewFormulaReleaseService(session: URLSession(configuration: configuration), cacheDirectory: cache)
+        for formula in ["node", "node@22"] {
+            let release = await service.release(for: formula, version: "22.23.3_2", token: nil)
+            let notes = try #require(release.changelog)
+            #expect(notes.entries.map(\.version) == ["22.23.3"])
+            #expect(notes.entries.first?.date == "2026-09-23")
+            #expect(release.pageURL?.absoluteString == "https://nodejs.org/en/blog/release/v22.23.3")
+            #expect(await service.cached(for: formula, version: "22.23.3_2") == release)
+            #expect(BrewFormulaReleaseService.linksToOfficialNotes(for: formula))
+            #expect(!BrewFormulaReleaseService.hasCaskNotes(for: formula))
+            #expect(!BrewFormulaReleaseService.prefetchesUncachedNotes(for: formula))
+        }
+        // 22.23.2 occurs in the table of contents but has no section in this fixture.
+        let missing = await service.release(for: "node", version: "22.23.2", token: nil)
+        #expect(missing.changelog == nil)
+        #expect(missing.pageURL?.absoluteString == "https://nodejs.org/en/blog/release/v22.23.2")
+        #expect(await service.cached(for: "node", version: "22.23.2") == nil)
+    }
+
+    private final class NodeNotesProtocol: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() {
+            guard let url = request.url, url == NodeChangelog.source(major: 22),
+                  let data = try? NodeAdapterTests.fixture("CHANGELOG_V22-head.md") else {
+                client?.urlProtocol(self, didFailWithError: URLError(.resourceUnavailable))
+                return
+            }
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        override func stopLoading() {}
+    }
+
     /// Both scans are disk only, read from the source. Mutation: fetch the
     /// index or run a manager from `scan()`.
     @Test func theScansNameNoSpawnOrFetch() throws {

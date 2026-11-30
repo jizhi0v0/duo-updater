@@ -3,6 +3,8 @@ import Foundation
 extension BrewCLIChangelog {
     func traditionalDocument(version: String, exact: String) -> BrewChangelogDocument? {
         switch self {
+        case .glib, .gdkPixbuf, .pango:
+            return gnomeDocument(version: version, exact: exact)
         case .librsvg:
             return librsvgDocument(version: version, exact: exact)
         case .wget:
@@ -46,14 +48,44 @@ extension BrewCLIChangelog {
         }
     }
 
-    private func librsvgDocument(version: String, exact: String) -> BrewChangelogDocument {
+    private var gnomeArchive: String { "https://download.gnome.org/sources/\(rawValue)/" }
+
+    private func gnomeNews(_ version: String) -> String {
         let series = version.split(separator: ".").prefix(2).joined(separator: ".")
-        let archive = "https://download.gnome.org/sources/librsvg/"
+        return gnomeArchive + "\(series)/\(rawValue)-\(version).news"
+    }
+
+    private func gnomeDocument(version: String, exact: String) -> BrewChangelogDocument {
+        // Pango published 1.58.1's notes in the 1.58.2 archive, together with
+        // the explicit "No changes" entry for 1.58.2.
+        let archiveVersion = self == .pango && version == "1.58.1" ? "1.58.2" : version
+        let header: String
+        if self == .gdkPixbuf {
+            header = exact + #"(?:[ \t]+\([^)\r\n]+\))?"#
+        } else {
+            let prefix = self == .glib ? "in GLib " : #"(?:in |between [0-9]+(?:\.[0-9]+)+ and )"#
+            let label = self == .pango && version.hasSuffix(".0")
+                ? NSRegularExpression.escapedPattern(for: String(version.dropLast(2))) + #"(?:\.0)?"#
+                : exact
+            header = "Overview of changes " + prefix + label + #"(?:,[ \t]+(?<date>[0-9-]+))?"#
+        }
+        let nestedList = #":[ \t]*\r?\n[ \t]+[-*][ \t]"#
+        return recipe(
+            gnomeNews(archiveVersion), version: version,
+            like: #"(?m)^"# + header + #"[ \t]*\r?\n(?:=+[ \t]*\r?\n)?"#
+                + #"(?<body>.*?)(?=^Overview of changes |^[0-9]+\.[^\r\n]*\r?\n=|\z)"#,
+            items: [#"(?m)^(?![-*][ \t]+[^\r\n]*"# + nestedList + #")[ \t]*[-*][ \t]+(?<item>\S[^\r\n]*"#
+                + #"(?:\r?\n(?:[ \t]*\r?\n)*[ \t]+(?![ \t]|[-*][ \t])\S[^\r\n]*)*)"#],
+            headings: #"(?m)^[-*][ \t]+(?<heading>[^\r\n]+?)(?="# + nestedList + ")",
+            html: false, notFound: gnomeArchive)
+    }
+
+    private func librsvgDocument(version: String, exact: String) -> BrewChangelogDocument {
         let category = #"(?:New features since|Fixes since|Special thanks for this release cycle)"#
             + #"[^:\r\n]*(?:\r?\n[^:\r\n]+)?"#
         let crateVersion = #"librsvg(?:-rebind)? crate version\b"#
         return recipe(
-            archive + "\(series)/librsvg-\(version).news", version: version,
+            gnomeNews(version), version: version,
             like: #"(?m)^Version[ \t]+"# + exact + #"[ \t]*\r?\n=+[ \t]*\r?\n"#
                 + #"(?<body>.*?)(?=^Version[ \t]+[0-9]|\z)"#,
             items: [
@@ -63,7 +95,7 @@ extension BrewCLIChangelog {
                 #"(?m)^(?<item>"# + crateVersion + #"[^\r\n]*)"#
             ],
             headings: #"(?m)^(?<heading>"# + category + #"):[ \t]*\r?$"#,
-            html: false, notFound: archive)
+            html: false, notFound: gnomeArchive)
     }
 
     private func iperfDocument(version: String, exact: String) -> BrewChangelogDocument {

@@ -294,12 +294,22 @@ struct CLIToolsModelTests {
         }
     }
 
-    /// Counts release-notes fetches and answers each with `changelog`.
+    /// Counts release-notes fetches and can hold a response while the feed changes.
     actor FakeNotes {
-        let changelog: Changelog
+        private var changelog: Changelog
+        private var nextGate: Gate?
         private(set) var fetches = 0
         init(_ changelog: Changelog) { self.changelog = changelog }
-        func fetch() -> Changelog { fetches += 1; return changelog }
+        func publish(_ changelog: Changelog) { self.changelog = changelog }
+        func holdNextFetch(on gate: Gate) { nextGate = gate }
+        func fetch() async -> Changelog {
+            fetches += 1
+            let result = changelog
+            let gate = nextGate
+            nextGate = nil
+            await gate?.wait()
+            return result
+        }
     }
 
     /// One tool, every answer scripted.
@@ -2084,6 +2094,43 @@ struct CLIToolsModelTests {
         await model.loadBreaking()
         #expect(await notes.fetches == 1)
         #expect(model.breaking.isEmpty)
+    }
+
+    /// Mutations: leave the initial compatibility result after a refresh, or
+    /// let an earlier request restore the lagging feed after a newer fetch.
+    @Test func cursorRefreshUpdatesCompatibilityAndKeepsTheNewestRequest() async throws {
+        let notes = FakeNotes(Changelog(entries: [.init(version: "v2026.11.19", date: nil, items: ["fix"])]))
+        let status = Self.status("/cursor", kind: .cursorAgent, version: "2026.11.17-abcdef0",
+                                 latest: "2026.11.22-e9042b2")
+        let check = FakeCheck([(Self.report(.cursorAgent, [status]), nil)])
+        let model = Self.model([FakeProvider(kind: .cursorAgent, checker: check, notes: notes)])
+
+        await model.refresh()
+        await model.loadBreaking()
+        #expect(await notes.fetches == 1)
+        #expect(model.breaking[status.toolID] == nil)
+
+        let gate = Gate()
+        await notes.holdNextFetch(on: gate)
+        let slow = Task { try await model.releaseNotes(for: status, force: true) }
+        await until { await gate.arrived == 1 }
+
+        await notes.publish(Changelog(entries: [
+            .init(version: "v2026.11.22", date: nil, items: ["Breaking change: a new format"])
+        ]))
+        _ = try await model.releaseNotes(for: status, force: true)
+        #expect(model.breaking[status.toolID] == ["v2026.11.22"])
+
+        await gate.open()
+        _ = try await slow.value
+        let cached = try await model.releaseNotes(for: status, force: false)
+        #expect(cached.entries.map(\.version) == ["v2026.11.22"])
+        #expect(model.breaking[status.toolID] == ["v2026.11.22"])
+        #expect(await notes.fetches == 3)
+
+        await notes.publish(Changelog(entries: [.init(version: "v2026.11.22", date: nil, items: ["fix"])]))
+        _ = try await model.releaseNotes(for: status, force: true)
+        #expect(model.breaking[status.toolID] == nil)
     }
 
     // MARK: wording

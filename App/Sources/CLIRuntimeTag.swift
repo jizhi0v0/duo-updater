@@ -66,8 +66,8 @@ struct CLIRuntimeTag: View {
             .fixedSize()
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(Capsule().fill(.secondary.opacity(0.12)))
-            .foregroundStyle(.secondary)
+            .background(Capsule().fill(Color.gray.opacity(0.16)))
+            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
     }
 
     private var detail: some View {

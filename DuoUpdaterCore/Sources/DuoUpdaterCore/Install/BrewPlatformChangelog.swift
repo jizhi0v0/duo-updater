@@ -51,7 +51,7 @@ extension BrewCLIChangelog {
         let page = URL(string: "https://imagemagick.org/changelog/")!
         let source = URL(string: "https://raw.githubusercontent.com/ImageMagick/Website/main/docs/changelog/index.md")!
         let entry = #"(?ms)^##[ \t]+\["# + exact
-            + #"\]\([^\r\n)]+\)[ \t]+-[ \t]+(?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})[ \t]*\r?$\n"#
+            + #"\]\([^\r\n)]+\)[ \t]+-[ \t]+(?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})[ \t]*\r?\n"#
             + #"(?<body>.*?)(?=^##[ \t]|\z)"#
         return BrewChangelogDocument(source: source, page: page) { text in
             guard let regex = try? NSRegularExpression(pattern: entry),
@@ -81,7 +81,7 @@ extension BrewCLIChangelog {
         return recipe(
             "https://ziglang.org/news/\(version)-released/", version: version,
             like: #"<h1\b[^>]*>\s*"# + exact + #" Released\s*</h1>\s*"#
-                + #"<h3\b[^>]*>\s*(?<date>[^<]+)</h3>(?<body>.*?)(?=</div>|</body>)"#,
+                + #"<h3\b[^>]*>\s*(?<date>[^<]+)</h3>(?<body>.*?)(?=</?div\b|</body>)"#,
             items: [#"<p\b[^>]*>(?!\s*<a\b[^>]*\bhref=["'](?:https://ziglang\.org)?/download/)(?<item>.*?)</p>"#],
             notFound: downloads, missingNotes: downloads)
     }

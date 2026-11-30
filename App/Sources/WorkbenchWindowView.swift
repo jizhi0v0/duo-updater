@@ -556,6 +556,17 @@ struct WorkbenchWindowView: View {
                 detailSelection = newValue
             }
         }
+        .onChange(of: model.brewInventoryPrefix) { previous, current in
+            guard previous != nil, previous != current else { return }
+            // Formula row IDs are local to one Brew inventory.
+            if selection?.hasPrefix("brew:formula:") == true {
+                detailSettleTask?.cancel()
+                selection = nil
+            }
+            if detailSelection?.hasPrefix("brew:formula:") == true {
+                detailSelection = nil
+            }
+        }
         // A row can leave the list without the keyboard touching it: ignoring the
         // selected app takes it out (Settings manages it now), and a search can stop
         // matching it. Move to the first row still drawn, or the detail pane would

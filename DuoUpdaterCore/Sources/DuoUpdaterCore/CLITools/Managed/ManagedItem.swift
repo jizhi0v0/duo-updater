@@ -14,11 +14,25 @@ public struct ManagedRoot: Sendable, Equatable {
         public let path: String
         public let version: String?
         public let trust: Trust
+        /// The formula that owns this executable, established by its keg
+        /// receipt when the adapter finds it.
+        public let homebrewFormula: HomebrewFormula?
 
-        public init(path: String, version: String?, trust: Trust) {
+        public struct HomebrewFormula: Sendable, Hashable {
+            public let name: String
+            public let prefix: String
+
+            public init(name: String, prefix: String) {
+                self.name = name
+                self.prefix = prefix
+            }
+        }
+
+        public init(path: String, version: String?, trust: Trust, homebrewFormula: HomebrewFormula? = nil) {
             self.path = path
             self.version = version
             self.trust = trust
+            self.homebrewFormula = homebrewFormula
         }
     }
 
@@ -323,10 +337,19 @@ public struct ManagedScan: Sendable, Equatable {
 
     /// The sightings the popover reserves rows from, one per item, by identity.
     public func sightings() -> [CLIToolSighting] {
-        items.map { item in
-            CLIToolSighting(
+        guard !items.isEmpty else { return [] }
+        let runners = Dictionary(roots.compactMap { root in
+            root.binary.map { binary in
+                (root.path, CLIToolSighting.Runner(path: binary.path, version: binary.version,
+                                                 trust: binary.trust.english, homebrewFormula: binary.homebrewFormula))
+            }
+        }, uniquingKeysWith: { first, _ in first })
+        return items.map { item in
+            var sighting = CLIToolSighting(
                 kind: .managed, path: item.installPath, version: item.installed,
                 state: states[item.identity] ?? "", identity: item.identity, name: item.name)
+            sighting.runner = runners[item.root]
+            return sighting
         }
     }
 }

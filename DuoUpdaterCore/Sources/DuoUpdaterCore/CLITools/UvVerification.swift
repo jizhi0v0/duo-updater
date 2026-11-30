@@ -168,7 +168,7 @@ struct UvVerifier: Sendable {
 /// `.unverified` after a relaunch too, without another 19 MB download.
 public final class UvVerifiedFiles: @unchecked Sendable {
 
-    struct FileIdentity: Codable, Hashable {
+    struct FileIdentity: Codable, Hashable, Sendable {
         let device: UInt64
         let inode: UInt64
         let size: Int64

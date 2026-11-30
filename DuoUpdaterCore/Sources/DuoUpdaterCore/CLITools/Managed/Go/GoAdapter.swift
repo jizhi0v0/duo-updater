@@ -260,11 +260,11 @@ public struct GoAdapter: ManagerAdapter {
         for prefix in homebrewRoots {
             let link = prefix + "/bin/go"
             guard let resolved = host.resolve(link),
-                  let version = HomebrewKeg.version(
+                  let keg = HomebrewKeg.installation(
                     of: resolved, prefix: prefix, formula: "go", paths: [["libexec", "bin", "go"], ["bin", "go"]],
                     contents: host.contents)
             else { continue }
-            return ManagedRoot.Binary(path: link, version: version, trust: host.isQuarantined(resolved) ? .quarantined : .homebrewKeg)
+            return ManagedRoot.Binary(path: link, version: keg.version, trust: host.isQuarantined(resolved) ? .quarantined : .homebrewKeg, homebrewFormula: keg.formula)
         }
         let pkg = "/usr/local/go/bin/go"
         guard host.resolve(pkg) != nil else { return nil }

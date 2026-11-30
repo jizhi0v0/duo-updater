@@ -152,6 +152,95 @@ enum CLIToolPresentation {
         }.map(\.element)
     }
 
+    struct ManagerLevel: Identifiable {
+        let id: String
+        let title: String
+        let owners: [CLIToolStatus]
+        var groups: [Group]
+        let homebrewFormula: ManagedRoot.Binary.HomebrewFormula?
+        let path: String?
+        var distinguishesCopies = false
+
+        var statuses: [CLIToolStatus] { owners + groups.flatMap(\.statuses) }
+
+        func label(home: String) -> String {
+            guard distinguishesCopies, let path else { return title }
+            return "\(title) · \(ClaudeCodePresentation.abbreviate(path, home: home))"
+        }
+    }
+
+    /// Use the program the check actually chose. A second standalone copy of
+    /// the same kind keeps its own row and cannot provide this level's update.
+    static func organization(
+        _ statuses: [CLIToolStatus], contexts: [ManagerID: ManagerContext]
+    ) -> (managers: [ManagerLevel], other: [CLIToolStatus]) {
+        let toolGroups = groups(statuses)
+        let standalone = statuses.filter { $0.managedItem == nil }
+        var levels: [ManagerLevel] = []
+        var levelIndices: [String: Int] = [:]
+        var owners: Set<CLIToolID> = []
+        for group in managerGroups(toolGroups) {
+            let context = group.manager.flatMap { contexts[$0] }
+            let binary = context?.roots.first { $0.path == group.root }?.binary
+            let kind = group.statuses.first?.managedItem?.descriptor.managerKind
+            let id = binary.flatMap { binary in kind.map { "\($0.rawValue):\(binary.path)" } } ?? group.id
+            if let index = levelIndices[id] {
+                levels[index].groups.append(group)
+                continue
+            }
+            let linked = managerRows(kind, binary: binary, standalone: standalone)
+            owners.formUnion(linked.map(\.toolID))
+            levelIndices[id] = levels.count
+            let title = binary == nil ? group.title : kind?.displayName ?? group.title
+            levels.append(ManagerLevel(id: id, title: title, owners: linked,
+                                       groups: [group], homebrewFormula: binary?.homebrewFormula,
+                                       path: binary?.path ?? group.root))
+        }
+        let other = standalone.filter { !owners.contains($0.toolID) }
+        let otherTitles = Set(groups(other).map(\.title))
+        let counts = Dictionary(grouping: levels, by: \.title).mapValues(\.count)
+        for index in levels.indices {
+            let title = levels[index].title
+            levels[index].distinguishesCopies = counts[title, default: 0] > 1 || otherTitles.contains(title)
+        }
+        return (levels, other)
+    }
+
+    static func otherGroupLabel(_ group: Group, managerTitles: Set<String>, home: String) -> String {
+        if let prefix = group.prefix {
+            return "\(group.title) · \(prefixLabel(prefix, home: home))"
+        }
+        guard managerTitles.contains(group.title) else { return group.title }
+        if group.statuses.count == 1, let status = group.statuses.first {
+            return "\(group.title) · \(ClaudeCodePresentation.abbreviate(status.path, home: home))"
+        }
+        return "\(group.title) · " + String(localized: "Other tools")
+    }
+
+    private static func managerRows(
+        _ kind: CLIToolKind?, binary: ManagedRoot.Binary?, standalone: [CLIToolStatus]
+    ) -> [CLIToolStatus] {
+        guard let kind, let binary, binary.homebrewFormula == nil else { return [] }
+        let candidates = standalone.filter { $0.kind == kind }
+        if kind == .rust {
+            // Cargo's runner is a proxy to the rustup beside it. Rust's own
+            // report already includes this installation's tracked toolchains.
+            guard binary.trust != .untrusted(nil) else { return [] }
+            let rustup = (binary.path as NSString).deletingLastPathComponent + "/rustup"
+            guard let owner = candidates.first(where: { $0.path == rustup }) else { return [] }
+            let hasOtherRustup = candidates.contains { status in
+                guard status.toolID != owner.toolID, case .rust(let item) = status.detail else { return false }
+                return item.kind == .rustup
+            }
+            return candidates.filter { status in
+                if status.toolID == owner.toolID { return true }
+                guard case .rust(let item) = status.detail, case .toolchain = item.kind else { return false }
+                return item.trustedRustup.map { $0.path == rustup } ?? !hasOtherRustup
+            }
+        }
+        return candidates.filter { $0.path == binary.path }
+    }
+
     /// Which prefix an npm group is, for its header: the version manager that
     /// keeps it ("nvm", "fnm"), else its path with the home directory as `~`
     /// ("/opt/homebrew", "~/.npm-global").

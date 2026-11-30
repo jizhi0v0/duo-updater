@@ -16,6 +16,9 @@ public struct ManagerDescriptor: Sendable, Equatable {
     /// "cli-nvm", …); nil falls back to the terminal glyph.
     public let logo: String?
     public let tint: Tint
+    /// The standalone manager this group may share a section with when it
+    /// runs that installation. The manager's own provider keeps its update.
+    public let managerKind: CLIToolKind?
     /// `CLIToolsModel.lane(of:)`'s key: copies in one lane never update at once.
     /// A manager shares its own kind's lane when its command runs the same
     /// files — "uv" for uv tools and uv Python (`uv self update` replaces the
@@ -58,6 +61,7 @@ public struct ManagerDescriptor: Sendable, Equatable {
 
     public init(
         id: ManagerID, displayName: String, signer: String?, logo: String?, tint: Tint, lane: String,
+        managerKind: CLIToolKind? = nil,
         updaterSpendsGitHubAPI: CLIToolKind.UpdaterGitHubAPI? = nil,
         deadline: ChildProcess.Deadline = ManagerDescriptor.defaultDeadline, versionOrder: VersionOrder = .generic
     ) {
@@ -67,6 +71,7 @@ public struct ManagerDescriptor: Sendable, Equatable {
         self.logo = logo
         self.tint = tint
         self.lane = lane
+        self.managerKind = managerKind
         self.updaterSpendsGitHubAPI = updaterSpendsGitHubAPI
         self.deadline = deadline
         self.versionOrder = versionOrder

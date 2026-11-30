@@ -42,11 +42,11 @@ enum UvManagedBinary {
         for root in roots {
             let link = root + "/bin/uv"
             let resolved = URL(fileURLWithPath: link).resolvingSymlinksInPath().path
-            guard let version = HomebrewKeg.version(
+            guard let keg = HomebrewKeg.installation(
                 of: resolved, prefix: root, formula: "uv", paths: [["bin", "uv"]], contents: contents)
             else { continue }
             let trust: ManagedRoot.Trust = isQuarantined(resolved) ? .quarantined : .homebrewKeg
-            return ManagedRoot.Binary(path: link, version: version, trust: trust)
+            return ManagedRoot.Binary(path: link, version: keg.version, trust: trust, homebrewFormula: keg.formula)
         }
         return nil
     }

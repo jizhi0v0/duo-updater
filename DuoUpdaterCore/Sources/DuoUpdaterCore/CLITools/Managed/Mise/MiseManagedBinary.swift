@@ -34,11 +34,11 @@ enum MiseManagedBinary {
         for root in roots {
             let link = root + "/bin/mise"
             let resolved = URL(fileURLWithPath: link).resolvingSymlinksInPath().path
-            guard let version = HomebrewKeg.version(
+            guard let keg = HomebrewKeg.installation(
                 of: resolved, prefix: root, formula: "mise", paths: [["bin", "mise"]], contents: contents)
             else { continue }
             let trust: ManagedRoot.Trust = isQuarantined(resolved) ? .quarantined : .homebrewKeg
-            return ManagedRoot.Binary(path: link, version: version, trust: trust)
+            return ManagedRoot.Binary(path: link, version: keg.version, trust: trust, homebrewFormula: keg.formula)
         }
         return nil
     }

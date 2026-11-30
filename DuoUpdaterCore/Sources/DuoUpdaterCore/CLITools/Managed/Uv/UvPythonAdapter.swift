@@ -38,7 +38,7 @@ public struct UvPythonAdapter: ManagerAdapter {
         id: id, displayName: "uv Python", signer: "Astral", logo: "cli-uv",
         tint: .rgb(red: 0xDE / 255, green: 0x5F / 255, blue: 0xE9 / 255),
         // The same binary as uv tools and uv itself, and the same `.lock`.
-        lane: "uv", versionOrder: .pep440)
+        lane: "uv", managerKind: .uv, versionOrder: .pep440)
 
     public var descriptor: ManagerDescriptor { Self.descriptor }
 
@@ -185,7 +185,8 @@ public struct UvPythonAdapter: ManagerAdapter {
         let version = await host.version(binary.path)
         let resolved = ManagedRoot(
             manager: root.manager, path: root.path,
-            binary: ManagedRoot.Binary(path: binary.path, version: version, trust: binary.trust))
+            binary: ManagedRoot.Binary(path: binary.path, version: version, trust: binary.trust,
+                                       homebrewFormula: binary.homebrewFormula))
         return ManagedScan(roots: [resolved] + scan.roots.dropFirst(), items: scan.items, states: scan.states)
     }
 

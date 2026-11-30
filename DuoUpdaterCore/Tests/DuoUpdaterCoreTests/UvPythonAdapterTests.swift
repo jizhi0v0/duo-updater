@@ -13,6 +13,30 @@ import Testing
 /// uv or reaches the network. Each case names the mutation it fails under.
 struct UvPythonAdapterTests {
 
+    @Test func aRunnerReplacementChangesTheLocalSnapshot() throws {
+        let fm = FileManager.default
+        let directory = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("uv")
+        let bin = ManagedRoot.Binary(path: path.path, version: nil, trust: .vendorSigned(team: "Astral"))
+        let descriptor = UvPythonAdapter.descriptor
+        let root = ManagedRoot(manager: descriptor.id, path: directory.path, binary: bin)
+        let item = ManagedItem(descriptor: descriptor, root: root.path, key: "3.12", name: "Python 3.12",
+                               installPath: root.path + "/cpython-3.12.15", shape: .line, installed: "3.12.15")
+        let found = ManagedScan(roots: [root], items: [item])
+
+        try Data("first".utf8).write(to: path)
+        let before = try #require(found.sightings().first)
+        try Data("replacement".utf8).write(to: path, options: .atomic)
+        let after = try #require(found.sightings().first)
+
+        #expect(before.identity == after.identity)
+        #expect(before.version == after.version)
+        #expect(before != after)
+        #expect(found.sightings() == [after])
+    }
+
     static let home = URL(fileURLWithPath: "/ZZFixture-home")
     static let root = "/ZZFixture-home/.local/share/uv/python"
     static let uv = "/ZZFixture-home/.local/bin/uv"

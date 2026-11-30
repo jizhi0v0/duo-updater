@@ -32,7 +32,7 @@ public struct CargoAdapter: ManagerAdapter {
     public static let descriptor = ManagerDescriptor(
         id: id, displayName: "cargo install", signer: nil, logo: "cli-rust", tint: .label,
         // The toolchain's cargo compiles; `rustup update` replaces it.
-        lane: "rust", deadline: RustUpdater.defaultDeadline)
+        lane: "rust", managerKind: .rust, deadline: RustUpdater.defaultDeadline)
 
     public var descriptor: ManagerDescriptor { Self.descriptor }
 

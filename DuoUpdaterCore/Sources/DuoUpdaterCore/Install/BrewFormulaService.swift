@@ -400,17 +400,23 @@ public actor BrewFormulaService {
     private let askpassIsSudo: BrewAskPass.IsSudo
 
     public init() {
-        self.executor = Self.executor(brewPath: HomebrewInstaller.brewPath)
-        self.caskReceiptTap = { Self.realCaskReceiptTap($0) }
+        self.init(brewPath: HomebrewInstaller.brewPath)
+    }
+
+    private init(brewPath: @escaping @Sendable () -> String?, caskroom: String? = nil) {
+        self.executor = Self.executor(brewPath: brewPath)
+        self.caskReceiptTap = { token in
+            if let caskroom { return Self.realCaskReceiptTap(token, caskroomPaths: [caskroom]) }
+            return Self.realCaskReceiptTap(token)
+        }
         self.caskFacts = { token, targets, folders in
-            let caskroomPaths = HomebrewInstaller.brewPath().map {
-                [URL(fileURLWithPath: $0).deletingLastPathComponent().deletingLastPathComponent()
-                    .appendingPathComponent("Caskroom").path]
+            let caskroomPaths = caskroom.map { [$0] } ?? brewPath().map {
+                [Self.prefix(of: $0) + "/Caskroom"]
             } ?? BrewLocalInventory.defaultCaskroomPaths
             return await Self.caskFacts(caskToken: token, appTargets: targets, extraFolders: folders,
                                         caskroomPaths: caskroomPaths)
         }
-        self.brewPath = HomebrewInstaller.brewPath
+        self.brewPath = brewPath
         self.askpassIsSudo = BrewAskPass.isSudo
     }
 
@@ -452,6 +458,22 @@ public actor BrewFormulaService {
     /// True when `brew` is present — used to hide the whole surface on machines
     /// without Homebrew rather than showing an empty/erroring row.
     public static var isAvailable: Bool { HomebrewInstaller.brewPath() != nil }
+
+    /// The installation that supplies the formula inventory and update command.
+    public static var selectedPrefix: String? {
+        HomebrewInstaller.brewPath().map { prefix(of: $0) }
+    }
+
+    /// Bind every command of one inventory read or upgrade to one installation.
+    public static func selectedInstallation() -> (prefix: String, service: BrewFormulaService)? {
+        guard let path = HomebrewInstaller.brewPath() else { return nil }
+        let prefix = Self.prefix(of: path)
+        return (prefix, BrewFormulaService(brewPath: { path }, caskroom: prefix + "/Caskroom"))
+    }
+
+    private static func prefix(of brew: String) -> String {
+        URL(fileURLWithPath: brew).deletingLastPathComponent().deletingLastPathComponent().path
+    }
 
     /// Run `brew outdated --formula --json=v2` and parse the outdated formulae.
     /// Returns an empty list (never throws) when brew is absent or nothing is

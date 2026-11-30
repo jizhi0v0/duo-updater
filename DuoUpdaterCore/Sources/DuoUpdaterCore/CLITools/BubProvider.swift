@@ -8,24 +8,31 @@ public struct BubProvider: CLIToolProvider {
     public init() {}
 
     public func scan() async -> [CLIToolSighting] {
-        await offCooperativePool { BubScanner().scan() }.map(Self.sighting)
+        await scanInstalls().map(\.sighting)
     }
 
-    /// What a verdict rests on besides the version: a problem, where the package
-    /// came from, and the state of bub's project.
-    static func sighting(_ install: BubInstall) -> CLIToolSighting {
-        CLIToolSighting(
-            kind: .bub, path: install.path, version: install.version,
-            state: [install.method.rawValue, install.problem?.rawValue, install.directSource?.rawValue,
-                    install.project?.rawValue]
-                .map { $0 ?? "-" }.joined(separator: "|"))
+    private func scanInstalls() async -> [(install: BubInstall, uv: String?, sighting: CLIToolSighting)] {
+        await offCooperativePool {
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            return BubScanner().scan().map { install in
+                let uv = install.method == .installer ? BubCheck.uv(for: install, home: home) : nil
+                let sighting = CLIToolSighting(
+                    kind: .bub, path: install.path, version: install.version,
+                    state: [install.method.rawValue, install.problem?.rawValue, install.directSource?.rawValue,
+                            install.project?.rawValue, uv].map { $0 ?? "-" }.joined(separator: "|"))
+                return (install, uv, sighting)
+            }
+        }
     }
 
     public func check() async -> CLIToolReport {
-        let installs = await offCooperativePool { BubScanner().scan() }
-        let processes = installs.isEmpty ? [] : await offCooperativePool { ClaudeCodeActivity.runningProcesses() }
-        let statuses = await BubCheck().statuses(of: installs) { BubActivity.busy($0, processes: processes) }
-        return CLIToolReport(kind: .bub, statuses: statuses, context: .bub, sightings: installs.map(Self.sighting))
+        let found = await scanInstalls()
+        let processes = found.isEmpty ? [] : await offCooperativePool { ClaudeCodeActivity.runningProcesses() }
+        let uvPaths = Dictionary(found.compactMap { item in item.uv.map { (item.install.path, $0) } },
+                                 uniquingKeysWith: { first, _ in first })
+        let check = BubCheck(latest: { try await BubRelease().latestVersion() }, uv: { uvPaths[$0.path] })
+        let statuses = await check.statuses(of: found.map(\.install)) { BubActivity.busy($0, processes: processes) }
+        return CLIToolReport(kind: .bub, statuses: statuses, context: .bub, sightings: found.map(\.sighting))
     }
 
     public func update(

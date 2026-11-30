@@ -35,7 +35,7 @@ public struct NvmNodeAdapter: ManagerAdapter {
     public static let descriptor = ManagerDescriptor(
         id: id, displayName: "nvm Node", signer: nil, logo: "cli-nvm", tint: .label,
         // nvm's own update rewrites the `nvm.sh` these rows' commands source.
-        lane: "nvm")
+        lane: "nvm", managerKind: .nvm)
 
     public var descriptor: ManagerDescriptor { Self.descriptor }
 
@@ -215,11 +215,11 @@ public struct NvmNodeAdapter: ManagerAdapter {
     /// in 0.40.8.
     func keg(_ path: String, resolved: String) -> ManagedRoot.Binary? {
         for prefix in homebrewRoots {
-            guard let version = HomebrewKeg.version(
+            guard let keg = HomebrewKeg.installation(
                 of: resolved, prefix: prefix, formula: "nvm", paths: [["nvm.sh"], ["libexec", "nvm.sh"]],
                 contents: host.contents)
             else { continue }
-            return ManagedRoot.Binary(path: path, version: version, trust: host.isQuarantined(resolved) ? .quarantined : .homebrewKeg)
+            return ManagedRoot.Binary(path: path, version: keg.version, trust: host.isQuarantined(resolved) ? .quarantined : .homebrewKeg, homebrewFormula: keg.formula)
         }
         return nil
     }

@@ -137,7 +137,7 @@ public struct RbenvAdapter: ManagerAdapter {
         for prefix in homebrewRoots {
             let link = prefix + "/bin/rbenv"
             guard let resolved = host.resolve(link),
-                  let version = HomebrewKeg.version(
+                  let keg = HomebrewKeg.installation(
                     of: resolved, prefix: prefix, formula: "rbenv", paths: [["libexec", "rbenv"], ["bin", "rbenv"]],
                     contents: host.contents)
             else { continue }
@@ -147,7 +147,7 @@ public struct RbenvAdapter: ManagerAdapter {
             } else {
                 trust = pluginDefinitions == nil && kegRubyBuild != nil ? .homebrewKeg : .untrusted(nil)
             }
-            return (ManagedRoot.Binary(path: link, version: version, trust: trust), definitions, rubyBuild)
+            return (ManagedRoot.Binary(path: link, version: keg.version, trust: trust, homebrewFormula: keg.formula), definitions, rubyBuild)
         }
         let own = root + "/bin/rbenv"
         guard let resolved = host.resolve(own) else { return (nil, definitions, rubyBuild) }

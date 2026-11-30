@@ -98,7 +98,8 @@ struct PipxAdapterTests {
         #expect(httpie.request == nil)
         #expect(httpie.effects.contains(.dropsSpecifier("httpie==3.2.1")))
         #expect(scan.roots.map(\.path) == [Self.modern])
-        #expect(scan.roots.first?.binary == ManagedRoot.Binary(path: "/ZZFixture-brew/bin/pipx", version: "1.18.4", trust: .homebrewKeg))
+        #expect(scan.roots.first?.binary == ManagedRoot.Binary(path: "/ZZFixture-brew/bin/pipx", version: "1.18.4",
+            trust: .homebrewKeg, homebrewFormula: .init(name: "pipx", prefix: "/ZZFixture-brew")))
     }
 
     /// Metadata 0.5 (pipx 1.11.1) reads the same way, from the legacy root.

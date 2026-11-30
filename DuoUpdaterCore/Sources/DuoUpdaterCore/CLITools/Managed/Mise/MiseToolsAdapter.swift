@@ -53,7 +53,7 @@ public struct MiseToolsAdapter: ManagerAdapter {
     public static let descriptor = ManagerDescriptor(
         id: id, displayName: "mise tools", signer: "Jeffrey Dickey", logo: "cli-mise", tint: .label,
         // `mise self-update` replaces the binary these rows' commands run.
-        lane: "mise",
+        lane: "mise", managerKind: .mise,
         // mise falls back to api.github.com with whatever token it finds, ours
         // only through the retry below (MISE-29b).
         updaterSpendsGitHubAPI: .ourTokenIfAny)
@@ -262,7 +262,8 @@ public struct MiseToolsAdapter: ManagerAdapter {
         let version = await host.version(binary.path)
         let resolved = ManagedRoot(
             manager: root.manager, path: root.path,
-            binary: ManagedRoot.Binary(path: binary.path, version: version, trust: binary.trust))
+            binary: ManagedRoot.Binary(path: binary.path, version: version, trust: binary.trust,
+                                       homebrewFormula: binary.homebrewFormula))
         return ManagedScan(roots: [resolved] + scan.roots.dropFirst(), items: scan.items, states: scan.states)
     }
 

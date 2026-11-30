@@ -169,18 +169,30 @@ public struct ManagedProvider: CLIToolProvider {
 
     /// Disk only (`ManagerAdapter.scan`): one sighting per item, by identity.
     public func scan() async -> [CLIToolSighting] {
-        await adapter.scan().sightings()
+        let found = await adapter.scan()
+        return await offCooperativePool { found.sightings() }
     }
 
     public func check() async -> CLIToolReport {
         let found = await adapter.scan()
         // The sightings stay the scan's own, so the next scan compares equal
         // to this report while the disk is unchanged (`CLIToolsModel.onOpen`).
+        var sightings = await offCooperativePool { found.sightings() }
         var scan = found
         if !found.items.isEmpty { scan = await adapter.resolve(found) }
         let context = CLIToolReport.Context.managed(ManagerContext(descriptor: adapter.descriptor, roots: scan.roots))
         guard !scan.items.isEmpty else {
             return CLIToolReport(kind: .managed, statuses: [], context: context, sightings: [])
+        }
+        // resolve can learn trust (Cargo verifies rustup) without changing the
+        // file. The next disk scan sees that proof; keep the original file
+        // identity and version from before the check, and record its trust.
+        let binaries = Dictionary(scan.roots.compactMap { root in root.binary.map { (root.path, $0) } },
+                                  uniquingKeysWith: { first, _ in first })
+        for (index, item) in found.items.enumerated() {
+            if let binary = binaries[item.root], sightings[index].runner?.path == binary.path {
+                sightings[index].runner?.trust = binary.trust.english
+            }
         }
         let verdicts = await adapter.check(scan)
         let statuses = verdicts.map { verdict in
@@ -190,7 +202,7 @@ public struct ManagedProvider: CLIToolProvider {
                 upgrade: root.flatMap { adapter.upgrade(verdict.item, root: $0)?.command },
                 unpin: root.flatMap { adapter.unpin(verdict.item, root: $0) })
         }
-        return CLIToolReport(kind: .managed, statuses: statuses, context: context, sightings: found.sightings())
+        return CLIToolReport(kind: .managed, statuses: statuses, context: context, sightings: sightings)
     }
 
     /// Runs `status.oneClick` — the adapter's upgrade command — and nothing

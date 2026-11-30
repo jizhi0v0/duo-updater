@@ -11,11 +11,10 @@ import Foundation
 // never a dictionary key or a Set member — and widening a public type further
 // than its use requires is API surface nobody asked for.
 public struct FormulaRelease: Sendable, Codable, Equatable {
-    /// Structured notes, when a GitHub release body was found and parsed. nil falls
+    /// Structured notes from GitHub or the project's own documentation. nil falls
     /// the UI back to `pageURL` (rendered in a web view).
     public let changelog: Changelog?
-    /// The GitHub release/tag page, or the formula's homepage when it's not on
-    /// GitHub — somewhere to read or link the notes when there's nothing structured.
+    /// The upstream release page or formula homepage when there's nothing structured.
     public let pageURL: URL?
 
     public init(changelog: Changelog?, pageURL: URL?) {
@@ -41,12 +40,41 @@ public struct FormulaRelease: Sendable, Codable, Equatable {
 /// and check `Changelog.parserGeneration` for the same reason and by the same
 /// rule as `ChangelogDiskCache` — see its doc comment and `Changelog.parserGeneration`'s.
 public actor BrewFormulaReleaseService {
+    private enum DedicatedNotes {
+        case azureCLI
+        case gradle
+
+        init?(name: String) {
+            if name == "azure-cli" {
+                self = .azureCLI
+            } else if name == "gradle" || name.wholeMatch(of: /gradle@[0-9]+/) != nil {
+                self = .gradle
+            } else {
+                return nil
+            }
+        }
+
+        func resolve(for version: String, kind: BrewOutdatedFormula.Kind)
+            -> (source: URL, page: URL, notFoundPage: URL?, parse: @Sendable (String) -> Changelog?)? {
+            switch self {
+            case .azureCLI:
+                return (AzureCLIChangelog.source, AzureCLIChangelog.page, nil, {
+                    AzureCLIChangelog.parse($0, version: version)
+                })
+            case .gradle:
+                let upstream = BrewFormulaReleaseService.upstreamVersion(version)
+                guard kind == .formula, let page = GradleChangelog.source(for: upstream) else { return nil }
+                return (page, page, GradleChangelog.releases, { GradleChangelog.parse($0, version: upstream) })
+            }
+        }
+    }
+
     public nonisolated static func hasDedicatedNotes(for name: String) -> Bool {
-        name == "azure-cli"
+        DedicatedNotes(name: name) != nil
     }
 
     public nonisolated static func hasCaskNotes(for name: String) -> Bool {
-        hasDedicatedNotes(for: name) || name == "codex"
+        DedicatedNotes(name: name) == .azureCLI || name == "codex"
     }
 
     private let session: URLSession
@@ -103,9 +131,9 @@ public actor BrewFormulaReleaseService {
               let stored = try? JSONDecoder().decode(Stored.self, from: data),
               stored.parserGeneration == Changelog.parserGeneration
         else { return nil }
-        // Discard Azure's old GitHub-only cache and retry transient document misses.
-        if Self.hasDedicatedNotes(for: name),
-           stored.dedicatedSource != AzureCLIChangelog.source || stored.release.changelog == nil {
+        // Discard older fallback entries and retry transient document misses.
+        if let notes = DedicatedNotes(name: name)?.resolve(for: version, kind: kind),
+           stored.dedicatedSource != notes.source || stored.release.changelog == nil {
             return nil
         }
         // Retry old homepage-only entries for the newly routed formulae once.
@@ -136,19 +164,23 @@ public actor BrewFormulaReleaseService {
     private func compute(
         name: String, version: String, token: String?, kind: BrewOutdatedFormula.Kind
     ) async -> FormulaRelease {
-        if Self.hasDedicatedNotes(for: name) {
-            var request = URLRequest(url: AzureCLIChangelog.source)
+        if let notes = DedicatedNotes(name: name)?.resolve(for: version, kind: kind) {
+            var request = URLRequest(url: notes.source)
             request.cachePolicy = URLRequest.versionFeedCachePolicy
             request.timeoutInterval = 30
             request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-            if let (data, response) = try? await session.countedData(for: request, purpose: .changelog),
-               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
-                let changelog = await offCooperativePool {
-                    AzureCLIChangelog.parse(String(decoding: data, as: UTF8.self), version: version)
-                }
-                return FormulaRelease(changelog: changelog, pageURL: AzureCLIChangelog.page)
+            guard let (data, response) = try? await session.countedData(for: request, purpose: .changelog),
+                  let http = response as? HTTPURLResponse else {
+                return FormulaRelease(changelog: nil, pageURL: notes.page)
             }
-            return FormulaRelease(changelog: nil, pageURL: AzureCLIChangelog.page)
+            guard (200..<300).contains(http.statusCode) else {
+                let page = http.statusCode == 404 ? notes.notFoundPage ?? notes.page : notes.page
+                return FormulaRelease(changelog: nil, pageURL: page)
+            }
+            let changelog = await offCooperativePool {
+                notes.parse(String(decoding: data, as: UTF8.self))
+            }
+            return FormulaRelease(changelog: changelog, pageURL: notes.page)
         }
         if kind == .cask {
             guard name == "codex", CodexRelease.isVersion(version) else {
@@ -225,7 +257,7 @@ public actor BrewFormulaReleaseService {
         do {
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
             let stored = Stored(release: onDisk, parserGeneration: Changelog.parserGeneration,
-                                dedicatedSource: Self.hasDedicatedNotes(for: name) ? AzureCLIChangelog.source : nil,
+                                dedicatedSource: DedicatedNotes(name: name)?.resolve(for: version, kind: kind)?.source,
                                 formulaRoutingGeneration: Self.formulaRoutingGeneration)
             try JSONEncoder().encode(stored).write(to: file, options: .atomic)
         } catch {
@@ -338,14 +370,17 @@ public actor BrewFormulaReleaseService {
 
     struct GitHubRef: Equatable { let owner: String; let repo: String; let tag: String }
 
+    private static func upstreamVersion(_ version: String) -> String {
+        version.replacingOccurrences(of: #"_[0-9]+$"#, with: "", options: .regularExpression)
+    }
+
     /// The row can be showing an older installed version while brew is already
     /// describing a newer stable version. Only borrow the catalog tag for the
     /// version it describes. A bottle revision suffix does not change the upstream
     /// release. For known non-GitHub download URLs, derive the tag from the row's
     /// version so even an older installed version can find its exact notes.
     static func formulaGitHubRef(name: String, version: String, info: Info) -> GitHubRef? {
-        let upstreamVersion = version == info.stableVersion
-            ? version : version.replacingOccurrences(of: #"_[0-9]+$"#, with: "", options: .regularExpression)
+        let upstreamVersion = version == info.stableVersion ? version : Self.upstreamVersion(version)
         if upstreamVersion == info.stableVersion {
             if let archive = deriveGitHub(fromStableURL: info.stableURL) { return archive }
             if let tag = info.stableTag, !tag.isEmpty,

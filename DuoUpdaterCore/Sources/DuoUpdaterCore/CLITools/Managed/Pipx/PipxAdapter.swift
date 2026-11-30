@@ -303,7 +303,7 @@ public struct PipxAdapter: ManagerAdapter {
             guard let resolved = host.resolve(link), let keg = kegInstallation(resolved, prefix: prefix, formula: "pipx")
             else { continue }
             let trust: ManagedRoot.Trust = host.isQuarantined(resolved) ? .quarantined : .homebrewKeg
-            return ManagedRoot.Binary(path: link, version: keg.version, trust: trust, homebrewFormula: keg.name)
+            return ManagedRoot.Binary(path: link, version: keg.version, trust: trust, homebrewFormula: keg.formula)
         }
         guard let resolved = host.resolve(userBinary) else { return nil }
         // `<venv>/bin/pipx`: the venv's own dist-info says which pipx it is.

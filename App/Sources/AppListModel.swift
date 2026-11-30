@@ -1202,6 +1202,7 @@ final class AppListModel {
     /// Every top-level (`brew leaves`) formula, outdated or current — the workbench
     /// Brew tree's formula half, so it shows all you manage like the Apps tree does.
     private var brewPackageInventory: [BrewInstalledFormula] = []
+    private(set) var brewInventoryPrefix: String?
     private(set) var brewFormulae: [BrewInstalledFormula] {
         get {
             let hidden = brewHiddenCaskNames
@@ -4574,7 +4575,8 @@ final class AppListModel {
         }
         brewRefreshGeneration += 1
         let generation = brewRefreshGeneration
-        guard BrewFormulaService.isAvailable else {
+        guard let prefix = BrewFormulaService.selectedPrefix else {
+            brewInventoryPrefix = nil
             brewOutdatedFormulae = []
             brewFormulae = []
             brewUnchecked = []
@@ -4600,6 +4602,7 @@ final class AppListModel {
         let leavesRead = clock.now - started
         if generation == brewRefreshGeneration, brewPackageInventory.isEmpty, let leaves {
             brewFormulae = leaves
+            brewInventoryPrefix = prefix == BrewFormulaService.selectedPrefix ? prefix : nil
         }
 
         // Phase 2 — the slower `brew outdated` read: learn which leaves have an
@@ -4635,6 +4638,11 @@ final class AppListModel {
             unchecked: brewUnchecked, caskLifecycles: brewCaskLifecycles, appCasks: brewAppCasks)
         let merged = previous.merging(
             leaves: leaves, formulaUpdates: outdated, caskUpdates: outdatedCasks, report: installed)
+        if prefix != BrewFormulaService.selectedPrefix || (leaves == nil && brewInventoryPrefix != prefix) {
+            brewInventoryPrefix = nil
+        } else {
+            brewInventoryPrefix = prefix
+        }
         brewFormulae = merged.inventory
         brewOutdatedFormulae = merged.outdated
         brewUnchecked = merged.unchecked

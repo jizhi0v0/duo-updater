@@ -16,9 +16,19 @@ public struct ManagedRoot: Sendable, Equatable {
         public let trust: Trust
         /// The formula that owns this executable, established by its keg
         /// receipt when the adapter finds it.
-        public let homebrewFormula: String?
+        public let homebrewFormula: HomebrewFormula?
 
-        public init(path: String, version: String?, trust: Trust, homebrewFormula: String? = nil) {
+        public struct HomebrewFormula: Sendable, Hashable {
+            public let name: String
+            public let prefix: String
+
+            public init(name: String, prefix: String) {
+                self.name = name
+                self.prefix = prefix
+            }
+        }
+
+        public init(path: String, version: String?, trust: Trust, homebrewFormula: HomebrewFormula? = nil) {
             self.path = path
             self.version = version
             self.trust = trust
@@ -325,7 +335,10 @@ public struct ManagedScan: Sendable, Equatable {
     public func sightings() -> [CLIToolSighting] {
         guard !items.isEmpty else { return [] }
         let runners = Dictionary(roots.compactMap { root in
-            root.binary.map { (root.path, CLIToolSighting.Runner(path: $0.path, version: $0.version, trust: $0.trust.english)) }
+            root.binary.map { binary in
+                (root.path, CLIToolSighting.Runner(path: binary.path, version: binary.version,
+                                                 trust: binary.trust.english, homebrewFormula: binary.homebrewFormula))
+            }
         }, uniquingKeysWith: { first, _ in first })
         return items.map { item in
             var sighting = CLIToolSighting(

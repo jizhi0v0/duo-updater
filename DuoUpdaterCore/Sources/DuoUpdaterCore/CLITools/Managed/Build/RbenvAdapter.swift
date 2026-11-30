@@ -147,7 +147,7 @@ public struct RbenvAdapter: ManagerAdapter {
             } else {
                 trust = pluginDefinitions == nil && kegRubyBuild != nil ? .homebrewKeg : .untrusted(nil)
             }
-            return (ManagedRoot.Binary(path: link, version: keg.version, trust: trust, homebrewFormula: keg.name), definitions, rubyBuild)
+            return (ManagedRoot.Binary(path: link, version: keg.version, trust: trust, homebrewFormula: keg.formula), definitions, rubyBuild)
         }
         let own = root + "/bin/rbenv"
         guard let resolved = host.resolve(own) else { return (nil, definitions, rubyBuild) }

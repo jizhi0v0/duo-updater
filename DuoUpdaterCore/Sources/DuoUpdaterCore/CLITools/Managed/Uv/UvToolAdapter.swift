@@ -223,7 +223,8 @@ public struct UvToolAdapter: ManagerAdapter {
         let version = await host.version(binary.path)
         let resolved = ManagedRoot(
             manager: root.manager, path: root.path,
-            binary: ManagedRoot.Binary(path: binary.path, version: version, trust: binary.trust))
+            binary: ManagedRoot.Binary(path: binary.path, version: version, trust: binary.trust,
+                                       homebrewFormula: binary.homebrewFormula))
         return ManagedScan(roots: [resolved] + scan.roots.dropFirst(), items: scan.items, states: scan.states)
     }
 

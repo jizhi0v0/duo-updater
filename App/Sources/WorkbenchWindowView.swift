@@ -1005,7 +1005,8 @@ struct WorkbenchWindowView: View {
             return SidebarSelection.cliOrder(
                 homebrewExpanded: homebrewExpanded(lists), homebrew: brew,
                 otherToolsExpanded: otherToolsExpanded(lists),
-                tools: visibleCLI(lists.cliOtherTools, in: lists).map(\.toolID.tag),
+                tools: CLIToolPresentation.groups(visibleCLI(lists.cliOtherTools, in: lists))
+                    .flatMap { $0.statuses.map(\.toolID.tag) },
                 managers: lists.cliManagers.map {
                     (managerLevelExpanded($0, lists), visibleCLI($0.statuses, in: lists).map(\.toolID.tag))
                 })
@@ -1122,7 +1123,7 @@ struct WorkbenchWindowView: View {
     /// Counts for Other tools and for each package manager's group.
     private func toolsSummary(
         scope: Set<CLIToolID>, trailing: String? = nil, info: ManagedHeaderInfo? = nil,
-        homebrewFormula: String? = nil
+        homebrewFormula: ManagedRoot.Binary.HomebrewFormula? = nil
     ) -> some View {
         let tools = model.cliTools
         let inScope = { (status: CLIToolStatus) in scope.contains(status.toolID) }
@@ -1179,23 +1180,39 @@ struct WorkbenchWindowView: View {
             if let info {
                 ManagedPathsInfoButton(info: info, summary: trailing)
             }
-            if let homebrewFormula,
-               let formula = model.brewFormulae.first(where: { $0.kind == .formula && $0.name == homebrewFormula }) {
-                Button {
-                    searchText = ""
-                    homebrewRevealing = true
-                    selection = formula.workbenchRowID
-                    detailSelection = selection
-                    cliRevealTarget = selection
-                    cliRevealAnchor = .center
-                    cliRevealRequest += 1
-                } label: {
-                    Label("Homebrew", systemImage: "arrow.up.right.square")
-                }
-                .buttonStyle(.borderless)
-            }
+            if let homebrewFormula { homebrewOwnerLink(homebrewFormula) }
         }
         .font(.caption)
+    }
+
+    @ViewBuilder
+    private func homebrewOwnerLink(_ owner: ManagedRoot.Binary.HomebrewFormula) -> some View {
+        if owner.prefix == model.brewInventoryPrefix,
+           let formula = model.brewFormulae.first(where: { $0.kind == .formula && $0.name == owner.name }) {
+            Button {
+                guard owner.prefix == BrewFormulaService.selectedPrefix else { return }
+                searchText = ""
+                homebrewRevealing = true
+                selection = formula.workbenchRowID
+                detailSelection = selection
+                cliRevealTarget = selection
+                cliRevealAnchor = .center
+                cliRevealRequest += 1
+            } label: {
+                Label {
+                    if let available = formula.availableVersion {
+                        Text(verbatim: "→ \(available)")
+                    } else {
+                        Text("Homebrew")
+                    }
+                } icon: {
+                    Image(systemName: "arrow.up.right.square")
+                }
+                .accessibilityLabel(Text("Homebrew"))
+            }
+            .buttonStyle(.borderless)
+            .help("Homebrew")
+        }
     }
 
     /// The managed group's info affordance: hover shows the abbreviated paths,

@@ -171,7 +171,7 @@ public struct PyenvAdapter: ManagerAdapter {
             } else {
                 trust = checkoutInstalls ? .untrusted(nil) : .homebrewKeg
             }
-            let binary = ManagedRoot.Binary(path: link, version: keg.version, trust: trust, homebrewFormula: keg.name)
+            let binary = ManagedRoot.Binary(path: link, version: keg.version, trust: trust, homebrewFormula: keg.formula)
             return checkoutInstalls ? (binary, nil, checkoutVersion) : (binary, Self.repository(of: resolved), keg.version)
         }
         let own = root + "/bin/pyenv"

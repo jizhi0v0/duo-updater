@@ -46,7 +46,7 @@ enum UvManagedBinary {
                 of: resolved, prefix: root, formula: "uv", paths: [["bin", "uv"]], contents: contents)
             else { continue }
             let trust: ManagedRoot.Trust = isQuarantined(resolved) ? .quarantined : .homebrewKeg
-            return ManagedRoot.Binary(path: link, version: keg.version, trust: trust, homebrewFormula: keg.name)
+            return ManagedRoot.Binary(path: link, version: keg.version, trust: trust, homebrewFormula: keg.formula)
         }
         return nil
     }

@@ -219,7 +219,7 @@ public struct NvmNodeAdapter: ManagerAdapter {
                 of: resolved, prefix: prefix, formula: "nvm", paths: [["nvm.sh"], ["libexec", "nvm.sh"]],
                 contents: host.contents)
             else { continue }
-            return ManagedRoot.Binary(path: path, version: keg.version, trust: host.isQuarantined(resolved) ? .quarantined : .homebrewKeg, homebrewFormula: keg.name)
+            return ManagedRoot.Binary(path: path, version: keg.version, trust: host.isQuarantined(resolved) ? .quarantined : .homebrewKeg, homebrewFormula: keg.formula)
         }
         return nil
     }

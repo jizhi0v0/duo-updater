@@ -148,7 +148,7 @@ public struct FnmNodeAdapter: ManagerAdapter {
                   let keg = HomebrewKeg.installation(
                     of: resolved, prefix: prefix, formula: "fnm", paths: [["bin", "fnm"]], contents: host.contents)
             else { continue }
-            return ManagedRoot.Binary(path: link, version: keg.version, trust: host.isQuarantined(resolved) ? .quarantined : .homebrewKeg, homebrewFormula: keg.name)
+            return ManagedRoot.Binary(path: link, version: keg.version, trust: host.isQuarantined(resolved) ? .quarantined : .homebrewKeg, homebrewFormula: keg.formula)
         }
         let own = root + "/fnm"
         guard let resolved = host.resolve(own) else { return nil }

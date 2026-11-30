@@ -157,7 +157,7 @@ enum CLIToolPresentation {
         let title: String
         let owners: [CLIToolStatus]
         var groups: [Group]
-        let homebrewFormula: String?
+        let homebrewFormula: ManagedRoot.Binary.HomebrewFormula?
 
         var statuses: [CLIToolStatus] { owners + groups.flatMap(\.statuses) }
     }
@@ -201,7 +201,16 @@ enum CLIToolPresentation {
             // report already includes this installation's tracked toolchains.
             guard binary.trust != .untrusted(nil) else { return [] }
             let rustup = (binary.path as NSString).deletingLastPathComponent + "/rustup"
-            return candidates.contains { $0.path == rustup } ? candidates : []
+            guard let owner = candidates.first(where: { $0.path == rustup }) else { return [] }
+            let hasOtherRustup = candidates.contains { status in
+                guard status.toolID != owner.toolID, case .rust(let item) = status.detail else { return false }
+                return item.kind == .rustup
+            }
+            return candidates.filter { status in
+                if status.toolID == owner.toolID { return true }
+                guard case .rust(let item) = status.detail, case .toolchain = item.kind else { return false }
+                return item.trustedRustup.map { $0.path == rustup } ?? !hasOtherRustup
+            }
         }
         return candidates.filter { $0.path == binary.path }
     }

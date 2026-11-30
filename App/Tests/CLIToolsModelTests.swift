@@ -1234,7 +1234,7 @@ struct CLIToolsModelTests {
         let path = homebrew ? "/opt/homebrew/bin/uv" : uvPath
         let runner = ManagedRoot.Binary(path: path, version: "0.13.4",
             trust: homebrew ? .homebrewKeg : .vendorSigned(team: "Astral"),
-            homebrewFormula: homebrew ? "uv" : nil)
+            homebrewFormula: homebrew ? .init(name: "uv", prefix: "/opt/homebrew") : nil)
         let descriptors = [UvPythonAdapter.descriptor, UvToolAdapter.descriptor]
         var statuses = [uv, other]
         var contexts: [ManagerID: ManagerContext] = [:]
@@ -1254,7 +1254,7 @@ struct CLIToolsModelTests {
         #expect(organization.managers.count == 1)
         #expect(organization.managers.first?.groups.count == 2)
         #expect(organization.managers.first?.owners.map(\.toolID) == (homebrew ? [] : [uv.toolID]))
-        #expect(organization.managers.first?.homebrewFormula == (homebrew ? "uv" : nil))
+        #expect(organization.managers.first?.homebrewFormula == (homebrew ? runner.homebrewFormula : nil))
         #expect(organization.other.map(\.toolID) == (homebrew ? [uv.toolID, other.toolID] : [other.toolID]))
     }
 

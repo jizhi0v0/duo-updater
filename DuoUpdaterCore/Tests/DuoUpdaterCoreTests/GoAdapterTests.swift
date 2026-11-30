@@ -153,7 +153,8 @@ struct GoAdapterTests {
         let renamed = try #require(byName["fumpt-old"])
         #expect(renamed.key == "mvdan.cc/gofumpt#fumpt-old")
         #expect(GoAdapter.notIndexed(renamed) == "renamed since go install wrote it")
-        #expect(scan.roots.first?.binary == ManagedRoot.Binary(path: Self.go, version: "1.27.3", trust: .homebrewKeg))
+        #expect(scan.roots.first?.binary == ManagedRoot.Binary(path: Self.go, version: "1.27.3",
+            trust: .homebrewKeg, homebrewFormula: .init(name: "go", prefix: "/ZZbrew")))
         #expect(host.runs.isEmpty)
     }
 
@@ -238,7 +239,8 @@ struct GoAdapterTests {
         let binary = try #require(scan.roots.first?.binary)
         #expect(binary == ManagedRoot.Binary(
             path: which == "quarantined keg" ? Self.go : pkg, version: "1.27.3",
-            trust: which == "pkg" ? .untrusted(.otherSigner) : .quarantined))
+            trust: which == "pkg" ? .untrusted(.otherSigner) : .quarantined,
+            homebrewFormula: which == "quarantined keg" ? .init(name: "go", prefix: "/ZZbrew") : nil))
         let verdicts = await Self.adapter(host).check(scan)
         #expect(host.runs.isEmpty)
         #expect(verdicts.first { $0.item.key == "mvdan.cc/gofumpt" }?.vendorWouldUpgrade == nil)
@@ -289,7 +291,8 @@ struct GoAdapterTests {
         host.files["/usr/local/go/VERSION"] = Data("go1.27.2\n".utf8)
         host.signature = .vendor
         let scan = await Self.adapter(host).scan()
-        #expect(scan.roots.first?.binary == ManagedRoot.Binary(path: Self.go, version: "1.27.3", trust: .homebrewKeg))
+        #expect(scan.roots.first?.binary == ManagedRoot.Binary(path: Self.go, version: "1.27.3",
+            trust: .homebrewKeg, homebrewFormula: .init(name: "go", prefix: "/ZZbrew")))
     }
 
     /// A `go install` of this package running. Mutation: match any `go install`.

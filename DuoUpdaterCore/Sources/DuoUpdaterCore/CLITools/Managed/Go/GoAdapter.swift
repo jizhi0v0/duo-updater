@@ -264,7 +264,7 @@ public struct GoAdapter: ManagerAdapter {
                     of: resolved, prefix: prefix, formula: "go", paths: [["libexec", "bin", "go"], ["bin", "go"]],
                     contents: host.contents)
             else { continue }
-            return ManagedRoot.Binary(path: link, version: keg.version, trust: host.isQuarantined(resolved) ? .quarantined : .homebrewKeg, homebrewFormula: keg.name)
+            return ManagedRoot.Binary(path: link, version: keg.version, trust: host.isQuarantined(resolved) ? .quarantined : .homebrewKeg, homebrewFormula: keg.formula)
         }
         let pkg = "/usr/local/go/bin/go"
         guard host.resolve(pkg) != nil else { return nil }

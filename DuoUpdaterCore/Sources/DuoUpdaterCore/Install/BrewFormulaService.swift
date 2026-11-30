@@ -453,6 +453,11 @@ public actor BrewFormulaService {
     /// without Homebrew rather than showing an empty/erroring row.
     public static var isAvailable: Bool { HomebrewInstaller.brewPath() != nil }
 
+    /// The installation that supplies the formula inventory and update command.
+    public static var selectedPrefix: String? {
+        HomebrewInstaller.brewPath().map { URL(fileURLWithPath: $0).deletingLastPathComponent().deletingLastPathComponent().path }
+    }
+
     /// Run `brew outdated --formula --json=v2` and parse the outdated formulae.
     /// Returns an empty list (never throws) when brew is absent or nothing is
     /// outdated, so a missing/clean machine simply shows no row.

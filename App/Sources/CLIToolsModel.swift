@@ -992,10 +992,10 @@ final class CLIToolsModel {
         let ran = await runQueue.perform(.tool(id), whenCancelled: { self.release(id) }) {
             await self.runClaimed(id, needsAdministrator: false)
         }
-        if ran {
-            release(id)
-            await lane.handle(.afterAction("CLI tool update"))
-        }
+        if ran { release(id) }
+        // A Brew or CLI update may have tried to reconcile while this claim
+        // was still queued. Withdrawing it can be what makes the model idle.
+        await lane.handle(.afterAction("CLI tool update"))
     }
 
     /// The update of a copy already claimed (`updating`), at its turn, then its

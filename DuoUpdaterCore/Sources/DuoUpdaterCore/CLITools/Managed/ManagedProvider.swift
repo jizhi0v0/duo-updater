@@ -177,12 +177,22 @@ public struct ManagedProvider: CLIToolProvider {
         let found = await adapter.scan()
         // The sightings stay the scan's own, so the next scan compares equal
         // to this report while the disk is unchanged (`CLIToolsModel.onOpen`).
-        let sightings = await offCooperativePool { found.sightings() }
+        var sightings = await offCooperativePool { found.sightings() }
         var scan = found
         if !found.items.isEmpty { scan = await adapter.resolve(found) }
         let context = CLIToolReport.Context.managed(ManagerContext(descriptor: adapter.descriptor, roots: scan.roots))
         guard !scan.items.isEmpty else {
             return CLIToolReport(kind: .managed, statuses: [], context: context, sightings: [])
+        }
+        // resolve can learn trust (Cargo verifies rustup) without changing the
+        // file. The next disk scan sees that proof; keep the original file
+        // identity and version from before the check, and record its trust.
+        let binaries = Dictionary(scan.roots.compactMap { root in root.binary.map { (root.path, $0) } },
+                                  uniquingKeysWith: { first, _ in first })
+        for (index, item) in found.items.enumerated() {
+            if let binary = binaries[item.root], sightings[index].runner?.path == binary.path {
+                sightings[index].runner?.trust = binary.trust.english
+            }
         }
         let verdicts = await adapter.check(scan)
         let statuses = verdicts.map { verdict in

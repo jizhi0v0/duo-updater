@@ -476,16 +476,18 @@ public struct CLIToolSighting: Sendable, Hashable {
         let target: String
         let file: UvVerifiedFiles.FileIdentity?
         let version: String?
-        let trust: String?
+        var trust: String?
+        let homebrewFormula: ManagedRoot.Binary.HomebrewFormula?
 
         /// Disk only. A new keg or a replacement at the same path may have no
         /// version until the provider runs it during the check.
-        init(path: String, version: String? = nil, trust: String? = nil) {
+        init(path: String, version: String?, trust: String, homebrewFormula: ManagedRoot.Binary.HomebrewFormula?) {
             self.path = path
             target = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
             file = UvVerifiedFiles.fileIdentity(target)
             self.version = version
             self.trust = trust
+            self.homebrewFormula = homebrewFormula
         }
     }
 

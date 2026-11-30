@@ -9,7 +9,7 @@ enum HomebrewKeg {
     /// The name Brew uses to update the installed formula, and the
     /// version without the keg revision (e.g. "1.18.4" from `1.18.4_1`).
     struct Installation {
-        let name: String
+        let formula: ManagedRoot.Binary.HomebrewFormula
         let version: String
     }
 
@@ -32,6 +32,6 @@ enum HomebrewKeg {
         if let underscore = version.lastIndex(of: "_"), version[version.index(after: underscore)...].allSatisfy(\.isNumber) {
             version = String(version[..<underscore])
         }
-        return Installation(name: name, version: version)
+        return Installation(formula: ManagedRoot.Binary.HomebrewFormula(name: name, prefix: prefix), version: version)
     }
 }

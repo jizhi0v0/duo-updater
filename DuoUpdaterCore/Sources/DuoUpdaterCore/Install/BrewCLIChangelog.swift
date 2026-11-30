@@ -14,7 +14,7 @@ enum BrewCLIChangelog: String {
     case curl, go, exiftool, nmap, mtr, upx, mitmproxy
     case bun, ffmpeg, tmux
     case librsvg, wget, potrace, automake, poppler, iperf
-    case cmake, imagemagick, zig, socat
+    case cmake, imagemagick, zig, socat, openJDK
     case binutils = "x86_64-linux-gnu-binutils"
     case androidPlatformTools = "android-platform-tools"
 
@@ -39,6 +39,8 @@ enum BrewCLIChangelog: String {
             return traditionalDocument(version: version, exact: exact)
         case .cmake, .imagemagick, .zig, .binutils:
             return platformDocument(version: version, exact: exact)
+        case .openJDK:
+            return openJDKDocument(version: version, exact: exact)
         case .socat:
             let tag = "refs/tags/tag-\(version)"
             let repo = "https://repo.or.cz/socat.git"

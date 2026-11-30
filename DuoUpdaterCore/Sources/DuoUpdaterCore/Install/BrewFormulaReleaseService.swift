@@ -44,11 +44,19 @@ public actor BrewFormulaReleaseService {
         case azureCLI
         case gradle
         case cpython
+        case qemu
+        case zulu
         case project(BrewCLIChangelog)
 
         init?(name: String) {
             if name == "azure-cli" {
                 self = .azureCLI
+            } else if name == "qemu" {
+                self = .qemu
+            } else if ["zulu", "zulu@11", "zulu@17", "zulu@21", "zulu@25"].contains(name) {
+                self = .zulu
+            } else if name == "openjdk@17" || name == "openjdk@21" {
+                self = .project(.openJDK)
             } else if name == "gradle" || name.wholeMatch(of: /gradle@[0-9]+/) != nil {
                 self = .gradle
             } else if name == "python" || name.wholeMatch(of: /python@3\.[0-9]+/) != nil {
@@ -68,10 +76,17 @@ public actor BrewFormulaReleaseService {
 
         var supportsCask: Bool {
             switch self {
-            case .azureCLI: return true
-            case .gradle, .cpython: return false
+            case .azureCLI, .zulu: return true
+            case .gradle, .cpython, .qemu: return false
             case .project(let project): return project.kind == .cask
             }
+        }
+
+        func cacheSource(for version: String, kind: BrewOutdatedFormula.Kind) -> URL? {
+            if case .qemu = self, kind == .formula {
+                return BrewQEMUChangelog(version: BrewFormulaReleaseService.upstreamVersion(version))?.archive
+            }
+            return resolve(for: version, kind: kind)?.source
         }
 
         func resolve(for version: String, kind: BrewOutdatedFormula.Kind) -> BrewChangelogDocument? {
@@ -92,6 +107,10 @@ public actor BrewFormulaReleaseService {
                 return BrewChangelogDocument(source: archive.source, page: archive.source) {
                     archive.parse($0)
                 }
+            case .qemu:
+                return nil
+            case .zulu:
+                return kind == .cask ? BrewZuluChangelog.document(version: version) : nil
             case .project(let project):
                 guard kind == project.kind else { return nil }
                 return project.document(version: BrewFormulaReleaseService.upstreamVersion(version))
@@ -109,15 +128,17 @@ public actor BrewFormulaReleaseService {
 
     /// CPython archives include the full release history and can be several MB.
     public nonisolated static func prefetchesUncachedNotes(for name: String) -> Bool {
-        if case .cpython = DedicatedNotes(name: name) { return false }
-        return true
+        switch DedicatedNotes(name: name) {
+        case .cpython?, .qemu?: return false
+        default: return true
+        }
     }
 
     /// These project documents may point readers to issue or advisory details
     /// that the structured summary cannot carry.
     public nonisolated static func linksToOfficialNotes(for name: String) -> Bool {
         switch DedicatedNotes(name: name) {
-        case .gradle?, .cpython?, .project?: return true
+        case .gradle?, .cpython?, .qemu?, .zulu?, .project?: return true
         default: return false
         }
     }
@@ -177,8 +198,8 @@ public actor BrewFormulaReleaseService {
               stored.parserGeneration == Changelog.parserGeneration
         else { return nil }
         // Discard older fallback entries and retry transient document misses.
-        if let notes = DedicatedNotes(name: name)?.resolve(for: version, kind: kind),
-           stored.dedicatedSource != notes.source || stored.release.changelog == nil {
+        if let source = DedicatedNotes(name: name)?.cacheSource(for: version, kind: kind),
+           stored.dedicatedSource != source || stored.release.changelog == nil {
             return nil
         }
         // Retry old homepage-only entries for the newly routed formulae once.
@@ -210,6 +231,10 @@ public actor BrewFormulaReleaseService {
         name: String, version: String, token: String?, kind: BrewOutdatedFormula.Kind
     ) async -> FormulaRelease {
         let dedicated = DedicatedNotes(name: name)
+        if case .qemu? = dedicated, kind == .formula,
+           let qemu = BrewQEMUChangelog(version: Self.upstreamVersion(version)) {
+            return await qemu.release(session: session)
+        }
         if let notes = dedicated?.resolve(for: version, kind: kind) {
             let fallbackPage = notes.missingNotesPage ?? notes.page
             var request = URLRequest(url: notes.source)
@@ -312,7 +337,7 @@ public actor BrewFormulaReleaseService {
         do {
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
             let stored = Stored(release: onDisk, parserGeneration: Changelog.parserGeneration,
-                                dedicatedSource: DedicatedNotes(name: name)?.resolve(for: version, kind: kind)?.source,
+                                dedicatedSource: DedicatedNotes(name: name)?.cacheSource(for: version, kind: kind),
                                 formulaRoutingGeneration: Self.formulaRoutingGeneration)
             try JSONEncoder().encode(stored).write(to: file, options: .atomic)
         } catch {

@@ -67,6 +67,23 @@ struct BrewTraditionalChangelogTests {
                - Allow creating a GdkPixbuf instance without any property [Federico Mena
                  Quintero, #91]
               """),
+        .init(formula: .gdkPixbuf, version: "2.43.2", date: nil,
+              items: ["Like this: meson configure -Dpng=disabled Note that this change has some potential for fallout."], text: """
+              2.43.2 (development)
+              ===
+
+              - Like this:
+
+                meson configure -Dpng=disabled
+
+                Note that this change has some potential for fallout.
+              """),
+        .init(formula: .pango, version: "1.55.0", date: "26-11-2024",
+              items: ["Support Unicode 16"], text: """
+              Overview of changes in 1.55, 26-11-2024
+              =======================================
+              - Support Unicode 16
+              """),
         .init(formula: .pango, version: "1.40.14", date: nil,
               items: ["Fix char break problem introduced in 1.40.13 (#789625)", "Add tests for char breaking"], text: """
               Overview of changes between 1.40.13 and 1.40.14

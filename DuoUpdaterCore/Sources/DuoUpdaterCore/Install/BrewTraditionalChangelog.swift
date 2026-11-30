@@ -64,7 +64,10 @@ extension BrewCLIChangelog {
             header = exact + #"(?:[ \t]+\([^)\r\n]+\))?"#
         } else {
             let prefix = self == .glib ? "in GLib " : #"(?:in |between [0-9]+(?:\.[0-9]+)+ and )"#
-            header = "Overview of changes " + prefix + exact + #"(?:,[ \t]+(?<date>[0-9-]+))?"#
+            let label = self == .pango && version.hasSuffix(".0")
+                ? NSRegularExpression.escapedPattern(for: String(version.dropLast(2))) + #"(?:\.0)?"#
+                : exact
+            header = "Overview of changes " + prefix + label + #"(?:,[ \t]+(?<date>[0-9-]+))?"#
         }
         let nestedList = #":[ \t]*\r?\n[ \t]+[-*][ \t]"#
         return recipe(
@@ -72,7 +75,7 @@ extension BrewCLIChangelog {
             like: #"(?m)^"# + header + #"[ \t]*\r?\n(?:=+[ \t]*\r?\n)?"#
                 + #"(?<body>.*?)(?=^Overview of changes |^[0-9]+\.[^\r\n]*\r?\n=|\z)"#,
             items: [#"(?m)^[ \t]*[-*][ \t]+(?![^\r\n]*"# + nestedList + #")(?<item>\S[^\r\n]*"#
-                + #"(?:\r?\n[ \t]+(?![ \t]|[-*][ \t])\S[^\r\n]*)*)"#],
+                + #"(?:\r?\n(?:[ \t]*\r?\n)*[ \t]+(?![ \t]|[-*][ \t])\S[^\r\n]*)*)"#],
             headings: #"(?m)^[-*][ \t]+(?<heading>[^\r\n]+?)(?="# + nestedList + ")",
             html: false, notFound: gnomeArchive)
     }

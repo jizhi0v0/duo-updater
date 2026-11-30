@@ -464,7 +464,24 @@ public struct MiseToolsAdapter: ManagerAdapter {
     }
 
     public func releaseNotes(for item: ManagedItem, force: Bool) async throws -> Changelog {
-        try await ManagedNotes.fetch(item.notes, force: force)
+        let notes = try await ManagedNotes.fetch(item.notes, force: force)
+        // The shared list no longer reaches older Prettier lines pinned in mise.
+        guard item.backend == "npm:prettier",
+              case .gitHubReleases(owner: "prettier", repo: "prettier", tagPrefix: "") = item.notes,
+              let version = item.latestWithinRequest ?? item.installed
+        else { return notes }
+        // An exact pin can already show the newer releases offered by a manual
+        // move. Only fetch the archived tag when the pane has no entries to show.
+        let ceiling = item.request?.kind == .exact ? item.latestOverall ?? version : version
+        guard CLIToolChangelog.relevant(notes, installed: item.installed, latest: ceiling) == nil else { return notes }
+        let source = ManagedItem.NotesSource.gitHubRelease(
+            owner: "prettier", repo: "prettier", tag: version, version: version)
+        do {
+            let exact = try await ManagedNotes.fetch(source, force: force)
+            return Changelog(entries: exact.entries + notes.entries, itemSyntax: notes.itemSyntax)
+        } catch CLIToolReleaseNotesError.http(404) {
+            return notes
+        }
     }
 
     /// `MiseUpdater`'s handoff (2026.10.5's words when mise found no token of

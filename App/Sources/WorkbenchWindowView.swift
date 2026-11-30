@@ -2971,7 +2971,8 @@ private struct FormulaDetailPane: View {
         case .loaded(let release):
             if let changelog = release.changelog {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let page = ChangelogURLPolicy.displayable(release.pageURL), page.host == "docs.gradle.org" {
+                    if let page = ChangelogURLPolicy.displayable(release.pageURL),
+                       BrewFormulaReleaseService.linksToOfficialNotes(for: formula.name) {
                         Link("Release Notes", destination: page)
                             .font(.caption)
                             .padding(.horizontal, 16)

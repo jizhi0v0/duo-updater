@@ -113,6 +113,42 @@ struct CargoAdapterTests {
 
     // MARK: the records
 
+    @Test func loadsKnownReleaseSourcesFromCargoProvenance() async throws {
+        let host = try FakeHost()
+        host.files[Self.root + "/.crates.toml"] = Data("""
+        [v1]
+        "hexyl 0.17.0 (git+https://github.com/sharkdp/hexyl?tag=v0.17.0#6ecc29b9)" = ["hexyl"]
+        "tuic-client 1.0.0 (path+file:///checkout/tuic-client)" = ["tuic-client"]
+        """.utf8)
+        let manifest = "/checkout/tuic-client/Cargo.toml"
+        host.files[manifest] = Data("""
+        [package]
+        name = "tuic-client"
+        repository = "https://github.com/EAimTY/tuic"
+        """.utf8)
+
+        let adapter = Self.adapter(host)
+        let scan = await adapter.scan()
+        let hexyl = try #require(scan.items.first { $0.key == "hexyl" })
+        let tuic = try #require(scan.items.first { $0.key == "tuic-client" })
+        #expect(hexyl.notes == .gitHubRelease(owner: "sharkdp", repo: "hexyl", tag: "v0.17.0", version: "0.17.0"))
+        #expect(tuic.notes == .gitHubRelease(owner: "tuic-protocol", repo: "tuic",
+                                          tag: "tuic-client-1.0.0", version: "1.0.0"))
+        #expect(ManagedCheck.releaseNotesKey(tuic).hasSuffix("|tuic-protocol/tuic@tuic-client-1.0.0"))
+
+        host.files[manifest] = Data("""
+        [package]
+        name = "tuic-client"
+        repository = "https://github.com/another-owner/tuic"
+        [package.metadata]
+        repository = "https://github.com/tuic-protocol/tuic"
+        """.utf8)
+        let rescanned = await adapter.scan()
+        let fork = try #require(rescanned.items.first { $0.key == "tuic-client" })
+        #expect(fork.notes == nil)
+        #expect(rescanned.states[fork.identity] != scan.states[tuic.identity])
+    }
+
     /// v1 names every package, its binaries on one line or several; v2 adds
     /// how it was built under the same key. Mutation: read bins from the first
     /// line only; take v2's keys as the list; read `rustc`'s first line.

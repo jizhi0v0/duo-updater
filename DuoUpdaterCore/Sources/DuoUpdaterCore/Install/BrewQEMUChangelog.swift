@@ -4,6 +4,7 @@ import Foundation
 /// release announcements. The tarball timestamp locates the announcement;
 /// the announcement itself must name the exact requested release.
 struct BrewQEMUChangelog {
+    private static let blogFeed = URL(string: "https://www.qemu.org/feed.xml")!
     static let downloads = URL(string: "https://www.qemu.org/download/#source")!
     let version: String
     let archive: URL
@@ -18,19 +19,30 @@ struct BrewQEMUChangelog {
 
     func release(session: URLSession) async -> FormulaRelease {
         let fallback = FormulaRelease(changelog: nil, pageURL: Self.downloads)
-        guard let (_, head) = await response(archive, method: "HEAD", session: session),
-              let timestamp = ReleaseDate.parse(head.value(forHTTPHeaderField: "Last-Modified"))
+        if !isPatch,
+           let (feed, _) = await response(Self.blogFeed, session: session),
+           let page = blogPage(in: String(decoding: feed, as: UTF8.self)),
+           let release = await blogRelease(page, session: session) {
+            return release
+        }
+
+        guard !Task.isCancelled,
+              let (_, head) = await response(archive, method: "HEAD", session: session),
+              let timestamp = ReleaseDate.publishedFields(from: head.value(forHTTPHeaderField: "Last-Modified")).publishedAt
         else { return fallback }
 
-        let date = timestamp.formatted(.iso8601.year().month().day().dateSeparator(.dash))
         if !isPatch {
-            let path = date.replacingOccurrences(of: "-", with: "/")
+            // The feed is recent. Older release posts can appear a day after
+            // the archive was staged.
             let slug = version.replacingOccurrences(of: ".", with: "-")
-            let page = URL(string: "https://www.qemu.org/\(path)/qemu-\(slug)/")!
-            guard let (data, _) = await response(page, session: session),
-                  let changelog = await offCooperativePool({ blogNotes(String(decoding: data, as: UTF8.self)) })
-            else { return fallback }
-            return FormulaRelease(changelog: changelog, pageURL: page)
+            let style = Date.ISO8601FormatStyle().year().month().day().dateSeparator(.dash)
+            for day in [timestamp, timestamp.addingTimeInterval(86_400)] {
+                guard !Task.isCancelled else { return fallback }
+                let path = day.formatted(style).replacingOccurrences(of: "-", with: "/")
+                let page = URL(string: "https://www.qemu.org/\(path)/qemu-\(slug)/")!
+                if let result = await blogRelease(page, session: session) { return result }
+            }
+            return fallback
         }
 
         // An announcement can reach the archive on the day after the tarball.
@@ -79,6 +91,23 @@ struct BrewQEMUChangelog {
             + #"\s*</h2>.*?<pre\b[^>]*>.*?^Changelog \([^\r\n]*\):[ \t]*\r?$\n(?<body>.*?)(?=</pre>)"#,
             items: [#"(?m)^[0-9a-f]{7,40}(?: [0-9a-f]{7,40})? [^\r\n]+:[ \t]*\r?$\n"#
                 + #"[ \t]+(?!Update version for )(?<item>\S[^\r\n]*(?:\r?\n(?![0-9a-f]{7,40} |[ \t]*\r?$)[^\r\n]+)*)"#])
+    }
+
+    func blogPage(in feed: String) -> URL? {
+        let slug = version.replacingOccurrences(of: ".", with: "-")
+        let pattern = #"<id>(/[0-9]{4}/[0-9]{2}/[0-9]{2}/qemu-"# + slug + #")/?</id>"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: feed, range: NSRange(feed.startIndex..., in: feed)),
+              let path = Range(match.range(at: 1), in: feed)
+        else { return nil }
+        return URL(string: "https://www.qemu.org" + feed[path] + "/")
+    }
+
+    private func blogRelease(_ page: URL, session: URLSession) async -> FormulaRelease? {
+        guard let (data, _) = await response(page, session: session),
+              let changelog = await offCooperativePool({ blogNotes(String(decoding: data, as: UTF8.self)) })
+        else { return nil }
+        return FormulaRelease(changelog: changelog, pageURL: page)
     }
 
     func blogNotes(_ html: String) -> Changelog? {

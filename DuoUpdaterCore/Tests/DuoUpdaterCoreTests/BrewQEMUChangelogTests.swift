@@ -40,6 +40,12 @@ struct BrewQEMUChangelogTests {
 
     @Test func parsesSeriesReleaseHighlightsAndHandlesMonthBoundary() throws {
         let qemu = try #require(BrewQEMUChangelog(version: "11.1.0"))
+        let feed = """
+        <entry><id>/2026/04/22/qemu-11-0-0</id></entry>
+        <entry><id>/2026/08/11/qemu-11-1-0</id></entry>
+        <entry><id>/2026/09/01/qemu-11-1-01</id></entry>
+        """
+        #expect(qemu.blogPage(in: feed)?.absoluteString == "https://www.qemu.org/2026/08/11/qemu-11-1-0/")
         let html = """
         <h1>QEMU version 11.1.0 released</h1>
         <div class="posted">11 Aug 2026</div>
@@ -54,7 +60,7 @@ struct BrewQEMUChangelogTests {
         #expect(log.entries.first?.items == ["UFS support", "GUI improvements"])
         #expect(BrewQEMUChangelog(version: "11.1.0/elsewhere") == nil)
         #expect(BrewQEMUChangelog.archiveMonths(try #require(ReleaseDate.parse("Sat, 31 Oct 2026 21:38:50 GMT"))) == ["2026-10", "2026-11"])
-        #expect(BrewQEMUChangelog.archiveMonths(try #require(ReleaseDate.parse("2026-10-29"))) == ["2026-10"])
+        #expect(BrewQEMUChangelog.archiveMonths(try #require(ReleaseDate.parse("Thu, 29 Oct 2026 01:20:05 GMT"))) == ["2026-10"])
         #expect(BrewFormulaReleaseService.hasDedicatedNotes(for: "qemu"))
         #expect(!BrewFormulaReleaseService.prefetchesUncachedNotes(for: "qemu"))
     }

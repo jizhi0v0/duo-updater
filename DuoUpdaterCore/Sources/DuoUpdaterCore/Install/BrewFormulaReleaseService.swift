@@ -240,26 +240,33 @@ public actor BrewFormulaReleaseService {
             var request = URLRequest(url: notes.source)
             request.cachePolicy = URLRequest.versionFeedCachePolicy
             request.timeoutInterval = 30
-            request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-            guard let (data, response) = try? await session.countedData(for: request, purpose: .changelog),
-                  let http = response as? HTTPURLResponse else {
-                return FormulaRelease(changelog: nil, pageURL: fallbackPage)
+            // These raw-text endpoints answer browser identities with a
+            // challenge page or HTTP 403. Use the same app identity as GitHub.
+            switch dedicated {
+            case .project(.potrace)?, .project(.iperf)?, .project(.poppler)?, .project(.socat)?:
+                request.setValue("DuoUpdater/0.1", forHTTPHeaderField: "User-Agent")
+            default:
+                request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
             }
-            guard (200..<300).contains(http.statusCode) else {
-                let page = http.statusCode == 404 ? notes.notFoundPage ?? fallbackPage : fallbackPage
-                return FormulaRelease(changelog: nil, pageURL: page)
+            var unavailablePage = fallbackPage
+            if let (data, response) = try? await session.countedData(for: request, purpose: .changelog),
+               let http = response as? HTTPURLResponse {
+                if (200..<300).contains(http.statusCode),
+                   let changelog = await offCooperativePool({ notes.parse(String(decoding: data, as: UTF8.self)) }) {
+                    return FormulaRelease(changelog: changelog, pageURL: notes.page)
+                }
+                if http.statusCode == 404 {
+                    unavailablePage = notes.notFoundPage ?? fallbackPage
+                }
             }
-            let changelog = await offCooperativePool {
-                notes.parse(String(decoding: data, as: UTF8.self))
-            }
-            if changelog == nil, case .project(.bun)? = dedicated {
+            if case .project(.bun)? = dedicated, !Task.isCancelled {
                 let upstream = Self.upstreamVersion(version)
                 let ref = GitHubRef(owner: "oven-sh", repo: "bun", tag: "bun-v" + upstream)
                 return await githubRelease(
                     ref, version: upstream, token: token, skipSections: ["Contributors"],
                     prepareBody: BrewCLIChangelog.bunGitHubNotesBody)
             }
-            return FormulaRelease(changelog: changelog, pageURL: changelog == nil ? fallbackPage : notes.page)
+            return FormulaRelease(changelog: nil, pageURL: unavailablePage)
         }
         if kind == .cask {
             guard name == "codex", CodexRelease.isVersion(version) else {

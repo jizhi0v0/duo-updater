@@ -42,16 +42,7 @@ enum BrewCLIChangelog: String {
         case .openJDK:
             return openJDKDocument(version: version, exact: exact)
         case .socat:
-            let tag = "refs/tags/tag-\(version)"
-            let repo = "https://repo.or.cz/socat.git"
-            return recipe(
-                "\(repo)/blob_plain/\(tag):/CHANGES",
-                page: "\(repo)/blob/\(tag):/CHANGES", version: version,
-                like: #"(?m)^#{3,}[ \t]+V[ \t]+"# + exact
-                    + #":[ \t]*\r?$\n(?<body>.*?)(?=^#{3,}[ \t]+V[ \t]+|\z)"#,
-                items: [#"(?m)^[ \t]+(?<item>\S[^\r\n]*(?:\r?\n[ \t]+\S[^\r\n]*)*)"#],
-                headings: #"(?m)^(?<heading>[A-Za-z][A-Za-z &/-]*):[ \t]*\r?$"#,
-                html: false, notFound: repo)
+            return socatDocument(version: version, exact: exact)
         case .bun:
             return bunDocument(version: version)
         case .ffmpeg:
@@ -125,6 +116,30 @@ enum BrewCLIChangelog: String {
 
     private static let listItem = #"<li\b[^>]*>(?<item>.*?)(?=<li\b|</li>|</ul>)"#
     private static let paragraph = #"<p\b[^>]*>(?<item>.*?)</p>"#
+
+    private func socatDocument(version: String, exact: String) -> BrewChangelogDocument {
+        // Debian Sources mirrors the upstream CHANGES file verbatim. The
+        // project's HTTPS Git server gives URLSession a browser challenge.
+        let address = "https://sources.debian.org/src/socat/latest/CHANGES/"
+        let notes = recipe(
+            address, version: version,
+            like: #"(?m)^#{3,}[ \t]+V[ \t]+"# + exact
+                + #":[ \t]*$\n(?<body>.*?)(?=^#{3,}[ \t]+V[ \t]+|\z)"#,
+            items: [#"(?m)^[ \t]+(?<item>\S[^\r\n]*(?:\n[ \t]+\S[^\r\n]*)*)"#],
+            headings: #"(?m)^(?<heading>[A-Za-z][A-Za-z &/-]*):[ \t]*$"#,
+            html: false, missingNotes: "https://sources.debian.org/src/socat/")
+        return BrewChangelogDocument(
+            source: notes.source, page: notes.page, missingNotesPage: notes.missingNotesPage
+        ) { html in
+            let pattern = #"(?s)<code\b[^>]*\bid="sourcecode"[^>]*>(?<text>.*?)</code>"#
+            guard let regex = try? NSRegularExpression(pattern: pattern),
+                  let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+                  let text = Range(match.range(withName: "text"), in: html)
+            else { return nil }
+            let plain = ChangelogExtractor.decodeHTMLEntities(ChangelogExtractor.stripTags(String(html[text])))
+            return notes.parse(plain.replacingOccurrences(of: "\r\n", with: "\n"))
+        }
+    }
 
     private func bunDocument(version: String) -> BrewChangelogDocument {
         // The 1.x series releases use a short blog slug. 0.x retains the

@@ -2,6 +2,16 @@
 
 Esta es la traducción al español del archivo CHANGELOG.md. La versión en inglés es la autoridad en caso de discrepancias. Los números de versión no incluidos aquí se mostrarán automáticamente en inglés en la ventana de Novedades.
 
+## 0.5.34
+
+**Los gestores de CLI aparecen junto a las herramientas que administran.** Encontrarás uv junto a sus instalaciones de Python, y grupos para mise, nvm y Rust que se actualizan tras instalar una actualización.
+
+**Codex CLI mantiene el canal alfa si tienes instalada esa edición.** Las instalaciones independientes de Codex, uv, Atuin, TerminalMac y Junie también pueden detectar actualizaciones aunque los registros de versión locales no coincidan.
+
+**Ahora puedes actualizar el comando independiente nui de NanoUI.**
+
+**Consulta más notas oficiales de versión en el panel de trabajo, incluidas las de CPython, Cursor CLI, Gradle y herramientas instaladas con Homebrew.**
+
 ## 0.5.33
 
 **Las flechas de la barra de menús giran mientras DuoUpdater busca actualizaciones.** Al terminar, vuelve a mostrarse el número de actualizaciones pendientes. Puedes desactivar la animación en los ajustes generales.

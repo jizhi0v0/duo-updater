@@ -19,6 +19,16 @@ release note is debugging our code:
 
 Versions before 0.3.80 are the old long-form style; leave them as shipped.
 
+## 0.5.34
+
+**CLI managers now appear alongside the tools they manage.** Find uv beside its Python installations, and see related mise, nvm and Rust tools together. The group refreshes after an update.
+
+**Codex CLI follows the installed alpha channel.** DuoUpdater can also recover updates when local version records fall out of sync for standalone Codex, uv, Atuin, TerminalMac and Junie.
+
+**DuoUpdater now supports the standalone NanoUI command, nui.**
+
+**Read more official release notes in the Workbench, including notes for CPython, Cursor CLI, Gradle and tools installed with Homebrew.**
+
 ## 0.5.33
 
 **The menu bar arrows spin while DuoUpdater checks for updates.** The pending count returns when the check finishes. You can turn the animation off in General settings.

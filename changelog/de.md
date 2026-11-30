@@ -2,6 +2,16 @@
 
 Dies ist eine deutsche Übersetzung von `CHANGELOG.md`. Die englische Fassung ist maßgeblich; frühere Versionen, die hier nicht aufgeführt sind, fallen automatisch auf Englisch zurück.
 
+## 0.5.34
+
+**CLI-Manager und ihre Werkzeuge erscheinen jetzt zusammen.** uv steht neben seinen Python-Installationen. Auch mise, nvm und Rust haben eigene Gruppen, die nach einem Update aktualisiert werden.
+
+**Codex CLI bleibt bei einer Alpha-Installation auf dem Alpha-Kanal.** Für eigenständig installierte Versionen von Codex, uv, Atuin, TerminalMac und Junie werden Updates auch bei abweichenden lokalen Versionsangaben erkannt.
+
+**Der eigenständige NanoUI-Befehl nui wird jetzt unterstützt.**
+
+**Die Werkbank zeigt mehr offizielle Versionshinweise, unter anderem für CPython, Cursor CLI, Gradle und über Homebrew installierte Werkzeuge.**
+
 ## 0.5.33
 
 **Während der Updatesuche drehen sich die Pfeile in der Menüleiste.** Danach wird wieder die Anzahl der ausstehenden Updates angezeigt. Die Animation lässt sich in den allgemeinen Einstellungen deaktivieren.

@@ -2,6 +2,16 @@
 
 Questa è la traduzione di `CHANGELOG.md`. In caso di differenze fa fede la versione inglese. Le versioni non elencate qui vengono mostrate automaticamente in inglese.
 
+## 0.5.34
+
+**I gestori CLI sono ora raggruppati con gli strumenti che gestiscono.** Trovi uv accanto alle sue installazioni Python e gruppi dedicati a mise, nvm e Rust. I gruppi si aggiornano dopo ogni aggiornamento.
+
+**Codex CLI mantiene il canale alfa se hai installato questa edizione.** Le installazioni autonome di Codex, uv, Atuin, TerminalMac e Junie possono rilevare gli aggiornamenti anche quando i dati locali sulla versione non coincidono.
+
+**Ora è supportato il comando autonomo nui di NanoUI.**
+
+**Nell’area di lavoro puoi leggere più note di rilascio ufficiali, incluse quelle di CPython, Cursor CLI, Gradle e degli strumenti installati con Homebrew.**
+
 ## 0.5.33
 
 **Le frecce nella barra dei menu ruotano durante la ricerca di aggiornamenti.** Al termine ricompare il numero di aggiornamenti in sospeso. Puoi disattivare l’animazione nelle impostazioni generali.

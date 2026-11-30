@@ -1,0 +1,118 @@
+import Foundation
+import Testing
+@testable import DuoUpdaterCore
+
+struct GradleChangelogTests {
+    // Trimmed from the official 9.9.2 and 9.9.0 release notes.
+    private static let patch = """
+    <title>Gradle 9.9.2 Release Notes</title>
+    <h1>Gradle Release Notes</h1>
+    <p>Gradle 9.9.2 is the second patch release for Gradle 9.9.0 (released <a href="https://gradle.org/releases/">2026-11-19</a>).</p>
+    <p>This release addresses four security vulnerabilities:</p>
+    <ul>
+      <li><a href="https://github.com/gradle/gradle/security/advisories/GHSA-4mf6-7pm2-6wm8">SFTP repositories do not verify host keys</a> - 8.9 High</li>
+    </ul>
+    <p>The following issues were resolved:</p>
+    <ul>
+      <li><a href="https://github.com/gradle/gradle/issues/36332"><code>GenerateModuleMetadata</code> / <code>GenerateMavenPom</code> triggers slow graph traversal during configuration cache serialisation with <code>fromResolutionResult()</code></a></li>
+    </ul>
+    <p>Issues fixed in the first patch release:</p>
+    <ul>
+      <li><a href="https://github.com/gradle/gradle/issues/39685">KotlinNativeBundleArtifactsTypes deprecation</a></li>
+    </ul>
+    <hr>
+    <p>In this release, Kotlin DSL scripts benefit from <a href="#performance-improvements">incremental compilation</a>.</p>
+    """
+
+    @Test func extractsOnlyTheRequestedPatch() throws {
+        let changelog = try #require(GradleChangelog.parse(Self.patch, version: "9.9.2"))
+        let entry = try #require(changelog.entries.first)
+        #expect(changelog.entries.count == 1)
+        #expect(entry.version == "9.9.2")
+        #expect(entry.date == "2026-11-19")
+        #expect(entry.items.count == 2)
+        #expect(entry.items.first == "SFTP repositories do not verify host keys - 8.9 High")
+        #expect(entry.items.last?.hasPrefix("GenerateModuleMetadata / GenerateMavenPom") == true)
+        #expect(entry.content.contains(.heading("The following issues were resolved")))
+        #expect(GradleChangelog.parse(Self.patch, version: "9.9.1") == nil)
+    }
+
+    @Test func extractsFeatureReleaseHighlightsWithoutNavigation() throws {
+        let html = """
+        <title>Gradle 9.9.0 Release Notes</title>
+        <h1>Gradle Release Notes</h1>
+        <p>We are excited to announce Gradle 9.9.0 (released <a href="https://gradle.org/releases/">2026-11-06</a>).</p>
+        <p>In <a href="#cli-logging-and-problem-reporting">CLI, logging, and problem reporting</a>, the Problems API groups problems by area, such as <code>Compilation &gt; Java</code>.</p>
+        <p>We would like to thank the following community members for their contributions to this release of Gradle.</p>
+        <p>Be sure to check out the <a href="https://roadmap.gradle.org">public roadmap</a>.</p>
+        <section class="table-of-contents">
+          <h2>Table Of Contents</h2>
+          <ul><li><a href="#upgrade-instructions">Upgrade instructions</a></li></ul>
+        </section>
+        """
+        let changelog = try #require(GradleChangelog.parse(html, version: "9.9.0"))
+        #expect(changelog.entries.count == 1)
+        #expect(changelog.entries.first?.date == "2026-11-06")
+        #expect(changelog.entries.first?.items == [
+            "In CLI, logging, and problem reporting, the Problems API groups problems by area, such as Compilation > Java."
+        ])
+    }
+
+    @Test func readsOlderReleaseWithoutPublicationDate() throws {
+        let html = """
+        <title>Gradle 7.6.4 Release Notes</title>
+        <h1>Gradle Release Notes</h1>
+        <h3 class="releaseinfo">Version 7.6.4</h3>
+        <p>The Gradle team is excited to announce Gradle 7.6.4.</p>
+        <p>This release addresses security vulnerabilities:</p>
+        <ul><li>Apache Ant insecure temporary file vulnerability</li></ul>
+        <p>Issues fixed in the third patch release:</p>
+        <ul><li>Backport cgroups fix to 7.6.x</li></ul>
+        """
+        let entry = try #require(GradleChangelog.parse(html, version: "7.6.4")?.entries.first)
+        #expect(entry.date == nil)
+        #expect(entry.items == ["Apache Ant insecure temporary file vulnerability"])
+    }
+
+    private final class Document: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() {
+            guard let url = request.url else { return }
+            let found = url.absoluteString == "https://docs.gradle.org/9.9.2/release-notes.html"
+            let response = HTTPURLResponse(url: url, statusCode: found ? 200 : 404, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            if found { client?.urlProtocol(self, didLoad: Data(GradleChangelogTests.patch.utf8)) }
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        override func stopLoading() {}
+    }
+
+    @Test func routesFormulaVersionAndReplacesCachedHomepage() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [Document.self]
+        let session = URLSession(configuration: configuration)
+        let service = BrewFormulaReleaseService(session: session, cacheDirectory: directory)
+        let version = "9.9.2_1"
+        let old = FormulaRelease(changelog: nil, pageURL: URL(string: "https://gradle.org/"))
+        await service.persist(old, name: "gradle", version: version)
+        let file = try #require(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        json.removeValue(forKey: "dedicatedSource")
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+
+        let release = await service.release(for: "gradle", version: version, token: nil)
+        #expect(release.pageURL?.absoluteString == "https://docs.gradle.org/9.9.2/release-notes.html")
+        #expect(release.changelog?.entries.first?.version == "9.9.2")
+        #expect(await service.cached(for: "gradle", version: version) == release)
+        #expect(!BrewFormulaReleaseService.hasCaskNotes(for: "gradle"))
+        #expect(!BrewFormulaReleaseService.hasDedicatedNotes(for: "other/tap/gradle"))
+
+        let missing = await service.release(for: "gradle", version: "9.9.3", token: nil)
+        #expect(missing.changelog == nil)
+        #expect(missing.pageURL?.absoluteString == "https://docs.gradle.org/9.9.3/release-notes.html")
+        #expect(await service.cached(for: "gradle", version: "9.9.3") == nil)
+    }
+}

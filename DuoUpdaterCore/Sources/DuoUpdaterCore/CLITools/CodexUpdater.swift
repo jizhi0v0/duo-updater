@@ -1,39 +1,7 @@
 import Foundation
 
-/// Runs the one-click update a Codex status offers — the vendor's standalone
-/// installer, which is what `codex update` runs on this kind of install — and
-/// checks what it left.
-///
-/// `status.oneClick` is the documented
-/// `curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh`;
-/// this runs its equivalent without the pipe: it fetches the script itself (TLS,
-/// the whole body or an error) into a private temporary directory and runs
-/// `/bin/sh <file>`, so a download cut short can never run as half a script.
-/// What the script does, from `install.sh` at `rust-v0.160.0` (read 2026-10-04):
-/// - resolves `latest` from `releases.openai.com/codex/channels/latest` (GitHub
-///   Releases as the fallback), then takes `install.lock` (`CodexActivity`);
-/// - downloads `codex-package_SHA256SUMS`, checks it against the digest the
-///   release metadata gives for it, then downloads
-///   `codex-package-<target>.tar.gz` (130 MB for aarch64 0.160.0) and checks it
-///   against that file — `curl --max-time 300` from releases.openai.com, then a
-///   retry from GitHub without a time limit;
-/// - extracts into `releases/.staging.<name>.$$`, renames it into
-///   `releases/<version>-<target>`, runs the new binary's `--version` to confirm
-///   it, and swaps `current` and `~/.local/bin/codex` by rename;
-/// - appends `~/.local/bin` to a shell profile unless it is already on `PATH`, and
-///   offers to uninstall an npm or Homebrew Codex it finds first on `PATH` —
-///   which is why the child's `PATH` starts with the launcher's directory: the
-///   installer then sees its own launcher and does neither. `CODEX_NON_INTERACTIVE`
-///   answers every prompt no.
-///
-/// Gates asked again here, because they can change between the check and the
-/// click: an installer running (`CodexActivity`), Codex's own
-/// `check_for_update_on_startup`, the install itself — the same launcher, release
-/// and Team-ID-signed binary — and the channel, which must still name a version
-/// newer than the installed one: the installer installs whatever `latest` names,
-/// newer or not. Afterwards the install is read again: it must have moved to a
-/// newer release whose binary carries OpenAI's Developer ID — anything else is
-/// `.failed`, never `.updated`.
+/// Runs the vendor installer with the exact version shown in the offer after
+/// rechecking channel, ownership, signature, update settings and activity.
 public struct CodexUpdater: Sendable {
 
     /// The installer's file name.
@@ -127,17 +95,20 @@ public struct CodexUpdater: Sendable {
                 message: "not run: \(now.binary ?? install.path) is not signed by OpenAI (Team \(CodexScanner.teamIdentifier))",
                 output: "")
         }
-        // Never downgrade: what the installer will install is what `latest`
-        // names now, not what it named at the check.
+        let alpha = CodexRelease.isAlpha(before)
+        let channel = alpha ? "alpha" : "latest"
+        guard let offered = status.latestVersion, CodexRelease.isVersion(offered),
+              CodexRelease.isAlpha(offered) == alpha else { return .notOffered }
         do {
-            let newest = try await check.latest(target)
+            let newest = try await check.latest(target, alpha)
             guard CodexRelease.compare(before, newest) == .orderedAscending else {
-                return .failed(
-                    message: "not run: Codex's latest channel now names \(newest), not a version newer than \(before)",
-                    output: "")
+                return .failed(message: "not run: Codex's \(channel) channel now names \(newest), not a version newer than \(before)", output: "")
+            }
+            guard newest == offered else {
+                return .failed(message: "Codex's \(channel) channel changed. Check for updates again.", output: "")
             }
         } catch {
-            return .failed(message: "not run: could not read Codex's latest channel: \(error)", output: "")
+            return .failed(message: "not run: could not read Codex's \(channel) channel: \(error)", output: "")
         }
 
         let script: Data
@@ -169,7 +140,7 @@ public struct CodexUpdater: Sendable {
         // Its `mktemp -d` lands here, and goes with the directory.
         environment["TMPDIR"] = directory.path + "/"
         let run = await CLIToolCommandRunner.run(
-            CLIToolCommand(executable: "/bin/sh", arguments: [file.path], pathPrefix: command.pathPrefix),
+            CLIToolCommand(executable: "/bin/sh", arguments: [file.path, "--release", offered], pathPrefix: command.pathPrefix),
             environment: environment, deadline: deadline, progress: progress)
         let outcome: ChildProcess.Outcome
         switch run.result {
@@ -184,6 +155,9 @@ public struct CodexUpdater: Sendable {
         }
 
         let after = await offCooperativePool { scanner.scan().first.map(scanner.withSignature) }
+        if let version = after?.version, version != offered, CodexRelease.compare(version, before) == .orderedDescending {
+            return .failed(message: "The installer did not select the requested Codex version.", output: run.text)
+        }
         return Self.verdict(after: after, before: before, output: run.text)
     }
 

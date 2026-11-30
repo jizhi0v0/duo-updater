@@ -82,7 +82,7 @@ final class CodexSandbox {
 @Suite struct CodexTests {
 
     static func check(_ latest: String = "0.160.0") -> CodexCheck {
-        CodexCheck(latest: { _ in latest })
+        CodexCheck(latest: { _, _ in latest })
     }
 
     static func status(
@@ -264,8 +264,27 @@ final class CodexSandbox {
         #expect(status.channel == "latest")
         #expect(status.withheld == nil)
         let command = try #require(status.oneClick)
-        #expect(command.display == "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh")
+        #expect(command.display == "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh -s -- --release 0.160.0")
         #expect(command.pathPrefix == box.home.path + "/.local/bin")
+    }
+
+    @Test func alphaQueriesPublishedTagsAndPinsTheOffer() async throws {
+        let box = try CodexSandbox()
+        try box.install("0.160.0-alpha.9")
+        let release = CodexRelease(fetch: { url in
+            if url == CodexChangelog.tags {
+                let versions = ["1.0.0", "0.160.0-alpha.9", "0.160.0-alpha.10", "0.160.0-alpha.11"]
+                return (try JSONSerialization.data(withJSONObject: versions.map { ["ref": "refs/tags/rust-v" + $0] }), 200)
+            }
+            if url.absoluteString == CodexChangelog.api + "0.160.0-alpha.11" { return (Data(), 404) }
+            #expect(url.absoluteString == CodexChangelog.api + "0.160.0-alpha.10")
+            return (Self.channel(tag: "rust-v0.160.0-alpha.10"), 200)
+        })
+        let install = try #require(box.scanner.scan().first)
+        let status = await CodexCheck(release: release).status(of: box.scanner.withSignature(install), settings: CodexSettings(), busy: nil)
+        #expect(status.channel == "alpha")
+        #expect(status.latestVersion == "0.160.0-alpha.10")
+        #expect(status.oneClick?.arguments.suffix(2) == ["--release", "0.160.0-alpha.10"])
     }
 
     /// Mutations: offer a click to `.ahead`; compare with the shared comparator,
@@ -276,12 +295,12 @@ final class CodexSandbox {
         #expect(try await Self.status(box).state == .upToDate)
         let alpha = try CodexSandbox()
         try alpha.install("0.162.0-alpha.12")
-        let ahead = try await Self.status(alpha)
+        let ahead = try await Self.status(alpha, latest: "0.162.0-alpha.11")
         #expect(ahead.state == .ahead)
         #expect(ahead.oneClick == nil)
         let beforeRelease = try CodexSandbox()
         try beforeRelease.install("0.160.0-alpha.6")
-        #expect(try await Self.status(beforeRelease).state == .updateAvailable)
+        #expect(try await Self.status(beforeRelease, latest: "0.160.0-alpha.10").state == .updateAvailable)
     }
 
     /// Mutations: drop any one gate.
@@ -303,7 +322,7 @@ final class CodexSandbox {
         let off = try await Self.status(box, settings: CodexSettings(checkForUpdates: false))
         #expect(off.withheld == .autoUpdateOff)
         #expect(off.oneClick == nil)
-        #expect(off.manualCommand?.display == "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh")
+        #expect(off.manualCommand?.display == "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh -s -- --release 0.160.0")
 
         let busy = try await Self.status(box, busy: .installer(nil))
         #expect(busy.withheld == .busy)
@@ -328,7 +347,7 @@ final class CodexSandbox {
         let ok = try CodexSandbox()
         try ok.install("0.143.0")
         let install = try #require(ok.scanner.scan().first.map(ok.scanner.withSignature))
-        let status = await CodexCheck(latest: { _ in throw CodexRelease.Failure.http(502) })
+        let status = await CodexCheck(latest: { _, _ in throw CodexRelease.Failure.http(502) })
             .status(of: install, settings: CodexSettings(), busy: nil)
         #expect(status.state == .unknown)
         #expect(status.withheld == .channelUnreadable)

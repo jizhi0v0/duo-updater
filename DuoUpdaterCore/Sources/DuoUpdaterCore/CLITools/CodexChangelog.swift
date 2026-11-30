@@ -1,6 +1,6 @@
 import Foundation
 
-/// Codex's release notes: the GitHub Release of each stable version, fetched one
+/// Codex's release notes: the GitHub Release of each version on the installed track, fetched one
 /// tag at a time.
 ///
 /// `openai/codex` keeps one GitHub Release per tag, `rust-v<version>`. A stable
@@ -12,7 +12,7 @@ import Foundation
 /// 2026-10-04), and each release object carries its 176 assets, so a page of 100
 /// is 2.3 MB. Instead one request lists the tags
 /// (`git/matching-refs/tags/rust-v`, 1,398 refs, ~42 KB gzipped, unpaginated),
-/// the stable ones are kept, and `releases/tags/rust-v<version>` (~26 KB) is asked
+/// same-track tags are kept, and `releases/tags/rust-v<version>` (~26 KB) is asked
 /// for the newest unseen versions up to `maximumRequests`, plus enough of the
 /// reader's own to make `minimum` — Junie's window (`JunieChangelog`). The PR list
 /// is skipped: it is the commit log, not notes. The token is `ChangelogService`'s.
@@ -42,19 +42,19 @@ public enum CodexChangelog {
         guard status == 200 else {
             throw CLIToolReleaseNotesError.status(status, rateLimitRemaining: remaining, url: tags)
         }
-        let versions = await offCooperativePool { stableVersions(data) }
+        let versions = await offCooperativePool { Self.versions(data, alpha: CodexRelease.isAlpha(installed)) }
         guard !versions.isEmpty else { throw CLIToolReleaseNotesError.noSections }
         return try await notes(versions: versions, installed: installed, latest: latest, force: force, fetch: fetch)
     }
 
-    /// The tags that are stable releases, as versions: `refs/tags/rust-v0.160.0`
-    /// → `0.160.0`; the alphas and betas are left out.
-    static func stableVersions(_ data: Data) -> [String] {
+    /// Valid Codex versions on the requested track, stripped of their Git tag prefix.
+    static func versions(_ data: Data, alpha: Bool = false) -> [String] {
         guard let refs = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
         return refs.compactMap { ref in
             guard let name = ref["ref"] as? String, name.hasPrefix("refs/tags/rust-v") else { return nil }
             let version = String(name.dropFirst("refs/tags/rust-v".count))
-            return !version.contains("-") && CodexRelease.isVersion(version) ? version : nil
+            guard CodexRelease.isVersion(version) else { return nil }
+            return (alpha ? CodexRelease.isAlpha(version) : !version.contains("-")) ? version : nil
         }
     }
 

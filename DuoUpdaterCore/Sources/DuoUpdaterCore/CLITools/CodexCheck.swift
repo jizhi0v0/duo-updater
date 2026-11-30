@@ -6,15 +6,8 @@ import Foundation
 /// 1. **Read from disk, never run** (`CodexScanner`). The release `current`
 ///    names must be the one its `codex-package.json` says, and the launcher must
 ///    be the installer's.
-/// 2. **Compared on `latest`**, the only channel the installer follows
-///    (`CodexRelease`), and only ever toward a newer version: the installer
-///    installs whatever `latest` names, so an alpha installed with
-///    `--release` reads as `.ahead` and gets no click.
-/// 3. **One-click is the vendor's documented update** — `codex update` on a
-///    standalone install runs exactly
-///    `curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh`
-///    (`UpdateAction::StandaloneUnix`, `rust-v0.160.0`). `CodexUpdater` runs its
-///    equivalent without the pipe.
+/// 2. Follow alpha for an installed alpha, and latest otherwise.
+/// 3. Pass the displayed alpha version to the standalone installer.
 /// 4. **The trust rule** (`CLIToolTrust`): the installer runs the installed
 ///    binary (`version_from_binary` on `current`), so the click is offered only
 ///    when that binary carries OpenAI's Team ID and no quarantine flag.
@@ -25,12 +18,12 @@ public struct CodexCheck: Sendable {
 
     public static let installer = URL(string: "https://chatgpt.com/codex/install.sh")!
 
-    typealias Latest = @Sendable (_ target: String) async throws -> String
+    typealias Latest = @Sendable (_ target: String, _ alpha: Bool) async throws -> String
 
     let latest: Latest
 
     public init(release: CodexRelease = CodexRelease()) {
-        self.init(latest: { try await release.latest(target: $0) })
+        self.init(latest: { try await release.latest(target: $0, alpha: $1) })
     }
 
     /// The seam tests use, so no verdict depends on the network.
@@ -45,14 +38,15 @@ public struct CodexCheck: Sendable {
     /// and leaves the user's shell profile alone (`add_to_path`, which otherwise
     /// appends to `~/.zprofile` when `~/.local/bin` is not on `PATH` — and a GUI
     /// app's `PATH` never has it).
-    static func command(launcher: String) -> CLIToolCommand {
+    static func command(launcher: String, release: String) -> CLIToolCommand {
         CLIToolCommand(
-            executable: "curl", arguments: ["-fsSL", installer.absoluteString, "|", "CODEX_NON_INTERACTIVE=1", "sh"],
+            executable: "curl", arguments: ["-fsSL", installer.absoluteString, "|", "CODEX_NON_INTERACTIVE=1", "sh", "-s", "--", "--release", release],
             pathPrefix: (launcher as NSString).deletingLastPathComponent)
     }
 
     public func status(of install: CodexInstall, settings: CodexSettings, busy: CodexActivity.Busy?) async -> CLIToolStatus {
-        let channel = CodexRelease.channelName
+        let alpha = CodexRelease.isAlpha(install.version)
+        let channel = alpha ? "alpha" : "latest"
         func verdict(
             _ state: CLIToolState, latest: String? = nil, oneClick: CLIToolCommand? = nil,
             note: String? = nil, withheld: CLIToolWithheld? = nil, manualCommand: CLIToolCommand? = nil
@@ -78,9 +72,9 @@ public struct CodexCheck: Sendable {
         }
         let newest: String
         do {
-            newest = try await latest(target)
+            newest = try await latest(target, alpha)
         } catch {
-            return verdict(.unknown, note: "could not read Codex's latest channel: \(error)", withheld: .channelUnreadable)
+            return verdict(.unknown, note: "could not read Codex's \(channel) channel: \(error)", withheld: .channelUnreadable)
         }
         let state: CLIToolState
         switch CodexRelease.compare(installed, newest) {
@@ -104,7 +98,7 @@ public struct CodexCheck: Sendable {
                     + (install.signature?.rawValue ?? "unchecked"),
                 withheld: .wrongSigner)
         }
-        let command = Self.command(launcher: install.path)
+        let command = Self.command(launcher: install.path, release: newest)
         if !settings.checkForUpdates {
             return verdict(
                 state, latest: newest, note: "check_for_update_on_startup is false: reported only",

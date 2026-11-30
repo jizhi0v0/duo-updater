@@ -1,29 +1,13 @@
 import Foundation
 
-/// What the standalone installer would install: the release its `latest`
-/// channel names.
-///
-/// `install.sh` (`rust-v0.160.0`) asks `https://releases.openai.com/codex/channels/latest`
-/// first (`resolve_release_from_releases`) and falls back to GitHub's
-/// `releases/latest` only when that fails. The answer is GitHub's release object
-/// re-hosted — `tag_name` and an `assets` array of `name`, `digest`
-/// (`sha256:<hex>`) and `browser_download_url` — and the installer takes the
-/// version out of `tag_name` (`rust-v<version>`). On 2026-10-04 it answered
-/// `rust-v0.160.0`, 176 assets, 52,514 bytes, `cache-control: public, max-age=300`
-/// and an `ETag`, so the version-feed cache policy revalidates. The channel
-/// carries stable releases only: the alphas (`0.162.0-alpha.12` the same day) are
-/// GitHub prereleases, which neither source names as latest.
-///
-/// The installer needs the release's `codex-package-<target>.tar.gz` and
-/// `codex-package_SHA256SUMS` (it falls back to the legacy npm tarball
-/// otherwise), so a channel without them for this Mac is not offered.
+/// Published standalone packages for the installed Codex track.
 public struct CodexRelease: Sendable {
 
-    public static let channel = URL(string: "https://releases.openai.com/codex/channels/latest")!
+    public static let channel = URL(string: "https://api.github.com/repos/openai/codex/releases/latest")!
 
-    /// The installer's own channel name: it installs `CODEX_RELEASE`, default
-    /// `latest`, and DuoUpdater never sets another.
-    public static let channelName = "latest"
+    static func isAlpha(_ version: String?) -> Bool {
+        version?.contains("-alpha") == true
+    }
 
     public enum Failure: Error, Equatable, CustomStringConvertible {
         case http(Int)
@@ -49,6 +33,9 @@ public struct CodexRelease: Sendable {
             var request = URLRequest(url: url)
             request.cachePolicy = URLRequest.versionFeedCachePolicy
             request.timeoutInterval = 15
+            if let token = await ChangelogService.gitHubToken() {
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            }
             let (data, response) = try await session.countedData(for: request, purpose: .versionCheck)
             return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
         })
@@ -59,15 +46,34 @@ public struct CodexRelease: Sendable {
         self.fetch = fetch
     }
 
-    /// The version `latest` names, for `target`.
-    public func latest(target: String) async throws -> String {
+    public func latest(target: String, alpha: Bool = false) async throws -> String {
+        if alpha {
+            let (refs, status) = try await fetch(CodexChangelog.tags)
+            guard status == 200 else { throw Failure.http(status) }
+            let versions = await offCooperativePool {
+                CodexChangelog.versions(refs, alpha: true).sorted { Self.compare($0, $1) == .orderedDescending }
+            }
+            // Bound retries when tags exist without published releases.
+            for version in versions.prefix(3) {
+                let (data, status) = try await fetch(URL(string: CodexChangelog.api + version)!)
+                if status == 404 { continue } // A tag can precede publication.
+                guard status == 200 else { throw Failure.http(status) }
+                let published = try Self.parse(data, target: target)
+                guard published == version else { throw Failure.unreadable }
+                return published
+            }
+            throw Failure.unreadable
+        }
         let (data, status) = try await fetch(Self.channel)
         guard status == 200 else { throw Failure.http(status) }
-        return try await offCooperativePool { try Self.parse(data, target: target) }
+        let version = try Self.parse(data, target: target)
+        guard !version.contains("-") else { throw Failure.unreadable }
+        return version
     }
 
     static func parse(_ data: Data, target: String) throws -> String {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              json["draft"] as? Bool != true,
               let tag = json["tag_name"] as? String, tag.hasPrefix("rust-v")
         else { throw Failure.unreadable }
         let version = String(tag.dropFirst("rust-v".count))

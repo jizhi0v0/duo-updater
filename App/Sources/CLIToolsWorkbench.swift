@@ -1136,27 +1136,41 @@ private struct CLIToolReleaseNotesView: View {
     private enum LoadState {
         case loading
         case loaded(Changelog?)
-        case failed(String)
+        case failed(String, cursorRevision: Int?)
     }
     @State private var state: LoadState = .loading
+    @State private var refreshRevision = 0
+    @State private var forceNextLoad = false
 
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // Keyed on both versions: a refresh that finds a newer latest, or an
-            // update that moves the installed one, re-cuts the notes.
-            .task(id: "\(status.releaseNotesKey)|\(installed ?? "")|\(latest ?? "")") { await load(force: false) }
+            // Refresh and version changes both replace the pane's in-flight load.
+            .task(id: "\(status.releaseNotesKey)|\(installed ?? "")|\(latest ?? "")|\(refreshRevision)") {
+                guard !Task.isCancelled else { return }
+                let force = forceNextLoad
+                forceNextLoad = false
+                await load(force: force)
+            }
     }
 
     @ViewBuilder
     private var content: some View {
-        switch state {
+        switch visibleState {
         case .loading:
             ProgressView().controlSize(.small)
         case .loaded(let changelog?):
-            ChangelogEntriesView(changelog: changelog, runningVersion: installed,
-                                 breakingVersions: cli.breaking[status.toolID] ?? [],
-                                 breakingJump: breakingJump)
+            VStack(alignment: .leading, spacing: 0) {
+                if kind == .cursorAgent {
+                    cursorNotesActions
+                        .font(.caption)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                }
+                ChangelogEntriesView(changelog: changelog, runningVersion: installed,
+                                     breakingVersions: cli.breaking[status.toolID] ?? [],
+                                     breakingJump: breakingJump)
+            }
         case .loaded(nil):
             ContentUnavailableView {
                 Label("No release notes", systemImage: "doc.text.magnifyingglass")
@@ -1165,20 +1179,19 @@ private struct CLIToolReleaseNotesView: View {
                     // Boat's releases carry no notes at all (`BoatProvider`), nor
                     // do Amp's several builds a day (`AmpProvider`).
                     Text("\(kind.displayName) publishes no release notes.")
-                } else if kind == .cursorAgent {
-                    // Its notes are a web page mixed with the editor's (`CursorAgentProvider`).
-                    Text("Cursor publishes the CLI’s release notes on its website, not with its releases.")
                 } else if case .bun = status.detail {
                     // bun's releases carry install commands; its notes are blog posts.
                     Text("Bun publishes its release notes on its blog, not with its releases.")
                 } else if case .npm(let package) = status.detail {
                     // An npm, bun, pnpm or Yarn package's notes are its own, not its group's.
                     Text("\(package.install.name)’s release notes have no section for these versions yet.")
-                } else {
+                } else if kind != .cursorAgent {
                     Text("\(kind.displayName)’s release notes have no section for these versions yet.")
                 }
+            } actions: {
+                if kind == .cursorAgent { cursorNotesActions }
             }
-        case .failed(let message):
+        case .failed(let message, _):
             VStack(spacing: 10) {
                 Image(systemName: "wifi.exclamationmark")
                     .font(.system(size: 26))
@@ -1190,29 +1203,80 @@ private struct CLIToolReleaseNotesView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 30)
-                Button("Try Again") { Task { await load(force: true) } }
-                    .font(.callout)
+                HStack {
+                    if kind == .cursorAgent { cursorArchiveLink }
+                    Button("Try Again", action: refresh)
+                }
+                .font(.callout)
             }
         }
     }
 
+    private var cursorNotesActions: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                cursorArchiveLink
+                Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
+                    .disabled(isLoading)
+                if isLoading { ProgressView().controlSize(.small) }
+            }
+            if case .failed(let message, let revision) = state, revision == cli.cursorReleaseNotesRevision {
+                Text(verbatim: message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var isLoading: Bool {
+        if case .loading = state { return true }
+        return false
+    }
+
+    private var cursorArchiveLink: some View {
+        Link("Release Notes", destination: URL(string: "https://cursor.com/docs/cli/changelog")!)
+    }
+
+    private var visibleState: LoadState {
+        // Keep the accepted notes through a refresh or error. A background
+        // recheck can publish a new snapshot for both the pane and Compatibility.
+        guard kind == .cursorAgent, let changelog = cli.cursorReleaseNotes else { return state }
+        return .loaded(relevantNotes(changelog))
+    }
+
+    private func relevantNotes(_ changelog: Changelog) -> Changelog? {
+        let bounds = status.releaseNotesVersionBounds
+        return CLIToolChangelog.relevant(changelog, installed: bounds.installed, latest: bounds.latest)
+    }
+
+    private func refresh() {
+        forceNextLoad = true
+        refreshRevision += 1
+    }
+
     private func load(force: Bool) async {
         if force { state = .loading }
+        let cursorRevision = kind == .cursorAgent ? cli.cursorReleaseNotesRevision : nil
+        func failure(_ message: String) -> LoadState {
+            .failed(message, cursorRevision: cursorRevision)
+        }
+        let result: LoadState
         do {
             let changelog = try await cli.releaseNotes(for: status, force: force)
-            state = .loaded(CLIToolChangelog.relevant(changelog, installed: installed, latest: latest))
+            result = .loaded(relevantNotes(changelog))
         } catch CLIToolReleaseNotesError.http(let status) {
-            state = .failed(String(localized: "The server answered HTTP \(status)."))
+            result = failure(String(localized: "The server answered HTTP \(status)."))
         } catch CLIToolReleaseNotesError.rateLimited {
             // The rows' own words for the same refusal (`CLIToolWithheld.rateLimited`).
-            state = .failed(String(localized: "Hitting GitHub’s rate limit"))
+            result = failure(String(localized: "Hitting GitHub’s rate limit"))
         } catch is GitHubRateLimitGate.Refused {
             // Held back unsent: the same spent budget, in the same words.
-            state = .failed(String(localized: "Hitting GitHub’s rate limit"))
+            result = failure(String(localized: "Hitting GitHub’s rate limit"))
         } catch CLIToolReleaseNotesError.noSections {
-            state = .failed(String(localized: "The file loaded but carried no release sections."))
+            result = failure(String(localized: "The file loaded but carried no release sections."))
         } catch {
-            state = .failed(error.localizedDescription)
+            result = failure(error.localizedDescription)
         }
+        if !Task.isCancelled { state = result }
     }
 }

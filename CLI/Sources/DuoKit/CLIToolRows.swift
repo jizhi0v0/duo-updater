@@ -258,8 +258,8 @@ enum CLIToolRows {
                 })
             }
             guard let notes = documents[key] ?? nil else { continue }
-            let versions = CLIToolChangelog.breakingVersions(
-                in: notes, installed: status.installedVersion, latest: status.latestVersion)
+            let bounds = status.releaseNotesVersionBounds
+            let versions = CLIToolChangelog.breakingVersions(in: notes, installed: bounds.installed, latest: bounds.latest)
             if !versions.isEmpty { found[status.kind.rawValue + ":" + status.identity] = versions }
         }
         return found

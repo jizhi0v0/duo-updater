@@ -377,6 +377,27 @@ final class CLIToolsModel {
     /// parse it again. By `CLIToolStatus.releaseNotesKey`, since a tool can have
     /// several (rustup's and Rust's; one per npm package).
     @ObservationIgnored private var releaseNotesCache: [String: Changelog] = [:]
+    /// The pane observes the same accepted Cursor snapshot as the compatibility hint.
+    private var cursorNotesCache: CachedCursorNotes?
+    /// A pane refresh and the compatibility pass can fetch Cursor's one feed concurrently.
+    @ObservationIgnored private var cursorNotesRequestSequence = 0
+
+    private struct CachedCursorNotes {
+        let changelog: Changelog
+        let revision: Int
+        // Cursor's feed can trail the installer. Reuse it for the same pair
+        // of days even when it has no notes for the newest build's day.
+        let bounds: (installed: String?, latest: String?)
+        // For a lagging feed, check again after this time.
+        let revalidateAfter: Date?
+    }
+
+    var cursorReleaseNotes: Changelog? { cursorNotesCache?.changelog }
+    var cursorReleaseNotesRevision: Int? { cursorNotesCache?.revision }
+
+    private var cursorNotesAreDue: Bool {
+        cursorNotesCache?.revalidateAfter.map { now() >= $0 } ?? false
+    }
 
     init(
         providers: [any CLIToolProvider] = CLITools.providers(),
@@ -930,11 +951,10 @@ final class CLIToolsModel {
     /// check tries again. A row whose range moved while its notes loaded is left
     /// to the pass that check started.
     private func readBreaking() async {
-        let range = { (status: CLIToolStatus) in "\(status.installedVersion ?? "")|\(status.latestVersion ?? "")" }
         let reading = statuses.filter(CLIToolChangelog.readsForBreaking)
         // A hint read for another range — the copy was updated, or the channel
         // moved on — says nothing about this one.
-        let ranges = Dictionary(reading.map { ($0.toolID, range($0)) }, uniquingKeysWith: { a, _ in a })
+        let ranges = Dictionary(reading.map { ($0.toolID, Self.breakingRange($0)) }, uniquingKeysWith: { a, _ in a })
         for id in Set(breaking.keys).union(breakingRead.keys) where breakingRead[id] != ranges[id] {
             breaking[id] = nil
             breakingRead[id] = nil
@@ -944,8 +964,11 @@ final class CLIToolsModel {
         // manager can hold dozens of rows; past the cap a row's hint waits
         // for the next pass, and its pane reads the notes when it opens.
         var managedDocuments: Set<String> = []
-        for status in reading where breakingRead[status.toolID] != range(status) {
-            guard !failed.contains(status.releaseNotesKey) else { continue }
+        for status in reading {
+            let cursorNeedsRefresh = status.kind == .cursorAgent && cursorNotesAreDue
+            guard cursorNeedsRefresh || breakingRead[status.toolID] != Self.breakingRange(status),
+                  !failed.contains(status.releaseNotesKey)
+            else { continue }
             if let item = status.managedItem, item.notes != nil, !managedDocuments.contains(status.releaseNotesKey) {
                 guard managedDocuments.count < Self.managedBreakingDocuments else { continue }
                 managedDocuments.insert(status.releaseNotesKey)
@@ -955,15 +978,24 @@ final class CLIToolsModel {
                 failed.insert(status.releaseNotesKey)
                 continue
             }
-            let id = status.toolID
-            guard let now = statuses.first(where: { $0.toolID == id }), range(now) == range(status),
-                  CLIToolChangelog.readsForBreaking(now)
-            else { continue }
-            let versions = CLIToolChangelog.breakingVersions(
-                in: notes, installed: status.installedVersion, latest: status.latestVersion)
-            breaking[id] = versions.isEmpty ? nil : versions
-            breakingRead[id] = range(status)
+            if status.kind != .cursorAgent { recordBreakingNotes(notes, for: status) }
         }
+    }
+
+    private static func breakingRange(_ status: CLIToolStatus) -> String {
+        "\(status.installedVersion ?? "")|\(status.latestVersion ?? "")"
+    }
+
+    private func recordBreakingNotes(_ notes: Changelog, for status: CLIToolStatus) {
+        let id = status.toolID
+        let range = Self.breakingRange(status)
+        guard let current = statuses.first(where: { $0.toolID == id }), Self.breakingRange(current) == range,
+              CLIToolChangelog.readsForBreaking(current)
+        else { return }
+        let bounds = current.releaseNotesVersionBounds
+        let versions = CLIToolChangelog.breakingVersions(in: notes, installed: bounds.installed, latest: bounds.latest)
+        breaking[id] = versions.isEmpty ? nil : versions
+        breakingRead[id] = range
     }
 
     /// Run the one-click update of the install `id` names, with its own tool's
@@ -1773,20 +1805,55 @@ final class CLIToolsModel {
 
     // MARK: - Release notes
 
-    /// The release notes `status` reads, from its provider, kept for the session —
-    /// unless the kept copy predates its `latestVersion`: the channel moved on since
-    /// it was fetched, and the one section the reader most wants would be missing.
+    /// The release notes `status` reads, kept for the session. A missing latest
+    /// section usually triggers a re-fetch. Cursor re-fetches when either day
+    /// changes or when the pane or compatibility pass revisits a lagging feed
+    /// after the check interval.
     func releaseNotes(for status: CLIToolStatus, force: Bool) async throws -> Changelog {
         let key = status.releaseNotesKey
-        if !force, let cached = releaseNotesCache[key],
-           status.latestVersion.map({ latest in cached.entries.contains { $0.version == latest } }) ?? true {
+        let bounds = status.releaseNotesVersionBounds
+        let isCursor = status.kind == .cursorAgent
+        if !force, isCursor, let cached = cursorNotesCache, cached.bounds == bounds, !cursorNotesAreDue {
+            if breakingRead[status.toolID] != Self.breakingRange(status) {
+                recordBreakingNotes(cached.changelog, for: status)
+            }
+            return cached.changelog
+        }
+        if !force, !isCursor, let cached = releaseNotesCache[key],
+           bounds.latest.map({ version in cached.entries.contains { $0.version == version } }) ?? true {
             return cached
         }
+
         guard let provider = providers.first(where: { $0.id == status.providerID }) else { throw NoProvider() }
+        let cursorRequest: Int?
+        if isCursor {
+            try Task.checkCancellation()
+            cursorNotesRequestSequence += 1
+            cursorRequest = cursorNotesRequestSequence
+        } else {
+            cursorRequest = nil
+        }
         let changelog = try await RequestAttribution.withApp(Self.attributionID(status)) {
             try await provider.releaseNotes(for: status, force: force)
         }
-        releaseNotesCache[key] = changelog
+        guard let cursorRequest else {
+            releaseNotesCache[key] = changelog
+            return changelog
+        }
+        try Task.checkCancellation()
+        // Only an accepted response can supersede this successful fetch.
+        if let cached = cursorNotesCache, cached.revision > cursorRequest { return cached.changelog }
+        if let current = statuses.first(where: { $0.toolID == status.toolID }),
+           current.releaseNotesVersionBounds != bounds { return cursorReleaseNotes ?? changelog }
+        let revalidateAfter: Date?
+        if let latest = bounds.latest, !changelog.entries.contains(where: { $0.version == latest }) {
+            revalidateAfter = now().addingTimeInterval(Self.recheckInterval)
+        } else {
+            revalidateAfter = nil
+        }
+        cursorNotesCache = CachedCursorNotes(
+            changelog: changelog, revision: cursorRequest, bounds: bounds, revalidateAfter: revalidateAfter)
+        recordBreakingNotes(changelog, for: status)
         return changelog
     }
 

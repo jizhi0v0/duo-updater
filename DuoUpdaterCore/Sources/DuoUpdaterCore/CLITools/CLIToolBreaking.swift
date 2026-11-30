@@ -30,9 +30,13 @@ extension CLIToolChangelog {
     /// Whether `status`'s notes are worth reading for the hint: an update is
     /// offered and both ends of its range are known. Read CPython's cumulative
     /// archives when the notes pane opens, since each download is several MB.
+    /// A same-day Cursor update has no new dated note to look for.
     public static func readsForBreaking(_ status: CLIToolStatus) -> Bool {
-        status.state == .updateAvailable && status.installedVersion != nil && status.latestVersion != nil
-            && status.managedItem?.notes != .cpython
+        let bounds = status.releaseNotesVersionBounds
+        guard status.state == .updateAvailable, status.managedItem?.notes != .cpython,
+              let installed = bounds.installed, let latest = bounds.latest
+        else { return false }
+        return status.kind != .cursorAgent || installed < latest
     }
 
     /// The versions above `installed`, up to and including `latest`, whose

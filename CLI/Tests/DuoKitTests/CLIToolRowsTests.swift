@@ -414,6 +414,19 @@ import DuoUpdaterCore
         #expect(json?["breakingIn"] as? [String] == ["1.0.5", "1.1.0"])
     }
 
+    /// Mutation: compare Cursor's date-only notes to the complete build IDs.
+    @Test func cursorBreakingNotesUseThePublishedDays() async {
+        let notes = Changelog(entries: [
+            .init(version: "v2026.11.19", date: nil, items: ["Breaking change: new configuration"]),
+            .init(version: "v2026.11.17", date: nil, items: ["Breaking change: old configuration"]),
+        ])
+        let status = Self.status(.cursorAgent, "/ZZFixture-a/agent", installed: "2026.11.17-abcdef0",
+                                 latest: "2026.11.19-aaaaaaa")
+        let provider = NotesProvider(kind: .cursorAgent, statuses: [status], notes: { _ in notes }, fetches: Calls())
+        let rows = await CLIToolRows.checkedRows([provider])
+        #expect(rows.map(\.breakingIn) == [["v2026.11.19"]])
+    }
+
     /// Notes that fail to load give no hint, and one document is asked once
     /// for every copy that reads it.
     @Test func notesThatFailGiveNoHintAndAreAskedOnce() async {
@@ -429,12 +442,15 @@ import DuoUpdaterCore
     }
 
     struct NotesProvider: CLIToolProvider {
-        let kind = CLIToolKind.fx
+        var kind = CLIToolKind.fx
         let statuses: [CLIToolStatus]
         let notes: @Sendable (CLIToolStatus) throws -> Changelog
         let fetches: Calls
         func scan() async -> [CLIToolSighting] { [] }
-        func check() async -> CLIToolReport { CLIToolReport(kind: kind, statuses: statuses, context: .fx(FxSettings())) }
+        func check() async -> CLIToolReport {
+            CLIToolReport(kind: kind, statuses: statuses,
+                          context: kind == .cursorAgent ? .cursorAgent(CursorAgentSettings()) : .fx(FxSettings()))
+        }
         func update(_ status: CLIToolStatus, progress: @escaping @Sendable (String) -> Void) async -> CLIToolUpdateOutcome {
             .notOffered
         }

@@ -12,6 +12,7 @@ import DuoUpdaterCore
 /// "STABLE" chip everywhere would be pure noise; we render nothing for it.
 struct ChannelTag: View {
     private let name: String?
+    var isVisible: Bool { name != nil }
 
     init(channel: ReleaseChannel) {
         name = channel == .stable ? nil : channel.rawValue

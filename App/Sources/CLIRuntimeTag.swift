@@ -28,9 +28,10 @@ final class CLIRuntimeStore {
     }
 }
 
-/// A secondary label beside a CLI tool's name saying what it is built
+/// A small coloured label beside a CLI tool's name saying what it is built
 /// with — Go, Rust, Swift, Bun, … — behaving like `RuntimeTag` does for an app:
-/// a tooltip in the sidebar and a clickable explanation in the detail header.
+/// the runtime's hue, a tooltip where it is not clickable and the explanation one
+/// click away where it is.
 ///
 /// Text rather than a mark. Each language's own Simple Icons mark was tried in
 /// its place, drawn as `RuntimeTag` draws its marks, and looked at in the CLI tab
@@ -41,8 +42,10 @@ struct CLIRuntimeTag: View {
     /// Whether clicking opens the explanation. Off in the sidebar, where a
     /// button inside a `List` row eats the click that selects the row.
     var interactive: Bool = true
+    var subdued = false
 
     @State private var showingDetail = false
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if interactive {
@@ -58,6 +61,19 @@ struct CLIRuntimeTag: View {
         }
     }
 
+    private var tint: Color { subdued ? .gray : Self.tint(reading.runtime) }
+
+    /// The letters' colour. In the light appearance the system hues are drawn
+    /// for fills, not for 9pt text on a pale capsule: cyan, green and orange
+    /// read as washed out there (2026-10-10, the CLI tab in both appearances —
+    /// Go's cyan was the faintest tag in the light list). A third of black mixed
+    /// in brings them level with the dark appearance, where they read as is.
+    private var textTint: Color {
+        if subdued { return Color(nsColor: .secondaryLabelColor) }
+        let tint = self.tint
+        return (colorScheme == .light ? tint.mix(with: .black, by: 0.3) : tint).opacity(Self.intensity)
+    }
+
     private var label: some View {
         Text(verbatim: reading.runtime.displayName)
             .font(.system(size: 9, weight: .semibold))
@@ -66,8 +82,8 @@ struct CLIRuntimeTag: View {
             .fixedSize()
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(Capsule().fill(Color.gray.opacity(0.16)))
-            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            .background(Capsule().fill(tint.opacity(0.16)))
+            .foregroundStyle(textTint)
     }
 
     private var detail: some View {
@@ -92,6 +108,35 @@ struct CLIRuntimeTag: View {
         }
         .padding(14)
         .frame(width: 320, alignment: .leading)
+    }
+
+    /// Stronger than `RuntimeTag`'s 0.68: that one paints a solid glyph, this one
+    /// 9pt letters, which wash out on a light background at that strength.
+    private static let intensity: Double = 0.85
+
+    /// One hue per runtime, from the system set so both appearances hold, and
+    /// following each language's own colour where one is free: Go's cyan,
+    /// Rust's orange, Swift's red-orange as red, Node's green, Haskell's purple,
+    /// Python's blue.
+    ///
+    /// Bun's own tan was tried as `.brown` and dropped: in the dark appearance
+    /// it was clearly the faintest tag in the list (OpenCode's row, 2026-10-10),
+    /// and the next hue toward it is Rust's orange, which Bun sits beside in the
+    /// same list. Pink is far from every other hue here and reads in both.
+    static func tint(_ runtime: CLIRuntime) -> Color {
+        switch runtime {
+        case .go:      .cyan
+        case .rust:    .orange
+        case .swift:   .red
+        case .node:    .green
+        case .haskell: .purple
+        case .python:  .blue
+        case .bun:     .pink
+        case .deno:    .indigo
+        case .ruby:    .mint
+        case .perl:    .teal
+        case .shell:   .gray
+        }
     }
 
     /// The tooltip and the detail's description.
@@ -119,6 +164,7 @@ struct CLIRuntimeTag: View {
 struct CLIRuntimeTagSlot: View {
     let path: String
     var interactive: Bool = true
+    var subdued = false
     private var store: CLIRuntimeStore { .shared }
 
     var body: some View {
@@ -127,7 +173,7 @@ struct CLIRuntimeTagSlot: View {
         // and the first reading would never be asked for.
         ZStack {
             if let reading = store.reading(path) {
-                CLIRuntimeTag(reading: reading, interactive: interactive)
+                CLIRuntimeTag(reading: reading, interactive: interactive, subdued: subdued)
             } else {
                 Color.clear.frame(width: 0, height: 0)
             }

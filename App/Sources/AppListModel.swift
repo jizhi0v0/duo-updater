@@ -4607,6 +4607,7 @@ final class AppListModel {
         let leavesRead = clock.now - started
         if generation == brewRefreshGeneration, brewPackageInventory.isEmpty, let leaves,
            prefix == BrewFormulaService.selectedPrefix {
+            if previousPrefix != prefix { clearBrewInventory() }
             brewFormulae = leaves
             brewInventoryPrefix = prefix
         }

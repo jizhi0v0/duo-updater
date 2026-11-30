@@ -165,6 +165,8 @@ public struct ManagedItem: Sendable, Equatable {
         case rawMarkdown(URL)
         /// Stable Ruby GitHub releases for this minor line, e.g. "3.4".
         case rubyMinorLine(String)
+        /// CPython's official archive for the newer of the installed and known patches.
+        case cpython
         case pypiProject(String)
         /// A crates.io crate: the GitHub repository its `repository` names.
         case crate(String)

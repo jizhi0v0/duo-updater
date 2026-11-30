@@ -3,10 +3,12 @@ import Foundation
 /// A managed row's release notes, read from where its adapter said they are
 /// (`ManagedItem.NotesSource`): a repository's GitHub Releases, or a PyPI
 /// project, crate or Go module that names one (`ProjectURLRepo`, `CratesIO`,
-/// `GoModule`).
+/// `GoModule`), or an upstream changelog document.
 enum ManagedNotes {
 
-    static func fetch(_ notes: ManagedItem.NotesSource?, force: Bool) async throws -> Changelog {
+    static func fetch(
+        _ notes: ManagedItem.NotesSource?, force: Bool, installed: String? = nil, latest: String? = nil
+    ) async throws -> Changelog {
         switch notes {
         case .gitHubReleases(let owner, let repo, let tagPrefix)?:
             return try await gitHubReleases(owner: owner, repo: repo, tagPrefix: tagPrefix, force: force)
@@ -43,6 +45,11 @@ enum ManagedNotes {
             return try await DenoChangelog.gitHubReleases(rubyReleases, force: force, session: .updates) { data in
                 parseRubyReleases(String(decoding: data, as: UTF8.self), line: line)
             }
+        case .cpython?:
+            guard let archive = CPythonChangelog.archive(installed: installed, latest: latest) else {
+                return Changelog(entries: [])
+            }
+            return try await archive.fetch(force: force)
         default:
             return Changelog(entries: [])
         }

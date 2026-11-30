@@ -102,6 +102,7 @@ public struct PyenvAdapter: ManagerAdapter {
                 names: names, root: root, title: "Python", interpreters: ["bin/python3", "bin/python"],
                 definitions: definitions, knownBy: binary?.knownBy.map { "pyenv \($0)" },
                 global: DefinitionLines.global(host.contents(root + "/version")), descriptor: descriptor,
+                notes: { $0.hasPrefix("3.") ? .cpython : nil },
                 exists: host.exists)
             guard !items.isEmpty else { return .empty }
             var states: [String: String] = [:]
@@ -139,6 +140,10 @@ public struct PyenvAdapter: ManagerAdapter {
 
     public func reread(_ item: ManagedItem) async -> String? {
         await scan().items.first { $0.identity == item.identity }?.installed
+    }
+
+    public func releaseNotes(for item: ManagedItem, force: Bool) async throws -> Changelog {
+        try await ManagedNotes.fetch(item.notes, force: force, installed: item.installed, latest: item.latestOverall)
     }
 
     // MARK: - The parts

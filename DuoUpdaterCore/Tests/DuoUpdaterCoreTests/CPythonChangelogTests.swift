@@ -1,0 +1,103 @@
+import Foundation
+import Testing
+@testable import DuoUpdaterCore
+
+struct CPythonChangelogTests {
+    // Trimmed from the 3.11.18 archive, including the preceding release.
+    private static let html = """
+    <main>
+    <ul><li><a href="#python-3-11-18-final">Python 3.11.18 final</a></li></ul>
+    <section id="python-3-11-18-final">
+    <h2>Python 3.11.18 final<a class="headerlink" href="#python-3-11-18-final">¶</a></h2>
+    <p><em>Release date: 2026-10-25</em></p>
+    <section id="security"><h3>Security<a class="headerlink" href="#security">¶</a></h3>
+    <ul class="simple"><li><p>Update bundled <a href="https://libexpat.github.io/">libexpat</a> to version 2.9.0.</p></li></ul>
+    </section>
+    <section id="library"><h3>Library<a class="headerlink" href="#library">¶</a></h3>
+    <ul><li><p>Fix quoting of encoded words in <code>email</code>.</p></li></ul>
+    </section></section>
+    <section id="python-3-11-17-final">
+    <h2>Python 3.11.17 final<a class="headerlink" href="#python-3-11-17-final">¶</a></h2>
+    <p><em>Release date: 2026-10-01</em></p>
+    <h3>Security<a class="headerlink" href="#id2">¶</a></h3>
+    <ul><li><p>Fix a crash when formatting a <code>float</code>.</p>
+    <p>Precision &gt; INT_MAX raises an exception.</p></li></ul>
+    </section>
+    <h2>Python 3.11.0 release candidate 2<a class="headerlink">¶</a></h2>
+    <h3>Library</h3><ul><li>Release candidate notes</li></ul>
+    <h2>Python 3.10.0 final<a class="headerlink">¶</a></h2>
+    <ul><li>Prior minor line</li></ul>
+    </main>
+    """
+
+    @Test func extractsTheFinalReleaseAndItsOwnCategories() throws {
+        let archive = try #require(CPythonChangelog(version: "3.11.18"))
+        let log = try #require(archive.parse(Self.html))
+        #expect(log.entries.map(\.version) == ["3.11.18"])
+        #expect(log.entries.first?.date == "2026-10-25")
+        #expect(log.entries.first?.content == [
+            .heading("Security"), .note("Update bundled libexpat to version 2.9.0."),
+            .heading("Library"), .note("Fix quoting of encoded words in email."),
+        ])
+        let older = try #require(CPythonChangelog(version: "3.11.17"))
+        let entry = try #require(older.parse(Self.html)?.entries.first)
+        #expect(entry.version == "3.11.17")
+        #expect(entry.date == "2026-10-01")
+        #expect(entry.items == ["Fix a crash when formatting a float. Precision > INT_MAX raises an exception."])
+        #expect(CPythonChangelog(version: "3.11.19")?.parse(Self.html) == nil)
+    }
+
+    @Test func managedHistoryKeepsTheInstalledAndCandidateOnTheirOwnLine() throws {
+        let archive = try #require(CPythonChangelog.archive(installed: "3.11.17", latest: "3.11.18"))
+        let log = try #require(archive.parse(Self.html, includeHistory: true))
+        let relevant = try #require(CLIToolChangelog.relevant(log, installed: "3.11.17", latest: "3.11.18"))
+        #expect(relevant.entries.map(\.version) == ["3.11.18", "3.11.17"])
+        #expect(relevant.entries.last?.items.count == 1)
+        #expect(archive.source.absoluteString == "https://docs.python.org/release/3.11.18/whatsnew/changelog.html")
+        #expect(CPythonChangelog.archive(installed: "3.11.18", latest: "3.11.17")?.source == archive.source)
+
+        let freeThreaded = try #require(CPythonChangelog.archive(installed: "3.11.17t", latest: "3.11.18t"))
+        #expect(freeThreaded.source == archive.source)
+        let variantLog = try #require(freeThreaded.parse(Self.html, includeHistory: true))
+        #expect(CLIToolChangelog.relevant(variantLog, installed: "3.11.17t", latest: "3.11.18t")?
+            .entries.map(\.version) == ["3.11.18t", "3.11.17t"])
+    }
+
+    @Test func managedCacheKeyFollowsTheArchiveEvenWhenTheCheckLosesItsCandidate() {
+        let item = ManagedItem(
+            descriptor: UvPythonAdapter.descriptor, root: "/uv", key: "cpython-3.11-macos-aarch64-none",
+            name: "Python 3.11", installPath: "/uv/python", shape: .line, installed: "3.11.17", notes: .cpython)
+        #expect(ManagedCheck.releaseNotesKey(item).hasSuffix("|3.11.17"))
+        #expect(ManagedCheck.releaseNotesKey(item.with(latestOverall: "3.11.18")).hasSuffix("|3.11.18"))
+    }
+
+    private final class Document: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() {
+            guard let url = request.url else { return }
+            let matches = url.absoluteString == "https://docs.python.org/release/3.11.17/whatsnew/changelog.html"
+            let response = HTTPURLResponse(url: url, statusCode: matches ? 200 : 404, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            if matches { client?.urlProtocol(self, didLoad: Data(CPythonChangelogTests.html.utf8)) }
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        override func stopLoading() {}
+    }
+
+    @Test func brewUsesTheUpstreamVersionAndKeepsItsOfficialPage() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [Document.self]
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let service = BrewFormulaReleaseService(session: URLSession(configuration: configuration), cacheDirectory: directory)
+        let release = await service.release(for: "python@3.11", version: "3.11.17_2", token: nil)
+        #expect(release.changelog?.entries.map(\.version) == ["3.11.17"])
+        #expect(release.pageURL?.absoluteString == "https://docs.python.org/release/3.11.17/whatsnew/changelog.html")
+        #expect(await service.cached(for: "python@3.11", version: "3.11.17_2") == release)
+        #expect(BrewFormulaReleaseService.hasDedicatedNotes(for: "python"))
+        #expect(BrewFormulaReleaseService.linksToOfficialNotes(for: "python@3.11"))
+        #expect(!BrewFormulaReleaseService.hasCaskNotes(for: "python"))
+        #expect(!BrewFormulaReleaseService.hasDedicatedNotes(for: "other/tap/python@3.11"))
+    }
+}

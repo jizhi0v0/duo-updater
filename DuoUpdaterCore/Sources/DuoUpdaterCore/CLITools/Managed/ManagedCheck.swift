@@ -153,6 +153,10 @@ public enum ManagedCheck {
         if case .gitHubRelease(let owner, let repo, let tag, _) = item.notes {
             return key + "|\(owner)/\(repo)@\(tag)"
         }
+        if case .cpython = item.notes,
+           let archive = CPythonChangelog.archive(installed: item.installed, latest: item.latestOverall) {
+            return key + "|" + archive.version
+        }
         if item.manager == MiseToolsAdapter.id, item.backend == "npm:prettier",
            let ceiling = latest ?? item.installed {
             // Recent releases and an archive-only result can answer different

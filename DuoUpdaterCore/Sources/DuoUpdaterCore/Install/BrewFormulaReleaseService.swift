@@ -55,6 +55,10 @@ public actor BrewFormulaReleaseService {
                 self = .cpython
             } else if name.wholeMatch(of: /go@[0-9]+\.[0-9]+/) != nil {
                 self = .project(.go)
+            } else if name.wholeMatch(of: /ffmpeg@[0-9]+(?:\.[0-9]+)?/) != nil {
+                self = .project(.ffmpeg)
+            } else if name == "oven-sh/bun/bun" {
+                self = .project(.bun)
             } else if let project = BrewCLIChangelog(rawValue: name) {
                 self = .project(project)
             } else {
@@ -205,23 +209,32 @@ public actor BrewFormulaReleaseService {
     private func compute(
         name: String, version: String, token: String?, kind: BrewOutdatedFormula.Kind
     ) async -> FormulaRelease {
-        if let notes = DedicatedNotes(name: name)?.resolve(for: version, kind: kind) {
+        let dedicated = DedicatedNotes(name: name)
+        if let notes = dedicated?.resolve(for: version, kind: kind) {
+            let fallbackPage = notes.missingNotesPage ?? notes.page
             var request = URLRequest(url: notes.source)
             request.cachePolicy = URLRequest.versionFeedCachePolicy
             request.timeoutInterval = 30
             request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
             guard let (data, response) = try? await session.countedData(for: request, purpose: .changelog),
                   let http = response as? HTTPURLResponse else {
-                return FormulaRelease(changelog: nil, pageURL: notes.page)
+                return FormulaRelease(changelog: nil, pageURL: fallbackPage)
             }
             guard (200..<300).contains(http.statusCode) else {
-                let page = http.statusCode == 404 ? notes.notFoundPage ?? notes.page : notes.page
+                let page = http.statusCode == 404 ? notes.notFoundPage ?? fallbackPage : fallbackPage
                 return FormulaRelease(changelog: nil, pageURL: page)
             }
             let changelog = await offCooperativePool {
                 notes.parse(String(decoding: data, as: UTF8.self))
             }
-            return FormulaRelease(changelog: changelog, pageURL: notes.page)
+            if changelog == nil, case .project(.bun)? = dedicated {
+                let upstream = Self.upstreamVersion(version)
+                let ref = GitHubRef(owner: "oven-sh", repo: "bun", tag: "bun-v" + upstream)
+                return await githubRelease(
+                    ref, version: upstream, token: token, skipSections: ["Contributors"],
+                    prepareBody: BrewCLIChangelog.bunGitHubNotesBody)
+            }
+            return FormulaRelease(changelog: changelog, pageURL: changelog == nil ? fallbackPage : notes.page)
         }
         if kind == .cask {
             guard name == "codex", CodexRelease.isVersion(version) else {
@@ -241,7 +254,8 @@ public actor BrewFormulaReleaseService {
     }
 
     private func githubRelease(
-        _ gh: GitHubRef, version: String, token: String?, homepage: URL? = nil, skipSections: [String] = []
+        _ gh: GitHubRef, version: String, token: String?, homepage: URL? = nil,
+        skipSections: [String] = [], prepareBody: @Sendable (String) -> String = { $0 }
     ) async -> FormulaRelease {
         let tagPage = URL(string:
             "https://github.com/\(gh.owner)/\(gh.repo)/releases/tag/\(Self.encode(gh.tag))")
@@ -255,7 +269,7 @@ public actor BrewFormulaReleaseService {
         if let release = try? await fetchRelease(owner: gh.owner, repo: gh.repo, tag: gh.tag, token: token) {
             let changelog = release.body.flatMap {
                 $0.isEmpty ? nil : GitHubMarkdownParser.parse(
-                    body: $0, version: version, date: release.publishedAt, skipSections: skipSections)
+                    body: prepareBody($0), version: version, date: release.publishedAt, skipSections: skipSections)
             }
             return FormulaRelease(changelog: changelog, pageURL: release.htmlURL ?? tagPage)
         }

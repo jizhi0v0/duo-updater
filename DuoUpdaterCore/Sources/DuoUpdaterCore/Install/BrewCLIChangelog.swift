@@ -4,6 +4,7 @@ struct BrewChangelogDocument {
     let source: URL
     let page: URL
     var notFoundPage: URL? = nil
+    var missingNotesPage: URL? = nil
     let parse: @Sendable (String) -> Changelog?
 }
 
@@ -11,6 +12,7 @@ struct BrewChangelogDocument {
 /// GitHub Releases metadata. The formula service owns requests and caching.
 enum BrewCLIChangelog: String {
     case curl, go, exiftool, nmap, mtr, upx, mitmproxy
+    case bun, ffmpeg, tmux
     case androidPlatformTools = "android-platform-tools"
 
     var kind: BrewOutdatedFormula.Kind {
@@ -21,9 +23,36 @@ enum BrewCLIChangelog: String {
     }
 
     func document(version: String) -> BrewChangelogDocument? {
-        guard version.wholeMatch(of: /[0-9]+(?:\.[0-9]+)+/) != nil else { return nil }
+        let validVersion = self == .tmux
+            ? version.wholeMatch(of: /[0-9]+(?:\.[0-9]+)+[a-z]?/) != nil
+            : version.wholeMatch(of: /[0-9]+(?:\.[0-9]+)+/) != nil
+        guard validVersion else { return nil }
         let exact = NSRegularExpression.escapedPattern(for: version)
         switch self {
+        case .bun:
+            return bunDocument(version: version)
+        case .ffmpeg:
+            // Patch releases are recorded in the tagged branch's Changelog.
+            // The 2.8 branch omits the "version" prefix on patch headings.
+            // 4.4's section first appears in its 4.4.1 maintenance tag.
+            let tag = version == "4.4" ? "n4.4.1" : "n\(version)"
+            return recipe(
+                "https://raw.githubusercontent.com/FFmpeg/FFmpeg/\(tag)/Changelog",
+                page: "https://github.com/FFmpeg/FFmpeg/blob/\(tag)/Changelog", version: version,
+                like: #"(?m)^(?:version )?"# + exact + #":[ \t]*\r?$\n"#
+                    + #"(?<body>.*?)(?=^version |^[0-9]+(?:\.[0-9]+)+:[ \t]*\r?$|\z)"#,
+                items: [#"(?m)^(?:-[ \t]+|[ \t](?!(?:Bump|Update) for ))(?<item>\S[^\r\n]*(?:\r?\n[ \t]{2,}\S[^\r\n]*)*)"#],
+                html: false, notFound: "https://ffmpeg.org/download.html#releases")
+        case .tmux:
+            return recipe(
+                "https://raw.githubusercontent.com/tmux/tmux/\(version)/CHANGES",
+                page: "https://github.com/tmux/tmux/blob/\(version)/CHANGES", version: version,
+                like: #"(?im)^CHANGE[SD] FROM \S+ TO "# + exact
+                    + #"(?:,?[ \t]+(?<date>[0-9]{1,2} [A-Za-z]+ [0-9]{4}))?[ \t]*\r?$\n"#
+                    + #"(?<body>.*?)(?=^CHANGE[SD] FROM |\z)"#,
+                items: [#"(?m)^(?:\*|[ \t]+-)[ \t]+(?<item>\S[^\r\n]*"#
+                    + #"(?:\r?\n(?:[ \t]*\r?\n)?(?![ \t]+[-*][ \t])[ \t]+\S[^\r\n]*)*)"#],
+                html: false, notFound: "https://github.com/tmux/tmux/releases")
         case .curl:
             return recipe(
                 "https://curl.se/ch/\(version).html", version: version,
@@ -74,6 +103,35 @@ enum BrewCLIChangelog: String {
     private static let listItem = #"<li\b[^>]*>(?<item>.*?)(?=<li\b|</li>|</ul>)"#
     private static let paragraph = #"<p\b[^>]*>(?<item>.*?)</p>"#
 
+    private func bunDocument(version: String) -> BrewChangelogDocument {
+        // The 1.x series releases use a short blog slug. 0.x retains the
+        // trailing patch in its URL even when the RSS title says "Bun v0.5".
+        let parts = version.split(separator: ".")
+        let minorRelease = parts.count == 3 && parts.last == "0"
+        let shortVersion = minorRelease ? parts.prefix(2).joined(separator: ".") : version
+        let slug = parts.first == "0" ? version : shortVersion
+        let titleVersion = NSRegularExpression.escapedPattern(for: shortVersion) + (minorRelease ? #"(?:\.0)?"# : "")
+        return recipe(
+            "https://bun.com/rss.xml", page: "https://bun.com/blog/bun-v\(slug)", version: version,
+            like: #"<item>\s*<title>Bun v?"# + titleVersion + #"</title>\s*<link>[^<]*</link>\s*<guid>[^<]*</guid>\s*"#
+                + #"<description>(?<body>(?:(?!</?item>).)*?)</description>\s*"#
+                + #"<pubDate>[A-Za-z]{3}, (?<date>[0-9]{1,2} [A-Za-z]{3} [0-9]{4})[^<]*</pubDate>\s*</item>"#,
+            items: [#"\A(?<item>.+)\z"#],
+            missingNotes: "https://github.com/oven-sh/bun/releases/tag/bun-v\(version)")
+    }
+
+    /// GitHub-only Bun releases can put a short note next to the installer
+    /// template. Remove the labelled command blocks before parsing that prose.
+    static func bunGitHubNotesBody(_ body: String) -> String {
+        let commands = #"(?im)^(?:To install\b|To upgrade\b|Windows:)[^\r\n]*\r?\n"#
+            + #"[ \t]*```[^\r\n]*\r?\n[\s\S]*?^```[ \t]*\r?$"#
+        return body
+            .replacingOccurrences(of: commands, with: "", options: .regularExpression)
+            .replacingOccurrences(
+                of: #"(?im)^#{1,6}[ \t]+Thanks to [0-9]+ contributors?!?[ \t]*\r?$"#,
+                with: "### Contributors", options: .regularExpression)
+    }
+
     private func goDocument(version: String, exact: String) -> BrewChangelogDocument {
         let history = "https://go.dev/doc/devel/release"
         let components = version.split(separator: ".")
@@ -108,7 +166,7 @@ enum BrewCLIChangelog: String {
 
     private func recipe(
         _ address: String, page: String? = nil, version: String, like entry: String, items: [String],
-        headings: String? = nil, html: Bool = true, notFound: String? = nil
+        headings: String? = nil, html: Bool = true, notFound: String? = nil, missingNotes: String? = nil
     ) -> BrewChangelogDocument {
         let source = URL(string: address)!
         let recipe = ChangelogRecipe(
@@ -116,7 +174,8 @@ enum BrewCLIChangelog: String {
             stripTags: html, decodeEntities: html, maxEntries: 1, versionFromTemplate: true,
             headingPattern: headings)
         return BrewChangelogDocument(source: source, page: page.flatMap(URL.init(string:)) ?? source,
-                                     notFoundPage: notFound.flatMap(URL.init(string:))) { text in
+                                     notFoundPage: notFound.flatMap(URL.init(string:)),
+                                     missingNotesPage: missingNotes.flatMap(URL.init(string:))) { text in
             ChangelogExtractor.extract(from: text, using: recipe, version: version)
         }
     }

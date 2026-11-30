@@ -14,6 +14,7 @@ public struct NuiInstall: Sendable, Equatable {
 
 /// The Apple Silicon standalone compiler frontend from justrach/nanoui.
 public struct NuiProvider: CLIToolProvider {
+    // History: docs/app-audits/nui.md#历史与实测
     public let kind: CLIToolKind = .nui
     public let readsGitHubAPI = true
 

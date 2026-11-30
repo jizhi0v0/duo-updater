@@ -113,3 +113,17 @@ back into the fight this recipe exists to end.
 `data-codex-topics` 含 `codex-app` 的条目。ChangelogRecipe 的 `source` 早已是新地址，这次只把 probe 的链接对齐。
 同日用生产解析器（`ChangelogService.loadDiagnostic`，临时测试，已删）读线上页：HTTP 200，20 条，最新
 26.924（2026-09-25，"macOS security update"）、26.908（2026-09-11），第三条无版本号（2026-08-25）。
+
+
+### Codex CLI alpha (2026-11-30)
+
+The standalone installer records the selected version in the target of
+`~/.codex/packages/standalone/current`. Duo follows the alpha tags in
+[OpenAI's releases](https://github.com/openai/codex/releases) for an installed
+alpha and verifies that the release has the standalone archive for this Mac and
+the checksum manifest. The official installer receives the displayed version
+via `--release`. Global npm copies follow the npm prefix's own alpha dist-tag and
+upgrade independently. Manually unpacked binaries are outside these two paths.
+
+The nightly macOS app feed and installer inventory enumerates app recipes, not
+installed CLI providers. Its desktop Codex rows do not monitor this CLI channel.

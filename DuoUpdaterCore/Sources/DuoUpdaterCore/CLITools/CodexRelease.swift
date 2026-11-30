@@ -71,17 +71,17 @@ public struct CodexRelease: Sendable {
         }
         // The installer also publishes stable metadata without GitHub credentials or quota.
         let stable = URL(string: "https://releases.openai.com/codex/channels/latest")!
-        let data: Data
         do {
-            let (body, status) = try await fetch(Self.channel)
-            guard status == 200 else { throw Failure.http(status) }
-            data = body
+            return try await stableVersion(at: Self.channel, target: target)
         } catch {
             try Task.checkCancellation()
-            let (body, status) = try await fetch(stable)
-            guard status == 200 else { throw Failure.http(status) }
-            data = body
+            return try await stableVersion(at: stable, target: target)
         }
+    }
+
+    private func stableVersion(at url: URL, target: String) async throws -> String {
+        let (data, status) = try await fetch(url)
+        guard status == 200 else { throw Failure.http(status) }
         let version = try Self.parse(data, target: target)
         guard !version.contains("-") else { throw Failure.unreadable }
         return version

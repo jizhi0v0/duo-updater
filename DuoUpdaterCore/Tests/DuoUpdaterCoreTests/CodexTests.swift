@@ -375,6 +375,37 @@ final class CodexSandbox {
         #expect(try await Self.status(moved, latest: "0.143.0").state == .upToDate)
     }
 
+    @Test func versionOnlyConflictUsesTheVerifiedBinaryOnItsOwnTargetAndTrack() async throws {
+        let box = try CodexSandbox()
+        let arm = HostArch.current == .arm64
+        let target = arm ? "aarch64-apple-darwin" : "x86_64-apple-darwin"
+        try box.install("0.143.0", target: target)
+        try box.release("0.143.0", target: target, packageVersion: "0.150.0")
+        let binary = box.standalone.appendingPathComponent("releases/0.143.0-\(target)/bin/codex")
+        let machHeader: [UInt8] = [0xcf, 0xfa, 0xed, 0xfe, arm ? 0x0c : 7, 0, 0, 1]
+        try Data(machHeader).write(to: binary)
+        let scanner = CodexScanner(home: box.home, checkSignature: { _ in .vendor }, isQuarantined: { _ in false })
+        let checked = try #require(await scanner.checkedInstall(readVersion: { _ in "0.150.0" }))
+        let equal = await Self.check("0.150.0").status(of: checked, settings: .init(), busy: nil)
+        #expect(equal.installedVersion == "0.150.0")
+        #expect(equal.state == .upToDate)
+        let newer = await Self.check("0.160.0").status(of: checked, settings: .init(), busy: nil)
+        #expect(newer.oneClick != nil)
+
+        let unexpected = await scanner.checkedInstall(readVersion: { _ in "0.141.0" })
+        #expect(unexpected?.reportedVersion == nil)
+        let unsigned = CodexScanner(home: box.home, checkSignature: { _ in .adHoc }, isQuarantined: { _ in false })
+        _ = await unsigned.checkedInstall { _ in Issue.record("untrusted executable probed"); return nil }
+        try Data([0xcf, 0xfa, 0xed, 0xfe, arm ? 7 : 0x0c, 0, 0, 1]).write(to: binary)
+        _ = await scanner.checkedInstall { _ in Issue.record("wrong architecture probed"); return nil }
+        try box.release("0.143.0", target: target, packageVersion: "0.150.0-alpha.1")
+        #expect(scanner.scan().first?.packageVersion == nil)
+        try box.release("0.143.0", target: target, packageVersion: "0.150.0")
+        try box.link(box.standalone.appendingPathComponent("current"),
+                     to: box.home.appendingPathComponent("foreign/0.143.0-\(target)").path)
+        #expect(scanner.scan().first?.packageVersion == nil)
+    }
+
     @Test func brokenAndUnreadable() async throws {
         let box = try CodexSandbox()
         try box.install("0.143.0")

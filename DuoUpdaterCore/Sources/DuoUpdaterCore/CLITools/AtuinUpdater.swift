@@ -73,7 +73,7 @@ public struct AtuinUpdater: Sendable {
         _ status: CLIToolStatus, progress: @escaping @Sendable (String) -> Void = { _ in }
     ) async -> CLIToolUpdateOutcome {
         guard let command = status.oneClick, case .atuin(let install) = status.detail,
-              let before = install.version
+              let before = install.comparisonVersion
         else { return .notOffered }
         let busy = self.busy
         if let running = await offCooperativePool({ busy() }) {
@@ -81,7 +81,7 @@ public struct AtuinUpdater: Sendable {
         }
         let scanner = self.scanner
         guard let now = await offCooperativePool({ scanner.reread(install.path) }), now.problem == nil,
-              now.version == before, let binary = now.binary, binary == command.executable,
+              now.comparisonVersion == before, let binary = now.binary, binary == command.executable,
               now.installDirectory == command.pathPrefix, let target = now.target, !now.quarantined,
               now.settings == install.settings
         else {

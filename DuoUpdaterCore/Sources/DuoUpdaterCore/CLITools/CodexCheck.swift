@@ -3,9 +3,9 @@ import Foundation
 /// The standalone Codex's verdict, as every tool's verdict is shaped (`CLIToolStatus`).
 ///
 /// The rules:
-/// 1. **Read from disk, never run** (`CodexScanner`). The release `current`
+/// 1. **Read from disk** (`CodexScanner`). Normally the release `current`
 ///    names must be the one its `codex-package.json` says, and the launcher must
-///    be the installer's.
+///    be the installer's. A trusted binary can resolve a version-only conflict.
 /// 2. Follow alpha for an installed alpha, and latest otherwise.
 /// 3. Pass the displayed alpha version to the standalone installer.
 /// 4. **The trust rule** (`CLIToolTrust`): the installer runs the installed
@@ -52,7 +52,7 @@ public struct CodexCheck: Sendable {
             note: String? = nil, withheld: CLIToolWithheld? = nil, manualCommand: CLIToolCommand? = nil
         ) -> CLIToolStatus {
             CLIToolStatus(
-                kind: .codex, path: install.path, installedVersion: install.version, latestVersion: latest,
+                kind: .codex, path: install.path, installedVersion: install.installedVersion, latestVersion: latest,
                 channel: channel, state: state, oneClick: oneClick, withheld: withheld,
                 note: note, manualCommand: manualCommand, detail: .codex(install))
         }
@@ -60,14 +60,14 @@ public struct CodexCheck: Sendable {
         switch install.problem {
         case .versionUnreadable:
             return verdict(.unknown, note: Self.describe(.versionUnreadable, install: install), withheld: .versionUnreadable)
-        case .packageMismatch:
+        case .packageMismatch where install.reportedVersion == nil:
             return verdict(.unknown, note: Self.describe(.packageMismatch, install: install), withheld: .versionMismatch)
         case .noCurrent, .binaryMissing:
             return verdict(.unknown, note: Self.describe(install.problem!, install: install), withheld: .broken)
-        case .launcherElsewhere, nil:
+        case .launcherElsewhere, .packageMismatch, nil:
             break
         }
-        guard let installed = install.version, let target = install.target else {
+        guard let installed = install.installedVersion, let target = install.target else {
             return verdict(.unknown, note: "no release to read", withheld: .versionUnreadable)
         }
         let newest: String

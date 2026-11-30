@@ -15,17 +15,23 @@ public struct CodexProvider: CLIToolProvider {
     /// What a verdict rests on besides the version: the target, quarantine and a
     /// problem.
     static func sighting(_ install: CodexInstall) -> CLIToolSighting {
-        CLIToolSighting(
-            kind: .codex, path: install.path, version: install.version,
-            state: [install.target, install.quarantined ? "quarantined" : nil, install.problem?.rawValue]
-                .map { $0 ?? "-" }.joined(separator: "|"))
+        var fields = [install.target, install.quarantined ? "quarantined" : nil, install.problem?.rawValue]
+            .map { $0 ?? "-" }
+        if let package = install.packageVersion {
+            fields.append(package)
+            if let file = install.binary.flatMap(UvVerifiedFiles.fileIdentity) {
+                fields.append("\(file.device):\(file.inode):\(file.size):\(file.modifiedSeconds):\(file.modifiedNanoseconds)")
+            }
+        }
+        return CLIToolSighting(kind: .codex, path: install.path, version: install.version,
+                               state: fields.joined(separator: "|"))
     }
 
     public func check() async -> CLIToolReport {
         let scanner = CodexScanner()
-        let (installs, settings, busy) = await offCooperativePool {
-            let installs = scanner.scan().map(scanner.withSignature)
-            return (installs, CodexSettings.read(home: scanner.home),
+        let installs = await scanner.checkedInstall().map { [$0] } ?? []
+        let (settings, busy) = await offCooperativePool {
+            return (CodexSettings.read(home: scanner.home),
                     installs.isEmpty ? nil : CodexActivity.busy(root: scanner.root))
         }
         return await Self.report(installs: installs, settings: settings, busy: busy, check: CodexCheck())

@@ -197,7 +197,7 @@ public struct TerminalMacUpdater: Sendable {
         }
 
         progress("Checking \(install.path) after the installer…")
-        guard let after = await offCooperativePool({ scanner.reread(install.path) }) else {
+        guard let after = await offCooperativePool({ scanner.reread(install.path, requireMatchingLabel: true) }) else {
             return .failed(message: "the installer finished, but \(install.path) is gone", output: run.text)
         }
         guard after.problem == nil, after.version == published.marketing, after.build == published.build else {

@@ -28,8 +28,8 @@ import Foundation
 ///   `2DC432GLL2` (`codesign -dv` on 0.142.4, 0.142.5 and 0.143.0) — the same
 ///   Team as uv's newer builds.
 ///
-/// Nothing here runs Codex: the version is the release directory's name, which
-/// `codex-package.json` must agree with. The copy the ChatGPT desktop app
+/// Scanning reads the release directory and package manifest. Checking resolves
+/// conflicting version labels by asking the verified executable. The copy the ChatGPT desktop app
 /// carries (`ChatGPT.app/Contents/Resources/codex`) is the app's and is never
 /// looked at; npm, bun and Homebrew installs are their package managers'.
 public struct CodexInstall: Sendable, Equatable, Codable {
@@ -65,11 +65,16 @@ public struct CodexInstall: Sendable, Equatable, Codable {
     public let signature: CLIToolTrust.Signature?
     public let quarantined: Bool
     public let problem: Problem?
+    /// Populated only for an otherwise intact package with two different version labels.
+    let packageVersion: String?
+    /// The signed executable's answer when checking such a package.
+    let reportedVersion: String?
+    var installedVersion: String? { reportedVersion ?? version }
 
     public init(
         path: String, root: String? = nil, version: String?, target: String? = "aarch64-apple-darwin",
         binary: String? = nil, signature: CLIToolTrust.Signature? = nil, quarantined: Bool = false,
-        problem: Problem? = nil
+        problem: Problem? = nil, packageVersion: String? = nil, reportedVersion: String? = nil
     ) {
         self.path = path
         self.root = root ?? URL(fileURLWithPath: path)
@@ -81,12 +86,15 @@ public struct CodexInstall: Sendable, Equatable, Codable {
         self.signature = signature
         self.quarantined = quarantined
         self.problem = problem
+        self.packageVersion = packageVersion
+        self.reportedVersion = reportedVersion
     }
 
-    func with(signature: CLIToolTrust.Signature?) -> CodexInstall {
+    func with(signature: CLIToolTrust.Signature?, reportedVersion: String? = nil) -> CodexInstall {
         CodexInstall(
             path: path, root: root, version: version, target: target, binary: binary,
-            signature: signature, quarantined: quarantined, problem: problem)
+            signature: signature, quarantined: quarantined, problem: problem,
+            packageVersion: packageVersion, reportedVersion: reportedVersion)
     }
 }
 
@@ -142,7 +150,7 @@ public struct CodexSettings: Sendable, Equatable, Codable {
 }
 
 /// Finds the standalone Codex: `~/.codex/packages/standalone` and its launcher.
-/// Network-free and runs nothing.
+/// Scanning is network-free and runs nothing.
 public struct CodexScanner: Sendable {
 
     /// OpenAI OpCo, LLC.
@@ -156,17 +164,19 @@ public struct CodexScanner: Sendable {
 
     let home: URL
     let checkSignature: SignatureCheck
+    let checkRecoverySignature: SignatureCheck
     let isQuarantined: QuarantineCheck
 
     public init(
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        checkSignature: @escaping SignatureCheck = {
-            CLIToolTrust.signature(of: $0, teamIdentifier: CodexScanner.teamIdentifier)
-        },
+        checkSignature: SignatureCheck? = nil,
         isQuarantined: @escaping QuarantineCheck = CLIToolTrust.hasQuarantine
     ) {
         self.home = home
-        self.checkSignature = checkSignature
+        self.checkSignature = checkSignature ?? { CLIToolTrust.signature(of: $0, teamIdentifier: Self.teamIdentifier) }
+        self.checkRecoverySignature = checkSignature ?? {
+            CLIToolTrust.signature(of: $0, teamIdentifier: Self.teamIdentifier, signingIdentifier: "codex")
+        }
         self.isQuarantined = isQuarantined
     }
 
@@ -184,8 +194,38 @@ public struct CodexScanner: Sendable {
     /// The install with its signature read: blocking, ~1.3 s (the whole binary
     /// is hashed).
     public func withSignature(_ install: CodexInstall) -> CodexInstall {
-        guard let binary = install.binary, install.problem == nil else { return install }
-        return install.with(signature: checkSignature(URL(fileURLWithPath: binary)))
+        guard let binary = install.binary, install.problem == nil || install.packageVersion != nil else { return install }
+        let check = install.packageVersion == nil ? checkSignature : checkRecoverySignature
+        return install.with(signature: check(URL(fileURLWithPath: binary)))
+    }
+
+    /// Normal installs need only their signed layout. In a version-only conflict, ask
+    /// the installer-owned executable, after confirming its identity and architecture.
+    func checkedInstall(
+        readVersion: @Sendable (URL) async -> String? = CodexScanner.runVersion
+    ) async -> CodexInstall? {
+        guard let raw = await offCooperativePool({ self.install() }) else { return nil }
+        let identity = raw.packageVersion.flatMap { _ in raw.binary.flatMap(UvVerifiedFiles.fileIdentity) }
+        let install = await offCooperativePool { self.withSignature(raw) }
+        guard let package = install.packageVersion, let binary = install.binary, install.signature == .vendor,
+              !install.quarantined, let target = install.target else { return install }
+        let url = URL(fileURLWithPath: binary)
+        guard let identity, identity == UvVerifiedFiles.fileIdentity(binary), LuvusScanner.target(of: url) == target,
+              let version = await readVersion(url), version == package || version == install.version,
+              identity == UvVerifiedFiles.fileIdentity(binary), await offCooperativePool({ self.install() }) == raw
+        else { return install }
+        return install.with(signature: .vendor, reportedVersion: version)
+    }
+
+    static func runVersion(_ executable: URL) async -> String? {
+        guard let result = try? await ChildProcess.run(
+            executable.path, ["--version"], environment: ["PATH": CLIToolCommandRunner.systemPath],
+            standardOutput: .capture, standardError: .discard,
+            deadline: .init(terminateAfter: .seconds(10), killAfter: .seconds(11)), onCancel: .terminateChild),
+              result.succeeded, !result.timedOut else { return nil }
+        let words = String(decoding: result.standardOutput, as: UTF8.self).split(whereSeparator: \.isWhitespace)
+        guard words.count == 2, words[0] == "codex-cli", CodexRelease.isVersion(String(words[1])) else { return nil }
+        return String(words[1])
     }
 
     /// nil when there is no standalone root with a `current` entry: a Codex from
@@ -213,13 +253,25 @@ public struct CodexScanner: Sendable {
         } else {
             return broken(.binaryMissing, version: version, target: target)
         }
-        if let package = Self.package(in: release), package.version != version || package.target != target {
-            return broken(.packageMismatch, version: version, target: target)
-        }
         let quarantined = isQuarantined(binary)
         let launcherOK = Self.points(launcher, at: [
             current.appendingPathComponent("bin/codex"), current.appendingPathComponent("codex"),
         ])
+        if let package = Self.package(in: release), package.version != version || package.target != target {
+            let expected = root.resolvingSymlinksInPath().appendingPathComponent("releases/\(name)")
+            guard let declared = package.version, CodexRelease.isVersion(declared), package.target == target,
+                  !declared.contains("-beta"), !version.contains("-beta"),
+                  CodexRelease.isAlpha(declared) == CodexRelease.isAlpha(version),
+                  target == (HostArch.current == .arm64 ? "aarch64-apple-darwin" : "x86_64-apple-darwin"),
+                  launcherOK,
+                  current.resolvingSymlinksInPath().path == expected.path,
+                  binary.resolvingSymlinksInPath().path == expected.appendingPathComponent("bin/codex").path,
+                  launcher.resolvingSymlinksInPath().path == binary.resolvingSymlinksInPath().path
+            else { return broken(.packageMismatch, version: version, target: target) }
+            return CodexInstall(path: launcher.path, root: root.path, version: version, target: target,
+                                binary: binary.path, quarantined: quarantined, problem: .packageMismatch,
+                                packageVersion: declared)
+        }
         return CodexInstall(
             path: launcher.path, root: root.path, version: version, target: target, binary: binary.path,
             quarantined: quarantined, problem: launcherOK ? nil : .launcherElsewhere)

@@ -35,9 +35,7 @@ public struct TerminalMacInstall: Sendable, Equatable, Codable {
     public enum Problem: String, Sendable, Codable {
         /// The path is a symlink to nothing, or not a non-empty regular file.
         case executableMissing
-        /// A launcher whose target is not one `install.sh` left, or whose
-        /// directory name disagrees with the bundle's own version and build.
-        /// `install.sh` refuses to replace it.
+        /// A launcher outside the layout owned by `install.sh`.
         case notInstallerLayout
         /// A bundle that is not terminal-mac's.
         case foreignBundle
@@ -104,12 +102,13 @@ public struct TerminalMacScanner: Sendable {
     }
 
     /// The install at `path` as it is now, or nil when it is gone. Blocking.
-    func reread(_ path: String) -> TerminalMacInstall? {
-        scan().first { $0.path == path }
+    func reread(_ path: String, requireMatchingLabel: Bool = false) -> TerminalMacInstall? {
+        guard path == location else { return nil }
+        return read(path, requireMatchingLabel: requireMatchingLabel)
     }
 
     /// Blocking.
-    func read(_ path: String) -> TerminalMacInstall? {
+    func read(_ path: String, requireMatchingLabel: Bool = false) -> TerminalMacInstall? {
         // `lstat`: a dangling link is still an install, a broken one.
         guard let own = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
         let linked = own[.type] as? FileAttributeType == .typeSymbolicLink
@@ -149,12 +148,18 @@ public struct TerminalMacScanner: Sendable {
                                       problem: .foreignBundle)
         }
         guard let version = info.version, let build = info.build,
-              layout.directory == "\(version)-\(build)-\(layout.digest)"
+              TerminalMacRelease.parseTag("v\(version)-\(build)") != nil
         else {
             return TerminalMacInstall(path: path, binary: binary, version: info.version, build: info.build,
                                       prefix: layout.prefix, writable: writable, linked: linked,
-                                      problem: info.version == nil || info.build == nil
-                                          ? .versionUnreadable : .notInstallerLayout)
+                                      problem: .versionUnreadable)
+        }
+        // The installer checks the launcher's ownership before replacing it,
+        // then writes the downloaded bundle into a directory with its label.
+        if requireMatchingLabel, layout.directory != "\(version)-\(build)-\(layout.digest)" {
+            return TerminalMacInstall(path: path, binary: binary, version: version, build: build,
+                                      prefix: layout.prefix, writable: writable, linked: linked,
+                                      problem: .notInstallerLayout)
         }
         return TerminalMacInstall(path: path, binary: binary, version: version, build: build,
                                   prefix: layout.prefix, writable: writable, linked: linked)
@@ -192,9 +197,8 @@ public struct TerminalMacScanner: Sendable {
         // `install.sh` writes exactly `<version>-<build>-<digest12>`, and the
         // version itself carries no dash (`0.2.0`, not a semver prerelease).
         let parts = directory.lastPathComponent.split(separator: "-", omittingEmptySubsequences: false)
-        guard parts.count == 3, let version = parts.first, let build = parts.dropFirst().first,
-              version.range(of: #"^\d{1,9}\.\d{1,9}\.\d{1,9}$"#, options: .regularExpression) != nil,
-              build.range(of: #"^[1-9]\d{0,8}$"#, options: .regularExpression) != nil,
+        guard parts.count == 3,
+              TerminalMacRelease.parseTag("v\(parts[0])-\(parts[1])") != nil,
               parts[2].range(of: #"^[0-9a-f]{12}$"#, options: .regularExpression) != nil
         else { return nil }
         return Layout(

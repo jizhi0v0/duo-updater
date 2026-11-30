@@ -4,7 +4,7 @@ import Foundation
 ///
 /// The rules, as agreed for Junie (2026-10-01):
 /// 1. **Read from disk, never run** (`JunieScanner`). The build `current` names
-///    must be the build its bundle says it is; otherwise `.versionMismatch`.
+///    may differ from a signed bundle whose own jar identifies its channel.
 /// 2. **Compared on the install's own channel**, the way the installer picks its
 ///    target (`JunieRelease`). EAP and nightly are offered like release.
 /// 3. **One-click is the vendor's installer for that channel** — the documented
@@ -52,21 +52,22 @@ public struct JunieCheck: Sendable {
             note: String? = nil, withheld: CLIToolWithheld? = nil, manualCommand: CLIToolCommand? = nil
         ) -> CLIToolStatus {
             CLIToolStatus(
-                kind: .junie, path: install.path, installedVersion: install.version, latestVersion: latest,
+                kind: .junie, path: install.path, installedVersion: install.bundleVersion ?? install.version, latestVersion: latest,
                 channel: install.channel, state: state, oneClick: oneClick, withheld: withheld,
                 note: note, manualCommand: manualCommand, detail: .junie(install))
         }
 
         if let problem = install.problem {
-            return verdict(.unknown, note: Self.describe(problem, install: install), withheld: .broken)
+            return verdict(.unknown, note: Self.describe(problem, install: install),
+                           withheld: problem == .bundleMismatch ? .versionMismatch : .broken)
         }
-        guard let installed = install.version, let channel = install.channel else {
+        guard let installed = install.bundleVersion, JunieScanner.isBuild(installed), let channel = install.channel else {
             return verdict(.unknown, note: "no build to read", withheld: .versionUnreadable)
         }
-        guard install.bundleVersion == installed else {
+        guard install.version == installed || install.signature == .vendor else {
             return verdict(
                 .unknown,
-                note: "versions/\(installed) holds a junie.app that says it is \(install.bundleVersion ?? "nothing readable")",
+                note: "the bundle reports \(installed) but its directory names another build and its JetBrains signature could not be verified",
                 withheld: .versionMismatch)
         }
         let target: JunieRelease.Build
@@ -88,6 +89,10 @@ public struct JunieCheck: Sendable {
                 state, latest: target.version,
                 note: "the \(channel) channel has no installer (only release, eap and nightly do)",
                 withheld: .unsupportedInstaller)
+        }
+        if install.version == target.version {
+            return verdict(state, latest: target.version, note: "the installer would replace the active build directory",
+                           withheld: .versionMismatch)
         }
         let command = Self.command(installer: installer, launcher: install.path)
         // Junie has the update already; its shim installs it at the next launch.
@@ -118,6 +123,7 @@ public struct JunieCheck: Sendable {
         case .versionMissing: return "versions/\(install.version ?? "?") is missing"
         case .appMissing: return "versions/\(install.version ?? "?") has no junie.app to run"
         case .channelUnknown: return "nothing in versions/\(install.version ?? "?") says which channel it is from"
+        case .bundleMismatch: return "could not verify the build and channel of the Junie bundle in versions/\(install.version ?? "?")"
         case .channelConflict:
             return "versions/\(install.version ?? "?") names one channel in its channel file and another in its jar"
         }

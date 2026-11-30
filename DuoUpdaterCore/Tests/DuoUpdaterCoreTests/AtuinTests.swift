@@ -44,7 +44,7 @@ import CryptoKit
         static func script(version: String, update: String = "exit 0") -> String {
             """
             #!/bin/sh
-            # atuin \(version)
+            # atuin/\(version)
             if [ "$1" = update ]; then
             \(update)
             fi
@@ -242,6 +242,48 @@ import CryptoKit
         #expect(status.channel == "stable")
         #expect(status.oneClick == CLIToolCommand(executable: atuin.path, arguments: ["update"], pathPrefix: box.bin.path))
         #expect(box.downloadCount == 0)
+    }
+
+    @Test func aNewerReceiptDoesNotHideAnOlderPublishedBinary() async throws {
+        let box = try Sandbox()
+        try box.install(version: "18.22.0", update: try box.updateBody(to: "18.23.0"))
+        try box.receipt(version: "18.23.0")
+
+        let status = try await box.status()
+        #expect(status.state == .updateAvailable)
+        #expect(status.installedVersion == "18.22.0")
+        #expect(status.latestVersion == "18.23.0")
+        #expect(box.downloadCount == 0)
+
+        let outcome = await box.updater().update(status)
+        #expect(outcome == .updated(version: "18.23.0"))
+        #expect(box.ran && box.downloadCount == 2)
+    }
+
+    @Test func anUnpublishedBinaryWithAnOlderVersionMarkerIsNotRun() async throws {
+        let box = try Sandbox()
+        try box.install(version: "18.22.0", update: "echo ran > '\(box.root.path)/ARGS'", publish: false)
+        try box.receipt(version: "18.23.0")
+        box.publish("18.22.0", Sandbox.script(version: "18.22.0"))
+
+        let status = try await box.status()
+        #expect(status.state == .updateAvailable)
+        let outcome = await box.updater().update(status)
+        guard case .failed = outcome else {
+            Issue.record("An unverified binary did not fail at update")
+            return
+        }
+        #expect(!box.ran)
+    }
+
+    @Test func aLatestReceiptAloneDoesNotEstablishThatTheFileIsCurrent() async throws {
+        let box = try Sandbox()
+        try box.install(version: "18.23.0")
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: box.atuin)
+        let status = try await box.status()
+        #expect(status.state == .unknown)
+        #expect(status.latestVersion == "18.23.0")
+        #expect(status.oneClick == nil)
     }
 
     /// `nightly` is compared on prereleases too, in semver order. Mutation:

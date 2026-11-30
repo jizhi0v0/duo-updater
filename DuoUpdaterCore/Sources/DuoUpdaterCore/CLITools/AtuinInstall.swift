@@ -29,9 +29,9 @@ import Foundation
 /// - The binary is Rust, **ad hoc and linker-signed** (`Identifier=atuin-<hash>`,
 ///   no Team) in 18.22.0 and 18.23.0, so it is trusted by its release's
 ///   published sha256 alone (`AtuinVerifier`).
-/// - The version is the receipt's, as uv's unsigned copies are (`UvInstall`):
-///   nothing of an unverified file is run to ask it, and the click checks the
-///   file against that version's published build before anything runs.
+/// - The compiled version can be read as a hint without launching the file.
+///   Before running it, the updater verifies the file against the published
+///   build of that version, or the receipt's version when there is no hint.
 ///
 /// A copy whose canonical path lies in a Homebrew Cellar, `/nix/store` or an
 /// app bundle is that owner's and is not looked at.
@@ -53,6 +53,9 @@ public struct AtuinInstall: Sendable, Equatable, Codable {
     public let binary: String?
     /// The receipt's version, nil when there is no receipt for this copy.
     public let version: String?
+    /// The version named by the binary's embedded user agent, if readable.
+    public let binaryVersion: String?
+    var comparisonVersion: String? { binaryVersion ?? version }
     /// The release target the file was built for, from its Mach-O header.
     public let target: String?
     /// The directory the installer `atuin update` runs writes into, from the
@@ -66,13 +69,15 @@ public struct AtuinInstall: Sendable, Equatable, Codable {
     public let problem: Problem?
 
     public init(
-        path: String, binary: String? = nil, version: String?, target: String? = "aarch64-apple-darwin",
+        path: String, binary: String? = nil, version: String?, binaryVersion: String? = nil,
+        target: String? = "aarch64-apple-darwin",
         installDirectory: String? = nil, quarantined: Bool = false, writable: Bool = true,
         settings: AtuinSettings = AtuinSettings(), problem: Problem? = nil
     ) {
         self.path = path
         self.binary = binary
         self.version = version
+        self.binaryVersion = binaryVersion
         self.target = target
         self.installDirectory = installDirectory
         self.quarantined = quarantined
@@ -293,10 +298,26 @@ public struct AtuinScanner: Sendable {
         let directory = (binary as NSString).deletingLastPathComponent
         let named = problem == nil ? receipt : nil
         return AtuinInstall(
-            path: path, binary: binary, version: named?.version, target: readTarget(url),
+            path: path, binary: binary, version: named?.version,
+            binaryVersion: named == nil ? nil : Self.compiledVersion(at: url), target: readTarget(url),
             installDirectory: named.map { ($0.binaryPath as NSString).deletingLastPathComponent },
             quarantined: isQuarantined(url), writable: access(directory, W_OK) == 0, settings: settings,
             problem: problem)
+    }
+
+    private static let versionMarker = Data("atuin/".utf8)
+
+    /// The HTTP user agent includes the compiled version, as in 18.22.0 and
+    /// 18.25.1. Use the bytes as a hint; the verifier still authenticates them.
+    static func compiledVersion(at url: URL) -> String? {
+        guard let windows = ExecutableBytes.windows(in: url, marker: versionMarker, before: 0, after: 64)
+        else { return nil }
+        let versions = Set(windows.compactMap { window -> String? in
+            guard let version = LuvusScanner.version(at: window.startIndex + versionMarker.count, in: window),
+                  AtuinRelease.isVersion(version) else { return nil }
+            return version
+        })
+        return versions.count == 1 ? versions.first : nil
     }
 
     /// Homebrew's, Nix's or an app's own copy: not this group's.

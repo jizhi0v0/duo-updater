@@ -3,8 +3,8 @@ import Foundation
 /// One Atuin install's verdict, as every tool's verdict is shaped (`CLIToolStatus`).
 ///
 /// The rules:
-/// 1. **Read from disk, never run** (`AtuinScanner`): the version is the
-///    receipt's, for the copy the receipt names.
+/// 1. **Read from disk, never run** (`AtuinScanner`): the receipt names the
+///    copy. The binary's version takes precedence when it can be read.
 /// 2. **Compared on the user's channel** (`AtuinRelease`): `update_channel` in
 ///    Atuin's config, `stable` or `nightly`, as `atuin update` reads it; only
 ///    toward a newer version.
@@ -47,13 +47,17 @@ public struct AtuinCheck: Sendable {
 
     public func status(of install: AtuinInstall, busy: AtuinActivity.Busy?) async -> CLIToolStatus {
         let channel = install.settings.channel
+        let receiptNote = install.binaryVersion.flatMap { version -> String? in
+            guard let receipt = install.version, receipt != version else { return nil }
+            return "the file is atuin \(version) but its install receipt says \(receipt)"
+        }
         func verdict(
             _ state: CLIToolState, latest: String? = nil, oneClick: CLIToolCommand? = nil,
             note: String? = nil, withheld: CLIToolWithheld? = nil, manualCommand: CLIToolCommand? = nil
         ) -> CLIToolStatus {
             CLIToolStatus(
-                kind: .atuin, path: install.path, installedVersion: install.version, latestVersion: latest,
-                channel: channel, state: state, oneClick: oneClick, withheld: withheld, note: note,
+                kind: .atuin, path: install.path, installedVersion: install.comparisonVersion, latestVersion: latest,
+                channel: channel, state: state, oneClick: oneClick, withheld: withheld, note: note ?? receiptNote,
                 manualCommand: manualCommand, detail: .atuin(install))
         }
 
@@ -69,7 +73,8 @@ public struct AtuinCheck: Sendable {
         case nil:
             break
         }
-        guard let installed = install.version, let binary = install.binary, let directory = install.installDirectory else {
+        guard let installed = install.comparisonVersion, let binary = install.binary,
+              let directory = install.installDirectory else {
             return verdict(.unknown, note: "no version to read", withheld: .versionUnreadable)
         }
         guard install.settings.channelIsKnown else {
@@ -89,9 +94,23 @@ public struct AtuinCheck: Sendable {
         case .orderedSame: state = .upToDate
         case .orderedDescending: state = .ahead
         }
-        guard state == .updateAvailable else { return verdict(state, latest: newest) }
+        let verified: Bool?
+        if let target = install.target {
+            let knownVerdict = self.knownVerdict
+            verified = await offCooperativePool { knownVerdict(binary, installed, target) }
+        } else {
+            verified = nil
+        }
+        guard state == .updateAvailable else {
+            guard verified == true || (verified == nil && install.binaryVersion != nil) else {
+                return verdict(.unknown, latest: newest,
+                               note: "the receipt's version could not be confirmed from the file",
+                               withheld: .unverified)
+            }
+            return verdict(state, latest: newest)
+        }
 
-        guard let target = install.target else {
+        guard install.target != nil else {
             return verdict(state, latest: newest, note: "not an arm64 or x86_64 atuin", withheld: .unverified)
         }
         if install.quarantined {
@@ -102,8 +121,7 @@ public struct AtuinCheck: Sendable {
                            note: "atuin update could not write to \((binary as NSString).deletingLastPathComponent)",
                            withheld: .unsupportedInstaller)
         }
-        let knownVerdict = self.knownVerdict
-        if await offCooperativePool({ knownVerdict(binary, installed, target) }) == false {
+        if verified == false {
             return verdict(state, latest: newest,
                            note: "not byte for byte the atuin \(installed) atuinsh published: not run",
                            withheld: .unverified)

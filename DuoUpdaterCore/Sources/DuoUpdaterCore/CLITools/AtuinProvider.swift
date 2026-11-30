@@ -16,8 +16,8 @@ public struct AtuinProvider: CLIToolProvider {
     /// quarantine, the config's channel and check, and a problem.
     static func sighting(_ install: AtuinInstall) -> CLIToolSighting {
         CLIToolSighting(
-            kind: .atuin, path: install.path, version: install.version,
-            state: [install.binary, install.target, install.installDirectory,
+            kind: .atuin, path: install.path, version: install.comparisonVersion,
+            state: [install.binary, install.target, install.installDirectory, install.version,
                     install.writable ? "writable" : "readonly", install.quarantined ? "quarantined" : nil,
                     install.settings.channel, install.settings.updateCheck ? "check" : "nocheck",
                     install.problem?.rawValue]

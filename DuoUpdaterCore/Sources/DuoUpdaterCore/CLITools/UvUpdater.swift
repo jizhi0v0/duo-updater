@@ -89,18 +89,13 @@ public struct UvUpdater: Sendable {
             return .busy(running.description)
         }
         guard let current = await scanner.reread(install), current.layout == .standalone, !current.quarantined,
-              current.path == command.executable
+              current.path == command.executable, let before = current.version
         else {
             return .failed(
                 message: "not run: \(install.path) is no longer the standalone uv that was checked", output: "")
         }
         // The trust rule, at the click.
-        if current.isVendorSigned {
-            guard current.version != nil, current.version == current.receiptVersion else {
-                return .failed(message: "not run: \(install.path) no longer reads as the uv its receipt names",
-                               output: "")
-            }
-        } else if current.needsHash {
+        if current.needsHash {
             guard let receipt = current.receiptVersion,
                   VersionComparator.compare(receipt, UvScanner.firstSignedVersion) == .orderedAscending
             else {
@@ -124,7 +119,7 @@ public struct UvUpdater: Sendable {
                     return .failed(message: "not run: \(reason)", output: reason)
                 }
             }
-        } else {
+        } else if !current.isVendorSigned {
             return .failed(message: "not run: \(install.path) is not signed by Astral", output: "")
         }
         // Asked again: the check above can download Astral's ~19 MB archive, long
@@ -194,6 +189,10 @@ public struct UvUpdater: Sendable {
             return .failed(
                 message: "uv self update finished, but the new uv reads as \(after.version ?? "nothing") and its receipt as \(after.receiptVersion ?? "nothing")",
                 output: run.text)
+        }
+        guard VersionComparator.isNewer(version, than: before) else {
+            return .failed(message: "uv self update finished, but uv went from \(before) to \(version)",
+                           output: run.text)
         }
         return .updated(version: version)
     }

@@ -245,6 +245,7 @@ struct CLIToolSidebarRow: View {
                 HStack(spacing: 6) {
                     Text(verbatim: CLIToolPresentation.title(of: status, home: homeDirectory, among: cli.statuses))
                         .font(.body).lineLimit(1).truncationMode(.middle)
+                    ChannelTag(cliChannel: status.channel)
                     if CLIToolPresentation.showsSudoBadge(status) { CLISudoBadge() }
                     // Something runs this install's binary — this very file, by
                     // path (`CLIToolProcesses`) — as an app row's dot says.
@@ -789,6 +790,7 @@ struct ClaudeCodeDetailPane: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(verbatim: CLIToolKind.claudeCode.displayName).font(.title2).fontWeight(.semibold)
+                    ChannelTag(cliChannel: status.channel.rawValue)
                     if showsRuntime { CLIRuntimeTagSlot(path: path) }
                 }
                 Text(verbatim: location)
@@ -973,6 +975,7 @@ struct CLIToolDetailPane: View {
                 // tool's group holds several kinds of thing. The path says which.
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(verbatim: status.name ?? status.kind.displayName).font(.title2).fontWeight(.semibold)
+                    ChannelTag(cliChannel: status.channel)
                     if CLIToolPresentation.showsSudoBadge(status) { CLISudoBadge() }
                     if showsRuntime { CLIRuntimeTagSlot(path: status.path) }
                 }

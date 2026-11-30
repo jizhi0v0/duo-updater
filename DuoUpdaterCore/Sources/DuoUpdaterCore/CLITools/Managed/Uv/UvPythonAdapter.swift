@@ -163,7 +163,7 @@ public struct UvPythonAdapter: ManagerAdapter {
                 let item = ManagedItem(
                     descriptor: descriptor, root: root, key: line, name: newest.title, installPath: directory,
                     shape: .line, installed: readable ? newest.version : nil, alsoInstalled: older,
-                    effects: [.oldKept(for: nil)], facts: facts)
+                    notes: .cpython, effects: [.oldKept(for: nil)], facts: facts)
                 items.append(item)
                 states[item.identity] = ordered.map(\.version).joined(separator: ",")
             }
@@ -260,6 +260,10 @@ public struct UvPythonAdapter: ManagerAdapter {
     /// The line's newest patch after the upgrade.
     public func reread(_ item: ManagedItem) async -> String? {
         await scan().items.first { $0.identity == item.identity }?.installed
+    }
+
+    public func releaseNotes(for item: ManagedItem, force: Bool) async throws -> Changelog {
+        try await ManagedNotes.fetch(item.notes, force: force, installed: item.installed, latest: item.latestOverall)
     }
 
     // MARK: - The parts

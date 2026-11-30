@@ -43,6 +43,7 @@ public actor BrewFormulaReleaseService {
     private enum DedicatedNotes {
         case azureCLI
         case gradle
+        case cpython
         case project(BrewCLIChangelog)
 
         init?(name: String) {
@@ -50,6 +51,8 @@ public actor BrewFormulaReleaseService {
                 self = .azureCLI
             } else if name == "gradle" || name.wholeMatch(of: /gradle@[0-9]+/) != nil {
                 self = .gradle
+            } else if name == "python" || name.wholeMatch(of: /python@3\.[0-9]+/) != nil {
+                self = .cpython
             } else if name.wholeMatch(of: /go@[0-9]+\.[0-9]+/) != nil {
                 self = .project(.go)
             } else if let project = BrewCLIChangelog(rawValue: name) {
@@ -62,7 +65,7 @@ public actor BrewFormulaReleaseService {
         var supportsCask: Bool {
             switch self {
             case .azureCLI: return true
-            case .gradle: return false
+            case .gradle, .cpython: return false
             case .project(let project): return project.kind == .cask
             }
         }
@@ -79,6 +82,12 @@ public actor BrewFormulaReleaseService {
                 return BrewChangelogDocument(source: page, page: page, notFoundPage: GradleChangelog.releases) {
                     GradleChangelog.parse($0, version: upstream)
                 }
+            case .cpython:
+                let upstream = BrewFormulaReleaseService.upstreamVersion(version)
+                guard kind == .formula, let archive = CPythonChangelog(version: upstream) else { return nil }
+                return BrewChangelogDocument(source: archive.source, page: archive.source) {
+                    archive.parse($0)
+                }
             case .project(let project):
                 guard kind == project.kind else { return nil }
                 return project.document(version: BrewFormulaReleaseService.upstreamVersion(version))
@@ -94,11 +103,17 @@ public actor BrewFormulaReleaseService {
         name == "codex" || DedicatedNotes(name: name)?.supportsCask == true
     }
 
+    /// CPython archives include the full release history and can be several MB.
+    public nonisolated static func prefetchesUncachedNotes(for name: String) -> Bool {
+        if case .cpython = DedicatedNotes(name: name) { return false }
+        return true
+    }
+
     /// These project documents may point readers to issue or advisory details
     /// that the structured summary cannot carry.
     public nonisolated static func linksToOfficialNotes(for name: String) -> Bool {
         switch DedicatedNotes(name: name) {
-        case .gradle?, .project?: return true
+        case .gradle?, .cpython?, .project?: return true
         default: return false
         }
     }

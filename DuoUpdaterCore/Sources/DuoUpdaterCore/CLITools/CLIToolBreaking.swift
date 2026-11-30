@@ -28,10 +28,11 @@ import Foundation
 extension CLIToolChangelog {
 
     /// Whether `status`'s notes are worth reading for the hint: an update is
-    /// offered and both ends of its range are known. Only these rows fetch
-    /// notes before anyone opens them.
+    /// offered and both ends of its range are known. Read CPython's cumulative
+    /// archives when the notes pane opens, since each download is several MB.
     public static func readsForBreaking(_ status: CLIToolStatus) -> Bool {
         status.state == .updateAvailable && status.installedVersion != nil && status.latestVersion != nil
+            && status.managedItem?.notes != .cpython
     }
 
     /// The versions above `installed`, up to and including `latest`, whose

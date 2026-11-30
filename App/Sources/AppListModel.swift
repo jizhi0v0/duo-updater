@@ -4657,6 +4657,7 @@ final class AppListModel {
     /// present. Without a token the service stays deliberately lazy (on-select) so a
     /// screenful of outdated formulae can't burn the 60/hr unauthenticated budget —
     /// the disk cache still makes every re-select and relaunch instant.
+    /// CPython's uncached archives are also left to the on-select path.
     private func prewarmFormulaReleases() {
         // Cheap synchronous skip for what we already hold at this exact version.
         // NOT the authoritative guard — that is the `claim` below, and it has to
@@ -4696,7 +4697,9 @@ final class AppListModel {
                 // screenful of outdated formulae can't burn the 60/hr
                 // unauthenticated budget. Claiming nothing leaves the on-select
                 // path free to do its job.
-                guard cached != nil || token != nil else { return }
+                guard cached != nil || (token != nil
+                    && BrewFormulaReleaseService.prefetchesUncachedNotes(for: formula.name))
+                else { return }
                 // A fetch up front is prefetching: not on a path in Low Data Mode
                 // or an expensive one (#898). Claiming nothing leaves selecting the
                 // formula — which the user asked for — to load it.

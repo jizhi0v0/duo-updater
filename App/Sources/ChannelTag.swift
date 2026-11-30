@@ -22,7 +22,7 @@ struct ChannelTag: View {
     init(cliChannel: String?) {
         switch cliChannel {
         case "alpha", "beta", "rc", "ptb", "dev", "canary", "nightly", "preview",
-             "unstable", "next", "eap", "experimental", "edge":
+             "unstable", "next", "eap", "experimental", "edge", "staging":
             name = cliChannel
         default:
             name = nil

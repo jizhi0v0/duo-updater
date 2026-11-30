@@ -245,14 +245,17 @@ struct CLIToolSidebarRow: View {
                 HStack(spacing: 6) {
                     Text(verbatim: CLIToolPresentation.title(of: status, home: homeDirectory, among: cli.statuses))
                         .font(.body).lineLimit(1).truncationMode(.middle)
-                    if CLIToolPresentation.showsSudoBadge(status) { CLISudoBadge() }
+                    let channel = ChannelTag(tool: status)
+                    let showsSudo = CLIToolPresentation.showsSudoBadge(status)
+                    channel
+                    if showsSudo { CLISudoBadge() }
                     // Something runs this install's binary — this very file, by
                     // path (`CLIToolProcesses`) — as an app row's dot says.
                     if cli.liveUsage(id)?.isRunning == true {
                         RunningIndicator(size: 6).offset(y: RunningIndicator.opticalNudge)
                     }
                     if showsRuntime {
-                        CLIRuntimeTagSlot(path: status.path, interactive: false)
+                        CLIRuntimeTagSlot(path: status.path, interactive: false, subdued: channel.isVisible || showsSudo)
                     }
                 }
                 caption(row.caption)
@@ -973,8 +976,13 @@ struct CLIToolDetailPane: View {
                 // tool's group holds several kinds of thing. The path says which.
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(verbatim: status.name ?? status.kind.displayName).font(.title2).fontWeight(.semibold)
-                    if CLIToolPresentation.showsSudoBadge(status) { CLISudoBadge() }
-                    if showsRuntime { CLIRuntimeTagSlot(path: status.path) }
+                    let channel = ChannelTag(tool: status)
+                    let showsSudo = CLIToolPresentation.showsSudoBadge(status)
+                    channel
+                    if showsSudo { CLISudoBadge() }
+                    if showsRuntime {
+                        CLIRuntimeTagSlot(path: status.path, subdued: channel.isVisible || showsSudo)
+                    }
                 }
                 Text(verbatim: ClaudeCodePresentation.abbreviate(status.path, home: homeDirectory))
                     .font(.callout).foregroundStyle(.secondary)

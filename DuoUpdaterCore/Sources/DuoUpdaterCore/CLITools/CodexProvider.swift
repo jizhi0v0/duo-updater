@@ -47,7 +47,7 @@ public struct CodexProvider: CLIToolProvider {
         await CodexUpdater().update(status, progress: progress)
     }
 
-    /// The GitHub Releases of the stable versions around the install's own
+    /// The GitHub Releases on the installed track around the install's own
     /// (`CodexChangelog`).
     public func releaseNotes(for status: CLIToolStatus, force: Bool) async throws -> Changelog {
         try await CodexChangelog.fetch(installed: status.installedVersion, latest: status.latestVersion, force: force)

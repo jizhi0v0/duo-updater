@@ -42,6 +42,7 @@ struct CLIRuntimeTag: View {
     /// Whether clicking opens the explanation. Off in the sidebar, where a
     /// button inside a `List` row eats the click that selects the row.
     var interactive: Bool = true
+    var subdued = false
 
     @State private var showingDetail = false
     @Environment(\.colorScheme) private var colorScheme
@@ -60,7 +61,7 @@ struct CLIRuntimeTag: View {
         }
     }
 
-    private var tint: Color { Self.tint(reading.runtime) }
+    private var tint: Color { subdued ? .gray : Self.tint(reading.runtime) }
 
     /// The letters' colour. In the light appearance the system hues are drawn
     /// for fills, not for 9pt text on a pale capsule: cyan, green and orange
@@ -68,19 +69,21 @@ struct CLIRuntimeTag: View {
     /// Go's cyan was the faintest tag in the light list). A third of black mixed
     /// in brings them level with the dark appearance, where they read as is.
     private var textTint: Color {
+        if subdued { return Color(nsColor: .secondaryLabelColor) }
         let tint = self.tint
-        return colorScheme == .light ? tint.mix(with: .black, by: 0.3) : tint
+        return (colorScheme == .light ? tint.mix(with: .black, by: 0.3) : tint).opacity(Self.intensity)
     }
 
     private var label: some View {
         Text(verbatim: reading.runtime.displayName)
             .font(.system(size: 9, weight: .semibold))
+            .tracking(0.3)
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
             .background(Capsule().fill(tint.opacity(0.16)))
-            .foregroundStyle(textTint.opacity(Self.intensity))
+            .foregroundStyle(textTint)
     }
 
     private var detail: some View {
@@ -161,6 +164,7 @@ struct CLIRuntimeTag: View {
 struct CLIRuntimeTagSlot: View {
     let path: String
     var interactive: Bool = true
+    var subdued = false
     private var store: CLIRuntimeStore { .shared }
 
     var body: some View {
@@ -169,7 +173,7 @@ struct CLIRuntimeTagSlot: View {
         // and the first reading would never be asked for.
         ZStack {
             if let reading = store.reading(path) {
-                CLIRuntimeTag(reading: reading, interactive: interactive)
+                CLIRuntimeTag(reading: reading, interactive: interactive, subdued: subdued)
             } else {
                 Color.clear.frame(width: 0, height: 0)
             }

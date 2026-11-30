@@ -724,7 +724,7 @@ enum CLIToolPresentation {
     /// - npm: which nodes the prefixes run, the one thing every row's verdict
     ///   is held against (`engines`).
     /// - Boat: the channel its config names (`prod` until the user picks one).
-    /// - Codex: `latest`, its installer's only channel, and that its update check
+    /// - Codex: its installed release channel, and that its update check
     ///   is off when it is.
     /// - Bun: like npm, the node its packages are held against.
     /// - OpenCode: `latest`, and that its `autoupdate` is off when it is.

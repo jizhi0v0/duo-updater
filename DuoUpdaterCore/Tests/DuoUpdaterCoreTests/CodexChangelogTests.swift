@@ -40,8 +40,8 @@ import Foundation
     /// Mutation: keep the alphas.
     @Test func onlyStableTagsAreVersions() {
         let data = Self.refs(["0.159.3", "0.160.0", "0.160.0-alpha.6.2", "0.162.0-alpha.12", "garbage"])
-        #expect(CodexChangelog.stableVersions(data) == ["0.159.3", "0.160.0"])
-        #expect(CodexChangelog.stableVersions(Data("{}".utf8)).isEmpty)
+        #expect(CodexChangelog.versions(data) == ["0.159.3", "0.160.0"])
+        #expect(CodexChangelog.versions(Data("{}".utf8)).isEmpty)
     }
 
     /// Mutations: cap at `latest` the wrong way; drop the reader's own versions

@@ -1,39 +1,27 @@
 import Foundation
 
-/// What the standalone installer would install: the release its `latest`
-/// channel names.
-///
-/// `install.sh` (`rust-v0.160.0`) asks `https://releases.openai.com/codex/channels/latest`
-/// first (`resolve_release_from_releases`) and falls back to GitHub's
-/// `releases/latest` only when that fails. The answer is GitHub's release object
-/// re-hosted — `tag_name` and an `assets` array of `name`, `digest`
-/// (`sha256:<hex>`) and `browser_download_url` — and the installer takes the
-/// version out of `tag_name` (`rust-v<version>`). On 2026-10-04 it answered
-/// `rust-v0.160.0`, 176 assets, 52,514 bytes, `cache-control: public, max-age=300`
-/// and an `ETag`, so the version-feed cache policy revalidates. The channel
-/// carries stable releases only: the alphas (`0.162.0-alpha.12` the same day) are
-/// GitHub prereleases, which neither source names as latest.
-///
-/// The installer needs the release's `codex-package-<target>.tar.gz` and
-/// `codex-package_SHA256SUMS` (it falls back to the legacy npm tarball
-/// otherwise), so a channel without them for this Mac is not offered.
+/// Published standalone packages for the installed Codex track.
 public struct CodexRelease: Sendable {
 
     public static let channel = URL(string: "https://releases.openai.com/codex/channels/latest")!
 
-    /// The installer's own channel name: it installs `CODEX_RELEASE`, default
-    /// `latest`, and DuoUpdater never sets another.
-    public static let channelName = "latest"
+    static func isAlpha(_ version: String?) -> Bool {
+        version?.contains("-alpha") == true
+    }
 
     public enum Failure: Error, Equatable, CustomStringConvertible {
         case http(Int)
         case unreadable
+        case draft
+        case noPublishedAlpha(String)
         /// The release has no package for this Mac.
         case noPackage(String)
 
         public var description: String {
             switch self {
             case .http(let status): return "HTTP \(status)"
+            case .draft: return "the release is a draft"
+            case .noPublishedAlpha(let target): return "no published standalone package for \(target) among the eight newest alpha tags"
             case .unreadable: return "the answer could not be read"
             case .noPackage(let target): return "the release has no package for \(target)"
             }
@@ -49,6 +37,9 @@ public struct CodexRelease: Sendable {
             var request = URLRequest(url: url)
             request.cachePolicy = URLRequest.versionFeedCachePolicy
             request.timeoutInterval = 15
+            if ChangelogService.isGitHubAPI(url), let token = await ChangelogService.gitHubToken() {
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            }
             let (data, response) = try await session.countedData(for: request, purpose: .versionCheck)
             return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
         })
@@ -59,20 +50,66 @@ public struct CodexRelease: Sendable {
         self.fetch = fetch
     }
 
-    /// The version `latest` names, for `target`.
-    public func latest(target: String) async throws -> String {
-        let (data, status) = try await fetch(Self.channel)
-        guard status == 200 else { throw Failure.http(status) }
-        return try await offCooperativePool { try Self.parse(data, target: target) }
+    public func latest(target: String, alpha: Bool = false) async throws -> String {
+        if alpha {
+            let (refs, status) = try await fetch(CodexChangelog.tags)
+            guard status == 200 else { throw Failure.http(status) }
+            let versions = await offCooperativePool {
+                CodexChangelog.versions(refs, alpha: true).sorted { Self.compare($0, $1) == .orderedDescending }
+            }
+            // Bound API usage if upstream stops publishing standalone archives.
+            // An inconclusive search is reported as unknown, never up-to-date.
+            for version in versions.prefix(8) {
+                try Task.checkCancellation()
+                let (data, status) = try await fetch(URL(string: CodexChangelog.api + version)!)
+                if status == 404 { continue } // A tag can precede publication.
+                guard status == 200 else { throw Failure.http(status) }
+                let published: String
+                do {
+                    published = try Self.parse(data, target: target, requiresUploadedState: true)
+                } catch Failure.draft {
+                    continue
+                } catch Failure.noPackage {
+                    continue // This target may still be uploading.
+                }
+                guard published == version else { throw Failure.unreadable }
+                return published
+            }
+            throw Failure.noPublishedAlpha(target)
+        }
+        // Follow the installer’s stable feed, including its GitHub fallback.
+        let fallback = URL(string: "https://api.github.com/repos/openai/codex/releases/latest")!
+        do {
+            return try await stableVersion(at: Self.channel, target: target)
+        } catch {
+            try Task.checkCancellation()
+            return try await stableVersion(at: fallback, target: target)
+        }
     }
 
-    static func parse(_ data: Data, target: String) throws -> String {
+    private func stableVersion(at url: URL, target: String) async throws -> String {
+        let (data, status) = try await fetch(url)
+        guard status == 200 else { throw Failure.http(status) }
+        let version = try Self.parse(data, target: target, requiresUploadedState: url != Self.channel)
+        guard !version.contains("-") else { throw Failure.unreadable }
+        return version
+    }
+
+    static func parse(_ data: Data, target: String, requiresUploadedState: Bool) throws -> String {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tag = json["tag_name"] as? String, tag.hasPrefix("rust-v")
         else { throw Failure.unreadable }
+        if json["draft"] as? Bool == true { throw Failure.draft }
         let version = String(tag.dropFirst("rust-v".count))
         guard isVersion(version) else { throw Failure.unreadable }
-        let names = Set(((json["assets"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String })
+        let assets = json["assets"] as? [[String: Any]] ?? []
+        let names = Set(assets.compactMap { asset -> String? in
+            if requiresUploadedState || asset["state"] != nil {
+                guard asset["state"] as? String == "uploaded" else { return nil }
+            }
+            guard GitHubReleasesSource.sha256Digest(asset["digest"]) != nil else { return nil }
+            return asset["name"] as? String
+        })
         guard names.contains("codex-package-\(target).tar.gz"), names.contains("codex-package_SHA256SUMS") else {
             throw Failure.noPackage(target)
         }

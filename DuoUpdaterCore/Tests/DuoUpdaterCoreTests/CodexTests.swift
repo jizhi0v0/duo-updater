@@ -82,7 +82,7 @@ final class CodexSandbox {
 @Suite struct CodexTests {
 
     static func check(_ latest: String = "0.160.0") -> CodexCheck {
-        CodexCheck(latest: { _ in latest })
+        CodexCheck(latest: { _, _ in latest })
     }
 
     static func status(
@@ -198,13 +198,15 @@ final class CodexSandbox {
 
     /// The channel answer as releases.openai.com gives it (2026-10-04), cut to the
     /// assets that matter.
-    static func channel(tag: String = "rust-v0.160.0", targets: [String] = ["aarch64-apple-darwin", "x86_64-apple-darwin"]) -> Data {
+    static func channel(tag: String = "rust-v0.160.0", targets: [String] = ["aarch64-apple-darwin", "x86_64-apple-darwin"], archiveState: String? = "uploaded", checksumDigest: String = "sha256:" + String(repeating: "a", count: 64)) -> Data {
         var assets: [[String: String]] = [
-            ["name": "codex-package_SHA256SUMS", "digest": "sha256:" + String(repeating: "a", count: 64)],
+            ["name": "codex-package_SHA256SUMS", "state": "uploaded", "digest": checksumDigest],
             ["name": "bwrap", "digest": "sha256:" + String(repeating: "b", count: 64)],
         ]
         for target in targets {
-            assets.append(["name": "codex-package-\(target).tar.gz", "digest": "sha256:" + String(repeating: "c", count: 64)])
+            var asset = ["name": "codex-package-\(target).tar.gz", "digest": "sha256:" + String(repeating: "c", count: 64)]
+            asset["state"] = archiveState
+            assets.append(asset)
         }
         return try! JSONSerialization.data(withJSONObject: ["tag_name": tag, "assets": assets])
     }
@@ -212,7 +214,7 @@ final class CodexSandbox {
     @Test func latestIsTheChannelsTag() async throws {
         let release = CodexRelease(fetch: { url in
             #expect(url == CodexRelease.channel)
-            return (Self.channel(), 200)
+            return (Self.channel(archiveState: nil), 200)
         })
         #expect(try await release.latest(target: "aarch64-apple-darwin") == "0.160.0")
         await #expect(throws: CodexRelease.Failure.noPackage("aarch64-apple-darwin")) {
@@ -264,8 +266,62 @@ final class CodexSandbox {
         #expect(status.channel == "latest")
         #expect(status.withheld == nil)
         let command = try #require(status.oneClick)
-        #expect(command.display == "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh")
+        #expect(command.display == "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh -s -- --release 0.160.0")
         #expect(command.pathPrefix == box.home.path + "/.local/bin")
+    }
+
+    @Test func stableUsesGitHubWhenTheOfficialFeedLacksAssets() async throws {
+        let release = CodexRelease(fetch: { url in
+            if url.absoluteString == "https://releases.openai.com/codex/channels/latest" { return (Self.channel(targets: []), 200) }
+            #expect(url.absoluteString == "https://api.github.com/repos/openai/codex/releases/latest")
+            return (Self.channel(), 200)
+        })
+        #expect(try await release.latest(target: "aarch64-apple-darwin") == "0.160.0")
+    }
+
+    @Test func alphaQueriesPublishedTagsAndPinsTheOffer() async throws {
+        let box = try CodexSandbox()
+        try box.install("0.160.0-alpha.9")
+        let release = CodexRelease(fetch: { url in
+            if url == CodexChangelog.tags {
+                let versions = ["1.0.0", "0.160.0-alpha.9", "0.160.0-alpha.10", "0.160.0-alpha.11", "0.160.0-alpha.12", "0.160.0-alpha.13", "0.160.0-alpha.14", "0.160.0-alpha.15"]
+                return (try JSONSerialization.data(withJSONObject: versions.map { ["ref": "refs/tags/rust-v" + $0] }), 200)
+            }
+            if url.absoluteString == CodexChangelog.api + "0.160.0-alpha.15" {
+                return (Self.channel(tag: "rust-v0.160.0-alpha.15", checksumDigest: ""), 200)
+            }
+            if url.absoluteString == CodexChangelog.api + "0.160.0-alpha.14" {
+                return (Self.channel(tag: "rust-v0.160.0-alpha.14", archiveState: "starter"), 200)
+            }
+            if url.absoluteString == CodexChangelog.api + "0.160.0-alpha.13" {
+                return (try JSONSerialization.data(withJSONObject: ["draft": true, "tag_name": "rust-v0.160.0-alpha.13"]), 200)
+            }
+            if url.absoluteString == CodexChangelog.api + "0.160.0-alpha.12" {
+                return (Self.channel(tag: "rust-v0.160.0-alpha.12", targets: []), 200)
+            }
+            if url.absoluteString == CodexChangelog.api + "0.160.0-alpha.11" { return (Data(), 404) }
+            #expect(url.absoluteString == CodexChangelog.api + "0.160.0-alpha.10")
+            return (Self.channel(tag: "rust-v0.160.0-alpha.10"), 200)
+        })
+        let install = try #require(box.scanner.scan().first)
+        let status = await CodexCheck(release: release).status(of: box.scanner.withSignature(install), settings: CodexSettings(), busy: nil)
+        #expect(status.channel == "alpha")
+        #expect(status.latestVersion == "0.160.0-alpha.10")
+        #expect(status.oneClick?.arguments.suffix(2) == ["--release", "0.160.0-alpha.10"])
+    }
+
+    @Test func incompleteAlphaPublicationHasABoundedRequestBudget() async throws {
+        let release = CodexRelease(fetch: { url in
+            if url == CodexChangelog.tags {
+                let refs = (1...20).map { ["ref": "refs/tags/rust-v1.0.0-alpha.\($0)"] }
+                return (try JSONSerialization.data(withJSONObject: refs), 200)
+            }
+            #expect((13...20).contains { url.absoluteString == CodexChangelog.api + "1.0.0-alpha.\($0)" })
+            return (Data(), 404)
+        })
+        await #expect(throws: CodexRelease.Failure.noPublishedAlpha("aarch64-apple-darwin")) {
+            try await release.latest(target: "aarch64-apple-darwin", alpha: true)
+        }
     }
 
     /// Mutations: offer a click to `.ahead`; compare with the shared comparator,
@@ -276,12 +332,12 @@ final class CodexSandbox {
         #expect(try await Self.status(box).state == .upToDate)
         let alpha = try CodexSandbox()
         try alpha.install("0.162.0-alpha.12")
-        let ahead = try await Self.status(alpha)
+        let ahead = try await Self.status(alpha, latest: "0.162.0-alpha.11")
         #expect(ahead.state == .ahead)
         #expect(ahead.oneClick == nil)
         let beforeRelease = try CodexSandbox()
         try beforeRelease.install("0.160.0-alpha.6")
-        #expect(try await Self.status(beforeRelease).state == .updateAvailable)
+        #expect(try await Self.status(beforeRelease, latest: "0.160.0-alpha.10").state == .updateAvailable)
     }
 
     /// Mutations: drop any one gate.
@@ -303,7 +359,7 @@ final class CodexSandbox {
         let off = try await Self.status(box, settings: CodexSettings(checkForUpdates: false))
         #expect(off.withheld == .autoUpdateOff)
         #expect(off.oneClick == nil)
-        #expect(off.manualCommand?.display == "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh")
+        #expect(off.manualCommand?.display == "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh -s -- --release 0.160.0")
 
         let busy = try await Self.status(box, busy: .installer(nil))
         #expect(busy.withheld == .busy)
@@ -328,7 +384,7 @@ final class CodexSandbox {
         let ok = try CodexSandbox()
         try ok.install("0.143.0")
         let install = try #require(ok.scanner.scan().first.map(ok.scanner.withSignature))
-        let status = await CodexCheck(latest: { _ in throw CodexRelease.Failure.http(502) })
+        let status = await CodexCheck(latest: { _, _ in throw CodexRelease.Failure.http(502) })
             .status(of: install, settings: CodexSettings(), busy: nil)
         #expect(status.state == .unknown)
         #expect(status.withheld == .channelUnreadable)

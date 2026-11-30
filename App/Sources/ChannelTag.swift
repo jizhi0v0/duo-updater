@@ -11,7 +11,35 @@ import DuoUpdaterCore
 /// on this channel — that's why." Stable is the default every app is on, so a
 /// "STABLE" chip everywhere would be pure noise; we render nothing for it.
 struct ChannelTag: View {
-    let channel: ReleaseChannel
+    private let name: String?
+    var isVisible: Bool { name != nil }
+
+    init(channel: ReleaseChannel) {
+        name = channel == .stable ? nil : channel.rawValue
+    }
+
+    init(tool: CLIToolStatus) {
+        if case .flyctl(let install) = tool.detail, install.followsPrerelease {
+            name = install.channel
+        } else if case .npm(let package) = tool.detail, let tag = package.tag, tag != "latest" {
+            // NpmPick already selected this track, even if its tag now points to a final release.
+            name = tag
+        } else {
+            name = Self.prereleaseName(tool.channel)
+        }
+    }
+
+    /// CLI providers also report production aliases, numeric maintenance lines
+    /// and package-specific dist-tags. Only known prerelease tracks get a chip.
+    private static func prereleaseName(_ channel: String?) -> String? {
+        switch channel {
+        case "alpha", "beta", "rc", "ptb", "dev", "canary", "nightly", "preview",
+             "unstable", "next", "eap", "experimental", "edge", "staging":
+            channel
+        default:
+            nil
+        }
+    }
 
     /// The width this tag will claim once laid out, for callers that must budget
     /// row space *before* layout happens (the menu row decides between a wide
@@ -28,15 +56,16 @@ struct ChannelTag: View {
     }
 
     var body: some View {
-        if channel != .stable {
-            Text(channel.rawValue.uppercased())
+        if let name {
+            Text(verbatim: name.uppercased())
+                .lineLimit(1)
                 .font(.system(size: 9, weight: .semibold))
                 .tracking(0.3)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1)
                 .background(Capsule().fill(Color.orange.opacity(0.18)))
                 .foregroundStyle(.orange)
-                .help("On the \(channel.rawValue) channel — its version can lead or differ from the stable release.")
+                .help("On the \(name) channel — its version can lead or differ from the stable release.")
         }
     }
 }

@@ -20,9 +20,8 @@ struct ChannelTag: View {
     init(tool: CLIToolStatus) {
         if case .flyctl(let install) = tool.detail, install.followsPrerelease {
             name = install.channel
-        } else if case .npm(let package) = tool.detail, let tag = package.tag, tag != "latest",
-                  let newest = package.newest, NpmVersion(newest)?.isPrerelease == true {
-            // npm dist-tags are publisher-defined (for example, "insiders").
+        } else if case .npm(let package) = tool.detail, let tag = package.tag, tag != "latest" {
+            // NpmPick already selected this track, even if its tag now points to a final release.
             name = tag
         } else {
             name = Self.prereleaseName(tool.channel)

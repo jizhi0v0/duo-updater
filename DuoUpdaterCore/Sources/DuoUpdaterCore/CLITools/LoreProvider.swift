@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -102,19 +103,9 @@ public struct LoreProvider: CLIToolProvider {
         defer { await removeItemOffCooperativePool(at: work) }
         let snapshot = work.appendingPathComponent("lore")
         let verified = await offCooperativePool {
-            guard !CLIToolTrust.hasQuarantine(source) else { return false }
-            // Open before reading and bind the copy to the observed inode. The
-            // file we launch is the one whose signature we validate.
-            let fd = open(install.executable, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-            guard fd >= 0 else { return false }
-            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-            defer { try? handle.close() }
-            var info = stat()
-            guard fstat(fd, &info) == 0, StandaloneCLIFileStamp(info) == install.file,
-                  let data = try? handle.read(upToCount: Int(install.file.bytes) + 1),
-                  data.count == install.file.bytes,
-                  fstat(fd, &info) == 0, StandaloneCLIFileStamp(info) == install.file
-            else { return false }
+            guard !CLIToolTrust.hasQuarantine(source), let data = try? Self.installedBytes(install) else {
+                return false
+            }
             do {
                 try Self.writeExecutable(data, to: snapshot)
                 return Self.isEpicBinary(snapshot) && candidate(at: install.path) == install
@@ -126,6 +117,22 @@ public struct LoreProvider: CLIToolProvider {
         var result = install
         result.version = await Self.version(of: snapshot, in: work)
         return result
+    }
+
+    /// Bind both the version snapshot and the update's original digest to the
+    /// observed inode. No symlink, special file, or growing file is read to EOF.
+    private static func installedBytes(_ install: LoreInstall) throws -> Data {
+        let fd = open(install.executable, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw StandaloneCLIReplacement.Failure.changed }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, StandaloneCLIFileStamp(info) == install.file,
+              let data = try handle.read(upToCount: Int(install.file.bytes) + 1),
+              data.count == install.file.bytes,
+              fstat(fd, &info) == 0, StandaloneCLIFileStamp(info) == install.file
+        else { throw StandaloneCLIReplacement.Failure.changed }
+        return data
     }
 
     static func isEpicBinary(_ binary: URL) -> Bool {
@@ -205,11 +212,8 @@ public struct LoreProvider: CLIToolProvider {
         do {
             let digest = try await offCooperativePool {
                 try recheck()
-                let digest = CLIToolTrust.sha256(of: URL(fileURLWithPath: install.executable))
-                guard StandaloneCLIFileStamp.read(at: install.executable) == install.file else {
-                    throw StandaloneCLIReplacement.Failure.changed
-                }
-                return digest
+                let bytes = try Self.installedBytes(install)
+                return SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
             }
             progress("Verifying the installed Lore CLI release")
             guard let original = try await release.tagged(before).archive else { throw Refusal.unverifiedInstall }

@@ -82,11 +82,22 @@ struct LoreRelease: Sendable {
         let url = URL(string: Self.api.absoluteString + "?per_page=30")!
         let data = try await fetch(url, .changelog, force, 8 * 1024 * 1024)
         let changelog = await offCooperativePool {
-            StructuredChangelogDecoder.decode(String(decoding: data, as: UTF8.self), format: .gitHubReleases,
-                                              channel: .stable, maxEntries: nil, tagPattern: Self.tagPattern)
+            StructuredChangelogDecoder.decodeGitHubReleases(
+                String(decoding: data, as: UTF8.self), channel: .stable, maxEntries: nil, tagPattern: Self.tagPattern,
+                rewritingBody: { body, _ in Self.releaseNotes(in: body) }
+            )
         }
         guard let changelog else { throw CLIToolReleaseNotesError.noSections }
         return changelog
+    }
+
+    // The published notes sit between download and installer boilerplate.
+    private static func releaseNotes(in body: String) -> String {
+        guard let heading = body.range(of: #"(?m)^## Release Notes[ \t]*\r?$"#, options: .regularExpression)
+        else { return "" }
+        let rest = body[heading.upperBound...]
+        let end = rest.range(of: #"(?m)^##[ \t]+"#, options: .regularExpression)?.lowerBound ?? rest.endIndex
+        return String(rest[..<end])
     }
 
     /// Read just the regular ./lore member; archive paths never reach the filesystem.

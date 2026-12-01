@@ -56,11 +56,12 @@ struct LoreProviderTests {
             return Data("""
                 [
                   {"tag_name":"v0.15.0-rc.1","published_at":"2026-12-01T00:00:00Z","draft":false,"prerelease":true,"body":"- Preview"},
-                  {"tag_name":"v0.14.0","published_at":"2026-11-17T00:00:00Z","draft":false,"prerelease":false,"body":"## Release Notes\\n### Features\\n- Linux virtual clones"}
+                  {"tag_name":"v0.14.0","published_at":"2026-11-17T00:00:00Z","draft":false,"prerelease":false,"body":"## Quick Install\\r\\n- Install boilerplate\\r\\n## Release Notes\\r\\n### Features\\r\\n- Linux virtual clones\\r\\n## Release Assets\\r\\n- Asset boilerplate"}
                 ]
                 """.utf8)
         }
         let notes = try await release.notes(force: true)
         #expect(notes.entries.map(\.version) == ["0.14.0"])
+        #expect(notes.entries.first?.items == ["Linux virtual clones"])
     }
 }

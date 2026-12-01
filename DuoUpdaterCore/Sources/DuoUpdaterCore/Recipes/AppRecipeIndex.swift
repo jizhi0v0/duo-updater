@@ -237,6 +237,7 @@ public enum AppRecipeIndex {
         com_rogueamoeba_audiohijack.set,
         com_roversx_launchnext.set,
         com_runningwithcrayons_Alfred.set,
+        com_s1dashu_quietmd.set,
         com_ScooterSoftware_BeyondCompare.set,
         com_sequel_ace_sequel_ace.set,
         com_shotbase_app.set,

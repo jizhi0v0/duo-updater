@@ -36,10 +36,16 @@ struct AlibabaCloudClientFeedTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("options.json")
         let fields = #""updater":{"updaterServer":"Beijing"},"general":{"language":{"current":"en"}}"#
-        let valid = "{\"hotkeys\":{},\(fields)}"
+        let valid = #"{"hotkeys":{"startup":{},"a":false,"b":null,"c":0,"d":""},\#(fields)}"#
         try Data(valid.utf8).write(to: url)
         #expect(AlibabaCloudClientFeed.Options.read(from: url)?.server == "Beijing")
-        for body in [String(valid.dropLast()), "{\(fields)}", valid + String(repeating: " ", count: 1024 * 1024)] {
+        let invalid = [
+            String(valid.dropLast()), "{\(fields)}", valid + String(repeating: " ", count: 1024 * 1024),
+            #"{"hotkeys":{"startup":"Command+,"},\#(fields)}"#,
+            #"{"hotkeys":{"startup":true},\#(fields)}"#,
+            #"{"hotkeys":{"startup":1},\#(fields)}"#,
+        ]
+        for body in invalid {
             try Data(body.utf8).write(to: url)
             let settings = AlibabaCloudClientFeed.Options.read(from: url)
             #expect(settings == nil)

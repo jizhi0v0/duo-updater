@@ -31,12 +31,21 @@ struct AlibabaCloudClientFeed: Sendable {
                   info.st_size > 0, info.st_size <= 1024 * 1024,
                   let data = try? file.read(upToCount: Int(info.st_size) + 1), data.count == info.st_size,
                   let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  object["hotkeys"] is [String: Any]
+                  let hotkeys = object["hotkeys"] as? [String: Any],
+                  hotkeys.values.allSatisfy(canMigrateHotkey)
             else { return nil }
             let updater = object["updater"] as? [String: Any]
             let general = object["general"] as? [String: Any]
             let language = general?["language"] as? [String: Any]
             return Self(server: updater?["updaterServer"] as? String, language: language?["current"] as? String)
+        }
+
+        /// The strict-mode migration assigns `enabled` to every truthy entry
+        /// that lacks it. Assignment throws on a truthy JSON primitive.
+        private static func canMigrateHotkey(_ value: Any) -> Bool {
+            if let text = value as? String { return text.isEmpty }
+            if let number = value as? NSNumber { return number.doubleValue == 0 }
+            return true
         }
     }
 

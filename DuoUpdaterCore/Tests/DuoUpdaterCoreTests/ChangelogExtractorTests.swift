@@ -1481,6 +1481,42 @@ let zedGitHubReleasesFixture = #"""
     ])
 }
 
+@Test func flickChangelogKeepsStableFeaturesAndFixes() throws {
+    let fixture = #"""
+    [
+      {
+        "tag_name": "v0.2.0-rc.1",
+        "prerelease": false,
+        "draft": false,
+        "body": "- An unflagged release candidate"
+      },
+      {
+        "tag_name": "v0.1.2",
+        "prerelease": false,
+        "draft": false,
+        "body": "## Features\n\n### Library and Downloads pages say what's happening, with a way forward\n\n- Home no longer shows **See All** over nothing.\n\n## Fixes\n\n### Posters no longer flash black, and switches and buttons respond to the pointer\n\n- A poster that is still loading shows its placeholder instead of a black box."
+      },
+      {
+        "tag_name": "v0.1.1",
+        "prerelease": false,
+        "draft": false,
+        "body": "## Features\n\n### Flick tells you when a new version is out\n\nFlick checks when it opens and every 12 hours, with one request to GitHub's API."
+      }
+    ]
+    """#
+    let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "app.Flick.Flick"))
+    let format = try #require(recipe.structuredFormat)
+    let changelog = try #require(StructuredChangelogDecoder.decode(
+        fixture, format: format, channel: recipe.channel, maxEntries: recipe.maxEntries,
+        tagPattern: recipe.tagPattern))
+    #expect(changelog.entries.map(\.version) == ["0.1.2", "0.1.1"])
+    #expect(changelog.entries.first?.items == [
+        "Home no longer shows **See All** over nothing.",
+        "A poster that is still loading shows its placeholder instead of a black box.",
+    ])
+    #expect(changelog.entries.last?.items.first?.contains("Flick checks when it opens") == true)
+}
+
 @Test func quietChangelogKeepsOneLanguageAndStableHistory() throws {
     let fixture = #"""
     [

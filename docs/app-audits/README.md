@@ -265,6 +265,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — GitHub Releases
 
+- [x] [**Flick**](app-Flick-Flick.md) · `app.Flick.Flick` — G + C（Stable，macOS 26.0 起，用户允许时按发布摘要一键更新 arm64 DMG）· 2026-12-01
 - [x] [**Quiet**](com-s1dashu-quietmd.md) · `com.s1dashu.quietmd` — G + C（Stable，arm64 ZIP 原地更新）· 2026-12-01
 
 - [x] [**OpenMouse Desktop**](app-openmouse-desktop.md) · `app.openmouse.desktop` — G + C（Stable，arm64 DMG，用户允许时按发布摘要一键更新）

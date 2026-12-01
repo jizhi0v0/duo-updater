@@ -26,6 +26,7 @@ public enum AppRecipeIndex {
         app_chatwise.set,
         app_cyan_markedit.set,
         app_dataflare_desktop.set,
+        app_Flick_Flick.set,
         app_freelens_Freelens.set,
         app_getmoshi_desktop.set,
         app_lorca.set,

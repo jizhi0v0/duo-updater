@@ -15,7 +15,7 @@ xhigh on the Lokii and disktree onboardings, missed it both times
 (bench/onboarding/results/review-replay.yml).
 
 A recipe is matched to a listed name by its GitHub repository name, ignoring
-case. When an app's name differs from its repository's, add it to ALIASES.
+case. When an app's name differs from its repository's, add the full repository slug to ALIASES.
 Every translation in Localizable.xcstrings must carry the same names, and no
 other app's: a translation still naming an app the English text dropped is the
 same stale list. "Other app" means any recipe's repository name, as a whole
@@ -32,8 +32,8 @@ RECIPES = ROOT / "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes"
 SETTINGS = ROOT / "App/Sources/Settings/GeneralSettingsPage.swift"
 XCSTRINGS = ROOT / "App/Resources/Localizable.xcstrings"
 MARKER = "only ad-hoc signed"
-# repository name (lowercase) -> the name the Settings text uses
-ALIASES: dict[str, str] = {}
+# repository owner/name (lowercase) -> the name the Settings text uses
+ALIASES: dict[str, str] = {"openmouse-project/desktop": "OpenMouse Desktop"}
 # repository names that are ordinary words in the translations ("app")
 GENERIC = {"app"}
 
@@ -58,15 +58,16 @@ def strip_comments(swift: str) -> str:
 
 
 def digest_only_repos(sources: dict[str, str]) -> dict[str, str]:
-    """Repository name (lowercase) -> recipe file, for every rule installing digest-only."""
+    """Repository owner/name (lowercase) -> recipe file for every digest-only rule."""
     found = {}
     for name, text in sources.items():
         code = strip_comments(text)
         for m in re.finditer(r"\.publishedDigestOnly\b", code):
-            repos = re.findall(r'\brepo:\s*"([^"]+)"', code[:m.start()])
+            repos = re.findall(r'\bowner:\s*"([^"]+)"\s*,\s*repo:\s*"([^"]+)"', code[:m.start()])
             if not repos:
-                raise SystemExit(f"{name}: `.publishedDigestOnly` with no `repo:` before it")
-            found[repos[-1].lower()] = name
+                raise SystemExit(f"{name}: `.publishedDigestOnly` with no GitHub owner and repo before it")
+            owner, repo = repos[-1]
+            found[f"{owner}/{repo}".lower()] = name
     return found
 
 
@@ -97,7 +98,7 @@ def listed_names(swift: str) -> tuple[str, list[str]]:
 def problems(repos: dict[str, str], literal: str, names: list[str], xcstrings: dict,
              universe: set[str] = frozenset()) -> list[str]:
     out = []
-    wanted = {ALIASES.get(r, r): f for r, f in repos.items()}
+    wanted = {ALIASES.get(slug, slug.split("/", 1)[1]): file for slug, file in repos.items()}
     have = {n.lower(): n for n in names}
     for want, recipe in sorted(wanted.items()):
         if want.lower() not in have:
@@ -116,8 +117,11 @@ def problems(repos: dict[str, str], literal: str, names: list[str], xcstrings: d
             missing = [n for n in names if n not in value]
             if missing:
                 out.append(f"{XCSTRINGS.relative_to(ROOT)} [{lang}] doesn't name {', '.join(missing)}")
-            extra = names_in(value, set(universe) - {n.lower() for n in names}
-                             - {r for r, a in ALIASES.items() if a.lower() in {n.lower() for n in names}})
+            # A listed name can itself contain another repository's name
+            # (OpenMouse Desktop). Check the rest of the translation for extras.
+            for alias in set(ALIASES.values()).intersection(names):
+                value = value.replace(alias, "")
+            extra = names_in(value, set(universe) - have.keys())
             if extra:
                 out.append(f"{XCSTRINGS.relative_to(ROOT)} [{lang}] still names {', '.join(extra)}, "
                            f"which the English text doesn't list")

@@ -31,6 +31,12 @@ private func extract(
         from: tag, pattern: rule(bundleID, channel: channel).versionPattern)
 }
 
+@Test func openMouseRuleAcceptsStableTagsAndRejectsArchPrereleases() {
+    let id = "app.openmouse.desktop"
+    #expect(extract("v1.0.3", id) == "1.0.3")
+    #expect(extract("v1.0.3-arch-dev.1", id) == nil)
+}
+
 @Test func statsRuleExtractsVPrefixedTag() {
     #expect(extract("v2.12.16", "eu.exelban.Stats") == "2.12.16")
 }

@@ -87,11 +87,27 @@ class DigestOnlyNamesTests(unittest.TestCase):
         self.assertEqual(run({"a.swift": ALACRITTY, "l.swift": LOKII}, swift), [])
         renamed = LOKII.replace('repo: "lokii"', 'repo: "lokii-app"')
         self.assertEqual(len(run({"l.swift": renamed}, settings("Lokii"))), 2)
-        cd.ALIASES["lokii-app"] = "Lokii"
+        cd.ALIASES["huangy7/lokii-app"] = "Lokii"
         try:
             self.assertEqual(run({"l.swift": renamed}, settings("Lokii")), [])
         finally:
-            del cd.ALIASES["lokii-app"]
+            del cd.ALIASES["huangy7/lokii-app"]
+
+    def test_shared_repo_name_does_not_hide_an_extra_app(self):
+        openmouse = LOKII.replace('owner: "huangy7", repo: "lokii"',
+                                  'owner: "OpenMouse-Project", repo: "Desktop"')
+        github_desktop = openmouse.replace('"OpenMouse-Project"', '"desktop"')
+        sources = {"openmouse.swift": openmouse, "github.swift": github_desktop}
+        swift = settings("OpenMouse Desktop")
+        # Another digest-only rule named "Desktop" needs its own disclosure.
+        self.assertIn("github.swift installs digest-only", run(sources, swift)[0])
+
+        sources["github.swift"] = github_desktop.replace(".publishedDigestOnly", ".developerID")
+        literal, _ = cd.listed_names(swift)
+        self.assertEqual(run(sources, swift, xcstrings(literal, de="… OpenMouse Desktop …")), [])
+        found = run(sources, swift, xcstrings(literal, de="… OpenMouse Desktop und GitHub Desktop …"))
+        self.assertEqual(found, [f"{cd.XCSTRINGS.relative_to(cd.ROOT)} [de] still names desktop, "
+                                 "which the English text doesn't list"])
 
     def test_translation_missing_a_name(self):
         # Mutation: the English text gains Lokii, one translation doesn't.

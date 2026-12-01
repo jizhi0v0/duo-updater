@@ -116,7 +116,7 @@ public struct GeminiAPIProvider: CLIToolProvider {
         else { return nil }
 
         let replaceable = StandaloneCLIFileStamp.read(at: path) == file
-            && file.links == 1 && file.owner == geteuid() && file.mode & 0o7000 == 0
+            && file.links == 1 && file.owner == geteuid() && file.mode & 0o7000 == 0 && file.flags == 0
             && access(path, W_OK) == 0 && access(parent, W_OK | X_OK) == 0
             && StandaloneCLIReplacement.canReplaceMetadata(at: executable)
         return GeminiAPIInstall(path: path, executable: executable, binary: binary, file: file, directory: directory,

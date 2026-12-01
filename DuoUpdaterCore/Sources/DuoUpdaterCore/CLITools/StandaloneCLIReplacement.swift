@@ -9,6 +9,7 @@ struct StandaloneCLIFileStamp: Sendable, Equatable {
     let owner: uid_t
     let group: gid_t
     let mode: mode_t
+    let flags: UInt32
     let bytes: off_t
     let changedSeconds: Int
     let changedNanoseconds: Int
@@ -22,6 +23,7 @@ struct StandaloneCLIFileStamp: Sendable, Equatable {
         owner = info.st_uid
         group = info.st_gid
         mode = info.st_mode
+        flags = info.st_flags
         bytes = info.st_size
         changedSeconds = info.st_ctimespec.tv_sec
         changedNanoseconds = info.st_ctimespec.tv_nsec

@@ -80,6 +80,8 @@ NON_APP = {
     "kido.md",
     # nui is a standalone CLI distributed without an app bundle.
     "nui.md",
+    # Gemini API CLI is a standalone executable distributed without an app bundle.
+    "gemini-api.md",
     # A channel, not an app: Setapp editions of many apps share one audit.
     "com-setapp-managed.md",
 }

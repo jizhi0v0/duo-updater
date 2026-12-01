@@ -9,6 +9,7 @@ struct StandaloneCLIFileStamp: Sendable, Equatable {
     let owner: uid_t
     let group: gid_t
     let mode: mode_t
+    let flags: UInt32
     let bytes: off_t
     let changedSeconds: Int
     let changedNanoseconds: Int
@@ -22,6 +23,7 @@ struct StandaloneCLIFileStamp: Sendable, Equatable {
         owner = info.st_uid
         group = info.st_gid
         mode = info.st_mode
+        flags = info.st_flags
         bytes = info.st_size
         changedSeconds = info.st_ctimespec.tv_sec
         changedNanoseconds = info.st_ctimespec.tv_nsec
@@ -48,6 +50,22 @@ enum StandaloneCLIReplacement {
             case .unsafeStaging: "DuoUpdater could not create a private staging directory."
             case .system(let code): "Could not replace the executable: \(String(cString: strerror(code)))"
             }
+        }
+    }
+
+    static func canReplaceMetadata(at path: String) -> Bool {
+        // The shared replacement preserves mode, owner and ACL. An inode's
+        // system provenance can be regenerated; leave other attributes in place.
+        let size = listxattr(path, nil, 0, XATTR_NOFOLLOW)
+        if size == 0 { return true }
+        guard size > 0, size <= 64 * 1024 else { return false }
+        var names = [UInt8](repeating: 0, count: size)
+        let read = names.withUnsafeMutableBytes { buffer in
+            listxattr(path, buffer.baseAddress?.assumingMemoryBound(to: CChar.self), size, XATTR_NOFOLLOW)
+        }
+        guard read == size else { return false }
+        return names.split(separator: 0).allSatisfy {
+            $0.elementsEqual("com.apple.provenance".utf8)
         }
     }
 

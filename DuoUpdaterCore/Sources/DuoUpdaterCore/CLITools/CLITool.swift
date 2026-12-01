@@ -85,6 +85,7 @@ public enum CLIToolKind: String, Sendable, Codable, CaseIterable {
     case kido
     /// NanoUI’s standalone Apple Silicon CLI, usually ~/.local/bin/nui.
     case nui
+    case geminiAPI = "gemini-api"
     /// Every item any manager keeps — mise's tools, uv's tools and Pythons,
     /// pipx venvs, nvm's and fnm's Nodes, pyenv's and rbenv's lines, cargo's
     /// and go's installs (`CLITools/Managed/`). Which manager is a value on
@@ -133,6 +134,7 @@ public enum CLIToolKind: String, Sendable, Codable, CaseIterable {
         case .nospeaker: return "nospeaker"
         case .kido: return "kido"
         case .nui: return "nui"
+        case .geminiAPI: return "Gemini API CLI"
         case .pnpm: return "pnpm"
         case .yarn: return "Yarn"
         // Never a row's title: a managed row is named by its item, its group
@@ -333,6 +335,7 @@ public struct CLIToolStatus: Sendable, Equatable {
         case nospeaker(NospeakerInstall)
         case kido(KidoInstall)
         case nui(NuiInstall)
+        case geminiAPI(GeminiAPIInstall)
         /// Any manager's item (`CLITools/Managed/`).
         case managed(ManagedItem)
     }
@@ -442,6 +445,7 @@ public struct CLIToolReport: Sendable, Equatable {
         case nospeaker
         case kido
         case nui
+        case geminiAPI
         case pnpm
         case yarn
         /// A manager and the installs of it the check found (`ManagedProvider`).

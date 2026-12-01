@@ -83,25 +83,9 @@ public struct NuiProvider: CLIToolProvider {
         let replaceable = StandaloneCLIFileStamp.read(at: path) == file
             && file.links == 1 && file.owner == geteuid() && file.mode & 0o7000 == 0
             && access(path, W_OK) == 0 && access(parent, W_OK | X_OK) == 0
-            && Self.canReplaceMetadata(at: executable)
+            && StandaloneCLIReplacement.canReplaceMetadata(at: executable)
         return NuiInstall(path: path, version: version, executable: executable, file: file, directory: directory,
                           replaceable: replaceable)
-    }
-
-    private static func canReplaceMetadata(at path: String) -> Bool {
-        // The shared replacement preserves mode, owner and ACL. An inode's
-        // system provenance can be regenerated; leave other attributes in place.
-        let size = listxattr(path, nil, 0, XATTR_NOFOLLOW)
-        if size == 0 { return true }
-        guard size > 0, size <= 64 * 1024 else { return false }
-        var names = [UInt8](repeating: 0, count: size)
-        let read = names.withUnsafeMutableBytes { buffer in
-            listxattr(path, buffer.baseAddress?.assumingMemoryBound(to: CChar.self), size, XATTR_NOFOLLOW)
-        }
-        guard read == size else { return false }
-        return names.split(separator: 0).allSatisfy {
-            $0.elementsEqual("com.apple.provenance".utf8)
-        }
     }
 
     // The default ref in `nui start` is "v" ++ build_options.version. The

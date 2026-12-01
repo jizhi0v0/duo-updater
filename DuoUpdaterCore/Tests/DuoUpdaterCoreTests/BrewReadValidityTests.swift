@@ -75,6 +75,36 @@ import Testing
         #expect(!report.readErrors.isEmpty)
     }
 
+    @Test func malformedCaskArrayKeepsFormulaMetadataAndTapWarnings() async {
+        let service = Self.service(overrides: [
+            "info --json=v2 --installed": #"{"formulae":[{"name":"zzfixture-tool","full_name":"zzfixture-tool","deprecated":true}],"casks":[{"token":"zzfixture-cask"},null]}"#,
+            "list --formula --full-name": "zzfixture-tool\nzzfixture/tap/missing\n",
+            "tap-info --json=v1 --installed": #"[{"name":"zzfixture/tap","trusted":false}]"#,
+        ])
+        let report = await service.installedReport()
+        #expect(report.formulaeRead && report.uncheckedFormulaeRead)
+        #expect(!report.casksRead && !report.uncheckedCasksRead)
+        #expect(report.lifecycles["zzfixture-tool"]?.stage == .deprecated)
+        #expect(report.unchecked.map(\.fullName) == ["zzfixture/tap/missing"])
+        #expect(report.unchecked.first?.reason == .tapNotTrusted)
+        #expect(report.appLessCasks.isEmpty && report.appCasks.isEmpty)
+        #expect(report.readErrors.count == 1)
+    }
+
+    @Test(arguments: ["[]", #"[{"name":"zzfixture/tap","trusted":false},null]"#])
+    func tapArrayValidityOnlyAffectsTheKindWithCandidates(tapInfo: String) async {
+        let service = Self.service(overrides: [
+            "list --formula --full-name": "zzfixture/tap/missing\n",
+            "tap-info --json=v1 --installed": tapInfo,
+        ])
+        let report = await service.installedReport()
+        #expect(report.formulaeRead && report.casksRead && report.uncheckedCasksRead)
+        #expect(report.uncheckedFormulaeRead == (tapInfo == "[]"))
+        #expect(report.readErrors.isEmpty == (tapInfo == "[]"))
+        #expect(report.unchecked.map(\.fullName) == ["zzfixture/tap/missing"])
+        #expect(report.unchecked.first?.reason == .unreadable)
+    }
+
     @Test(arguments: ["list --formula --full-name", "list --formula --versions", "formulae", "casks"])
     func anAuxiliaryFailureRetainsFormulaWarningsOnly(command: String) async {
         let report = await Self.service(failing: command).installedReport()

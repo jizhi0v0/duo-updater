@@ -678,9 +678,9 @@ public actor BrewFormulaService {
             formulaNames, versionList, installedInfo, availableFormulae, availableCasks)
         let fullNames = Self.parseLines(namesRead.output)
         let versions = Self.parseVersions(versionsRead.output)
-        let info = Data(infoRead.output.utf8)
-        let formulaeRead = infoRead.succeeded && Self.parsesArray("formulae", in: info)
-        let casksRead = infoRead.succeeded && Self.parsesArray("casks", in: info)
+        let info = infoRead.succeeded ? InstalledInfo(Data(infoRead.output.utf8)) : nil
+        let formulaeRead = info?.formulae != nil
+        let casksRead = info?.casks != nil
         var errors = [namesRead, versionsRead, infoRead, formulaNamesRead, caskNamesRead].compactMap(\.error)
         if infoRead.succeeded && (!formulaeRead || !casksRead) {
             errors.append(BrewError.malformedOutput(command: "info --json=v2 --installed").localizedDescription)
@@ -691,10 +691,10 @@ public actor BrewFormulaService {
         for token in Self.installedCaskTokens(installedInfo: info) {
             facts[token] = await caskFacts(token, targets[token] ?? [], extraFolders)
         }
-        let caskInstallsAnApp: (String) async -> Bool = { facts[$0]?.installsAnApp ?? false }
+        let caskInstallsAnApp: (String) -> Bool = { facts[$0]?.installsAnApp ?? false }
         let appLessCasks = Self.appLessCasks(installedInfo: info, facts: facts)
         let appCasks = Self.appCasks(installedInfo: info, facts: facts)
-        let candidates = await Self.uncheckedCandidates(
+        let candidates = Self.uncheckedCandidates(
             formulaFullNames: fullNames,
             installedInfo: info,
             formulaVersions: versions,
@@ -707,7 +707,7 @@ public actor BrewFormulaService {
             availableCasks: Self.parseLines(caskNamesRead.output),
             formulaVersions: versions)
         let lifecycles = Self.lifecycles(installedInfo: info)
-        let caskLifecycles = await Self.caskLifecycles(
+        let caskLifecycles = Self.caskLifecycles(
             installedInfo: info, installsAnApp: caskInstallsAnApp, uncheckedRows: candidates)
         let headInstalls = Self.headInstalls(installedInfo: info)
         var tapRead = true
@@ -716,14 +716,13 @@ public actor BrewFormulaService {
             // `--installed` rather than naming the taps: `tap-info` on a tap
             // that no longer exists would fail the whole read.
             let tapInfo = await runReading(["tap-info", "--json=v1", "--installed"])
-            let tapData = Data(tapInfo.output.utf8)
-            let parsedTaps = (try? JSONSerialization.jsonObject(with: tapData)) as? [[String: Any]]
-            tapRead = tapInfo.succeeded && parsedTaps != nil
+            let parsedTaps = tapInfo.succeeded ? Self.parseUntrustedTaps(Data(tapInfo.output.utf8)) : nil
+            tapRead = parsedTaps != nil
             if let error = tapInfo.error { errors.append(error) }
             else if !tapRead {
                 errors.append(BrewError.malformedOutput(command: "tap-info --json=v1 --installed").localizedDescription)
             }
-            untrustedTaps = Self.parseUntrustedTaps(tapData)
+            untrustedTaps = parsedTaps ?? []
         }
         let unchecked = (Self.label(candidates, untrustedTaps: untrustedTaps) + orphans)
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -738,10 +737,17 @@ public actor BrewFormulaService {
             readErrors: errors)
     }
 
-    /// Whether `info --json=v2 --installed` parsed with a cask-object array;
-    /// malformed output must not read as "no casks".
-    static func parsesCasks(installedInfo: Data) -> Bool {
-        parsesArray("casks", in: installedInfo)
+    /// A dictionary root can supply either half independently. A valid empty
+    /// array clears earlier results, while a missing or malformed one retains them.
+    struct InstalledInfo {
+        let formulae: [[String: Any]]?
+        let casks: [[String: Any]]?
+
+        init?(_ data: Data) {
+            guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            formulae = root["formulae"] as? [[String: Any]]
+            casks = root["casks"] as? [[String: Any]]
+        }
     }
 
     private static func parsesArray(_ key: String, in data: Data) -> Bool {
@@ -752,11 +758,8 @@ public actor BrewFormulaService {
     /// Each installed cask's relocated `.app` targets — where brew put its
     /// apps — from `info --json=v2 --installed` (`"target"` beside each
     /// relocated artifact, Homebrew 7.0.8 `cask/cask.rb` `artifacts_list`).
-    static func appTargets(installedInfo: Data) -> [String: [String]] {
-        guard
-            let root = try? JSONSerialization.jsonObject(with: installedInfo) as? [String: Any],
-            let casks = root["casks"] as? [[String: Any]]
-        else { return [:] }
+    static func appTargets(installedInfo: InstalledInfo?) -> [String: [String]] {
+        guard let casks = installedInfo?.casks else { return [:] }
         var out: [String: [String]] = [:]
         for c in casks {
             guard let token = c["token"] as? String else { continue }
@@ -771,11 +774,8 @@ public actor BrewFormulaService {
 
     /// Every cask token `info --json=v2 --installed` lists. [] for a read that
     /// doesn't parse.
-    static func installedCaskTokens(installedInfo: Data) -> [String] {
-        guard
-            let root = try? JSONSerialization.jsonObject(with: installedInfo) as? [String: Any],
-            let casks = root["casks"] as? [[String: Any]]
-        else { return [] }
+    static func installedCaskTokens(installedInfo: InstalledInfo?) -> [String] {
+        guard let casks = installedInfo?.casks else { return [] }
         return casks.compactMap { $0["token"] as? String }
     }
 
@@ -785,13 +785,10 @@ public actor BrewFormulaService {
     /// tap) is not one: it is an unchecked row (`uncheckedCandidates`), which
     /// says why it has no update line. A token missing from `facts` is left out.
     static func appLessCasks(
-        installedInfo: Data, facts: [String: CaskFacts],
+        installedInfo: InstalledInfo?, facts: [String: CaskFacts],
         osVersion: String = HostOS.numericVersion(), hostArchitecture: HostArch = .current
     ) -> [BrewInstalledFormula] {
-        guard
-            let root = try? JSONSerialization.jsonObject(with: installedInfo) as? [String: Any],
-            let casks = root["casks"] as? [[String: Any]]
-        else { return [] }
+        guard let casks = installedInfo?.casks else { return [] }
         return casks.compactMap { c -> BrewInstalledFormula? in
             guard
                 !(c["tap"] is NSNull),
@@ -828,13 +825,10 @@ public actor BrewFormulaService {
     /// Read from Homebrew's catalog like any other row: an untrusted-tap copy
     /// (`"tap": null`) is not one.
     static func appCasks(
-        installedInfo: Data, facts: [String: CaskFacts],
+        installedInfo: InstalledInfo?, facts: [String: CaskFacts],
         osVersion: String = HostOS.numericVersion(), hostArchitecture: HostArch = .current
     ) -> [BrewAppCask] {
-        guard
-            let root = try? JSONSerialization.jsonObject(with: installedInfo) as? [String: Any],
-            let casks = root["casks"] as? [[String: Any]]
-        else { return [] }
+        guard let casks = installedInfo?.casks else { return [] }
         return casks.compactMap { c -> BrewAppCask? in
             guard
                 !(c["tap"] is NSNull),
@@ -868,11 +862,8 @@ public actor BrewFormulaService {
 
     /// `BrewHeadInstall` for every formula whose keg in use is a HEAD one, keyed by
     /// `full_name`. [] for a read that doesn't parse.
-    static func headInstalls(installedInfo: Data) -> [String: BrewHeadInstall] {
-        guard
-            let root = try? JSONSerialization.jsonObject(with: installedInfo) as? [String: Any],
-            let formulae = root["formulae"] as? [[String: Any]]
-        else { return [:] }
+    static func headInstalls(installedInfo: InstalledInfo?) -> [String: BrewHeadInstall] {
+        guard let formulae = installedInfo?.formulae else { return [:] }
         var out: [String: BrewHeadInstall] = [:]
         for f in formulae {
             guard let head = BrewHeadInstall.parse(f) else { continue }
@@ -884,12 +875,9 @@ public actor BrewFormulaService {
     /// `BrewCaskLifecycle` for every cask `info --json=v2 --installed` flags, by
     /// token. [] for a read that doesn't parse.
     static func caskLifecycles(
-        installedInfo: Data, installsAnApp: (String) async -> Bool, uncheckedRows: [BrewUncheckedPackage] = []
-    ) async -> [BrewCaskLifecycle] {
-        guard
-            let root = try? JSONSerialization.jsonObject(with: installedInfo) as? [String: Any],
-            let casks = root["casks"] as? [[String: Any]]
-        else { return [] }
+        installedInfo: InstalledInfo?, installsAnApp: (String) -> Bool, uncheckedRows: [BrewUncheckedPackage] = []
+    ) -> [BrewCaskLifecycle] {
+        guard let casks = installedInfo?.casks else { return [] }
         var out: [BrewCaskLifecycle] = []
         for c in casks {
             guard let token = c["token"] as? String, let lifecycle = BrewLifecycle.parse(c) else { continue }
@@ -904,7 +892,7 @@ public actor BrewFormulaService {
                 return a["target"] as? String
             }
             // Not just "has an `app` artifact": its app may be gone (`caskFacts`).
-            let hasApp = await installsAnApp(token)
+            let hasApp = installsAnApp(token)
             // Reuse the receipt-backed identity from this read. The UI may
             // still have an unchecked row from an earlier read of another tap.
             let uncheckedID = uncheckedRows.first { $0.kind == .cask && $0.name == token }?.id
@@ -920,11 +908,8 @@ public actor BrewFormulaService {
 
     /// `BrewLifecycle` for every formula `info --json=v2 --installed` flags, keyed
     /// by `full_name`. [] for a read that doesn't parse.
-    static func lifecycles(installedInfo: Data) -> [String: BrewLifecycle] {
-        guard
-            let root = try? JSONSerialization.jsonObject(with: installedInfo) as? [String: Any],
-            let formulae = root["formulae"] as? [[String: Any]]
-        else { return [:] }
+    static func lifecycles(installedInfo: InstalledInfo?) -> [String: BrewLifecycle] {
+        guard let formulae = installedInfo?.formulae else { return [:] }
         var out: [String: BrewLifecycle] = [:]
         for f in formulae {
             guard let name = f["full_name"] as? String, let lifecycle = BrewLifecycle.parse(f) else { continue }
@@ -956,16 +941,12 @@ public actor BrewFormulaService {
     /// read as a removal because the read that names renames failed.
     static func coreFormulaOrphans(
         formulaFullNames: [String],
-        installedInfo: Data,
+        installedInfo: InstalledInfo?,
         availableFormulae: [String],
         availableCasks: [String],
         formulaVersions: [String: String]
     ) -> [BrewUncheckedPackage] {
-        guard
-            !availableFormulae.isEmpty,
-            let root = try? JSONSerialization.jsonObject(with: installedInfo) as? [String: Any],
-            let installed = root["formulae"] as? [[String: Any]]
-        else { return [] }
+        guard !availableFormulae.isEmpty, let installed = installedInfo?.formulae else { return [] }
         var renamedTo: [String: String] = [:]
         var aliases: Set<String> = []
         for f in installed {
@@ -994,17 +975,16 @@ public actor BrewFormulaService {
     /// (fail closed).
     static func uncheckedCandidates(
         formulaFullNames: [String],
-        installedInfo: Data,
+        installedInfo: InstalledInfo?,
         formulaVersions: [String: String],
         caskReceiptTap: (String) -> String?,
-        caskInstallsAnApp: (String) async -> Bool
-    ) async -> [BrewUncheckedPackage] {
-        guard let root = try? JSONSerialization.jsonObject(with: installedInfo) as? [String: Any]
-        else { return [] }
+        caskInstallsAnApp: (String) -> Bool
+    ) -> [BrewUncheckedPackage] {
+        guard let installedInfo else { return [] }
         // Each half has its own validity flag in InstalledReport. An unreadable
         // cask array must not discard a successful formula warning, or vice versa.
-        let formulae = root["formulae"] as? [[String: Any]] ?? []
-        let casks = root["casks"] as? [[String: Any]] ?? []
+        let formulae = installedInfo.formulae ?? []
+        let casks = installedInfo.casks ?? []
 
         // Official formulae are listed bare (`ripgrep`); only tap-qualified ones can
         // be from an untrusted tap. (A bare one missing from `info` failed to load
@@ -1034,7 +1014,7 @@ public actor BrewFormulaService {
         for cask in casks where cask["tap"] is NSNull {
             guard let token = cask["token"] as? String else { continue }
             let tap = caskReceiptTap(token)
-            let hasApp = await caskInstallsAnApp(token)
+            let hasApp = caskInstallsAnApp(token)
             guard thirdPartyCaskName(token: token, tap: tap) != nil
                     || !hasApp else { continue }
             let fullName = tap.map { "\($0)/\(token)" } ?? token
@@ -1052,9 +1032,9 @@ public actor BrewFormulaService {
     /// Names of installed taps `brew tap-info --json=v1` marks `"trusted": false`.
     /// That field is tap-level only (`Trust.trusted_tap?`), which is fine here: it
     /// only labels packages brew has already declined to read.
-    static func parseUntrustedTaps(_ data: Data) -> Set<String> {
+    static func parseUntrustedTaps(_ data: Data) -> Set<String>? {
         guard let taps = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
-        else { return [] }
+        else { return nil }
         return Set(taps.compactMap { t in
             (t["trusted"] as? Bool) == false ? t["name"] as? String : nil
         })

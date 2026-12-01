@@ -1481,6 +1481,40 @@ let zedGitHubReleasesFixture = #"""
     ])
 }
 
+@Test func quietChangelogKeepsOneLanguageAndStableHistory() throws {
+    let fixture = #"""
+    [
+      {
+        "tag_name": "v0.2.2-rc.1",
+        "prerelease": false,
+        "draft": false,
+        "body": "- An unflagged release candidate"
+      },
+      {
+        "tag_name": "v0.2.1",
+        "prerelease": false,
+        "draft": false,
+        "published_at": "2026-12-01T09:40:40Z",
+        "body": "# Quiet 0.2.1\n\n## 中文\n\n- Markdown：\n  - 脚注显示成上标，保存时原样写回。\n\n## English\n\n- Markdown:\n  - footnotes read as superscripts, and are written back as they were;\n\n## Packages / 安装包\n\n- macOS: Apple Silicon and Intel DMGs"
+      },
+      {
+        "tag_name": "v0.1.4",
+        "prerelease": false,
+        "draft": false,
+        "body": "- 深色模式：跟随系统，也可以手动切换。"
+      }
+    ]
+    """#
+    let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "com.s1dashu.quietmd"))
+    let changelog = try #require(ChangelogService.parse(recipe, body: fixture))
+
+    #expect(changelog.entries.map(\.version) == ["0.2.1", "0.1.4"])
+    let latest = try #require(changelog.entries.first)
+    #expect(latest.items.contains { $0.contains("脚注显示成上标，保存时原样写回。") })
+    #expect(!latest.items.contains { $0.contains("footnotes") || $0.contains("DMGs") })
+    #expect(changelog.entries.last?.items.contains { $0.contains("深色模式") } == true)
+}
+
 @Test func decodesZedStableFromGitHubReleases() throws {
     let changelog = try #require(StructuredChangelogDecoder.decode(
         zedGitHubReleasesFixture, format: .zedGitHubReleases, channel: .stable, maxEntries: 15))

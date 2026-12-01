@@ -19,6 +19,14 @@ release note is debugging our code:
 
 Versions before 0.3.80 are the old long-form style; leave them as shipped.
 
+## 0.5.36
+
+**DuoUpdater now checks for and installs updates to the standalone Lore CLI and Gemini API CLI.** View their official release notes in Workbench.
+
+**Quiet, Flick, and OpenMouse Desktop now appear in the Apps list with stable updates from GitHub.** Flick and OpenMouse Desktop use the existing setting for digest-only updates.
+
+**Read official GNU Inetutils release notes in the Homebrew tools list.**
+
 ## 0.5.35
 
 **Workbench switches tabs faster and scrolls more smoothly when you first open the Apps list.** The menu bar list also scrolls more smoothly while an app is updating.

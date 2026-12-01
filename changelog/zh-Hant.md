@@ -2,6 +2,14 @@
 
 本文件是 CHANGELOG.md 的繁體中文翻譯，以英文版為準。本文件中未列出的版本會自動改以英文顯示。
 
+## 0.5.36
+
+**DuoUpdater 現在可以檢查並安裝獨立版 Lore CLI 和 Gemini API CLI 的更新。** 在 Workbench 中可查看官方發行說明。
+
+**App 列表現已支援 Quiet、Flick 和 OpenMouse Desktop 的 GitHub 穩定版更新。** Flick 和 OpenMouse Desktop 沿用現有的僅驗證摘要更新設定。
+
+**在 Homebrew 工具列表中可查看 GNU Inetutils 的官方發行說明。**
+
 ## 0.5.35
 
 **工作台切換分頁更快，首次開啟 App 列表時捲動更順暢。** App 更新期間，選單列清單的捲動也更流暢。

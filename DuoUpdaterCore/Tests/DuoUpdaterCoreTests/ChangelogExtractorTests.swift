@@ -1449,6 +1449,38 @@ let zedGitHubReleasesFixture = #"""
     #expect(stable.source == preview.source)
 }
 
+@Test func openMouseChangelogKeepsStableReleaseNotes() throws {
+    let fixture = #"""
+    [
+      {
+        "tag_name": "v1.0.3-arch-dev.1",
+        "prerelease": true,
+        "draft": false,
+        "published_at": "2026-12-01T00:11:21Z",
+        "body": "Development prerelease for Arch Linux (x86_64)"
+      },
+      {
+        "tag_name": "v1.0.3",
+        "prerelease": false,
+        "draft": false,
+        "published_at": "2026-12-01T00:09:12Z",
+        "body": "### New\n\n- highlight Updates footer button when an update is available\n\n### Fixed\n\n- clip top/bottom footer row highlights to rounded corners and add OPENMOUSE_MOCK_UPDATE\n"
+      }
+    ]
+    """#
+    let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "app.openmouse.desktop"))
+    let format = try #require(recipe.structuredFormat)
+    let changelog = try #require(StructuredChangelogDecoder.decode(
+        fixture, format: format, channel: recipe.channel, maxEntries: recipe.maxEntries,
+        tagPattern: recipe.tagPattern))
+    #expect(changelog.entries.map(\.version) == ["1.0.3"])
+    let entry = try #require(changelog.entries.first)
+    #expect(entry.items == [
+        "highlight Updates footer button when an update is available",
+        "clip top/bottom footer row highlights to rounded corners and add OPENMOUSE_MOCK_UPDATE",
+    ])
+}
+
 @Test func decodesZedStableFromGitHubReleases() throws {
     let changelog = try #require(StructuredChangelogDecoder.decode(
         zedGitHubReleasesFixture, format: .zedGitHubReleases, channel: .stable, maxEntries: 15))

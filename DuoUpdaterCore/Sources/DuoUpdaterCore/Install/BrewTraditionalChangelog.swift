@@ -70,35 +70,37 @@ extension BrewCLIChangelog {
         let file = version.compare("2.7", options: .numeric) == .orderedAscending ? "NEWS" : "NEWS.md"
         let tag = "?h=v\(version)"
         let releaseHeading = #"^[#*][ \t]+Noteworthy changes in release[ \t]+"#
-        // Old entries either use a single-star component heading, or a
-        // double-star heading when a triple-star note immediately follows it.
-        let nestedNote = #"[^\r\n]*(?:\r?\n[ \t]*)*\r?\n\*\*\*[ \t]+"#
         let document = recipe(
             source + "/plain/" + file + tag, page: source + "/tree/" + file + tag, version: version,
             like: "(?m)" + releaseHeading + exact
                 + #"[ \t]+\((?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})\)(?:[ \t]+\[[^\]\r\n]+\])?[ \t]*\r?\n"#
                 + "(?<body>.*?)(?=" + releaseHeading + #"|\z)"#,
-            items: [#"(?m)^(?!\*\*[ \t]+"# + nestedNote
-                + #")\*{2,3}[ \t]+(?<item>\S.*?)(?=^\*{1,3}[ \t]+|\z)"#],
-            headings: #"(?m)^(?:\*|\*\*(?=[ \t]+"# + nestedNote + #"))[ \t]+(?<heading>\S[^\r\n]*)"#,
+            items: [#"(?m)^\*\*[ \t]+(?<item>\S.*?)(?=^\*{1,3}[ \t]+|\z)"#],
+            headings: #"(?m)^\*[ \t]+(?<heading>\S[^\r\n]*)"#,
             html: false, notFound: homepage)
 
-        // The 2.0 archive repeats the bullet marker on wrapped lines. In
-        // 2.2, adjacent component names share the paragraph that follows.
-        let pattern: String
-        let replacement: String
-        switch version {
-        case "2.0":
-            pattern = #"(?m)^(\*\*[ \t]+[^\r\n]+)\r?\n\*\*[ \t]+"#
-            replacement = "$1 "
-        case "2.2":
-            pattern = #"(?m)^(\*\*[ \t]+[a-z][a-z0-9-]*)\r?\n\*\*[ \t]+([a-z][a-z0-9-]*)[ \t]*\r?$"#
-            replacement = "$1, $2"
-        default:
-            return document
-        }
         return BrewChangelogDocument(source: document.source, page: document.page, notFoundPage: document.notFoundPage) { text in
-            document.parse(text.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression))
+            let normalized: String
+            switch version {
+            case "2.0":
+                // This archive repeats the bullet marker on wrapped lines.
+                normalized = text.replacing(/(?m)^(\*\*[ \t]+[^\r\n]+)\R\*\*[ \t]+/) { "\($0.output.1) " }
+            case "2.2":
+                // Adjacent component names share the paragraph that follows.
+                normalized = text.replacing(/(?m)^(\*\*[ \t]+[a-z][a-z0-9-]*)\R\*\*[ \t]+([a-z][a-z0-9-]*)[ \t]*$/) {
+                    "\($0.output.1), \($0.output.2):"
+                }
+            default:
+                normalized = text
+            }
+            // A double-star component can contain triple-star subitems.
+            // Put its name on those items so the next top-level note stands alone.
+            let flattened = normalized.replacing(
+                /(?ms)^\*\*[ \t]+([^\r\n]+)(?:\R[ \t]*)*\R(?=\*\*\*[ \t]+)(.*?)(?=^(?:\*{1,2}|#)[ \t]+|\z)/
+            ) { group in
+                group.output.2.replacing(/(?m)^\*\*\*[ \t]+/) { _ in "** \(group.output.1): " }
+            }
+            return document.parse(flattened)
         }
     }
 

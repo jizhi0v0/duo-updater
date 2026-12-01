@@ -201,9 +201,8 @@ struct BrewTraditionalChangelogTests {
               ** Earlier release
               """),
         .init(formula: .inetutils, version: "2.5", date: "2023-12-29",
-              items: ["Support RFC 4443 ICMPv6 destination unreachable messages.", "Various bugs fixes, internal improvements and clean ups."],
-              content: [.heading("ping6"), .note("Support RFC 4443 ICMPv6 destination unreachable messages."),
-                        .note("Various bugs fixes, internal improvements and clean ups.")], text: """
+              items: ["ping6: Support RFC 4443 ICMPv6 destination unreachable messages.",
+                      "Various bugs fixes, internal improvements and clean ups."], text: """
               * Noteworthy changes in release 2.5 (2023-12-29) [stable]
 
               ** ping6
@@ -216,8 +215,19 @@ struct BrewTraditionalChangelogTests {
 
               ** Earlier release
               """),
+        .init(formula: .inetutils, version: "2.4", date: "2022-10-25",
+              items: ["ftp: Avoid crash caused by heap buffer overflow.", "ftp: Avoid crash caused by NULL pointer dereference."],
+              text: """
+              * Noteworthy changes in release 2.4 (2022-10-25) [stable]
+
+              ** ftp
+
+              *** Avoid crash caused by heap buffer overflow.
+
+              *** Avoid crash caused by NULL pointer dereference.
+              """),
         .init(formula: .inetutils, version: "2.2", date: "2021-09-01",
-              items: ["logger, rlogind Code for non-getaddrinfo removed."], text: """
+              items: ["logger, rlogind: Code for non-getaddrinfo removed."], text: """
               * Noteworthy changes in release 2.2 (2021-09-01) [stable]
 
               ** logger

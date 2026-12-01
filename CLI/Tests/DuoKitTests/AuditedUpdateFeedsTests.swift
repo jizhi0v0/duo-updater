@@ -78,7 +78,7 @@ import Testing
     }
 
     @Test func allCatalogURLsArePublicHTTPSWithoutCredentials() {
-        #expect(AuditedUpdateFeeds.entries.count == 96)
+        #expect(AuditedUpdateFeeds.entries.count == 98)
         for entry in AuditedUpdateFeeds.entries {
             let url: URL?
             if case .electron(let config) = entry.source {
@@ -153,7 +153,7 @@ import Testing
         let sparkleDocuments = Set(sparkleEntries.map(\.auditDocument))
         let excludedDocuments = Set(AuditedUpdateFeeds.uncoveredRows.map(\.auditDocument))
 
-        #expect(electronEntries.count == 12)
+        #expect(electronEntries.count == 14)
         #expect(sparkleEntries.count == 84)
         #expect(electronDocuments == electronRows)
         #expect(sparkleDocuments.isDisjoint(with: excludedDocuments))

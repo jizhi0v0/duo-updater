@@ -53,11 +53,11 @@ VendorProbe 读同一个 manifest（#1263）→ 同日换成通用的 `MyGoUpdat
   3. **和 app 自己的更新器装同一种包**（`.tar.gz`）。由此推断一键装过的副本以后 app 自己更新也能走 delta——**未验证**
      （没让 Pulse 自己的更新器跑过一次补丁）
 - 代价:
-  - 从官网 dmg 装的副本第一次一键要下补丁 + 全量（7.6 MB，GitHub dmg 路线是 4.8 MB），原因见「增量更新」；之后就是 tar.gz 布局
+  - 当时从 0.1.11 官网 dmg 安装的副本第一次一键要下补丁 + 全量（7.6 MB，GitHub dmg 路线是 4.8 MB），原因见「增量更新」；之后就是 tar.gz 布局
   - **Release Log 不再回填历史**: `GitHubReleasesSource` 会把整个 release 列表交给 Release Log（`releaseHistory`），
     MyGo manifest 只给最新一条（带精确 `date`）。Pulse 一天能发好几版（2026-10-10 一天 0.1.4→0.1.11），
     两次检查之间的中间版本不会进 Release Log。changelog 不受影响（下面的 ChangelogRecipe 读整个 release 列表）
-  - 探测不走 GitHub API，不吃匿名 API 限流（这一条是好处）
+  - 常规清单请求直连 GitHub 下载地址。若最后一跳返回 HTTP 618，Duo 会通过 GitHub API 重新获取当期发布的清单附件。
 
 ## 按架构 / 按 OS 分轨
 - 只有 Apple silicon: `lipo -archs` = `arm64`，release 里没有 Intel dmg 或 darwin-amd64 包。Intel Mac 装不上
@@ -73,7 +73,7 @@ VendorProbe 读同一个 manifest（#1263）→ 同日换成通用的 `MyGoUpdat
 
 - 格式: `mygo delta 1`，与 Moshi Go 相同（格式 settled from source 见 [Moshi Go 审计](app-getmoshi-desktop.md)；Pulse 自己没有源码）。
   补丁真包用生产代码 `MyGoDelta.apply` 应用，结果见下
-- **只有从 `.tar.gz` 装的副本能吃 delta**（2026-10-13 实测）: 厂商 0.1.11 和 0.1.12 的 `.tar.gz` 都比同版本 dmg 多一个
+- **0.1.11 → 0.1.12 只有从 `.tar.gz` 装的副本能吃 delta**（2026-10-13 实测）: 厂商 0.1.11 和 0.1.12 的 `.tar.gz` 都比同版本 dmg 多一个
   `Contents/CodeResources`（0.1.11 为 1653 B），其余 `diff -r` 一致。0.1.11→0.1.12 补丁:
   - 打在 tar.gz 解出的 0.1.11 上 → 成功，产物与厂商 0.1.12 tar.gz 的 bundle `diff -r` 一致、权限一致，
     `codesign --verify --deep --strict` 通过，`spctl` `Notarized Developer ID`，Team `GJE9R5VE87`
@@ -82,6 +82,8 @@ VendorProbe 读同一个 manifest（#1263）→ 同日换成通用的 `MyGoUpdat
 - 签名: 补丁 0.1.11→0.1.12 的 `signature` 用 recipe 的 key 验过（`SignatureVerifier.verifyMyGoSignature`，签的是文件 SHA-256），
   换成 Moshi 的 key 验不过（对照）
 - 0.1.9 没有补丁（`deltas[]` 跳过了它），装着 0.1.9 的副本直接下全量
+
+- 2026-12-01 在 macOS 27.2 VM 复测 0.1.30 → 0.1.31。分别从官方 DMG 和 tar.gz 安装旧版，`duo install` 两次均只下载 241,362 字节（全量 7,137,536 字节），两份更新结果逐文件内容一致，严格签名校验通过。这个补丁把 `Contents/CodeResources` 作为整文件写入，对应 [MyGo #302](https://github.com/egoist/mygo/pull/302)。
 
 ## Changelog
 - 来源: `ChangelogRecipe`，`api.github.com/repos/egoist/pulse-feedback/releases?per_page=40`，`structuredFormat: .gitHubReleases`。
@@ -121,9 +123,6 @@ VendorProbe 读同一个 manifest（#1263）→ 同日换成通用的 `MyGoUpdat
 - 阻塞: 无
 
 ## 已知问题
-- **dmg 装的副本第一次一键要多下一个补丁。** 官网下载给的是 dmg，而补丁是对着 `.tar.gz` 布局切的，必然在
-  `Contents/CodeResources` 上失败（实测见「增量更新」）；失败的补丁也计入流量（7.6 MB vs 全量 6.3 MB）。装过一次之后是
-  tar.gz 布局，往后走补丁。Moshi Go 同样如此
 - **自更新默认要用户确认。** 发现新版后弹 Sparkle 式的「Software Update」窗口（release notes + Skip This
   Version / Remind Me Later / Install Update），底部的「Automatically download and install updates in the
   future」默认不勾（2026-10-10 截图，0.1.4 → 0.1.5）。所以默认设置下 60 s 内只检查、不下载，与上面两次运行中实测一致。
@@ -137,9 +136,6 @@ VendorProbe 读同一个 manifest（#1263）→ 同日换成通用的 `MyGoUpdat
 
 ## 建议下一步
 1. 出现 Intel 包时不用动：Intel 构建自己链着 `update-darwin-amd64.json`，`MyGoUpdateSource` 读的就是它。
-2. dmg 副本第一次必败的补丁是 MyGo 的 bug，已报上游 egoist/mygo#300（2026-10-13；MyGo 自己的 `update.ApplyDelta` 在 dmg 的
-   0.1.11 上同样报 `openat Contents/CodeResources: no such file or directory`）。duo 不做规避：浪费一次补丁的流量可以接受，
-   上游修好后自然消失。修复发布后复测 dmg 副本能否直接吃补丁。
 
 ## 如何复验
 ```

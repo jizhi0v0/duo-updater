@@ -4,10 +4,8 @@ import Foundation
 /// reading the same `*-mac.yml` manifest the app's own updater reads.
 ///
 /// This is the electron counterpart of `SparkleAppcastSource`, and it is a
-/// *mechanism*, not a table: it carries no per-app addresses, exactly as that one
-/// carries none. Every app it covers is covered by the same reviewed rule —
-/// which is what keeps "the apps DuoUpdater supports" a property of the code
-/// rather than of whichever bundles happen to be on a given Mac.
+/// *mechanism*. Most bundles supply the full base address. Alibaba Cloud Client
+/// replaces its build-time base at runtime (see `AlibabaCloudClientFeed`).
 ///
 /// **Placed last in `SourceStack`, after the vendor probe.** That is deliberate
 /// and temporary. Eight of the nine Electron apps on the development machine
@@ -19,7 +17,7 @@ import Foundation
 /// is the same order Bartender/ImageOptim/Vivaldi arrived at when their bundles
 /// turned out to declare their own Sparkle feeds.
 ///
-/// What it deliberately does not do: construct an address. `provider: github` and
+/// The generic provider requires a stated base address. `provider: github` and
 /// `provider: s3` state no URL, and Termius is the reason guessing one is not
 /// allowed — see `ElectronUpdateConfig.manifestURL`.
 ///
@@ -66,16 +64,26 @@ public struct ElectronManifestSource: UpdateSource {
                 remote: remote, failure: failure, httpStatus: httpStatus,
                 elapsedMs: Int(Date().timeIntervalSince(started) * 1000))
         }
-        guard let config = app.electronUpdate, let manifestURL = config.manifestURL,
-              let fetchURL = config.manifestRequestURL() else {
+        guard let config = app.electronUpdate else {
+            return outcome(failure: .notApplicable("the bundle states no Electron configuration"))
+        }
+        let runtimeFeed: AlibabaCloudClientFeed?
+        if AlibabaCloudClientFeed.needsRuntimeURL(app, config: config) {
+            runtimeFeed = await offCooperativePool { AlibabaCloudClientFeed.resolve(for: app) }
+        } else {
+            runtimeFeed = nil
+        }
+        guard let manifestURL = runtimeFeed?.url ?? config.manifestURL else {
             return outcome(failure: .notApplicable("the bundle states no fetchable Electron manifest"))
         }
         let healthID = Self.healthID(bundleID: app.bundleID, manifestURL: manifestURL)
 
-        // `fetchURL`, not `manifestURL`: the same address plus electron-updater's
+        // Fetch the same address plus electron-updater's
         // `noCache` query, the only thing that gets past a CDN's edge copy — see
         // `ElectronUpdateConfig.manifestRequestURL` for the Kimi measurement.
-        var request = URLRequest(url: fetchURL)
+        var request = URLRequest(url: ElectronUpdateConfig.noCacheURL(for: manifestURL))
+        let headers = runtimeFeed?.headers ?? [:]
+        for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
         request.timeoutInterval = 15
         // Same reasoning as `SparkleAppcastSource`: a static manifest behind a CDN
         // that stamps a long max-age would otherwise stay "fresh" forever and the
@@ -148,7 +156,7 @@ public struct ElectronManifestSource: UpdateSource {
         // Probing that sibling moved a `channel: latest` install across release
         // trains whenever the two happened to publish the same version (#204).
         //
-        // And the bare address, not `fetchURL`: that is what electron-updater
+        // And the bare address, without the cache token: that is what electron-updater
         // resolves artifacts against. A relative reference drops the base's query
         // anyway (RFC 3986 §5.2.2), so this is the clear spelling of that, not the
         // only thing keeping the token out of a download URL.
@@ -167,7 +175,7 @@ public struct ElectronManifestSource: UpdateSource {
         // top-level `path` — see `ElectronManifest.artifact(forArch:)` and the
         // ChatWise case that made it necessary. A nil artifact means "we can
         // detect this release but cannot install it", which is an honest row.
-        var file = manifest.artifact(forArch: Self.hostArch)
+        var file = manifest.artifact(forArch: runtimeFeed?.architecture ?? Self.hostArch)
 
         // The three install fields below (`downloadURL` / `vendorInstallerKind` /
         // `expectedSHA512`) are meant to move together — all present or all nil —
@@ -229,9 +237,25 @@ public struct ElectronManifestSource: UpdateSource {
             downloadSize: file?.size,
             sourceName: name,
             vendorInstallerKind: Self.kind(of: file?.url),
-            expectedSHA512: file?.sha512,
+            expectedSHA512: file?.sha512.map(Self.base64Checksum),
+            downloadHeaders: headers,
             publishedAt: fields.publishedAt,
             vendorDay: fields.vendorDay), httpStatus: (response as? HTTPURLResponse)?.statusCode)
+    }
+
+    /// Alibaba's updater writes SHA-512 as 128 hex digits. All install and stash
+    /// callers compare against base64, the usual electron-builder representation.
+    static func base64Checksum(_ checksum: String) -> String {
+        guard checksum.count == 128, checksum.allSatisfy(\.isHexDigit) else { return checksum }
+        var bytes = Data()
+        var index = checksum.startIndex
+        while index != checksum.endIndex {
+            let end = checksum.index(index, offsetBy: 2)
+            guard let byte = UInt8(checksum[index..<end], radix: 16) else { return checksum }
+            bytes.append(byte)
+            index = end
+        }
+        return bytes.base64EncodedString()
     }
 
     /// A bundle id when the scanner found one, the manifest address otherwise

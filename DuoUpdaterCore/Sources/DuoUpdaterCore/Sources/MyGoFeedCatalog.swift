@@ -42,6 +42,11 @@ public enum MyGoFeedCatalog {
             bundleID: "com.egoist.pulse",
             feed: "https://github.com/egoist/pulse-feedback/releases/latest/download/update-darwin-arm64.json",
             publicKey: "WzJsOGNIuf6mcEqo5ff8jub+NoQQOEk4JXreLPYjgyQ="),
+        // docs/app-audits/dev-egoist-downbit.md — Downbit 0.2.10 arm64 binary.
+        Entry(
+            bundleID: "dev.egoist.downbit",
+            feed: "https://github.com/egoist/downbit-support/releases/latest/download/update-darwin-arm64.json",
+            publicKey: "WzJsOGNIuf6mcEqo5ff8jub+NoQQOEk4JXreLPYjgyQ="),
         // docs/app-audits/app-getmoshi-desktop.md — Moshi Go 0.5.16 binary.
         Entry(
             bundleID: "app.getmoshi.desktop",

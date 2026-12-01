@@ -44,8 +44,9 @@
 | 结论 | 有 | 有 | **能** |
 | 证据 | MyGo 更新器自带 `ApplyDelta`（`mygo.json` `deltas: 3`） | 2026-10-13 manifest（0.9.2）`deltas[]` from 0.9.1（161516 B）/ 0.9.0（583593 B）/ 0.8.0（943061 B），全量 10297458 B | `MyGoManifest` + `MyGoDelta`，签名用二进制里的 key |
 
-- 没公证，dmg 和 `.tar.gz` 里的 bundle 一样（都没有钉票据），所以 dmg 装的副本第一次也能走补丁——公证过的 MyGo app
-  （Pulse、Moshi Go）没有这个便宜，见它们的审计
+- 没公证，dmg 和 `.tar.gz` 里的 bundle 一样（都没有钉票据），所以这版从 dmg 装的副本第一次也能走补丁
+
+- 2026-12-01 在 macOS 27.2 VM 验证了官方 DMG 和 tar.gz 中的 0.9.8。两份副本通过 `duo install` 升到 0.9.9，各下载 947,063 字节（全量 10,664,645 字节），严格签名校验通过。
 
 ## Changelog
 - 来源: manifest 的 `notes`（`MyGoUpdateSource` 交给 changelog pane）。Leafmark 的 `.github/release-notes.md` 把整段历史写成

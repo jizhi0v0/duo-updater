@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import DuoUpdaterCore
 
@@ -18,10 +19,16 @@ import Testing
         }
         #expect(!recipe.followRedirects)
         #expect(install.kind == .dmg)
-        #expect(VendorProbeRecipe.extractVersion(
-            from: Self.location, pattern: recipe.versionPattern) == "7.5.5.832")
+        let version = try #require(VendorProbeRecipe.extractVersion(
+            from: Self.location, pattern: recipe.versionPattern))
+        #expect(version == "7.5.5.832")
         #expect(VendorProbeRecipe.extractVersion(
             from: Self.location, pattern: downloadPattern) == Self.location)
+        let url = try #require(URL(string: Self.location))
+        let remote = VendorProbeSource.makeRemoteVersion(
+            recipe: recipe, version: version, install: install,
+            plan: (url, nil), resolvedDownload: url)
+        #expect(remote.requiresExactPackageVersion)
 
         let unrelated = [
             Self.location.replacingOccurrences(of: "_abiarm64_", with: "_releasemini_"),

@@ -1,6 +1,7 @@
 import Foundation
 
 enum com_quark_clouddrive_desktop {
+    static let bundleID = "com.quark.clouddrive.desktop"
     private static let path = #"https://umcdn\.quark\.cn/download/[0-9]+/quarkclouddrivemac/pckk@app_downloader_fail_arm64/QuarkCloudDriveMac_V"#
     private static let version = #"[0-9]+(?:\.[0-9]+){3}"#
     private static let suffix = #"_mac_pf[0-9]+_\(zh-cn\)_abiarm64_\(Build[0-9]+\)\.dmg"#
@@ -13,7 +14,7 @@ enum com_quark_clouddrive_desktop {
             // Read the version and artifact from the same Location header. The
             // filename's four-part version matches CFBundleShortVersionString.
             VendorProbeRecipe(
-                bundleID: "com.quark.clouddrive.desktop",
+                bundleID: bundleID,
                 url: URL(string: "https://download.quark.cn/download/quarkclouddrivemac"
                     + "?platform=mac&ch=pckk@app_downloader_fail_arm64")!,
                 mode: .redirectFilename,

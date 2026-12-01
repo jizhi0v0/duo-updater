@@ -15,14 +15,14 @@
 - [广告分发配置](https://pan.quark.cn/api/desktop_buwang_config) 列出 `entry`、`ch` 和下载入口。实测 `pckk@baidu_sem_pinzhuan` 跳到 `7.2.2.806` 在线安装器。
 - [官网客户端配置](https://pan.quark.cn/api/client_version) 的 `data.origin_macDmgForArmUrl` 给出 `7.5.5.832` 的 `releasemini`。[Homebrew cask](https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/q/quarkclouddrive.rb) 用该字段做 livecheck。约 4.2 MiB 的 DMG 只有 `com.quark.clouddrive.macinstaller`，自报 `1.0.1 (1)`。同一份 JSON 的 `data.version` 只有三段 `7.5.5`，还混有旧版和其他分发渠道的数据。
 - 安装器二进制带有 [Apple Silicon 下载失败备用入口](https://download.quark.cn/download/quarkclouddrivemac?platform=mac&ch=pckk@app_downloader_fail_arm64)。HEAD 返回 302，完整文件名为 `QuarkCloudDriveMac_V7.5.5.832_mac_pf30003_(zh-cn)_abiarm64_(Build3312174).dmg`。最终 GET 返回 200，共 348,587,612 字节。包内 `CFBundleShortVersionString` 为 `7.5.5.832`，`CFBundleVersion` 为 `5.832`，`updatech` 为 `stable`，最低系统为 macOS 10.13，主程序为 arm64。Intel 备用入口单独跳到 `abix64`。Apple Silicon 入口覆盖 DuoUpdater 支持的主机。
-- 新版官网副本使用 `VendorProbeRecipe` 的 `.redirectFilename`。从同一个 302 的 `Location` 提取四段版本和 arm64 完整包 URL。版本比较使用 bundle 的短版本。`HomebrewCaskSource` 对已识别 Brew 副本有优先权。
+- 新版官网副本使用 `VendorProbeRecipe` 的 `.redirectFilename`。从同一个 302 的 `Location` 提取四段版本和 arm64 完整包 URL。安装时核对签名包的短版本与报价一致。`HomebrewCaskSource` 对已识别 Brew 副本有优先权。
 - 截图中的 Quark 浏览器属于独立产品。它的 [Apple Silicon 备用入口](https://download.quark.cn/download/quarkmac?platform=mac&ch=pcquark@app_downloader_fail_arm64) 同样提供完整 DMG，已挂载核对 `com.quark.desktop`、`7.5.5.1078 (5.1078)`、`updatech=stable` 和 arm64。
 
 ## 一键安装
 
 完整网盘 DMG 含正式 `QuarkCloudDrive.app` 和供 Omaha 更新调用的 `.install`，没有 `.pkg`。脚本通过版本目录和 `Current` 链接更新应用。DuoUpdater 复用 `ArchiveExtractor`、`VendorInstaller` 和现有替换及重启路径。
 
-普通 `ditto` 解包会保留厂商 DMG 中的 `com.apple.FinderInfo`，`codesign --verify --deep --strict` 因嵌套 framework 的这些属性失败。对临时副本只移除 `com.apple.FinderInfo` 后，命令行严格深度验签通过，`spctl` 返回 `accepted / Notarized Developer ID`，签名 Team ID 为 `6TFXDT6MK5`。DuoUpdater 的安装验签走现有 Security.framework 路径，实际安装结果见「历史与实测」。
+普通 `ditto` 解包会保留厂商 DMG 中的 `com.apple.FinderInfo`，`codesign --verify --deep --strict` 因嵌套 framework 的这些属性失败。只读挂载共发现 1,521 条相同的值，位置字段为 `(-1, -1)`，其余字段为零。对临时副本只移除 `com.apple.FinderInfo` 后，命令行严格深度验签通过，`spctl` 返回 `accepted / Notarized Developer ID`，签名 Team ID 为 `6TFXDT6MK5`。DuoUpdater 的安装验签走现有 Security.framework 路径，实际安装结果见 [PR 的 VM 验证记录](https://github.com/jizhi0v0/duo-updater/pull/2282)。
 
 ## 旧版范围
 

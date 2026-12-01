@@ -2,6 +2,14 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## 0.5.36
+
+**DuoUpdater artık bağımsız Lore CLI ve Gemini API CLI için güncellemeleri bulup yükleyebiliyor.** Resmî sürüm notlarını Workbench’te okuyabilirsiniz.
+
+**Quiet, Flick ve OpenMouse Desktop artık uygulama listesinde GitHub’dan gelen kararlı güncellemelerle yer alıyor.** Flick ve OpenMouse Desktop, yalnızca sağlama toplamıyla doğrulanan güncellemeler için mevcut ayarı kullanıyor.
+
+**GNU Inetutils’in resmî sürüm notlarını artık Homebrew araç listesinde okuyabilirsiniz.**
+
 ## 0.5.35
 
 **Workbench sekmeleri daha hızlı açılıyor ve Uygulamalar listesi ilk açıldığında daha akıcı kaydırılıyor.** Bir uygulama güncellenirken menü çubuğundaki liste de daha akıcı kaydırılıyor.

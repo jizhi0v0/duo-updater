@@ -2,6 +2,14 @@
 
 Questa è la traduzione di `CHANGELOG.md`. In caso di differenze fa fede la versione inglese. Le versioni non elencate qui vengono mostrate automaticamente in inglese.
 
+## 0.5.36
+
+**DuoUpdater ora cerca e installa gli aggiornamenti delle versioni autonome di Lore CLI e Gemini API CLI.** Le note di rilascio ufficiali sono disponibili in Workbench.
+
+**Quiet, Flick e OpenMouse Desktop ora compaiono nell’elenco delle app con aggiornamenti stabili da GitHub.** Flick e OpenMouse Desktop usano l’impostazione esistente per gli aggiornamenti verificati con la sola somma di controllo.
+
+**Le note di rilascio ufficiali di GNU Inetutils sono ora disponibili nell’elenco degli strumenti Homebrew.**
+
 ## 0.5.35
 
 **In Workbench le schede si aprono più rapidamente e l’elenco delle app scorre più fluidamente al primo utilizzo.** Anche l’elenco nella barra dei menu scorre meglio mentre un’app si aggiorna.

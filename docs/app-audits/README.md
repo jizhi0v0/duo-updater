@@ -160,6 +160,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
+- [x] [**夸克网盘**](com-quark-clouddrive-desktop.md) · `com.quark.clouddrive.desktop` — P · 官网新版 stable 用 arm64 完整 DMG · Homebrew 副本沿用 Brew · 旧 Electron 版 feed 跳回官网 · 2026-12-01
+
 - [x] [**Integrity**](com-peacockmedia-integrity.md) · `com.peacockmedia.integrity` — P+C · 官网免费版正式 DMG 与结构化发布记录 · 2026-11-29
 
 - [x] [**RawTherapee**](com-rawtherapee-rawtherapee5.md) · `com.rawtherapee.RawTherapee`、`com.rawtherapee.rawtherapee5` — P+C · 两代官网正式版按 macOS 兼容范围检测，版本化结构日志 · 一键缺口为 ZIP 内套 DMG 与 bundle ID 迁移 · 2026-11-28

@@ -6,7 +6,7 @@
 
 - 从官方取得的 2.3.3、2.3.6 和本机 2.3.8 均导入 `main/server/develop.json`，区域服务器在 `/client/beta` 下发布。默认设置为 Shanghai，不认识的服务器名称回退到 Beijing。
 - 2.3.10 的打包应用采用 `main/server/product.json` 中的 `/client`，允许 Shanghai、Beijing 和自动选择的 OSS 加速域名。2.3.9 发布说明记录了正式包更新源修正。本机没有 2.3.9 macOS 样本。
-- 2.3.3 之前的打包行为未经核实，仍按包内声明检查。区域和语言从用户的 `Alibaba Cloud Client/options.json` 读取，历史基址修正仅用于已知静态 URL 和 latest 频道。
+- 2.3.3 之前的打包行为未经核实，仍按包内声明检查。区域和语言从用户的 `Alibaba Cloud Client/options.json` 读取。客户端跳过非普通文件、超过 1 MiB 的文件，以及解析或热键迁移失败的配置，回到 Shanghai 和系统地区对应的语言。历史基址修正仅用于已知静态 URL 和 latest 频道。
 - 两条上海 arm64 英文清单在核对日均返回 2.3.10、100% 推送，以及 89,513,509 字节的 ZIP。旧源清单的 SHA-512 与下载文件一致。运行时把摘要从 hex 转为安装器使用的 base64。清单的 `releaseDate` 填了版本号，不能充当发布日期。
 - Nightly 跟踪上述两条公共清单。Intel 安装包与本机替换、重启流程未在此次核对中执行。
 

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// UpdaterHandler.setFeedURL replaces the packaged generic provider's base.
@@ -14,14 +15,29 @@ struct AlibabaCloudClientFeed: Sendable {
             && config.url == "https://aliyun-client-assist.oss-accelerate.aliyuncs.com/client/releases"
     }
 
-    struct Options: Decodable {
-        struct Updater: Decodable { let updaterServer: String? }
-        struct General: Decodable {
-            struct Language: Decodable { let current: String? }
-            let language: Language?
+    struct Options {
+        let server: String?
+        let language: String?
+
+        /// The client stats options.json before loading it. Its hotkey migration
+        /// runs before saved settings are merged and requires a hotkeys object.
+        static func read(from url: URL) -> Self? {
+            let fd = open(url.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+            guard fd >= 0 else { return nil }
+            let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            defer { try? file.close() }
+            var info = stat()
+            guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                  info.st_size > 0, info.st_size <= 1024 * 1024,
+                  let data = try? file.read(upToCount: Int(info.st_size) + 1), data.count == info.st_size,
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  object["hotkeys"] is [String: Any]
+            else { return nil }
+            let updater = object["updater"] as? [String: Any]
+            let general = object["general"] as? [String: Any]
+            let language = general?["language"] as? [String: Any]
+            return Self(server: updater?["updaterServer"] as? String, language: language?["current"] as? String)
         }
-        let updater: Updater?
-        let general: General?
     }
 
     static func resolve(for app: InstalledApp) -> Self? {
@@ -29,13 +45,7 @@ struct AlibabaCloudClientFeed: Sendable {
               let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         else { return nil }
         let optionsURL = support.appendingPathComponent("Alibaba Cloud Client/options.json")
-        let options: Options?
-        do {
-            options = try JSONDecoder().decode(Options.self, from: Data(contentsOf: optionsURL))
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            options = nil
-        } catch { return nil }
-        return resolve(version: version, options: options,
+        return resolve(version: version, options: Options.read(from: optionsURL),
                        architectures: SignatureVerifier.executableArchitectures(ofAppAt: app.path),
                        country: Locale.current.region?.identifier ?? "")
     }
@@ -50,14 +60,14 @@ struct AlibabaCloudClientFeed: Sendable {
 
         let legacy = VersionComparator.compare(version, "2.3.9") == .orderedAscending
         let host: String
-        switch options?.updater?.updaterServer ?? "Shanghai" {
+        switch options?.server ?? "Shanghai" {
         case "Shanghai": host = "aliyun-client-assist-cn-shanghai.oss-cn-shanghai.aliyuncs.com"
         case "Beijing": host = "aliyun-client-assist-cn-beijing.oss-cn-beijing.aliyuncs.com"
         default:
             host = legacy ? "aliyun-client-assist-cn-beijing.oss-cn-beijing.aliyuncs.com"
                           : "aliyun-client-assist.oss-accelerate.aliyuncs.com"
         }
-        let selected = options?.general?.language?.current ?? ""
+        let selected = options?.language ?? ""
         let language = selected.isEmpty ? (["CN", "ZH"].contains(country.uppercased()) ? "cn" : "en") : selected
         guard ["en", "cn"].contains(language) else { return nil }
         let base = legacy ? "client/beta" : "client"

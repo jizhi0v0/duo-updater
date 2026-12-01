@@ -4,8 +4,7 @@ import Testing
 
 struct AlibabaCloudClientFeedTests {
     @Test func legacyAndProductionUseTheirOwnServerList() throws {
-        let options = try JSONDecoder().decode(AlibabaCloudClientFeed.Options.self, from: Data(
-            #"{"updater":{"updaterServer":"Shanghai"},"general":{"language":{"current":"en"}}}"#.utf8))
+        let options = AlibabaCloudClientFeed.Options(server: "Shanghai", language: "en")
         let arch = Set([NSBundleExecutableArchitectureARM64])
         let old = AlibabaCloudClientFeed.resolve(version: "2.3.8", options: options, architectures: arch, country: "CN")
         let current = AlibabaCloudClientFeed.resolve(version: "2.3.10", options: options, architectures: arch, country: "CN")
@@ -21,8 +20,7 @@ struct AlibabaCloudClientFeedTests {
     }
 
     @Test func autoServerAndArchitectureBelongToTheInstalledBuild() throws {
-        let options = try JSONDecoder().decode(AlibabaCloudClientFeed.Options.self, from: Data(
-            #"{"updater":{"updaterServer":"(Auto)"}}"#.utf8))
+        let options = AlibabaCloudClientFeed.Options(server: "(Auto)", language: nil)
         let arch = Set([NSBundleExecutableArchitectureX86_64])
         let old = AlibabaCloudClientFeed.resolve(version: "2.3.8", options: options, architectures: arch, country: "CN")
         let current = AlibabaCloudClientFeed.resolve(version: "2.3.10", options: options, architectures: arch, country: "CN")
@@ -31,6 +29,26 @@ struct AlibabaCloudClientFeedTests {
         #expect(current?.url.path == "/client/releases/darwin/x64/cn/latest-mac.yml")
         #expect(AlibabaCloudClientFeed.resolve(version: "2.3.10", options: nil, architectures: [], country: "US") == nil)
         #expect(AlibabaCloudClientFeed.resolve(version: "2.3.10-beta", options: nil, architectures: arch, country: "US") == nil)
+    }
+    @Test func invalidSettingsUseTheClientsInitialRegionAndLanguage() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("options.json")
+        let fields = #""updater":{"updaterServer":"Beijing"},"general":{"language":{"current":"en"}}"#
+        let valid = "{\"hotkeys\":{},\(fields)}"
+        try Data(valid.utf8).write(to: url)
+        #expect(AlibabaCloudClientFeed.Options.read(from: url)?.server == "Beijing")
+        for body in [String(valid.dropLast()), "{\(fields)}", valid + String(repeating: " ", count: 1024 * 1024)] {
+            try Data(body.utf8).write(to: url)
+            let settings = AlibabaCloudClientFeed.Options.read(from: url)
+            #expect(settings == nil)
+            let route = AlibabaCloudClientFeed.resolve(version: "2.3.8", options: settings,
+                architectures: [NSBundleExecutableArchitectureARM64], country: "CN")
+            #expect(route?.url.host == "aliyun-client-assist-cn-shanghai.oss-cn-shanghai.aliyuncs.com")
+            #expect(route?.url.path == "/client/beta/releases/darwin/arm64/cn/latest-mac.yml")
+        }
+        #expect(AlibabaCloudClientFeed.Options.read(from: dir) == nil)
     }
 
 }

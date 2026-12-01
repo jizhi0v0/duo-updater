@@ -15,6 +15,13 @@ struct ElectronManifestDiagnosticTests {
             let body: String
             if url.path.contains("malformed") {
                 body = "<html>not an update manifest; token=private-value</html>"
+            } else if url.path.contains("hex-checksum") {
+                body = """
+                    version: 2.3.10
+                    files:
+                      - url: darwin/arm64/alibaba-cloud-client-2.3.10.zip
+                        sha512: \(String(repeating: "0a", count: 64))
+                    """
             } else if url.path.contains("version-only") {
                 body = "version: 1.2.3\n"
             } else {
@@ -64,6 +71,15 @@ struct ElectronManifestDiagnosticTests {
         #expect(diagnostic.remote?.expectedSHA512 == "ZIPSHA==")
         #expect(diagnostic.failure == nil)
         #expect(diagnostic.httpStatus == 200)
+    }
+
+    @Test func hexManifestChecksumReachesTheInstallerAsBase64() async throws {
+        let remote = try #require(try await source().latestVersion(for: app("hex-checksum")))
+        #expect(remote.shortVersion == "2.3.10")
+        #expect(remote.downloadURL?.absoluteString ==
+                "https://electron.example/hex-checksum/darwin/arm64/alibaba-cloud-client-2.3.10.zip")
+        #expect(remote.vendorInstallerKind == .zip)
+        #expect(remote.expectedSHA512 == Data(repeating: 10, count: 64).base64EncodedString())
     }
 
     @Test func transportAndPermanentHTTPFailuresStayDistinguishable() async throws {

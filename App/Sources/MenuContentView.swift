@@ -120,7 +120,7 @@ struct MenuContentView: View {
                     // empties the list, so the "Everything is up to date" placeholder
                     // and its fixed 200pt frame flash in for the length of that sweep
                     // before the row jumps back as "Relaunching…".
-                    || model.installing[$0.id] != nil
+                    || model.installDisplay.rows[$0.id] != nil
                     || model.relaunching.contains($0.id)
                     // Cut off by an earlier update: it offers Restore whatever
                     // its check says (`RowActionState.interruptedInstall`).
@@ -1885,7 +1885,7 @@ private struct AppRow: View {
         model.surfaceWindow(sceneID: WorkbenchWindowView.windowID)
     }
 
-    private var stage: InstallStage? { model.installRows.stages[result.id] }
+    private var stage: InstallStage? { model.installDisplay.rows[result.id]?.stage }
     private var installError: String? { model.installErrorText(for: result) }
 
     /// The row's height when nothing is stacked under the name line. See the
@@ -2026,7 +2026,7 @@ private struct AppRow: View {
     /// between. Nothing once the cancel was accepted — "Cancelling…" replaces
     /// the readout and the glyph is gone (`PopoverRowAction.installCancel`).
     private var cancelReserve: CGFloat {
-        guard let cancel = model.installRows.cancels[result.id], cancel != .cancelling else { return 0 }
+        guard let cancel = model.installDisplay.rows[result.id]?.cancel, cancel != .cancelling else { return 0 }
         return InstallCancelButton.width + 4
     }
 
@@ -2045,7 +2045,7 @@ private struct AppRow: View {
     /// "Extracting", and that difference decides the case for a long name.
     private func showsStageLabel(_ stage: InstallStage) -> Bool {
         let label = NSAttributedString(
-            string: installProgressLabel(stage, cancel: model.installRows.cancels[result.id]),
+            string: installProgressLabel(stage, cancel: model.installDisplay.rows[result.id]?.cancel),
             attributes: [.font: NSFont.preferredFont(forTextStyle: .caption2)]
         ).size().width
         return nameFits(besideReadout: max(64, DownloadReadout.spinner + 4 + label) + cancelReserve)
@@ -2150,8 +2150,8 @@ private struct AppRow: View {
                     downloadReadout: { downloadReadout },
                     showsStageLabel: showsStageLabel,
                     testFlightUnboundedReason: model.testFlightUnboundedReason,
-                    installCancel: model.installRows.cancels[result.id],
-                    installCancelPending: model.installRows.cancelPending.contains(result.id))
+                    installCancel: model.installDisplay.rows[result.id]?.cancel,
+                    installCancelPending: model.installDisplay.rows[result.id]?.cancelPending == true)
                     .frame(minWidth: trailingSlot, alignment: .trailing)
             }
             if let installError {

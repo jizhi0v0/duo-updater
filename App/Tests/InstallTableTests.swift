@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 import DuoUpdaterCore
 
@@ -8,6 +9,37 @@ import DuoUpdaterCore
 /// feed it in that order.
 @MainActor
 struct InstallTableTests {
+    @Test func downloadTicksOnlyInvalidateTheirOwnRow() async {
+        let display = InstallRowDisplays()
+        var output = InstallRowSmoothing<String>.Output()
+        output.stages = ["a": .downloading(fraction: 0), "b": .queued]
+        display.apply(output)
+
+        await confirmation(expectedCount: 0) { unrelated in
+            withObservationTracking {
+                _ = display.rows.count
+                _ = display.rows["idle"]?.stage
+                _ = display.rows["b"]?.stage
+            } onChange: { unrelated() }
+            await confirmation { changed in
+                withObservationTracking {
+                    _ = display.rows["a"]?.stage
+                } onChange: { changed() }
+                output.stages["a"] = .downloading(fraction: 0.5)
+                display.apply(output)
+            }
+        }
+        await confirmation { removed in
+            withObservationTracking {
+                _ = display.rows["a"]
+            } onChange: { removed() }
+            output.stages["a"] = nil
+            display.apply(output)
+        }
+        #expect(display.rows["a"] == nil)
+        #expect(display.rows["b"]?.stage == .queued)
+    }
+
     /// What the rescans hold: the table, read live through the closure.
     @MainActor final class Model {
         var table = InstallTable()

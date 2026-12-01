@@ -33,8 +33,7 @@ struct PopoverRowAction: View {
     /// free: it walks `DownloadReadout.allCases` and each candidate lays out the
     /// name, the channel tag and both version strings with AppKit — up to a dozen
     /// text measurements. Only `.installing(.downloading)` reads it, and a row is
-    /// downloading for a few seconds of its life, while EVERY row's body re-runs
-    /// on every progress tick (they all read `model.installing`). Passing the
+    /// downloading for only a few seconds of its life. Passing the
     /// value made every row in the list pay, on every tick, for the one row that
     /// was downloading. Same lesson as `RowActionFacts.route`.
     var downloadReadout: () -> DownloadReadout = { .barAndPercent }
@@ -47,7 +46,7 @@ struct PopoverRowAction: View {
         testFlightUnboundedReason.forStatus(result.status)
     }
     /// The running install's Cancel as the rows draw it
-    /// (`AppListModel.installRows`), nil when the row's stage is no install of
+    /// (`AppListModel.installDisplay`), nil when the row's stage is no install of
     /// ours — a rollback, a re-check. The row budgets its width
     /// (`AppRow.cancelReserve`).
     var installCancel: InstallCancelState? = nil

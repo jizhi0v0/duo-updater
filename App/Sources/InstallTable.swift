@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import DuoUpdaterCore
 
 /// `AppListModel.installing`, and the ownership its ends feed
@@ -30,5 +31,41 @@ struct InstallTable {
         let scanned = await read()
         let after = table()
         return (scanned, after.ownership.owned(since: mark, installing: after.stages.keys))
+    }
+}
+
+/// The list observes membership. Each active row separately observes its smoothed progress.
+@MainActor @Observable
+final class InstallRowDisplay {
+    fileprivate(set) var stage: InstallStage
+    fileprivate(set) var cancel: InstallCancelState?
+    fileprivate(set) var cancelPending: Bool
+
+    init(stage: InstallStage, cancel: InstallCancelState?, cancelPending: Bool) {
+        self.stage = stage
+        self.cancel = cancel
+        self.cancelPending = cancelPending
+    }
+}
+
+@MainActor @Observable
+final class InstallRowDisplays {
+    private(set) var rows: [String: InstallRowDisplay] = [:]
+
+    func apply(_ output: InstallRowSmoothing<String>.Output) {
+        for id in rows.keys where output.stages[id] == nil {
+            rows.removeValue(forKey: id)
+        }
+        for (id, stage) in output.stages {
+            let cancel = output.cancels[id]
+            let pending = output.cancelPending.contains(id)
+            if let row = rows[id] {
+                if row.stage != stage { row.stage = stage }
+                if row.cancel != cancel { row.cancel = cancel }
+                if row.cancelPending != pending { row.cancelPending = pending }
+            } else {
+                rows[id] = InstallRowDisplay(stage: stage, cancel: cancel, cancelPending: pending)
+            }
+        }
     }
 }

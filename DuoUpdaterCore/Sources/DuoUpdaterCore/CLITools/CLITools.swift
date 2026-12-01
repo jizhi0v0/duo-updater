@@ -24,7 +24,7 @@ public enum CLITools {
             AtuinProvider(), GhcupProvider(),
             FlyctlProvider(), HelmProvider(), StarshipProvider(),
             DenoProvider(), MiseProvider(), ObelusProvider(), BiomeProvider(), TerminalMacProvider(), LeafProvider(),
-            FixStorageProvider(), MulticaProvider(), NospeakerProvider(), KidoProvider(), NuiProvider(), GeminiAPIProvider(),
+            FixStorageProvider(), MulticaProvider(), NospeakerProvider(), KidoProvider(), NuiProvider(), GeminiAPIProvider(), LoreProvider(),
             GlobalPackagesProvider(.pnpm), GlobalPackagesProvider(.yarn),
         ]
     }

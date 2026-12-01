@@ -76,7 +76,7 @@ struct CLIToolsModelTests {
             detail = .antigravityCLI(AntigravityCLIInstall(path: path, version: version, signature: .vendor))
         case .leaf: detail = .leaf(LeafInstall(path: path, binary: path, version: version, target: "aarch64-apple-darwin"))
         case .fixStorage: detail = .fixStorage(FixStorageInstall(path: path, version: version ?? "0.1.0"))
-        case .multica, .nospeaker, .kido, .nui, .geminiAPI: preconditionFailure("These statuses are constructed from real files in Core tests")
+        case .multica, .nospeaker, .kido, .nui, .geminiAPI, .lore: preconditionFailure("These statuses are constructed from real files in Core tests")
         case .terminalMac: detail = .terminalMac(TerminalMacInstall(path: path, version: version, build: "1"))
         case .managed:
             // A managed row by its path alone: its key is the directory's name,
@@ -138,6 +138,7 @@ struct CLIToolsModelTests {
         case .kido: context = .kido
         case .nui: context = .nui
         case .geminiAPI: context = .geminiAPI
+        case .lore: context = .lore
         case .antigravityCLI: context = .antigravityCLI
         case .pnpm: context = .pnpm
         case .yarn: context = .yarn

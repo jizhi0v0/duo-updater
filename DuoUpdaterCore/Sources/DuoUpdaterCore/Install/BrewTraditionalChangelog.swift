@@ -43,9 +43,45 @@ extension BrewCLIChangelog {
                 html: false, notFound: "https://poppler.freedesktop.org/releases.html")
         case .iperf:
             return iperfDocument(version: version, exact: exact)
+        case .inetutils:
+            return inetutilsDocument(version: version, exact: exact)
         default:
             return nil
         }
+    }
+
+    private func inetutilsDocument(version: String, exact: String) -> BrewChangelogDocument {
+        let source = "https://cgit.git.savannah.gnu.org/cgit/inetutils.git"
+        let homepage = "https://www.gnu.org/software/inetutils/"
+        if version.hasPrefix("1.") {
+            let tag = "?h=inetutils-" + version.replacingOccurrences(of: ".", with: "_")
+            let explanation = #"[^\r\n]*\r?\n[ \t]*\r?\n[^\s*]"#
+            return recipe(
+                source + "/plain/NEWS" + tag, page: source + "/tree/NEWS" + tag, version: version,
+                like: #"(?m)^(?<date>[A-Za-z]+[ \t]+[0-9]{1,2},[ \t]+[0-9]{4})[ \t]*\r?\nVersion "#
+                    + exact + #":[ \t]*\r?\n(?<body>[^\x0c]*)"#,
+                items: [#"(?m)^(?!\*[ \t]+"# + explanation
+                    + #")(?:\*[ \t]+|(?!\*))(?<item>\S.*?)(?=\r?\n(?:[ \t]*\r?\n|\* )|\z)"#],
+                headings: #"(?m)^\*[ \t]+(?="# + explanation + #")(?<heading>\S[^\r\n]*)"#,
+                html: false, notFound: homepage)
+        }
+        // Starting with 2.7, NEWS points to NEWS.md. The historical sections
+        // in that file still use the original GNU NEWS heading markers.
+        let file = version.compare("2.7", options: .numeric) == .orderedAscending ? "NEWS" : "NEWS.md"
+        let tag = "?h=v\(version)"
+        let releaseHeading = #"^[#*][ \t]+Noteworthy changes in release[ \t]+"#
+        // Old entries either use a single-star component heading, or a
+        // double-star heading when a triple-star note immediately follows it.
+        let nestedNote = #"[^\r\n]*(?:\r?\n[ \t]*)*\r?\n\*\*\*[ \t]+"#
+        return recipe(
+            source + "/plain/" + file + tag, page: source + "/tree/" + file + tag, version: version,
+            like: "(?m)" + releaseHeading + exact
+                + #"[ \t]+\((?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})\)(?:[ \t]+\[[^\]\r\n]+\])?[ \t]*\r?\n"#
+                + "(?<body>.*?)(?=" + releaseHeading + #"|\z)"#,
+            items: [#"(?m)^(?!\*\*[ \t]+"# + nestedNote
+                + #")\*{2,3}[ \t]+(?<item>\S.*?)(?=^\*{1,3}[ \t]+|\z)"#],
+            headings: #"(?m)^(?:\*|\*\*(?=[ \t]+"# + nestedNote + #"))[ \t]+(?<heading>\S[^\r\n]*)"#,
+            html: false, notFound: homepage)
     }
 
     private var gnomeArchive: String { "https://download.gnome.org/sources/\(rawValue)/" }

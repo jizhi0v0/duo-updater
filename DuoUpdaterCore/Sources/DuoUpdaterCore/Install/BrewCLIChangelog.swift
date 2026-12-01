@@ -13,7 +13,7 @@ struct BrewChangelogDocument {
 enum BrewCLIChangelog: String {
     case curl, go, exiftool, nmap, mtr, upx, mitmproxy
     case bun, ffmpeg, tmux
-    case glib, pango, librsvg, wget, potrace, automake, poppler, iperf
+    case glib, pango, librsvg, wget, potrace, automake, poppler, iperf, inetutils
     case cmake, imagemagick, zig, openJDK
     case gdkPixbuf = "gdk-pixbuf"
     case binutils = "x86_64-linux-gnu-binutils"
@@ -36,7 +36,7 @@ enum BrewCLIChangelog: String {
         guard validVersion else { return nil }
         let exact = NSRegularExpression.escapedPattern(for: version)
         switch self {
-        case .glib, .gdkPixbuf, .pango, .librsvg, .wget, .potrace, .automake, .poppler, .iperf:
+        case .glib, .gdkPixbuf, .pango, .librsvg, .wget, .potrace, .automake, .poppler, .iperf, .inetutils:
             return traditionalDocument(version: version, exact: exact)
         case .cmake, .imagemagick, .zig, .binutils:
             return platformDocument(version: version, exact: exact)

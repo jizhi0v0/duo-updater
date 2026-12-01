@@ -182,6 +182,59 @@ struct BrewTraditionalChangelogTests {
 
               ** Improve the translations.
               """),
+        .init(formula: .inetutils, version: "2.8", date: "2026-04-29",
+              items: ["telnet: Drop everything related to TN3270. The code did not build (several missing required header files).",
+                      "inetd: Adds new --foreground parameter to avoid forking."], text: """
+              # Noteworthy changes in release 2.80 (2026-05-01) [stable]
+
+              ** Later release
+
+              # Noteworthy changes in release 2.8 (2026-04-29) [stable]
+
+              ** telnet: Drop everything related to TN3270.
+              The code did not build (several missing required header files).
+
+              ** inetd: Adds new --foreground parameter to avoid forking.
+
+              # Noteworthy changes in release 2.7 (2025-12-14) [stable]
+
+              ** Earlier release
+              """),
+        .init(formula: .inetutils, version: "2.5", date: "2023-12-29",
+              items: ["Support RFC 4443 ICMPv6 destination unreachable messages.", "Various bugs fixes, internal improvements and clean ups."],
+              content: [.heading("ping6"), .note("Support RFC 4443 ICMPv6 destination unreachable messages."),
+                        .note("Various bugs fixes, internal improvements and clean ups.")], text: """
+              * Noteworthy changes in release 2.5 (2023-12-29) [stable]
+
+              ** ping6
+
+              *** Support RFC 4443 ICMPv6 destination unreachable messages.
+
+              ** Various bugs fixes, internal improvements and clean ups.
+
+              * Noteworthy changes in release 2.4 (2022-10-25) [stable]
+
+              ** Earlier release
+              """),
+        .init(formula: .inetutils, version: "1.9.4", date: "June 9, 2015",
+              items: ["This is a minor bug release that fixes a regression in `ifconfig'."], text: """
+              June 9, 2015
+              Version 1.9.4:
+
+              This is a minor bug release that fixes a regression in `ifconfig'.
+              \u{000C}
+              May 12, 2015
+              Version 1.9.3:
+
+              Earlier release.
+              """),
+        .init(formula: .inetutils, version: "1.9.1", date: "January 6, 2012",
+              items: ["Don't install git-merge-changelog."], text: """
+              January 6, 2012
+              Version 1.9.1:
+
+              * Don't install git-merge-changelog.
+              """),
         .init(formula: .potrace, version: "1.16", date: "September 17, 2019",
               items: ["Tighten tests and normalize rotation angles.", "Improve build portability."], text: """
               October 1, 2020: Release 1.160
@@ -350,5 +403,14 @@ struct BrewTraditionalChangelogTests {
         let taggedIperf = try #require(BrewCLIChangelog.iperf.document(version: "2.2.2"))
         #expect(oldIperf.source.path == "/p/iperf2/code/ci/2-2-0/tree/doc/RELEASE_NOTES")
         #expect(taggedIperf.source.path == "/p/iperf2/code/ci/2.2.2/tree/doc/RELEASE_NOTES")
+    }
+
+    @Test(arguments: [("2.8", "NEWS.md", "v2.8"), ("2.7", "NEWS.md", "v2.7"),
+                      ("2.6", "NEWS", "v2.6"), ("1.9.4", "NEWS", "inetutils-1_9_4")])
+    func inetutilsUsesTaggedNEWS(version: String, file: String, tag: String) throws {
+        let document = try #require(BrewCLIChangelog.inetutils.document(version: version))
+        let root = "https://cgit.git.savannah.gnu.org/cgit/inetutils.git"
+        #expect(document.source.absoluteString == root + "/plain/" + file + "?h=" + tag)
+        #expect(document.page.absoluteString == root + "/tree/" + file + "?h=" + tag)
     }
 }

@@ -51,6 +51,22 @@ enum StandaloneCLIReplacement {
         }
     }
 
+    static func canReplaceMetadata(at path: String) -> Bool {
+        // The shared replacement preserves mode, owner and ACL. An inode's
+        // system provenance can be regenerated; leave other attributes in place.
+        let size = listxattr(path, nil, 0, XATTR_NOFOLLOW)
+        if size == 0 { return true }
+        guard size > 0, size <= 64 * 1024 else { return false }
+        var names = [UInt8](repeating: 0, count: size)
+        let read = names.withUnsafeMutableBytes { buffer in
+            listxattr(path, buffer.baseAddress?.assumingMemoryBound(to: CChar.self), size, XATTR_NOFOLLOW)
+        }
+        guard read == size else { return false }
+        return names.split(separator: 0).allSatisfy {
+            $0.elementsEqual("com.apple.provenance".utf8)
+        }
+    }
+
     /// Stage on the same volume, then replace with one rename. Anchor writes to
     /// the checked directory's descriptor so swapping a parent symlink cannot
     /// send the temporary file or replacement somewhere else.

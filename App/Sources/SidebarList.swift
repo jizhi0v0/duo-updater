@@ -625,8 +625,7 @@ extension View {
     }
 
     fileprivate func sidebarHeaderStyle() -> some View {
-        sidebarGroupHeaderFrame()
-            .font(.subheadline.weight(.bold))
+        font(.subheadline.weight(.bold))
             .foregroundStyle(.secondary)
             .padding(.leading, 14)
             .padding(.trailing, 2)
@@ -642,7 +641,7 @@ private struct SidebarSectionHeader<Content: View>: View {
     @State private var covered = false
 
     var body: some View {
-        let header = content.sidebarHeaderStyle()
+        let header = content.sidebarGroupHeaderFrame().sidebarHeaderStyle()
             .padding(.vertical, SidebarSectionMetrics.verticalPadding)
             .background {
                 if isOverlay {

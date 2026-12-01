@@ -296,9 +296,9 @@ struct WorkbenchWindowView: View {
             visibleCLIToolIDs: Set(visibleTools.map(\.toolID)),
             offered: model.cliTools.offered, heldBack: model.cliTools.heldBack, uncheckedTools: model.cliTools.unchecked,
             brewPackagesByKey: Dictionary(installedFormulae.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first }),
-            brewFormulae: formulae.filter { matchesSearch($0.name) },
-            brewUnchecked: model.brewUnchecked.filter { matchesSearch($0.fullName) },
-            brewLifecycleCasks: lifecycleCasks.filter { matchesSearch($0.token) },
+            brewFormulae: query.isEmpty ? formulae : formulae.filter { SearchMatch.matches(query, in: $0.name) },
+            brewUnchecked: query.isEmpty ? model.brewUnchecked : model.brewUnchecked.filter { SearchMatch.matches(query, in: $0.fullName) },
+            brewLifecycleCasks: query.isEmpty ? lifecycleCasks : lifecycleCasks.filter { SearchMatch.matches(query, in: $0.token) },
             homebrewSelfUpdate: matchesSearch("Homebrew") ? model.homebrewSelfUpdate : nil,
             rollbackable: rollbackMatches.apps,
             bundleIDOnly: Set(appMatches.bundleIDOnly.map(\.id) + rollbackMatches.bundleIDOnly.map(\.id)),
@@ -322,8 +322,9 @@ struct WorkbenchWindowView: View {
     /// The app the detail pane shows — keyed off the debounced `detailSelection`,
     /// not the live `selection`, so fast arrow-key scrubbing doesn't rebuild it.
     private var selected: UpdateResult? {
-        model.results.first { $0.id == detailSelection }
-            ?? model.interruptedStandIns.first { $0.id == detailSelection }
+        // App row IDs are absolute bundle paths; CLI rows have tagged IDs.
+        guard let id = detailSelection, id.hasPrefix("/") else { return nil }
+        return model.results.first { $0.id == id } ?? model.interruptedStandIns.first { $0.id == id }
     }
 
     /// The Brew-tree formula selected, when the selection is a formula row (tagged
@@ -547,7 +548,9 @@ struct WorkbenchWindowView: View {
                !Self.hasSearchEditor(in: window) {
                 listFocus = shownTab(lists)
             }
-            let name = model.results.first { $0.id == newValue }?.app.name
+            let name = newValue.flatMap { id in
+                id.hasPrefix("/") ? model.results.first { $0.id == id }?.app.name : nil
+            }
             Log.changelog.info("perf selection → \(name ?? newValue ?? "nil", privacy: .public)")
             // Adaptive settle. A fixed 160 ms was shorter than a key REPEAT (~240 ms
             // measured from the perf log while scrubbing), so every press still paid
@@ -559,6 +562,7 @@ struct WorkbenchWindowView: View {
             let scrubbing = now.timeIntervalSince(lastSelectionChange) < 0.5
             lastSelectionChange = now
             detailSettleTask?.cancel()
+            guard detailSelection != newValue else { return }
             detailSettleTask = Task {
                 try? await Task.sleep(for: .milliseconds(scrubbing ? 400 : 120))
                 guard !Task.isCancelled else { return }
@@ -580,7 +584,7 @@ struct WorkbenchWindowView: View {
         // selected app takes it out (Settings manages it now), and a search can stop
         // matching it. Move to the first row still drawn, or the detail pane would
         // keep describing an app the list does not show.
-        .onChange(of: lists.filteredApps.map(\.id)) { _, ids in
+        .onChange(of: shownTab(lists) == .apps ? lists.filteredApps.map(\.id) : []) { _, ids in
             guard shownTab(lists) == .apps, let current = selection,
                   !ids.contains(current) else { return }
             selection = ids.first
@@ -825,31 +829,37 @@ struct WorkbenchWindowView: View {
             // Every list built so far, the one on screen above the others
             // (`builtTabs`). Each is its own branch, so showing one leaves the
             // others' identity, rows and scroll position alone.
-            ZStack {
-                if tab == .apps || builtTabs.contains(.apps) {
-                    appsListView(lists, isShown: tab == .apps)
-                        .keptLayer(isShown: tab == .apps)
-                }
-                // Not kept: its list is drawn in this body, so a hidden copy was rebuilt
-                // with every pass of it and made each switch between the other two
-                // 25–30 ms slower (Time Profiler, 2026-10-10).
-                if lists.hasCLI, tab == .cli {
-                    cliListView(lists)
-                }
-                if tab == .rollback || builtTabs.contains(.rollback) {
-                    VStack(spacing: 0) {
-                        // Shown even with nothing restorable locally: that is precisely
-                        // the case where the list would otherwise look empty rather than
-                        // partial.
-                        if let disk = model.offlineBackupDisk {
-                            offlineBackupNotice(disk, hasRollback: !lists.rollbackable.isEmpty)
-                        }
-                        rollbackListView(lists, isShown: tab == .rollback)
+            // The available sidebar space sets the viewport. Its ideal size does
+            // not depend on measuring the hidden list when switching tabs.
+            Color.clear.overlay {
+                ZStack {
+                    if tab == .apps || builtTabs.contains(.apps) {
+                        appsListView(lists, isShown: tab == .apps)
+                            .keptLayer(isShown: tab == .apps)
                     }
-                    .keptLayer(isShown: tab == .rollback)
+                    // Not kept: its list is drawn in this body, so a hidden copy was rebuilt
+                    // with every pass of it and made each switch between the other two
+                    // 25–30 ms slower (Time Profiler, 2026-10-10).
+                    if lists.hasCLI, tab == .cli {
+                        cliListView(lists)
+                    }
+                    if tab == .rollback || builtTabs.contains(.rollback) {
+                        VStack(spacing: 0) {
+                            // Shown even with nothing restorable locally: that is precisely
+                            // the case where the list would otherwise look empty rather than
+                            // partial.
+                            if let disk = model.offlineBackupDisk {
+                                offlineBackupNotice(disk, hasRollback: !lists.rollbackable.isEmpty)
+                            }
+                            rollbackListView(lists, isShown: tab == .rollback)
+                        }
+                        .keptLayer(isShown: tab == .rollback)
+                    }
                 }
             }
-            .onChange(of: tab, initial: true) { _, shown in builtTabs.insert(shown) }
+            .onChange(of: tab, initial: true) { _, shown in
+                if shown != .cli, !builtTabs.contains(shown) { builtTabs.insert(shown) }
+            }
         }
     }
 
@@ -1583,6 +1593,13 @@ struct WorkbenchWindowView: View {
         case otherToolsSummary
         case tool(CLIToolStatus)
 
+        var selectionID: String? {
+            switch self {
+            case .homebrewSelfUpdate, .formula, .cask, .unchecked, .tool: id
+            case .header, .homebrewSummary, .managerSummary, .managerSubgroup, .otherToolsSummary: nil
+            }
+        }
+
         var id: String {
             switch self {
             case .header(let header): header.id
@@ -1745,11 +1762,14 @@ struct WorkbenchWindowView: View {
         let entries = cliEntries(lists)
         let fixedHeaders = cliFixedHeaders(entries, lists: lists)
         return ScrollViewReader { proxy in
-            SidebarList(selection: $selection, order: selectableIDs(.cli, lists),
+            SidebarList(selection: $selection, order: entries.compactMap(\.selectionID),
                         label: String(localized: "CLI"), focus: $listFocus, focusValue: .cli,
                         isSearching: !searchQuery.isEmpty, fixedHeaders: fixedHeaders) {
                 ForEach(entries) { entry in
-                    cliEntryView(entry, lists: lists)
+                    // Give the lazy stack one layout child for each scroll target.
+                    VStack(alignment: .leading, spacing: 0) {
+                        cliEntryView(entry, lists: lists)
+                    }
                 }
             }
             .overlay {

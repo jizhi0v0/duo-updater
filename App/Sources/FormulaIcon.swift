@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ImageIO
 import DuoUpdaterCore
 
 /// A Homebrew formula's icon, in three layers:
@@ -12,11 +13,13 @@ struct FormulaIcon: View {
     let size: CGFloat
     var missingAppPath: String? = nil
 
-    @State private var fetched: NSImage?
-
-    private var logo: FormulaLogo? { FormulaLogo.lookup(name) }
+    @State private var fetched: (name: String, image: NSImage)?
 
     var body: some View {
+        let logo = missingAppPath == nil ? FormulaLogo.lookup(name) : nil
+        let loaded = fetched?.name == name ? fetched?.image : nil
+        let usesFetchedIcon = missingAppPath == nil && logo == nil
+        let icon = usesFetchedIcon ? loaded ?? FormulaIconMemoryCache.shared.image(for: name) : nil
         Group {
             if let missingAppPath {
                 if let image = AppIconCache.cachedBundleIcon(for: missingAppPath) {
@@ -39,7 +42,7 @@ struct FormulaIcon: View {
                         .frame(width: size * 0.6, height: size * 0.6)
                         .foregroundStyle(logo.tint)
                 }
-            } else if let image = fetched ?? FormulaIconMemoryCache.shared.image(for: name) {
+            } else if let image = icon {
                 // A site's own icon is usually a full-colour square: drawn as is,
                 // not tinted, on a neutral tile.
                 LogoTile(tint: Color(nsColor: .labelColor), size: size) {
@@ -64,11 +67,16 @@ struct FormulaIcon: View {
         .opacity(missingAppPath == nil ? 1 : 0.6)
         .accessibilityHidden(true)
         .task(id: missingAppPath == nil ? name : nil) {
-            guard missingAppPath == nil, logo == nil, fetched == nil,
-                  FormulaIconMemoryCache.shared.image(for: name) == nil,
-                  let data = await BrewFormulaIconService.shared.icon(forFormula: name)
-            else { return }
-            fetched = FormulaIconMemoryCache.shared.store(data, for: name)
+            guard usesFetchedIcon, icon == nil else { return }
+            if let cached = FormulaIconMemoryCache.shared.image(for: name) {
+                fetched = (name, cached)
+                return
+            }
+            guard let data = await BrewFormulaIconService.shared.icon(forFormula: name),
+                  !Task.isCancelled,
+                  let image = await FormulaIconMemoryCache.shared.store(data, for: name),
+                  !Task.isCancelled else { return }
+            fetched = (name, image)
         }
     }
 }
@@ -84,8 +92,17 @@ final class FormulaIconMemoryCache: @unchecked Sendable {
 
     func image(for name: String) -> NSImage? { cache.object(forKey: name as NSString) }
 
-    func store(_ data: Data, for name: String) -> NSImage? {
-        guard let image = NSImage(data: data) else { return nil }
+    @MainActor func store(_ data: Data, for name: String) async -> NSImage? {
+        if let cached = image(for: name) { return cached }
+        let bitmap = await Task.detached(priority: .utility) { () -> CGImage? in
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+            return CGImageSourceCreateImageAtIndex(source, 0, [
+                kCGImageSourceShouldCacheImmediately: true
+            ] as CFDictionary)
+        }.value
+        guard let bitmap else { return nil }
+        if let cached = image(for: name) { return cached }
+        let image = NSImage(cgImage: bitmap, size: .zero)
         cache.setObject(image, forKey: name as NSString)
         return image
     }

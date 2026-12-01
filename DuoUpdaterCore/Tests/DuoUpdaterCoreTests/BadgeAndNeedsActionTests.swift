@@ -189,8 +189,16 @@ struct BadgeReadoutTests {
     /// halves are separately asserted because a refresh passes through scanning
     /// and checking as two phases.
     @Test func aPassInFlightHoldsTheLastSettledCount() {
-        #expect(BadgeReadout.count(live: 0, held: 3, isScanning: true, isChecking: false) == 3)
-        #expect(BadgeReadout.count(live: 0, held: 3, isScanning: false, isChecking: true) == 3)
+        var reads = 0
+        func liveCount() -> Int {
+            reads += 1
+            return 0
+        }
+        #expect(BadgeReadout.count(live: liveCount(), held: 3, isScanning: true, isChecking: false) == 3)
+        #expect(BadgeReadout.count(live: liveCount(), held: 3, isScanning: false, isChecking: true) == 3)
+        #expect(reads == 0)
+        #expect(BadgeReadout.count(live: liveCount(), held: 3, isScanning: false, isChecking: false) == 0)
+        #expect(reads == 1)
     }
 }
 

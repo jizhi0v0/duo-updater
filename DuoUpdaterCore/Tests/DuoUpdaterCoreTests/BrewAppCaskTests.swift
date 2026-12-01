@@ -98,13 +98,13 @@ import Foundation
     /// keeps its own package row (`appLessCasks`), and an untrusted-tap copy is
     /// an unchecked row.
     @Test func appCasksAreTheOfficialCasksWithAppRows() {
-        let info = Data(#"""
+        let info = BrewFormulaService.InstalledInfo(Data(#"""
         {"casks":[
           {"token":"karabiner-elements","tap":"homebrew/cask","installed":"16.3.0"},
           {"token":"codex","tap":"homebrew/cask","installed":"0.163.0"},
           {"token":"aerospace","tap":"nikitabobko/tap","installed":"0.21.3-Beta"},
           {"token":"untrusted","tap":null,"installed":"1.0"}]}
-        """#.utf8)
+        """#.utf8))
         let app = BrewFormulaService.CaskFacts(installsAnApp: true, appPaths: [elements], needsSudo: true)
         let none = BrewFormulaService.CaskFacts(installsAnApp: false, needsSudo: false)
         let casks = BrewFormulaService.appCasks(

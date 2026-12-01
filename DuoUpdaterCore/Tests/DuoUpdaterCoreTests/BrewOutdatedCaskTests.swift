@@ -186,7 +186,7 @@ import Foundation
     }
 
     @Test func thirdPartyGUIRetainsQualifiedUpdateRoute() async throws {
-        let info = Data(#"{"casks":[{"token":"third","tap":"example/tap","installed":"1.0"},{"token":"official","tap":"homebrew/cask","installed":"1.0"}]}"#.utf8)
+        let info = BrewFormulaService.InstalledInfo(Data(#"{"casks":[{"token":"third","tap":"example/tap","installed":"1.0"},{"token":"official","tap":"homebrew/cask","installed":"1.0"}]}"#.utf8))
         let facts = BrewFormulaService.CaskFacts(installsAnApp: true, needsSudo: true)
         let rows = BrewFormulaService.appLessCasks(
             installedInfo: info, facts: ["third": facts, "official": facts])
@@ -275,7 +275,7 @@ import Foundation
         let cli = await disk.facts("cli")
         #expect(cli.missingAppPath == nil)
 
-        let info = Data(#"{"casks":[{"token":"gui","tap":"homebrew/cask","installed":"1.0"},{"token":"cli","tap":"homebrew/cask","installed":"1.0"}]}"#.utf8)
+        let info = BrewFormulaService.InstalledInfo(Data(#"{"casks":[{"token":"gui","tap":"homebrew/cask","installed":"1.0"},{"token":"cli","tap":"homebrew/cask","installed":"1.0"}]}"#.utf8))
         let facts = ["gui": missing, "cli": cli]
         let rows = BrewFormulaService.appLessCasks(installedInfo: info, facts: facts)
         #expect(BrewFormulaService.appCasks(installedInfo: info, facts: facts).isEmpty)
@@ -387,14 +387,14 @@ import Foundation
     /// its Caskroom copy left to its unchecked row, version, lifecycle and sudo
     /// carried. Mutation: drop the `tap` guard → an untrusted cask gets two rows.
     @Test func appLessCasksAreTheInstalledCasksWithNoAppRow() {
-        let info = Data(#"""
+        let info = BrewFormulaService.InstalledInfo(Data(#"""
         {"formulae":[],"casks":[
           {"token":"zulu@25","tap":"homebrew/cask","installed":"25.0.4.1,25.36.205","deprecated":false,"disabled":false},
           {"token":"ghostty","tap":"homebrew/cask","installed":"1.3.1","deprecated":false,"disabled":false},
           {"token":"codex","tap":"homebrew/cask","installed":"0.163.0","deprecated":true,"deprecation_date":"2026-01-01","deprecation_reason":"unmaintained","disabled":false},
           {"token":"zzfixture-untrusted","tap":null,"installed":"1.0"}
         ]}
-        """#.utf8)
+        """#.utf8))
         let facts: [String: BrewFormulaService.CaskFacts] = [
             "zulu@25": .init(installsAnApp: false, needsSudo: true),
             "ghostty": .init(installsAnApp: true, needsSudo: false),
@@ -456,14 +456,14 @@ import Foundation
     /// shows the update with no Update. Mutation: drop the `manual` read →
     /// `figma-agent` gets an Update that always fails.
     @Test func aManualInstallerCaskIsMarked() {
-        let info = Data(#"""
+        let info = BrewFormulaService.InstalledInfo(Data(#"""
         {"formulae":[],"casks":[
           {"token":"figma-agent","tap":"homebrew/cask","installed":"1.0",
            "artifacts":[{"installer":[{"manual":"Install Figma Agent.app"}]}]},
           {"token":"zzfixture-script","tap":"homebrew/cask","installed":"1.0",
            "artifacts":[{"installer":[{"script":{"executable":"install.sh"}}]}]}
         ]}
-        """#.utf8)
+        """#.utf8))
         let none = BrewFormulaService.CaskFacts(installsAnApp: false, needsSudo: false)
         let casks = BrewFormulaService.appLessCasks(installedInfo: info, facts: ["figma-agent": none, "zzfixture-script": none])
         #expect(casks.map(\.manualInstaller) == [true, false])
@@ -475,19 +475,19 @@ import Foundation
     /// The targets come from `info --json`'s `"target"` beside each relocated
     /// artifact; only `.app` ones. A read that fails is not "no casks".
     @Test func appTargetsAndTheFailedReadAreReadFromInfo() {
-        let info = Data(#"""
+        let info = BrewFormulaService.InstalledInfo(Data(#"""
         {"formulae":[],"casks":[
           {"token":"bartender","artifacts":[{"app":["Bartender 6.app"],"target":"/Applications/Bartender 6.app"},{"zap":[]}]},
           {"token":"voikko","artifacts":[{"service":["V.app"],"target":"/Users/x/Library/Services/V.app"}]},
           {"token":"font","artifacts":[{"font":["a.ttf"],"target":"/Users/x/Library/Fonts/a.ttf"}]}
         ]}
-        """#.utf8)
+        """#.utf8))
         #expect(BrewFormulaService.appTargets(installedInfo: info) == [
             "bartender": ["/Applications/Bartender 6.app"],
             "voikko": ["/Users/x/Library/Services/V.app"],
             "font": [],
         ])
-        #expect(BrewFormulaService.parsesCasks(installedInfo: info))
-        #expect(!BrewFormulaService.parsesCasks(installedInfo: Data()))
+        #expect(info?.casks != nil)
+        #expect(BrewFormulaService.InstalledInfo(Data())?.casks == nil)
     }
 }

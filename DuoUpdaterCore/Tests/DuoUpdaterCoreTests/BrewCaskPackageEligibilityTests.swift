@@ -22,8 +22,8 @@ import Testing
                                              needsSudo: true))
         })
         let inventory = hasAppRows
-            ? BrewFormulaService.appCasks(installedInfo: info, facts: facts, osVersion: "27.2", hostArchitecture: .arm64).map(\.row)
-            : BrewFormulaService.appLessCasks(installedInfo: info, facts: facts, osVersion: "27.2", hostArchitecture: .arm64)
+            ? BrewFormulaService.appCasks(installedInfo: .init(info), facts: facts, osVersion: "27.2", hostArchitecture: .arm64).map(\.row)
+            : BrewFormulaService.appLessCasks(installedInfo: .init(info), facts: facts, osVersion: "27.2", hostArchitecture: .arm64)
         #expect(Set(inventory.map(\.name)) == ["arm-package", "intel-package", "old-os-package"])
         let updates = inventory.map {
             BrewOutdatedFormula(name: $0.name, installedVersion: "1.0", currentVersion: "2.0", kind: .cask)

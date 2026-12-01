@@ -54,8 +54,8 @@ import Testing
         #expect(fact.isSuite)
         #expect(fact.installsAnApp)
         #expect(Set(fact.appPaths) == Set(disk.paths))
-        #expect(BrewFormulaService.appLessCasks(installedInfo: info, facts: ["racket": fact]).isEmpty)
-        let associations = BrewFormulaService.appCasks(installedInfo: info, facts: ["racket": fact])
+        #expect(BrewFormulaService.appLessCasks(installedInfo: .init(info), facts: ["racket": fact]).isEmpty)
+        let associations = BrewFormulaService.appCasks(installedInfo: .init(info), facts: ["racket": fact])
         let cask = try #require(associations.first)
         #expect(associations.count == 1)
         #expect(cask.isSuite)
@@ -87,8 +87,8 @@ import Testing
         #expect(fact.isSuite)
         #expect(!fact.installsAnApp)
         #expect(fact.appPaths.isEmpty)
-        #expect(BrewFormulaService.appCasks(installedInfo: info, facts: ["racket": fact]).isEmpty)
-        let rows = BrewFormulaService.appLessCasks(installedInfo: info, facts: ["racket": fact])
+        #expect(BrewFormulaService.appCasks(installedInfo: .init(info), facts: ["racket": fact]).isEmpty)
+        let rows = BrewFormulaService.appLessCasks(installedInfo: .init(info), facts: ["racket": fact])
         #expect(rows.map(\.name) == ["racket"])
     }
 

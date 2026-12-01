@@ -26,10 +26,10 @@ import Foundation
     // MARK: - Formulae
 
     /// Mutation: drop the formula loop (or its `where`) → nothing reported.
-    @Test func aTapFormulaMissingFromInfoIsReportedWithItsRackVersion() async {
-        let result = await BrewFormulaService.uncheckedCandidates(
+    @Test func aTapFormulaMissingFromInfoIsReportedWithItsRackVersion() {
+        let result = BrewFormulaService.uncheckedCandidates(
             formulaFullNames: ["zzfixture-org/tap/zzfixture-tool"],
-            installedInfo: Self.info(),
+            installedInfo: .init(Self.info()),
             formulaVersions: ["zzfixture-tool": "1.3.14"],
             caskReceiptTap: Self.noReceipt,
             caskInstallsAnApp: Self.noApp)
@@ -42,10 +42,10 @@ import Foundation
 
     /// Mutation: drop the `loadedRacks` check → every trusted tap
     /// formula would read as unchecked.
-    @Test func aTapFormulaBrewLoadedIsNotReported() async {
-        let result = await BrewFormulaService.uncheckedCandidates(
+    @Test func aTapFormulaBrewLoadedIsNotReported() {
+        let result = BrewFormulaService.uncheckedCandidates(
             formulaFullNames: ["zzfixture-org/tap/zzfixture-tool"],
-            installedInfo: Self.info(formulae: #"{"name":"zzfixture-tool","full_name":"zzfixture-org/tap/zzfixture-tool"}"#),
+            installedInfo: .init(Self.info(formulae: #"{"name":"zzfixture-tool","full_name":"zzfixture-org/tap/zzfixture-tool"}"#)),
             formulaVersions: ["zzfixture-tool": "1.0"],
             caskReceiptTap: Self.noReceipt,
             caskInstallsAnApp: Self.noApp)
@@ -55,10 +55,10 @@ import Foundation
     /// Mutation: match `info` by `full_name` instead of rack name → a formula that
     /// moved taps (receipt says `zzfixture-old/tap/…`, brew loaded it by bare name)
     /// would read as unchecked while `brew outdated` still covers it.
-    @Test func aFormulaThatMovedTapsIsNotReported() async {
-        let result = await BrewFormulaService.uncheckedCandidates(
+    @Test func aFormulaThatMovedTapsIsNotReported() {
+        let result = BrewFormulaService.uncheckedCandidates(
             formulaFullNames: ["zzfixture-old/tap/zzfixture-moved"],
-            installedInfo: Self.info(formulae: #"{"name":"zzfixture-moved","full_name":"zzfixture-moved","tap":"homebrew/core"}"#),
+            installedInfo: .init(Self.info(formulae: #"{"name":"zzfixture-moved","full_name":"zzfixture-moved","tap":"homebrew/core"}"#)),
             formulaVersions: ["zzfixture-moved": "1.0"],
             caskReceiptTap: Self.noReceipt,
             caskInstallsAnApp: Self.noApp)
@@ -67,10 +67,10 @@ import Foundation
 
     /// Mutation: drop the tap-qualified check → an official formula brew failed to
     /// load for some other reason would be blamed on a tap it doesn't have.
-    @Test func bareOfficialFormulaNamesAreNeverReported() async {
-        let result = await BrewFormulaService.uncheckedCandidates(
+    @Test func bareOfficialFormulaNamesAreNeverReported() {
+        let result = BrewFormulaService.uncheckedCandidates(
             formulaFullNames: ["zzfixture-core"],
-            installedInfo: Self.info(),
+            installedInfo: .init(Self.info()),
             formulaVersions: ["zzfixture-core": "1.0"],
             caskReceiptTap: Self.noReceipt,
             caskInstallsAnApp: Self.noApp)
@@ -81,10 +81,10 @@ import Foundation
 
     /// Mutation: drop the cask loop → the measured shape (present, `tap: null`)
     /// goes unseen.
-    @Test func aCaskLoadedFromItsCaskroomCopyIsReportedWithItsReceiptTap() async {
-        let result = await BrewFormulaService.uncheckedCandidates(
+    @Test func aCaskLoadedFromItsCaskroomCopyIsReportedWithItsReceiptTap() {
+        let result = BrewFormulaService.uncheckedCandidates(
             formulaFullNames: [],
-            installedInfo: Self.info(casks: #"{"token":"zzfixture-cli","full_token":"zzfixture-cli","tap":null,"version":"1.0","installed":"1.0","outdated":false}"#),
+            installedInfo: .init(Self.info(casks: #"{"token":"zzfixture-cli","full_token":"zzfixture-cli","tap":null,"version":"1.0","installed":"1.0","outdated":false}"#)),
             formulaVersions: [:],
             caskReceiptTap: { $0 == "zzfixture-cli" ? "zzfixture-org/tap" : nil },
             caskInstallsAnApp: Self.noApp)
@@ -96,14 +96,14 @@ import Foundation
     /// Mutation: flag every cask (drop `where cask["tap"] is NSNull`), or treat an
     /// absent `tap` key like null → casks read from their tap or the API, and
     /// output from a brew that doesn't emit the key, would read as unchecked.
-    @Test func aCaskWithATapOrNoTapKeyIsNotReported() async {
-        let result = await BrewFormulaService.uncheckedCandidates(
+    @Test func aCaskWithATapOrNoTapKeyIsNotReported() {
+        let result = BrewFormulaService.uncheckedCandidates(
             formulaFullNames: [],
-            installedInfo: Self.info(casks: """
+            installedInfo: .init(Self.info(casks: """
                 {"token":"zzfixture-cli","full_token":"zzfixture-org/tap/zzfixture-cli","tap":"zzfixture-org/tap","installed":"1.0"},
                 {"token":"zzfixture-api","full_token":"zzfixture-api","tap":"homebrew/cask","installed":"1.0"},
                 {"token":"zzfixture-old","full_token":"zzfixture-old","installed":"1.0"}
-                """),
+                """)),
             formulaVersions: [:],
             caskReceiptTap: { _ in "zzfixture-org/tap" },
             caskInstallsAnApp: Self.noApp)
@@ -112,10 +112,10 @@ import Foundation
 
     /// An untrusted third-party GUI cask must retain its unchecked warning:
     /// an app row cannot substitute for reading its tap's update metadata.
-    @Test func aThirdPartyCaskWithAnAppStillReportsItsUnreadableTap() async {
-        let result = await BrewFormulaService.uncheckedCandidates(
+    @Test func aThirdPartyCaskWithAnAppStillReportsItsUnreadableTap() {
+        let result = BrewFormulaService.uncheckedCandidates(
             formulaFullNames: [],
-            installedInfo: Self.info(casks: #"{"token":"zzfixture-gui","full_token":"zzfixture-gui","tap":null,"installed":"1.0"}"#),
+            installedInfo: .init(Self.info(casks: #"{"token":"zzfixture-gui","full_token":"zzfixture-gui","tap":null,"installed":"1.0"}"#)),
             formulaVersions: [:],
             caskReceiptTap: { _ in "zzfixture-org/tap" },
             caskInstallsAnApp: { $0 == "zzfixture-gui" })
@@ -125,10 +125,10 @@ import Foundation
     /// Mutation: derive `tap` from the first two components of any name (or label
     /// by a prefix match) → a bare token with no receipt tap could be labeled
     /// "not trusted" and offered a `brew trust` command that names no tap.
-    @Test func aCaskWithoutAReceiptTapStaysBareAndUnlabeled() async {
-        let candidates = await BrewFormulaService.uncheckedCandidates(
+    @Test func aCaskWithoutAReceiptTapStaysBareAndUnlabeled() {
+        let candidates = BrewFormulaService.uncheckedCandidates(
             formulaFullNames: [],
-            installedInfo: Self.info(casks: #"{"token":"zzfixture-cli","full_token":"zzfixture-cli","tap":null,"installed":"1.0"}"#),
+            installedInfo: .init(Self.info(casks: #"{"token":"zzfixture-cli","full_token":"zzfixture-cli","tap":null,"installed":"1.0"}"#)),
             formulaVersions: [:],
             caskReceiptTap: Self.noReceipt,
             caskInstallsAnApp: Self.noApp)
@@ -142,10 +142,10 @@ import Foundation
 
     /// Mutation: default a missing `formulae`/`casks` array to [] instead of
     /// bailing → a failed `brew info` read ("") would flag every tap formula.
-    @Test func anUnparseableInfoReadReportsNothing() async {
-        let result = await BrewFormulaService.uncheckedCandidates(
+    @Test func anUnparseableInfoReadReportsNothing() {
+        let result = BrewFormulaService.uncheckedCandidates(
             formulaFullNames: ["zzfixture-org/tap/zzfixture-tool"],
-            installedInfo: Data(),
+            installedInfo: .init(Data()),
             formulaVersions: [:],
             caskReceiptTap: { _ in "zzfixture-org/tap" },
             caskInstallsAnApp: Self.noApp)
@@ -156,12 +156,12 @@ import Foundation
 
     /// Mutation: invert the `contains`, or label everything `.tapNotTrusted` →
     /// the trusted-tap and gone-tap cases would say "not trusted".
-    @Test func onlyTapsTapInfoMarksUntrustedGetThatLabel() {
+    @Test func onlyTapsTapInfoMarksUntrustedGetThatLabel() throws {
         let tapInfo = Data(#"""
         [{"name":"zzfixture-untrusted/tap","official":false,"trusted":false},
          {"name":"zzfixture-trusted/tap","official":false,"trusted":true}]
         """#.utf8)
-        let untrusted = BrewFormulaService.parseUntrustedTaps(tapInfo)
+        let untrusted = try #require(BrewFormulaService.parseUntrustedTaps(tapInfo))
         #expect(untrusted == ["zzfixture-untrusted/tap"])
 
         let labeled = BrewFormulaService.label([
@@ -283,7 +283,7 @@ import Foundation
         info: Data = orphanInfo, versions: [String: String] = [:]
     ) -> [BrewUncheckedPackage] {
         BrewFormulaService.coreFormulaOrphans(
-            formulaFullNames: names, installedInfo: info,
+            formulaFullNames: names, installedInfo: .init(info),
             availableFormulae: formulae, availableCasks: casks, formulaVersions: versions)
     }
 

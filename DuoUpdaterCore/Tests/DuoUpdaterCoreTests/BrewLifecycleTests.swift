@@ -81,15 +81,15 @@ import Foundation
     /// Keyed by `full_name`, the name `brew leaves` prints. Mutation: key by `name`
     /// → a tap formula's lifecycle never reaches its tap-qualified leaf.
     @Test func lifecyclesAreKeyedByFullName() {
-        let info = Data(#"""
+        let info = BrewFormulaService.InstalledInfo(Data(#"""
         {"formulae":[
           {"name":"zzfixture-tool","full_name":"zzfixture-org/tap/zzfixture-tool",\#(Self.detox)},
           {"name":"zzfixture-fine","full_name":"zzfixture-fine","deprecated":false,"disabled":false}
         ],"casks":[]}
-        """#.utf8)
+        """#.utf8))
         let map = BrewFormulaService.lifecycles(installedInfo: info)
         #expect(Array(map.keys) == ["zzfixture-org/tap/zzfixture-tool"])
-        #expect(BrewFormulaService.lifecycles(installedInfo: Data()).isEmpty)
+        #expect(BrewFormulaService.lifecycles(installedInfo: .init(Data())).isEmpty)
     }
 
     /// Mutation: rebuild the formula in `merge` without its lifecycle → the second
@@ -133,23 +133,23 @@ import Foundation
     /// `installsAnApp` seam → a `.pkg` cask's app gets a second, app-less row.
     /// Whether a cask's app has a row is the seam's alone, `app` artifact or
     /// not: that app may be gone (`caskFacts`).
-    @Test func caskLifecyclesCarryAppTargetsAndWhetherAnAppIsInstalled() async {
-        let casks = await BrewFormulaService.caskLifecycles(
-            installedInfo: Self.caskInfo, installsAnApp: { $0 == "zzfixture-pkg" || $0 == "zzfixture-gui" })
+    @Test func caskLifecyclesCarryAppTargetsAndWhetherAnAppIsInstalled() {
+        let casks = BrewFormulaService.caskLifecycles(
+            installedInfo: .init(Self.caskInfo), installsAnApp: { $0 == "zzfixture-pkg" || $0 == "zzfixture-gui" })
         #expect(casks.map(\.token) == ["zzfixture-cli", "zzfixture-gui", "zzfixture-pkg"])
         #expect(casks.map(\.appPaths) == [[], ["/Applications/ZZFixture Browser.app"], []])
         #expect(casks.map(\.installsAnApp) == [false, true, true])
         #expect(casks.map(\.installedVersion) == ["152.0", "2.1.0", "1.0"])
         #expect(casks.map(\.lifecycle.stage) == [.disabled, .disabled, .deprecated])
         #expect(casks.first?.lifecycle.reason == "fails_gatekeeper_check")
-        #expect(await BrewFormulaService.caskLifecycles(installedInfo: Data(), installsAnApp: { _ in false }).isEmpty)
+        #expect(BrewFormulaService.caskLifecycles(installedInfo: .init(Data()), installsAnApp: { _ in false }).isEmpty)
     }
 
-    @Test func aCaskWithoutAWarningOnAnExistingRowKeepsItsOwnWarning() async throws {
+    @Test func aCaskWithoutAWarningOnAnExistingRowKeepsItsOwnWarning() throws {
         let uncheckedGUI = BrewUncheckedPackage(
             fullName: "org/tap/zzfixture-gui", kind: .cask, installedVersion: "2.1.0", reason: .tapNotTrusted)
-        let casks = await BrewFormulaService.caskLifecycles(
-            installedInfo: Self.caskInfo, installsAnApp: { $0 == "zzfixture-pkg" || $0 == "zzfixture-gui" },
+        let casks = BrewFormulaService.caskLifecycles(
+            installedInfo: .init(Self.caskInfo), installsAnApp: { $0 == "zzfixture-pkg" || $0 == "zzfixture-gui" },
             uncheckedRows: [uncheckedGUI])
         let cli = try #require(casks.first { $0.token == "zzfixture-cli" })
         let gui = try #require(casks.first { $0.token == "zzfixture-gui" })

@@ -37,6 +37,14 @@ private func extract(
     #expect(extract("v1.0.3-arch-dev.1", id) == nil)
 }
 
+@Test func flickRuleFollowsThreePartStableTags() {
+    let id = "app.Flick.Flick"
+    for version in ["0.1.0", "0.1.1", "0.1.2", "2.0.0"] {
+        #expect(extract("v\(version)", id) == version)
+    }
+    #expect(extract("v2.0.0-rc.1", id) == nil)
+}
+
 @Test func statsRuleExtractsVPrefixedTag() {
     #expect(extract("v2.12.16", "eu.exelban.Stats") == "2.12.16")
 }

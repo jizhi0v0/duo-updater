@@ -17,6 +17,10 @@ import Testing
              "mithka-1.12.8-20261115-windows-arm64.zip", "release-manifest.json"],
             ["mithka-1.10.3-20261103-macos-universal.zip"],
         ],
+        "app.Flick.Flick": [
+            ["Flick-macOS-arm64.dmg", "Flick-macOS-arm64.dmg.sha256",
+             "Flick-macOS-x86_64.dmg", "Flick-Windows-x86_64.zip", "Flick-Linux-amd64.deb"],
+        ],
         "app.openmouse.desktop": [
             ["latest.json", "OpenMouse.dmg", "OpenMouseDesktopSetup.exe"],
         ],
@@ -117,6 +121,7 @@ import Testing
         let picks: [String: [String]] = [
             "ad.neko.mithka": ["mithka-1.12.8-20261115-macos-arm64.zip",
                                "mithka-1.10.3-20261103-macos-universal.zip"],
+            "app.Flick.Flick": ["Flick-macOS-arm64.dmg"],
             "app.openmouse.desktop": ["OpenMouse.dmg"],
             "org.alacritty": ["Alacritty-v0.17.0.dmg", "Alacritty-v0.16.1.dmg"],
             "org.flameshot.Flameshot": ["Flameshot-14.0-macos-arm64.dmg", "Flameshot-13.3.0-artifact-macos-arm64.dmg"],

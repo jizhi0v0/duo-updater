@@ -3408,6 +3408,11 @@ struct CLIToolsModelTests {
     /// builder and the full one cannot drift apart.
     private func expectRowToolsAgree(_ model: CLIToolsModel, sourceLocation: SourceLocation = #_sourceLocation) {
         let snapshot = model.rowSnapshot
+        let scopes: [Set<CLIToolID>] = [[]] + model.statuses.map { [$0.toolID] }
+        for scope in scopes {
+            #expect(model.updateAllHeader(in: scope) == model.rowSnapshot(in: scope).updateAllHeader,
+                    sourceLocation: sourceLocation)
+        }
         for status in model.statuses {
             let id = status.toolID
             #expect(model.rowTool(status) == snapshot.tool(id), sourceLocation: sourceLocation)

@@ -109,11 +109,12 @@ private struct MenuBarLabel: View {
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
 
     var body: some View {
+        let badgeCount = model.badgeCount
         Group {
             if model.prefs.animateMenuBarIcon && !reduceMotion && model.listActivity.isRoundInFlight {
                 CheckingMenuBarIcon()
-            } else if model.badgeCount > 0 {
-                MenuBarBadgeIcon.image(count: model.badgeCount)
+            } else if badgeCount > 0 {
+                MenuBarBadgeIcon.image(count: badgeCount)
             } else {
                 Image(systemName: "arrow.triangle.2.circlepath")
             }
@@ -181,7 +182,7 @@ private struct MenuBarLabel: View {
             openWindow(id: WelcomeView.windowID)
             model.surfaceWindow(sceneID: WelcomeView.windowID)
         }
-        .onChange(of: model.badgeCount) { _, count in
+        .onChange(of: badgeCount) { _, count in
             AppDockBadge.sync(count: count)
             AppDockBadge.syncSoon(count: count)
         }

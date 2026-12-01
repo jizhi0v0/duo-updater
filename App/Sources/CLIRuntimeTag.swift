@@ -10,21 +10,31 @@ import DuoUpdaterCore
 /// routes on it. `CLIRuntimeDetector` keeps each binary's verdict keyed by its
 /// identity, so asking again after an update re-reads only what changed.
 @MainActor
-@Observable
 final class CLIRuntimeStore {
     static let shared = CLIRuntimeStore()
 
-    /// Path → reading, nil where the file proved nothing. A path is absent
-    /// until its first read lands.
-    private(set) var readings: [String: CLIRuntimeReading?] = [:]
+    // A newly visible row loads its own executable. Publishing its result
+    // should update only tags for that path, including the detail pane's.
+    @Observable fileprivate final class Entry {
+        var reading: CLIRuntimeReading?
+    }
+    private var entries: [String: Entry] = [:]
 
-    func reading(_ path: String) -> CLIRuntimeReading? { readings[path] ?? nil }
+    private func entry(for path: String) -> Entry {
+        if let existing = entries[path] { return existing }
+        let entry = Entry()
+        entries[path] = entry
+        return entry
+    }
+
+    func reading(_ path: String) -> CLIRuntimeReading? { entry(for: path).reading }
 
     /// Reads `path` again — a no-op read for an unchanged file, thanks to the
     /// detector's cache — and publishes the answer only when it changed.
     func load(_ path: String) async {
         let found = await offCooperativePool(qos: .utility) { CLIRuntimeDetector.read(path: path) }
-        if readings[path] != .some(found) { readings[path] = found }
+        let entry = entry(for: path)
+        if entry.reading != found { entry.reading = found }
     }
 }
 

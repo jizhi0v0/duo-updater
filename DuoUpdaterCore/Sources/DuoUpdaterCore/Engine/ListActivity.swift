@@ -138,8 +138,8 @@ public struct ListActivity: Sendable, Equatable {
 /// what is checked here is that a pass in flight reads the held value and a
 /// settled list reads the live one.
 public enum BadgeReadout {
-    public static func count(live: Int, held: Int, isScanning: Bool, isChecking: Bool) -> Int {
-        (isScanning || isChecking) ? held : live
+    public static func count(live: @autoclosure () -> Int, held: Int, isScanning: Bool, isChecking: Bool) -> Int {
+        (isScanning || isChecking) ? held : live()
     }
 
     /// The number on the menu-bar icon and the Dock tile: the apps' count (`count`

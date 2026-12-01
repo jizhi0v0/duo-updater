@@ -80,8 +80,7 @@ extension BrewCLIChangelog {
             like: "(?m)" + releaseHeading + exact
                 + #"[ \t]+\((?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})\)(?:[ \t]+\[[^\]\r\n]+\])?[ \t]*\r?\n"#
                 + "(?<body>.*?)(?=" + releaseHeading + #"|\z)"#,
-            items: [#"(?m)^\*\*[ \t]+(?<item>\S.*?)(?=^\*{1,3}[ \t]+|\z)"#],
-            headings: #"(?m)^\*[ \t]+(?<heading>\S[^\r\n]*)"#,
+            items: [#"(?m)^\*{1,2}[ \t]+(?<item>\S.*?)(?=^\*{1,3}[ \t]+|\z)"#],
             html: false, notFound: homepage)
 
         return BrewChangelogDocument(source: document.source, page: document.page, notFoundPage: document.notFoundPage) { text in
@@ -98,12 +97,12 @@ extension BrewCLIChangelog {
             default:
                 normalized = text
             }
-            // A double-star component can contain triple-star subitems.
-            // Put its name on those items so the next top-level note stands alone.
+            // A component heading owns the items with one more star. Prefix
+            // those items so standalone changes at either depth stay separate.
             let flattened = normalized.replacing(
-                /(?ms)^\*\*[ \t]+([^\r\n]+)(?:\R[ \t]*)*\R(?=\*\*\*[ \t]+)(.*?)(?=^(?:\*{1,2}|#)[ \t]+|\z)/
+                /(?ms)^(\*{1,2})[ \t]+([^\r\n]+)(?:\R[ \t]*)*\R(?=\1\*[ \t]+)(.*?)(?=^(?:\*|\1|#)[ \t]+|\z)/
             ) { group in
-                group.output.2.replacing(/(?m)^\*\*\*[ \t]+/) { _ in "** \(group.output.1): " }
+                group.output.3.replacing(/(?m)^\*{2,3}[ \t]+/) { _ in "** \(group.output.2): " }
             }
             return document.parse(flattened)
         }

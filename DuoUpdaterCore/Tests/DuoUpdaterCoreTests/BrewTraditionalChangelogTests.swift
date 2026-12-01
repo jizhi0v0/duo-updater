@@ -236,15 +236,20 @@ struct BrewTraditionalChangelogTests {
               Code for non-getaddrinfo removed.
               """),
         .init(formula: .inetutils, version: "2.0", date: "2021-02-05",
-              items: ["Add LOG_NDELAY to openlog(). The file descriptor for logging must be active before chrooting happens."],
-              content: [.heading("tftpd"), .note("Add LOG_NDELAY to openlog(). The file descriptor for logging must be active before chrooting happens.")],
-              text: """
+              items: ["tftpd: Add LOG_NDELAY to openlog(). The file descriptor for logging must be active before chrooting happens.",
+                      "Improved documentation, self-tests and build environment."], text: """
               * Noteworthy changes in release 2.0 (2021-02-05) [stable]
 
               * tftpd
 
               ** Add LOG_NDELAY to openlog().  The file descriptor for logging must
               ** be active before chrooting happens.
+
+              * Improved documentation, self-tests and build environment.
+
+              * Noteworthy changes in release 1.9.4 (2015-06-09) [stable]
+
+              ** Earlier release
               """),
         .init(formula: .inetutils, version: "1.9.4", date: "June 9, 2015",
               items: ["This is a minor bug release that fixes a regression in `ifconfig'."], text: """

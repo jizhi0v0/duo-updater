@@ -55,13 +55,13 @@ extension BrewCLIChangelog {
         let homepage = "https://www.gnu.org/software/inetutils/"
         if version.hasPrefix("1.") {
             let tag = "?h=inetutils-" + version.replacingOccurrences(of: ".", with: "_")
-            let explanation = #"[^\r\n]*\r?\n[ \t]*\r?\n[^\s*]"#
+            let explanation = #"[^\r\n]*\r?\n[ \t]*\r?\n[ \t]*[^\s*]"#
             return recipe(
                 source + "/plain/NEWS" + tag, page: source + "/tree/NEWS" + tag, version: version,
                 like: #"(?m)^(?<date>[A-Za-z]+[ \t]+[0-9]{1,2},[ \t]+[0-9]{4})[ \t]*\r?\nVersion "#
                     + exact + #":[ \t]*\r?\n(?<body>[^\x0c]*)"#,
                 items: [#"(?m)^(?!\*[ \t]+"# + explanation
-                    + #")(?:\*[ \t]+|(?!\*))(?<item>\S.*?)(?=\r?\n(?:[ \t]*\r?\n|\* )|\z)"#],
+                    + #")(?:\*[ \t]+|[ \t]*)(?<item>[^\s*].*?)(?=\r?\n(?:[ \t]*\r?\n|\* )|\z)"#],
                 headings: #"(?m)^\*[ \t]+(?="# + explanation + #")(?<heading>\S[^\r\n]*)"#,
                 html: false, notFound: homepage)
         }
@@ -73,7 +73,7 @@ extension BrewCLIChangelog {
         // Old entries either use a single-star component heading, or a
         // double-star heading when a triple-star note immediately follows it.
         let nestedNote = #"[^\r\n]*(?:\r?\n[ \t]*)*\r?\n\*\*\*[ \t]+"#
-        return recipe(
+        let document = recipe(
             source + "/plain/" + file + tag, page: source + "/tree/" + file + tag, version: version,
             like: "(?m)" + releaseHeading + exact
                 + #"[ \t]+\((?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})\)(?:[ \t]+\[[^\]\r\n]+\])?[ \t]*\r?\n"#
@@ -82,6 +82,24 @@ extension BrewCLIChangelog {
                 + #")\*{2,3}[ \t]+(?<item>\S.*?)(?=^\*{1,3}[ \t]+|\z)"#],
             headings: #"(?m)^(?:\*|\*\*(?=[ \t]+"# + nestedNote + #"))[ \t]+(?<heading>\S[^\r\n]*)"#,
             html: false, notFound: homepage)
+
+        // The 2.0 archive repeats the bullet marker on wrapped lines. In
+        // 2.2, adjacent component names share the paragraph that follows.
+        let pattern: String
+        let replacement: String
+        switch version {
+        case "2.0":
+            pattern = #"(?m)^(\*\*[ \t]+[^\r\n]+)\r?\n\*\*[ \t]+"#
+            replacement = "$1 "
+        case "2.2":
+            pattern = #"(?m)^(\*\*[ \t]+[a-z][a-z0-9-]*)\r?\n\*\*[ \t]+([a-z][a-z0-9-]*)[ \t]*\r?$"#
+            replacement = "$1, $2"
+        default:
+            return document
+        }
+        return BrewChangelogDocument(source: document.source, page: document.page, notFoundPage: document.notFoundPage) { text in
+            document.parse(text.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression))
+        }
     }
 
     private var gnomeArchive: String { "https://download.gnome.org/sources/\(rawValue)/" }

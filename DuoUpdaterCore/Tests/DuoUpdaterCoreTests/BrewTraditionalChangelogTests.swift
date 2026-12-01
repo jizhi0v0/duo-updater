@@ -216,6 +216,26 @@ struct BrewTraditionalChangelogTests {
 
               ** Earlier release
               """),
+        .init(formula: .inetutils, version: "2.2", date: "2021-09-01",
+              items: ["logger, rlogind Code for non-getaddrinfo removed."], text: """
+              * Noteworthy changes in release 2.2 (2021-09-01) [stable]
+
+              ** logger
+              ** rlogind
+
+              Code for non-getaddrinfo removed.
+              """),
+        .init(formula: .inetutils, version: "2.0", date: "2021-02-05",
+              items: ["Add LOG_NDELAY to openlog(). The file descriptor for logging must be active before chrooting happens."],
+              content: [.heading("tftpd"), .note("Add LOG_NDELAY to openlog(). The file descriptor for logging must be active before chrooting happens.")],
+              text: """
+              * Noteworthy changes in release 2.0 (2021-02-05) [stable]
+
+              * tftpd
+
+              ** Add LOG_NDELAY to openlog().  The file descriptor for logging must
+              ** be active before chrooting happens.
+              """),
         .init(formula: .inetutils, version: "1.9.4", date: "June 9, 2015",
               items: ["This is a minor bug release that fixes a regression in `ifconfig'."], text: """
               June 9, 2015
@@ -234,6 +254,19 @@ struct BrewTraditionalChangelogTests {
               Version 1.9.1:
 
               * Don't install git-merge-changelog.
+              """),
+        .init(formula: .inetutils, version: "1.8", date: "May 15, 2010",
+              items: ["To obtain a list of the available built-in output formats, use", "ifconfig --format=help"],
+              content: [.heading("ifconfig"), .note("To obtain a list of the available built-in output formats, use"),
+                        .note("ifconfig --format=help")], text: """
+              May 15, 2010
+              Version 1.8:
+
+              * ifconfig
+
+              To obtain a list of the available built-in output formats, use
+
+                       ifconfig --format=help
               """),
         .init(formula: .potrace, version: "1.16", date: "September 17, 2019",
               items: ["Tighten tests and normalize rotation angles.", "Improve build portability."], text: """

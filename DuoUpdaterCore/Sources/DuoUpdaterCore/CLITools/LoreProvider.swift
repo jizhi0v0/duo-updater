@@ -217,6 +217,10 @@ public struct LoreProvider: CLIToolProvider {
             }
             progress("Verifying the installed Lore CLI release")
             guard let original = try await release.tagged(before).archive else { throw Refusal.unverifiedInstall }
+
+            // The row can outlive a change to the release's channel or asset.
+            // Revalidate the selected tag without substituting a different update.
+            guard try await release.tagged(target.version).archive == target else { throw Refusal.releaseChanged }
             let work = try await offCooperativePool(Self.workDirectory)
             defer { await removeItemOffCooperativePool(at: work) }
             let originalFile = work.appendingPathComponent("installed")
@@ -254,12 +258,13 @@ public struct LoreProvider: CLIToolProvider {
     }
 
     private enum Refusal: LocalizedError {
-        case busy, unverifiedInstall
+        case busy, unverifiedInstall, releaseChanged
 
         var errorDescription: String? {
             switch self {
             case .busy: "This Lore executable is in use."
             case .unverifiedInstall: "The installed Lore executable does not match the official release archive."
+            case .releaseChanged: "The selected Lore CLI archive changed. Check for updates again."
             }
         }
     }

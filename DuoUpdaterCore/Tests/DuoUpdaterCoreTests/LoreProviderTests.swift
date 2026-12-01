@@ -48,6 +48,15 @@ struct LoreProviderTests {
         }
     }
 
+    @Test func rejectsATagDemotedToPrerelease() async {
+        let release = LoreRelease { _, _, _, _ in
+            Data(#"{"tag_name":"v0.14.0","draft":false,"prerelease":true,"assets":[]}"#.utf8)
+        }
+        await #expect(throws: LoreRelease.Failure.invalidRelease) {
+            try await release.tagged("0.14.0")
+        }
+    }
+
     @Test func readsStructuredNotesForStableReleases() async throws {
         let release = LoreRelease { url, purpose, force, _ in
             #expect(url.query == "per_page=30")

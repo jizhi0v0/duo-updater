@@ -98,9 +98,9 @@ extension BrewCLIChangelog {
                 normalized = text
             }
             // A component heading owns the items with one more star. Prefix
-            // those items so standalone changes at either depth stay separate.
+            // those items while leaving release headings and standalone changes intact.
             let flattened = normalized.replacing(
-                /(?ms)^(\*{1,2})[ \t]+([^\r\n]+)(?:\R[ \t]*)*\R(?=\1\*[ \t]+)(.*?)(?=^(?:\*|\1|#)[ \t]+|\z)/
+                /(?ms)^(?!\*[ \t]+Noteworthy changes in release[ \t])(\*{1,2})[ \t]+([^\r\n]+)(?:\R[ \t]*)*\R(?=\1\*[ \t]+)(.*?)(?=^(?:\*|\1|#)[ \t]+|\z)/
             ) { group in
                 group.output.3.replacing(/(?m)^\*{2,3}[ \t]+/) { _ in "** \(group.output.2): " }
             }

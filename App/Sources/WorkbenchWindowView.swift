@@ -254,6 +254,7 @@ struct WorkbenchWindowView: View {
         let allApps = apps
         let allRollbackable = rollbackableApps
         let installedFormulae = model.brewFormulae
+        let needsPackageIndex = sidebarTab == .cli || detailSelection?.hasPrefix("brew:formula:") == true
         let lifecycleCasks = model.brewStandaloneCaskLifecycles(for: installedFormulae)
         let brewTotal = installedFormulae.count + model.brewUnchecked.count
             + lifecycleCasks.count + (model.homebrewSelfUpdate == nil ? 0 : 1)
@@ -295,7 +296,9 @@ struct WorkbenchWindowView: View {
             cliTools: visibleTools, cliManagers: organization.managers, cliOtherTools: organization.other,
             visibleCLIToolIDs: Set(visibleTools.map(\.toolID)),
             offered: model.cliTools.offered, heldBack: model.cliTools.heldBack, uncheckedTools: model.cliTools.unchecked,
-            brewPackagesByKey: Dictionary(installedFormulae.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first }),
+            brewPackagesByKey: needsPackageIndex
+                ? Dictionary(installedFormulae.lazy.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+                : [:],
             brewFormulae: query.isEmpty ? formulae : formulae.filter { SearchMatch.matches(query, in: $0.name) },
             brewUnchecked: query.isEmpty ? model.brewUnchecked : model.brewUnchecked.filter { SearchMatch.matches(query, in: $0.fullName) },
             brewLifecycleCasks: query.isEmpty ? lifecycleCasks : lifecycleCasks.filter { SearchMatch.matches(query, in: $0.token) },

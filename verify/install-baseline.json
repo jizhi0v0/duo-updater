@@ -463,14 +463,12 @@
       "sweepsSinceComment" : 0
     },
     "install:github:burakgon\/OpenScreens:stable" : {
-      "consecutiveActionable" : 16,
+      "closedAt" : "2026-12-01T09:00:02Z",
+      "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 2219,
-      "lastCommentedAt" : "2026-11-24T17:02:28Z",
-      "lastSignature" : "identityChanged: Sparkle key none → Zah\/",
-      "previousSignature" : "identityChanged: Sparkle key none → Zah\/",
-      "sweepsSinceComment" : 14
+      "sweepsSinceComment" : 0
     },
     "install:github:chekusu\/yomado:stable" : {
       "closedAt" : "2026-10-29T03:05:32Z",
@@ -1617,14 +1615,12 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:com.cindori.Backdrop:stable" : {
-      "consecutiveActionable" : 15,
+      "closedAt" : "2026-12-01T09:00:04Z",
+      "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 2221,
-      "lastCommentedAt" : "2026-11-25T02:21:32Z",
-      "lastSignature" : "identityChanged: architectures arm64+x86",
-      "previousSignature" : "identityChanged: architectures arm64+x86",
-      "sweepsSinceComment" : 13
+      "sweepsSinceComment" : 0
     },
     "install:sparkle:com.coconut-flavour.coconutBattery:stable" : {
       "consecutiveActionable" : 0,
@@ -3324,5 +3320,5 @@
     }
   },
   "schemaVersion" : 1,
-  "updatedAt" : "2026-12-01T08:42:20Z"
+  "updatedAt" : "2026-12-01T09:00:04Z"
 }

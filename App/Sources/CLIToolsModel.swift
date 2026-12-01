@@ -1628,6 +1628,16 @@ final class CLIToolsModel {
             updateAllStartable: batchable.contains(where: inScope) || adminBatchable.contains(where: inScope))
     }
 
+    /// Most manager headings have no action. Scrolling one into view needn't
+    /// assemble every tool's progress, cancel state and manual command to
+    /// discover that its group has neither a batch nor an offer.
+    func updateAllHeader(in scope: Set<CLIToolID>) -> CLIUpdateAllHeader<CLIToolID> {
+        guard !batchIDs.isDisjoint(with: scope) || offered.contains(where: { scope.contains($0.toolID) }) else {
+            return .hidden
+        }
+        return rowSnapshot(in: scope).updateAllHeader
+    }
+
     /// One copy's facts for its own sidebar row and detail header, as
     /// `rowSnapshot` holds them. Reads only what that copy's rows need: an
     /// idle copy reads `runState` and its status, error and confirmation —

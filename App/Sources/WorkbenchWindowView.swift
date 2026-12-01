@@ -228,6 +228,9 @@ struct WorkbenchWindowView: View {
         let cliManagers: [CLIToolPresentation.ManagerLevel]
         let cliOtherTools: [CLIToolStatus]
         let visibleCLIToolIDs: Set<CLIToolID>
+        let offered: [CLIToolStatus]
+        let heldBack: [CLIToolStatus]
+        let uncheckedTools: [CLIToolStatus]
         let brewPackagesByKey: [String: BrewInstalledFormula]
         let brewFormulae: [BrewInstalledFormula]
         let brewUnchecked: [BrewUncheckedPackage]
@@ -291,6 +294,7 @@ struct WorkbenchWindowView: View {
             ignoredAppCount: ignoredCount,
             cliTools: visibleTools, cliManagers: organization.managers, cliOtherTools: organization.other,
             visibleCLIToolIDs: Set(visibleTools.map(\.toolID)),
+            offered: model.cliTools.offered, heldBack: model.cliTools.heldBack, uncheckedTools: model.cliTools.unchecked,
             brewPackagesByKey: Dictionary(installedFormulae.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first }),
             brewFormulae: formulae.filter { matchesSearch($0.name) },
             brewUnchecked: model.brewUnchecked.filter { matchesSearch($0.fullName) },
@@ -1134,15 +1138,15 @@ struct WorkbenchWindowView: View {
 
     /// Counts for Other tools and for each package manager's group.
     private func toolsSummary(
-        scope: Set<CLIToolID>, trailing: String? = nil, info: ManagedHeaderInfo? = nil,
+        scope: Set<CLIToolID>, lists: SidebarLists, trailing: String? = nil, info: ManagedHeaderInfo? = nil,
         owner: ManagedRoot.Binary.HomebrewFormula? = nil, package: BrewInstalledFormula? = nil
     ) -> some View {
-        let tools = model.cliTools
         let inScope = { (status: CLIToolStatus) in scope.contains(status.toolID) }
-        let updates = tools.offered.filter(inScope).count
-        let held = tools.heldBack.filter(inScope)
-        let unchecked = tools.unchecked.filter(inScope)
-        let sudoCount = tools.adminOffered.filter(inScope).count
+        let offered = lists.offered.filter(inScope)
+        let updates = offered.count
+        let held = lists.heldBack.filter(inScope)
+        let unchecked = lists.uncheckedTools.filter(inScope)
+        let sudoCount = offered.filter(\.needsAdministrator).count
         return HStack(spacing: 8) {
             if updates > 0 {
                 Text(String(localized: "\(updates) updates")).foregroundStyle(.tint).lineLimit(1)
@@ -1723,13 +1727,13 @@ struct WorkbenchWindowView: View {
                 .sidebarRow(entry.id, selection: $selection)
         case .managerSummary(let level):
             let group = level.groups[0]
-            toolsSummary(scope: scope(of: level), trailing: cliToolHeaderSummary(group), info: managedHeaderInfo(level.groups),
+            toolsSummary(scope: scope(of: level), lists: lists, trailing: cliToolHeaderSummary(group), info: managedHeaderInfo(level.groups),
                          owner: level.homebrewFormula, package: level.homebrewFormula.flatMap { lists.brewPackagesByKey[$0.name] })
                 .sidebarStaticRow()
         case .managerSubgroup(let group):
             cliToolHeader(group, managerSubgroup: true).sidebarStaticRow()
         case .otherToolsSummary:
-            toolsSummary(scope: standaloneScope(lists)).sidebarStaticRow()
+            toolsSummary(scope: standaloneScope(lists), lists: lists).sidebarStaticRow()
         case .tool(let status):
             CLIToolSidebarRow(status: status, cli: model.cliTools,
                               showsRuntime: model.prefs.showCLIRuntimeTags)
@@ -6150,7 +6154,7 @@ private struct OtherToolsUpdateAllButton: View {
     let scope: Set<CLIToolID>
 
     var body: some View {
-        let header = tools.rowSnapshot(in: scope).updateAllHeader
+        let header = tools.updateAllHeader(in: scope)
         let running: InstallRowSmoothing<CLIToolID>.GroupCancel? = if case .running(let cancel) = header { cancel } else { nil }
         if header != .hidden {
             Button("Update All") { Task { await tools.updateAll(in: scope) } }

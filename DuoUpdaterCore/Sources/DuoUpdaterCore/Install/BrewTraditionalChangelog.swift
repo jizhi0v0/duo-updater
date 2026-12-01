@@ -55,15 +55,20 @@ extension BrewCLIChangelog {
         let homepage = "https://www.gnu.org/software/inetutils/"
         if version.hasPrefix("1.") {
             let tag = "?h=inetutils-" + version.replacingOccurrences(of: ".", with: "_")
-            let explanation = #"[^\r\n]*\r?\n[ \t]*\r?\n[ \t]*[^\s*]"#
-            return recipe(
+            let document = recipe(
                 source + "/plain/NEWS" + tag, page: source + "/tree/NEWS" + tag, version: version,
                 like: #"(?m)^(?<date>[A-Za-z]+[ \t]+[0-9]{1,2},[ \t]+[0-9]{4})[ \t]*\r?\nVersion "#
                     + exact + #":[ \t]*\r?\n(?<body>[^\x0c]*)"#,
-                items: [#"(?m)^(?!\*[ \t]+"# + explanation
-                    + #")(?:\*[ \t]+|[ \t]*)(?<item>[^\s*].*?)(?=\r?\n(?:[ \t]*\r?\n|\* )|\z)"#],
-                headings: #"(?m)^\*[ \t]+(?="# + explanation + #")(?<heading>\S[^\r\n]*)"#,
+                items: [#"(?m)^(?:\*[ \t]+|[ \t]*)(?<item>[^\s*].*?)(?=^\*[ \t]+|\z)"#],
                 html: false, notFound: homepage)
+            return BrewChangelogDocument(source: document.source, page: document.page, notFoundPage: document.notFoundPage) { text in
+                // A starred item owns its following paragraphs and examples,
+                // up to the next star, which can be a standalone change.
+                let normalized = text.replacing(/(?m)^(\*[ \t]+[^\r\n]+)\R[ \t]*\R(?=[ \t]*[^\s*])/) {
+                    "\($0.output.1): "
+                }
+                return document.parse(normalized)
+            }
         }
         // Starting with 2.7, NEWS points to NEWS.md. The historical sections
         // in that file still use the original GNU NEWS heading markers.

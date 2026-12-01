@@ -1712,8 +1712,11 @@ public struct VendorProbeSource: UpdateSource {
         // the archive timestamp. A later repack cannot demote the marketing version.
         let requiresExactPackageVersion = switch recipe.mode {
         case .opencodeRuneManifest: true
-        // Integrity's rolling DMG can lag the website's advertised version.
-        default: recipe.bundleID == com_peacockmedia_integrity.bundleID
+        default:
+            // Integrity's rolling DMG can lag the website's advertised version.
+            // Quark's CDN filename names the app version this DMG must contain.
+            recipe.bundleID == com_peacockmedia_integrity.bundleID
+                || recipe.bundleID == com_quark_clouddrive_desktop.bundleID
         }
         let marketingMatchesBundle = bundle != nil || requiresExactPackageVersion
             || (recipe.bundleID == net_xmind_vana_app.bundleID && display != nil)

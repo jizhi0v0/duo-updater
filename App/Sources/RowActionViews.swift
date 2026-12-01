@@ -705,7 +705,7 @@ struct WorkbenchRowAction: View {
         testFlightUnboundedReason.forStatus(result.status)
     }
     /// The running install's Cancel as the rows draw it
-    /// (`AppListModel.installRows`), nil when the row's stage is no install of
+    /// (`AppListModel.installDisplay`), nil when the row's stage is no install of
     /// ours — a rollback, a re-check. An input for the same reason as
     /// `helperEnabled`.
     var installCancel: InstallCancelState? = nil

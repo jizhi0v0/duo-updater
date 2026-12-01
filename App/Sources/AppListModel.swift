@@ -211,9 +211,8 @@ final class AppListModel {
     }
     /// What the rows draw of `installing` and `installCancels`: the same rows,
     /// without stages and "Cancelling…" that would only flash
-    /// (`InstallRowSmoothing`). Both windows read this; everything that decides
-    /// anything reads the tables themselves.
-    private(set) var installRows = InstallRowSmoothing<String>.Output()
+    /// (`InstallRowSmoothing`). Membership matches the raw stages synchronously.
+    let installDisplay = InstallRowDisplays()
     @ObservationIgnored private var installRowSmoothing = InstallRowSmoothing<String>()
     @ObservationIgnored private var installRowWake: Task<Void, Never>?
     /// One `runInstall` per row at a time: a click in the previous run's tail
@@ -654,7 +653,7 @@ final class AppListModel {
     /// rollback's `bundleChanges` claim before it launches instead
     /// (`waitOutBundleChange`).
     func canRollback(_ id: String) -> Bool {
-        installing[id] == nil && !relaunching.contains(id) && bundleChanges[id] == nil
+        installDisplay.rows[id] == nil && !relaunching.contains(id) && bundleChanges[id] == nil
             && !automaticQuitHolds.contains(id)
     }
 
@@ -953,7 +952,7 @@ final class AppListModel {
         // memo's — see `memoisedRoute(for:)`.
         RowAction.state(for: RowActionFacts.assemble(
             for: result,
-            tables: rowStateTables,
+            tables: rowStateTables(for: result.id),
             isIgnored: prefs.isIgnored(result.app),
             isVersionSkipped: prefs.isVersionSkipped(
                 result.app, version: result.remote?.versionSide),
@@ -963,8 +962,7 @@ final class AppListModel {
 
     /// `rowRoute(for:)`, kept per row until something it read changes.
     ///
-    /// Every row with an update on offer reads its route on every repaint — on
-    /// a download tick, the whole list repaints — and resolving one rebuilds
+    /// Every row with an update on offer reads its route on repaint. Resolving one rebuilds
     /// `policyEnvironment` several times and, for a pkg row with a package
     /// downloaded, stats it. None of that changes on a tick.
     ///
@@ -999,15 +997,14 @@ final class AppListModel {
     @ObservationIgnored private let routeMemo = RowRouteMemo()
     private var routeMemoEpoch = 0
 
-    /// The per-row tables as Core wants them. Eight copies of a
-    /// copy-on-write collection: retains, no allocation.
+    /// Only consult this row’s progress when assembling its action facts.
     ///
     /// `.live` rather than the plain initialiser, which defaults every table:
     /// this is the one place completeness matters, so a ninth table has to
     /// break here rather than go quiet. Same rule as `RowActions.live`.
-    private var rowStateTables: RowStateTables {
+    private func rowStateTables(for id: String) -> RowStateTables {
         RowStateTables.live(
-            installing: installRows.stages,
+            installing: installDisplay.rows[id].map { [id: $0.stage] } ?? [:],
             needsRestart: needsRestart,
             pendingBatchRestart: pendingBatchRestart,
             pendingSelfUpdate: pendingSelfUpdate,
@@ -1157,7 +1154,7 @@ final class AppListModel {
             isChecking: isChecking,
             isInstallingAll: isInstallingAll,
             isStartingInstallAll: isStartingInstallAll,
-            rowInstallCount: installing.count)
+            rowInstallCount: installDisplay.rows.count)
     }
 
     /// A full networked refresh rewrites the whole result list. Keep it out of
@@ -9903,7 +9900,7 @@ final class AppListModel {
             // The row offers Restore or Reinstall (`.interruptedInstall`),
             // which is the user's to click; nothing restores by itself.
             && interruptedByPath[result.id] == nil
-            && installing[result.id] == nil
+            && installDisplay.rows[result.id] == nil
             // Xcode joins only with a valid Apple Developer session and with
             // no copy of it running: the archive is fetched through that
             // session, and the installer refuses a running Xcode instead of
@@ -10206,12 +10203,12 @@ final class AppListModel {
         listActivity.canOfferUpdateAll(targetCount: installAllTargets().count)
     }
 
-    /// Re-derive `installRows` from the install tables, and wake again when a
+    /// Re-derive `installDisplay` from the install tables, and wake again when a
     /// stage that is waiting for its turn, or a "Cancelling…", is due.
     private func smoothInstallRows() {
         let rows = installRowSmoothing.update(
             stages: installing, cancels: installCancels, now: .now)
-        if rows != installRows { installRows = rows }
+        installDisplay.apply(rows)
         if isCancellingAll {
             let phase = rows.cancelAllPhase(holding: cancelAllPhase)
             if phase != cancelAllPhase { cancelAllPhase = phase }

@@ -3704,8 +3704,8 @@ private struct DetailHeader: View {
                         retryPausedUntil: model.gitHubPausedUntil),
                     helperEnabled: model.helperEnabled,
                     testFlightUnboundedReason: model.testFlightUnboundedReason,
-                    installCancel: model.installRows.cancels[result.id],
-                    installCancelPending: model.installRows.cancelPending.contains(result.id))
+                    installCancel: model.installDisplay.rows[result.id]?.cancel,
+                    installCancelPending: model.installDisplay.rows[result.id]?.cancelPending == true)
                 if let url = changelogURL {
                     Link(destination: url) {
                         Label("Open page", systemImage: "safari")

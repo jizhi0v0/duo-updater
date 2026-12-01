@@ -19,6 +19,16 @@ release note is debugging our code:
 
 Versions before 0.3.80 are the old long-form style; leave them as shipped.
 
+## 0.5.35
+
+**Workbench switches tabs faster and scrolls more smoothly when you first open the Apps list.** The menu bar list also scrolls more smoothly while an app is updating.
+
+**DuoUpdater can now find and install updates for Quark Cloud Drive installed directly on Apple Silicon Macs.**
+
+**Updates work again for Pulse, Downbit and Leafmark when GitHub’s direct download link fails.** Alibaba Cloud Client now checks the same update server as the installed app.
+
+**More official CLI release notes are available in Workbench.** Read notes for Node.js, GLib, GdkPixbuf and Pango installed through Homebrew, and exact-version notes for local Cargo packages that link to a GitHub repository.
+
 ## 0.5.34
 
 **CLI managers now appear alongside the tools they manage.** Find uv beside its Python installations, and see related mise, nvm and Rust tools together. The group refreshes after an update.

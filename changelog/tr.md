@@ -2,6 +2,16 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## 0.5.35
+
+**Workbench sekmeleri daha hızlı açılıyor ve Uygulamalar listesi ilk açıldığında daha akıcı kaydırılıyor.** Bir uygulama güncellenirken menü çubuğundaki liste de daha akıcı kaydırılıyor.
+
+**DuoUpdater artık Apple çipli Mac’lere doğrudan kurulan Quark Cloud Drive için güncellemeleri bulup yükleyebiliyor.**
+
+**GitHub’ın doğrudan indirme bağlantısı çalışmadığında da Pulse, Downbit ve Leafmark güncellenebiliyor.** Alibaba Cloud Client için artık yüklü uygulamayla aynı güncelleme sunucusu kullanılıyor.
+
+**Workbench’te daha fazla resmî CLI sürüm notu var.** Homebrew ile kurulan Node.js, GLib, GdkPixbuf ve Pango’nun notlarını ve GitHub deposuna bağlantı veren yerel Cargo paketlerinin ilgili sürüm notlarını okuyabilirsiniz.
+
 ## 0.5.34
 
 **CLI yöneticileri artık yönettikleri araçlarla birlikte gösteriliyor.** uv ve kurulu Python sürümlerini bir arada görebilir, mise, nvm ve Rust araçlarını kendi gruplarında bulabilirsiniz. Güncellemeden sonra grup yenilenir.

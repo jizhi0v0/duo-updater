@@ -2,6 +2,16 @@
 
 Questa è la traduzione di `CHANGELOG.md`. In caso di differenze fa fede la versione inglese. Le versioni non elencate qui vengono mostrate automaticamente in inglese.
 
+## 0.5.35
+
+**In Workbench le schede si aprono più rapidamente e l’elenco delle app scorre più fluidamente al primo utilizzo.** Anche l’elenco nella barra dei menu scorre meglio mentre un’app si aggiorna.
+
+**DuoUpdater ora può trovare e installare gli aggiornamenti di Quark Cloud Drive installato direttamente sui Mac con chip Apple.**
+
+**Pulse, Downbit e Leafmark si aggiornano anche quando il link di download diretto di GitHub non funziona.** Alibaba Cloud Client ora consulta lo stesso server di aggiornamento dell’app installata.
+
+**In Workbench sono disponibili più note di rilascio ufficiali per gli strumenti CLI.** Puoi leggere quelle di Node.js, GLib, GdkPixbuf e Pango installati tramite Homebrew, oltre a quelle della versione esatta dei pacchetti Cargo locali collegati a un repository GitHub.
+
 ## 0.5.34
 
 **I gestori CLI sono ora raggruppati con gli strumenti che gestiscono.** Trovi uv accanto alle sue installazioni Python e gruppi dedicati a mise, nvm e Rust. I gruppi si aggiornano dopo ogni aggiornamento.

@@ -53,8 +53,8 @@ struct GeminiAPIProviderTests {
             #expect(force)
             return Data("""
                 [
-                  {"tag_name":"v0.6.0-rc.1","published_at":"2026-12-01T00:00:00Z","prerelease":true,"body":"Preview"},
-                  {"tag_name":"v0.5.0","published_at":"2026-11-20T00:00:00Z","prerelease":false,"body":"- New API commands"}
+                  {"tag_name":"v0.6.0-rc.1","published_at":"2026-12-01T00:00:00Z","draft":false,"prerelease":true,"body":"Preview"},
+                  {"tag_name":"v0.5.0","published_at":"2026-11-20T00:00:00Z","draft":false,"prerelease":false,"body":"- New API commands"}
                 ]
                 """.utf8)
         }

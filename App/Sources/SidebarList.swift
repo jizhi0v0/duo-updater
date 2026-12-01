@@ -308,9 +308,7 @@ struct SidebarList<Content: View, FocusValue: Hashable>: View {
     @ViewBuilder
     private func decoratedScroll<Scroll: View>(@ViewBuilder _ content: () -> Scroll) -> some View {
         let scroll = content()
-        if fixedHeaders?.targets.isEmpty == true {
-            scroll
-        } else if let fixedHeaders {
+        if let fixedHeaders {
             // The observer only picks a group. The mask and sibling overlay
             // read that group without sending title measurements back to the stack.
             scroll

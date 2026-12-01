@@ -165,7 +165,8 @@ struct WorkbenchWindowView: View {
     /// once the on-disk version already matches the backup (e.g. right after a
     /// rollback), there's nothing left to undo, so the row drops away on its own.
     private var rollbackableApps: [UpdateResult] {
-        model.results
+        guard !model.backupVersions.isEmpty else { return [] }
+        return model.results
             .filter { result in
                 guard model.backupVersion(result.id) != nil else { return false }
                 // Pairs, in Core: comparing the backup's marketing LABEL against
@@ -227,6 +228,7 @@ struct WorkbenchWindowView: View {
         let cliManagers: [CLIToolPresentation.ManagerLevel]
         let cliOtherTools: [CLIToolStatus]
         let visibleCLIToolIDs: Set<CLIToolID>
+        let brewPackagesByKey: [String: BrewInstalledFormula]
         let brewFormulae: [BrewInstalledFormula]
         let brewUnchecked: [BrewUncheckedPackage]
         /// App-less casks Homebrew deprecated or disabled (`BrewCaskLifecycle`).
@@ -249,13 +251,15 @@ struct WorkbenchWindowView: View {
         let allApps = apps
         let allRollbackable = rollbackableApps
         let installedFormulae = model.brewFormulae
-        let lifecycleCasks = model.brewStandaloneCaskLifecycles
+        let lifecycleCasks = model.brewStandaloneCaskLifecycles(for: installedFormulae)
         let brewTotal = installedFormulae.count + model.brewUnchecked.count
             + lifecycleCasks.count + (model.homebrewSelfUpdate == nil ? 0 : 1)
         let cliTools = CLIToolPresentation.holding(
             CLIToolPresentation.updatesFirst(model.cliTools.statuses), to: heldCLIOrder, id: \.toolID.tag)
         let organization = CLIToolPresentation.organization(cliTools, contexts: model.cliTools.managedContexts)
-        let visibleTools = CLIToolPresentation.groups(cliTools.filter(matchesSearch)).flatMap(\.statuses)
+        let query = searchQuery
+        let matchingTools = query.isEmpty ? cliTools : cliTools.filter(matchesSearch)
+        let visibleTools = CLIToolPresentation.groups(matchingTools).flatMap(\.statuses)
         let formulae = CLIToolPresentation.holding(
             CLIToolPresentation.outdatedFirst(installedFormulae, \.hasUpdate), to: heldCLIOrder, id: \.workbenchRowID)
         // Unfiltered, the same array as the last pass (`model.results`). Read
@@ -266,15 +270,15 @@ struct WorkbenchWindowView: View {
         // list's empty state has to say ignored apps exist even when none matches
         // the query.
         var ignoredCount = 0
-        let query = searchQuery
-        var searchableApps: [UpdateResult] = []
-        searchableApps.reserveCapacity(allApps.count)
-        for row in allApps {
-            let ignored = model.prefs.isIgnored(row.app)
-            if ignored { ignoredCount += 1 }
-            // While searching, an ignored app is a match like any other; while
-            // browsing it is managed in Settings and does not appear.
-            if !ignored || !query.isEmpty { searchableApps.append(row) }
+        let searchableApps: [UpdateResult]
+        if model.prefs.ignoredKeys.isEmpty {
+            searchableApps = allApps
+        } else {
+            searchableApps = allApps.filter { row in
+                let ignored = model.prefs.isIgnored(row.app)
+                if ignored { ignoredCount += 1 }
+                return !ignored || !query.isEmpty
+            }
         }
         let appMatches = SearchMatch.rankedApps(query, in: searchableApps, name: \.app.name, bundleID: \.app.bundleID)
         let rollbackMatches = SearchMatch.rankedApps(query, in: allRollbackable, name: \.app.name, bundleID: \.app.bundleID)
@@ -287,6 +291,7 @@ struct WorkbenchWindowView: View {
             ignoredAppCount: ignoredCount,
             cliTools: visibleTools, cliManagers: organization.managers, cliOtherTools: organization.other,
             visibleCLIToolIDs: Set(visibleTools.map(\.toolID)),
+            brewPackagesByKey: Dictionary(installedFormulae.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first }),
             brewFormulae: formulae.filter { matchesSearch($0.name) },
             brewUnchecked: model.brewUnchecked.filter { matchesSearch($0.fullName) },
             brewLifecycleCasks: lifecycleCasks.filter { matchesSearch($0.token) },
@@ -319,11 +324,11 @@ struct WorkbenchWindowView: View {
 
     /// The Brew-tree formula selected, when the selection is a formula row (tagged
     /// `brew:formula:<name>`) rather than an app. Drives the formula detail pane.
-    private var selectedFormula: BrewInstalledFormula? {
+    private func selectedFormula(in lists: SidebarLists) -> BrewInstalledFormula? {
         let prefix = "brew:formula:"
         guard let id = detailSelection, id.hasPrefix(prefix) else { return nil }
         let key = String(id.dropFirst(prefix.count))
-        return model.brewFormulae.first { $0.key == key }
+        return lists.brewPackagesByKey[key]
     }
 
     /// The unchecked Brew package selected, when the selection is one of those rows
@@ -375,7 +380,7 @@ struct WorkbenchWindowView: View {
             if let selected {
                 detail(for: selected)
                     .id(selected.id)
-            } else if let formula = selectedFormula {
+            } else if let formula = selectedFormula(in: lists) {
                 FormulaDetailPane(formula: formula, model: model)
                     .id(formula.workbenchRowID)
             } else if let package = selectedUnchecked {
@@ -622,7 +627,7 @@ struct WorkbenchWindowView: View {
     private func applyRequestedApp() {
         guard let id = model.requestedWorkbenchAppID else { return }
         model.requestedWorkbenchAppID = nil
-        // A search that hides the row would leave it out of the list: `tabChanged`
+        // A search that hides the row would leave it out of the list: `switchTab`
         // would then move the selection to the tab's first row and open a different
         // app, or, with the tab unchanged, the detail would show a row the list
         // does not.
@@ -632,9 +637,8 @@ struct WorkbenchWindowView: View {
             searchText = ""
         }
         // Every app row is on the Apps tab, Homebrew-updated ones included. The
-        // tab is set first; `tabChanged` then finds the selection already in its
-        // list and leaves it alone.
-        sidebarTab = .apps
+        // requested row is selected before switching so that it stays selected.
+        defer { switchTab(to: .apps) }
         selection = id
         detailSelection = id
         // Selected is not the same as seen: the row may be below the fold, or on
@@ -652,7 +656,7 @@ struct WorkbenchWindowView: View {
         guard !model.brewUnchecked.isEmpty else { return }
         // A search would hide the very rows being revealed.
         searchText = ""
-        sidebarTab = .cli
+        defer { switchTab(to: .cli) }
         // Open the group first: a closed one has no rows to scroll to.
         homebrewRevealing = true
         uncheckedRevealRequest += 1
@@ -665,7 +669,7 @@ struct WorkbenchWindowView: View {
         model.requestedWorkbenchCLITools = false
         // A search could hide the rows the click was about.
         searchText = ""
-        sidebarTab = .cli
+        defer { switchTab(to: .cli) }
         otherToolsRevealing = true
         cliRevealTarget = Self.otherToolsHeaderID
         cliRevealAnchor = .top
@@ -681,7 +685,7 @@ struct WorkbenchWindowView: View {
         // A search could hide the rows the click was about.
         searchText = ""
         homebrewRevealing = true
-        sidebarTab = .cli
+        defer { switchTab(to: .cli) }
         cliRevealTarget = Self.homebrewHeaderID
         cliRevealAnchor = .top
         cliRevealRequest += 1
@@ -699,7 +703,7 @@ struct WorkbenchWindowView: View {
         guard let target = requestedHomebrewCaskTarget else { return }
         searchText = ""
         homebrewRevealing = true
-        sidebarTab = .cli
+        defer { switchTab(to: .cli) }
         guard case .row(let tag) = target else {
             // Wait only while the initial inventory is unknown. A completed
             // read with no navigable parent still reveals Homebrew's notices,
@@ -721,14 +725,14 @@ struct WorkbenchWindowView: View {
     /// Honor a pending click on a row of the popover's tool groups' page: the
     /// CLI tab with that copy selected — its level opens for a selected row
     /// (`otherToolsExpanded`, `managerLevelExpanded`) — and scrolled to. The tab
-    /// is set first, as in `applyRequestedApp`.
+    /// changes after the requested row is selected, as in `applyRequestedApp`.
     private func applyRequestedCLITool() {
         guard let tag = model.requestedWorkbenchCLITool else { return }
         model.requestedWorkbenchCLITool = nil
         guard model.cliTools.statuses.contains(where: { $0.toolID.tag == tag }) else { return }
         // A search could hide the row.
         searchText = ""
-        sidebarTab = .cli
+        defer { switchTab(to: .cli) }
         // A level the user closed in this window opens for it.
         if let level = sidebarLists.cliManagers.first(where: { $0.statuses.contains { $0.toolID.tag == tag } }) {
             collapsedManagerLevels.remove(level.id)
@@ -753,13 +757,6 @@ struct WorkbenchWindowView: View {
     /// then one per `CLIToolKind` — and a later tool adds a group rather than a tab.
     enum SidebarTab: Hashable {
         case apps, cli, rollback
-    }
-
-    /// Homebrew has anything for the CLI tab to show, before the search.
-    private var homebrewHasAnything: Bool {
-        !model.brewFormulae.isEmpty || !model.brewUnchecked.isEmpty
-            || !model.brewStandaloneCaskLifecycles.isEmpty || model.homebrewSelfUpdate != nil
-            || model.brewReadError != nil || !model.brewOutdatedFormulae.isEmpty
     }
 
     /// Rows the Homebrew group shows after the search.
@@ -804,7 +801,7 @@ struct WorkbenchWindowView: View {
                     }
                     .onEnded { value in
                         if let target = tabAt(x: value.location.x, hasCLI: lists.hasCLI) {
-                            sidebarTab = target
+                            switchTab(to: target, using: lists)
                         }
                     })
             .padding(3)
@@ -850,7 +847,6 @@ struct WorkbenchWindowView: View {
             }
             .onChange(of: tab, initial: true) { _, shown in builtTabs.insert(shown) }
         }
-        .onChange(of: sidebarTab) { _, newTab in tabChanged(to: newTab) }
     }
 
     private static let tabTrackSpace = "sidebarTabTrack"
@@ -873,17 +869,17 @@ struct WorkbenchWindowView: View {
         HStack(spacing: 4) {
             tabButton(.apps, title: String(localized: "Apps"), systemImage: "square.grid.2x2.fill",
                       count: lists.filteredApps.count, reservedCount: lists.appsTotal,
-                      shown: shown, stacked: stacked)
+                      shown: shown, stacked: stacked, lists: lists)
             if lists.hasCLI {
                 // A terminal, not Homebrew's mug: the tab is every command-line tool
                 // now. Filled, like the Apps tab's glyph beside it.
                 tabButton(.cli, title: String(localized: "CLI"), systemImage: "terminal.fill",
                           count: cliItemCount(lists), reservedCount: lists.cliTotal,
-                          shown: shown, stacked: stacked)
+                          shown: shown, stacked: stacked, lists: lists)
             }
             tabButton(.rollback, title: String(localized: "Restore"), systemImage: "arrow.uturn.backward",
                       count: lists.rollbackable.count, reservedCount: lists.rollbackTotal,
-                      shown: shown, stacked: stacked)
+                      shown: shown, stacked: stacked, lists: lists)
         }
     }
 
@@ -894,7 +890,7 @@ struct WorkbenchWindowView: View {
     /// scale factor brings it to 69 pt, and covers whatever else is wider.
     private func tabButton(
         _ tab: SidebarTab, title: String, systemImage: String, count: Int, reservedCount: Int,
-        shown: SidebarTab, stacked: Bool
+        shown: SidebarTab, stacked: Bool, lists: SidebarLists
     ) -> some View {
         let selected = tab == shown
         let icon = Image(systemName: systemImage).font(.body)
@@ -913,7 +909,7 @@ struct WorkbenchWindowView: View {
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
         return Button {
-            sidebarTab = tab
+            switchTab(to: tab, using: lists)
         } label: {
             Group {
                 if stacked {
@@ -986,11 +982,16 @@ struct WorkbenchWindowView: View {
     /// Entering a tab sets which pane the detail opens on, and moves the selection
     /// into the tab's own list when it is not already there — a detail pane showing
     /// an app the visible list does not contain reads as a bug.
-    private func tabChanged(to tab: SidebarTab) {
+    private func switchTab(to tab: SidebarTab, using drawnLists: SidebarLists? = nil) {
+        guard sidebarTab != tab else { return }
+        // Commit the list and its detail together so the new tab never lays out
+        // against the previous tab's selection. A deep link may have cleared a
+        // search, so it resolves its lists after applying that change.
+        sidebarTab = tab
+        let lists = drawnLists ?? sidebarLists
         detailMode = tab == .rollback ? .bundleDiff : .releaseNotes
         // A reveal is for the visit it was made for.
         if tab != .cli { homebrewRevealing = false; otherToolsRevealing = false }
-        let lists = sidebarLists
         // The list that held the keyboard stays alive, hidden and out of the key
         // loop, so the keyboard moves to the one now on screen.
         if listFocus != nil { listFocus = shownTab(lists) }
@@ -1134,7 +1135,7 @@ struct WorkbenchWindowView: View {
     /// Counts for Other tools and for each package manager's group.
     private func toolsSummary(
         scope: Set<CLIToolID>, trailing: String? = nil, info: ManagedHeaderInfo? = nil,
-        homebrewFormula: ManagedRoot.Binary.HomebrewFormula? = nil
+        owner: ManagedRoot.Binary.HomebrewFormula? = nil, package: BrewInstalledFormula? = nil
     ) -> some View {
         let tools = model.cliTools
         let inScope = { (status: CLIToolStatus) in scope.contains(status.toolID) }
@@ -1191,27 +1192,22 @@ struct WorkbenchWindowView: View {
             if let info {
                 ManagedPathsInfoButton(info: info, summary: trailing)
             }
-            if let homebrewFormula { homebrewOwnerLink(homebrewFormula) }
+            if let owner, let package, package.kind == .formula, owner.prefix == model.brewInventoryPrefix {
+                homebrewOwnerLink(owner, formula: package)
+            }
         }
         .font(.caption)
     }
 
-    @ViewBuilder
-    private func homebrewOwnerLink(_ owner: ManagedRoot.Binary.HomebrewFormula) -> some View {
-        let canReveal = owner.prefix == model.brewInventoryPrefix
-        let formula: BrewInstalledFormula? = canReveal ? model.brewFormulae.first { candidate in
-            candidate.kind == BrewOutdatedFormula.Kind.formula && candidate.name == owner.name
-        } : nil
-        if let formula {
-            let ownerName = "Homebrew"
-            let title = formula.availableVersion.map { "→ \($0)" } ?? ownerName
-            Button(action: { revealHomebrewFormula(formula, prefix: owner.prefix) }) {
-                Label(title, systemImage: "arrow.up.right.square")
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(Text(verbatim: ownerName))
-            .help(ownerName)
+    private func homebrewOwnerLink(_ owner: ManagedRoot.Binary.HomebrewFormula, formula: BrewInstalledFormula) -> some View {
+        let ownerName = "Homebrew"
+        let title = formula.availableVersion.map { "→ \($0)" } ?? ownerName
+        return Button(action: { revealHomebrewFormula(formula, prefix: owner.prefix) }) {
+            Label(title, systemImage: "arrow.up.right.square")
         }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(Text(verbatim: ownerName))
+        .help(ownerName)
     }
 
     private func revealHomebrewFormula(_ formula: BrewInstalledFormula, prefix: String) {
@@ -1531,8 +1527,7 @@ struct WorkbenchWindowView: View {
         lists.appSections.map { section in
             var section = section
             if let group = section.group {
-                let held = section.rows.contains { $0.id == selection }
-                section.expanded = held || !collapsedSourceGroups.contains(group)
+                section.expanded = !collapsedSourceGroups.contains(group) || section.rows.contains { $0.id == selection }
             }
             return section
         }
@@ -1604,7 +1599,8 @@ struct WorkbenchWindowView: View {
     // estimates the document by rows instead of by differently sized sections.
     private func cliEntries(_ lists: SidebarLists) -> [CLIEntry] {
         var entries: [CLIEntry] = []
-        let showsBrew = searchQuery.isEmpty ? homebrewHasAnything : brewItemCount(lists) > 0
+        let showsBrew = brewItemCount(lists) > 0
+            || (searchQuery.isEmpty && (model.brewReadError != nil || !model.brewOutdatedFormulae.isEmpty))
         if showsBrew {
             let expanded = homebrewExpanded(lists)
             entries += [.header(.homebrew(expanded: expanded)), .homebrewSummary]
@@ -1728,7 +1724,7 @@ struct WorkbenchWindowView: View {
         case .managerSummary(let level):
             let group = level.groups[0]
             toolsSummary(scope: scope(of: level), trailing: cliToolHeaderSummary(group), info: managedHeaderInfo(level.groups),
-                         homebrewFormula: level.homebrewFormula)
+                         owner: level.homebrewFormula, package: level.homebrewFormula.flatMap { lists.brewPackagesByKey[$0.name] })
                 .sidebarStaticRow()
         case .managerSubgroup(let group):
             cliToolHeader(group, managerSubgroup: true).sidebarStaticRow()
@@ -1926,21 +1922,11 @@ private struct WorkbenchAppsList: View, @MainActor Equatable {
             }
             return entries
         }
-        let targets = Dictionary(entries.enumerated().map { position, entry in
-            (entry.id, SidebarFixedGroupHeaders.Target(position: position, headerID: entry.headerID))
-        }, uniquingKeysWith: { first, _ in first })
-        let fixedHeaders = SidebarFixedGroupHeaders(
-            targets: targets, initialHeaderID: entries.first?.headerID
-        ) { id in
-            guard let section = sections.first(where: { $0.group.map(AppSourceGroupHeader.scrollID) == id }),
-                  let group = section.group else { return nil }
-            return AnyView(groupHeader(group, section: section, isFixed: true))
-        }
         SidebarList(selection: $selection,
                     order: sections.filter(\.expanded).flatMap { $0.rows.map(\.id) },
                     label: String(localized: "Apps"), focus: focus, focusValue: .apps,
                     isShown: isShown, isSearching: !SearchMatch.trimmed(searchText).isEmpty,
-                    fixedHeaders: fixedHeaders) {
+                    fixedHeaders: fixedHeaders(for: entries)) {
             ForEach(entries) { entry in
                 switch entry {
                 case .header(let group, let section):
@@ -1973,6 +1959,20 @@ private struct WorkbenchAppsList: View, @MainActor Equatable {
                     }
                 }
             }
+        }
+    }
+
+    private func fixedHeaders(for entries: [Entry]) -> SidebarFixedGroupHeaders {
+        guard sections.contains(where: { $0.group != nil }) else { return .ungrouped }
+        let targets = Dictionary(entries.enumerated().map { position, entry in
+            (entry.id, SidebarFixedGroupHeaders.Target(position: position, headerID: entry.headerID))
+        }, uniquingKeysWith: { first, _ in first })
+        return SidebarFixedGroupHeaders(
+            targets: targets, initialHeaderID: entries.first?.headerID
+        ) { id in
+            guard let section = sections.first(where: { $0.group.map(AppSourceGroupHeader.scrollID) == id }),
+                  let group = section.group else { return nil }
+            return AnyView(groupHeader(group, section: section, isFixed: true))
         }
     }
 
@@ -4132,7 +4132,7 @@ private enum DetailMode: Hashable {
 /// The app pane's two lenses, each kept once shown for this app (the pane is
 /// rebuilt for another app, `.id(selected.id)`).
 ///
-/// Switching between the Apps and Rollback tabs flips the lens (`tabChanged`), and
+/// Switching between the Apps and Rollback tabs flips the lens (`switchTab`), and
 /// building it afresh was the larger part of each switch: flipping the lens alone,
 /// with the picker, held the main thread for 53–77 ms a time on a 229-app Mac
 /// (Time Profiler, 2026-10-10). Kept, flipping back is showing it again — and a

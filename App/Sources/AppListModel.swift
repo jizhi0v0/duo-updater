@@ -57,6 +57,7 @@ final class AppListModel {
         // and staleness is bounded to one scan cycle, the same window every other
         // derived fact in this model lives in.
         didSet {
+            cachedHiddenCasks = nil
             resultsGeneration &+= 1
             reobservePathFacts()
             orphanedStoreCopiesCache = nil
@@ -1212,13 +1213,6 @@ final class AppListModel {
         }
         set { brewPackageInventory = newValue }
     }
-    /// A proven application route replaces its package fallback, including in
-    /// bulk counts. Failed/unmatched ownership keeps the package entry available.
-    private var brewAppCaskNames: Set<String> {
-        Set(results.compactMap { result in
-            result.remote?.sourceName == "Homebrew" ? result.remote?.sourceIdentifier : nil
-        })
-    }
     /// The app casks a brew run must leave alone now: listed only because their
     /// apps found no source, and one of those apps is no longer at Homebrew's
     /// record on disk. Read at the run, not from the scan.
@@ -1228,16 +1222,33 @@ final class AppListModel {
 
     /// Official casks whose apps have rows, from the last brew read. Each is a
     /// package row only while those rows found no update source.
-    private var brewAppCasks: [BrewAppCask] = []
+    private var brewAppCasks: [BrewAppCask] = [] {
+        didSet { cachedHiddenCasks = nil }
+    }
+
+    @ObservationIgnored private var cachedHiddenCasks: (checked: Bool, ignored: Set<String>, names: Set<String>)?
+
     /// The cask package rows to leave out: those an app row updates through
     /// Homebrew, and the app casks whose apps have an update route of their own
     /// (or have not been checked yet) — `BrewAppCask.unclaimed`.
     private var brewHiddenCaskNames: Set<String> {
-        let unclaimed = BrewAppCask.unclaimed(
-            brewAppCasks, rows: results, checked: answeredThisLaunch, isIgnored: prefs.isIgnored)
-        let suites = Set(brewAppCasks.filter(\.isSuite).map(\.row.name))
-        return brewAppCaskNames.union(brewAppCasks.map(\.row.name).filter { !unclaimed.contains($0) })
-            .subtracting(suites)
+        // Read the observed inputs even on a cache hit: each view that uses the
+        // package inventory must still be invalidated when ownership changes.
+        let rows = results
+        let casks = brewAppCasks
+        let checked = answeredThisLaunch
+        let ignored = prefs.ignoredKeys
+        if let cachedHiddenCasks, cachedHiddenCasks.checked == checked, cachedHiddenCasks.ignored == ignored {
+            return cachedHiddenCasks.names
+        }
+        let unclaimed = BrewAppCask.unclaimed(casks, rows: rows, checked: checked, isIgnored: prefs.isIgnored)
+        let claimed = rows.compactMap { row in
+            row.remote?.sourceName == "Homebrew" ? row.remote?.sourceIdentifier : nil
+        }
+        let suites = Set(casks.filter(\.isSuite).map(\.row.name))
+        let names = Set(claimed).union(casks.map(\.row.name).filter { !unclaimed.contains($0) }).subtracting(suites)
+        cachedHiddenCasks = (checked, ignored, names)
+        return names
     }
     /// Installed third-party-tap formulae/casks brew wouldn't read from their tap
     /// (e.g. the tap isn't trusted). No read above can say whether they're outdated,
@@ -1315,10 +1326,14 @@ final class AppListModel {
         brewStandaloneCaskLifecycles(for: brewFormulae)
     }
 
-    private func brewStandaloneCaskLifecycles(for packages: [BrewInstalledFormula]) -> [BrewCaskLifecycle] {
+    func brewStandaloneCaskLifecycles(for packages: [BrewInstalledFormula]) -> [BrewCaskLifecycle] {
         guard !brewCaskLifecycles.isEmpty else { return [] }
-        let appPaths = Set(results.lazy.filter { !self.prefs.isIgnored($0.app) }
-            .map { $0.app.path.standardizedFileURL.path })
+        // A warning without an app artifact cannot overlap an application row.
+        var appPaths = Set<String>()
+        if brewCaskLifecycles.contains(where: { !$0.appPaths.isEmpty }) {
+            appPaths = Set(results.lazy.filter { !self.prefs.isIgnored($0.app) }
+                .map { $0.app.path.standardizedFileURL.path })
+        }
         return BrewCaskLifecycle.standaloneWarnings(
             brewCaskLifecycles, packageRows: packages, uncheckedRows: brewUnchecked, appPaths: appPaths)
     }

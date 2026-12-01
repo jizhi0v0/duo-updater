@@ -235,13 +235,13 @@ struct SidebarList<Content: View, FocusValue: Hashable>: View {
                     ) {
                         content()
                     }
-                    .scrollTargetLayout(isEnabled: fixedHeaders != nil)
+                    .scrollTargetLayout(isEnabled: fixedHeaders?.targets.isEmpty == false)
                     .padding(.bottom, 10)
                 }
             }
             .environment(\.sidebarSelectedRowFrame, { id, frame in
                 guard keyboardScroll.target == id else { return }
-                let obstruction = fixedHeaders == nil ? headerHeight : fixedHeader.height
+                let obstruction = fixedHeaders.map { $0.targets.isEmpty ? 0 : fixedHeader.height } ?? headerHeight
                 if obstruction > 0, frame.minY < obstruction - 0.5 {
                     keyboardScroll.target = nil
                     let anchor = UnitPoint(x: 0.5, y: min(1,
@@ -308,7 +308,9 @@ struct SidebarList<Content: View, FocusValue: Hashable>: View {
     @ViewBuilder
     private func decoratedScroll<Scroll: View>(@ViewBuilder _ content: () -> Scroll) -> some View {
         let scroll = content()
-        if let fixedHeaders {
+        if fixedHeaders?.targets.isEmpty == true {
+            scroll
+        } else if let fixedHeaders {
             // The observer only picks a group. The mask and sibling overlay
             // read that group without sending title measurements back to the stack.
             scroll
@@ -428,6 +430,8 @@ enum SidebarSectionMetrics {
 }
 
 struct SidebarFixedGroupHeaders {
+    static var ungrouped: Self { Self(targets: [:], initialHeaderID: nil) { _ in nil } }
+
     struct Target: Equatable {
         let position: Int
         let headerID: String?
@@ -678,7 +682,14 @@ private struct SidebarRowModifier: ViewModifier {
             .padding(.horizontal, SidebarRowMetrics.contentInset)
             .padding(.vertical, SidebarRowMetrics.verticalPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { if selected { SidebarRowFill() } }
+            .background {
+                if selected {
+                    SidebarRowFill()
+                        .onGeometryChange(for: CGRect.self) {
+                            $0.frame(in: .named(SidebarSectionMetrics.coordinateSpace))
+                        } action: { selectedRowFrame(id, $0) }
+                }
+            }
             .contentShape(Rectangle())
             // A button inside the row takes its own click first, so Update acts
             // without selecting the row — as it did in the `List`.
@@ -688,10 +699,5 @@ private struct SidebarRowModifier: ViewModifier {
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityAction { selection = id }
-            .onGeometryChange(for: CGRect?.self) {
-                selected ? $0.frame(in: .named(SidebarSectionMetrics.coordinateSpace)) : nil
-            } action: { frame in
-                if let frame { selectedRowFrame(id, frame) }
-            }
     }
 }

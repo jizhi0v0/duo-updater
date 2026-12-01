@@ -222,17 +222,15 @@
       "sweepsSinceComment" : 0
     },
     "changelog:cc.ffitch.shottr:-" : {
-      "consecutiveActionable" : 56,
+      "closedAt" : "2026-12-01T08:45:30Z",
+      "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 1929,
-      "lastCommentedAt" : "2026-11-16T20:26:02Z",
-      "lastGoodAt" : "2026-11-23T08:36:07Z",
+      "lastGoodAt" : "2026-12-01T08:45:03Z",
       "lastGoodEntryCount" : 17,
       "lastGoodVersion" : "1.10",
-      "lastSignature" : "newest changelog entry (1.10) reads AHEA",
-      "previousSignature" : "newest changelog entry (1.10) reads AHEA",
-      "sweepsSinceComment" : 26
+      "sweepsSinceComment" : 0
     },
     "changelog:co.gitup.mac:stable" : {
       "consecutiveActionable" : 0,
@@ -2611,14 +2609,12 @@
       "sweepsSinceComment" : 0
     },
     "coverage:com.privateinternetaccess.vpn" : {
-      "consecutiveActionable" : 4,
+      "closedAt" : "2026-12-01T08:45:30Z",
+      "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 2181,
-      "lastCommentedAt" : "2026-11-22T20:39:35Z",
-      "lastSignature" : "noChangelogRecipe",
-      "previousSignature" : "noChangelogRecipe",
-      "sweepsSinceComment" : 2
+      "sweepsSinceComment" : 0
     },
     "coverage:com.qoder.app" : {
       "consecutiveActionable" : 0,
@@ -5550,16 +5546,14 @@
       "sweepsSinceComment" : 0
     },
     "vendor:cc.ffitch.shottr:stable" : {
-      "consecutiveActionable" : 4,
+      "closedAt" : "2026-12-01T08:45:30Z",
+      "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 2182,
-      "lastCommentedAt" : "2026-11-22T20:39:46Z",
-      "lastGoodAt" : "2026-11-23T08:36:07Z",
-      "lastGoodVersion" : "1.9.3",
-      "lastSignature" : "remote is BEHIND the installed copy (1.9",
-      "previousSignature" : "remote is BEHIND the installed copy (1.9",
-      "sweepsSinceComment" : 2
+      "lastGoodAt" : "2026-12-01T08:45:03Z",
+      "lastGoodVersion" : "1.10.0",
+      "sweepsSinceComment" : 0
     },
     "vendor:com.1password.1password:stable" : {
       "consecutiveActionable" : 0,
@@ -7211,5 +7205,5 @@
     }
   },
   "schemaVersion" : 1,
-  "updatedAt" : "2026-11-23T08:36:13Z"
+  "updatedAt" : "2026-12-01T08:45:03Z"
 }

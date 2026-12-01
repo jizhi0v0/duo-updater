@@ -1024,10 +1024,11 @@
       "bundleIdentifier" : "com.burakgon.openscreens",
       "firstSeenAt" : "2026-11-23T17:32:21Z",
       "firstSeenVersion" : "1.1.0",
-      "lastSeenAt" : "2026-11-23T17:32:21Z",
-      "lastSeenURLSHA256" : "3eef21e74d42b51168ba13b0f59256f7fb7bf5d452b9d31fbf921b6ae80d3e75",
-      "lastSeenVersion" : "1.1.0",
+      "lastSeenAt" : "2026-12-01T08:45:55Z",
+      "lastSeenURLSHA256" : "ae01ea8cb1b7862e9690440cd4f8e02dd627548bd977f055567214d4c4229802",
+      "lastSeenVersion" : "1.3.0",
       "signedIdentifier" : "com.burakgon.openscreens",
+      "sparklePublicKey" : "Zah\/FpYMC+ZQbwUw3QUm2F2qbTUb6eO3BWezt2bNKI4=",
       "teamIdentifier" : "QCB78CL77T"
     },
     "github:chekusu\/yomado:stable" : {
@@ -2438,20 +2439,6 @@
       "signedIdentifier" : "net.oldj.switchhosts",
       "teamIdentifier" : "J5J6USUX2F"
     },
-    "github:ollama\/ollama:stable" : {
-      "architectures" : [
-        "arm64",
-        "x86_64"
-      ],
-      "bundleIdentifier" : "com.electron.ollama",
-      "firstSeenAt" : "2026-10-09T05:20:43Z",
-      "firstSeenVersion" : "0.40.2",
-      "lastSeenAt" : "2026-11-21T04:52:29Z",
-      "lastSeenURLSHA256" : "3967eee111ff2f4c0ec7d130203ac1cdbf2575dcbd7dcaf36cf7c2ae6f4414a6",
-      "lastSeenVersion" : "0.40.17",
-      "signedIdentifier" : "com.electron.ollama",
-      "teamIdentifier" : "3MU9H2V9Y9"
-    },
     "github:onebadidea\/swiftquit:stable" : {
       "architectures" : [
         "arm64",
@@ -3617,15 +3604,14 @@
     },
     "sparkle:com.cindori.Backdrop:stable" : {
       "architectures" : [
-        "arm64",
-        "x86_64"
+        "arm64"
       ],
       "bundleIdentifier" : "com.cindori.Backdrop",
       "firstSeenAt" : "2026-11-15T13:07:26Z",
       "firstSeenVersion" : "2.10.7",
-      "lastSeenAt" : "2026-11-15T13:07:26Z",
-      "lastSeenURLSHA256" : "ef1dbd14620437c8fa6cf5934472d272de7f1a9a9d24e8049f1b9cb8cd3d63a8",
-      "lastSeenVersion" : "2.10.7",
+      "lastSeenAt" : "2026-12-01T08:45:55Z",
+      "lastSeenURLSHA256" : "79594935f7bf1c1b899bee91abf3a6beb5bc2247f2a11f778e884798ef6a2df5",
+      "lastSeenVersion" : "3.0",
       "signedIdentifier" : "com.cindori.Backdrop",
       "sparklePublicKey" : "0tE8tm68wzs86WvnbDQL4vK4\/yErTHLNc\/0XrZ8mPOE=",
       "teamIdentifier" : "ZQK6SX26CE"

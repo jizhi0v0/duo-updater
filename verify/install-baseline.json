@@ -1102,16 +1102,6 @@
       "consecutiveInstallTransient" : 0,
       "sweepsSinceComment" : 0
     },
-    "install:github:ollama\/ollama:stable" : {
-      "consecutiveActionable" : 15,
-      "consecutiveInfra" : 0,
-      "consecutiveInstallTransient" : 0,
-      "issueNumber" : 2222,
-      "lastCommentedAt" : "2026-11-25T02:21:34Z",
-      "lastSignature" : "inventoryEntryMissing: a previously trac",
-      "previousSignature" : "inventoryEntryMissing: a previously trac",
-      "sweepsSinceComment" : 13
-    },
     "install:github:onebadidea\/swiftquit:stable" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,

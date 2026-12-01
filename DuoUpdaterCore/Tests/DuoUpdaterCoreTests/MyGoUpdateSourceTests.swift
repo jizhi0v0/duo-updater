@@ -102,6 +102,7 @@ struct MyGoUpdateConfigTests {
 struct MyGoUpdateSourceTests {
     private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
         nonisolated(unsafe) static var routes: [String: (status: Int, body: String)] = [:]
+        nonisolated(unsafe) static var finalURLs: [String: URL] = [:]
         nonisolated(unsafe) static var requests: [URLRequest] = []
 
         override class func canInit(with request: URLRequest) -> Bool { true }
@@ -110,9 +111,11 @@ struct MyGoUpdateSourceTests {
         override func startLoading() {
             guard let url = request.url else { return }
             Self.requests.append(request)
-            let route = Self.routes[url.absoluteString] ?? (404, "")
+            let path = String(url.absoluteString.prefix { $0 != "?" })
+            let route = Self.routes[url.absoluteString] ?? Self.routes[path] ?? (404, "")
             let response = HTTPURLResponse(
-                url: url, statusCode: route.status, httpVersion: "HTTP/1.1", headerFields: nil)!
+                url: Self.finalURLs[url.absoluteString] ?? url, statusCode: route.status,
+                httpVersion: "HTTP/1.1", headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data(route.body.utf8))
             client?.urlProtocolDidFinishLoading(self)
@@ -187,6 +190,65 @@ struct MyGoUpdateSourceTests {
 
         let status = UpdateChecker.evaluate(installed: app("com.zz.mygo.read"), remote: remote)
         #expect(status == .updateAvailable(latest: "1.2.0"))
+    }
+
+    @Test func expiredLatestManifestUsesTheExactAssetAndOriginalFeedBase() async throws {
+        let metadata = "https://api.github.com/repos/acme/app/releases/latest"
+        let asset = "https://api.github.com/repos/acme/app/releases/assets/42"
+        let release = #"{"assets":[{"name":"update-darwin-amd64.json","id":41,"size":100},{"name":"update-darwin-arm64.json","id":42,"size":100}]}"#
+        FixtureProtocol.routes = [
+            Self.feed: (618, ""), metadata: (200, release),
+            asset: (200, Self.manifest().replacingOccurrences(of: Self.archive, with: "App.tar.gz")),
+        ]
+        FixtureProtocol.finalURLs = [Self.feed: URL(string: "https://release-assets.githubusercontent.com/path")!]
+        defer { FixtureProtocol.finalURLs = [:] }
+        FixtureProtocol.requests = []
+        let remote = try #require(try await source(token: "fixture").latestVersion(for: app("com.zz.mygo.expired")))
+        #expect(remote.downloadURL == URL(string: Self.feed)?.deletingLastPathComponent().appending(path: "App.tar.gz"))
+        #expect(remote.myGoSignature == MyGoSignature(publicKey: Self.key, signature: "SIG-120"))
+        let requests = FixtureProtocol.requests
+        try #require(requests.count == 3)
+        #expect(requests[0].value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(requests[1].url?.absoluteString == metadata)
+        #expect(requests[1].value(forHTTPHeaderField: "Authorization") == "Bearer fixture")
+        #expect(requests[2].url?.query?.isEmpty == false)
+        #expect(requests[2].value(forHTTPHeaderField: "Accept") == "application/octet-stream")
+        #expect(requests[2].value(forHTTPHeaderField: "Authorization") == nil)
+
+        FixtureProtocol.routes[asset] = (200, Self.manifest(signature: nil))
+        await #expect(throws: MyGoUpdateSource.Failure.manifestIncomplete) {
+            _ = try await source().latestVersion(for: app("com.zz.mygo.expired.unsigned"))
+        }
+
+        #expect(FixtureProtocol.requests.last?.url?.query != requests[2].url?.query)
+
+        FixtureProtocol.routes[metadata] = (200, #"{"assets":[{"name":"update-darwin-amd64.json","id":41,"size":100}]}"#)
+        FixtureProtocol.requests = []
+        await #expect(throws: MyGoUpdateSource.Failure.manifestUnreadable) {
+            _ = try await source().latestVersion(for: app("com.zz.mygo.expired.missing"))
+        }
+        #expect(FixtureProtocol.requests.count == 2)
+    }
+
+    @Test func onlyGitHubLatestManifestRedirectsEndingIn618UseTheAssetAPI() async {
+        let expired = URL(string: "https://release-assets.githubusercontent.com/path")!
+        let other = URL(string: "https://example.com/path")!
+        let cases: [(String, URL, Int)] = [
+            (Self.feed, other, 618),
+            (Self.feed, expired, 404),
+            (Self.feed.replacingOccurrences(of: "github.com", with: "cdn.example.com"), expired, 618),
+            (Self.feed.replacingOccurrences(of: "latest/download", with: "download/v1"), expired, 618),
+        ]
+        defer { FixtureProtocol.finalURLs = [:] }
+        for (feed, finalURL, status) in cases {
+            FixtureProtocol.routes = [feed: (status, "")]
+            FixtureProtocol.requests = []
+            FixtureProtocol.finalURLs = [feed: finalURL]
+            await #expect(throws: MyGoUpdateSource.Failure.manifestStatus(status)) {
+                _ = try await source().latestVersion(for: app("com.zz.mygo.other", feed: feed))
+            }
+            #expect(FixtureProtocol.requests.map(\.url?.absoluteString) == [feed])
+        }
     }
 
     /// Mutation: invert the Team test → an ad-hoc copy is offered on the

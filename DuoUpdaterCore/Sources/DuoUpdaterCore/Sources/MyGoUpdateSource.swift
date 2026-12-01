@@ -49,8 +49,8 @@ public struct MyGoUpdateSource: UpdateSource {
     /// so a test does not depend on what is signed how on the machine running it.
     private let teamIdentifier: @Sendable (URL) -> String?
 
-    /// - Parameter githubToken: for feeds of tagged GitHub releases, which are
-    ///   resolved through the GitHub API (60 requests an hour without one).
+    /// - Parameter githubToken: authenticates GitHub release metadata requests for
+    ///   tagged feeds and recovery from expired latest-release redirects.
     public init(githubToken: String? = nil, session: URLSession = .updates) {
         self.init(
             githubToken: githubToken, session: session,
@@ -85,7 +85,7 @@ public struct MyGoUpdateSource: UpdateSource {
             case .manifestStatus(let code): return "The MyGo update manifest returned HTTP \(code)."
             case .manifestUnreadable: return "The MyGo update manifest could not be read."
             case .manifestIncomplete: return "The MyGo update manifest is incomplete."
-            case .releasesStatus(let code): return "GitHub's release list returned HTTP \(code)."
+            case .releasesStatus(let code): return "GitHub's release metadata returned HTTP \(code)."
             case .noTaggedRelease(let prefix): return "No published release is tagged “\(prefix)…”."
             case .taggedFeedMalformed: return "The app's MyGo update feed is not a GitHub release feed."
             }
@@ -125,8 +125,19 @@ public struct MyGoUpdateSource: UpdateSource {
         // like every other version feed.
         request.cachePolicy = URLRequest.versionFeedCachePolicy
         request.setValue("DuoUpdater/0.1", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await session.versionFeedData(
+        var (data, response) = try await session.versionFeedData(
             for: request, label: "MyGo \(app.name)")
+        // GitHub's browser URL can redirect to an expired signed asset URL.
+        // Only recover this failure on the exact latest-release manifest route.
+        if let http = response as? HTTPURLResponse, http.statusCode == 618,
+           http.url?.scheme == "https", http.url?.host == "release-assets.githubusercontent.com",
+           http.url?.port == nil, http.url?.user == nil, http.url?.password == nil,
+           let match = manifestURL.absoluteString.wholeMatch(of:
+               #/https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+)/releases/latest/download/(update-darwin-[a-z0-9]+\.json)/#),
+           match.2 != ".", match.2 != ".." {
+            (data, response) = try await latestManifestAsset(
+                repo: "\(match.1)/\(match.2)", filename: String(match.3))
+        }
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw Failure.manifestStatus(http.statusCode)
         }
@@ -245,6 +256,50 @@ public struct MyGoUpdateSource: UpdateSource {
         return page.url
     }
 
+    private func githubReleaseData(_ url: URL, repo: String) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.cachePolicy = URLRequest.versionFeedCachePolicy
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("DuoUpdater/0.1", forHTTPHeaderField: "User-Agent")
+        if let githubToken {
+            request.setValue("Bearer \(githubToken)", forHTTPHeaderField: "Authorization")
+        }
+        let (data, response) = try await session.versionFeedData(
+            for: request, label: "MyGo releases \(repo)")
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw Failure.releasesStatus(http.statusCode)
+        }
+        return data
+    }
+
+    private func latestManifestAsset(repo: String, filename: String) async throws -> (Data, URLResponse) {
+        struct Release: Decodable {
+            struct Asset: Decodable {
+                let id: Int64
+                let name: String
+                let size: Int
+            }
+            let assets: [Asset]
+        }
+        let releases = URL(string: "https://api.github.com/repos/\(repo)/releases")!
+        let metadata = try await githubReleaseData(releases.appending(path: "latest"), repo: repo)
+        guard let release = try? JSONDecoder().decode(Release.self, from: metadata),
+              let asset = release.assets.first(where: { $0.name == filename }),
+              asset.id > 0, (1...Self.maxManifestBytes).contains(asset.size)
+        else { throw Failure.manifestUnreadable }
+
+        // A fresh URL also bypasses intermediary caches of the expired redirect.
+        let url = releases.appending(path: "assets/\(asset.id)").appending(
+            queryItems: [URLQueryItem(name: "duo", value: UUID().uuidString)])
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
+        request.setValue("DuoUpdater/0.1", forHTTPHeaderField: "User-Agent")
+        return try await session.versionFeedData(for: request, label: "MyGo asset \(repo)/\(filename)")
+    }
+
     // MARK: - Tagged GitHub feeds
 
     /// The manifest a feed of tagged releases names now: the release with the
@@ -264,19 +319,7 @@ public struct MyGoUpdateSource: UpdateSource {
             guard let url = URL(string:
                 "https://api.github.com/repos/\(tagged.repo)/releases?per_page=100&page=\(page)")
             else { throw Failure.taggedFeedMalformed }
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 15
-            request.cachePolicy = URLRequest.versionFeedCachePolicy
-            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            request.setValue("DuoUpdater/0.1", forHTTPHeaderField: "User-Agent")
-            if let githubToken {
-                request.setValue("Bearer \(githubToken)", forHTTPHeaderField: "Authorization")
-            }
-            let (data, response) = try await session.versionFeedData(
-                for: request, label: "MyGo releases \(tagged.repo)")
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                throw Failure.releasesStatus(http.statusCode)
-            }
+            let data = try await githubReleaseData(url, repo: tagged.repo)
             guard let releases = try? JSONDecoder().decode([TaggedFeed.Release].self, from: data) else {
                 throw Failure.manifestUnreadable
             }

@@ -102,6 +102,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**kido**](kido.md) · 独立 CLI · GitHub 稳定版检测、结构化发布说明、厂商升级命令 · 2026-11-28
 - [x] [**nui**](nui.md) · 独立 CLI · GitHub 稳定版检测、发布说明、官方归档校验后原位更新 · 2026-11-30
 - [x] [**Gemini API CLI**](gemini-api.md) · 独立 CLI · GitHub 稳定版检测、发布说明、同架构校验后原位更新 · 2026-12-01
+- [x] [**Lore CLI**](lore-cli.md) · Apple Silicon 独立 CLI · GitHub 稳定版检测、发布说明、Epic 签名校验后原位更新 · 2026-12-02
 
 ## Multi-channel families (audit covers all channels)
 

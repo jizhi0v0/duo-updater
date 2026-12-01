@@ -43,8 +43,68 @@ extension BrewCLIChangelog {
                 html: false, notFound: "https://poppler.freedesktop.org/releases.html")
         case .iperf:
             return iperfDocument(version: version, exact: exact)
+        case .inetutils:
+            return inetutilsDocument(version: version, exact: exact)
         default:
             return nil
+        }
+    }
+
+    private func inetutilsDocument(version: String, exact: String) -> BrewChangelogDocument {
+        let source = "https://cgit.git.savannah.gnu.org/cgit/inetutils.git"
+        let homepage = "https://www.gnu.org/software/inetutils/"
+        if version.hasPrefix("1.") {
+            let tag = "?h=inetutils-" + version.replacingOccurrences(of: ".", with: "_")
+            let document = recipe(
+                source + "/plain/NEWS" + tag, page: source + "/tree/NEWS" + tag, version: version,
+                like: #"(?m)^(?<date>[A-Za-z]+[ \t]+[0-9]{1,2},[ \t]+[0-9]{4})[ \t]*\r?\nVersion "#
+                    + exact + #":[ \t]*\r?\n(?<body>[^\x0c]*)"#,
+                items: [#"(?m)^(?:\*[ \t]+|[ \t]*)(?<item>[^\s*].*?)(?=^\*[ \t]+|\z)"#],
+                html: false, notFound: homepage)
+            return BrewChangelogDocument(source: document.source, page: document.page, notFoundPage: document.notFoundPage) { text in
+                // A starred item owns its following paragraphs and examples,
+                // up to the next star, which can be a standalone change.
+                let normalized = text.replacing(/(?m)^(\*[ \t]+[^\r\n]+)\R[ \t]*\R(?=[ \t]*[^\s*])/) {
+                    "\($0.output.1): "
+                }
+                return document.parse(normalized)
+            }
+        }
+        // Starting with 2.7, NEWS points to NEWS.md. The historical sections
+        // in that file still use the original GNU NEWS heading markers.
+        let file = version.compare("2.7", options: .numeric) == .orderedAscending ? "NEWS" : "NEWS.md"
+        let tag = "?h=v\(version)"
+        let releaseHeading = #"^[#*][ \t]+Noteworthy changes in release[ \t]+"#
+        let document = recipe(
+            source + "/plain/" + file + tag, page: source + "/tree/" + file + tag, version: version,
+            like: "(?m)" + releaseHeading + exact
+                + #"[ \t]+\((?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})\)(?:[ \t]+\[[^\]\r\n]+\])?[ \t]*\r?\n"#
+                + "(?<body>.*?)(?=" + releaseHeading + #"|\z)"#,
+            items: [#"(?m)^\*{1,2}[ \t]+(?<item>\S.*?)(?=^\*{1,3}[ \t]+|\z)"#],
+            html: false, notFound: homepage)
+
+        return BrewChangelogDocument(source: document.source, page: document.page, notFoundPage: document.notFoundPage) { text in
+            let normalized: String
+            switch version {
+            case "2.0":
+                // This archive repeats the bullet marker on wrapped lines.
+                normalized = text.replacing(/(?m)^(\*\*[ \t]+[^\r\n]+)\R\*\*[ \t]+/) { "\($0.output.1) " }
+            case "2.2":
+                // Adjacent component names share the paragraph that follows.
+                normalized = text.replacing(/(?m)^(\*\*[ \t]+[a-z][a-z0-9-]*)\R\*\*[ \t]+([a-z][a-z0-9-]*)[ \t]*$/) {
+                    "\($0.output.1), \($0.output.2):"
+                }
+            default:
+                normalized = text
+            }
+            // A component heading owns the items with one more star. Prefix
+            // those items while leaving release headings and standalone changes intact.
+            let flattened = normalized.replacing(
+                /(?ms)^(?!\*[ \t]+Noteworthy changes in release[ \t])(\*{1,2})[ \t]+([^\r\n]+)(?:\R[ \t]*)*\R(?=\1\*[ \t]+)(.*?)(?=^(?:\*|\1|#)[ \t]+|\z)/
+            ) { group in
+                group.output.3.replacing(/(?m)^\*{2,3}[ \t]+/) { _ in "** \(group.output.2): " }
+            }
+            return document.parse(flattened)
         }
     }
 

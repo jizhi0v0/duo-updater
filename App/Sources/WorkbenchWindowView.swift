@@ -29,6 +29,7 @@ struct WorkbenchWindowView: View {
     /// The last CLI tool's rendered notes can be expensive to lay out again.
     /// Keep at most one tool pane while another tab is in front of it.
     @State private var lastCLITool: CLIToolID?
+    @State private var selectionByTab: [SidebarTab: String] = [:]
     /// When the sidebar selection last moved, so the settle below can tell a
     /// deliberate step from a held arrow key.
     @State private var lastSelectionChange = Date.distantPast
@@ -585,6 +586,9 @@ struct WorkbenchWindowView: View {
         .onChange(of: model.brewInventoryPrefix) { previous, current in
             guard previous != nil, previous != current else { return }
             // Formula row IDs are local to one Brew inventory.
+            if selectionByTab[.cli]?.hasPrefix("brew:formula:") == true {
+                selectionByTab[.cli] = nil
+            }
             if selection?.hasPrefix("brew:formula:") == true {
                 detailSettleTask?.cancel()
                 selection = nil
@@ -722,7 +726,6 @@ struct WorkbenchWindowView: View {
         guard let target = requestedHomebrewCaskTarget else { return }
         searchText = ""
         homebrewRevealing = true
-        defer { switchTab(to: .cli) }
         guard case .row(let tag) = target else {
             // Wait only while the initial inventory is unknown. A completed
             // read with no navigable parent still reveals Homebrew's notices,
@@ -731,11 +734,11 @@ struct WorkbenchWindowView: View {
             cliRevealTarget = Self.homebrewHeaderID
             cliRevealAnchor = .top
             cliRevealRequest += 1
+            switchTab(to: .cli)
             return
         }
         model.requestedWorkbenchHomebrewCask = nil
-        selection = tag
-        detailSelection = tag
+        switchTab(to: .cli, selecting: tag)
         cliRevealTarget = tag
         cliRevealAnchor = .center
         cliRevealRequest += 1
@@ -751,13 +754,11 @@ struct WorkbenchWindowView: View {
         guard model.cliTools.statuses.contains(where: { $0.toolID.tag == tag }) else { return }
         // A search could hide the row.
         searchText = ""
-        defer { switchTab(to: .cli) }
         // A level the user closed in this window opens for it.
         if let level = sidebarLists.cliManagers.first(where: { $0.statuses.contains { $0.toolID.tag == tag } }) {
             collapsedManagerLevels.remove(level.id)
         }
-        selection = tag
-        detailSelection = tag
+        switchTab(to: .cli, selecting: tag)
         cliRevealTarget = tag
         cliRevealAnchor = .center
         cliRevealRequest += 1
@@ -1008,8 +1009,12 @@ struct WorkbenchWindowView: View {
     /// into the tab's own list when it is not already there — a detail pane showing
     /// an app the visible list does not contain reads as a bug.
     private func switchTab(to tab: SidebarTab, using drawnLists: SidebarLists? = nil, selecting requestedID: String? = nil) {
-        // Capture the outgoing tool before an app deep link replaces its selection.
-        if sidebarTab == .cli, tab != .cli { lastCLITool = selectedCLITool?.toolID }
+        // The CLI tab can temporarily show Apps when its inventory is empty.
+        if sidebarTab != tab {
+            let outgoingTab = sidebarTab == .cli ? shownTab(drawnLists ?? sidebarLists) : sidebarTab
+            selectionByTab[outgoingTab] = selection
+            if outgoingTab == .cli { lastCLITool = selectedCLITool?.toolID }
+        }
         if let requestedID {
             selection = requestedID
             detailSelection = requestedID
@@ -1026,19 +1031,26 @@ struct WorkbenchWindowView: View {
         // The list that held the keyboard stays alive, hidden and out of the key
         // loop, so the keyboard moves to the one now on screen.
         if listFocus != nil { listFocus = shownTab(lists) }
+        let outgoing = selection
+        // Some groups open for their selected row. Resolve the order with the
+        // restored selection so returning to a temporarily opened group works.
+        if drawnLists != nil, let previous = selectionByTab[tab] {
+            selection = previous
+            if selectableIDs(tab, lists).contains(previous) {
+                detailSelection = previous
+                if tab == .cli {
+                    cliRevealTarget = previous
+                    cliRevealAnchor = nil
+                    cliRevealRequest += 1
+                }
+                listFocus = shownTab(lists)
+                return
+            }
+            selection = outgoing
+        }
         let ids = selectableIDs(tab, lists)
         if let current = selection, ids.contains(current) { return }
-        // A click or drag on the tab passes the lists on screen. Return to the
-        // tool the reader left, provided its row is still visible. Popover
-        // reveals resolve fresh lists and keep their own selection rules.
-        if tab == .cli, drawnLists != nil, let previous = lastCLITool?.tag, ids.contains(previous) {
-            selection = previous
-            cliRevealTarget = previous
-            cliRevealAnchor = nil  // Scroll only as far as needed to show the retained row.
-            cliRevealRequest += 1
-        } else {
-            selection = ids.first
-        }
+        selection = ids.first
         detailSelection = selection
         listFocus = shownTab(lists)
     }

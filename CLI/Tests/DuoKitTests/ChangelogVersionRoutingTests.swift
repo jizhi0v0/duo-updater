@@ -5,6 +5,15 @@ import DuoUpdaterCore
 
 @Suite struct ChangelogVersionRoutingTests {
 
+    @Test func installedFallbackUsesTheSameBuildSpecificTagAsTheDetailsPane() {
+        let id = "com.yourcompany.AmneziaVPN"
+        let installed = ["vendor:\(id):stable": InstalledVersion(
+            marketing: "5.1.1", build: "10", vendorBuild: nil, changelogTarget: "5.1.1.10")]
+        let versions = Verify.changelogVersions(known: [:], installed: installed)
+        #expect(versions[id] == "5.1.1.10")
+        #expect(versions["\(id):stable"] == "5.1.1.10")
+    }
+
     /// Regression for the issue #191 reproduction command. A changelog-only sweep
     /// has no freshly probed versions, so its installed fallback must retain the
     /// release channel instead of trying every templated recipe with one bare version.

@@ -45,6 +45,7 @@ struct InstalledVersion: Sendable {
     /// The vendor's own build id, for the sources that report one
     /// (`RemoteVersion.buildNamespace == .vendor`). Nil for every other app.
     let vendorBuild: String?
+    var changelogTarget: String? = nil
 }
 
 /// What `--only` may name. The two ids every registry entry carries, so
@@ -317,16 +318,16 @@ public enum Verify {
         var bareFromInstalled: [String: Bool] = [:]
         let prefix = "vendor:"
         for (key, value) in installed {
-            guard key.hasPrefix(prefix), let marketing = value.marketing else { continue }
+            guard key.hasPrefix(prefix), let target = value.changelogTarget ?? value.marketing else { continue }
             let channelKey = String(key.dropFirst(prefix.count))
-            if versions[channelKey] == nil { versions[channelKey] = marketing }
+            if versions[channelKey] == nil { versions[channelKey] = target }
 
             guard let channelSeparator = channelKey.lastIndex(of: ":") else { continue }
             let bundleID = String(channelKey[..<channelSeparator])
             let stable = isStableChannel(String(channelKey[channelKey.index(after: channelSeparator)...]))
             let filled = bareFromInstalled[bundleID]
             if (versions[bundleID] == nil && filled == nil) || (filled == false && stable) {
-                versions[bundleID] = marketing
+                versions[bundleID] = target
                 bareFromInstalled[bundleID] = stable
             }
         }
@@ -1879,7 +1880,9 @@ public enum Verify {
                     ?? app.releaseChannel
                 out["vendor:\(bundleID):\(channel.rawValue)"] = InstalledVersion(
                     marketing: app.shortVersion, build: app.buildVersion,
-                    vendorBuild: app.vendorBuildVersion)
+                    vendorBuild: app.vendorBuildVersion,
+                    changelogTarget: ChangelogRecipeSelection.targetVersion(
+                        for: UpdateResult(app: app, remote: nil, status: .unknown)))
             }
             return out
         }

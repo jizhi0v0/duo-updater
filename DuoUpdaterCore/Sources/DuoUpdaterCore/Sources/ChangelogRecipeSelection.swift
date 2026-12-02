@@ -51,6 +51,9 @@ public enum ChangelogRecipeSelection {
 
     /// Lookup, fetching and caching must all use the same version window.
     public static func targetVersion(for result: UpdateResult) -> String? {
+        if !result.hasUpdate, result.app.recipeBundleID?.lowercased() == com_yourcompany_AmneziaVPN.bundleID.lowercased() {
+            return com_yourcompany_AmneziaVPN.installedReleaseTag(for: result.app)
+        }
         // The Antinote beta embeds the stable feed. An older stable answer may be
         // retained on an up-to-date row; use the installed beta for selection and caching.
         if !result.hasUpdate,

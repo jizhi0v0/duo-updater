@@ -545,6 +545,8 @@ public struct ChangelogRecipe: Codable, Sendable {
         /// contributors:**` paragraph. That block lists every contributor's pull
         /// requests and is credits, not notes; `gitHubReleases` would keep it.
         case opencodeReleases
+        /// Naarak’s versioned iCollections release notes, published as a single RTF document.
+        case iCollectionsRTF
         /// Maestro's GitHub releases list, read as `gitHubReleases` reads one
         /// after `MaestroReleaseNotes.normalized` rewrites each body: its
         /// headline changes are paragraphs under a heading that names the

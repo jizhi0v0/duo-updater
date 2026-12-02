@@ -4,9 +4,10 @@ import Foundation
 /// update lookup has not answered or has failed.
 public enum ChangelogRecipeSelection {
     public static func recipe(for result: UpdateResult) -> ChangelogRecipe? {
+        let channel = com_chabomakers_Antinote.needsBetaNotes(result) ? .beta : result.effectiveReleaseChannel
         guard !result.app.isMASApp, result.remote?.appStore == nil,
               let recipe = ChangelogRecipeRegistry.recipe(
-                forBundleID: result.app.recipeBundleID, channel: result.effectiveReleaseChannel,
+                forBundleID: result.app.recipeBundleID, channel: channel,
                 version: targetVersion(for: result))
                 ?? editionRecipe(for: result)
         else { return nil }

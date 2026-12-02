@@ -12,7 +12,7 @@ struct BrewChangelogDocument {
 /// GitHub Releases metadata. The formula service owns requests and caching.
 enum BrewCLIChangelog: String {
     case curl, go, exiftool, nmap, mtr, upx, mitmproxy
-    case bun, ffmpeg, tmux
+    case bun, ffmpeg, tmux, youtype
     case glib, pango, librsvg, wget, potrace, automake, poppler, iperf, inetutils
     case cmake, imagemagick, zig, openJDK
     case gdkPixbuf = "gdk-pixbuf"
@@ -21,7 +21,7 @@ enum BrewCLIChangelog: String {
 
     var kind: BrewOutdatedFormula.Kind {
         switch self {
-        case .androidPlatformTools, .mitmproxy: return .cask
+        case .androidPlatformTools, .mitmproxy, .youtype: return .cask
         default: return .formula
         }
     }
@@ -89,6 +89,13 @@ enum BrewCLIChangelog: String {
                 like: #"<h3\s+class="nmap-version">\s*Nmap "# + exact
                     + #"\s*\[(?<date>[^\]]+)\].*?</h3>(?<body>.*?)(?=<h3\b|</body>)"#,
                 items: [Self.listItem])
+        case .youtype:
+            // Despite its extension, this is a plain-text history with bullet lines.
+            return recipe(
+                "https://raw.githubusercontent.com/freefelt/YouType/main/ReleaseNotes.html",
+                page: "https://github.com/freefelt/YouType/blob/main/ReleaseNotes.html", version: version,
+                like: #"(?m)^YouType "# + exact + #"[ \t]*\r?$\n(?<body>.*?)(?=^YouType [0-9]|\z)"#,
+                items: [#"(?m)^•[ \t]+(?<item>[^\r\n]+)"#], html: false)
         case .androidPlatformTools:
             return recipe(
                 "https://developer.android.com/tools/releases/platform-tools?hl=en", version: version,

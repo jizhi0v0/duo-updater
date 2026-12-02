@@ -147,6 +147,17 @@ struct ChangelogRecipeSelectionTests {
         #expect(ChangelogRecipeSelection.fallbackPage(for: checking) == .withheld)
     }
 
+    @Test func iconComposerStandaloneAndBundledCopiesUseApplesSection() throws {
+        let page = try #require(URL(string: "https://developer.apple.com/documentation/xcode-release-notes/xcode-27-release-notes#Icon-Composer"))
+        for version in ["1.2", "27.2"] {
+            let installed = app(store: false, bundleID: "com.apple.IconComposer", version: version)
+            let result = UpdateResult(app: installed, remote: nil, status: .unknown)
+            #expect(ChangelogRecipeSelection.recipe(for: result) == nil)
+            #expect(ChangelogRecipeSelection.fallbackPage(for: result) == .fromCatalog(page))
+            #expect(ChangelogURLPolicy.displayable(page) == page)
+        }
+    }
+
     /// When a catalog page and recipe overlap, recheck the vendor page's
     /// distribution in `fallbackPage`. SwiftVM's page covers the Developer ID
     /// distributions that use its Stable and Beta Sparkle feeds.
@@ -159,7 +170,7 @@ struct ChangelogRecipeSelectionTests {
         #expect(catalog.intersection(recipes) == [
             "app.chatwise", "com.electron.ollama", "com.longbridge.app.desktop",
             "com.mitchellh.ghostty", "com.privateinternetaccess.vpn", "com.robinebers.openusage",
-            "com.swiftvm.app", "net.imput.helium",
+            "com.swiftvm.app", "net.imput.helium", "org.pqrs.karabiner-elements.settings",
         ], "The catalog/recipe overlap moved. Re-read ChangelogRecipeSelection.fallbackPage: a new entry here is a vendor page that a store copy could reach through the web view.")
         // The case the whole change is about has no catalog entry, so it lands on
         // "No release notes" rather than a vendor page. If this ever gains one,

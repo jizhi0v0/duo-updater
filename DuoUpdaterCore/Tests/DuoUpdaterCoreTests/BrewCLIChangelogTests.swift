@@ -14,6 +14,14 @@ struct BrewCLIChangelogTests {
     // Slices of the official release documents. Adjacent sections exercise
     // the version boundary, including the nested and unclosed HTML lists.
     static let samples: [Sample] = [
+        .init(package: .youtype, version: "0.7.3", date: nil,
+              items: ["some minor changes"], document: """
+              YouType 0.7.3
+              • some minor changes
+
+              YouType 0.7.2
+              • some fixes and impovements
+              """),
         .init(package: .bun, version: "1.4.4", date: "22 Oct 2026",
               items: ["Bun fmt & faster shell startup."], document: """
               <item>
@@ -235,6 +243,12 @@ struct BrewCLIChangelogTests {
     }
 
     @Test func routesOnlyTheSupportedCasks() {
+        for name in ["kamillobinski/thock/thock", "pearcleaner", "roversx/tap/launchnext", "youtype"] {
+            #expect(BrewFormulaReleaseService.hasCaskNotes(for: name))
+        }
+        for name in ["thock", "launchnext", "other/tap/thock", "other/tap/pearcleaner", "other/tap/youtype"] {
+            #expect(!BrewFormulaReleaseService.hasCaskNotes(for: name))
+        }
         #expect(BrewFormulaReleaseService.hasCaskNotes(for: "android-platform-tools"))
         #expect(BrewFormulaReleaseService.hasCaskNotes(for: "mitmproxy"))
         #expect(!BrewFormulaReleaseService.hasCaskNotes(for: "curl"))

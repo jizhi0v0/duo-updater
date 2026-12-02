@@ -600,7 +600,7 @@ struct WorkbenchWindowView: View {
         }
         .onChange(of: lists.hasCLI) { _, _ in
             guard sidebarTab == .cli, selectionTab != shownTab(lists) else { return }
-            switchTab(to: .cli, using: lists)
+            switchTab(to: .cli, using: lists, focusList: listFocus != nil)
         }
         // A row can leave the list without the keyboard touching it: ignoring the
         // selected app takes it out (Settings manages it now), and a search can stop
@@ -1013,7 +1013,7 @@ struct WorkbenchWindowView: View {
     /// Entering a tab sets which pane the detail opens on, and moves the selection
     /// into the tab's own list when it is not already there — a detail pane showing
     /// an app the visible list does not contain reads as a bug.
-    private func switchTab(to tab: SidebarTab, using drawnLists: SidebarLists? = nil, selecting requestedID: String? = nil) {
+    private func switchTab(to tab: SidebarTab, using drawnLists: SidebarLists? = nil, selecting requestedID: String? = nil, focusList: Bool = true) {
         // A CLI request may arrive while there is no CLI inventory. Keep the
         // requested tab and the tab owning the visible selection distinct.
         sidebarTab = tab
@@ -1048,7 +1048,7 @@ struct WorkbenchWindowView: View {
                     cliRevealAnchor = nil
                     cliRevealRequest += 1
                 }
-                listFocus = shownTab(lists)
+                if focusList { listFocus = visibleTab }
                 return
             }
             selection = outgoing
@@ -1057,7 +1057,7 @@ struct WorkbenchWindowView: View {
         if let current = selection, ids.contains(current) { return }
         selection = ids.first
         detailSelection = selection
-        listFocus = shownTab(lists)
+        if focusList { listFocus = visibleTab }
     }
 
     /// A tab's selectable rows, in the order its list draws them: what the arrow

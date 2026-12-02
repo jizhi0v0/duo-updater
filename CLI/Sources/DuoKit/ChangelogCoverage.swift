@@ -71,6 +71,8 @@ enum ChangelogCoverage {
             "Sparkle appcast ships inline HTML notes for every item, so the page is never shown",
         "dev.warp.Warp-Dev":
             "the dev track publishes no notes: its channel_versions.json entry is a placeholder",
+        "e.amneziavpn":
+            "the legacy macOS app reports placeholder version 1.0 (build 1.0.0), so only the release history can be linked",
         "im.riot.nightly":
             "nightly build stamps (YYYYMMDDNN) have no tag or notes of their own",
         "net.librewolf.librewolf":

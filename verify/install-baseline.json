@@ -42,6 +42,18 @@
       "consecutiveInstallTransient" : 0,
       "sweepsSinceComment" : 0
     },
+    "install:electron:com.alibaba-cloud.client:stable:legacy" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
+    "install:electron:com.alibaba-cloud.client:stable:production" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
     "install:electron:com.deepseek.dsh:stable" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
@@ -216,6 +228,12 @@
       "consecutiveInstallTransient" : 0,
       "sweepsSinceComment" : 0
     },
+    "install:github:MohtashamMurshid\/flick:stable" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
     "install:github:Molunerfinn\/PicGo:stable" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
@@ -229,6 +247,12 @@
       "sweepsSinceComment" : 0
     },
     "install:github:MuhammedKalkan\/OpenLens:stable" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
+    "install:github:OpenMouse-Project\/Desktop:stable" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
@@ -1244,6 +1268,12 @@
       "consecutiveInstallTransient" : 0,
       "sweepsSinceComment" : 0
     },
+    "install:github:s1dashu\/quiet-md:stable" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
     "install:github:schuyler\/macdown3000:stable" : {
       "closedAt" : "2026-11-14T21:45:40Z",
       "consecutiveActionable" : 0,
@@ -2091,14 +2121,14 @@
       "sweepsSinceComment" : 0
     },
     "install:vendor:app.getmoshi.desktop.tauri:stable" : {
-      "consecutiveActionable" : 42,
+      "consecutiveActionable" : 43,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 1167,
       "lastCommentedAt" : "2026-11-29T15:17:17Z",
       "lastSignature" : "inventoryEntryMissing: a previously trac",
       "previousSignature" : "inventoryEntryMissing: a previously trac",
-      "sweepsSinceComment" : 3
+      "sweepsSinceComment" : 4
     },
     "install:vendor:app.getmoshi.desktop:stable" : {
       "consecutiveActionable" : 0,
@@ -2384,9 +2414,10 @@
     },
     "install:vendor:com.google.android.studio:beta" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-02T10:01:07Z",
+      "sweepsSinceComment" : 1
     },
     "install:vendor:com.google.android.studio:canary" : {
       "consecutiveActionable" : 0,
@@ -2684,6 +2715,12 @@
       "consecutiveInstallTransient" : 0,
       "sweepsSinceComment" : 0
     },
+    "install:vendor:com.quark.clouddrive.desktop:stable" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
     "install:vendor:com.raycast.macos:stable:v1" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
@@ -2923,14 +2960,14 @@
       "sweepsSinceComment" : 0
     },
     "install:vendor:com.youqu.todesk.mac:stable" : {
-      "consecutiveActionable" : 18,
+      "consecutiveActionable" : 19,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 2201,
       "lastCommentedAt" : "2026-12-01T08:42:20Z",
       "lastSignature" : "install.content",
       "previousSignature" : "install.content",
-      "sweepsSinceComment" : 0
+      "sweepsSinceComment" : 1
     },
     "install:vendor:com.zarifpour.superconductor:nightly" : {
       "consecutiveActionable" : 0,
@@ -3320,5 +3357,5 @@
     }
   },
   "schemaVersion" : 1,
-  "updatedAt" : "2026-12-01T09:00:04Z"
+  "updatedAt" : "2026-12-02T10:01:08Z"
 }

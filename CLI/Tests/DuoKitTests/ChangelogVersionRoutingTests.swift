@@ -8,7 +8,7 @@ import DuoUpdaterCore
     @Test func installedFallbackUsesTheSameBuildSpecificTagAsTheDetailsPane() {
         let id = "com.yourcompany.AmneziaVPN"
         let installed = ["vendor:\(id):stable": InstalledVersion(
-            marketing: "5.1.1", build: "10", vendorBuild: nil, changelogTarget: "5.1.1.10")]
+            marketing: "5.1.1", build: "10", vendorBuild: nil)]
         let versions = Verify.changelogVersions(known: [:], installed: installed)
         #expect(versions[id] == "5.1.1.10")
         #expect(versions["\(id):stable"] == "5.1.1.10")

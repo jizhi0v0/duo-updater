@@ -3,7 +3,7 @@ import Testing
 @testable import DuoUpdaterCore
 
 struct AmneziaVPNChangelogRecipeTests {
-    private func installed(_ bundleID: String = "com.yourcompany.AmneziaVPN", _ version: String, _ build: String) -> InstalledApp {
+    private func installed(_ bundleID: String, _ version: String, _ build: String?) -> InstalledApp {
         InstalledApp(name: "AmneziaVPN", bundleID: bundleID, shortVersion: version, buildVersion: build,
                      path: URL(fileURLWithPath: "/Applications/AmneziaVPN.app"), isMASApp: false, sparkleFeedURL: nil)
     }
@@ -20,6 +20,23 @@ struct AmneziaVPNChangelogRecipeTests {
         let offered = UpdateResult(app: installed("com.yourcompany.AmneziaVPN", "5.1.0", "6"), remote: remote,
                                    status: .updateAvailable(latest: "5.1.1.10"))
         #expect(ChangelogRecipeSelection.targetVersion(for: offered) == "5.1.1.10")
+    }
+
+    @Test func onlyFourPartTargetsGetATagPage() {
+        let id = "com.yourcompany.AmneziaVPN"
+        for build in [nil, "5.1.1", "beta"] as [String?] {
+            let local = UpdateResult(app: installed(id, "5.1.1", build), remote: nil, status: .unknown)
+            let remote = RemoteVersion(shortVersion: "5.1.1", version: build, downloadURL: nil, sourceName: "Vendor")
+            let offered = UpdateResult(app: installed(id, "5.0.0", "5"), remote: remote,
+                                       status: .updateAvailable(latest: "5.1.1"))
+            for row in [local, offered] {
+                #expect(ChangelogRecipeSelection.targetVersion(for: row) == nil)
+                #expect(ChangelogRecipeSelection.recipe(for: row) == nil)
+                #expect(ChangelogRecipeSelection.fallbackPage(for: row).url?.lastPathComponent == "releases")
+            }
+        }
+        #expect(ChangelogRecipeSelection.installedTargetVersion(bundleID: id, shortVersion: "5.1.1.9",
+                                                                 buildVersion: "8") == "5.1.1.9")
     }
 
     @Test func placeholderPlistsOpenTheOfficialHistory() {

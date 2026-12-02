@@ -19,19 +19,23 @@ enum com_yourcompany_AmneziaVPN {
                 itemPatterns: [#"<(?:li\b[^>]*|p)>(?!<strong>Full Changelog</strong>)(?<item>.*?)</(?:li|p)>"#],
                 maxEntries: 1,
                 sourceTemplate: releases.absoluteString + "/tag/{version}",
-                headingPattern: #"<h3>(?<heading>[^<]+)</h3>"#,
-                minimumAppVersion: "4.8.8.3"),
+                headingPattern: #"<h3>(?<heading>[^<]+)</h3>"#),
         ],
         changelogPages: [
             bundleID.lowercased(): releases,
             "e.amneziavpn": releases,
         ])
 
-    /// The PKG splits a release tag between its marketing version and build number.
-    static func installedReleaseTag(for app: InstalledApp) -> String? {
-        guard let version = app.shortVersion, version.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil,
-              let build = app.buildVersion, build.wholeMatch(of: /[0-9]+/) != nil
-        else { return app.shortVersion }
+    static func matches(_ id: String?) -> Bool {
+        id?.caseInsensitiveCompare(bundleID) == .orderedSame
+    }
+
+    /// A tag may arrive complete or split between marketing version and build.
+    static func releaseTag(version: String?, build: String?) -> String? {
+        guard let version else { return nil }
+        if version.wholeMatch(of: /[0-9]+(?:\.[0-9]+){3}/) != nil { return version }
+        guard version.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil,
+              let build, build.wholeMatch(of: /[0-9]+/) != nil else { return nil }
         return "\(version).\(build)"
     }
 }

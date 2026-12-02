@@ -10,4 +10,4 @@ GitHub 的版本页将安装说明放在 “Version differences”，真正的�
 
 ## 夜扫覆盖
 
-`changelog:com.yourcompany.AmneziaVPN:-:4.8.8.3+` 随 changelog 注册表枚举。模板需要四段目标版本。无安装副本的 runner 没有该应用的版本探针或 GitHub 检测规则，`--no-installed` 扫描会显式跳过；该扫描不验证逐标签页面。变更日志不引入安装或身份监控。
+`changelog:com.yourcompany.AmneziaVPN:-` 随 changelog 注册表枚举。模板需要四段目标版本。无安装副本的 runner 没有该应用的版本探针或 GitHub 检测规则，`--no-installed` 扫描会显式跳过；该扫描不验证逐标签页面。变更日志不引入安装或身份监控。

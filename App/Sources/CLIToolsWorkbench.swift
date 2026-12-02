@@ -1118,11 +1118,37 @@ struct CLIToolDetailPane: View {
 
 // MARK: - Release notes
 
+/// Let the sidebar selection and detail header draw before a cache hit lays out
+/// the rich-text notes. Scheduling from the load task can still join their
+/// first layout pass. A hidden or replaced pane never needs to render its notes.
+private struct FirstPaneDraw: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> View {
+        let view = View()
+        view.afterDraw = action
+        return view
+    }
+
+    func updateNSView(_ view: View, context: Context) {}
+
+    final class View: NSView {
+        var afterDraw: (() -> Void)?
+
+        override func draw(_ dirtyRect: NSRect) {
+            guard let action = afterDraw else { return }
+            afterDraw = nil
+            DispatchQueue.main.async(execute: action)
+        }
+    }
+}
+
 /// A tool's release notes from its provider, cut to what one install's reader
 /// wants (`CLIToolChangelog.relevant`) and drawn by the same view as every other
 /// changelog, with their own version marked in the rail. The fetched document is
 /// kept for the session by `CLIToolsModel.releaseNotes`.
 private struct CLIToolReleaseNotesView: View {
+    @Environment(\.isEnabled) private var isEnabled
     let status: CLIToolStatus
     let cli: CLIToolsModel
     /// A version clicked in the pane's Compatibility row
@@ -1139,19 +1165,27 @@ private struct CLIToolReleaseNotesView: View {
         case failed(String, cursorRevision: Int?)
     }
     @State private var state: LoadState = .loading
+    @State private var didDrawPane = false
     @State private var refreshRevision = 0
     @State private var forceNextLoad = false
 
     var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // Refresh and version changes both replace the pane's in-flight load.
-            .task(id: "\(status.releaseNotesKey)|\(installed ?? "")|\(latest ?? "")|\(refreshRevision)") {
-                guard !Task.isCancelled else { return }
-                let force = forceNextLoad
-                forceNextLoad = false
-                await load(force: force)
+        Group {
+            if didDrawPane {
+                content
+            } else {
+                FirstPaneDraw { didDrawPane = true }
+                    .accessibilityHidden(true)
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Leaving the tab cancels its read. On return, revalidate even a retained pane.
+        .task(id: "\(status.releaseNotesKey)|\(installed ?? "")|\(latest ?? "")|\(refreshRevision)|\(isEnabled)") {
+            guard isEnabled, !Task.isCancelled else { return }
+            let force = forceNextLoad
+            forceNextLoad = false
+            await load(force: force)
+        }
     }
 
     @ViewBuilder

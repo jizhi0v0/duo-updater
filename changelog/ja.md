@@ -2,6 +2,12 @@
 
 このページは `CHANGELOG.md` の日本語訳です。英語版が権威あるバージョンであり、ここに記載されていないバージョンは自動的に英語版へフォールバックします。
 
+## 0.5.37
+
+**Workbench がタブごとに選択した行を記憶し、CLI タブへの切り替えも速くなりました。**
+
+**AmneziaVPN、Photoshop、Lightroom、Antinote、Karabiner-Elements、iCollections のリリースノートを確認できます。** Icon Composer から Apple のリリースノートを開けます。Homebrew の Thock、Pearcleaner、LaunchNext、YouType の項目にもリリースノートを表示します。
+
 ## 0.5.36
 
 **DuoUpdater でスタンドアロン版の Lore CLI と Gemini API CLI の更新を確認し、インストールできるようになりました。** 公式リリースノートは Workbench で確認できます。

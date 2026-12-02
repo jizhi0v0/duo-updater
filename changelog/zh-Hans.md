@@ -2,6 +2,12 @@
 
 本文档是 CHANGELOG.md 的简体中文翻译。英文版本是权威参考。未在本文档中列出的版本将自动回退至英文显示。
 
+## 0.5.37
+
+**Workbench 会记住每个标签页选中的行，切换到 CLI 页也更快。**
+
+**现在可以查看 AmneziaVPN、Photoshop、Lightroom、Antinote、Karabiner-Elements 和 iCollections 的更新日志。** Icon Composer 提供 Apple 官方发布说明链接。Thock、Pearcleaner、LaunchNext 和 YouType 的 Homebrew 条目也能显示更新日志。
+
 ## 0.5.36
 
 **DuoUpdater 现在可以检查并安装独立版 Lore CLI 和 Gemini API CLI 的更新。** 在 Workbench 中可查看官方发布说明。

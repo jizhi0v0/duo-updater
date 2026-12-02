@@ -2,6 +2,12 @@
 
 Esta es la traducción al español del archivo CHANGELOG.md. La versión en inglés es la autoridad en caso de discrepancias. Los números de versión no incluidos aquí se mostrarán automáticamente en inglés en la ventana de Novedades.
 
+## 0.5.37
+
+**Workbench recuerda la fila seleccionada en cada pestaña y abre más rápido la pestaña CLI.**
+
+**Ya puedes consultar las notas de versión de AmneziaVPN, Photoshop, Lightroom, Antinote, Karabiner-Elements e iCollections.** Icon Composer enlaza a las notas de Apple. Las entradas de Homebrew para Thock, Pearcleaner, LaunchNext y YouType también muestran notas de versión.
+
 ## 0.5.36
 
 **DuoUpdater ahora busca e instala actualizaciones de las versiones independientes de Lore CLI y Gemini API CLI.** Puedes consultar sus notas oficiales en Workbench.

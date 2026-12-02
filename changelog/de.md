@@ -2,6 +2,12 @@
 
 Dies ist eine deutsche Übersetzung von `CHANGELOG.md`. Die englische Fassung ist maßgeblich; frühere Versionen, die hier nicht aufgeführt sind, fallen automatisch auf Englisch zurück.
 
+## 0.5.37
+
+**Workbench merkt sich die ausgewählte Zeile in jedem Tab und öffnet den CLI-Tab schneller.**
+
+**Versionshinweise für AmneziaVPN, Photoshop, Lightroom, Antinote, Karabiner-Elements und iCollections sind jetzt verfügbar.** Icon Composer verlinkt auf die Versionshinweise von Apple. Auch die Homebrew-Einträge für Thock, Pearcleaner, LaunchNext und YouType zeigen Versionshinweise an.
+
 ## 0.5.36
 
 **DuoUpdater sucht jetzt nach Updates für die eigenständige Lore CLI und Gemini API CLI und installiert sie.** Die offiziellen Versionshinweise stehen in Workbench.

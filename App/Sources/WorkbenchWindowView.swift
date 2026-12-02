@@ -600,7 +600,7 @@ struct WorkbenchWindowView: View {
         }
         .onChange(of: lists.hasCLI) { _, _ in
             guard sidebarTab == .cli, selectionTab != shownTab(lists) else { return }
-            switchTab(to: .cli, using: lists, focusList: listFocus != nil)
+            switchTab(to: .cli, using: lists, inventoryChanged: true)
         }
         // A row can leave the list without the keyboard touching it: ignoring the
         // selected app takes it out (Settings manages it now), and a search can stop
@@ -1013,7 +1013,7 @@ struct WorkbenchWindowView: View {
     /// Entering a tab sets which pane the detail opens on, and moves the selection
     /// into the tab's own list when it is not already there — a detail pane showing
     /// an app the visible list does not contain reads as a bug.
-    private func switchTab(to tab: SidebarTab, using drawnLists: SidebarLists? = nil, selecting requestedID: String? = nil, focusList: Bool = true) {
+    private func switchTab(to tab: SidebarTab, using drawnLists: SidebarLists? = nil, selecting requestedID: String? = nil, inventoryChanged: Bool = false) {
         // A CLI request may arrive while there is no CLI inventory. Keep the
         // requested tab and the tab owning the visible selection distinct.
         if sidebarTab == .cli && tab != .cli {
@@ -1038,6 +1038,7 @@ struct WorkbenchWindowView: View {
         // The list that held the keyboard stays alive, hidden and out of the key
         // loop, so the keyboard moves to the one now on screen.
         if listFocus != nil { listFocus = shownTab(lists) }
+        let focusList = !inventoryChanged || listFocus != nil
         let outgoing = selection
         // Some groups open for their selected row. Resolve the order with the
         // restored selection so returning to a temporarily opened group works.
@@ -1045,7 +1046,8 @@ struct WorkbenchWindowView: View {
             selection = previous
             if selectableIDs(visibleTab, lists).contains(previous) {
                 detailSelection = previous
-                if visibleTab == .cli {
+                let pendingReveal = cliRevealRequest != cliRevealHandled || uncheckedRevealRequest != uncheckedRevealHandled
+                if visibleTab == .cli && !(inventoryChanged && pendingReveal) {
                     cliRevealTarget = previous
                     cliRevealAnchor = nil
                     cliRevealRequest += 1

@@ -100,7 +100,7 @@ struct WorkbenchWindowView: View {
     @State private var cliRevealTarget = Self.homebrewHeaderID
     /// Where that target lands: a header at the list's top, a tool's row in its
     /// middle, with its group's header above it.
-    @State private var cliRevealAnchor: UnitPoint = .top
+    @State private var cliRevealAnchor: UnitPoint? = .top
     /// Whether the user keeps the CLI tab's Homebrew group open. Remembered across
     /// launches, like the changelog layout; closed until they open it. What else
     /// opens the group, and why that never writes here: `HomebrewGroupState`.
@@ -658,10 +658,8 @@ struct WorkbenchWindowView: View {
             searchText = ""
         }
         // Every app row is on the Apps tab, Homebrew-updated ones included. The
-        // requested row is selected before switching so that it stays selected.
-        defer { switchTab(to: .apps) }
-        selection = id
-        detailSelection = id
+        // explicit selection takes precedence over the default for that tab.
+        switchTab(to: .apps, selecting: id)
         // Selected is not the same as seen: the row may be below the fold, or on
         // the tab the request just left.
         appRevealTarget = id
@@ -1009,12 +1007,17 @@ struct WorkbenchWindowView: View {
     /// Entering a tab sets which pane the detail opens on, and moves the selection
     /// into the tab's own list when it is not already there — a detail pane showing
     /// an app the visible list does not contain reads as a bug.
-    private func switchTab(to tab: SidebarTab, using drawnLists: SidebarLists? = nil) {
+    private func switchTab(to tab: SidebarTab, using drawnLists: SidebarLists? = nil, selecting requestedID: String? = nil) {
+        // Capture the outgoing tool before an app deep link replaces its selection.
+        if sidebarTab == .cli, tab != .cli { lastCLITool = selectedCLITool?.toolID }
+        if let requestedID {
+            selection = requestedID
+            detailSelection = requestedID
+        }
         guard sidebarTab != tab else { return }
         // Commit the list and its detail together so the new tab never lays out
         // against the previous tab's selection. A deep link may have cleared a
         // search, so it resolves its lists after applying that change.
-        if sidebarTab == .cli { lastCLITool = selectedCLITool?.toolID }
         sidebarTab = tab
         let lists = drawnLists ?? sidebarLists
         detailMode = tab == .rollback ? .bundleDiff : .releaseNotes
@@ -1030,6 +1033,9 @@ struct WorkbenchWindowView: View {
         // reveals resolve fresh lists and keep their own selection rules.
         if tab == .cli, drawnLists != nil, let previous = lastCLITool?.tag, ids.contains(previous) {
             selection = previous
+            cliRevealTarget = previous
+            cliRevealAnchor = nil  // Scroll only as far as needed to show the retained row.
+            cliRevealRequest += 1
         } else {
             selection = ids.first
         }

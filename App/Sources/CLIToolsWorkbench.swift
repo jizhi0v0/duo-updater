@@ -779,6 +779,7 @@ struct ClaudeCodeDetailPane: View {
             // for by it, like every other tool's.
             if let shared = cli.status(CLIToolID(kind: .claudeCode, path: status.install.path)) {
                 CLIToolReleaseNotesView(status: shared, cli: cli, breakingJump: breakingJump)
+                    .id(shared.workbenchNotesIdentity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -962,6 +963,7 @@ struct CLIToolDetailPane: View {
                 .frame(maxWidth: 640, alignment: .topLeading)
             Divider()
             CLIToolReleaseNotesView(status: status, cli: cli, breakingJump: breakingJump)
+                .id(status.workbenchNotesIdentity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // A click on another install's versions says nothing about this one's notes.
@@ -1117,6 +1119,11 @@ struct CLIToolDetailPane: View {
 }
 
 // MARK: - Release notes
+
+private extension CLIToolStatus {
+    /// A retained pane can reuse its reading position while it describes the same releases.
+    var workbenchNotesIdentity: [String?] { [releaseNotesKey, installedVersion, latestVersion] }
+}
 
 /// Let the sidebar selection and detail header draw before a cache hit lays out
 /// the rich-text notes. Scheduling from the load task can still join their

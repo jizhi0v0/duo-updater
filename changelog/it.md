@@ -2,6 +2,12 @@
 
 Questa è la traduzione di `CHANGELOG.md`. In caso di differenze fa fede la versione inglese. Le versioni non elencate qui vengono mostrate automaticamente in inglese.
 
+## 0.5.37
+
+**Workbench ricorda la riga selezionata in ogni scheda e apre più rapidamente la scheda CLI.**
+
+**Ora puoi leggere le note di rilascio di AmneziaVPN, Photoshop, Lightroom, Antinote, Karabiner-Elements e iCollections.** Icon Composer rimanda alle note di rilascio di Apple. Anche le voci Homebrew di Thock, Pearcleaner, LaunchNext e YouType mostrano le note di rilascio.
+
 ## 0.5.36
 
 **DuoUpdater ora cerca e installa gli aggiornamenti delle versioni autonome di Lore CLI e Gemini API CLI.** Le note di rilascio ufficiali sono disponibili in Workbench.

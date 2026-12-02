@@ -2,6 +2,12 @@
 
 本文件是 CHANGELOG.md 的繁體中文翻譯，以英文版為準。本文件中未列出的版本會自動改以英文顯示。
 
+## 0.5.37
+
+**Workbench 會記住各分頁選取的項目，切換到 CLI 分頁也更快。**
+
+**現在可以查看 AmneziaVPN、Photoshop、Lightroom、Antinote、Karabiner-Elements 和 iCollections 的更新記錄。** Icon Composer 提供 Apple 官方版本說明的連結。Thock、Pearcleaner、LaunchNext 和 YouType 的 Homebrew 項目也會顯示版本說明。
+
 ## 0.5.36
 
 **DuoUpdater 現在可以檢查並安裝獨立版 Lore CLI 和 Gemini API CLI 的更新。** 在 Workbench 中可查看官方發行說明。

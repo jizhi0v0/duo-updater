@@ -19,6 +19,12 @@ release note is debugging our code:
 
 Versions before 0.3.80 are the old long-form style; leave them as shipped.
 
+## 0.5.37
+
+**Workbench remembers the selected row in each tab and opens the CLI tab faster.**
+
+**Read release notes for AmneziaVPN, Photoshop, Lightroom, Antinote, Karabiner-Elements, and iCollections.** Icon Composer links to Apple’s release notes. The Homebrew entries for Thock, Pearcleaner, LaunchNext, and YouType also show release notes.
+
 ## 0.5.36
 
 **DuoUpdater now checks for and installs updates to the standalone Lore CLI and Gemini API CLI.** View their official release notes in Workbench.

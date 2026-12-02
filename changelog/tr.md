@@ -2,6 +2,12 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## 0.5.37
+
+**Workbench her sekmede seçili satırı hatırlıyor ve CLI sekmesini daha hızlı açıyor.**
+
+**AmneziaVPN, Photoshop, Lightroom, Antinote, Karabiner-Elements ve iCollections için sürüm notlarını okuyabilirsiniz.** Icon Composer, Apple’ın sürüm notlarına bağlantı verir. Thock, Pearcleaner, LaunchNext ve YouType için Homebrew kayıtlarında da sürüm notları gösterilir.
+
 ## 0.5.36
 
 **DuoUpdater artık bağımsız Lore CLI ve Gemini API CLI için güncellemeleri bulup yükleyebiliyor.** Resmî sürüm notlarını Workbench’te okuyabilirsiniz.

@@ -551,6 +551,9 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## 仅迁出历史（未审计）
 
+- [ ] [**Antinote**](com-chabomakers-Antinote.md) · `com.chabomakers.Antinote` — 官网两条更新日志及 Setapp 版本
+- [ ] [**iCollections**](com-naarak-Collections.md) · `com.naarak.Collections` — 官网 RTF、直装版与商店版身份
+
 - [ ] [**Lens**](com-electron-kontena-lens.md) · `com.electron.kontena-lens` — 仅记录本次 DMG→ZIP 包身份、生产安装与启动验证；未完成全量应用审计
 - [ ] [**draw.io**](com-jgraph-drawio-desktop.md) · `com.jgraph.drawio.desktop` — 仅记录本次 DMG→ZIP 包身份、生产安装与启动验证；未完成全量应用审计
 - [ ] [**Cherry Studio**](com-kangfenmao-CherryStudio.md) · `com.kangfenmao.CherryStudio` — 仅记录本次 DMG→ZIP 包身份、生产安装与启动验证；未完成全量应用审计
@@ -568,6 +571,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [ ] [**Shottr**](cc-ffitch-shottr.md) · `cc.ffitch.shottr` — 仅迁出历史：`latestVersion` 当时的值、changelog 页结构实测
 - [ ] [**1Password**](com-1password-1password.md) · `com.1password.1password` — 仅迁出历史：一键 zip 的下载核对
 - [ ] [**Pearcleaner**](com-alienator88-Pearcleaner.md) · `com.alienator88.Pearcleaner` — 仅迁出历史：一键 dmg 的签名核对
+- [ ] [**Icon Composer**](com-apple-IconComposer.md) · `com.apple.IconComposer` — 仅迁出历史：独立版与 Xcode 内置版本、官方发布说明的编号
 - [ ] [**Xcode**](com-apple-dt-Xcode.md) · `com.apple.dt.Xcode` — 仅迁出历史：release notes SPA 壳 · 另记 `requires`（索引里每个版本的 macOS 下限，同一版本内不等：27.0 RC 要 26.6、27.0 beta 要 26.4）2026-09-15 实测
 - [ ] [**Bitwarden**](com-bitwarden-desktop.md) · `com.bitwarden.desktop` — GitHub stable OSS 安装包改名及版别防护实测 · 2026-11-20
 - [ ] [**iStat Menus**](com-bjango-istatmenus.md) · `com.bjango.istatmenus` — 仅迁出历史：重发的 zip 里 marketing 不动、只涨 build；改为按 Range 读包内 Info.plist 的版本与 build
@@ -630,6 +634,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [ ] [**LibreOffice**](org-libreoffice-script.md) · `org.libreoffice.script` — 仅迁出历史：镜像重定向的核对、Intel 与架构选择说法的更正、版本段数陷阱的包核对
 - [ ] [**LocalSend**](org-localsend-localsendApp.md) · `org.localsend.localsendApp` — 仅迁出历史：「v1.18.0 是最新 macOS 版本」的更正
 - [ ] [**pgAdmin 4**](org-pgadmin-pgadmin4.md) · `org.pgadmin.pgadmin4` — 仅迁出历史：两段挂载核对、Intel 说法的更正
+- [ ] [**Karabiner-Elements**](org-pqrs-Karabiner-Elements-Settings.md) · `org.pqrs.Karabiner-Elements.Settings` — 仅迁出历史：主 App 的 bundle ID 与 GitHub 发布历史
 - [ ] [**qBittorrent**](org-qbittorrent-qBittorrent.md) · `org.qbittorrent.qBittorrent` — 仅迁出历史：dmg 签名被拒的核对
 - [ ] [**Wine Staging**](org-winehq-wine-staging-wine.md) · `org.winehq.wine-staging.wine` — 仅迁出历史：「`.tar.xz` 解不开」的更正、两条线的版本
 - [ ] [**XQuartz**](org-xquartz-X11.md) · `org.xquartz.X11` — 仅迁出历史：pkg 签名与 `Distribution` 的核对

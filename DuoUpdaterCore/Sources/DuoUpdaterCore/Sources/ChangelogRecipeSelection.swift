@@ -4,10 +4,13 @@ import Foundation
 /// update lookup has not answered or has failed.
 public enum ChangelogRecipeSelection {
     public static func recipe(for result: UpdateResult) -> ChangelogRecipe? {
+        let version = targetVersion(for: result)
+        let isAntinoteBeta = com_chabomakers_Antinote.isBeta(bundleID: result.app.recipeBundleID, version: version)
+        let channel = isAntinoteBeta ? .beta : result.effectiveReleaseChannel
         guard !result.app.isMASApp, result.remote?.appStore == nil,
               let recipe = ChangelogRecipeRegistry.recipe(
-                forBundleID: result.app.recipeBundleID, channel: result.effectiveReleaseChannel,
-                version: targetVersion(for: result))
+                forBundleID: result.app.recipeBundleID, channel: channel,
+                version: version)
                 ?? editionRecipe(for: result)
         else { return nil }
         // A recipe that starts from the feed-resolved page has nothing to parse
@@ -48,7 +51,13 @@ public enum ChangelogRecipeSelection {
 
     /// Lookup, fetching and caching must all use the same version window.
     public static func targetVersion(for result: UpdateResult) -> String? {
-        result.remote?.displayVersion ?? result.app.shortVersion
+        // The Antinote beta embeds the stable feed. An older stable answer may be
+        // retained on an up-to-date row; use the installed beta for selection and caching.
+        if !result.hasUpdate,
+           com_chabomakers_Antinote.isBeta(bundleID: result.app.recipeBundleID, version: result.app.shortVersion) {
+            return result.app.shortVersion
+        }
+        return result.remote?.displayVersion ?? result.app.shortVersion
     }
 
     /// The page the notes pane falls back to — and the header links out to —

@@ -141,8 +141,15 @@ public actor BrewFormulaReleaseService {
         DedicatedNotes(name: name) != nil
     }
 
+    // These casks use bare version tags. Third-party cask rows carry their full tap name.
+    private static let versionTaggedCasks = [
+        "kamillobinski/thock/thock": (owner: "kamillobinski", repo: "thock"),
+        "pearcleaner": (owner: "alienator88", repo: "Pearcleaner"),
+        "roversx/tap/launchnext": (owner: "RoversX", repo: "LaunchNext"),
+    ]
+
     public nonisolated static func hasCaskNotes(for name: String) -> Bool {
-        name == "codex" || DedicatedNotes(name: name)?.supportsCask == true
+        name == "codex" || versionTaggedCasks[name] != nil || DedicatedNotes(name: name)?.supportsCask == true
     }
 
     /// Fetch large archives and multi-request notes only when the user opens them.
@@ -291,6 +298,13 @@ public actor BrewFormulaReleaseService {
             return FormulaRelease(changelog: nil, pageURL: unavailablePage)
         }
         if kind == .cask {
+            if let repo = Self.versionTaggedCasks[name], version.wholeMatch(of: /[0-9]+(?:\.[0-9]+)+/) != nil {
+                let ref = GitHubRef(owner: repo.owner, repo: repo.repo, tag: version)
+                return await githubRelease(ref, version: version, token: token) { body in
+                    guard name == "pearcleaner" else { return body }
+                    return body.replacingOccurrences(of: #"(?m)^- \[x\] "#, with: "- ", options: .regularExpression)
+                }
+            }
             guard name == "codex", CodexRelease.isVersion(version) else {
                 return FormulaRelease(changelog: nil, pageURL: nil)
             }

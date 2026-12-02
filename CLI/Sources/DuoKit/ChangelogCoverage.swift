@@ -33,6 +33,8 @@ enum ChangelogCoverage {
     /// A reason starting with `notWrittenYet` is backlog, not a verdict: a recipe
     /// is possible along the line it names. Delete the line when one lands.
     static let acknowledged: [String: String] = [
+        "com.apple.iconcomposer":
+            "Apple publishes product highlights within Xcode release notes using different version numbers from bundled and standalone copies",
         "com.bjango.istatmenus":
             "the page prints 7.5 for version 7.50, which no pattern can pad; newest entry is a placeholder",
         "com.brave.Browser.beta":

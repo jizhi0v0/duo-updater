@@ -94,6 +94,8 @@ public enum StructuredChangelogDecoder {
             return Changelog(
                 entries: maxEntries.map { Array(sorted.prefix($0)) } ?? sorted,
                 itemSyntax: all.itemSyntax)
+        case .iCollectionsRTF:
+            return com_naarak_Collections.notes(from: body, maxEntries: maxEntries)
         case .opencodeReleases:
             guard let changelog = OpencodeRelease.parseNotes(Data(body.utf8)),
                   !changelog.entries.isEmpty

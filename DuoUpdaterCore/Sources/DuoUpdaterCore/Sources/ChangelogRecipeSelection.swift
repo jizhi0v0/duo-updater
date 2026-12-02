@@ -5,6 +5,9 @@ import Foundation
 public enum ChangelogRecipeSelection {
     public static func recipe(for result: UpdateResult) -> ChangelogRecipe? {
         let version = targetVersion(for: result)
+        // The legacy installer and some PKGs carry placeholder versions. Only open a
+        // per-release page for a known tag; the catalog offers the release history.
+        if version == nil, com_yourcompany_AmneziaVPN.matches(result.app.recipeBundleID) { return nil }
         let isAntinoteBeta = com_chabomakers_Antinote.isBeta(bundleID: result.app.recipeBundleID, version: version)
         let channel = isAntinoteBeta ? .beta : result.effectiveReleaseChannel
         guard !result.app.isMASApp, result.remote?.appStore == nil,
@@ -49,8 +52,24 @@ public enum ChangelogRecipeSelection {
         recipe.acceptedFeedPage(result.remote?.changelogURL)
     }
 
+    /// Version written on the vendor's release page for this installed copy.
+    public static func installedTargetVersion(bundleID: String?, shortVersion: String?, buildVersion: String?) -> String? {
+        if com_yourcompany_AmneziaVPN.matches(bundleID) {
+            return com_yourcompany_AmneziaVPN.releaseTag(version: shortVersion, build: buildVersion)
+        }
+        return shortVersion
+    }
+
     /// Lookup, fetching and caching must all use the same version window.
     public static func targetVersion(for result: UpdateResult) -> String? {
+        if com_yourcompany_AmneziaVPN.matches(result.app.recipeBundleID) {
+            if case .updateAvailable(let latest) = result.status {
+                return com_yourcompany_AmneziaVPN.releaseTag(
+                    version: result.remote?.displayVersion ?? latest, build: result.remote?.version)
+            }
+            return installedTargetVersion(bundleID: result.app.recipeBundleID, shortVersion: result.app.shortVersion,
+                                          buildVersion: result.app.buildVersion)
+        }
         // The Antinote beta embeds the stable feed. An older stable answer may be
         // retained on an up-to-date row; use the installed beta for selection and caching.
         if !result.hasUpdate,

@@ -551,6 +551,10 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## 仅迁出历史（未审计）
 
+- [ ] [**Adobe Lightroom**](com-adobe-lightroomCC.md) · Creative Cloud 桌面版修复记录
+- [ ] [**AmneziaVPN**](com-yourcompany-AmneziaVPN.md) · macOS 发布标签与历史版本标识
+- [ ] [**Adobe Photoshop**](com-adobe-Photoshop.md) · 桌面版分版本发布说明
+
 - [ ] [**Antinote**](com-chabomakers-Antinote.md) · `com.chabomakers.Antinote` — 官网两条更新日志及 Setapp 版本
 - [ ] [**iCollections**](com-naarak-Collections.md) · `com.naarak.Collections` — 官网 RTF、直装版与商店版身份
 

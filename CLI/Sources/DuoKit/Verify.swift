@@ -317,16 +317,17 @@ public enum Verify {
         var bareFromInstalled: [String: Bool] = [:]
         let prefix = "vendor:"
         for (key, value) in installed {
-            guard key.hasPrefix(prefix), let marketing = value.marketing else { continue }
+            guard key.hasPrefix(prefix) else { continue }
             let channelKey = String(key.dropFirst(prefix.count))
-            if versions[channelKey] == nil { versions[channelKey] = marketing }
-
             guard let channelSeparator = channelKey.lastIndex(of: ":") else { continue }
             let bundleID = String(channelKey[..<channelSeparator])
+            guard let target = ChangelogRecipeSelection.installedTargetVersion(
+                bundleID: bundleID, shortVersion: value.marketing, buildVersion: value.build) else { continue }
+            if versions[channelKey] == nil { versions[channelKey] = target }
             let stable = isStableChannel(String(channelKey[channelKey.index(after: channelSeparator)...]))
             let filled = bareFromInstalled[bundleID]
             if (versions[bundleID] == nil && filled == nil) || (filled == false && stable) {
-                versions[bundleID] = marketing
+                versions[bundleID] = target
                 bareFromInstalled[bundleID] = stable
             }
         }

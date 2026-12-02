@@ -170,7 +170,7 @@ struct ChangelogRecipeSelectionTests {
         #expect(catalog.intersection(recipes) == [
             "app.chatwise", "com.electron.ollama", "com.longbridge.app.desktop",
             "com.mitchellh.ghostty", "com.privateinternetaccess.vpn", "com.robinebers.openusage",
-            "com.swiftvm.app", "net.imput.helium", "org.pqrs.karabiner-elements.settings",
+            "com.swiftvm.app", "com.yourcompany.amneziavpn", "net.imput.helium", "org.pqrs.karabiner-elements.settings",
         ], "The catalog/recipe overlap moved. Re-read ChangelogRecipeSelection.fallbackPage: a new entry here is a vendor page that a store copy could reach through the web view.")
         // The case the whole change is about has no catalog entry, so it lands on
         // "No release notes" rather than a vendor page. If this ever gains one,

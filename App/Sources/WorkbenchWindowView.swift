@@ -26,6 +26,9 @@ struct WorkbenchWindowView: View {
     /// for every intermediate row while the user holds ↑/↓ is what froze the window.
     /// Debouncing means we render the detail once, after the selection settles.
     @State private var detailSelection: String?
+    /// The last CLI tool's rendered notes can be expensive to lay out again.
+    /// Keep at most one tool pane while another tab is in front of it.
+    @State private var lastCLITool: CLIToolID?
     /// When the sidebar selection last moved, so the settle below can tell a
     /// deliberate step from a held arrow key.
     @State private var lastSelectionChange = Date.distantPast
@@ -97,7 +100,7 @@ struct WorkbenchWindowView: View {
     @State private var cliRevealTarget = Self.homebrewHeaderID
     /// Where that target lands: a header at the list's top, a tool's row in its
     /// middle, with its group's header above it.
-    @State private var cliRevealAnchor: UnitPoint = .top
+    @State private var cliRevealAnchor: UnitPoint? = .top
     /// Whether the user keeps the CLI tab's Homebrew group open. Remembered across
     /// launches, like the changelog layout; closed until they open it. What else
     /// opens the group, and why that never writes here: `HomebrewGroupState`.
@@ -375,7 +378,7 @@ struct WorkbenchWindowView: View {
     /// The command-line tool install selected, when the selection is one of those
     /// rows (tagged `<kind>:<install path>`, `CLIToolID.tag`).
     private var selectedCLITool: CLIToolStatus? {
-        guard let id = detailSelection else { return nil }
+        guard let id = detailSelection, !id.hasPrefix("/"), !isHomebrewRow(id) else { return nil }
         return model.cliTools.statuses.first { $0.toolID.tag == id }
     }
 
@@ -385,37 +388,44 @@ struct WorkbenchWindowView: View {
             sidebar(lists)
                 .navigationSplitViewColumnWidth(min: 260, ideal: 280, max: 340)
         } detail: {
-            if let selected {
-                detail(for: selected)
-                    .id(selected.id)
-            } else if let formula = selectedFormula(in: lists) {
-                FormulaDetailPane(formula: formula, model: model)
-                    .id(formula.workbenchRowID)
-            } else if let package = selectedUnchecked {
-                BrewUncheckedDetailPane(package: package, lifecycle: model.brewCaskLifecycle(for: package)?.lifecycle)
-                    .id(package.workbenchRowID)
-            } else if let cask = selectedLifecycleCask {
-                BrewLifecycleCaskDetailPane(cask: cask)
-                    .id(cask.workbenchRowID)
-            } else if let update = selectedHomebrewSelfUpdate {
-                HomebrewSelfUpdateDetailPane(update: update, model: model)
-                    .id(Self.homebrewSelfUpdateTag)
-            } else if let status = selectedCLITool {
-                Group {
-                    if case .claudeCode(let claudeCode) = status.detail {
-                        ClaudeCodeDetailPane(status: claudeCode, cli: model.cliTools,
-                                             showsRuntime: model.prefs.showCLIRuntimeTags)
-                    } else {
-                        CLIToolDetailPane(status: status, cli: model.cliTools,
-                                          showsRuntime: model.prefs.showCLIRuntimeTags)
-                    }
+            let currentTool = selectedCLITool
+            let keptTool = sidebarTab == .cli ? nil : lastCLITool.flatMap(model.cliTools.status)
+            ZStack {
+                if let selected {
+                    detail(for: selected)
+                        .id(selected.id)
+                } else if let formula = selectedFormula(in: lists) {
+                    FormulaDetailPane(formula: formula, model: model)
+                        .id(formula.workbenchRowID)
+                } else if let package = selectedUnchecked {
+                    BrewUncheckedDetailPane(package: package, lifecycle: model.brewCaskLifecycle(for: package)?.lifecycle)
+                        .id(package.workbenchRowID)
+                } else if let cask = selectedLifecycleCask {
+                    BrewLifecycleCaskDetailPane(cask: cask)
+                        .id(cask.workbenchRowID)
+                } else if let update = selectedHomebrewSelfUpdate {
+                    HomebrewSelfUpdateDetailPane(update: update, model: model)
+                        .id(Self.homebrewSelfUpdateTag)
+                } else if currentTool == nil {
+                    ContentUnavailableView(
+                        "Select an app",
+                        systemImage: "sidebar.left",
+                        description: Text("Pick an app to read its changelog."))
                 }
-                .id(status.toolID.tag)
-            } else {
-                ContentUnavailableView(
-                    "Select an app",
-                    systemImage: "sidebar.left",
-                    description: Text("Pick an app to read its changelog."))
+                if let status = currentTool ?? keptTool {
+                    Group {
+                        if case .claudeCode(let claudeCode) = status.detail {
+                            ClaudeCodeDetailPane(status: claudeCode, cli: model.cliTools,
+                                                 showsRuntime: model.prefs.showCLIRuntimeTags)
+                        } else {
+                            CLIToolDetailPane(status: status, cli: model.cliTools,
+                                              showsRuntime: model.prefs.showCLIRuntimeTags)
+                        }
+                    }
+                    .id(status.toolID.tag)
+                    .disabled(currentTool == nil)
+                    .keptLayer(isShown: currentTool != nil)
+                }
             }
         }
         .navigationTitle("DuoUpdater")
@@ -648,10 +658,8 @@ struct WorkbenchWindowView: View {
             searchText = ""
         }
         // Every app row is on the Apps tab, Homebrew-updated ones included. The
-        // requested row is selected before switching so that it stays selected.
-        defer { switchTab(to: .apps) }
-        selection = id
-        detailSelection = id
+        // explicit selection takes precedence over the default for that tab.
+        switchTab(to: .apps, selecting: id)
         // Selected is not the same as seen: the row may be below the fold, or on
         // the tab the request just left.
         appRevealTarget = id
@@ -999,7 +1007,13 @@ struct WorkbenchWindowView: View {
     /// Entering a tab sets which pane the detail opens on, and moves the selection
     /// into the tab's own list when it is not already there — a detail pane showing
     /// an app the visible list does not contain reads as a bug.
-    private func switchTab(to tab: SidebarTab, using drawnLists: SidebarLists? = nil) {
+    private func switchTab(to tab: SidebarTab, using drawnLists: SidebarLists? = nil, selecting requestedID: String? = nil) {
+        // Capture the outgoing tool before an app deep link replaces its selection.
+        if sidebarTab == .cli, tab != .cli { lastCLITool = selectedCLITool?.toolID }
+        if let requestedID {
+            selection = requestedID
+            detailSelection = requestedID
+        }
         guard sidebarTab != tab else { return }
         // Commit the list and its detail together so the new tab never lays out
         // against the previous tab's selection. A deep link may have cleared a
@@ -1014,7 +1028,17 @@ struct WorkbenchWindowView: View {
         if listFocus != nil { listFocus = shownTab(lists) }
         let ids = selectableIDs(tab, lists)
         if let current = selection, ids.contains(current) { return }
-        selection = ids.first
+        // A click or drag on the tab passes the lists on screen. Return to the
+        // tool the reader left, provided its row is still visible. Popover
+        // reveals resolve fresh lists and keep their own selection rules.
+        if tab == .cli, drawnLists != nil, let previous = lastCLITool?.tag, ids.contains(previous) {
+            selection = previous
+            cliRevealTarget = previous
+            cliRevealAnchor = nil  // Scroll only as far as needed to show the retained row.
+            cliRevealRequest += 1
+        } else {
+            selection = ids.first
+        }
         detailSelection = selection
         listFocus = shownTab(lists)
     }

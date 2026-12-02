@@ -10,11 +10,8 @@ enum com_chabomakers_Antinote {
             notes(channel: .beta, path: "beta/appcast.xml"),
         ])
 
-    // Both editions embed the stable feed URL. Their full versions distinguish
-    // the beta notes even when update detection reports stable for a beta build.
-    static func needsBetaNotes(_ result: UpdateResult) -> Bool {
-        guard result.app.recipeBundleID?.lowercased() == bundleID.lowercased() else { return false }
-        let version = result.hasUpdate ? result.remote?.displayVersion : result.app.shortVersion
+    static func isBeta(bundleID: String?, version: String?) -> Bool {
+        guard bundleID?.lowercased() == Self.bundleID.lowercased() else { return false }
         return version?.wholeMatch(of: /[0-9]+(?:\.[0-9]+)+b[0-9]+/) != nil
     }
 

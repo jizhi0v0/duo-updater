@@ -13,6 +13,18 @@ struct AntinoteChangelogTests {
         return try #require(ChangelogRecipeSelection.recipe(for: .init(app: app, remote: remote, status: status)))
     }
 
+    @Test func installedBetaAndStableKeepDistinctNotesAfterTheSameFeedAnswer() throws {
+        let remote = RemoteVersion(shortVersion: "2.1.3", version: "2.1.3", downloadURL: nil, sourceName: "Sparkle")
+        for (version, channel) in [("2.1.3", ReleaseChannel.stable), ("2.1.4b10", .beta)] {
+            let app = InstalledApp(name: "Antinote", bundleID: "com.chabomakers.Antinote", shortVersion: version,
+                                   buildVersion: nil, path: URL(fileURLWithPath: "/tmp/\(version)/Antinote.app"),
+                                   isMASApp: false, sparkleFeedURL: URL(string: "https://antinote.io/updates/appcast.xml"))
+            let row = UpdateResult(app: app, remote: remote, status: .upToDate)
+            #expect(ChangelogRecipeSelection.targetVersion(for: row) == version)
+            #expect(ChangelogRecipeSelection.recipe(for: row)?.channel == channel)
+        }
+    }
+
     @Test func repeatedCumulativeDescriptionsStayInTheirVersion() throws {
         let recipe = try recipe("2.1.3")
         let html = """

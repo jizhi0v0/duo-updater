@@ -1016,6 +1016,10 @@ struct WorkbenchWindowView: View {
     private func switchTab(to tab: SidebarTab, using drawnLists: SidebarLists? = nil, selecting requestedID: String? = nil, focusList: Bool = true) {
         // A CLI request may arrive while there is no CLI inventory. Keep the
         // requested tab and the tab owning the visible selection distinct.
+        if sidebarTab == .cli && tab != .cli {
+            homebrewRevealing = false
+            otherToolsRevealing = false
+        }
         sidebarTab = tab
         let lists = drawnLists ?? sidebarLists
         let visibleTab = shownTab(lists)
@@ -1031,8 +1035,6 @@ struct WorkbenchWindowView: View {
         }
         guard changing else { return }
         detailMode = visibleTab == .rollback ? .bundleDiff : .releaseNotes
-        // A reveal is for the visit it was made for.
-        if visibleTab != .cli { homebrewRevealing = false; otherToolsRevealing = false }
         // The list that held the keyboard stays alive, hidden and out of the key
         // loop, so the keyboard moves to the one now on screen.
         if listFocus != nil { listFocus = shownTab(lists) }

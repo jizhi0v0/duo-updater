@@ -29,6 +29,7 @@ struct WorkbenchWindowView: View {
     /// The last CLI tool's rendered notes can be expensive to lay out again.
     /// Keep at most one tool pane while another tab is in front of it.
     @State private var lastCLITool: CLIToolID?
+    @State private var selectionTab: SidebarTab = .apps
     @State private var selectionByTab: [SidebarTab: String] = [:]
     /// When the sidebar selection last moved, so the settle below can tell a
     /// deliberate step from a held arrow key.
@@ -585,24 +586,28 @@ struct WorkbenchWindowView: View {
         }
         .onChange(of: model.brewInventoryPrefix) { previous, current in
             guard previous != nil, previous != current else { return }
-            // Formula row IDs are local to one Brew inventory.
-            if selectionByTab[.cli]?.hasPrefix("brew:formula:") == true {
+            // Homebrew row IDs are local to one inventory.
+            if isHomebrewRow(selectionByTab[.cli]) {
                 selectionByTab[.cli] = nil
             }
-            if selection?.hasPrefix("brew:formula:") == true {
+            if isHomebrewRow(selection) {
                 detailSettleTask?.cancel()
                 selection = nil
             }
-            if detailSelection?.hasPrefix("brew:formula:") == true {
+            if isHomebrewRow(detailSelection) {
                 detailSelection = nil
             }
+        }
+        .onChange(of: lists.hasCLI) { _, _ in
+            guard sidebarTab == .cli, selectionTab != shownTab(lists) else { return }
+            switchTab(to: .cli, using: lists)
         }
         // A row can leave the list without the keyboard touching it: ignoring the
         // selected app takes it out (Settings manages it now), and a search can stop
         // matching it. Move to the first row still drawn, or the detail pane would
         // keep describing an app the list does not show.
         .onChange(of: shownTab(lists) == .apps ? lists.filteredApps.map(\.id) : []) { _, ids in
-            guard shownTab(lists) == .apps, let current = selection,
+            guard selectionTab == .apps, shownTab(lists) == .apps, let current = selection,
                   !ids.contains(current) else { return }
             selection = ids.first
         }
@@ -1009,36 +1014,36 @@ struct WorkbenchWindowView: View {
     /// into the tab's own list when it is not already there — a detail pane showing
     /// an app the visible list does not contain reads as a bug.
     private func switchTab(to tab: SidebarTab, using drawnLists: SidebarLists? = nil, selecting requestedID: String? = nil) {
-        // The CLI tab can temporarily show Apps when its inventory is empty.
-        if sidebarTab != tab {
-            let outgoingTab = sidebarTab == .cli ? shownTab(drawnLists ?? sidebarLists) : sidebarTab
-            selectionByTab[outgoingTab] = selection
-            if outgoingTab == .cli { lastCLITool = selectedCLITool?.toolID }
+        // A CLI request may arrive while there is no CLI inventory. Keep the
+        // requested tab and the tab owning the visible selection distinct.
+        sidebarTab = tab
+        let lists = drawnLists ?? sidebarLists
+        let visibleTab = shownTab(lists)
+        let changing = selectionTab != visibleTab
+        if changing {
+            selectionByTab[selectionTab] = selection
+            if selectionTab == .cli { lastCLITool = selectedCLITool?.toolID }
+            selectionTab = visibleTab
         }
         if let requestedID {
             selection = requestedID
             detailSelection = requestedID
         }
-        guard sidebarTab != tab else { return }
-        // Commit the list and its detail together so the new tab never lays out
-        // against the previous tab's selection. A deep link may have cleared a
-        // search, so it resolves its lists after applying that change.
-        sidebarTab = tab
-        let lists = drawnLists ?? sidebarLists
-        detailMode = tab == .rollback ? .bundleDiff : .releaseNotes
+        guard changing else { return }
+        detailMode = visibleTab == .rollback ? .bundleDiff : .releaseNotes
         // A reveal is for the visit it was made for.
-        if tab != .cli { homebrewRevealing = false; otherToolsRevealing = false }
+        if visibleTab != .cli { homebrewRevealing = false; otherToolsRevealing = false }
         // The list that held the keyboard stays alive, hidden and out of the key
         // loop, so the keyboard moves to the one now on screen.
         if listFocus != nil { listFocus = shownTab(lists) }
         let outgoing = selection
         // Some groups open for their selected row. Resolve the order with the
         // restored selection so returning to a temporarily opened group works.
-        if drawnLists != nil, let previous = selectionByTab[tab] {
+        if drawnLists != nil, let previous = selectionByTab[visibleTab] {
             selection = previous
-            if selectableIDs(tab, lists).contains(previous) {
+            if selectableIDs(visibleTab, lists).contains(previous) {
                 detailSelection = previous
-                if tab == .cli {
+                if visibleTab == .cli {
                     cliRevealTarget = previous
                     cliRevealAnchor = nil
                     cliRevealRequest += 1
@@ -1048,7 +1053,7 @@ struct WorkbenchWindowView: View {
             }
             selection = outgoing
         }
-        let ids = selectableIDs(tab, lists)
+        let ids = selectableIDs(visibleTab, lists)
         if let current = selection, ids.contains(current) { return }
         selection = ids.first
         detailSelection = selection

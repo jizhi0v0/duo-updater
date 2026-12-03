@@ -19,4 +19,4 @@
 - `vendor:com.seafile.seafile-client:stable` 检查官网 Mac 下载，`install:vendor:com.seafile.seafile-client:stable` 检查同一 DMG。
 - `changelog:com.seafile.seafile-client:-` 检查 Sync Client Wiki。
 
-用同一签名 CLI 的 `duo verify --only com.seafile.seafile-client` 和 `duo verify-install --only com.seafile.seafile-client --full` 通过当前源、结构化日志和 9.0.22 DMG 检查。
+用同一签名 CLI 的本批 `duo verify --only` 和本批 `duo verify-install --full` 通过当前源、结构化日志和 9.0.22 DMG 检查。

@@ -20,4 +20,4 @@
 - `install:vendor:com.dejal.timeout:stable:current` 与 `install:vendor:com.dejal.timeout:stable:legacy` 检查两个站点提供的版本化 ZIP。
 - `changelog:com.dejal.timeout:-` 检查正式发布记录及分节标题。
 
-用同一签名 CLI 的 `duo verify --only com.dejal.timeout` 和 `duo verify-install --only com.dejal.timeout --full` 通过两个版本源、结构化日志和 4.1、2.9.7 ZIP 的完整检查。
+用同一签名 CLI 的本批 `duo verify --only` 和本批 `duo verify-install --full` 通过两个版本源、结构化日志和 4.1、2.9.7 ZIP 的完整检查。

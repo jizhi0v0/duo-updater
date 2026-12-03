@@ -19,4 +19,4 @@
 - `vendor:org.freedownloadmanager.fdm6:stable` 检查 Mac ARM 正式版，`install:vendor:org.freedownloadmanager.fdm6:stable` 检查滚动 DMG。
 - `changelog:org.freedownloadmanager.fdm6:-` 检查厂商共享日志。
 
-用同一签名 CLI 的 `duo verify --only org.freedownloadmanager.fdm6` 和串行 `duo verify-install --only org.freedownloadmanager.fdm6 --full` 通过当前源、结构化日志和完整 6.36.0 ARM DMG 检查。
+用同一签名 CLI 的本批 `duo verify --only` 和串行 `duo verify-install --only org.freedownloadmanager.fdm6 --full` 通过当前源、结构化日志和完整 6.36.0 ARM DMG 检查。

@@ -19,4 +19,4 @@
 - `vendor:jp.plentycom.app.steermouse:stable` 检查官网正式版，`install:vendor:jp.plentycom.app.steermouse:stable` 检查该版本的 DMG。
 - `changelog:jp.plentycom.app.SteerMouse:-` 检查英语版发布历史。
 
-用同一签名 CLI 的 `duo verify --only jp.plentycom.app.steermouse` 和 `duo verify-install --only jp.plentycom.app.steermouse --full` 通过当前源、结构化日志和 5.8.3 DMG 检查。
+用同一签名 CLI 的本批 `duo verify --only` 和本批 `duo verify-install --full` 通过当前源、结构化日志和 5.8.3 DMG 检查。

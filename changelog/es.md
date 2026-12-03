@@ -12,7 +12,7 @@ Esta es la traducción al español del archivo CHANGELOG.md. La versión en ingl
 
 ### Cambiado
 
-- **Salir al terminar** muestra ahora una ventana de estado mientras DuoUpdater espera a que terminen las actualizaciones en curso antes de reiniciarse.
+- **Salir al terminar** muestra ahora una ventana de estado mientras DuoUpdater espera a que terminen las actualizaciones en curso antes de salir.
 
 ### Corregido
 

@@ -12,7 +12,7 @@ Questa è la traduzione di `CHANGELOG.md`. In caso di differenze fa fede la vers
 
 ### Modifiche
 
-- **Esci al termine** ora mostra una finestra di stato mentre DuoUpdater attende il completamento degli aggiornamenti in corso prima di riavviarsi.
+- **Esci al termine** ora mostra una finestra di stato mentre DuoUpdater attende il completamento degli aggiornamenti in corso prima di uscire.
 
 ### Correzioni
 

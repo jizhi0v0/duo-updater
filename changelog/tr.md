@@ -12,7 +12,7 @@ Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce 
 
 ### Değişiklikler
 
-- **Bitince Çık** seçildiğinde DuoUpdater, yeniden başlatılmadan önce devam eden güncellemelerin bitmesini beklerken artık bir durum penceresi gösterir.
+- **Bitince Çık** seçildiğinde DuoUpdater, çıkmadan önce devam eden güncellemelerin bitmesini beklerken artık bir durum penceresi gösterir.
 
 ### Düzeltmeler
 

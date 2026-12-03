@@ -12,7 +12,7 @@ Ceci est la traduction de `CHANGELOG.md`. La version anglaise fait autorité. Le
 
 ### Modifications
 
-- **Quitter une fois terminé** affiche désormais une fenêtre d’état pendant que DuoUpdater attend la fin des mises à jour en cours avant de se relancer.
+- **Quitter une fois terminé** affiche désormais une fenêtre d’état pendant que DuoUpdater attend la fin des mises à jour en cours avant de quitter.
 
 ### Corrections
 

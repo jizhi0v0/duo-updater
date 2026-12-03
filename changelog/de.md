@@ -12,7 +12,7 @@ Dies ist eine deutsche Übersetzung von `CHANGELOG.md`. Die englische Fassung is
 
 ### Geändert
 
-- **Nach Abschluss beenden** zeigt jetzt ein Statusfenster, während DuoUpdater vor dem Neustart auf den Abschluss laufender Updates wartet.
+- **Nach Abschluss beenden** zeigt jetzt ein Statusfenster, während DuoUpdater vor dem Beenden auf den Abschluss laufender Updates wartet.
 
 ### Behoben
 

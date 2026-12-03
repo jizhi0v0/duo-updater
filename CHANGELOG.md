@@ -35,7 +35,7 @@ Keep already published entries in their original wording.
 
 ### Changed
 
-- **Quit When Done** now shows a status window while DuoUpdater waits for current updates to finish before relaunching.
+- **Quit When Done** now shows a status window while DuoUpdater waits for current updates to finish before quitting.
 
 ### Fixed
 

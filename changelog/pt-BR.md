@@ -12,7 +12,7 @@ Esta é a tradução para o português do Brasil do arquivo CHANGELOG.md. A vers
 
 ### Alterado
 
-- **Encerrar ao Concluir** agora mostra uma janela de status enquanto o DuoUpdater aguarda a conclusão das atualizações em andamento antes de reiniciar.
+- **Encerrar ao Concluir** agora mostra uma janela de status enquanto o DuoUpdater aguarda a conclusão das atualizações em andamento antes de encerrar.
 
 ### Corrigido
 

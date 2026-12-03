@@ -172,6 +172,7 @@ public enum UpdatePolicy {
         osVersion: String = HostOS.numericVersion()
     ) -> Bool {
         if result.remote?.homebrewIncompatibility != nil { return false }
+        if manualDeskPortUpdateReason(result, environment: environment) != nil { return false }
         // The user was asked for an administrator password for this exact install
         // and said no. Keeping the Update button would re-raise that panel on every
         // release; this is the only branch here that turns a *previously offered*
@@ -386,6 +387,17 @@ public enum UpdatePolicy {
            PackageInstallTrust.teamIdentifier(for: result.app.bundleID) != nil,
            requiresInstaller(result, environment: environment) { return false }
         return environment.elevationRequiredPaths.contains(environment.runtimeKey(for: result.app.path))
+    }
+
+    /// The old GUI and new display helper cannot be mixed while an
+    /// administrator prompt is open. Use the path facts the host already read.
+    public static func manualDeskPortUpdateReason(
+        _ result: UpdateResult, environment: InstallEnvironment
+    ) -> String? {
+        guard io_github_keithxc_DeskPort.crossesHelperProtocol(result),
+              requiresElevatedInstall(result, environment: environment)
+        else { return nil }
+        return VendorInstaller.InstallError.deskPortNeedsManualUpdate.errorDescription
     }
 
     /// The declined leg of the tri-state: this install needs an administrator

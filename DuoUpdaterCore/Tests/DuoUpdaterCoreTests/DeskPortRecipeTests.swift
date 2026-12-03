@@ -92,12 +92,33 @@ import Testing
         #expect(fm.fileExists(atPath: marker.path))
     }
 
+    @Test func onlyAnElevatedLegacyCrossingIsOfferedAsManual() {
+        let path = URL(fileURLWithPath: "/Applications/DeskPort.app")
+        let key = "/Applications/DeskPort.app"
+        var environment = InstallEnvironment(
+            isHelperEnabled: false, runningAppPaths: [], stagedSelfUpdates: [:],
+            elevationRequiredPaths: [key], runtimeKeys: [path: key], inputMethods: [path: false])
+        let settings = UpdateSettings(appStoreUpdateStrategy: .full, vendorInstallPolicy: .alwaysOverwrite)
+        let legacy = Self.update(path: path, installed: "0.2.0", offered: "2.9.4")
+        let modern = Self.update(path: path, installed: "2.9.3", offered: "2.9.4")
+
+        #expect(UpdatePolicy.manualDeskPortUpdateReason(legacy, environment: environment) != nil)
+        #expect(!UpdatePolicy.canAutoInstall(legacy, settings: settings, environment: environment, osVersion: "27.2"))
+        #expect(UpdatePolicy.manualDeskPortUpdateReason(modern, environment: environment) == nil)
+        #expect(UpdatePolicy.canAutoInstall(modern, settings: settings, environment: environment, osVersion: "27.2"))
+        environment.elevationRequiredPaths = []
+        #expect(UpdatePolicy.manualDeskPortUpdateReason(legacy, environment: environment) == nil)
+        #expect(UpdatePolicy.canAutoInstall(legacy, settings: settings, environment: environment, osVersion: "27.2"))
+    }
+
     private static func update(path: URL, installed: String, offered: String, source: String = "GitHub") -> UpdateResult {
         UpdateResult(
             app: InstalledApp(name: "DeskPort", bundleID: "io.github.keithxc.DeskPort",
                               shortVersion: installed, buildVersion: installed, path: path,
                               isMASApp: false, sparkleFeedURL: nil),
-            remote: RemoteVersion(shortVersion: offered, version: nil, downloadURL: nil, sourceName: source),
+            remote: RemoteVersion(shortVersion: offered, version: nil,
+                                  downloadURL: URL(string: "https://example.invalid/DeskPort.zip"),
+                                  sourceName: source, vendorInstallerKind: .zip),
             status: .updateAvailable(latest: offered))
     }
 

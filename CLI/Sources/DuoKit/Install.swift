@@ -504,6 +504,9 @@ public enum Install {
             result, settings: settings.updateSettings, environment: environment)
         let needsInstaller = UpdatePolicy.requiresInstaller(result, environment: environment)
         guard canAuto || needsInstaller else {
+            if let reason = UpdatePolicy.manualDeskPortUpdateReason(result, environment: environment) {
+                return .refuse(reason, nil)
+            }
             if result.remote?.sourceName == "App Store" {
                 return .refuse("App Store updates need the menu-bar app (the store's "
                     + "install path is not reachable from a CLI)", nil)

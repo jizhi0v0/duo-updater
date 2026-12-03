@@ -11013,6 +11013,9 @@ final class AppListModel {
             || ["pkg", "mpkg"].contains(result.remote?.downloadURL?.pathExtension.lowercased() ?? "") {
             return String(localized: "Needs an installer, so not automatically")
         }
+        if let reason = UpdatePolicy.manualDeskPortUpdateReason(result, environment: policyEnvironment) {
+            return reason
+        }
         if needsAdministratorForAutomaticUpdate(result) {
             return String(localized: "Automatic update needs administrator authorization.")
         }

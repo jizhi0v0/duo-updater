@@ -116,6 +116,8 @@ private let raycastChangelogFixture = #"""
         #expect(Set(restricted.map(\.recipeID)) == [
             // Raycast v2: arm64 + macOS 26, with v1 as the fallback train.
             "vendor:com.raycast.macos:stable:v2",
+            // Time Out: the current line requires Tahoe. The older probe serves pre-Tahoe hosts.
+            "vendor:com.dejal.timeout:stable:current",
             // WorkBuddy: one recipe per architecture per site, so the install URL
             // can never be the other architecture's zip.
             "vendor:com.workbuddy.workbuddy-ai:stable:arm64",

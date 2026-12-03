@@ -503,8 +503,8 @@ public actor VendorInstaller {
         return (newApp, stagedCheck, archiveAlone)
     }
 
-    /// Match the offered release against the signed payload. Routes that
-    /// publish the build check that field too. Run off the cooperative pool,
+    /// Match each published version field against the signed payload.
+    /// Run off the cooperative pool,
     /// after verifying the bundle's seal.
     static func verifyOfferedPackageVersion(
         app: URL, remote: RemoteVersion, expectedBundleID: String?
@@ -519,7 +519,10 @@ public actor VendorInstaller {
         } else {
             downloaded.marketing
         }
-        guard let marketing = expected.marketing, downloadedMarketing == marketing,
+        let hasExpectedVersion = expected.marketing != nil
+            || (remote.requiresExactPackageVersion && expected.build != nil)
+        guard hasExpectedVersion,
+              expected.marketing == nil || downloadedMarketing == expected.marketing,
               expected.build == nil || downloaded.build == expected.build else {
             throw InstallError.packageVersionMismatch(expected: expected, downloaded: downloaded)
         }

@@ -162,6 +162,11 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
+- [x] [**Seafile Client**](com-seafile-seafile-client.md) · `com.seafile.seafile-client` — P+C · 官网 Mac 同步客户端版本化 DMG 与 Wiki 日志 · 2026-12-03
+- [x] [**SteerMouse**](jp-plentycom-app-SteerMouse.md) · `jp.plentycom.app.SteerMouse` — P+C · 官网正式版 DMG 与更新历史 · 2026-12-03
+- [x] [**Time Out**](com-dejal-timeout.md) · `com.dejal.timeout` — P+C · 官网正式版按 macOS 兼容性选择 ZIP 与分节日志 · 2026-12-03
+- [x] [**Free Download Manager**](org-freedownloadmanager-fdm6.md) · `org.freedownloadmanager.fdm6` — P+C · 官网 ARM 正式版 DMG 与结构化日志 · 2026-12-03
+
 - [x] [**夸克网盘**](com-quark-clouddrive-desktop.md) · `com.quark.clouddrive.desktop` — P · 官网新版 stable 用 arm64 完整 DMG · Homebrew 副本沿用 Brew · 旧 Electron 版 feed 跳回官网 · 2026-12-01
 
 - [x] [**Integrity**](com-peacockmedia-integrity.md) · `com.peacockmedia.integrity` — P+C · 官网免费版正式 DMG 与结构化发布记录 · 2026-11-29

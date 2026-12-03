@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import DuoUpdaterCore
 
 /// The app delegate, which exists for one hook: `applicationShouldTerminate`.
@@ -129,7 +130,7 @@ final class QuitCoordinator {
                 fromSignal = false
                 return .terminateCancel
             }
-            waitThenReply()
+            waitThenReply(showStatus: true)
             return .terminateLater
         }
     }
@@ -168,15 +169,37 @@ final class QuitCoordinator {
     /// already lists them. Half a second is invisible next to an install. No
     /// timeout of our own: under logout macOS decides how long it waits; for the
     /// user's own quit, the work finishing is the point.
-    private func waitThenReply() {
+    private func waitThenReply(showStatus: Bool = false) {
         waiting = true
         Task { @MainActor in
+            var panel: NSPanel?
             while !(workProbe?() ?? QuitGuard.Work()).isEmpty {
+                if showStatus && panel == nil { panel = showWaitStatus() }
                 try? await Task.sleep(for: .milliseconds(500))
             }
             Log.app.notice("quit: nothing in flight any more — quitting")
+            panel?.orderOut(nil)
             NSApp.reply(toApplicationShouldTerminate: true)
         }
+    }
+
+    /// Sparkle may close its progress window, and another installer may need
+    /// input. Keep the status independent of either window.
+    private func showWaitStatus() -> NSPanel {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.titled],
+                            backing: .buffered, defer: false)
+        panel.title = "DuoUpdater"
+        let content = NSHostingView(rootView: HStack(spacing: 14) {
+            ProgressView().controlSize(.small)
+            Text("DuoUpdater will quit when the current updates finish.")
+                .fixedSize(horizontal: false, vertical: true)
+        }.padding(20).frame(width: 360))
+        panel.contentView = content
+        panel.setContentSize(content.fittingSize)
+        panel.center()
+        panel.level = .floating
+        panel.orderFront(nil)
+        return panel
     }
 
     /// Turn SIGTERM into the same terminate a logout takes: no dialog, wait for

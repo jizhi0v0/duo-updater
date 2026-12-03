@@ -65,6 +65,71 @@
         }
       }
     },
+    "DuoUpdater will quit when the current updates finish.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater wird beendet, sobald die laufenden Updates abgeschlossen sind."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater se cerrará cuando finalicen las actualizaciones en curso."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater quittera une fois les mises à jour en cours terminées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater si chiuderà al termine degli aggiornamenti in corso."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "進行中のアップデートが完了すると、DuoUpdater は終了します。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O DuoUpdater será encerrado quando as atualizações em andamento terminarem."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater закроется после завершения текущих обновлений."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devam eden güncellemeler tamamlandığında DuoUpdater kapanacak."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前更新完成后，DuoUpdater 将自动退出。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前的更新完成後，DuoUpdater 將自動結束。"
+          }
+        }
+      }
+    },
     "If DuoUpdater is missing, click + and choose the app at this path:": {
       "localizations": {
         "de": {

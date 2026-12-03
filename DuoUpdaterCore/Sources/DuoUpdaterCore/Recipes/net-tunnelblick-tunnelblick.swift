@@ -83,9 +83,8 @@ enum net_tunnelblick_tunnelblick {
             declaredFeed: bundleURL == nil && bundleStrings.isEmpty ? publicFeed : bundleStrings["SUFeedURL"],
             version: bundleStrings["CFBundleShortVersionString"],
             includeBetas: includeBetas,
-            hasCustomPreferences: ["updateFeedURL", "SUFeedURL"].contains {
-                system[$0] != nil || deployed[$0] != nil
-            })
+            // The vendor's readOnlyStringForKey consults only system preferences.
+            hasCustomPreferences: ["updateFeedURL", "SUFeedURL"].contains { system[$0] is String })
     }
 
     private static func preferences(at url: URL) throws -> [String: Any] {

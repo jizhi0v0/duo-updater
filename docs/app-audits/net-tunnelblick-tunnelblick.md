@@ -4,7 +4,7 @@
 
 官网应用 `net.tunnelblick.tunnelblick` 的 v4 公共 appcast 分 stable 和 beta。更新器按安装包版本中的 beta 标记或 `updateCheckBetas` 选轨，分别请求 `appcast-v4-s.rss` 和 `appcast-v4-b.rss`。配方比较 arm64 条目的构建号。检测和逐版日志接入，安装交由厂商。厂商安装器会安装或更新系统 daemon，并处理配置、权限与运行中的 VPN。通用应用替换路径无法完成这一流程。
 
-旧地址或管理员自定义 feed 留给原应用处理。系统级或包内部署配置声明 feed 覆盖时，Duo 停止使用公开源。包内的测试版选择优先于用户偏好，系统级强制选择优先于两者。已验证的公共 v4 包无独立商店版本。
+旧地址或管理员自定义 feed 留给原应用处理。系统级强制配置声明 feed 覆盖时，Duo 停止使用公开源。包内的测试版选择优先于用户偏好，系统级强制选择优先于两者。已验证的公共 v4 包无独立商店版本。
 
 [厂商选轨源码](https://github.com/Tunnelblick/Tunnelblick/blob/v10.0.3/tunnelblick/TunnelblickInfo.m#L179) · [下载](https://tunnelblick.net/downloads.html) · [日志](https://tunnelblick.net/cRlsNotes.html) · [厂商安装流程](https://tunnelblick.net/cInstallFromCommandLine.html)
 

@@ -161,6 +161,9 @@ import Testing
             bundleStrings: info, bundleURL: app, systemPreferences: system).channel == .stable)
         try write(["updateFeedURL": "https://updates.example.com/internal.rss"], to: deployedPreferences)
         #expect(net_tunnelblick_tunnelblick.resolveCurrent(
+            bundleStrings: info, bundleURL: app, systemPreferences: system).channel == .stable)
+        try write(["updateFeedURL": "https://updates.example.com/internal.rss"], to: system)
+        #expect(net_tunnelblick_tunnelblick.resolveCurrent(
             bundleStrings: info, bundleURL: app, systemPreferences: system).channel == .undetermined)
     }
 

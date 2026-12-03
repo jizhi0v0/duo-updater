@@ -49,13 +49,24 @@ const BUCKETS = 65536;
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname !== "/appcast.xml") {
+    const notes = /^\/changelog\/(en|de|es|fr|it|ja|pt-BR|ru|tr|zh-Hans|zh-Hant)\.md$/.exec(url.pathname);
+    if (!notes && url.pathname !== "/appcast.xml") {
       return new Response("Not found\n", { status: 404 });
     }
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method not allowed\n", {
         status: 405,
         headers: { allow: "GET, HEAD" },
+      });
+    }
+
+    if (notes) {
+      const upstream = await fetch(new URL(`changelog/published/${notes[1]}.md`, UPSTREAM), {
+        cf: { cacheTtl: 60, cacheEverything: true },
+      });
+      if (!upstream.ok) return new Response("Notes unavailable", { status: 502 });
+      return new Response(request.method === "HEAD" ? null : upstream.body, {
+        headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=60" },
       });
     }
 

@@ -1,23 +1,35 @@
 # Changelog
 
-User-facing release notes. The release script (`scripts/publish-release.sh`)
-reads the section matching the version being shipped and embeds it in the GitHub
-release and the Sparkle appcast, so this file is the single source of truth for
-"what's new" — keep each version's prose written for users, not commit-speak.
+All notable changes to DuoUpdater are documented here. Follow
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) for stable and beta releases.
 
-**Write what the reader gets, not how it was found.** One bold sentence naming the
-benefit, and at most one more saying what used to happen instead. Nobody reading a
-release note is debugging our code:
+Draft changes under `## [Unreleased]`. At release preparation, move the changes
+being shipped under `## <version>`, newest first. Older installed apps read these
+bare version headings. Publication generates the dated `## [version] - YYYY-MM-DD`
+headings from the GitHub Release timestamp for the new What's New feed.
 
-- No investigation narrative — what was measured, which comment was wrong, how many
-  call sites there were, what a reviewer caught.
-- No numbers from a developer's machine, no file or symbol names, no issue numbers.
-- Changes a user cannot perceive (refactors, internal hardening, most performance
-  work) go in a single closing paragraph that starts `**Under the hood.**`, or
-  nowhere. A speed-up belongs on its own only if someone would actually feel it.
-- Ordered by how much the reader cares, not by when it was merged.
+Use the applicable categories in this order:
 
-Versions before 0.3.80 are the old long-form style; leave them as shipped.
+- **Added** for new capabilities.
+- **Changed** for changes to existing behavior.
+- **Deprecated** for features scheduled for removal, with the replacement when available.
+- **Removed** for features people can no longer use.
+- **Fixed** for problems users previously encountered.
+- **Security** for security fixes and the action users should take, if any.
+
+Under each `###` category, write a short Markdown bullet for each
+distinct change a user can notice. Start with the action the reader can now take
+or the symptom that went away. Group related work across commits into one entry.
+Include migration steps for removals or deprecations. Omit empty categories,
+commit summaries, implementation details and changes invisible to users.
+Translate those same benefits and category headings for each supported language.
+Keep already published entries in their original wording.
+
+## [Unreleased]
+
+### Fixed
+
+- Release dates no longer disappear from What’s New when GitHub limits requests. You can reopen previously viewed release notes offline.
 
 ## 0.5.37
 

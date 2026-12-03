@@ -162,6 +162,11 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
+- [x] [**CursorSense**](jp-plentycom-CursorSense-app.md) · `jp.plentycom.CursorSense.app` — P+C · 官网正式版 DMG 与逐版日志 · 2026-12-03
+- [x] [**Inkdrop**](info-pkpk-inkdrop.md) · `info.pkpk.inkdrop` — P+C · 官网正式版 ARM ZIP 与桌面版公告 · 2026-12-03
+- [x] [**Keyboard Maestro**](com-stairways-keyboardmaestro-editor.md) · `com.stairways.keyboardmaestro.editor` — P+C · 同付费大版本检测与日志 · 2026-12-03
+- [x] [**Tunnelblick**](net-tunnelblick-tunnelblick.md) · `net.tunnelblick.tunnelblick` — P+C · 官网稳定及测试版检测与逐版日志，厂商负责安装 · 2026-12-03
+
 - [x] [**Seafile Client**](com-seafile-seafile-client.md) · `com.seafile.seafile-client` — P+C · 官网 Mac 同步客户端版本化 DMG 与 Wiki 日志 · 2026-12-03
 - [x] [**SteerMouse**](jp-plentycom-app-SteerMouse.md) · `jp.plentycom.app.SteerMouse` — P+C · 官网正式版 DMG 与更新历史 · 2026-12-03
 - [x] [**Time Out**](com-dejal-timeout.md) · `com.dejal.timeout` — P+C · 官网正式版按 macOS 兼容性选择 ZIP 与分节日志 · 2026-12-03

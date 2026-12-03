@@ -180,6 +180,7 @@ public enum ChannelBinding {
     /// and AdGuard, from the bundle's own `AGChannel`.
     public static let boundBundleIDs: Set<String> = [
         DuoPasteChannel.bundleID.lowercased(),
+        net_tunnelblick_tunnelblick.bundleID,
         KuvoCodeChannel.bundleID.lowercased(),
         ForkChannel.bundleID.lowercased(),
         RexChannel.bundleID,
@@ -517,6 +518,8 @@ public enum ChannelBinding {
     private static func resolver(for id: String) -> (@Sendable ([String: URL], [String: String]) -> ResolvedChannel?)? {
         switch id {
         case DuoPasteChannel.bundleID.lowercased(): return { _, _ in DuoPasteChannel.resolveCurrent() }
+        case net_tunnelblick_tunnelblick.bundleID:
+            return { _, strings in net_tunnelblick_tunnelblick.resolveCurrent(bundleStrings: strings) }
         case KuvoCodeChannel.bundleID.lowercased():
             return { _, strings in KuvoCodeChannel.resolveCurrent(bundleStrings: strings) }
         case ForkChannel.bundleID.lowercased():     return { _, _ in ForkChannel.resolveCurrent() }
@@ -766,6 +769,7 @@ public enum ChannelBinding {
     /// them does get enumerated (a binding that both overrides the feed and
     /// selects a recipe), the term starts doing work and somebody is told.
     public static let vendorProbeBackedBindings: Set<String> = [
+        net_tunnelblick_tunnelblick.bundleID,
         OrbStackChannel.bundleID.lowercased(),
         AlfredChannel.bundleID.lowercased(),
         DockerDesktopChannel.bundleID,

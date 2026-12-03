@@ -37,7 +37,9 @@ public struct SparkleAppcastSource: UpdateSource {
     }
 
     public func latestVersion(for app: InstalledApp) async throws -> RemoteVersion? {
-        guard let feedURL = app.sparkleFeedURL,
+        // Tunnelblick uses its own appcast signature and a privileged updater.
+        guard app.bundleID?.lowercased() != net_tunnelblick_tunnelblick.bundleID,
+              let feedURL = app.sparkleFeedURL,
               !com_antiless_cleanclip_mac.usesObsoleteAppcast(app, feedURL: feedURL)
         else { return nil }
 

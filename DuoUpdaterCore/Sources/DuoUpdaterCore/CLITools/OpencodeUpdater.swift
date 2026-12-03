@@ -119,9 +119,7 @@ public struct OpencodeUpdater: Sendable {
         } catch {
             return .failed(message: "not run: could not read OpenCode's latest release: \(error)", output: "")
         }
-        guard OpencodeRelease.major(of: before) == 1, OpencodeRelease.major(of: target) == 1,
-              OpencodeRelease.compare(before, target) == .orderedAscending
-        else {
+        guard OpencodeRelease.compare(before, target) == .orderedAscending else {
             return .failed(message: "not run: OpenCode's latest release is now \(target), not a version newer than \(before)",
                            output: "")
         }

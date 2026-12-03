@@ -72,9 +72,10 @@ import Foundation
         return result
     }
 
-    @Test func runsThePinnedInstallerAndChecksWhatItLeft() async throws {
+    @Test(arguments: ["0.15.0", "1.18.15"])
+    func runsThePinnedInstallerAndChecksWhatItLeft(installed: String) async throws {
         let box = try OpencodeSandbox()
-        try box.install("1.18.15")
+        try box.install(installed)
         // An `opencode` on the caller's PATH must not be what the installer finds.
         let decoy = try box.write(box.root.appendingPathComponent("decoy/opencode"), "#!/bin/sh\necho DECOY\n", executable: true)
         let status = try await OpencodeTests.status(box)
@@ -220,6 +221,28 @@ import Foundation
                 throw Downloader.DownloadError.httpStatus(404)
             })
         guard case .failed = await updater.update(status) else { Issue.record("Expected a refusal"); return }
+        #expect(box.scanner.scan()?.version == "2.4.3")
+    }
+
+    @Test func openCodeTwoCanCancelDuringReleaseLookup() async throws {
+        let box = try OpencodeSandbox()
+        try box.install("2.4.3", signer: "anomaly")
+        let status = try await OpencodeTests.status(box, two: "2.4.4")
+        let check = OpencodeCheck(latest: { "1.19.5" }, second: {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return nil
+        })
+        let updater = OpencodeUpdater(
+            busy: { nil }, scanner: box.scanner, check: check,
+            environment: { [:] }, fetchScript: { _ in
+                Issue.record("No installer should be fetched")
+                return Data()
+            }, downloadSecond: { url, _ in
+                Issue.record("Unexpected download \(url)")
+                throw Downloader.DownloadError.httpStatus(404)
+            })
+        let outcome = await Task { await updater.update(status) }.value
+        #expect(outcome == .stopped(message: "OpenCode update cancelled", output: "", complete: true))
         #expect(box.scanner.scan()?.version == "2.4.3")
     }
 

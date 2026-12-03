@@ -36,8 +36,12 @@ extension OpencodeUpdater {
                 return (path, original, directoryID)
             }
 
-            guard OpencodeRelease.major(of: before) == 2,
-                  let target = await check.second(), OpencodeRelease.isVersion(target),
+            let newest = await check.second()
+            try Task.checkCancellation()
+            guard let target = newest else {
+                return .failed(message: "not run: could not read OpenCode 2's release channel", output: "")
+            }
+            guard OpencodeRelease.major(of: before) == 2, OpencodeRelease.isVersion(target),
                   OpencodeRelease.major(of: target) == 2,
                   OpencodeRelease.compare(before, target) == .orderedAscending,
                   architecture == "arm64" || architecture == "x64"

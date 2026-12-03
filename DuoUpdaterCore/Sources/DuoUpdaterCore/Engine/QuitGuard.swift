@@ -10,12 +10,11 @@ import Foundation
 /// would put the old app back, but it writes to the same dead pipe before the
 /// revert (Homebrew 7.0.9, read from source; not measured), so the app is
 /// left gone from /Applications, the old copy only in the Caskroom backup.
-/// Waiting for the in-flight work is the fix; cancelling it is a later step
-/// (see `Decision`).
+/// The guard waits until ongoing work can safely end.
 ///
 /// The policy, as decided (§9 Q4):
 ///   • nothing in flight → quit now, exactly as before;
-///   • the user asked → ask them: "Quit When Done" or "Don't Quit";
+///   • the user asked → ask how to proceed; an active automatic pass can also be stopped;
 ///   • logout / restart / shutdown, or SIGTERM → nobody to ask; wait, then quit.
 ///
 /// Pure, so the GUI's app delegate and anything the CLI grows can share it.
@@ -43,10 +42,7 @@ public enum QuitGuard {
 
     /// The answer.
     ///
-    /// There is deliberately no "cancel the work, then quit" yet. When cancelling
-    /// lands (§5, §6) it belongs here as one more case — e.g. a third button that
-    /// cancels what is still before its commit point and waits only for the rest
-    /// — so the delegate keeps one place that decides.
+    /// The interactive prompt can stop an automatic pass before it waits.
     public enum Decision: Sendable, Equatable {
         /// Nothing of ours is in flight: terminate as usual.
         case quitNow

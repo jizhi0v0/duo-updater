@@ -109,6 +109,8 @@ public enum AppRestarter {
 
     /// What `quitForUpdate` left behind.
     public enum QuitForUpdateOutcome: Sendable, Equatable {
+        /// Cancelled during preflight, before asking any app to quit.
+        case cancelled
         case notRunning
         /// Held at macOS's first-open prompt; nothing was sent.
         case awaitingOpenConfirmation
@@ -131,9 +133,15 @@ public enum AppRestarter {
         }
         let nestedBundles = nestedRunningBundles(of: app)
         let pids = running.map(\.processIdentifier)
-        // Unstructured so a cancel cannot cut the wait short after the quit is sent.
-        let quit = await Task {
+        // Serialize the first quit with the GUI’s stop action. Preflight can
+        // suspend; after a quit is sent the caller must find out what to reopen.
+        let sent = await MainActor.run {
+            guard !Task.isCancelled else { return false }
             for pid in pids { NSRunningApplication(processIdentifier: pid)?.terminate() }
+            return true
+        }
+        guard sent else { return .cancelled }
+        let quit = await Task {
             for _ in 0..<150 {
                 if allRunningInstances(of: app).isEmpty { break }
                 // cancel-ok: an unstructured task nobody cancels, capped at 150 passes

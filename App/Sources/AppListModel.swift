@@ -5457,6 +5457,9 @@ final class AppListModel {
     func install(_ result: UpdateResult, notify: Bool = true, deferBookkeeping: Bool = false,
                  backUpOnce: Bool = false) async -> InstallAttemptOutcome {
         let id = result.id
+        if AutomaticInstall.active && stoppingAutomaticUpdatesForQuit {
+            return .deferred(reason: "Automatic updates are paused.")
+        }
         // Re-entrancy / cross-path guard (matches `retry`): the popover "Update
         // anyway" button and the major-upgrade badge aren't disabled while an install
         // is in flight, so a double-click — or a manual click racing "Update All" for
@@ -5486,6 +5489,14 @@ final class AppListModel {
         // before the job registers is answered "not found" for a claimed
         // row, which `runInstall` turns into a cancel before it starts.
         let claim = rowRuns.claim(id)
+        let automatic = AutomaticInstall.active
+        if automatic {
+            cancelAutomaticRow = { [weak self] in
+                guard let self, rowRuns.isLatest(id, claim) else { return }
+                cancelInstall(result, stopBeforeRetry: true)
+            }
+        }
+        defer { if automatic { cancelAutomaticRow = nil } }
         installCancels[id] = .available
         guard isXcodeRow(result) else {
             return await runInstall(result, claim: claim, notify: notify, deferBookkeeping: deferBookkeeping, backUpOnce: backUpOnce)
@@ -10230,9 +10241,9 @@ final class AppListModel {
     /// (`InstallJobs.cancel`), which refuses once it is committing. Refused is
     /// no error (§5.8): the registry logs it, and the row says the install is
     /// already finishing. A job that ended meanwhile needs nothing.
-    func cancelInstall(_ result: UpdateResult) {
+    func cancelInstall(_ result: UpdateResult, stopBeforeRetry: Bool = false) {
         let id = result.id
-        guard installCancels[id] == .available else { return }
+        guard stopBeforeRetry || installCancels[id] == .available else { return }
         switch rowRuns.cancel(id, queue: batchQueue) {
         case .tookOffTheQueue:
             _ = InstallAttemptOutcome.cancelled(result.app, at: .queued)
@@ -10243,7 +10254,8 @@ final class AppListModel {
             // the registry's is the previous run's.
             installCancels[id] = .cancelling
         case .registeredJob:
-            installCancels[id] = InstallCancelState.after(InstallJobs.cancel(id), claimed: installing[id] != nil)
+            let answer = InstallJobs.cancel(id, stopBeforeRetry: stopBeforeRetry)
+            installCancels[id] = InstallCancelState.after(answer, claimed: installing[id] != nil)
         }
     }
 
@@ -10661,19 +10673,15 @@ final class AppListModel {
         }
     }
 
-    /// A scheduled check. Notifications are emitted by `notifyNewUpdates` at the
-    /// end of every refresh (manual or background), so this just runs the check —
-    /// as `.scheduled`, which reads the TestFlight container only when Full Disk
-    /// Access makes that read silent, so a silent check (notably the one a cold
-    /// launch fires immediately) can't surface the "access data from other apps"
-    /// prompt unprompted, and leaves the release notes the user may be reading in
-    /// place (`RefreshIntent`).
-    ///
-    /// The command-line tools are checked on the same tick, beside the apps rather
-    /// than after them, each tool on its own clock (`CLIToolsModel.backgroundCheck`).
-    /// Before this they were checked only when the popover or the workbench opened.
-    /// Homebrew too: its package list re-read, after a `brew update` when one is
-    /// due (`backgroundRefreshHomebrew`).
+    private(set) var automaticPassIsInstalling = false
+    private var stoppingAutomaticUpdatesForQuit = false
+    private var cancelAutomaticRow: (() -> Void)?
+
+    func stopAutomaticUpdatesForQuit() {
+        stoppingAutomaticUpdatesForQuit = true
+        cancelAutomaticRow?()
+    }
+
     private var automaticUpdatesAllowed: Bool {
         prefs.automaticUpdates
             && prefs.checkFrequency.interval != nil
@@ -10742,13 +10750,17 @@ final class AppListModel {
         }
     }
 
+    private var canContinueAutomaticPass: Bool {
+        !stoppingAutomaticUpdatesForQuit && automaticUpdatesAllowed
+    }
+
     private func performAutomaticUpdates() async {
-        guard automaticUpdatesAllowed, canRefresh else { return }
+        guard canContinueAutomaticPass, canRefresh else { return }
         guard await installSpace.refresh(reclaimingDownloads: true) else {
             Log.install.notice("automatic updates: deferred — below the free-space floor")
             return
         }
-        guard automaticUpdatesAllowed, canRefresh else { return }
+        guard canContinueAutomaticPass, canRefresh else { return }
         await refreshHelperStatus(checkPackage: true)
         let diagnostics = AutomaticUpdateDiagnostics()
         // Retained history survives app restarts. New attempts link to the latest
@@ -10768,8 +10780,11 @@ final class AppListModel {
         }.map { prefs.key(for: $0.app) })
         prefs.runningAppUpdateLedger.retain(
             keys: Set(results.map { prefs.key(for: $0.app) }).subtracting(caughtUp))
+        // The refresh lane serializes automatic passes. Keep the quit guard
+        // armed through the gaps between rows and the final reopen/bookkeeping.
+        defer { automaticPassIsInstalling = false }
         for result in targets {
-            guard automaticUpdatesAllowed else { break }
+            guard canContinueAutomaticPass else { break }
             let attemptID = UUID().uuidString
             let offered = result.remote?.displayVersion ?? ""
             let previous = history.predecessor(appID: result.id, version: offered)
@@ -10825,6 +10840,8 @@ final class AppListModel {
                 await recordAutomaticUpdate(result, status: "deferred", reason: reason, correlation: correlation)
                 continue
             }
+            guard canContinueAutomaticPass else { break }
+            automaticPassIsInstalling = true
             await recordAutomaticUpdate(result, status: "started", correlation: correlation)
             automaticInstallVersions[result.id] = nil
             // An app this pass may quit is installed only while running apps may
@@ -10886,7 +10903,7 @@ final class AppListModel {
                     // Not when the user switched it off meanwhile or opened the app
                     // again: those stops are theirs, not the app's, and must not
                     // count toward giving up on it.
-                    if !reopenedByUser && automaticUpdatesAllowed && prefs.automaticUpdatesRunningApps {
+                    if !reopenedByUser && canContinueAutomaticPass && prefs.automaticUpdatesRunningApps {
                         switch outcome {
                         case .cancelled, .deferred:
                             // The app was already quit. A row cancellation must
@@ -10903,7 +10920,7 @@ final class AppListModel {
                         }
                     }
                 }
-            } else if outcome == .notInstalled, let reason = installErrors[result.id], automaticUpdatesAllowed {
+            } else if outcome == .notInstalled, let reason = installErrors[result.id], canContinueAutomaticPass {
                 // Typed acquisition-only transient errors and space refusals
                 // may recover on a later pass. Integrity, refusal, apply and unknown failures
                 // pause this offer instead of downloading it every day. An
@@ -11152,6 +11169,9 @@ final class AppListModel {
         let hidden = !main.isEmpty && main.allSatisfy(\.isHidden)
         let nestedBeforeQuit = AppRestarter.nestedRunningBundles(of: result.app)
         switch await AppRestarter.quitForUpdate(result.app) {
+        case .cancelled:
+            automaticQuitHolds.remove(result.id)
+            throw CancellationError()
         case .quit(let nested):
             prefs.runningAppUpdateLedger.recordQuit(key, now: Date())
             plan.nestedBundles = nested
@@ -11197,6 +11217,19 @@ final class AppListModel {
         }
     }
 
+    /// A scheduled check. Notifications are emitted by `notifyNewUpdates` at the
+    /// end of every refresh (manual or background), so this just runs the check —
+    /// as `.scheduled`, which reads the TestFlight container only when Full Disk
+    /// Access makes that read silent, so a silent check (notably the one a cold
+    /// launch fires immediately) can't surface the "access data from other apps"
+    /// prompt unprompted, and leaves the release notes the user may be reading in
+    /// place (`RefreshIntent`).
+    ///
+    /// The command-line tools are checked on the same tick, beside the apps rather
+    /// than after them, each tool on its own clock (`CLIToolsModel.backgroundCheck`).
+    /// Before this they were checked only when the popover or the workbench opened.
+    /// Homebrew too: its package list re-read, after a `brew update` when one is
+    /// due (`backgroundRefreshHomebrew`).
     private func backgroundRefresh(automaticallyInstall: Bool = false) async {
         let interval = prefs.checkFrequency.interval
         let others = [

@@ -1,0 +1,107 @@
+import Foundation
+
+extension OpencodeUpdater {
+    // The published 2.4.3 arm64 binary is 240,574,528 bytes. Bound both
+    // extraction and the replacement's file checks.
+    private static let secondBinaryLimit = 512 * 1024 * 1024
+
+    func updateSecond(
+        _ install: OpencodeInstall, before: String, architecture: String,
+        progress: @escaping @Sendable (String) -> Void
+    ) async -> CLIToolUpdateOutcome {
+        let limit = Self.secondBinaryLimit
+        let parent = scanner.location.deletingLastPathComponent()
+        do {
+            let (path, original, directoryID) = try await offCooperativePool {
+                let directory = parent.resolvingSymlinksInPath()
+                let path = directory.appendingPathComponent(scanner.location.lastPathComponent).path
+                guard let directoryID = CLIToolProcesses.fileID(directory.path),
+                      CLIToolProcesses.fileID(parent.path) == directoryID,
+                      let original = StandaloneCLIFileStamp.read(at: path, maxBytes: off_t(limit)),
+                      original.links == 1, StandaloneCLIReplacement.canReplaceMetadata(at: path),
+                      let now = scanner.scan(), now.path == install.path, now.problem == nil,
+                      now.version == before, now.architecture == architecture,
+                      StandaloneCLIFileStamp.read(at: path, maxBytes: off_t(limit)) == original,
+                      CLIToolProcesses.fileID(parent.path) == directoryID
+                else { throw StandaloneCLIReplacement.Failure.changed }
+                return (path, original, directoryID)
+            }
+
+            guard let target = await check.second(), OpencodeRelease.isVersion(target),
+                  OpencodeRelease.major(of: target) == OpencodeRelease.major(of: before),
+                  OpencodeRelease.compare(before, target) == .orderedAscending,
+                  architecture == "arm64" || architecture == "x64"
+            else {
+                return .failed(message: "not run: no newer OpenCode release on the installed major line", output: "")
+            }
+
+            let work = try await offCooperativePool {
+                let work = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("duo-opencode-\(UUID().uuidString)", isDirectory: true)
+                try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+                return work
+            }
+            defer { await removeItemOffCooperativePool(at: work) }
+            progress("Downloading OpenCode \(target)")
+            let archive: URL
+            do {
+                archive = try await downloadSecond(Self.secondArchive(target, architecture: architecture, scope: "@opencode"), work)
+            } catch Downloader.DownloadError.httpStatus(404) {
+                archive = try await downloadSecond(Self.secondArchive(target, architecture: architecture, scope: "@opencode-ai"), work)
+            }
+
+            let staged = OpencodeScanner(home: work, checkSignature: scanner.checkSignature,
+                                         readArchitecture: scanner.readArchitecture)
+            let bytes = try await StandaloneCLIArchive.executable(named: "package/bin/opencode", in: archive, limit: limit)
+            let candidate = try await offCooperativePool {
+                try FileManager.default.createDirectory(at: staged.location.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+                try bytes.write(to: staged.location)
+                return staged.scan().map(staged.withSignature)
+            }
+            let verdict = Self.verdict(after: candidate, target: target, output: "")
+            guard case .updated = verdict else { return verdict }
+            guard candidate?.architecture == architecture else {
+                return .failed(message: "OpenCode \(target) has the wrong architecture", output: "")
+            }
+            return try await InstallCommit.run("OpenCode replacement") {
+                try await offCooperativePool {
+                    try StandaloneCLIReplacement.replace(
+                        at: path, original: original, directory: directoryID, with: staged.location,
+                        maxBytes: off_t(limit)
+                    ) {
+                        guard settings().autoUpdate else { throw SecondRefusal.disabled }
+                        if let active = busy() { throw SecondRefusal.busy(active.description) }
+                        guard CLIToolProcesses.fileID(parent.path) == directoryID else {
+                            throw StandaloneCLIReplacement.Failure.changed
+                        }
+                    }
+                }
+                return verdict
+            }
+        } catch SecondRefusal.disabled {
+            return .notOffered
+        } catch SecondRefusal.busy(let message) {
+            return .busy(message)
+        } catch StandaloneCLIReplacement.Failure.inProgress {
+            return .busy(StandaloneCLIReplacement.Failure.inProgress.localizedDescription)
+        } catch {
+            if Task.isCancelled || error is CancellationError {
+                return .stopped(message: "OpenCode update cancelled", output: "", complete: true)
+            }
+            return .failed(message: error.localizedDescription, output: "")
+        }
+    }
+
+    private enum SecondRefusal: Error {
+        case disabled
+        case busy(String)
+    }
+
+    /// The macOS package and fallback scope used by the vendor's pinned 2.x installer.
+    private static func secondArchive(_ version: String, architecture: String, scope: String) -> URL {
+        let name = "cli-darwin-\(architecture)"
+        return URL(string: "https://registry.npmjs.org/\(scope)/\(name)/-/\(name)-\(version).tgz")!
+    }
+}

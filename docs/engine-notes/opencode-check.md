@@ -2,7 +2,7 @@
 
 2026-10-31. OpenCode 1.19.5's TUI prints a `/update to upgrade to OpenCode 2.0`
 banner, and `duo` said the install was current: this note records what was
-measured, and why DuoUpdater reports OpenCode 2 without ever running its upgrade.
+measured and how DuoUpdater handles each line.
 
 Source it explains: `DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/OpencodeCheck.swift`,
 with `OpencodeRelease.swift` (the two channels) and `OpencodeInstall.swift` (the
@@ -57,7 +57,7 @@ moving to 2.x.
 
 - **1.x reads npm.** It is the channel the 1.x installer installs from, and the
   one a one-click can act on.
-- **2.x is reported, never clicked** (`CLIToolWithheld.ownUpgrade`): the 1.x
+- **1.x → 2.x is a manual migration** (`CLIToolWithheld.ownUpgrade`): the 1.x
   installer exits 1 on a 2.x version, and the vendor's way across
   (`opencode upgrade --major`) runs the installed binary and removes OpenCode 1.
   DuoUpdater never runs an installed OpenCode — everything before 1.18.34 is ad
@@ -66,8 +66,11 @@ moving to 2.x.
 - **A pending 1.x release wins the row.** One row carries one version, and the
   1.x patch is the one DuoUpdater can install itself; the 2.x notice returns on
   the next check.
-- **A 2.x install is compared with 2.x's channel.** Otherwise a migrated install
-  would be "ahead" of the 1.x line forever.
+- **A 2.x install follows 2.x's channel.** For a newer version on the same major
+  line, DuoUpdater downloads the macOS npm package for the installed architecture,
+  checks the staged binary's version and Developer ID, then replaces the installed
+  executable atomically. The update uses the executable only, so the npm
+  package's contents do not run during the install.
 
 ## How to re-check
 

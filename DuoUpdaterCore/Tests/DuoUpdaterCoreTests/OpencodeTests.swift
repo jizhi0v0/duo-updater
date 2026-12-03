@@ -324,11 +324,20 @@ final class OpencodeSandbox {
         #expect(status.installedVersion == "2.2.4")
         #expect(status.state == .updateAvailable)
         #expect(status.latestVersion == "2.2.5")
-        #expect(status.withheld == .ownUpgrade)
-        #expect(status.manualCommand?.display == "opencode upgrade")
-        #expect(status.oneClick == nil)
-        // The reason and the command say it: no second sentence repeating them.
-        #expect(status.note == nil)
+        #expect(status.withheld == nil)
+        #expect(status.manualCommand == nil)
+        #expect(status.oneClick?.arguments == ["install", box.binary.path])
+
+        let disabled = try await Self.status(box, two: "2.2.5", settings: .init(autoUpdate: false))
+        #expect(disabled.withheld == .autoUpdateOff)
+        #expect(disabled.manualCommand?.display == "opencode upgrade")
+        #expect(disabled.oneClick == nil)
+        let busy = try await Self.status(box, two: "2.2.5", busy: .download(8))
+        #expect(busy.withheld == .busy)
+        #expect(busy.oneClick == nil)
+        let crossMajor = try await Self.status(box, two: "3.0.0")
+        #expect(crossMajor.withheld == .ownUpgrade)
+        #expect(crossMajor.oneClick == nil)
 
         try box.install("2.2.5")
         #expect(try await Self.status(box, latest: "1.19.5", two: "2.2.5").state == .upToDate)
@@ -359,6 +368,9 @@ final class OpencodeSandbox {
             "curl", "-#", "-L", "-o", "/var/folders/x/T/opencode_install_99/opencode-darwin-arm64.zip",
             "https://github.com/anomalyco/opencode/releases/download/v1.18.34/opencode-darwin-arm64.zip",
         ])], temporaryDirectories: []) == .download(4))
+        #expect(OpencodeActivity.busy(processes: [Self.process(9, [
+            "curl", "-f", "https://registry.npmjs.org/@opencode/cli-darwin-arm64/-/cli-darwin-arm64-2.4.4.tgz",
+        ])], temporaryDirectories: []) == .download(9))
         #expect(OpencodeActivity.busy(processes: [Self.process(5, ["curl", "https://example.com/opencode"])],
                                       temporaryDirectories: []) == nil)
         #expect(OpencodeActivity.busy(processes: [Self.process(6, ["/bin/bash", "/tmp/duo/opencode-install.sh", "--version"])],

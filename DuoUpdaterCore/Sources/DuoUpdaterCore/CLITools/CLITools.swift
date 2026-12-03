@@ -104,8 +104,8 @@ extension CLIToolStatus {
     /// zoxide, Helm and Starship when their directory needs `sudo` (`NvmCheck`,
     /// `ZoxideCheck`, `HelmCheck`, `StarshipCheck`); zoxide when what its
     /// installer leaves could not be checked; flyctl on the `pre` channel
-    /// (`FlyctlCheck`); OpenCode 2, whose own `opencode upgrade` is the only way
-    /// across or along its major line (`OpencodeCheck`). A check sets the command
+    /// (`FlyctlCheck`); OpenCode's cross-major migration (`OpencodeCheck`).
+    /// A check sets the command
     /// only then — never beside a running update — so here the gate only has to
     /// rule out the others.
     ///

@@ -160,6 +160,71 @@ import Foundation
         #expect(fetched.all.isEmpty)
     }
 
+    private static func archive(_ box: OpencodeSandbox, version: String, signer: String) throws -> URL {
+        let member = box.root.appendingPathComponent("package/bin/opencode")
+        try box.write(member, OpencodeSandbox.secondScript(version: version, signer: signer), executable: true)
+        let archive = box.root.appendingPathComponent("update.tgz")
+        let tar = Process()
+        tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        tar.arguments = ["-czf", archive.path, "-C", box.root.path, "package/bin/opencode"]
+        try tar.run()
+        tar.waitUntilExit()
+        try #require(tar.terminationStatus == 0)
+        return archive
+    }
+
+    @Test(arguments: ["anomaly", "adhoc"])
+    func openCodeTwoVerifiesBeforeReplacing(signer: String) async throws {
+        let box = try OpencodeSandbox()
+        try box.install("2.4.3", signer: "anomaly")
+        let shim = try box.write(box.binary.deletingLastPathComponent().appendingPathComponent("opencode2"), "keep")
+        let status = try await OpencodeTests.status(box, two: "2.4.4")
+        let archive = try Self.archive(box, version: "2.4.4", signer: signer)
+        let fetched = Fetched()
+        let updater = OpencodeUpdater(
+            busy: { nil }, scanner: box.scanner, check: OpencodeTests.check(two: "2.4.4"),
+            environment: { [:] }, fetchScript: { _ in
+                Issue.record("A 2.x update must not fetch the 1.x installer")
+                return Data()
+            }, downloadSecond: { url, _ in
+                fetched.add(url)
+                if url.path.hasPrefix("/@opencode/") { throw Downloader.DownloadError.httpStatus(404) }
+                return archive
+            })
+        let outcome = await updater.update(status)
+        if signer == "anomaly" {
+            #expect(outcome == .updated(version: "2.4.4"))
+            #expect(box.scanner.scan()?.version == "2.4.4")
+            #expect(FileManager.default.isExecutableFile(atPath: box.binary.path))
+        } else {
+            guard case .failed(let message, _) = outcome else { Issue.record("\(outcome)"); return }
+            #expect(message.contains("is not signed by Anomaly"))
+            #expect(box.scanner.scan()?.version == "2.4.3")
+        }
+        #expect(try String(contentsOf: shim, encoding: .utf8) == "keep")
+        #expect(fetched.all.map(\.absoluteString) == [
+            "https://registry.npmjs.org/@opencode/cli-darwin-arm64/-/cli-darwin-arm64-2.4.4.tgz",
+            "https://registry.npmjs.org/@opencode-ai/cli-darwin-arm64/-/cli-darwin-arm64-2.4.4.tgz",
+        ])
+    }
+
+    @Test func openCodeTwoRejectsACrossMajorReleaseAtClickTime() async throws {
+        let box = try OpencodeSandbox()
+        try box.install("2.4.3", signer: "anomaly")
+        let status = try await OpencodeTests.status(box, two: "2.4.4")
+        let updater = OpencodeUpdater(
+            busy: { nil }, scanner: box.scanner, check: OpencodeTests.check(two: "3.0.0"),
+            environment: { [:] }, fetchScript: { _ in
+                Issue.record("No installer should be fetched")
+                return Data()
+            }, downloadSecond: { url, _ in
+                Issue.record("Unexpected download \(url)")
+                throw Downloader.DownloadError.httpStatus(404)
+            })
+        guard case .failed = await updater.update(status) else { Issue.record("Expected a refusal"); return }
+        #expect(box.scanner.scan()?.version == "2.4.3")
+    }
+
     @Test func installerRecognition() {
         #expect(OpencodeUpdater.isInstaller(Self.installer()))
         #expect(!OpencodeUpdater.isInstaller(Data("#!/usr/bin/env bash\nAPP=opencode\n".utf8)))

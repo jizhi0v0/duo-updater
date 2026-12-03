@@ -25,11 +25,9 @@ import Foundation
 ///    file. `OpencodeUpdater` runs its equivalent without the pipe. OpenCode is
 ///    never run, so an ad hoc copy (every release before 1.18.34) is offered the
 ///    installer too; the file it leaves must then carry Anomaly's Developer ID.
-/// 4. **OpenCode 2 is reported, never clicked**: a new major with breaking
-///    changes, its own installer, and a migration that removes 1.x — and the
-///    vendor's command for it runs the installed binary, which this app never
-///    does. The row names the version and hands over `opencode upgrade --major`
-///    (`CLIToolWithheld.ownUpgrade`).
+/// 4. **OpenCode 2 one-click** installs the matching npm binary for an existing
+///    install on the same major line. Migration from OpenCode 1 is reported with
+///    the vendor's manual command, which runs the installed binary and removes 1.x.
 /// 5. **OpenCode's own setting is respected**: `"autoupdate": false` reports the
 ///    update with the command; an installer already running is not raced
 ///    (`OpencodeActivity`).
@@ -103,7 +101,7 @@ public struct OpencodeCheck: Sendable {
         }
 
         // An install already on OpenCode 2 is compared with 2.x's own channel: the
-        // 1.x one would read as "ahead" forever, and its installer cannot carry it.
+        // 1.x one would read as "ahead" forever.
         if Self.isOpenCodeTwo(installed) {
             guard let newest = await second() else {
                 return verdict(.unknown, note: "could not read OpenCode 2's release channel", withheld: .channelUnreadable)
@@ -115,7 +113,15 @@ public struct OpencodeCheck: Sendable {
                 return verdict(state, latest: newest, note: "autoupdate is false in OpenCode's config: reported only",
                                withheld: .autoUpdateOff, manualCommand: command)
             }
-            return verdict(state, latest: newest, withheld: .ownUpgrade, manualCommand: command)
+            guard OpencodeRelease.major(of: installed) == OpencodeRelease.major(of: newest) else {
+                return verdict(state, latest: newest, withheld: .ownUpgrade, manualCommand: command)
+            }
+            if let busy {
+                return verdict(state, latest: newest, note: busy.description, withheld: .busy)
+            }
+            return verdict(state, latest: newest, oneClick: CLIToolCommand(
+                executable: "duo", arguments: ["install", install.path], pathPrefix: nil,
+                shellLine: "duo install " + NvmCheck.shellQuoted(install.path)))
         }
 
         let newest: String

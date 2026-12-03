@@ -276,6 +276,13 @@ import Testing
         #expect(outcome.stoppedSomething)
     }
 
+    @Test func quitRequestStopsRetryOnAnOrdinaryGUIJob() async throws {
+        let outcome = try await Self.refusedCommitThenRetry(cancelStands: false, stopBeforeRetry: true)
+        #expect(!outcome.retryRan)
+        #expect(outcome.cancelCalled)
+        #expect(outcome.stoppedSomething)
+    }
+
     /// Without `cancelStands` — a window's Cancel, which re-arms instead — a
     /// cancel refused during a commit is not kept: the retry runs, as before.
     /// Mutation: keep every refused cancel → the retry is refused, red.
@@ -328,7 +335,7 @@ import Testing
     /// A command commit that is cancelled (refused: too late) while it runs
     /// and then does not land, followed at once — no suspension in between
     /// that anything else could use — by a retry's commit.
-    static func refusedCommitThenRetry(cancelStands: Bool) async throws -> RetryOutcome {
+    static func refusedCommitThenRetry(cancelStands: Bool, stopBeforeRetry: Bool = false) async throws -> RetryOutcome {
         let id = Self.id()
         let cancelled = Flag()
         let retryRan = Flag()
@@ -354,7 +361,7 @@ import Testing
             }
         }
         await entered.wait()
-        #expect(InstallJobs.cancel(id) == .tooLate(committing: "ZZFixture-cmd"))
+        #expect(InstallJobs.cancel(id, stopBeforeRetry: stopBeforeRetry) == .tooLate(committing: "ZZFixture-cmd"))
         release.fire()
         let (result, stopped) = try await task.value
         return RetryOutcome(

@@ -176,11 +176,11 @@ public enum InstallJobs {
 
     /// Cancel job `id` if it has not reached its commit.
     @discardableResult
-    public static func cancel(_ id: String) -> CancelResult {
+    public static func cancel(_ id: String, stopBeforeRetry: Bool = false) -> CancelResult {
         let (answer, toCall) = registry.withLock { jobs -> (CancelResult, (@Sendable () -> Void)?) in
             guard var job = jobs[id] else { return (.notFound, nil) }
             if let label = job.committing {
-                if job.cancelStands && !job.landed {
+                if (job.cancelStands || stopBeforeRetry) && !job.landed {
                     job.cancelPending = true
                     jobs[id] = job
                 }

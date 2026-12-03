@@ -5493,7 +5493,7 @@ final class AppListModel {
         if automatic {
             cancelAutomaticRow = { [weak self] in
                 guard let self, rowRuns.isLatest(id, claim) else { return }
-                cancelInstall(result)
+                cancelInstall(result, stopBeforeRetry: true)
             }
         }
         defer { if automatic { cancelAutomaticRow = nil } }
@@ -10241,9 +10241,9 @@ final class AppListModel {
     /// (`InstallJobs.cancel`), which refuses once it is committing. Refused is
     /// no error (§5.8): the registry logs it, and the row says the install is
     /// already finishing. A job that ended meanwhile needs nothing.
-    func cancelInstall(_ result: UpdateResult) {
+    func cancelInstall(_ result: UpdateResult, stopBeforeRetry: Bool = false) {
         let id = result.id
-        guard installCancels[id] == .available else { return }
+        guard stopBeforeRetry || installCancels[id] == .available else { return }
         switch rowRuns.cancel(id, queue: batchQueue) {
         case .tookOffTheQueue:
             _ = InstallAttemptOutcome.cancelled(result.app, at: .queued)
@@ -10254,7 +10254,8 @@ final class AppListModel {
             // the registry's is the previous run's.
             installCancels[id] = .cancelling
         case .registeredJob:
-            installCancels[id] = InstallCancelState.after(InstallJobs.cancel(id), claimed: installing[id] != nil)
+            let answer = InstallJobs.cancel(id, stopBeforeRetry: stopBeforeRetry)
+            installCancels[id] = InstallCancelState.after(answer, claimed: installing[id] != nil)
         }
     }
 

@@ -140,7 +140,7 @@ private func englishVersions() throws -> [String] {
         // The bold lead sentence is the whole readability of these notes, and the
         // renderer is told to treat them as Markdown. A paragraph that lost its
         // `**` renders as an undifferentiated wall next to ones that kept it.
-        for entry in log.entries {
+        for entry in log.entries where entry.markdown == nil {
             #expect(entry.items.allSatisfy { $0.hasPrefix("**") },
                     "\(lang) \(entry.version): a paragraph does not open with a bold lead sentence")
         }
@@ -189,4 +189,29 @@ private func englishVersions() throws -> [String] {
                     "\(lang) skips versions inside the run it covers")
         }
     }
+}
+
+@Test func selfChangelogReadsOneEditionAndRetainsItsLastGoodCopy() async throws {
+    let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: cache) }
+    let languages = ["zh-Hans"]
+    let online = try await SelfChangelogLocalization.load(preferredLocalizations: languages, cacheDirectory: cache) { locale in
+        #expect(locale == "zh-Hans")
+        return Data("## [1.0.0] - 2026-12-03\n\n### 修复\n\n- 可以再次打开。".utf8)
+    }
+    for invalidBody in [true, false] {
+        let offline = try await SelfChangelogLocalization.load(preferredLocalizations: languages, cacheDirectory: cache) { locale in
+            #expect(locale == "zh-Hans")
+            if invalidBody { return Data("Invalid document".utf8) }
+            throw URLError(.notConnectedToInternet)
+        }
+        #expect(offline == online)
+        #expect(offline.entries.first?.date == "2026-12-03")
+    }
+    let fallback = try await SelfChangelogLocalization.load(preferredLocalizations: ["de"], cacheDirectory: cache) { locale in
+        if locale == "de" { throw URLError(.resourceUnavailable) }
+        #expect(locale == "en")
+        return Data("## [1.0.0] - 2026-12-03\n\nEnglish".utf8)
+    }
+    #expect(fallback.entries.first?.items == ["English"])
 }

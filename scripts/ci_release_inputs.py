@@ -70,6 +70,14 @@ def validate_metadata(base, head):
         return False
     for path in NOTES:
         old, new = (blob(rev, path) for rev in (base, head))
+        # Only the first section can hold drafts; retain the historical bytes
+        # in the existing comparison even if a later body mentions Unreleased.
+        def without_draft(text):
+            intro, marker, rest = text.partition("\n## ")
+            if rest.startswith("[Unreleased]\n"):
+                _, marker, rest = rest.partition("\n## ")
+            return intro + marker + rest
+        old, new = without_draft(old), without_draft(new)
         intro, marker, history = old.partition("\n## ")
         require(marker and new.startswith(intro + f"\n## {version}\n\n")
                 and new.endswith(marker + history), f"release heading or history differs in {path}")

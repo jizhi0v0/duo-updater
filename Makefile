@@ -65,6 +65,7 @@ ci-python-version: check-python
 test-scripts: check-python
 	$(PYTHON) scripts/test_appcast_edit.py
 	$(PYTHON) scripts/test_publish_release.py
+	$(PYTHON) scripts/test_self_changelog.py
 	$(PYTHON) scripts/test_notarize_pins.py
 	$(PYTHON) scripts/test_pinned_xcodegen.py
 	$(PYTHON) scripts/test_derived_data_path.py

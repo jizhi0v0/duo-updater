@@ -44,6 +44,38 @@ public enum SelfChangelogLocalization {
         return first
     }
 
+    /// Read one complete edition. Only successfully parsed documents replace
+    /// its offline copy. Try English when neither local-language copy is usable.
+    public static func load(
+        preferredLocalizations: [String], cacheDirectory: URL?,
+        fetch: @Sendable (String) async throws -> Data
+    ) async throws -> Changelog {
+        var locale = translatedNotesBasename(preferredLocalizations: preferredLocalizations) ?? "en"
+        while true {
+            let cache = cacheDirectory?.appendingPathComponent(locale + ".md")
+            do {
+                let data = try await fetch(locale)
+                try Task.checkCancellation()
+                guard let notes = SelfChangelogParser.parse(String(decoding: data, as: UTF8.self)) else {
+                    throw URLError(.cannotParseResponse)
+                }
+                if let cache, let cacheDirectory {
+                    try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+                    try? data.write(to: cache, options: .atomic)
+                }
+                return notes
+            } catch {
+                try Task.checkCancellation()
+                if let cache, let data = try? Data(contentsOf: cache),
+                   let notes = SelfChangelogParser.parse(String(decoding: data, as: UTF8.self)) {
+                    return notes
+                }
+                guard locale != "en" else { throw error }
+                locale = "en"
+            }
+        }
+    }
+
     /// Translated prose substituted onto the English spine, version by version.
     ///
     /// The English changelog decides which versions exist, what order they appear
@@ -76,7 +108,7 @@ public enum SelfChangelogLocalization {
                 version: entry.version,
                 date: entry.date,
                 items: localized.items,
-                content: entry.content)
+                content: localized.content, markdown: localized.markdown)
         }
         return Changelog(entries: entries, itemSyntax: english.itemSyntax)
     }

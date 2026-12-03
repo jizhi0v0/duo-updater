@@ -588,9 +588,15 @@ push_sparkle_appcast() {
     appcast_base="$(git -C "$appcast_clone_dir" rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
     cp "$appcast_archives_dir/appcast.xml" "$appcast_clone_dir/appcast.xml"
 
-    if [ -n "$(git -C "$appcast_clone_dir" status --short -- appcast.xml)" ]; then
+    local published_at
+    published_at="$(gh release view "$TAG" --repo "$RELEASE_REPO" --json publishedAt --jq .publishedAt)"
+    [ -n "$published_at" ] || die "missing publication time for $TAG"
+    python3 "$REPO_ROOT/scripts/self_changelog.py" "$REPO_ROOT" "$version" \
+        --published-at "$published_at" --publish-to "$appcast_clone_dir/changelog/published"
+
+    if [ -n "$(git -C "$appcast_clone_dir" status --short -- appcast.xml changelog/published)" ]; then
         say "Publishing Sparkle appcast to $RELEASE_REPO"
-        git -C "$appcast_clone_dir" add appcast.xml
+        git -C "$appcast_clone_dir" add appcast.xml changelog/published
         git -C "$appcast_clone_dir" commit -m "Update Sparkle appcast for $TAG" >/dev/null
         # Through a pull request, not a push to the default branch.
         #
@@ -955,47 +961,9 @@ checksum="$(shasum -a 256 "$ASSET_ZIP" | awk '{print $1}')"
 
 if [ -z "$RELEASE_NOTES_FILE" ]; then
     RELEASE_NOTES_FILE="$AUTO_NOTES"
-    # Prefer this version's section from CHANGELOG.md (the user-facing source of
-    # truth). Extract the body under "## <version>" up to the next "## " heading.
-    # Only fall back to the boilerplate when there's no such section, so a release
-    # never silently ships metadata-only notes when real notes exist.
-    changelog_section="$(
-        CHANGELOG="$REPO_ROOT/CHANGELOG.md" VERSION="$version" python3 - <<'PY'
-import os, re, sys
-path = os.environ["CHANGELOG"]
-version = os.environ["VERSION"]
-try:
-    text = open(path, encoding="utf-8").read()
-except OSError:
-    sys.exit(0)
-# Match a "## <version>" heading (tolerating "## [1.2.3]" or "## 1.2.3 — date"),
-# capturing everything up to the next top-level "## " heading.
-pat = re.compile(
-    r'^##\s*\[?' + re.escape(version) + r'\]?\b.*?\n(.*?)(?=^##\s|\Z)',
-    re.MULTILINE | re.DOTALL)
-m = pat.search(text)
-if m:
-    body = m.group(1).strip()
-    if body:
-        print(body)
-PY
-    )"
-    if [ -n "$changelog_section" ]; then
-        printf '%s\n' "$changelog_section" > "$RELEASE_NOTES_FILE"
-        say "Release notes: using CHANGELOG.md section for $version"
-    else
-        say "Release notes: no CHANGELOG.md section for $version — using generated metadata"
-        cat > "$RELEASE_NOTES_FILE" <<EOF
-## DuoUpdater $version
-
-- Released: $(date +%F)
-- Build: $build
-- Package: notarized macOS app bundle
-- Install: download \`$(basename "$ASSET_ZIP")\`, unzip it, move \`DuoUpdater.app\` to \`/Applications\`, then open it once.
-
-SHA-256: \`$checksum\`
-EOF
-    fi
+    python3 "$REPO_ROOT/scripts/self_changelog.py" "$REPO_ROOT" "$version" --notes-file "$RELEASE_NOTES_FILE"
+else
+    python3 "$REPO_ROOT/scripts/self_changelog.py" "$REPO_ROOT" "$version"
 fi
 
 [ -f "$RELEASE_NOTES_FILE" ] || die "release notes file not found: $RELEASE_NOTES_FILE"
@@ -1163,9 +1131,8 @@ EOF
 }
 bump_homebrew_tap
 
-# The "What's New" window reads CHANGELOG.md in English and, for anyone running
-# DuoUpdater in another language, substitutes `changelog/<lang>.md` version by
-# version (see SelfChangelogLocalization). A version those files don't cover falls
+# The published What's New documents substitute changelog/<lang>.md over
+# the English history version by version (see self_changelog.py). A version those files don't cover falls
 # back to English — deliberately, so a translation being behind can never truncate
 # the history or hold up a release. The cost of that choice is that nothing fails
 # when a release ships untranslated: the guard test in DuoUpdaterCore only requires

@@ -1,5 +1,12 @@
 # Repository guidance
 
+## Release notes
+
+For stable and beta release preparation, follow the [CHANGELOG.md writing guide](CHANGELOG.md).
+Start from what people can now do or what problem they will stop seeing. Combine
+related commits into one user-facing change, then translate the curated entries
+with the same categories and bullets. The publish script supplies the release date.
+
 ## Code Review Rules
 
 - Nightly scan state needs no code review: only owner-authored, same-repository

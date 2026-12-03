@@ -72,8 +72,8 @@ class ReleaseInputs(unittest.TestCase):
                 return "<key>DuoReleaseChannel</key><string>stable</string>"
             if path == "appcast.xml":
                 return "<rss/>"
-            history = "# Notes\n\n## 1.0.0\n\nOld note\n"
-            return history if rev == "old" else history.replace("## 1.0.0", "## 1.0.1\n\nNew note\n\n## 1.0.0")
+            history = "# Notes\n\n## [Unreleased]\n\nDraft\n\n## 1.0.0\n\nOld note\n"
+            return history if rev == "old" else history.replace("Draft\n\n", "").replace("## 1.0.0", "## 1.0.1\n\nNew note\n\n## 1.0.0")
 
         with patch("ci_release_inputs.blob", side_effect=files):
             self.assertTrue(validate_metadata("old", "new"))

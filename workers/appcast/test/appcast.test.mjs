@@ -62,3 +62,29 @@ for (const [name, version, expected] of cases) {
     assert.deepEqual(recordedVersions, expected);
   });
 }
+
+test("serves localized notes without recording a Sparkle check", async () => {
+  let origin;
+  const body = "## [0.5.37] - 2026-12-02\n\nHistorical notes.";
+  globalThis.fetch = async (url) => { origin = String(url); return new Response(body); };
+  try {
+    for (const method of ["GET", "HEAD"]) {
+      const request = new Request("https://updates.duoupdater.app/changelog/zh-Hans.md", {
+        method, headers: { "user-agent": "DuoUpdater/0.5.37 Sparkle/2", "cf-connecting-ip": "192.0.2.1" },
+      });
+      const response = await worker.fetch(request, {}, {});
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("content-type"), /text\/markdown/);
+      assert.equal(await response.text(), method === "GET" ? body : "");
+      assert.equal(origin, "https://raw.githubusercontent.com/jizhi0v0/duo-updater/main/changelog/published/zh-Hans.md");
+    }
+    for (const [path, method, status] of [
+      ["/changelog/en.md", "POST", 405], ["/changelog/missing.md", "GET", 404],
+    ]) {
+      const response = await worker.fetch(new Request("https://example.test" + path, { method }), {}, {});
+      assert.equal(response.status, status);
+    }
+  } finally {
+    globalThis.fetch = upstreamFetch;
+  }
+});

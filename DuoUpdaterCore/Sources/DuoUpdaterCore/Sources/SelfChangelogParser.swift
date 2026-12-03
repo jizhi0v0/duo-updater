@@ -1,22 +1,8 @@
 import Foundation
 
-/// Parses DuoUpdater's OWN `CHANGELOG.md` into a `Changelog`.
-///
-/// That file is the single source of truth for release notes — `publish-release.sh`
-/// lifts a version's section straight into the GitHub release and the Sparkle
-/// appcast — so reading it is reading exactly what a user was told at the time,
-/// with no second copy to drift.
-///
-/// Read from the repository rather than the app bundle, deliberately. Bundling it
-/// would freeze the notes at build time: the copy running on someone's Mac would
-/// describe its own version and nothing after it, so the one release they most
-/// want to read about — the one they haven't taken yet — would be the one missing.
-/// The appcast is not the source either: it carries a rolling window of the last
-/// few releases, while this file has every one.
-///
-/// Format, which we control: `## <version>` headings, then blank-line-separated
-/// paragraphs, each opening with a bold lead sentence. One paragraph is one item.
-/// Everything before the first heading is the file's own preamble and is dropped.
+/// Reads the bare version headings in the authoring files and the dated,
+/// bracketed headings in the published history. Historical prose retains
+/// its paragraph layout, while categorized releases use the Markdown renderer.
 public enum SelfChangelogParser {
 
     /// nil when the text carries no version section at all — a 404 body, an error
@@ -24,7 +10,7 @@ public enum SelfChangelogParser {
     /// rather than an empty list, which would read as "no releases".
     public static func parse(_ markdown: String, maxEntries: Int? = nil) -> Changelog? {
         guard let regex = try? NSRegularExpression(
-            pattern: #"(?m)^##[ \t]+(?<version>[0-9][0-9A-Za-z.\-]*)[ \t]*$"#)
+            pattern: #"(?m)^##[ \t]+(?:(?<legacy>[0-9][0-9A-Za-z.\-]*)|\[(?<published>[0-9][0-9A-Za-z.\-]*)\](?: - (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2}))?)[ \t]*$"#)
         else { return nil }
 
         let ns = markdown as NSString
@@ -33,16 +19,24 @@ public enum SelfChangelogParser {
 
         var entries: [Changelog.Entry] = []
         for (i, heading) in headings.enumerated() {
-            let version = ns.substring(with: heading.range(withName: "version"))
+            func capture(_ name: String) -> String? {
+                let range = heading.range(withName: name)
+                return range.location == NSNotFound ? nil : ns.substring(with: range)
+            }
+            guard let version = capture("published") ?? capture("legacy") else { continue }
             // Body runs from the end of this heading to the start of the next one,
             // or to the end of the file for the last (oldest) section.
             let start = heading.range.location + heading.range.length
             let end = i + 1 < headings.count ? headings[i + 1].range.location : ns.length
             let body = ns.substring(with: NSRange(location: start, length: end - start))
 
-            let items = paragraphs(in: body)
+            let markdown = body.trimmingCharacters(in: .whitespacesAndNewlines)
+            let categorized = markdown.hasPrefix("### ")
+            let items = categorized ? markdown.components(separatedBy: .newlines)
+                .filter { $0.hasPrefix("- ") }.map { String($0.dropFirst(2)) } : paragraphs(in: body)
             guard !items.isEmpty else { continue }
-            entries.append(Changelog.Entry(version: version, date: nil, items: items))
+            entries.append(Changelog.Entry(version: version, date: capture("date"), items: items,
+                                          markdown: categorized ? markdown : nil))
             if let cap = maxEntries, entries.count >= cap { break }
         }
         guard !entries.isEmpty else { return nil }

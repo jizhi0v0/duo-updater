@@ -7,6 +7,10 @@ top of [`src/index.ts`](src/index.ts) and in the main README's *Privacy* section
 Releasing needs nothing here: `scripts/publish-release.sh` commits
 `appcast.xml` to main and the Worker relays that file (cached for 60 s).
 
+The same release PR publishes complete, dated Markdown files under
+`changelog/published/`. The Worker serves them at `/changelog/<language>.md`.
+Apply the updated path allowlist below when upgrading the existing deployment.
+
 ## First deploy
 
 ```sh
@@ -25,7 +29,10 @@ run before the Worker, so what they stop never counts against its daily
 request allowance:
 
 - **Custom rule, Block**: `http.host eq "updates.duoupdater.app" and
-  (http.request.uri.path ne "/appcast.xml" or not http.request.method in
+  (not http.request.uri.path in {"/appcast.xml" "/changelog/en.md" "/changelog/de.md"
+  "/changelog/es.md" "/changelog/fr.md" "/changelog/it.md" "/changelog/ja.md"
+  "/changelog/pt-BR.md" "/changelog/ru.md" "/changelog/tr.md" "/changelog/zh-Hans.md"
+  "/changelog/zh-Hant.md"} or not http.request.method in
   {"GET" "HEAD"})`. A new hostname is crawled by vulnerability scanners within
   minutes, and every request they send would otherwise invoke the Worker.
 - **Rate limiting rule, Block**: host `updates.duoupdater.app`, same IP, more

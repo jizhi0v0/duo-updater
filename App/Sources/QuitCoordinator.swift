@@ -124,14 +124,13 @@ final class QuitCoordinator {
             waitThenReply()
             return .terminateLater
         case .ask(let names):
-            let parent = NSApp.keyWindow
             guard askQuitWhenDone(names) else {
                 Log.app.notice("quit: user chose Don't Quit")
                 onTerminate = nil
                 fromSignal = false
                 return .terminateCancel
             }
-            waitThenReply(showStatus: true, parent: parent)
+            waitThenReply(showStatus: true)
             return .terminateLater
         }
     }
@@ -170,25 +169,23 @@ final class QuitCoordinator {
     /// already lists them. Half a second is invisible next to an install. No
     /// timeout of our own: under logout macOS decides how long it waits; for the
     /// user's own quit, the work finishing is the point.
-    private func waitThenReply(showStatus: Bool = false, parent: NSWindow? = nil) {
+    private func waitThenReply(showStatus: Bool = false) {
         waiting = true
         Task { @MainActor in
             var panel: NSPanel?
             while !(workProbe?() ?? QuitGuard.Work()).isEmpty {
-                if showStatus && panel == nil { panel = showWaitStatus(parent: parent) }
+                if showStatus && panel == nil { panel = showWaitStatus() }
                 try? await Task.sleep(for: .milliseconds(500))
             }
             Log.app.notice("quit: nothing in flight any more — quitting")
-            if let panel {
-                panel.sheetParent?.endSheet(panel)
-                panel.orderOut(nil)
-            }
+            panel?.orderOut(nil)
             NSApp.reply(toApplicationShouldTerminate: true)
         }
     }
 
-    /// Keep the confirmed wait visible over the window that initiated the quit.
-    private func showWaitStatus(parent: NSWindow?) -> NSPanel {
+    /// Sparkle may close its progress window, and another installer may need
+    /// input. Keep the status independent of either window.
+    private func showWaitStatus() -> NSPanel {
         let panel = NSPanel(contentRect: .zero, styleMask: [.titled],
                             backing: .buffered, defer: false)
         panel.title = "DuoUpdater"
@@ -199,13 +196,9 @@ final class QuitCoordinator {
         }.padding(20).frame(width: 360))
         panel.contentView = content
         panel.setContentSize(content.fittingSize)
-        if let parent, parent.isVisible, parent.attachedSheet == nil {
-            parent.beginSheet(panel)
-        } else {
-            panel.center()
-            panel.level = .floating
-            panel.orderFront(nil)
-        }
+        panel.center()
+        panel.level = .floating
+        panel.orderFront(nil)
         return panel
     }
 

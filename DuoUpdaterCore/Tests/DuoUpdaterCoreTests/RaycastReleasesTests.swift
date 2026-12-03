@@ -54,8 +54,6 @@ private let raycastChangelogFixture = #"""
         #expect(Set(all.map(\.recipeID)) == [
             "vendor:com.raycast.macos:stable:v1",
             "vendor:com.raycast.macos:stable:v2",
-            // Time Out: the current line requires Tahoe. The older probe serves pre-Tahoe hosts.
-            "vendor:com.dejal.timeout:stable:current",
         ])
         // Endpoints sharing a channel must agree on `versionIsBuild` — a build
         // compared against a marketing string is the phantom-update bug that flag

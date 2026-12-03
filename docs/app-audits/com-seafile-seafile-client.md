@@ -2,7 +2,7 @@
 
 ## 分发和更新渠道
 
-- 官网 Desktop Syncing Client 的 Mac 下载按钮给出版本化 DMG。旧直装副本保留失效的 Sparkle 地址，官网检测由 VendorProbe 接续。SeaDrive 的产品和包有独立命名。
+- 官网 Desktop Syncing Client 的 Mac 下载按钮给出版本化 DMG。旧直装副本保留失效的 Sparkle 地址，官网检测由 VendorProbe 接续，安装前核对签名包内版本。SeaDrive 的产品和包有独立命名。
 - Homebrew `seafile-client` 副本继续用 Homebrew 所有权路径。
 - 官网当前下载页链接到 Seafile Wiki 的 Sync Client 发布说明。结构化日志保留其中的平台标注。厂商手册另保留较早的历史说明。
 

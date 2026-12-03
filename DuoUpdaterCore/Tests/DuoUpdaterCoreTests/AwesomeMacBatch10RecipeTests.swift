@@ -17,6 +17,7 @@ import Testing
         let remote = try await probe(recipe, body: page)
         #expect(remote.shortVersion == "9.0.22")
         #expect(remote.downloadURL?.lastPathComponent == "seafile-client-9.0.22.dmg")
+        #expect(remote.requiresExactPackageVersion)
         #expect(VendorProbeRecipe.extractVersion(
             from: page.replacingOccurrences(of: "Client for Mac", with: "Client Mac"),
             pattern: recipe.versionPattern) == nil)
@@ -52,6 +53,23 @@ import Testing
         #expect(remote.version == "5.8.3")
         #expect(remote.shortVersion == nil)
         #expect(remote.downloadURL?.lastPathComponent == "SteerMouse5.8.3.dmg")
+        #expect(remote.requiresExactPackageVersion)
+        let dir = try DigestOnlyInstallTests.scratch("steermouse-offered-build")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let current = try await DigestOnlyInstallTests.makeApp(
+            at: dir.appendingPathComponent("Current.app"), bundleID: recipe.bundleID,
+            version: "5.8.3(0A13)", build: "5.8.3", signing: .sealed(identifier: nil))
+        let previous = try await DigestOnlyInstallTests.makeApp(
+            at: dir.appendingPathComponent("Previous.app"), bundleID: recipe.bundleID,
+            version: "5.8.2(0964)", build: "5.8.2", signing: .sealed(identifier: nil))
+        try VendorInstaller.verifyOfferedPackageVersion(app: current, remote: remote, expectedBundleID: recipe.bundleID)
+        do {
+            try VendorInstaller.verifyOfferedPackageVersion(app: previous, remote: remote, expectedBundleID: recipe.bundleID)
+            Issue.record("Accepted a sealed package carrying the previous SteerMouse build")
+        } catch VendorInstaller.InstallError.packageVersionMismatch(let expected, let downloaded) {
+            #expect(expected.build == "5.8.3")
+            #expect(downloaded.build == "5.8.2")
+        }
         #expect(VendorProbeRecipe.extractVersion(
             from: page.replacingOccurrences(of: "Ver 5.8.3", with: "Ver 5.8.4"),
             pattern: recipe.versionPattern) == nil)

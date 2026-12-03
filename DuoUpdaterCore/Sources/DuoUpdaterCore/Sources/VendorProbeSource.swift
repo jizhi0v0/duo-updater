@@ -1714,11 +1714,13 @@ public struct VendorProbeSource: UpdateSource {
         case .opencodeRuneManifest: true
         default:
             // Rolling DMGs can lag the website's advertised version.
-            // Versioned CDN paths and Dejal's enclosure must match their signed payloads.
+            // The release named by a download page or enclosure must match the sealed payload.
             recipe.bundleID == com_peacockmedia_integrity.bundleID
                 || recipe.bundleID == com_quark_clouddrive_desktop.bundleID
                 || recipe.bundleID == org_freedownloadmanager_fdm6.bundleID
                 || recipe.bundleID == com_dejal_timeout.bundleID
+                || recipe.bundleID == com_seafile_seafile_client.bundleID
+                || recipe.bundleID == jp_plentycom_app_SteerMouse.bundleID
         }
         let marketingMatchesBundle = bundle != nil || requiresExactPackageVersion
             || (recipe.bundleID == net_xmind_vana_app.bundleID && display != nil)

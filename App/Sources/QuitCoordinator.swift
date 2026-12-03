@@ -54,7 +54,7 @@ final class QuitCoordinator {
 
     /// What is in flight right now. Set at launch next to the self-update idle
     /// probe (`MenuBarLabel`), since both read the same model.
-    var workProbe: (@MainActor () -> QuitGuard.Work)?
+    weak var model: AppListModel?
 
     /// A `.terminateLater` is outstanding and the waiter will reply.
     private var waiting = false
@@ -92,7 +92,7 @@ final class QuitCoordinator {
             Log.app.notice("quit: asked again while waiting (quit event: \(isQuitEvent, privacy: .public))")
             return isQuitEvent ? .terminateLater : .terminateCancel
         }
-        let work = workProbe?() ?? QuitGuard.Work()
+        let work = model?.quitGuardWork ?? QuitGuard.Work()
         // Idle: today's behaviour, from wherever — a plain terminate cannot
         // deadlock, it never enters the modal loop.
         guard !work.isEmpty else { return .terminateNow }
@@ -145,8 +145,6 @@ final class QuitCoordinator {
     /// as it does under the wait's (see the type comment): the installs it names
     /// carry on while the user reads it.
     ///
-    /// Cancel goes here when it lands: a third button that cancels what is
-    /// still cancellable and waits only for the rest (`QuitGuard.Decision`).
     private func askQuitWhenDone(_ names: [String]) -> Bool {
         let alert = NSAlert()
         switch names.count {
@@ -158,8 +156,18 @@ final class QuitCoordinator {
         }
         alert.addButton(withTitle: String(localized: "Quit When Done"))
         alert.addButton(withTitle: String(localized: "Don’t Quit"))
+        if model?.automaticPassIsInstalling == true {
+            alert.informativeText = String(localized: "Stopping skips the remaining automatic updates. Installs already applying changes will finish before DuoUpdater quits.")
+            alert.addButton(withTitle: String(localized: "Stop Automatic Updates and Quit"))
+        }
         NSApp.activate(ignoringOtherApps: true)
-        return alert.runModal() == .alertFirstButtonReturn
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return true
+        case .alertThirdButtonReturn:
+            model?.stopAutomaticUpdatesForQuit()
+            return true
+        default: return false
+        }
     }
 
     /// Poll until nothing is in flight, then let the quit through.
@@ -173,7 +181,7 @@ final class QuitCoordinator {
         waiting = true
         Task { @MainActor in
             var panel: NSPanel?
-            while !(workProbe?() ?? QuitGuard.Work()).isEmpty {
+            while !(model?.quitGuardWork ?? QuitGuard.Work()).isEmpty {
                 if showStatus && panel == nil { panel = showWaitStatus() }
                 try? await Task.sleep(for: .milliseconds(500))
             }
@@ -250,7 +258,7 @@ extension AppListModel {
             // appear for a second or two; missing an install deletes an app.
             rowNames: installing.keys.sorted().map(name)
                 + relaunching.union(automaticQuitHolds).sorted().map(name),
-            batchRunning: isInstallingAll || cliTools.updatingAll,
+            batchRunning: isInstallingAll || cliTools.updatingAll || automaticPassIsInstalling,
             homebrewRunning: brewUpgrading || homebrewUpdating,
             formulae: upgradingFormulae.sorted().map(BrewInstalledFormula.displayName(forKey:)),
             // `awaitingCheck`: the update has run, only the re-check is left.

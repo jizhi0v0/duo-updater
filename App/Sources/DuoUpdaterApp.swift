@@ -172,9 +172,7 @@ private struct MenuBarLabel: View {
             }
             // What a quit must wait for — installs, relaunches, Homebrew, CLI
             // tools, Xcode (`QuitCoordinator`).
-            QuitCoordinator.shared.workProbe = { [weak model] in
-                model?.quitGuardWork ?? QuitGuard.Work()
-            }
+            QuitCoordinator.shared.model = model
             if hasCompletedOnboarding {
                 AppUpdater.shared.start()
                 return

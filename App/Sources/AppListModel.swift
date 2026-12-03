@@ -5457,6 +5457,9 @@ final class AppListModel {
     func install(_ result: UpdateResult, notify: Bool = true, deferBookkeeping: Bool = false,
                  backUpOnce: Bool = false) async -> InstallAttemptOutcome {
         let id = result.id
+        if AutomaticInstall.active && stoppingAutomaticUpdatesForQuit {
+            return .deferred(reason: "Automatic updates are paused.")
+        }
         // Re-entrancy / cross-path guard (matches `retry`): the popover "Update
         // anyway" button and the major-upgrade badge aren't disabled while an install
         // is in flight, so a double-click — or a manual click racing "Update All" for
@@ -5486,6 +5489,14 @@ final class AppListModel {
         // before the job registers is answered "not found" for a claimed
         // row, which `runInstall` turns into a cancel before it starts.
         let claim = rowRuns.claim(id)
+        let automatic = AutomaticInstall.active
+        if automatic {
+            cancelAutomaticRow = { [weak self] in
+                guard let self, rowRuns.isLatest(id, claim) else { return }
+                cancelInstall(result)
+            }
+        }
+        defer { if automatic { cancelAutomaticRow = nil } }
         installCancels[id] = .available
         guard isXcodeRow(result) else {
             return await runInstall(result, claim: claim, notify: notify, deferBookkeeping: deferBookkeeping, backUpOnce: backUpOnce)
@@ -10674,8 +10685,17 @@ final class AppListModel {
     /// Before this they were checked only when the popover or the workbench opened.
     /// Homebrew too: its package list re-read, after a `brew update` when one is
     /// due (`backgroundRefreshHomebrew`).
+    private(set) var automaticPassIsInstalling = false
+    private var stoppingAutomaticUpdatesForQuit = false
+    private var cancelAutomaticRow: (() -> Void)?
+
+    func stopAutomaticUpdatesForQuit() {
+        stoppingAutomaticUpdatesForQuit = true
+        cancelAutomaticRow?()
+    }
+
     private var automaticUpdatesAllowed: Bool {
-        prefs.automaticUpdates
+        !stoppingAutomaticUpdatesForQuit && prefs.automaticUpdates
             && prefs.checkFrequency.interval != nil
             && NetworkMonitor.shared.hasObservedPath
             && NetworkMonitor.shared.path.allowsDiscretionaryTraffic && !Task.isCancelled
@@ -10768,6 +10788,9 @@ final class AppListModel {
         }.map { prefs.key(for: $0.app) })
         prefs.runningAppUpdateLedger.retain(
             keys: Set(results.map { prefs.key(for: $0.app) }).subtracting(caughtUp))
+        // The refresh lane serializes automatic passes. Keep the quit guard
+        // armed through the gaps between rows and the final reopen/bookkeeping.
+        defer { automaticPassIsInstalling = false }
         for result in targets {
             guard automaticUpdatesAllowed else { break }
             let attemptID = UUID().uuidString
@@ -10825,6 +10848,8 @@ final class AppListModel {
                 await recordAutomaticUpdate(result, status: "deferred", reason: reason, correlation: correlation)
                 continue
             }
+            guard automaticUpdatesAllowed else { break }
+            automaticPassIsInstalling = true
             await recordAutomaticUpdate(result, status: "started", correlation: correlation)
             automaticInstallVersions[result.id] = nil
             // An app this pass may quit is installed only while running apps may

@@ -79765,6 +79765,136 @@
         }
       }
     },
+    "Stop Automatic Updates and Quit": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatische Updates stoppen und beenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detener las actualizaciones automáticas y salir"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter les mises à jour automatiques et quitter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrompi gli aggiornamenti automatici ed esci"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動アップデートを停止して終了"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar atualizações automáticas e sair"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить автообновления и выйти"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otomatik güncellemeleri durdur ve çık"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止自动更新并退出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止自動更新並結束"
+          }
+        }
+      }
+    },
+    "Stopping skips the remaining automatic updates. Installs already applying changes will finish before DuoUpdater quits.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die übrigen automatischen Updates werden übersprungen. Installationen, die bereits Änderungen anwenden, werden vor dem Beenden von DuoUpdater abgeschlossen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se omitirán las actualizaciones automáticas restantes. Las instalaciones que ya estén aplicando cambios finalizarán antes de que DuoUpdater se cierre."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les mises à jour automatiques restantes seront ignorées. Les installations qui appliquent déjà des changements se termineront avant la fermeture de DuoUpdater."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gli aggiornamenti automatici rimanenti verranno saltati. Le installazioni che stanno già applicando modifiche termineranno prima della chiusura di DuoUpdater."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "残りの自動アップデートをスキップします。すでに変更を適用中のインストールが完了してから、DuoUpdater は終了します。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As atualizações automáticas restantes serão ignoradas. As instalações que já estiverem aplicando alterações terminarão antes de o DuoUpdater sair."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оставшиеся автоматические обновления будут пропущены. Если установка уже применяет изменения, DuoUpdater дождётся её завершения перед выходом."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalan otomatik güncellemeler atlanır. Değişiklikleri uygulamaya başlamış kurulumlar tamamlanınca DuoUpdater kapanır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将跳过本轮剩余的自动更新。已经开始应用更改的安装会在 DuoUpdater 退出前完成。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將略過這一輪剩餘的自動更新。已開始套用變更的安裝會在 DuoUpdater 結束前完成。"
+          }
+        }
+      }
+    },
     "Storage": {
       "extractionState": "manual",
       "localizations": {

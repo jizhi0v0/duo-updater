@@ -160,16 +160,14 @@ import Foundation
         #expect(fetched.all.isEmpty)
     }
 
-    private static func archive(_ box: OpencodeSandbox, version: String, signer: String) throws -> URL {
+    private static func archive(_ box: OpencodeSandbox, version: String, signer: String) async throws -> URL {
         let member = box.root.appendingPathComponent("package/bin/opencode")
         try box.write(member, OpencodeSandbox.secondScript(version: version, signer: signer), executable: true)
         let archive = box.root.appendingPathComponent("update.tgz")
-        let tar = Process()
-        tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        tar.arguments = ["-czf", archive.path, "-C", box.root.path, "package/bin/opencode"]
-        try tar.run()
-        tar.waitUntilExit()
-        try #require(tar.terminationStatus == 0)
+        let tar = try await ChildProcess.run(
+            "/usr/bin/tar", ["-czf", archive.path, "-C", box.root.path, "package/bin/opencode"],
+            standardOutput: .discard, standardError: .discard)
+        try #require(tar.succeeded)
         return archive
     }
 
@@ -179,7 +177,7 @@ import Foundation
         try box.install("2.4.3", signer: "anomaly")
         let shim = try box.write(box.binary.deletingLastPathComponent().appendingPathComponent("opencode2"), "keep")
         let status = try await OpencodeTests.status(box, two: "2.4.4")
-        let archive = try Self.archive(box, version: "2.4.4", signer: signer)
+        let archive = try await Self.archive(box, version: "2.4.4", signer: signer)
         let fetched = Fetched()
         let updater = OpencodeUpdater(
             busy: { nil }, scanner: box.scanner, check: OpencodeTests.check(two: "2.4.4"),

@@ -48,8 +48,15 @@ def check_notes(body, *, translated=False):
     return [*groups, bullets]
 
 
+def require_source_versions(english, dates):
+    missing = dates.keys() - english.keys()
+    if missing:
+        raise ValueError(f"release sources are missing published versions: {sorted(missing)}")
+
+
 def generate(root, dates, output):
     english = sections(root / "CHANGELOG.md")
+    require_source_versions(english, dates)
     output.mkdir(parents=True, exist_ok=True)
     sources = {"en": english}
     for path in sorted((root / "changelog").glob("*.md")):
@@ -86,9 +93,7 @@ if __name__ == "__main__":
     dates = dict(PUBLISHED.findall(index.read_text()))
     if not dates:
         parser.error(f"no published versions in {index}")
-    missing = dates.keys() - notes.keys()
-    if missing:
-        parser.error(f"release sources are missing published versions: {sorted(missing)}")
+    require_source_versions(notes, dates)
     # Already-shipped prose can be republished without rewriting history.
     if args.version not in dates or notes[args.version].startswith("### "):
         layout = check_notes(notes[args.version])

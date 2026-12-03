@@ -217,6 +217,7 @@ APPCAST_MAX_VERSIONS=5
 # pushed by another, and `die` exits the process without ever unwinding a RETURN
 # trap — so a failed check used to leak exactly the directories you want to open.
 appcast_clone_dir=""
+appcast_notes_root=""
 appcast_archives_dir=""
 cleanup_appcast_dirs() {
     local rc=$?
@@ -256,8 +257,15 @@ prepare_sparkle_appcast() {
     # the state of your checkout.
     say "Cloning $RELEASE_REPO to update Sparkle appcast"
     gh repo clone "$RELEASE_REPO" "$appcast_clone_dir" -- --depth 1 >/dev/null
-    # Check against the actual destination before the release becomes public.
-    python3 "$REPO_ROOT/scripts/self_changelog.py" "$REPO_ROOT" "$version" \
+    # main may contain translations published after this build was cut. Read
+    # from the same snapshot that will receive the feed PR. A distribution-only
+    # repository has no source notes, so it uses the build checkout.
+    appcast_notes_root="$REPO_ROOT"
+    if [ -f "$appcast_clone_dir/CHANGELOG.md" ]; then
+        appcast_notes_root="$appcast_clone_dir"
+    fi
+    python3 "$REPO_ROOT/scripts/self_changelog.py" "$appcast_notes_root" "$version" \
+        --check-file "$RELEASE_NOTES_FILE" \
         --publish-to "$appcast_clone_dir/changelog/published"
 
     # Carry this repo's commit identity into the clone. A fresh clone otherwise
@@ -594,7 +602,7 @@ push_sparkle_appcast() {
     local published_at
     published_at="$(gh release view "$TAG" --repo "$RELEASE_REPO" --json publishedAt --jq .publishedAt)"
     [ -n "$published_at" ] || die "missing publication time for $TAG"
-    python3 "$REPO_ROOT/scripts/self_changelog.py" "$REPO_ROOT" "$version" \
+    python3 "$REPO_ROOT/scripts/self_changelog.py" "$appcast_notes_root" "$version" \
         --published-at "$published_at" --publish-to "$appcast_clone_dir/changelog/published"
 
     if [ -n "$(git -C "$appcast_clone_dir" status --short -- appcast.xml changelog/published)" ]; then

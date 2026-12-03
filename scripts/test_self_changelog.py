@@ -28,6 +28,16 @@ class PublishedHistory(unittest.TestCase):
                                  "# Changelog\n\n## [1.1.0-beta.1] - 2026-12-02\n\n### Fixed\n\n"
                                  "- Can reopen notes.\n\n## [1.0.0] - 2026-12-01\n\nAlte Notizen\n")
 
+            (root / "changelog/de.md").write_text("## 1.1.0-beta.1\n\n### Behoben\n\n- Notizen öffnen.\n\n## 1.0.0\n\nAlte Notizen")
+            subprocess.run(command[:4] + ["--refresh"], check=True)
+            self.assertIn("## [1.1.0-beta.1] - 2026-12-02\n\n### Behoben", (published / "de.md").read_text())
+            override = root / "override.md"
+            override.write_text("")
+            supplied = command[:4] + ["--check-file", str(override)]
+            self.assertNotEqual(subprocess.run(supplied, capture_output=True).returncode, 0)
+            override.write_text((root / "sparkle.md").read_text())
+            subprocess.run(supplied, check=True)
+
     def test_rejects_uncategorized_or_empty_sections(self):
         for body in ("", "Bump dependency", "### Other\n- Item", "### Fixed\n### Added\n- Item",
                      "### Fixed\n- First\n### Added\n- Second"):

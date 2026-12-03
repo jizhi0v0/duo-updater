@@ -72,6 +72,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("version")
+    parser.add_argument("--refresh", action="store_true", help="regenerate localized documents after editing a published translation")
+    parser.add_argument("--check-file", type=Path, help="verify supplied notes match the release section")
     parser.add_argument("--published-at")
     parser.add_argument("--publish-to", type=Path, help="output directory in the appcast checkout")
     parser.add_argument("--notes-file", type=Path, help="write the release section for GitHub and Sparkle")
@@ -94,6 +96,10 @@ if __name__ == "__main__":
             localized = sections(path).get(args.version)
             if localized is not None and check_notes(localized, translated=True) != layout:
                 parser.error(f"{path}: categories or bullet counts differ from English")
+    if args.check_file and args.check_file.read_text().strip() != notes[args.version]:
+        parser.error(f"{args.check_file} differs from the curated section for {args.version}")
+    if args.refresh and args.version not in dates:
+        parser.error(f"{args.version} has not been published yet")
     if args.notes_file:
         args.notes_file.write_text(notes[args.version] + "\n")
     if args.published_at:
@@ -101,4 +107,5 @@ if __name__ == "__main__":
         if timestamp.tzinfo is None:
             parser.error("published_at needs a time zone")
         dates[args.version] = timestamp.astimezone(datetime.timezone.utc).date().isoformat()
+    if args.published_at or args.refresh:
         generate(args.root, dates, destination)

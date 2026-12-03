@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import appcast_edit
+import self_changelog
 
 REPO = "jizhi0v0/duo-updater"
 PROJECT = "App/project.yml"
@@ -132,9 +133,28 @@ def verify_assets(item, version, build, channel, key):
                             "-in", str(payload)], check=False)
             require(valid.returncode == 0, "invalid Sparkle signature for " + name)
     require(seen == expected, "incomplete set of release enclosures")
+    return release["published_at"]
 
 
-def validate_feed(base, head):
+PUBLISHED_NOTES = {"changelog/published/" + ("en.md" if name == "CHANGELOG.md" else Path(name).name)
+                   for name in NOTES}
+
+
+def validate_histories(base, head, version, published_at):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "changelog").mkdir()
+        for name in NOTES:
+            (root / name).write_text(blob(head, name))
+        dates = dict(self_changelog.PUBLISHED.findall(blob(base, "changelog/published/en.md")))
+        dates[version] = published_at[:10]  # GitHub supplies UTC timestamps.
+        output = root / "changelog/published"
+        self_changelog.generate(root, dates, output)
+        for name in PUBLISHED_NOTES:
+            require((root / name).read_text() == blob(head, name), f"incorrect published history: {name}")
+
+
+def validate_feed(base, head, *, histories=False):
     old, new = (blob(rev, FEED) for rev in (base, head))
     version, build, _ = project(head)
     channel = plistlib.loads(blob(head, INFO).encode())["DuoReleaseChannel"]
@@ -199,7 +219,9 @@ def validate_feed(base, head):
         return [i.findtext(SP + "version") for i in seq if i.findtext(SP + "channel", "stable") != channel]
 
     require(other_builds(old_items) == other_builds(items), "other release channel changed")
-    verify_assets(added[0], version, build, channel, plistlib.loads(blob(head, INFO).encode())["SUPublicEDKey"])
+    published_at = verify_assets(added[0], version, build, channel, plistlib.loads(blob(head, INFO).encode())["SUPublicEDKey"])
+    if histories:
+        validate_histories(base, head, version, published_at)
     return True
 
 
@@ -209,8 +231,14 @@ def release_transition(base, head):
     names = set(records[1::2])
     if not names or any(not r.startswith(":100644 100644 ") for r in records[::2]):
         return False
-    if names == {FEED}:
-        return validate_feed(base, head)
+    if FEED in names and names <= {FEED} | PUBLISHED_NOTES:
+        # Older feed-only transitions predate the static history. Once the
+        # index exists, a new release must update every edition, even if the
+        # publication accidentally committed only the appcast.
+        histories = names != {FEED} or subprocess.run(
+            ["git", "cat-file", "-e", f"{base}:changelog/published/en.md"],
+            stderr=subprocess.DEVNULL).returncode == 0
+        return validate_feed(base, head, histories=histories)
     elif names in (NOTES | {PROJECT}, NOTES | {PROJECT, INFO}):
         return validate_metadata(base, head)
     return False

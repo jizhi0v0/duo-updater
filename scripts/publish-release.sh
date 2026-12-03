@@ -963,7 +963,7 @@ if [ -z "$RELEASE_NOTES_FILE" ]; then
     RELEASE_NOTES_FILE="$AUTO_NOTES"
     python3 "$REPO_ROOT/scripts/self_changelog.py" "$REPO_ROOT" "$version" --notes-file "$RELEASE_NOTES_FILE"
 else
-    python3 "$REPO_ROOT/scripts/self_changelog.py" "$REPO_ROOT" "$version"
+    python3 "$REPO_ROOT/scripts/self_changelog.py" "$REPO_ROOT" "$version" --check-file "$RELEASE_NOTES_FILE"
 fi
 
 [ -f "$RELEASE_NOTES_FILE" ] || die "release notes file not found: $RELEASE_NOTES_FILE"
@@ -1181,8 +1181,9 @@ $(printf '\033[1;33m! %s has no translated release notes yet.\033[0m' "$version"
   To finish it, add a "## $version" section to each of:
 $(for l in $untranslated; do printf '    changelog/%s.md\n' "$l"; done)
 
-  One paragraph per English paragraph — one paragraph is one row in the window,
-  and 'make test' checks the counts match.
+  Match the English categories and bullets, then regenerate all published editions:
+    python3 scripts/self_changelog.py . "$version" --refresh
+  Include the generated histories with the translations in the same PR.
 EOF
 elif [ -d "$REPO_ROOT/changelog" ]; then
     printf '\033[1;32m   i18n     : all translations already cover %s\033[0m\n' "$version"

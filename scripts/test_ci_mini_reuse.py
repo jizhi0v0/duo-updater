@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from ci_mini_reuse import REPO, WORKFLOW, main, source_run
-from ci_release_inputs import validate_feed, validate_metadata
+from ci_release_inputs import PUBLISHED_NOTES, release_transition, validate_feed, validate_histories, validate_metadata
 from check_ci_results import passed
 
 
@@ -103,6 +103,23 @@ class ReleaseInputs(unittest.TestCase):
             main()
             trees.assert_not_called()
             self.assertIn("reuse=false", Path(tmp, "out").read_text())
+
+    def test_feed_with_published_editions_still_verifies_assets_and_histories(self):
+        raw = "".join(":100644 100644 aaa bbb M\0" + name + "\0" for name in {"appcast.xml"} | PUBLISHED_NOTES)
+        with patch("ci_release_inputs.git", return_value=raw), patch("ci_release_inputs.validate_feed", return_value=True) as feed:
+            self.assertTrue(release_transition("base", "head"))
+            feed.assert_called_once_with("base", "head", histories=True)
+
+    def test_release_history_matches_published_date_and_old_versions(self):
+        def files(rev, name):
+            if name.startswith("changelog/published/"):
+                old = "# Changelog\n\n## [1.0.0] - 2026-11-01\n\nOld.\n"
+                return old if rev == "base" else old.replace("## [1.0.0]", "## [1.1.0] - 2026-12-03\n\n### Fixed\n\n- Opens.\n\n## [1.0.0]")
+            return "## 1.1.0\n\n### Fixed\n\n- Opens.\n\n## 1.0.0\n\nOld.\n"
+        with patch("ci_release_inputs.blob", side_effect=files):
+            validate_histories("base", "head", "1.1.0", "2026-12-03T12:00:00Z")
+            with self.assertRaisesRegex(ValueError, "incorrect published history"):
+                validate_histories("base", "head", "1.1.0", "2026-12-04T12:00:00Z")
 
     def test_new_feed_must_match_platform_even_when_it_has_the_right_version(self):
         ns = 'xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"'

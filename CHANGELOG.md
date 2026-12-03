@@ -25,8 +25,6 @@ commit summaries, implementation details and changes invisible to users.
 Translate those same benefits and category headings for each supported language.
 Keep already published entries in their original wording.
 
-## [Unreleased]
-
 ## 0.5.38
 
 ### Added

@@ -140,11 +140,9 @@ final class QuitCoordinator {
         onTerminate = nil
     }
 
-    /// "X is installing." — Quit When Done (default) / Don't Quit. Run here, in the
-    /// bounced call, so the main queue keeps draining under the alert's modal loop
+    /// Run the confirmation in the bounced call, so the main queue keeps draining under the alert's modal loop
     /// as it does under the wait's (see the type comment): the installs it names
     /// carry on while the user reads it.
-    ///
     private func askQuitWhenDone(_ names: [String]) -> Bool {
         let alert = NSAlert()
         switch names.count {

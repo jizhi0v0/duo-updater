@@ -10672,19 +10672,6 @@ final class AppListModel {
         }
     }
 
-    /// A scheduled check. Notifications are emitted by `notifyNewUpdates` at the
-    /// end of every refresh (manual or background), so this just runs the check —
-    /// as `.scheduled`, which reads the TestFlight container only when Full Disk
-    /// Access makes that read silent, so a silent check (notably the one a cold
-    /// launch fires immediately) can't surface the "access data from other apps"
-    /// prompt unprompted, and leaves the release notes the user may be reading in
-    /// place (`RefreshIntent`).
-    ///
-    /// The command-line tools are checked on the same tick, beside the apps rather
-    /// than after them, each tool on its own clock (`CLIToolsModel.backgroundCheck`).
-    /// Before this they were checked only when the popover or the workbench opened.
-    /// Homebrew too: its package list re-read, after a `brew update` when one is
-    /// due (`backgroundRefreshHomebrew`).
     private(set) var automaticPassIsInstalling = false
     private var stoppingAutomaticUpdatesForQuit = false
     private var cancelAutomaticRow: (() -> Void)?
@@ -11229,6 +11216,19 @@ final class AppListModel {
         }
     }
 
+    /// A scheduled check. Notifications are emitted by `notifyNewUpdates` at the
+    /// end of every refresh (manual or background), so this just runs the check —
+    /// as `.scheduled`, which reads the TestFlight container only when Full Disk
+    /// Access makes that read silent, so a silent check (notably the one a cold
+    /// launch fires immediately) can't surface the "access data from other apps"
+    /// prompt unprompted, and leaves the release notes the user may be reading in
+    /// place (`RefreshIntent`).
+    ///
+    /// The command-line tools are checked on the same tick, beside the apps rather
+    /// than after them, each tool on its own clock (`CLIToolsModel.backgroundCheck`).
+    /// Before this they were checked only when the popover or the workbench opened.
+    /// Homebrew too: its package list re-read, after a `brew update` when one is
+    /// due (`backgroundRefreshHomebrew`).
     private func backgroundRefresh(automaticallyInstall: Bool = false) async {
         let interval = prefs.checkFrequency.interval
         let others = [

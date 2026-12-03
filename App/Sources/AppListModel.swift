@@ -10695,7 +10695,7 @@ final class AppListModel {
     }
 
     private var automaticUpdatesAllowed: Bool {
-        !stoppingAutomaticUpdatesForQuit && prefs.automaticUpdates
+        prefs.automaticUpdates
             && prefs.checkFrequency.interval != nil
             && NetworkMonitor.shared.hasObservedPath
             && NetworkMonitor.shared.path.allowsDiscretionaryTraffic && !Task.isCancelled
@@ -10762,13 +10762,17 @@ final class AppListModel {
         }
     }
 
+    private var canContinueAutomaticPass: Bool {
+        !stoppingAutomaticUpdatesForQuit && automaticUpdatesAllowed
+    }
+
     private func performAutomaticUpdates() async {
-        guard automaticUpdatesAllowed, canRefresh else { return }
+        guard canContinueAutomaticPass, canRefresh else { return }
         guard await installSpace.refresh(reclaimingDownloads: true) else {
             Log.install.notice("automatic updates: deferred — below the free-space floor")
             return
         }
-        guard automaticUpdatesAllowed, canRefresh else { return }
+        guard canContinueAutomaticPass, canRefresh else { return }
         await refreshHelperStatus(checkPackage: true)
         let diagnostics = AutomaticUpdateDiagnostics()
         // Retained history survives app restarts. New attempts link to the latest
@@ -10792,7 +10796,7 @@ final class AppListModel {
         // armed through the gaps between rows and the final reopen/bookkeeping.
         defer { automaticPassIsInstalling = false }
         for result in targets {
-            guard automaticUpdatesAllowed else { break }
+            guard canContinueAutomaticPass else { break }
             let attemptID = UUID().uuidString
             let offered = result.remote?.displayVersion ?? ""
             let previous = history.predecessor(appID: result.id, version: offered)
@@ -10848,7 +10852,7 @@ final class AppListModel {
                 await recordAutomaticUpdate(result, status: "deferred", reason: reason, correlation: correlation)
                 continue
             }
-            guard automaticUpdatesAllowed else { break }
+            guard canContinueAutomaticPass else { break }
             automaticPassIsInstalling = true
             await recordAutomaticUpdate(result, status: "started", correlation: correlation)
             automaticInstallVersions[result.id] = nil
@@ -10911,7 +10915,7 @@ final class AppListModel {
                     // Not when the user switched it off meanwhile or opened the app
                     // again: those stops are theirs, not the app's, and must not
                     // count toward giving up on it.
-                    if !reopenedByUser && automaticUpdatesAllowed && prefs.automaticUpdatesRunningApps {
+                    if !reopenedByUser && canContinueAutomaticPass && prefs.automaticUpdatesRunningApps {
                         switch outcome {
                         case .cancelled, .deferred:
                             // The app was already quit. A row cancellation must
@@ -10928,7 +10932,7 @@ final class AppListModel {
                         }
                     }
                 }
-            } else if outcome == .notInstalled, let reason = installErrors[result.id], automaticUpdatesAllowed {
+            } else if outcome == .notInstalled, let reason = installErrors[result.id], canContinueAutomaticPass {
                 // Typed acquisition-only transient errors and space refusals
                 // may recover on a later pass. Integrity, refusal, apply and unknown failures
                 // pause this offer instead of downloading it every day. An

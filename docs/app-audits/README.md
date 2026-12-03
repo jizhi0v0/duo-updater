@@ -266,6 +266,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — GitHub Releases
 
+- [x] [**DeskPort**](io-github-keithxc-DeskPort.md) · `io.github.keithxc.DeskPort` — G + C（Stable，macOS 26.0 起，arm64 ZIP 原地更新，Homebrew 副本由 tap 托管）· 2026-12-03
 - [x] [**Flick**](app-Flick-Flick.md) · `app.Flick.Flick` — G + C（Stable，macOS 26.0 起，用户允许时按发布摘要一键更新 arm64 DMG）· 2026-12-01
 - [x] [**Quiet**](com-s1dashu-quietmd.md) · `com.s1dashu.quietmd` — G + C（Stable，arm64 ZIP 原地更新）· 2026-12-01
 

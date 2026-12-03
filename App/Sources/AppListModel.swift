@@ -5958,15 +5958,16 @@ final class AppListModel {
             return .notInstalled
         }
 
-        // An app nested in this bundle is running on its own and would keep running
-        // the old code (VMPal's VM processes; see `NestedAppGuard`). Refused here,
-        // before the staging clearance and the rollback point below, because both
-        // change something: retention is one backup per app, so backing up first
-        // and refusing after would lose the previous rollback point.
-        if !AutomaticInstall.appQuitsBeforeApply, let refused = InstallCoordinator.nestedAppRefusal(
+        // Refuse blocked processes before clearing staging or replacing the
+        // rollback point. An automatic plan can still quit the app before apply.
+        if !AutomaticInstall.appQuitsBeforeApply, let refused = InstallCoordinator.processRefusal(
             for: result,
             route: InstallCoordinator.route(for: result, requiresInstaller: requiresInstaller(result))) {
-            Log.install.notice("install refused: \(result.app.name, privacy: .public) — \(refused.blockers.map { "\($0.name) pid \($0.pid)" }.joined(separator: ", "), privacy: .public) running from inside it")
+            if let nested = refused as? NestedAppRunningError {
+                Log.install.notice("install refused: \(result.app.name, privacy: .public) — \(nested.blockers.map { "\($0.name) pid \($0.pid)" }.joined(separator: ", "), privacy: .public) running from inside it")
+            } else {
+                Log.install.notice("install refused: \(result.app.name, privacy: .public) — \(refused.localizedDescription, privacy: .public)")
+            }
             installing[id] = nil
             if AutomaticInstall.active {
                 let reason = refused.localizedDescription

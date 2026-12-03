@@ -1,8 +1,73 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import DuoUpdaterCore
 
 @Suite struct DeskPortRecipeTests {
+    @Test func aRunningDeskPortOnlyBlocksTheSameCopyAcrossTheProtocolChange() {
+        let target = URL(fileURLWithPath: "/Applications/DeskPort.app")
+        let legacy = Self.update(path: target, installed: "0.4.2", offered: "0.4.5")
+        let running = Self.process(at: target)
+        let otherCopy = Self.process(at: target.deletingLastPathComponent()
+            .appendingPathComponent("Other DeskPort.app"))
+
+        let refusal = InstallCoordinator.processRefusal(for: legacy, route: .vendor) { [running] }
+        #expect(refusal is AppMustQuitBeforeUpdate)
+        #expect(refusal?.localizedDescription == "Quit DeskPort, then update again.")
+        #expect(InstallFailureReport.isUserFixable(refusal?.localizedDescription ?? ""))
+        #expect(InstallCoordinator.processRefusal(for: legacy, route: .vendor) { [] } == nil)
+        #expect(InstallCoordinator.processRefusal(for: legacy, route: .vendor) { [otherCopy] } == nil)
+
+        let modern = Self.update(path: target, installed: "0.4.5", offered: "2.9.4")
+        #expect(InstallCoordinator.processRefusal(for: modern, route: .vendor) { [running] } == nil)
+        let sameProtocol = Self.update(path: target, installed: "0.4.0", offered: "0.4.2")
+        #expect(InstallCoordinator.processRefusal(for: sameProtocol, route: .vendor) { [running] } == nil)
+        let cask = Self.update(path: target, installed: "0.4.2", offered: "2.9.4", source: "Homebrew")
+        #expect(InstallCoordinator.processRefusal(for: cask, route: .homebrew) { [running] } == nil)
+    }
+
+    @Test func aLegacyCopyLaunchedDuringApplyRefusesTheExchange() async throws {
+        let target = URL(fileURLWithPath: "/Applications/DeskPort.app")
+        let legacy = Self.update(path: target, installed: "0.4.2", offered: "2.9.4")
+        let work = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: work) }
+        let running = Mutex(false)
+        let coordinator = InstallCoordinator(runningProcesses: {
+            running.withLock { $0 } ? [Self.process(at: target)] : []
+        })
+        await #expect(throws: AppMustQuitBeforeUpdate.self) {
+            try await coordinator.fetchThenSwap(
+                legacy, spaceToApply: 0, progress: { _ in }, releaseAfterDownload: {},
+                download: { _, _ in
+                    DownloadedUpdate(archiveURL: work.appendingPathComponent("DeskPort.zip"),
+                                     bytesDownloaded: 0, workDir: work)
+                },
+                apply: { _, _, _ in
+                    let check = try #require(InPlaceSwap.preExchangeCheck)
+                    // The process appears only after the earlier plan/download
+                    // gates passed, just before the exchange.
+                    running.withLock { $0 = true }
+                    try check()
+                })
+        }
+    }
+
+    private static func update(path: URL, installed: String, offered: String, source: String = "GitHub") -> UpdateResult {
+        UpdateResult(
+            app: InstalledApp(name: "DeskPort", bundleID: "io.github.keithxc.DeskPort",
+                              shortVersion: installed, buildVersion: installed, path: path,
+                              isMASApp: false, sparkleFeedURL: nil),
+            remote: RemoteVersion(shortVersion: offered, version: nil, downloadURL: nil, sourceName: source),
+            status: .updateAvailable(latest: offered))
+    }
+
+    private static func process(at path: URL) -> NestedAppGuard.RunningProcess {
+        NestedAppGuard.RunningProcess(
+            pid: 42, parentPID: 1,
+            executablePath: path.appendingPathComponent("Contents/MacOS/DeskPort").path, isRegularApp: false)
+    }
+
     @Test func directDownloadsFollowStableGitHubAndSelectTheArm64Zip() throws {
         let rule = try #require(GitHubReleaseRegistry.rules.first {
             $0.bundleID == "io.github.keithxc.DeskPort"

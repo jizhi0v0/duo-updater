@@ -1148,7 +1148,7 @@ public enum Install {
             // Before anything below touches state: clearing a staged update and
             // taking a rollback point both change something, and a rollback point
             // replaced by an install that was then refused is the previous one lost.
-            if let refused = InstallCoordinator.nestedAppRefusal(for: toInstall, route: route) {
+            if let refused = InstallCoordinator.processRefusal(for: toInstall, route: route) {
                 let message = refused.errorDescription ?? "a nested app is running"
                 if !json { print("   skipped: \(message)") }
                 emitSkipped(name: name, route: route, reason: message, outcome: .skipped, json: json)
@@ -1311,15 +1311,10 @@ public enum Install {
                 // Stopped before its commit point; past it, `perform` returns.
                 emitCancelled(toInstall.app, route: route, at: stages.stage, json: json)
                 tally.record(.cancelled)
-            } catch let refused as NestedAppRunningError {
-                // The nested app started after the check above, during the
-                // download. Still a refusal waiting on the user — quit the
-                // process, or open the app whose launch replaces it — so it is
-                // counted and emitted as a skip, not as a failure. The
-                // rollback point may already have been replaced by then, which is
-                // why the message says the app was not updated rather than that
-                // nothing changed.
-                let message = refused.errorDescription ?? "a nested app is running"
+            } catch let refused where refused is NestedAppRunningError || refused is AppMustQuitBeforeUpdate {
+                // A process started after the preflight. The user can quit it
+                // and retry, so this is a skip, even if a backup was taken.
+                let message = refused.localizedDescription
                 tally.record(.skipped)
                 emitSkipped(name: name, route: route, reason: message, outcome: .skipped, json: json)
                 FileHandle.standardError.write(Data("   skipped: \(message)\n".utf8))

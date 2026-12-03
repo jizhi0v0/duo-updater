@@ -506,15 +506,16 @@ import Testing
     @Test func thePreflightRefusesOnlyTheRoutesThatSwapTheBundle() {
         let blocking: () -> [NestedAppGuard.RunningProcess] = { [Self.blockingMachine()] }
         for route in [InstallCoordinator.Route.sparkle, .vendor, .homebrew] {
-            #expect(InstallCoordinator.nestedAppRefusal(for: Self.result(), route: route, processes: blocking)
+            #expect((InstallCoordinator.processRefusal(for: Self.result(), route: route, processes: blocking)
+                as? NestedAppRunningError)
                 == NestedAppRunningError(appName: "ZZFixtureVM", blockers: [.init(name: "ZZFixtureMachine", pid: 700)]),
                 "\(route) should be refused")
         }
         for route in [InstallCoordinator.Route.installer, .appStore, .xcode] {
-            #expect(InstallCoordinator.nestedAppRefusal(for: Self.result(), route: route, processes: blocking) == nil,
+            #expect(InstallCoordinator.processRefusal(for: Self.result(), route: route, processes: blocking) == nil,
                     "\(route) should not be refused")
         }
-        #expect(InstallCoordinator.nestedAppRefusal(for: Self.result(), route: .sparkle, processes: { [] }) == nil)
+        #expect(InstallCoordinator.processRefusal(for: Self.result(), route: .sparkle, processes: { [] }) == nil)
     }
 
     // MARK: - InstallCoordinator asks twice

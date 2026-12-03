@@ -4,6 +4,24 @@ enum io_github_keithxc_DeskPort {
     private static let bundleID = "io.github.keithxc.DeskPort"
     private static let stableTag = #"^v([0-9]+\.[0-9]+\.[0-9]+)$"#
 
+    /// Older DeskPort starts sharing only after its helper sends a display ID.
+    /// Starting with 0.4.5, the helper reports ready first and waits for a lease.
+    /// A still-running old GUI could launch the new helper after a bundle swap.
+    static func requiresQuit(
+        _ result: UpdateResult, processes: [NestedAppGuard.RunningProcess]
+    ) -> Bool {
+        guard result.app.bundleID == bundleID,
+              result.remote?.sourceName == "GitHub",
+              let installed = result.app.shortVersion,
+              let offered = result.remote?.shortVersion,
+              VersionComparator.isNewer("0.4.5", than: installed),
+              !VersionComparator.isNewer("0.4.5", than: offered)
+        else { return false }
+        let executable = result.app.path.resolvingSymlinksInPath()
+            .appendingPathComponent("Contents/MacOS/DeskPort").path
+        return processes.contains { $0.path == executable }
+    }
+
     static let set = AppRecipeSet(
         family: "io-github-keithxc-DeskPort",
         changelogs: [

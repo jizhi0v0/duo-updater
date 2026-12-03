@@ -350,6 +350,20 @@ final class OpencodeSandbox {
         #expect(unreadable.withheld == .channelUnreadable)
     }
 
+    @Test func linkedOpenCodeTwoKeepsItsManualUpdateCommand() async throws {
+        let box = try OpencodeSandbox()
+        let copy = try box.write(box.root.appendingPathComponent("external/opencode"),
+                                 OpencodeSandbox.secondScript(version: "2.4.3"), executable: true)
+        try FileManager.default.createDirectory(at: box.binary.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: box.binary, withDestinationURL: copy)
+        let status = try await Self.status(box, two: "2.4.4")
+        #expect(status.state == .updateAvailable)
+        #expect(status.withheld == .unsupportedInstaller)
+        #expect(status.oneClick == nil)
+        #expect(status.commandToCopy?.display == "opencode upgrade")
+    }
+
     // MARK: - Activity
 
     static func process(_ pid: pid_t, _ arguments: [String]) -> NpmActivity.Process {

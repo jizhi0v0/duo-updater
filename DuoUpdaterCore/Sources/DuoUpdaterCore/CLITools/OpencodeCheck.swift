@@ -119,6 +119,9 @@ public struct OpencodeCheck: Sendable {
             if let busy {
                 return verdict(state, latest: newest, note: busy.description, withheld: .busy)
             }
+            guard await offCooperativePool({ OpencodeUpdater.secondOriginal(at: install.path) != nil }) else {
+                return verdict(state, latest: newest, withheld: .unsupportedInstaller, manualCommand: command)
+            }
             return verdict(state, latest: newest, oneClick: CLIToolCommand(
                 executable: "duo", arguments: ["install", install.path], pathPrefix: nil,
                 shellLine: "duo install " + NvmCheck.shellQuoted(install.path)))

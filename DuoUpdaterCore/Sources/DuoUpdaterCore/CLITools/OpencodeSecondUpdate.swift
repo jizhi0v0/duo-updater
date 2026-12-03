@@ -1,9 +1,19 @@
+import Darwin
 import Foundation
 
 extension OpencodeUpdater {
     // The published 2.4.3 arm64 binary is 240,574,528 bytes. Bound both
     // extraction and the replacement's file checks.
     private static let secondBinaryLimit = 512 * 1024 * 1024
+
+    static func secondOriginal(at path: String) -> StandaloneCLIFileStamp? {
+        guard let file = StandaloneCLIFileStamp.read(at: path, maxBytes: off_t(secondBinaryLimit)),
+              file.links == 1, file.owner == geteuid(), file.flags == 0,
+              FileManager.default.isWritableFile(atPath: (path as NSString).deletingLastPathComponent),
+              StandaloneCLIReplacement.canReplaceMetadata(at: path)
+        else { return nil }
+        return file
+    }
 
     func updateSecond(
         _ install: OpencodeInstall, before: String, architecture: String,
@@ -17,11 +27,10 @@ extension OpencodeUpdater {
                 let path = directory.appendingPathComponent(scanner.location.lastPathComponent).path
                 guard let directoryID = CLIToolProcesses.fileID(directory.path),
                       CLIToolProcesses.fileID(parent.path) == directoryID,
-                      let original = StandaloneCLIFileStamp.read(at: path, maxBytes: off_t(limit)),
-                      original.links == 1, StandaloneCLIReplacement.canReplaceMetadata(at: path),
+                      let original = Self.secondOriginal(at: path),
                       let now = scanner.scan(), now.path == install.path, now.problem == nil,
                       now.version == before, now.architecture == architecture,
-                      StandaloneCLIFileStamp.read(at: path, maxBytes: off_t(limit)) == original,
+                      Self.secondOriginal(at: path) == original,
                       CLIToolProcesses.fileID(parent.path) == directoryID
                 else { throw StandaloneCLIReplacement.Failure.changed }
                 return (path, original, directoryID)

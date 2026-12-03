@@ -2,6 +2,23 @@
 
 本文件是 CHANGELOG.md 的繁體中文翻譯，以英文版為準。本文件中未列出的版本會自動改以英文顯示。
 
+## 0.5.38
+
+### 新增
+
+- 選擇 **停止自動更新並結束** 即可停止這一輪自動更新。下次開啟 DuoUpdater 後，自動更新會依照原有排程執行。
+- 在 Workbench 中一鍵更新 OpenCode CLI 2.x。
+- 可以檢查 CursorSense、DeskPort、Free Download Manager、Inkdrop、Keyboard Maestro、Seafile Client、SteerMouse 和 Time Out 的穩定版更新並查看版本說明。Tunnelblick 也支援查看穩定版和 Beta 版的更新與版本說明。
+
+### 變更
+
+- 選擇 **完成後結束** 後，DuoUpdater 在等待目前的更新完成再重新啟動時會顯示狀態視窗。
+
+### 修正
+
+- GitHub 限制請求時，「新功能」仍會顯示發佈日期。先前看過的版本說明也可以離線重新開啟。
+- 本機快取的授權資訊無法讀取時，DuoUpdater 仍可顯示可用的 TablePlus 更新。
+
 ## 0.5.37
 
 **Workbench 會記住各分頁選取的項目，切換到 CLI 分頁也更快。**

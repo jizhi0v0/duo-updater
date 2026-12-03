@@ -2,6 +2,23 @@
 
 Dies ist eine deutsche Übersetzung von `CHANGELOG.md`. Die englische Fassung ist maßgeblich; frühere Versionen, die hier nicht aufgeführt sind, fallen automatisch auf Englisch zurück.
 
+## 0.5.38
+
+### Hinzugefügt
+
+- Mit **Automatische Updates stoppen und beenden** lässt sich der laufende automatische Updatevorgang stoppen. Beim nächsten Start von DuoUpdater laufen automatische Updates wieder nach dem üblichen Zeitplan.
+- OpenCode CLI 2.x lässt sich in Workbench mit einem Klick aktualisieren.
+- Stabile Updates und Versionshinweise sind für CursorSense, DeskPort, Free Download Manager, Inkdrop, Keyboard Maestro, Seafile Client, SteerMouse und Time Out verfügbar. Für Tunnelblick werden stabile und Beta-Updates samt Versionshinweisen angezeigt.
+
+### Geändert
+
+- **Nach Abschluss beenden** zeigt jetzt ein Statusfenster, während DuoUpdater vor dem Neustart auf den Abschluss laufender Updates wartet.
+
+### Behoben
+
+- Die Veröffentlichungsdaten unter „Neuigkeiten“ bleiben sichtbar, wenn GitHub Anfragen begrenzt. Bereits gelesene Versionshinweise lassen sich offline erneut öffnen.
+- DuoUpdater kann verfügbare TablePlus-Updates auch dann anzeigen, wenn sich die lokal gespeicherten Lizenzinformationen nicht lesen lassen.
+
 ## 0.5.37
 
 **Workbench merkt sich die ausgewählte Zeile in jedem Tab und öffnet den CLI-Tab schneller.**

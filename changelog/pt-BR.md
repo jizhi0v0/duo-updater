@@ -2,6 +2,23 @@
 
 Esta é a tradução para o português do Brasil do arquivo CHANGELOG.md. A versão em inglês prevalece em caso de divergência. Os números de versão que não aparecem aqui são mostrados automaticamente em inglês na janela Novidades.
 
+## 0.5.38
+
+### Adicionado
+
+- Selecione **Parar atualizações automáticas e sair** para interromper a rodada de atualizações automáticas em andamento. Na próxima vez que abrir o DuoUpdater, elas voltarão a seguir a programação habitual.
+- Atualize o OpenCode CLI 2.x com um clique no Workbench.
+- Confira atualizações estáveis e notas de versão para CursorSense, DeskPort, Free Download Manager, Inkdrop, Keyboard Maestro, Seafile Client, SteerMouse e Time Out. O Tunnelblick também mostra atualizações estáveis e beta com as respectivas notas.
+
+### Alterado
+
+- **Encerrar ao Concluir** agora mostra uma janela de status enquanto o DuoUpdater aguarda a conclusão das atualizações em andamento antes de reiniciar.
+
+### Corrigido
+
+- As datas de lançamento continuam aparecendo em Novidades quando o GitHub limita as solicitações. Você pode reabrir offline as notas de versão que já consultou.
+- O DuoUpdater pode mostrar atualizações disponíveis para o TablePlus mesmo quando não consegue ler as informações de licença no cache local.
+
 ## 0.5.37
 
 **O Workbench lembra a linha selecionada em cada aba e abre a aba CLI mais rápido.**

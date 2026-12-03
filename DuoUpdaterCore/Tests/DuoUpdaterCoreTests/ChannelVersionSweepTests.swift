@@ -78,8 +78,14 @@ import Foundation
         guard parts.count >= 3 else { continue }
         let subject = String(parts[1])
         let declaredRaw = String(parts[2])
-        let declared = declaredRaw == "-" ? ReleaseChannel.stable
-            : (ReleaseChannel(rawValue: declaredRaw) ?? .stable)
+        let declared: ReleaseChannel
+        if key == "changelog:anomaly.opencode-rune:-" {
+            // The common changelog matches only Rune's public dev tags. Its
+            // nil recipe channel is encoded as "-", which normally means stable.
+            declared = try #require(anomaly_opencode_rune.set.probes.first?.channel)
+        } else {
+            declared = ReleaseChannel(rawValue: declaredRaw) ?? .stable
+        }
         if decidedBeforeStep4.contains(subject) { continue }
         checked += 1
 

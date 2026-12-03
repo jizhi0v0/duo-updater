@@ -34,10 +34,10 @@ probes[0].install? = struct VendorInstallSpec
 probes[0].install?.urlSource = .bodyTemplate(_:fields:)
 probes[0].install?.urlSource.0 = "https://dist.inkdrop.app/releases/inkdrop-{0}-arm64-mac.zip"
 probes[0].install?.urlSource.fields = Array(count: 1)
-probes[0].install?.urlSource.fields[0] = "(?m)\\Aversion:[ \\t]+([0-9]+(?:\\.[0-9]+)+)[ \\t]*\\r?\\n(?m)^files:[ \\t]*\\r?\\n(?:(?![ \\t]*-[ \\t]+url:[ \\t]+inkdrop-[^\\r\\n]*-arm64-mac\\.zip[ \\t]*\\r?$)[ \\t]+[^\\r\\n]*\\r?\\n)*?[ \\t]*-[ \\t]+url:[ \\t]+inkdrop-\\1-arm64-mac\\.zip[ \\t]*\\r?\\n[ \\t]+sha512:[ \\t]+[A-Za-z0-9+/]{86}==[ \\t]*\\r?$"
+probes[0].install?.urlSource.fields[0] = "(?m)\\Aversion:[ \\t]+([0-9]+(?:\\.[0-9]+)+)[ \\t]*\\r?\\n(?m)^files:[ \\t]*\\r?\\n(?:(?![ \\t]*-[ \\t]+url:[ \\t]+inkdrop-[^\\r\\n]*-arm64-mac\\.zip[ \\t]*\\r?$)[ \\t][^\\r\\n]*\\r?\\n)*[ \\t]*-[ \\t]+url:[ \\t]+inkdrop-\\1-arm64-mac\\.zip[ \\t]*\\r?\\n[ \\t]+sha512:[ \\t]+[A-Za-z0-9+/]{86}==[ \\t]*\\r?$"
 probes[0].install?.kind = .zip
 probes[0].install?.installerApp = nil
-probes[0].install?.checksumPattern? = "(?m)^files:[ \\t]*\\r?\\n(?:(?![ \\t]*-[ \\t]+url:[ \\t]+inkdrop-[^\\r\\n]*-arm64-mac\\.zip[ \\t]*\\r?$)[ \\t]+[^\\r\\n]*\\r?\\n)*?[ \\t]*-[ \\t]+url:[ \\t]+inkdrop-[0-9]+(?:\\.[0-9]+)+-arm64-mac\\.zip[ \\t]*\\r?\\n[ \\t]+sha512:[ \\t]+([A-Za-z0-9+/]{86}==)[ \\t]*\\r?$"
+probes[0].install?.checksumPattern? = "(?m)^files:[ \\t]*\\r?\\n(?:(?![ \\t]*-[ \\t]+url:[ \\t]+inkdrop-[^\\r\\n]*-arm64-mac\\.zip[ \\t]*\\r?$)[ \\t][^\\r\\n]*\\r?\\n)*[ \\t]*-[ \\t]+url:[ \\t]+inkdrop-[0-9]+(?:\\.[0-9]+)+-arm64-mac\\.zip[ \\t]*\\r?\\n[ \\t]+sha512:[ \\t]+([A-Za-z0-9+/]{86}==)[ \\t]*\\r?$"
 probes[0].install?.checksumFormat = .sha512Base64
 probes[0].install?.requestHeaders = Dictionary(count: 0)
 probes[0].install?.nestedArchivePath = nil

@@ -35,7 +35,6 @@ enum com_stairways_keyboardmaestro_editor {
             versionPattern: #"<li><a href="keyboardmaestro-[0-9]+\.zip">Keyboard Maestro (\#(version))</a></li>"#,
             downloadURL: index,
             changelogURL: notes,
-            selectHighest: true,
             entryStartPattern: #"<li><a href="keyboardmaestro-"#,
             install: VendorInstallSpec(
                 urlSource: .bodyPatternRelative(link + version + #"</a></li>"#, base: archive),

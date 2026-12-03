@@ -327,7 +327,7 @@ let inferred = ReleaseChannel.detect(
 let bound = bundleID.flatMap {
     ChannelBinding.resolve(
         bundleID: $0, bundleFeeds: ChannelBinding.bundleFeeds(fromInfoPlist: info),
-        bundleStrings: ChannelBinding.bundleStrings(fromInfoPlist: info))
+        bundleStrings: ChannelBinding.bundleStrings(fromInfoPlist: info), bundleURL: appPath)
 }
 // Where the binding's answer came from. `boundBundleIDs` is the list of bindings
 // with a user preference behind them (iTerm2's included, though the feed it picks

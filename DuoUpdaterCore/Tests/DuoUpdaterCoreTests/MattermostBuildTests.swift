@@ -43,7 +43,7 @@ import Testing
     ])
     func scanAndDiskReadersAgreeOnTheCompletePackageVersion(plist: String, package: String) throws {
         let app = try bundle(plistVersion: plist, version: package)
-        let scanner = AppScanner(testflight: TestFlightInventory(macRows: []), channelBinding: { _, _, _ in nil })
+        let scanner = AppScanner(testflight: TestFlightInventory(macRows: []), channelBinding: { _, _, _, _ in nil })
         let scanned = try #require(scanner.readApp(at: app))
         #expect(scanned.shortVersion == package)
         #expect(InstallJournal.versions(at: app).marketing == package)

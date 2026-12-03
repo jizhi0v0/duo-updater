@@ -62,24 +62,46 @@ enum net_tunnelblick_tunnelblick {
         return ResolvedChannel(channel: beta ? .beta : .stable, feedOverride: nil)
     }
 
-    static func resolveCurrent(bundleStrings: [String: String]) -> ResolvedChannel {
-        let forced: [String: Any]?
-        if FileManager.default.fileExists(atPath: forcedPreferences.path) {
-            forced = (try? Data(contentsOf: forcedPreferences)).flatMap {
-                (try? PropertyListSerialization.propertyList(from: $0, format: nil)) as? [String: Any]
-            }
-            if forced == nil {
-                return ResolvedChannel(channel: .undetermined, feedOverride: nil)
-            }
-        } else {
-            forced = nil
+    static func resolveCurrent(
+        bundleStrings: [String: String], bundleURL: URL?, systemPreferences: URL = forcedPreferences
+    ) -> ResolvedChannel {
+        let deployedPreferences = bundleURL?.appendingPathComponent("Contents/Resources/Deploy/forced-preferences.plist")
+        let system: [String: Any]
+        let deployed: [String: Any]
+        do {
+            system = try preferences(at: systemPreferences)
+            deployed = try deployedPreferences.map { try preferences(at: $0) } ?? [:]
+        } catch {
+            return ResolvedChannel(channel: .undetermined)
         }
-        let includeBetas = (forced?["updateCheckBetas"] as? NSNumber)?.boolValue
-            ?? CFPreferencesGetAppBooleanValue("updateCheckBetas" as CFString, bundleID as CFString, nil)
+
+        let user = UserDefaults(suiteName: bundleID)?.dictionaryRepresentation() ?? [:]
+        let key = "updateCheckBetas"
+        let beta = preference(key, in: system) ?? preference(key, in: deployed) ?? preference(key, in: user)
+        let includeBetas = (beta as? NSNumber)?.boolValue ?? (beta as? NSString)?.boolValue ?? false
         return resolve(
-            declaredFeed: bundleStrings["SUFeedURL"],
+            declaredFeed: bundleURL == nil && bundleStrings.isEmpty ? publicFeed : bundleStrings["SUFeedURL"],
             version: bundleStrings["CFBundleShortVersionString"],
             includeBetas: includeBetas,
-            hasCustomPreferences: forced?["updateFeedURL"] != nil || forced?["SUFeedURL"] != nil)
+            hasCustomPreferences: ["updateFeedURL", "SUFeedURL"].contains {
+                system[$0] != nil || deployed[$0] != nil
+            })
+    }
+
+    private static func preferences(at url: URL) throws -> [String: Any] {
+        guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true, let size = values.fileSize, size <= 1_048_576,
+              let plist = try PropertyListSerialization.propertyList(
+                  from: Data(contentsOf: url), format: nil) as? [String: Any] else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return plist
+    }
+
+    private static func preference(_ key: String, in preferences: [String: Any]) -> Any? {
+        preferences[key] ?? preferences.first {
+            $0.key.count > 1 && $0.key.hasPrefix("*") && key.hasSuffix($0.key.dropFirst())
+        }?.value
     }
 }

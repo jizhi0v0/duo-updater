@@ -39,7 +39,10 @@ import Testing
         #expect(remote.expectedSHA512 == arm)
         #expect(remote.requiresExactPackageVersion)
 
+        let foreignFiles = (1...200).map { "  - url: foreign-\($0)-x64.zip\n    sha512: \(intel)" }
+            .joined(separator: "\n")
         for malformed in [
+            "version: 6.3.1\nfiles:\n\(foreignFiles)",
             manifest.replacingOccurrences(of: "6.3.1-arm64-mac.zip", with: "6.3.0-arm64-mac.zip"),
             manifest.replacingOccurrences(of: arm, with: "missing"),
             manifest.replacingOccurrences(of: "arm64-mac.zip", with: "arm64-linux.zip"),
@@ -134,6 +137,31 @@ import Testing
         for (recipe, version) in zip(family.changelogs, ["10.0.3", "10.1beta04"]) {
             #expect(try notes(recipe, body: releases).map(\.version) == [version])
         }
+    }
+
+    @Test func tunnelblickUsesTheInspectedBundlesDeployPreferences() throws {
+        let root = try DigestOnlyInstallTests.scratch("tunnelblick-deploy")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = root.appendingPathComponent("Tunnelblick.app")
+        let deploy = app.appendingPathComponent("Contents/Resources/Deploy")
+        try FileManager.default.createDirectory(at: deploy, withIntermediateDirectories: true)
+        let deployedPreferences = deploy.appendingPathComponent("forced-preferences.plist")
+        let system = root.appendingPathComponent("fixed-preferences.plist")
+        let info = ["SUFeedURL": "https://tunnelblick.net/appcast-v4.rss", "CFBundleShortVersionString": "10.0.2"]
+
+        func write(_ preferences: [String: Any], to url: URL) throws {
+            try PropertyListSerialization.data(fromPropertyList: preferences, format: .xml, options: 0).write(to: url)
+        }
+
+        try write(["updateCheckBetas": true], to: deployedPreferences)
+        #expect(net_tunnelblick_tunnelblick.resolveCurrent(
+            bundleStrings: info, bundleURL: app, systemPreferences: system).channel == .beta)
+        try write(["updateCheckBetas": false], to: system)
+        #expect(net_tunnelblick_tunnelblick.resolveCurrent(
+            bundleStrings: info, bundleURL: app, systemPreferences: system).channel == .stable)
+        try write(["updateFeedURL": "https://updates.example.com/internal.rss"], to: deployedPreferences)
+        #expect(net_tunnelblick_tunnelblick.resolveCurrent(
+            bundleStrings: info, bundleURL: app, systemPreferences: system).channel == .undetermined)
     }
 
     private func probe(_ recipe: VendorProbeRecipe, body: String) async throws -> RemoteVersion {

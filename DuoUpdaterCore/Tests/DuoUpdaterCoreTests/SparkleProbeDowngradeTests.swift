@@ -70,6 +70,7 @@ struct SparkleProbeDowngradeTests {
         // `sparkle:version` matches the bundle's `CFBundleVersion` on both
         // packages inspected (406, 407), so builds are the comparable pair.
         "com.macpaw.site.Gemini2": "newest item's marketing string IS the build; builds are the only comparable pair",
+        "net.tunnelblick.tunnelblick": "the vendor compares build numbers in each public track and owns the manual installation",
         "com.dejal.timeout": "the general appcast has a bundle-matching marketing witness and the install checks both signed version fields",
     ]
 

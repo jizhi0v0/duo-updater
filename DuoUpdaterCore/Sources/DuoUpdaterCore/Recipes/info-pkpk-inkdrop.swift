@@ -8,7 +8,7 @@ enum info_pkpk_inkdrop {
     private static let rss = URL(string: "https://forum.inkdrop.app/c/announcements/14.rss")!
     private static let version = #"[0-9]+(?:\.[0-9]+)+"#
     // Only match the first ARM ZIP in "files", excluding the scalar Intel path.
-    private static let armZip = #"(?m)^files:[ \t]*\r?\n(?:(?![ \t]*-[ \t]+url:[ \t]+inkdrop-[^\r\n]*-arm64-mac\.zip[ \t]*\r?$)[ \t]+[^\r\n]*\r?\n)*?[ \t]*-[ \t]+url:[ \t]+"#
+    private static let armZip = #"(?m)^files:[ \t]*\r?\n(?:(?![ \t]*-[ \t]+url:[ \t]+inkdrop-[^\r\n]*-arm64-mac\.zip[ \t]*\r?$)[ \t][^\r\n]*\r?\n)*[ \t]*-[ \t]+url:[ \t]+"#
     private static let digest = #"[A-Za-z0-9+/]{86}=="#
     private static let checksumLine = #"[ \t]*\r?\n[ \t]+sha512:[ \t]+"#
 

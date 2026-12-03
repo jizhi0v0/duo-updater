@@ -12,7 +12,11 @@
 
 2026-12-03 复核官网 9.0.21 和 9.0.22。两包都是 universal，bundle ID 为 `com.seafile.seafile-client`，Team 为 `55LCTZ5354`，严格签名和 Gatekeeper 公证检查通过。两包的 `/api/client-updates/seafile-client-mac/appcast.xml` 均返回 HTTP 404。
 
+在 Apple Silicon macOS 27.2 VM 用签名 Release CLI 将 9.0.21 原地升至 9.0.22。新版复查为最新，严格签名和 Gatekeeper 公证通过。运行新版后观察到主进程及 FinderSync 扩展注册。VM 未连接实际同步账户。生产日志读取 9.0.22 的五条更新说明。
+
 ## 夜扫覆盖
 
 - `vendor:com.seafile.seafile-client:stable` 检查官网 Mac 下载，`install:vendor:com.seafile.seafile-client:stable` 检查同一 DMG。
 - `changelog:com.seafile.seafile-client:-` 检查 Sync Client Wiki。
+
+用同一签名 CLI 的 `duo verify --only com.seafile.seafile-client` 和 `duo verify-install --only com.seafile.seafile-client --full` 通过当前源、结构化日志和 9.0.22 DMG 检查。

@@ -8,8 +8,8 @@ extension OpencodeUpdater {
 
     static func secondOriginal(at path: String) -> StandaloneCLIFileStamp? {
         guard let file = StandaloneCLIFileStamp.read(at: path, maxBytes: off_t(secondBinaryLimit)),
-              file.links == 1, file.owner == geteuid(), file.flags == 0,
-              FileManager.default.isWritableFile(atPath: (path as NSString).deletingLastPathComponent),
+              file.links == 1, file.owner == geteuid(), file.flags == 0, file.mode & 0o7000 == 0,
+              access(path, W_OK) == 0, access((path as NSString).deletingLastPathComponent, W_OK | X_OK) == 0,
               StandaloneCLIReplacement.canReplaceMetadata(at: path)
         else { return nil }
         return file

@@ -3,7 +3,7 @@ import Darwin
 
 /// Is OpenCode's installer already running?
 ///
-/// Every update of a curl install runs the vendor's installer: the user's `curl
+/// An update by OpenCode runs the vendor's installer: the user's `curl
 /// … | bash`, OpenCode's own (`upgradeCurl`, `v1.18.34`, which pipes the script
 /// into `bash` on standard input with `VERSION` set — argv is just `bash`), and
 /// DuoUpdater's click. No lock is taken, but each run leaves two traces while it
@@ -50,14 +50,16 @@ public enum OpencodeActivity {
         return nil
     }
 
-    /// `curl … https://github.com/anomalyco/opencode/releases/…` (or the old
-    /// `sst/opencode`).
+    /// 1.x downloads from GitHub Releases. The 2.x installer downloads the
+    /// architecture-specific tarball from npm.
     static func isDownload(_ arguments: [String]) -> Bool {
         guard let first = arguments.first, (first as NSString).lastPathComponent == "curl" else { return false }
         return arguments.dropFirst().contains { argument in
             let lower = argument.lowercased()
             return lower.contains("github.com/anomalyco/opencode/releases/")
                 || lower.contains("github.com/sst/opencode/releases/")
+                || lower.hasPrefix("https://registry.npmjs.org/@opencode/cli-darwin-")
+                || lower.hasPrefix("https://registry.npmjs.org/@opencode-ai/cli-darwin-")
         }
     }
 

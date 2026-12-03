@@ -1,7 +1,8 @@
 import Foundation
 
-/// Runs the one-click update an OpenCode status offers — the vendor's installer,
-/// pinned to the checked version — and checks what it left.
+/// Runs the one-click update an OpenCode status offers. OpenCode 2 uses the
+/// signed npm binary directly (`updateSecond`); the OpenCode 1 path uses its
+/// vendor installer, pinned to the checked version, and checks what it left.
 ///
 /// `status.oneClick` is `curl -fsSL https://opencode.ai/install | bash -s --
 /// --version <v> --no-modify-path`; this runs its equivalent without the pipe: it
@@ -40,6 +41,7 @@ public struct OpencodeUpdater: Sendable {
     let settings: @Sendable () -> OpencodeSettings
     let fetchScript: FetchScript
     let deadline: ChildProcess.Deadline
+    let downloadSecond: @Sendable (URL, URL) async throws -> URL
 
     /// The arm64 zip is 45,538,151 bytes (1.18.34), fetched by the installer's
     /// curl with no stall timeout; twenty minutes is ~300 kbit/s. The deadline is
@@ -74,7 +76,10 @@ public struct OpencodeUpdater: Sendable {
         environment: @escaping @Sendable () -> [String: String],
         settings: @escaping @Sendable () -> OpencodeSettings = { OpencodeSettings() },
         fetchScript: @escaping FetchScript,
-        deadline: ChildProcess.Deadline = OpencodeUpdater.defaultDeadline
+        deadline: ChildProcess.Deadline = OpencodeUpdater.defaultDeadline,
+        downloadSecond: @escaping @Sendable (URL, URL) async throws -> URL = { url, directory in
+            try await Downloader(destinationDir: directory) { _ in }.download(url)
+        }
     ) {
         self.busy = busy
         self.scanner = scanner
@@ -83,6 +88,7 @@ public struct OpencodeUpdater: Sendable {
         self.settings = settings
         self.fetchScript = fetchScript
         self.deadline = deadline
+        self.downloadSecond = downloadSecond
     }
 
     public func update(
@@ -97,6 +103,9 @@ public struct OpencodeUpdater: Sendable {
         }
         let settings = self.settings
         guard await offCooperativePool({ settings() }).autoUpdate else { return .notOffered }
+        if OpencodeCheck.isOpenCodeTwo(before) {
+            return await updateSecond(install, before: before, architecture: architecture, progress: progress)
+        }
         let scanner = self.scanner
         guard let now = await offCooperativePool({ scanner.scan() }), now.path == install.path, now.problem == nil,
               now.version == before, now.architecture == architecture

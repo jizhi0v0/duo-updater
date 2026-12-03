@@ -402,22 +402,21 @@ enum CLIToolFixtures {
                       version: "1.18.15", latest: "1.18.34", channel: "latest")
     }
 
-    /// The OpenCode 2 notice: a 1.x install offered the new major (`major`), or a
-    /// 2.x install offered a newer 2.x — the two cases its reason and its fact
-    /// are told apart by.
+    /// A 1.x install offered the manual migration, or a 2.x install offered
+    /// a same-major update.
     static func opencodeTwo(
         installed: String = "1.19.5", latest: String = "2.2.5", major: Bool = true,
         signature: CLIToolTrust.Signature? = .vendor
     ) -> CLIToolStatus {
         let path = "/Users/ann/.opencode/bin/opencode"
         let install = OpencodeInstall(path: path, version: installed, signature: signature)
-        let command = CLIToolCommand(
-            executable: "opencode", arguments: major ? ["upgrade", "--major"] : ["upgrade"], pathPrefix: nil)
+        let upgrade = CLIToolCommand(executable: "opencode", arguments: ["upgrade", "--major"], pathPrefix: nil)
+        let oneClick = CLIToolCommand(executable: "duo", arguments: ["install", path], pathPrefix: nil)
         return CLIToolStatus(
             kind: .opencode, path: path, installedVersion: installed, latestVersion: latest, channel: "latest",
-            state: .updateAvailable, oneClick: nil, withheld: .ownUpgrade,
-            note: "OpenCode 2 is a separate major release with breaking changes",
-            manualCommand: command, detail: .opencode(install))
+            state: .updateAvailable, oneClick: major ? nil : oneClick, withheld: major ? .ownUpgrade : nil,
+            note: major ? "OpenCode 2 is a separate major release with breaking changes" : nil,
+            manualCommand: major ? upgrade : nil, detail: .opencode(install))
     }
 
     static func nvm(_ node: String) -> NodePrefix {
@@ -973,7 +972,7 @@ struct CLIToolPayloadPresentationTests {
             == .init(label: "Migration guide", value: "https://opencode.ai/v2/docs/migrate-v1/"))
 
         let two = F.opencodeTwo(installed: "2.2.4", latest: "2.2.5", major: false)
-        #expect(CLIToolPresentation.manualCommand(two) == "opencode upgrade")
+        #expect(CLIToolPresentation.manualCommand(two) == nil)
         #expect(!CLIToolPresentation.facts(of: two, home: "/Users/ann").contains { $0.label == "Migration guide" })
         // Any other gate on the same install keeps the guide off the pane too.
         #expect(!CLIToolPresentation.facts(of: F.opencode(signature: .vendor), home: "/Users/ann")

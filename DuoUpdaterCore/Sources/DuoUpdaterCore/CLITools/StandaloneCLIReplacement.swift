@@ -4,6 +4,8 @@ import Foundation
 /// Detect a rename and in-place edits, including changes made while an archive
 /// is downloading. lstat is used at the original path, including at commit.
 struct StandaloneCLIFileStamp: Sendable, Equatable {
+    static let defaultMaxBytes: off_t = 128 * 1024 * 1024
+
     let identity: CLIToolProcesses.FileID
     let links: UInt16
     let owner: uid_t
@@ -14,9 +16,9 @@ struct StandaloneCLIFileStamp: Sendable, Equatable {
     let changedSeconds: Int
     let changedNanoseconds: Int
 
-    init?(_ info: stat) {
+    init?(_ info: stat, maxBytes: off_t = Self.defaultMaxBytes) {
         guard (info.st_mode & S_IFMT) == S_IFREG, info.st_size > 0,
-              info.st_size <= 128 * 1024 * 1024, info.st_mode & 0o111 != 0
+              info.st_size <= maxBytes, info.st_mode & 0o111 != 0
         else { return nil }
         identity = .init(device: Int64(info.st_dev), inode: UInt64(info.st_ino))
         links = info.st_nlink
@@ -29,10 +31,10 @@ struct StandaloneCLIFileStamp: Sendable, Equatable {
         changedNanoseconds = info.st_ctimespec.tv_nsec
     }
 
-    static func read(at path: String) -> Self? {
+    static func read(at path: String, maxBytes: off_t = Self.defaultMaxBytes) -> Self? {
         var info = stat()
         guard lstat(path, &info) == 0 else { return nil }
-        return Self(info)
+        return Self(info, maxBytes: maxBytes)
     }
 }
 
@@ -74,7 +76,7 @@ enum StandaloneCLIReplacement {
     /// send the temporary file or replacement somewhere else.
     static func replace(
         at path: String, original: StandaloneCLIFileStamp, directory directoryID: CLIToolProcesses.FileID,
-        with executable: URL, recheck: () throws -> Void
+        with executable: URL, maxBytes: off_t = StandaloneCLIFileStamp.defaultMaxBytes, recheck: () throws -> Void
     ) throws {
         let name = (path as NSString).lastPathComponent
         let directory = (path as NSString).deletingLastPathComponent
@@ -92,7 +94,7 @@ enum StandaloneCLIReplacement {
         guard currentFile >= 0 else { throw Failure.changed }
         defer { close(currentFile) }
         var current = stat()
-        guard fstat(currentFile, &current) == 0, StandaloneCLIFileStamp(current) == original else {
+        guard fstat(currentFile, &current) == 0, StandaloneCLIFileStamp(current, maxBytes: maxBytes) == original else {
             throw Failure.changed
         }
         guard flock(currentFile, LOCK_EX | LOCK_NB) == 0 else {
@@ -154,14 +156,14 @@ enum StandaloneCLIReplacement {
         guard fsync(stage) == 0 else { throw Failure.system(errno) }
 
         var stagedInfo = stat()
-        guard fstat(stage, &stagedInfo) == 0, let stagedFile = StandaloneCLIFileStamp(stagedInfo)
+        guard fstat(stage, &stagedInfo) == 0, let stagedFile = StandaloneCLIFileStamp(stagedInfo, maxBytes: maxBytes)
         else { throw Failure.changed }
         try recheck()
         guard fstatat(stageDirectory, name, &stagedInfo, AT_SYMLINK_NOFOLLOW) == 0,
-              StandaloneCLIFileStamp(stagedInfo) == stagedFile
+              StandaloneCLIFileStamp(stagedInfo, maxBytes: maxBytes) == stagedFile
         else { throw Failure.changed }
         guard fstatat(parent, name, &current, AT_SYMLINK_NOFOLLOW) == 0,
-              StandaloneCLIFileStamp(current) == original
+              StandaloneCLIFileStamp(current, maxBytes: maxBytes) == original
         else { throw Failure.changed }
         guard renameat(stageDirectory, name, parent, name) == 0 else { throw Failure.system(errno) }
     }

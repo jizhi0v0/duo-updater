@@ -29,7 +29,7 @@ struct HomebrewManualVMIntegrationTests {
         let path = URL(fileURLWithPath: "/Applications/Adobe Connect/Adobe Connect.app")
         let scanner = AppScanner(
             locations: [path.deletingLastPathComponent()], toolbox: ToolboxInventory(managedPaths: []),
-            testflight: TestFlightInventory(macRows: []), channelBinding: { _, _, _ in nil })
+            testflight: TestFlightInventory(macRows: []), channelBinding: { _, _, _, _ in nil })
         let app = try #require(scanner.scan(bundlesAt: [path]).first)
         try #require(app.bundleID == "com.adobe.cefconnect.app" && app.shortVersion == "2026.10.66",
                      "Seed the genuine current Adobe copy before testing handoff.")

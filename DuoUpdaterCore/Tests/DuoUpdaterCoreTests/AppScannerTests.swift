@@ -94,12 +94,12 @@ import Foundation
     let scanner = AppScanner(
         locations: [root],
         testflight: TestFlightInventory(macRows: []),
-        channelBinding: { bundleID, feeds, strings in
+        channelBinding: { bundleID, feeds, strings, bundleURL in
             guard let bundleID else { return nil }
             let keys = feeds.keys.sorted()
             return ResolvedChannel(
                 channel: .beta,
-                feedOverride: URL(string: "https://binding.invalid/\(bundleID)"),
+                feedOverride: URL(string: "https://binding.invalid/\(bundleID)/\(bundleURL.lastPathComponent)"),
                 feedHTTPHeaders: Dictionary(uniqueKeysWithValues: keys.map { ($0, feeds[$0]!.absoluteString) }),
                 sparkleChannelNames: Set([bundleID] + strings.map { "\($0.key)=\($0.value)" }))
         })

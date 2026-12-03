@@ -1,0 +1,254 @@
+// Generated from AppRecipeIndex.all by RecipeGoldenTests. Do not edit by hand.
+// Regenerate: DUO_RECORD_RECIPE_GOLDENS=1 swift test --package-path DuoUpdaterCore --filter RecipeGoldenTests
+
+family = "com-stairways-keyboardmaestro-editor"
+
+probes = Array(count: 3)
+probes[0] = struct VendorProbeRecipe
+probes[0].bundleID = "com.stairways.keyboardmaestro.editor"
+probes[0].channel = .stable
+probes[0].variant? = "v11"
+probes[0].hostRequirement = nil
+probes[0].installedVersionPattern? = "\\A11(?:\\.[0-9]+)+\\z"
+probes[0].buildLineage = nil
+probes[0].headBuildPattern = nil
+probes[0].url = URL("https://files.stairways.com/keyboardmaestro/index.html")
+probes[0].identities = Array(count: 0)
+probes[0].track = nil
+probes[0].mode = .responseBody
+probes[0].versionPattern = "<li><a href=\"keyboardmaestro-[0-9]+\\.zip\">Keyboard Maestro (11(?:\\.[0-9]+)+)</a></li>"
+probes[0].transientBodyPattern = nil
+probes[0].trackClosedPattern = nil
+probes[0].downloadURL? = URL("https://files.stairways.com/keyboardmaestro/index.html")
+probes[0].changelogURL? = URL("https://wiki.keyboardmaestro.com/manual/Whats_New")
+probes[0].selectHighest = false
+probes[0].selectsHighestPublishedBuild = false
+probes[0].versionIsBuild = false
+probes[0].buildNamespace = .bundle
+probes[0].displayVersionPattern = nil
+probes[0].publishedAtPattern = nil
+probes[0].minimumSystemVersionPattern = nil
+probes[0].maximumSystemVersionPattern = nil
+probes[0].entryStartPattern? = "<li><a href=\"keyboardmaestro-"
+probes[0].install? = struct VendorInstallSpec
+probes[0].install?.urlSource = .bodyPatternRelative(_:base:)
+probes[0].install?.urlSource.0 = "<li><a href=\"(keyboardmaestro-[0-9]+\\.zip)\">Keyboard Maestro 11(?:\\.[0-9]+)+</a></li>"
+probes[0].install?.urlSource.base = URL("https://files.stairways.com/keyboardmaestro/")
+probes[0].install?.kind = .zip
+probes[0].install?.installerApp = nil
+probes[0].install?.checksumPattern = nil
+probes[0].install?.checksumFormat = .sha512Base64
+probes[0].install?.requestHeaders = Dictionary(count: 0)
+probes[0].install?.nestedArchivePath = nil
+probes[0].install?.contentsArchivePattern = nil
+probes[0].install?.myGoPublicKey = nil
+probes[0].requestBody = nil
+probes[0].followRedirects = true
+probes[0].requestHeaders = Dictionary(count: 0)
+probes[1] = struct VendorProbeRecipe
+probes[1].bundleID = "com.stairways.keyboardmaestro.editor"
+probes[1].channel = .stable
+probes[1].variant? = "v10"
+probes[1].hostRequirement = nil
+probes[1].installedVersionPattern? = "\\A10(?:\\.[0-9]+)+\\z"
+probes[1].buildLineage = nil
+probes[1].headBuildPattern = nil
+probes[1].url = URL("https://files.stairways.com/keyboardmaestro/index.html")
+probes[1].identities = Array(count: 0)
+probes[1].track = nil
+probes[1].mode = .responseBody
+probes[1].versionPattern = "<li><a href=\"keyboardmaestro-[0-9]+\\.zip\">Keyboard Maestro (10(?:\\.[0-9]+)+)</a></li>"
+probes[1].transientBodyPattern = nil
+probes[1].trackClosedPattern = nil
+probes[1].downloadURL? = URL("https://files.stairways.com/keyboardmaestro/index.html")
+probes[1].changelogURL? = URL("https://wiki.keyboardmaestro.com/manual10/")
+probes[1].selectHighest = false
+probes[1].selectsHighestPublishedBuild = false
+probes[1].versionIsBuild = false
+probes[1].buildNamespace = .bundle
+probes[1].displayVersionPattern = nil
+probes[1].publishedAtPattern = nil
+probes[1].minimumSystemVersionPattern = nil
+probes[1].maximumSystemVersionPattern = nil
+probes[1].entryStartPattern? = "<li><a href=\"keyboardmaestro-"
+probes[1].install? = struct VendorInstallSpec
+probes[1].install?.urlSource = .bodyPatternRelative(_:base:)
+probes[1].install?.urlSource.0 = "<li><a href=\"(keyboardmaestro-[0-9]+\\.zip)\">Keyboard Maestro 10(?:\\.[0-9]+)+</a></li>"
+probes[1].install?.urlSource.base = URL("https://files.stairways.com/keyboardmaestro/")
+probes[1].install?.kind = .zip
+probes[1].install?.installerApp = nil
+probes[1].install?.checksumPattern = nil
+probes[1].install?.checksumFormat = .sha512Base64
+probes[1].install?.requestHeaders = Dictionary(count: 0)
+probes[1].install?.nestedArchivePath = nil
+probes[1].install?.contentsArchivePattern = nil
+probes[1].install?.myGoPublicKey = nil
+probes[1].requestBody = nil
+probes[1].followRedirects = true
+probes[1].requestHeaders = Dictionary(count: 0)
+probes[2] = struct VendorProbeRecipe
+probes[2].bundleID = "com.stairways.keyboardmaestro.editor"
+probes[2].channel = .stable
+probes[2].variant? = "v9"
+probes[2].hostRequirement = nil
+probes[2].installedVersionPattern? = "\\A9(?:\\.[0-9]+)+\\z"
+probes[2].buildLineage = nil
+probes[2].headBuildPattern = nil
+probes[2].url = URL("https://files.stairways.com/keyboardmaestro/index.html")
+probes[2].identities = Array(count: 0)
+probes[2].track = nil
+probes[2].mode = .responseBody
+probes[2].versionPattern = "<li><a href=\"keyboardmaestro-[0-9]+\\.zip\">Keyboard Maestro (9(?:\\.[0-9]+)+)</a></li>"
+probes[2].transientBodyPattern = nil
+probes[2].trackClosedPattern = nil
+probes[2].downloadURL? = URL("https://files.stairways.com/keyboardmaestro/index.html")
+probes[2].changelogURL? = URL("https://wiki.keyboardmaestro.com/manual9/")
+probes[2].selectHighest = false
+probes[2].selectsHighestPublishedBuild = false
+probes[2].versionIsBuild = false
+probes[2].buildNamespace = .bundle
+probes[2].displayVersionPattern = nil
+probes[2].publishedAtPattern = nil
+probes[2].minimumSystemVersionPattern = nil
+probes[2].maximumSystemVersionPattern = nil
+probes[2].entryStartPattern? = "<li><a href=\"keyboardmaestro-"
+probes[2].install? = struct VendorInstallSpec
+probes[2].install?.urlSource = .bodyPatternRelative(_:base:)
+probes[2].install?.urlSource.0 = "<li><a href=\"(keyboardmaestro-[0-9]+\\.zip)\">Keyboard Maestro 9(?:\\.[0-9]+)+</a></li>"
+probes[2].install?.urlSource.base = URL("https://files.stairways.com/keyboardmaestro/")
+probes[2].install?.kind = .zip
+probes[2].install?.installerApp = nil
+probes[2].install?.checksumPattern = nil
+probes[2].install?.checksumFormat = .sha512Base64
+probes[2].install?.requestHeaders = Dictionary(count: 0)
+probes[2].install?.nestedArchivePath = nil
+probes[2].install?.contentsArchivePattern = nil
+probes[2].install?.myGoPublicKey = nil
+probes[2].requestBody = nil
+probes[2].followRedirects = true
+probes[2].requestHeaders = Dictionary(count: 0)
+
+changelogs = Array(count: 3)
+changelogs[0] = struct ChangelogRecipe
+changelogs[0].bundleID = "com.stairways.keyboardmaestro.editor"
+changelogs[0].source = URL("https://wiki.keyboardmaestro.com/manual/Whats_New")
+changelogs[0].sourceTemplate = nil
+changelogs[0].versionFromTemplate = false
+changelogs[0].mode = .html
+changelogs[0].entryPattern = "<h[234]\\b[^>]*>\\s*(?:<a\\b[^>]*>\\s*)?(?:Changed in (?:Version )?)?(?<version>11(?:\\.[0-9]+)+)(?:</a>)?\\s*</h[234]>(?<body>.*?)(?=<h[234]\\b|</body>)"
+changelogs[0].itemPatterns = Array(count: 1)
+changelogs[0].itemPatterns[0] = "<li\\b[^>]*>(?<item>.*?)</li>"
+changelogs[0].stripTags = true
+changelogs[0].decodeEntities = true
+changelogs[0].escapedMarkup = false
+changelogs[0].markdownSource = false
+changelogs[0].maxEntries? = 40
+changelogs[0].minItemLength = 1
+changelogs[0].newestLast = false
+changelogs[0].indexLinkPattern = nil
+changelogs[0].feedPagePattern = nil
+changelogs[0].channel = nil
+changelogs[0].includesPromotedStable = false
+changelogs[0].ordersByPublishedDate = false
+changelogs[0].excludedChannels = Array(count: 0)
+changelogs[0].imagePattern = nil
+changelogs[0].headingPattern = nil
+changelogs[0].minimumAppVersion? = "11"
+changelogs[0].belowAppVersion? = "12"
+changelogs[0].carriesOtherTrainEntries = false
+changelogs[0].acknowledgedStaleEntry = nil
+changelogs[0].structuredFormat = nil
+changelogs[0].httpMethod = .get
+changelogs[0].requestBody = nil
+changelogs[0].skipSections = Array(count: 0)
+changelogs[0].tagPattern = nil
+changelogs[1] = struct ChangelogRecipe
+changelogs[1].bundleID = "com.stairways.keyboardmaestro.editor"
+changelogs[1].source = URL("https://wiki.keyboardmaestro.com/manual10/")
+changelogs[1].sourceTemplate = nil
+changelogs[1].versionFromTemplate = false
+changelogs[1].mode = .html
+changelogs[1].entryPattern = "<h[234]\\b[^>]*>\\s*(?:<a\\b[^>]*>\\s*)?(?:Changed in (?:Version )?)?(?<version>10(?:\\.[0-9]+)+)(?:</a>)?\\s*</h[234]>(?<body>.*?)(?=<h[234]\\b|</body>)"
+changelogs[1].itemPatterns = Array(count: 1)
+changelogs[1].itemPatterns[0] = "<li\\b[^>]*>(?<item>.*?)</li>"
+changelogs[1].stripTags = true
+changelogs[1].decodeEntities = true
+changelogs[1].escapedMarkup = false
+changelogs[1].markdownSource = false
+changelogs[1].maxEntries? = 40
+changelogs[1].minItemLength = 1
+changelogs[1].newestLast = false
+changelogs[1].indexLinkPattern = nil
+changelogs[1].feedPagePattern = nil
+changelogs[1].channel = nil
+changelogs[1].includesPromotedStable = false
+changelogs[1].ordersByPublishedDate = false
+changelogs[1].excludedChannels = Array(count: 0)
+changelogs[1].imagePattern = nil
+changelogs[1].headingPattern = nil
+changelogs[1].minimumAppVersion? = "10"
+changelogs[1].belowAppVersion? = "11"
+changelogs[1].carriesOtherTrainEntries = false
+changelogs[1].acknowledgedStaleEntry = nil
+changelogs[1].structuredFormat = nil
+changelogs[1].httpMethod = .get
+changelogs[1].requestBody = nil
+changelogs[1].skipSections = Array(count: 0)
+changelogs[1].tagPattern = nil
+changelogs[2] = struct ChangelogRecipe
+changelogs[2].bundleID = "com.stairways.keyboardmaestro.editor"
+changelogs[2].source = URL("https://wiki.keyboardmaestro.com/manual9/")
+changelogs[2].sourceTemplate = nil
+changelogs[2].versionFromTemplate = false
+changelogs[2].mode = .html
+changelogs[2].entryPattern = "<h[234]\\b[^>]*>\\s*(?:<a\\b[^>]*>\\s*)?(?:Changed in (?:Version )?)?(?<version>9(?:\\.[0-9]+)+)(?:</a>)?\\s*</h[234]>(?<body>.*?)(?=<h[234]\\b|</body>)"
+changelogs[2].itemPatterns = Array(count: 1)
+changelogs[2].itemPatterns[0] = "<li\\b[^>]*>(?<item>.*?)</li>"
+changelogs[2].stripTags = true
+changelogs[2].decodeEntities = true
+changelogs[2].escapedMarkup = false
+changelogs[2].markdownSource = false
+changelogs[2].maxEntries? = 40
+changelogs[2].minItemLength = 1
+changelogs[2].newestLast = false
+changelogs[2].indexLinkPattern = nil
+changelogs[2].feedPagePattern = nil
+changelogs[2].channel = nil
+changelogs[2].includesPromotedStable = false
+changelogs[2].ordersByPublishedDate = false
+changelogs[2].excludedChannels = Array(count: 0)
+changelogs[2].imagePattern = nil
+changelogs[2].headingPattern = nil
+changelogs[2].minimumAppVersion? = "9"
+changelogs[2].belowAppVersion? = "10"
+changelogs[2].carriesOtherTrainEntries = false
+changelogs[2].acknowledgedStaleEntry = nil
+changelogs[2].structuredFormat = nil
+changelogs[2].httpMethod = .get
+changelogs[2].requestBody = nil
+changelogs[2].skipSections = Array(count: 0)
+changelogs[2].tagPattern = nil
+
+githubRules = Array(count: 0)
+
+appStoreCases = Array(count: 0)
+
+channelProofs = Dictionary(count: 0)
+
+githubChannelProofs = Dictionary(count: 0)
+
+bindingProofs = Dictionary(count: 0)
+
+sparkleFeeds = Dictionary(count: 0)
+
+supersededFeeds = Dictionary(count: 0)
+
+loginWalls = Dictionary(count: 0)
+
+changelogPages = Dictionary(count: 0)
+
+oneClickGates = Array(count: 0)
+
+loginItemAgentRestarts = Dictionary(count: 0)
+
+sunsets = Dictionary(count: 0)

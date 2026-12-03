@@ -180,6 +180,7 @@ public enum ChannelBinding {
     /// and AdGuard, from the bundle's own `AGChannel`.
     public static let boundBundleIDs: Set<String> = [
         DuoPasteChannel.bundleID.lowercased(),
+        net_tunnelblick_tunnelblick.bundleID,
         KuvoCodeChannel.bundleID.lowercased(),
         ForkChannel.bundleID.lowercased(),
         RexChannel.bundleID,
@@ -386,9 +387,11 @@ public enum ChannelBinding {
     /// lower-cased domain), so a case-sensitive `switch` silently failed to bind
     /// — same convention `ChangelogRecipe.recipe(forBundleID:)` already uses.
     public static func resolve(
-        bundleID: String?, bundleFeeds: [String: URL] = [:], bundleStrings: [String: String] = [:]
+        bundleID: String?, bundleFeeds: [String: URL] = [:], bundleStrings: [String: String] = [:],
+        bundleURL: URL? = nil
     ) -> ResolvedChannel? {
-        resolve(bundleID: bundleID, bundleFeeds: bundleFeeds, bundleStrings: bundleStrings, bounded: bounded)
+        resolve(bundleID: bundleID, bundleFeeds: bundleFeeds, bundleStrings: bundleStrings,
+                bundleURL: bundleURL, bounded: bounded)
     }
 
     /// The feed addresses a bundle declares in its own Info.plist — `SUFeedURL`
@@ -440,10 +443,14 @@ public enum ChannelBinding {
     /// with the whole suite still green.
     static func resolve(
         bundleID: String?, bundleFeeds: [String: URL] = [:], bundleStrings: [String: String] = [:],
-        bounded: BoundedBlockingWork
+        bundleURL: URL? = nil, bounded: BoundedBlockingWork
     ) -> ResolvedChannel? {
-        guard let id = bundleID?.lowercased(), let resolver = resolver(for: id) else { return nil }
-        return bounded.run(key: id, timeout: resolveTimeout) { resolver(bundleFeeds, bundleStrings) } ?? nil
+        guard let id = bundleID?.lowercased(), let resolver = resolver(for: id, bundleURL: bundleURL) else { return nil }
+        let resolved = bounded.run(key: id, timeout: resolveTimeout) { resolver(bundleFeeds, bundleStrings) } ?? nil
+        if resolved == nil, bundleURL != nil, id == net_tunnelblick_tunnelblick.bundleID {
+            return ResolvedChannel(channel: .undetermined)
+        }
+        return resolved
     }
 
     /// What a fresh install that nobody has configured is allowed, for an app whose
@@ -514,9 +521,13 @@ public enum ChannelBinding {
 
     /// The one switch both of the above go through. Returns the resolver itself,
     /// unevaluated, so asking "is there one" costs no preference read.
-    private static func resolver(for id: String) -> (@Sendable ([String: URL], [String: String]) -> ResolvedChannel?)? {
+    private static func resolver(
+        for id: String, bundleURL: URL? = nil
+    ) -> (@Sendable ([String: URL], [String: String]) -> ResolvedChannel?)? {
         switch id {
         case DuoPasteChannel.bundleID.lowercased(): return { _, _ in DuoPasteChannel.resolveCurrent() }
+        case net_tunnelblick_tunnelblick.bundleID:
+            return { _, strings in net_tunnelblick_tunnelblick.resolveCurrent(bundleStrings: strings, bundleURL: bundleURL) }
         case KuvoCodeChannel.bundleID.lowercased():
             return { _, strings in KuvoCodeChannel.resolveCurrent(bundleStrings: strings) }
         case ForkChannel.bundleID.lowercased():     return { _, _ in ForkChannel.resolveCurrent() }
@@ -766,6 +777,7 @@ public enum ChannelBinding {
     /// them does get enumerated (a binding that both overrides the feed and
     /// selects a recipe), the term starts doing work and somebody is told.
     public static let vendorProbeBackedBindings: Set<String> = [
+        net_tunnelblick_tunnelblick.bundleID,
         OrbStackChannel.bundleID.lowercased(),
         AlfredChannel.bundleID.lowercased(),
         DockerDesktopChannel.bundleID,

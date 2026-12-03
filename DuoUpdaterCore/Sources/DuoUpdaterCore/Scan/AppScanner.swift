@@ -61,7 +61,7 @@ public struct AppScanner: Sendable {
     /// so it compares what the scanner does with the binding, not how the gate
     /// felt that second.
     let channelBinding: @Sendable (
-        _ bundleID: String?, _ bundleFeeds: [String: URL], _ bundleStrings: [String: String]
+        _ bundleID: String?, _ bundleFeeds: [String: URL], _ bundleStrings: [String: String], _ bundleURL: URL
     ) -> ResolvedChannel?
 
     /// - extraLocations: user-added folders appended to the built-in roots (see
@@ -78,7 +78,7 @@ public struct AppScanner: Sendable {
         self.init(
             locations: locations, extraLocations: extraLocations,
             toolbox: toolbox, testflight: testflight,
-            channelBinding: { ChannelBinding.resolve(bundleID: $0, bundleFeeds: $1, bundleStrings: $2) },
+            channelBinding: { ChannelBinding.resolve(bundleID: $0, bundleFeeds: $1, bundleStrings: $2, bundleURL: $3) },
             preferredLanguages: preferredLanguages)
     }
 
@@ -89,7 +89,7 @@ public struct AppScanner: Sendable {
         toolbox: ToolboxInventory = ToolboxInventory(),
         testflight: TestFlightInventory = TestFlightInventory(),
         channelBinding: @escaping @Sendable (
-            _ bundleID: String?, _ bundleFeeds: [String: URL], _ bundleStrings: [String: String]
+            _ bundleID: String?, _ bundleFeeds: [String: URL], _ bundleStrings: [String: String], _ bundleURL: URL
         ) -> ResolvedChannel?,
         preferredLanguages: [String] = Locale.preferredLanguages
     ) {
@@ -936,7 +936,7 @@ public struct AppScanner: Sendable {
             && bundleID?.caseInsensitiveCompare(com_flyingmeat_Acorn8.bundleID) == .orderedSame
         if !isStoreAcorn, let bound = channelBinding(
             bundleID, ChannelBinding.bundleFeeds(fromInfoPlist: plist),
-            ChannelBinding.bundleStrings(fromInfoPlist: plist)) {
+            ChannelBinding.bundleStrings(fromInfoPlist: plist), bundleURL) {
             releaseChannel = bound.channel
             channelIsAuthoritative = true
             if let feed = bound.feedOverride { feedURL = feed }

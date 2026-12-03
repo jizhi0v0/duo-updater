@@ -1721,6 +1721,9 @@ public struct VendorProbeSource: UpdateSource {
                 || recipe.bundleID == com_dejal_timeout.bundleID
                 || recipe.bundleID == com_seafile_seafile_client.bundleID
                 || recipe.bundleID == jp_plentycom_app_SteerMouse.bundleID
+                || recipe.bundleID == jp_plentycom_CursorSense_app.bundleID
+                || recipe.bundleID == info_pkpk_inkdrop.bundleID
+                || recipe.bundleID == com_stairways_keyboardmaestro_editor.bundleID
         }
         let marketingMatchesBundle = bundle != nil || requiresExactPackageVersion
             || (recipe.bundleID == net_xmind_vana_app.bundleID && display != nil)

@@ -166,7 +166,7 @@ import Foundation
         let archive = box.root.appendingPathComponent("update.tgz")
         let tar = try await ChildProcess.run(
             "/usr/bin/tar", ["-czf", archive.path, "-C", box.root.path, "package/bin/opencode"],
-            standardOutput: .discard, standardError: .discard)
+            standardOutput: .discard, standardError: .discard, onCancel: .terminateChild)
         try #require(tar.succeeded)
         return archive
     }

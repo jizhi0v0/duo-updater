@@ -11177,6 +11177,9 @@ final class AppListModel {
         let hidden = !main.isEmpty && main.allSatisfy(\.isHidden)
         let nestedBeforeQuit = AppRestarter.nestedRunningBundles(of: result.app)
         switch await AppRestarter.quitForUpdate(result.app) {
+        case .cancelled:
+            automaticQuitHolds.remove(result.id)
+            throw CancellationError()
         case .quit(let nested):
             prefs.runningAppUpdateLedger.recordQuit(key, now: Date())
             plan.nestedBundles = nested

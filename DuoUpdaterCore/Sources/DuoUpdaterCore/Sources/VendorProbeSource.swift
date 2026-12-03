@@ -1713,10 +1713,12 @@ public struct VendorProbeSource: UpdateSource {
         let requiresExactPackageVersion = switch recipe.mode {
         case .opencodeRuneManifest: true
         default:
-            // Integrity's rolling DMG can lag the website's advertised version.
-            // Quark's CDN filename names the app version this DMG must contain.
+            // Rolling DMGs can lag the website's advertised version.
+            // Versioned CDN paths and Dejal's enclosure must match their signed payloads.
             recipe.bundleID == com_peacockmedia_integrity.bundleID
                 || recipe.bundleID == com_quark_clouddrive_desktop.bundleID
+                || recipe.bundleID == org_freedownloadmanager_fdm6.bundleID
+                || recipe.bundleID == com_dejal_timeout.bundleID
         }
         let marketingMatchesBundle = bundle != nil || requiresExactPackageVersion
             || (recipe.bundleID == net_xmind_vana_app.bundleID && display != nil)

@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.38] - 2026-12-03
+
+### Eklenenler
+
+- Devam eden otomatik güncelleme turunu durdurmak için **Otomatik güncellemeleri durdur ve çık** seçeneğini kullanın. DuoUpdater’ı bir sonraki açışınızda otomatik güncellemeler normal zamanlamasına döner.
+- OpenCode CLI 2.x’i Workbench’ten tek tıklamayla güncelleyin.
+- CursorSense, DeskPort, Free Download Manager, Inkdrop, Keyboard Maestro, Seafile Client, SteerMouse ve Time Out için kararlı güncellemeleri denetleyin ve sürüm notlarını okuyun. Tunnelblick için kararlı ve beta güncellemeler ile sürüm notları da gösterilir.
+
+### Değişiklikler
+
+- **Bitince Çık** seçildiğinde DuoUpdater, çıkmadan önce devam eden güncellemelerin bitmesini beklerken artık bir durum penceresi gösterir.
+
+### Düzeltmeler
+
+- GitHub istekleri sınırladığında yayın tarihleri Yenilikler bölümünde görünmeye devam eder. Daha önce okuduğunuz sürüm notlarını çevrimdışı yeniden açabilirsiniz.
+- DuoUpdater, yerel önbellekteki lisans bilgilerini okuyamadığında da mevcut TablePlus güncellemelerini gösterebilir.
+
 ## [0.5.37] - 2026-12-02
 
 **Workbench her sekmede seçili satırı hatırlıyor ve CLI sekmesini daha hızlı açıyor.**

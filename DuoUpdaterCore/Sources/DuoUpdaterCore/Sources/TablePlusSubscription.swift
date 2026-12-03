@@ -13,7 +13,7 @@ import SQLite3
 ///    `bestValidUpdateInAppcast:forUpdater:` caps by a BUILD number instead, but
 ///    that is a team owner's approval — "Updates are approved by the license
 ///    owner up to build %@." — not the licence's end.)
-///  - the end date reaches this Mac only in TablePlus's own URL cache
+///  - DuoUpdater reads the end date from TablePlus's own URL cache
 ///    (`~/Library/Caches/com.tinyapp.TablePlus/Cache.db`): its periodic
 ///    `GET tableplus.com/v1/licenses/devices` answers
 ///    `{"Data": {"UpdatesAvailableUntilString": "6 June 2027", …}}`, and still
@@ -32,9 +32,9 @@ import SQLite3
 /// free tier runs any build — so it gets no window at all, and its updates are
 /// offered as before.
 ///
-/// For a licensed copy the cache is an HTTP cache, not an interface: missing,
-/// evicted, or reshaped → `.unreadable`, and nothing newer is offered; the user
-/// can still update from TablePlus.
+/// The HTTP cache can be missing or evicted even with a valid licence. Apply
+/// the window when the cached cutoff is readable. Otherwise use the usual
+/// Sparkle offer.
 public enum TablePlusSubscription {
     static var licenseFileURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -48,7 +48,7 @@ public enum TablePlusSubscription {
 
     static let devicesRequestPrefix = "https://tableplus.com/v1/licenses/devices"
 
-    /// nil when this Mac holds no TablePlus licence: nothing to gate.
+    /// nil when the licence file is absent or its update cutoff is unavailable.
     public static func currentWindow() -> SubscriptionWindow? {
         window(licenseFile: licenseFileURL, cache: cacheURL)
     }
@@ -60,13 +60,13 @@ public enum TablePlusSubscription {
 
     /// Parse the devices response body. Pure and tested. Never logs: the body
     /// also carries the device id.
-    static func window(fromResponse data: Data?) -> SubscriptionWindow {
+    static func window(fromResponse data: Data?) -> SubscriptionWindow? {
         guard let data,
               let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let payload = body["Data"] as? [String: Any],
               let until = payload["UpdatesAvailableUntilString"] as? String,
               let day = untilFormatter.date(from: until.trimmingCharacters(in: .whitespacesAndNewlines))
-        else { return .unreadable }
+        else { return nil }
         return .before(day, dayOnly: true)
     }
 

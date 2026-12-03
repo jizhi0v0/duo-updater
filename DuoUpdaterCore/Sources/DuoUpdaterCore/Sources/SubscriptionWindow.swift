@@ -22,8 +22,9 @@ public enum SubscriptionWindow: Sendable, Equatable {
         return latest < cutoff
     }
 
-    /// The window for `bundleID` on this Mac now, or nil for every app that is
-    /// not gated (and for a TablePlus copy with no licence on this Mac). Read on every check: a renewal changes it and nothing caches it.
+    /// The window for `bundleID` on this Mac now. A nil result skips subscription
+    /// filtering, including for TablePlus when no cutoff can be read. Read on
+    /// every check so a renewal can take effect.
     public static func current(forBundleID bundleID: String?) -> SubscriptionWindow? {
         switch gate(forBundleID: bundleID) {
         case .surge: return SurgeSubscription.currentWindow()

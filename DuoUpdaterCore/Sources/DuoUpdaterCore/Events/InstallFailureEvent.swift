@@ -151,6 +151,7 @@ public enum InstallFailureReport {
             MASInstaller.MASError.appStoreUpdatesHint,
             MASInstaller.MASError.helperApprovalHint,
             MASInstaller.MASError.helperRestartHint,
+            VendorInstaller.InstallError.deskPortNeedsManualUpdate.errorDescription ?? "",
         ] + NestedAppRunningError.userFixableFragments
         return AppMustQuitBeforeUpdate.isInstruction(message)
             || fragments.contains { !$0.isEmpty && message.localizedCaseInsensitiveContains($0) }

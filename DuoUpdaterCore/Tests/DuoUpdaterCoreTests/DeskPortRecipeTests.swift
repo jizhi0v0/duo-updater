@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Synchronization
 import Testing
@@ -51,6 +52,44 @@ import Testing
                     try check()
                 })
         }
+    }
+
+    @Test func aLegacyCrossingCannotStartAnAdministratorSwap() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DeskPortSwapTest-\(UUID().uuidString)")
+        let apps = root.appendingPathComponent("Applications")
+        let installed = apps.appendingPathComponent("DeskPort.app")
+        let incoming = root.appendingPathComponent("Incoming.app")
+        let marker = installed.appendingPathComponent("Contents/old")
+        let fm = FileManager.default
+        defer {
+            chmod(apps.path, 0o755)
+            try? fm.removeItem(at: root)
+        }
+        try fm.createDirectory(at: installed.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: incoming.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        try Data().write(to: marker)
+        #expect(chmod(apps.path, 0o555) == 0)
+        try #require(InPlaceSwap.needsElevatedReplace(target: installed))
+
+        let shellCalls = Mutex(0)
+        let result = Self.update(path: installed, installed: "0.2.0", offered: "2.9.4")
+        await InPlaceSwap.$elevatedShellOverride.withValue({ _ in
+            shellCalls.withLock { $0 += 1 }
+            return try await ChildProcess.run("/usr/bin/false", [], onCancel: .runToCompletion)
+        }) {
+            do {
+                try await VendorInstaller().installApp(incoming, over: result, stagedCheck: nil, refuseElevation: false)
+                Issue.record("The legacy crossing should have been refused")
+            } catch VendorInstaller.InstallError.deskPortNeedsManualUpdate {
+                // Same developer on both sides, but the privileged route cannot
+                // enforce the GUI's last-minute process check.
+            } catch {
+                Issue.record("Unexpected refusal: \(error)")
+            }
+        }
+        #expect(shellCalls.withLock { $0 } == 0)
+        #expect(fm.fileExists(atPath: marker.path))
     }
 
     private static func update(path: URL, installed: String, offered: String, source: String = "GitHub") -> UpdateResult {

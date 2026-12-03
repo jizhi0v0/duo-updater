@@ -96,6 +96,7 @@ public actor VendorInstaller {
         /// package it was offered as, or carries another edition's
         /// (`OneClickGateRegistry.packageMarkers`).
         case packageEditionMismatch
+        case deskPortNeedsManualUpdate
         case packageVersionMismatch(expected: VersionSide, downloaded: VersionSide)
 
         public var errorDescription: String? {
@@ -118,6 +119,8 @@ public actor VendorInstaller {
                 return "Only the release asset itself can be checked against GitHub's published hash. Nothing was changed."
             case .packageEditionMismatch:
                 return "The downloaded app is not the edition this copy is. Nothing was changed."
+            case .deskPortNeedsManualUpdate:
+                return "This DeskPort update needs administrator authorization. Quit DeskPort and install the new version from its release page."
             case .packageVersionMismatch(let expected, let downloaded):
                 return "The downloaded app is \(downloaded.text(withBuild: true)), expected \(expected.text(withBuild: true)). Nothing was changed."
             }
@@ -346,7 +349,7 @@ public actor VendorInstaller {
         // skip the app's own save-on-quit flow.
         onStage(.installing)
         try await installApp(
-            newApp, over: result.app.path, stagedCheck: stagedCheck, refuseElevation: refuseElevation)
+            newApp, over: result, stagedCheck: stagedCheck, refuseElevation: refuseElevation)
 
         if download.appliedPatch == nil, download.localStash == nil,
            result.remote?.vendorInstallerKind == .zip {
@@ -801,10 +804,12 @@ public actor VendorInstaller {
 
     /// Validation, quarantine removal, atomic same-volume swap, and the privileged
     /// fallback all live in `InPlaceSwap`, shared with `SparkleInstaller`.
-    private func installApp(
-        _ newApp: URL, over target: URL, stagedCheck: InPlaceSwap.StagedCopyRequirement?,
+    func installApp(
+        _ newApp: URL, over result: UpdateResult, stagedCheck: InPlaceSwap.StagedCopyRequirement?,
         refuseElevation: Bool
     ) async throws {
+        let target = result.app.path
+        let crossesDeskPortProtocol = io_github_keithxc_DeskPort.crossesHelperProtocol(result)
         // Awaited in place: the swap's child processes (including the privileged
         // `osascript` that waits on the administrator panel) go through
         // `ChildProcess`, and the swap runs to completion if this task is
@@ -819,10 +824,16 @@ public actor VendorInstaller {
         // logged by `replace` itself, in its `defer` —
         // `aCleanupFailureReasonReachesTheInstallLog` reads it back.
         try await AutomaticInstall.quitPlannedApp(before: target)
-        _ = try await InstallCommit.run("swap") {
-            try await InPlaceSwap.replace(
-                newApp: newApp, over: target, stagedCheck: stagedCheck,
-                refuseElevation: refuseElevation)
+        do {
+            _ = try await InstallCommit.run("swap") {
+                // The administrator panel can stay open after the process check.
+                // This crossing needs the final check at the unprivileged exchange.
+                try await InPlaceSwap.replace(
+                    newApp: newApp, over: target, stagedCheck: stagedCheck,
+                    refuseElevation: refuseElevation || crossesDeskPortProtocol)
+            }
+        } catch is UnanchoredElevatedInstallError where crossesDeskPortProtocol {
+            throw InstallError.deskPortNeedsManualUpdate
         }
     }
 }

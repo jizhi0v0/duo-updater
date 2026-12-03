@@ -4,7 +4,7 @@ import SQLite3
 @testable import DuoUpdaterCore
 
 /// TablePlus will not activate a build released after the licence's updates
-/// ended (`TablePlusSubscription`), and the end date reaches this Mac only in
+/// ended (`TablePlusSubscription`). DuoUpdater reads the end date from
 /// TablePlus's own URL cache. Feed dates below are TablePlus's beta and stable
 /// feeds on 2026-10-17.
 struct TablePlusSubscriptionTests {
@@ -31,12 +31,12 @@ struct TablePlusSubscriptionTests {
             == .before(Self.utcDay(2026, 5, 4), dayOnly: true))
     }
 
-    @Test func anythingElseIsUnreadable() {
-        #expect(TablePlusSubscription.window(fromResponse: nil) == .unreadable)
-        #expect(TablePlusSubscription.window(fromResponse: Data("<html>".utf8)) == .unreadable)
-        #expect(TablePlusSubscription.window(fromResponse: Self.body(nil)) == .unreadable)
-        #expect(TablePlusSubscription.window(fromResponse: Self.body("2027-06-06")) == .unreadable)
-        #expect(TablePlusSubscription.window(fromResponse: Self.body(1_812_240_000)) == .unreadable)
+    @Test func missingOrInvalidResponsesHaveNoWindow() {
+        #expect(TablePlusSubscription.window(fromResponse: nil) == nil)
+        #expect(TablePlusSubscription.window(fromResponse: Data("<html>".utf8)) == nil)
+        #expect(TablePlusSubscription.window(fromResponse: Self.body(nil)) == nil)
+        #expect(TablePlusSubscription.window(fromResponse: Self.body("2027-06-06")) == nil)
+        #expect(TablePlusSubscription.window(fromResponse: Self.body(1_812_240_000)) == nil)
     }
 
     // MARK: - The cache
@@ -77,6 +77,10 @@ struct TablePlusSubscriptionTests {
         let data = try #require(TablePlusSubscription.readLatestDevicesResponse(cache: cache))
         #expect(TablePlusSubscription.window(fromResponse: data) == .before(Self.utcDay(2027, 6, 6), dayOnly: true))
         #expect(TablePlusSubscription.readLatestDevicesResponse(cache: dir.appendingPathComponent("missing.db")) == nil)
+        let licence = dir.appendingPathComponent(".licensemac")
+        try Data([0x01]).write(to: licence)
+        #expect(TablePlusSubscription.window(licenseFile: licence, cache: cache)
+            == .before(Self.utcDay(2027, 6, 6), dayOnly: true))
     }
 
     // MARK: - The offer
@@ -98,7 +102,7 @@ struct TablePlusSubscriptionTests {
     </rss>
     """
 
-    static func latest(installedBuild: String, short: String, window: SubscriptionWindow) async throws -> RemoteVersion? {
+    static func latest(installedBuild: String, short: String, window: SubscriptionWindow?) async throws -> RemoteVersion? {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("tp-feed-\(UUID().uuidString).xml")
         try Data(feed.utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
@@ -143,9 +147,8 @@ struct TablePlusSubscriptionTests {
         #expect(SubscriptionWindow.gate(forBundleID: nil) == nil)
     }
 
-    /// No licence on this Mac (the free tier): nothing to gate, whatever the cache
-    /// holds. A licence with no readable cache withholds instead.
-    @Test func onlyALicensedCopyIsGated() throws {
+    /// Losing the HTTP cache should not suppress the beta offered by the feed.
+    @Test func offersTheNewestReleaseWhenTheLicenceCacheIsMissing() async throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("tp-licence-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -154,6 +157,10 @@ struct TablePlusSubscriptionTests {
         let noCache = dir.appendingPathComponent("Cache.db")
         #expect(TablePlusSubscription.window(licenseFile: licence, cache: noCache) == nil)
         try Data([0x01]).write(to: licence)
-        #expect(TablePlusSubscription.window(licenseFile: licence, cache: noCache) == .unreadable)
+        let window = TablePlusSubscription.window(licenseFile: licence, cache: noCache)
+        #expect(window == nil)
+        let remote = try #require(try await Self.latest(installedBuild: "818", short: "27.0.2", window: window))
+        #expect(remote.version == "827")
+        #expect(remote.subscriptionHold == nil)
     }
 }

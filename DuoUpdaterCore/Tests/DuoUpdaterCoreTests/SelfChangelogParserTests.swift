@@ -102,7 +102,8 @@ guard their own quit with a dialog.
 
         ### Added
         - Choose a release channel.
-        - Read its release notes.
+        - Read its release notes
+          even offline.
 
         ## [0.3.4]
 
@@ -110,6 +111,7 @@ guard their own quit with a dialog.
         """))
     #expect(notes.entries.map(\.version) == ["1.0.0-beta.1", "0.3.4"])
     #expect(notes.entries.map(\.date) == ["2026-12-03", nil])
-    #expect(notes.entries[0].markdown == "### Added\n- Choose a release channel.\n- Read its release notes.")
+    #expect(notes.entries[0].items == ["Choose a release channel.", "Read its release notes even offline."])
+    #expect(notes.entries[0].markdown == "### Added\n- Choose a release channel.\n- Read its release notes\n  even offline.")
     #expect(notes.entries[1].markdown == nil)
 }

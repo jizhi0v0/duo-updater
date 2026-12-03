@@ -32,8 +32,7 @@ public enum SelfChangelogParser {
 
             let markdown = body.trimmingCharacters(in: .whitespacesAndNewlines)
             let categorized = markdown.hasPrefix("### ")
-            let items = categorized ? markdown.components(separatedBy: .newlines)
-                .filter { $0.hasPrefix("- ") }.map { String($0.dropFirst(2)) } : paragraphs(in: body)
+            let items = categorized ? bullets(in: markdown) : paragraphs(in: body)
             guard !items.isEmpty else { continue }
             entries.append(Changelog.Entry(version: version, date: capture("date"), items: items,
                                           markdown: categorized ? markdown : nil))
@@ -44,6 +43,18 @@ public enum SelfChangelogParser {
         // whole readability of this file. Rendered as plain text it would show the
         // asterisks instead.
         return Changelog(entries: entries, itemSyntax: .markdown)
+    }
+
+    private static func bullets(in markdown: String) -> [String] {
+        var items: [String] = []
+        for line in markdown.split(whereSeparator: { $0.isNewline }) {
+            if line.hasPrefix("- ") {
+                items.append(String(line.dropFirst(2)))
+            } else if line.hasPrefix("  "), !items.isEmpty {
+                items[items.count - 1] += " " + line.trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return items
     }
 
     /// Blank-line-separated paragraphs, each collapsed onto one line. A paragraph

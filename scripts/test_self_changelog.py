@@ -37,6 +37,12 @@ class PublishedHistory(unittest.TestCase):
             self.assertNotEqual(subprocess.run(supplied, capture_output=True).returncode, 0)
             override.write_text((root / "sparkle.md").read_text())
             subprocess.run(supplied, check=True)
+            stale = root / "destination"
+            stale.mkdir()
+            (stale / "en.md").write_text("## [1.2.9] - 2026-12-04\n\nPublished from another checkout.")
+            preflight = subprocess.run(command[:4] + ["--publish-to", str(stale)], capture_output=True, text=True)
+            self.assertNotEqual(preflight.returncode, 0)
+            self.assertIn("missing published versions", preflight.stderr)
 
     def test_rejects_uncategorized_or_empty_sections(self):
         for body in ("", "Bump dependency", "### Other\n- Item", "### Fixed\n### Added\n- Item",

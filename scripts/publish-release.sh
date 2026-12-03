@@ -256,6 +256,9 @@ prepare_sparkle_appcast() {
     # the state of your checkout.
     say "Cloning $RELEASE_REPO to update Sparkle appcast"
     gh repo clone "$RELEASE_REPO" "$appcast_clone_dir" -- --depth 1 >/dev/null
+    # Check against the actual destination before the release becomes public.
+    python3 "$REPO_ROOT/scripts/self_changelog.py" "$REPO_ROOT" "$version" \
+        --publish-to "$appcast_clone_dir/changelog/published"
 
     # Carry this repo's commit identity into the clone. A fresh clone otherwise
     # falls back to the global config, which is how the 0.3.18 appcast push was

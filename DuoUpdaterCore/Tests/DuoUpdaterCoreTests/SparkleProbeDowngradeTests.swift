@@ -40,7 +40,7 @@ struct SparkleProbeDowngradeTests {
     }
 
     /// The only appcast probes allowed into `evaluate`'s BUILD branch, each with
-    /// the reason its build comparison is safe without a marketing witness.
+    /// the reason its build comparison cannot offer an older release.
     ///
     /// Reviewed as a pair with the test below: an entry here is a statement that
     /// somebody checked, and a stale entry is an inspection-free pass, so the
@@ -70,6 +70,7 @@ struct SparkleProbeDowngradeTests {
         // `sparkle:version` matches the bundle's `CFBundleVersion` on both
         // packages inspected (406, 407), so builds are the comparable pair.
         "com.macpaw.site.Gemini2": "newest item's marketing string IS the build; builds are the only comparable pair",
+        "com.dejal.timeout": "the general appcast has a bundle-matching marketing witness and the install checks both signed version fields",
     ]
 
     /// Mutation: add `versionIsBuild: true` to any other appcast recipe — which
@@ -90,7 +91,7 @@ struct SparkleProbeDowngradeTests {
             #expect(Self.buildComparedByDesign[recipe.bundleID] != nil, """
                 \(recipe.bundleID) compares BUILDS off a Sparkle appcast, which puts it in \
                 UpdateChecker.evaluate's build branch — the one place a marketing downgrade \
-                can be offered — with no marketing witness. Register it above with the reason \
+                can be offered. Register it above with the reason \
                 its direction is safe, or drop versionIsBuild.
                 """)
         }

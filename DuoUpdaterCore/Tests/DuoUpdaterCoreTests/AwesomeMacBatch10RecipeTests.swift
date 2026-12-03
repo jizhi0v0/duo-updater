@@ -128,6 +128,11 @@ import Testing
         #expect(modern.shortVersion == "4.1")
         #expect(modern.downloadURL?.absoluteString == "https://www.dejal.com/download/timeout-4.1.zip")
         #expect(modern.requiresExactPackageVersion)
+        #expect(modern.marketingMatchesBundle)
+        let newerMarketingVersion = InstalledApp(
+            name: app.name, bundleID: app.bundleID, shortVersion: "4.2", buildVersion: "4100",
+            path: app.path, isMASApp: false, sparkleFeedURL: nil)
+        #expect(UpdateChecker.evaluate(installed: newerMarketingVersion, remote: modern) == .upToDate)
         #expect(compatible.version == "2073")
         #expect(compatible.shortVersion == "2.9.7")
         #expect(compatible.downloadURL?.lastPathComponent == "timeout-2.9.7.zip")

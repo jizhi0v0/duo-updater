@@ -36,8 +36,9 @@ extension OpencodeUpdater {
                 return (path, original, directoryID)
             }
 
-            guard let target = await check.second(), OpencodeRelease.isVersion(target),
-                  OpencodeRelease.major(of: target) == OpencodeRelease.major(of: before),
+            guard OpencodeRelease.major(of: before) == 2,
+                  let target = await check.second(), OpencodeRelease.isVersion(target),
+                  OpencodeRelease.major(of: target) == 2,
                   OpencodeRelease.compare(before, target) == .orderedAscending,
                   architecture == "arm64" || architecture == "x64"
             else {

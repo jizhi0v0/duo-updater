@@ -350,6 +350,16 @@ final class OpencodeSandbox {
         #expect(unreadable.withheld == .channelUnreadable)
     }
 
+    @Test func aFutureMajorKeepsItsManualUpdateCommand() async throws {
+        let box = try OpencodeSandbox()
+        try box.write(box.binary, OpencodeSandbox.secondScript(version: "3.0.0"), executable: true)
+        let status = try await Self.status(box, two: "3.0.1")
+        #expect(status.state == .updateAvailable)
+        #expect(status.withheld == .ownUpgrade)
+        #expect(status.oneClick == nil)
+        #expect(status.commandToCopy?.display == "opencode upgrade")
+    }
+
     @Test func linkedOpenCodeTwoKeepsItsManualUpdateCommand() async throws {
         let box = try OpencodeSandbox()
         let copy = try box.write(box.root.appendingPathComponent("external/opencode"),

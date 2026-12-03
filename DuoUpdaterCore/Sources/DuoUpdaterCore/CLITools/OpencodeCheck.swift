@@ -113,7 +113,7 @@ public struct OpencodeCheck: Sendable {
                 return verdict(state, latest: newest, note: "autoupdate is false in OpenCode's config: reported only",
                                withheld: .autoUpdateOff, manualCommand: command)
             }
-            guard OpencodeRelease.major(of: installed) == OpencodeRelease.major(of: newest) else {
+            guard OpencodeRelease.major(of: installed) == 2, OpencodeRelease.major(of: newest) == 2 else {
                 return verdict(state, latest: newest, withheld: .ownUpgrade, manualCommand: command)
             }
             if let busy {

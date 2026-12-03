@@ -108,7 +108,9 @@ public enum AutomaticInstall {
     /// Only policy/process refusals are converted; integrity and I/O errors
     /// remain failures, and manual callers retain their original error types.
     static func classifiedRefusal(_ error: Error) -> Error {
-        guard active, error is OneClickGateRegistry.Withheld || error is NestedAppRunningError else {
+        guard active,
+              error is OneClickGateRegistry.Withheld || error is NestedAppRunningError || error is AppMustQuitBeforeUpdate
+        else {
             return error
         }
         return Deferred(error.localizedDescription)

@@ -148,7 +148,7 @@ public actor InstallCoordinator {
         self.runningProcesses = runningProcesses
     }
 
-    /// The refusal a host must check BEFORE it touches anything for this
+    /// The process refusal a host must check BEFORE it touches anything for this
     /// install. Clearing a staged self-update changes state, and so does taking a
     /// rollback point: retention is one per app, so a refused install that had
     /// already backed up would lose the previous rollback point.
@@ -157,30 +157,38 @@ public actor InstallCoordinator {
     /// and `.vendor` (`fetchThenSwap`) and `.homebrew`. `perform` asks again
     /// before the download, before the apply and right before the exchange
     /// (`.homebrew`: once the apply permit is held, before brew starts, and
-    /// after brew's fetch, before its install), for a nested app started in the
+    /// after brew's fetch, before its install), for a process started in the
     /// meantime.
-    public static func nestedAppRefusal(
+    public static func processRefusal(
         for result: UpdateResult, route: Route,
         processes: () -> [NestedAppGuard.RunningProcess] = NestedAppGuard.liveProcesses
-    ) -> NestedAppRunningError? {
+    ) -> (any LocalizedError)? {
         switch route {
         case .sparkle, .vendor, .homebrew:
-            return NestedAppGuard.refusal(
-                result.app.path, appName: result.app.name, processes: processes)
+            return processRefusal(for: result, processes: processes)
         case .installer, .appStore, .xcode:
             return nil
         }
     }
 
-    /// Throws `NestedAppRunningError` when an app nested in `result`'s bundle is
-    /// running on its own (see `NestedAppGuard`).
-    private func refuseWhileNestedAppRuns(_ result: UpdateResult) throws {
-        // Quit together with the app, right before the swap (`swap`).
+    private static func processRefusal(
+        for result: UpdateResult,
+        processes: () -> [NestedAppGuard.RunningProcess]
+    ) -> (any LocalizedError)? {
+        let running = processes()
+        if io_github_keithxc_DeskPort.requiresQuit(result, processes: running) {
+            return AppMustQuitBeforeUpdate(appName: result.app.name)
+        }
+        return NestedAppGuard.refusal(result.app.path, appName: result.app.name) { running }
+    }
+
+    private func checkRunningProcesses(_ result: UpdateResult) throws {
+        // A planned automatic quit runs before the swap. The final exchange
+        // still checks the live processes, including any app that opened again.
         guard !AutomaticInstall.appQuitsBeforeApply else { return }
-        do {
-            try NestedAppGuard.check(
-                result.app.path, appName: result.app.name, processes: runningProcesses)
-        } catch { throw AutomaticInstall.classifiedRefusal(error) }
+        if let refusal = Self.processRefusal(for: result, processes: runningProcesses) {
+            throw AutomaticInstall.classifiedRefusal(refusal)
+        }
     }
 
     /// The route an update takes.
@@ -687,7 +695,7 @@ public actor InstallCoordinator {
             }
             // brew moves the bundle aside like our own swap does, so it gets the
             // same refusal, before brew is started.
-            try refuseWhileNestedAppRuns(result)
+            try checkRunningProcesses(result)
             progress(.runningCommand("starting brew…"))
             // The whole brew run — auto-update, fetch and install — takes the
             // apply permit. brew does its own downloading, so those bytes are
@@ -700,7 +708,7 @@ public actor InstallCoordinator {
             // returns normally with the permit held (see `waitForDownloadOrCancel`).
             try Task.checkCancellation()
             // Again, for a nested app started while this waited for the permit.
-            try refuseWhileNestedAppRuns(result)
+            try checkRunningProcesses(result)
             // Auto-update and download first, where a cancel changes nothing…
             try await homebrew.fetch(caskToken: token, app: result.app.path) { line in
                 progress(.runningCommand(line))
@@ -720,7 +728,7 @@ public actor InstallCoordinator {
             // install. The last check this route can make: the install moves the
             // bundle aside itself, once it has checksummed and unpacked the
             // download.
-            try refuseWhileNestedAppRuns(result)
+            try checkRunningProcesses(result)
             let agents = snapshotLoginItemAgents(result)
             try await homebrew.upgrade(caskToken: token, app: result.app.path, password: brewPassword) { line in
                 progress(.runningCommand(line))
@@ -919,7 +927,7 @@ public actor InstallCoordinator {
         let label = "\(result.app.name)"
         // Refused before any byte moves, and again right before the apply below,
         // since the nested app may have been started during the download.
-        try refuseWhileNestedAppRuns(result)
+        try checkRunningProcesses(result)
         progress(.downloading(fraction: 0))
         Log.install.debug("\(label, privacy: .public): waiting for a download permit")
         let backupKey = BackupStore.key(bundleID: result.app.bundleID, path: result.app.path)
@@ -961,7 +969,7 @@ public actor InstallCoordinator {
         // Here rather than inside the installers: an error thrown inside a
         // patch-route `apply` is wrapped as `DeltaRouteFailure` and retried with
         // the full archive, and a refusal must not be retried.
-        try refuseWhileNestedAppRuns(result)
+        try checkRunningProcesses(result)
         // Last point at which a refusal changes nothing on disk. Not inside
         // `apply`, for the same reason as the refusal above.
         if spaceToApply > 0 {
@@ -978,9 +986,9 @@ public actor InstallCoordinator {
         try await InPlaceSwap.$preExchangeCheck.withValue({
             try automaticCheck()
             try AutomaticInstall.$active.withValue(automatic) {
-                do {
-                    try NestedAppGuard.check(result.app.path, appName: result.app.name, processes: processes)
-                } catch { throw AutomaticInstall.classifiedRefusal(error) }
+                if let refusal = Self.processRefusal(for: result, processes: processes) {
+                    throw AutomaticInstall.classifiedRefusal(refusal)
+                }
             }
         }) {
             try await apply(result, downloaded, progress)
@@ -1023,5 +1031,21 @@ public actor InstallCoordinator {
                 snapshot, processes: processes, signal: signal, launchdJobPID: jobPID)
         }.value
         return results.filter { !$0.succeeded }.map(\.bundleID)
+    }
+}
+
+/// An update that cannot safely replace the bundle until its main app quits.
+public struct AppMustQuitBeforeUpdate: LocalizedError, Sendable {
+    public let appName: String
+
+    private static let prefix = "Quit "
+    private static let suffix = ", then update again."
+
+    public var errorDescription: String? {
+        "\(Self.prefix)\(appName)\(Self.suffix)"
+    }
+
+    static func isInstruction(_ message: String) -> Bool {
+        message.hasPrefix(prefix) && message.hasSuffix(suffix)
     }
 }

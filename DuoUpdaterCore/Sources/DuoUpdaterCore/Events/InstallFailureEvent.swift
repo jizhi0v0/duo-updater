@@ -151,8 +151,10 @@ public enum InstallFailureReport {
             MASInstaller.MASError.appStoreUpdatesHint,
             MASInstaller.MASError.helperApprovalHint,
             MASInstaller.MASError.helperRestartHint,
+            VendorInstaller.InstallError.deskPortNeedsManualUpdate.errorDescription ?? "",
         ] + NestedAppRunningError.userFixableFragments
-        return fragments.contains { !$0.isEmpty && message.localizedCaseInsensitiveContains($0) }
+        return AppMustQuitBeforeUpdate.isInstruction(message)
+            || fragments.contains { !$0.isEmpty && message.localizedCaseInsensitiveContains($0) }
     }
 
     /// What "ask at most once" is keyed on: the app, the version it was going

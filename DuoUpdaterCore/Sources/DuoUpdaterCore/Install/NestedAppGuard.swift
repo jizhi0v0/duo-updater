@@ -708,7 +708,7 @@ public enum NestedAppGuard {
 /// its own. See `NestedAppGuard`.
 ///
 /// The message says the app was not updated, not that nothing changed. Both
-/// hosts ask `InstallCoordinator.nestedAppRefusal` before they clear a staged
+/// hosts ask `InstallCoordinator.processRefusal` before they clear a staged
 /// self-update or take a rollback point, so normally nothing has changed. But
 /// when the nested app starts after that check, the coordinator refuses after
 /// the rollback point was already replaced. "Nothing was changed" would be

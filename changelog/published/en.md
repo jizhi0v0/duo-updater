@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.38] - 2026-12-03
+
+### Added
+
+- Choose **Stop Automatic Updates and Quit** to stop the current automatic update run. Automatic updates resume on their usual schedule the next time DuoUpdater is open.
+- Update OpenCode CLI 2.x in one click from Workbench.
+- Check for stable updates and read release notes for CursorSense, DeskPort, Free Download Manager, Inkdrop, Keyboard Maestro, Seafile Client, SteerMouse, and Time Out. Tunnelblick also shows stable and beta updates and release notes.
+
+### Changed
+
+- **Quit When Done** now shows a status window while DuoUpdater waits for current updates to finish before quitting.
+
+### Fixed
+
+- Release dates no longer disappear from What’s New when GitHub limits requests. You can reopen previously viewed release notes offline.
+- DuoUpdater can show available TablePlus updates when it can’t read the locally cached license information.
+
 ## [0.5.37] - 2026-12-02
 
 **Workbench remembers the selected row in each tab and opens the CLI tab faster.**

@@ -16,7 +16,7 @@
 - [官网客户端配置](https://pan.quark.cn/api/client_version) 的 `data.origin_macDmgForArmUrl` 给出 `7.5.5.832` 的 `releasemini`。[Homebrew cask](https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/q/quarkclouddrive.rb) 用该字段做 livecheck。约 4.2 MiB 的 DMG 只有 `com.quark.clouddrive.macinstaller`，自报 `1.0.1 (1)`。同一份 JSON 的 `data.version` 只有三段 `7.5.5`，还混有旧版和其他分发渠道的数据。
 - 安装器二进制带有 [Apple Silicon 下载失败备用入口](https://download.quark.cn/download/quarkclouddrivemac?platform=mac&ch=pckk@app_downloader_fail_arm64)。HEAD 返回 302，完整文件名为 `QuarkCloudDriveMac_V7.5.5.832_mac_pf30003_(zh-cn)_abiarm64_(Build3312174).dmg`。最终 GET 返回 200，共 348,587,612 字节。包内 `CFBundleShortVersionString` 为 `7.5.5.832`，`CFBundleVersion` 为 `5.832`，`updatech` 为 `stable`，最低系统为 macOS 10.13，主程序为 arm64。Intel 备用入口单独跳到 `abix64`。Apple Silicon 入口覆盖 DuoUpdater 支持的主机。
 - 新版官网副本使用 `VendorProbeRecipe` 的 `.redirectFilename`。从同一个 302 的 `Location` 提取四段版本和 arm64 完整包 URL。安装时核对签名包的短版本与报价一致。`HomebrewCaskSource` 对已识别 Brew 副本有优先权。
-- 截图中的 Quark 浏览器属于独立产品。它的 [Apple Silicon 备用入口](https://download.quark.cn/download/quarkmac?platform=mac&ch=pcquark@app_downloader_fail_arm64) 同样提供完整 DMG，已挂载核对 `com.quark.desktop`、`7.5.5.1078 (5.1078)`、`updatech=stable` 和 arm64。
+- 夸克浏览器的下载和更新路径见[浏览器审计](com-quark-desktop.md)。
 
 ## 一键安装
 

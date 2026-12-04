@@ -2,6 +2,23 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## 0.5.39
+
+### Eklenenler
+
+- Sill Stable ve Nightly ile Apple Silicon'daki kararlı Quark tarayıcısının güncellemelerini denetleyip yükleyebilirsiniz.
+- Bağımsız kurulan Douyin Open CLI güncellemelerini Workbench'te takip edebilir ve resmi güncelleme kılavuzunu açabilirsiniz.
+- `--github-token-env` ile tek bir `duo` çalıştırmasına GitHub belirteci iletebilirsiniz.
+
+### Değişiklikler
+
+- Mac için Rex, hem Universal hem de Apple Silicon sürümlerinde Rex'te seçilen Stable, Preview veya Snapshot kanalını izler.
+
+### Düzeltmeler
+
+- Alfred 6, Cursor ve EasyFind için tek tıklamayla güncelleme yeniden çalışıyor.
+- Antigravity App ve IDE sürüm notlarında özgün bölüm başlıkları gösteriliyor. FlyEnv artık 4.21.1 sürümünün tüm notlarını gösteriyor.
+
 ## 0.5.38
 
 ### Eklenenler

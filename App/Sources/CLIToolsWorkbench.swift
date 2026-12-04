@@ -1098,6 +1098,9 @@ struct CLIToolDetailPane: View {
                     }
                     manualCommandBox(command)
                 }
+                if status.kind == .douyinOpenCLI, status.state == .updateAvailable {
+                    Link("Open the official download page", destination: DouyinOpenCLIProvider.installationGuide)
+                }
             }
         } else if status.state == .ahead {
             Text("Newer than the channel’s latest")

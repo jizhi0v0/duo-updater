@@ -152,6 +152,10 @@ public enum MachOImports {
     public static func loadCommands(at url: URL) -> LoadCommands? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
+        return loadCommands(from: handle)
+    }
+
+    static func loadCommands(from handle: FileHandle) -> LoadCommands? {
         guard let magic = read32(handle, at: 0, bigEndian: false) else { return nil }
 
         switch magic {

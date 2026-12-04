@@ -19,7 +19,9 @@ public struct DouyinOpenCLIProvider: CLIToolProvider {
 
     static let releaseBase = "https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli"
     static let versionURL = URL(string: "https://open.douyin.com/api/douyin/v1/cli/version/")!
+    public static let installationGuide = URL(string: releaseBase + "/douyin-open-cli-installation-guide.md")!
     static let module = "code.byted.org/open/douyin-open-cli"
+    private static let maxVersionResponseBytes = 4096
 
     private let directories: [String]
     private let session: URLSession
@@ -54,14 +56,21 @@ public struct DouyinOpenCLIProvider: CLIToolProvider {
                   !FlyctlScanner.isOtherOwner(directory), seen.insert(directory).inserted
             else { return nil }
             let path = directory + "/douyin-open-cli"
-            let executable = URL(fileURLWithPath: path)
-            guard StandaloneCLIFileStamp.read(at: path) != nil,
-                  let info = GoBuildInfo.read(at: executable),
-                  let main = Self.mainModule(in: info)
-            else { return nil }
+            guard let main = Self.readModule(at: path) else { return nil }
             return DouyinOpenCLIInstall(path: path, version: main.builtVersion.flatMap(Self.stableVersion),
                                         source: Self.source(in: directory))
         }
+    }
+
+    private static func readModule(at path: String) -> GoBuildInfo.Module? {
+        let fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { return nil }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, StandaloneCLIFileStamp(info) != nil,
+              let buildInfo = GoBuildInfo.read(from: file)
+        else { return nil }
+        return mainModule(in: buildInfo)
     }
 
     static func mainModule(in info: GoBuildInfo) -> GoBuildInfo.Module? {
@@ -95,10 +104,10 @@ public struct DouyinOpenCLIProvider: CLIToolProvider {
 
     static func status(_ install: DouyinOpenCLIInstall, latest: NpmVersion?) -> CLIToolStatus {
         func verdict(_ state: CLIToolState, latest: NpmVersion? = nil,
-                     withheld: CLIToolWithheld? = nil, command: CLIToolCommand? = nil) -> CLIToolStatus {
+                     withheld: CLIToolWithheld? = nil, note: String? = nil) -> CLIToolStatus {
             CLIToolStatus(kind: .douyinOpenCLI, path: install.path, installedVersion: install.version?.description,
                           latestVersion: latest?.description, channel: nil, state: state, oneClick: nil,
-                          withheld: withheld, note: nil, manualCommand: command, detail: .douyinOpenCLI(install))
+                          withheld: withheld, note: note, detail: .douyinOpenCLI(install))
         }
 
         guard let installed = install.version else { return verdict(.unknown, withheld: .versionUnreadable) }
@@ -106,13 +115,10 @@ public struct DouyinOpenCLIProvider: CLIToolProvider {
         guard let latest else { return verdict(.unknown, withheld: .channelUnreadable) }
         if installed == latest { return verdict(.upToDate, latest: latest) }
         if installed > latest { return verdict(.ahead, latest: latest) }
-        guard install.source == .official else {
-            return verdict(.updateAvailable, latest: latest, withheld: .unsupportedInstaller)
-        }
-        // The native updater replaces both the binary and its managed Skill.
-        let command = CLIToolCommand(executable: install.path, arguments: ["self", "update"], pathPrefix: nil,
-                                     shellLine: NvmCheck.shellQuoted(install.path) + " self update")
-        return verdict(.updateAvailable, latest: latest, withheld: .ownUpgrade, command: command)
+        // Build metadata identifies the tool for inventory, but does not authenticate its bytes.
+        return verdict(.updateAvailable, latest: latest,
+                       withheld: install.source == .official ? .ownUpgrade : .unsupportedInstaller,
+                       note: "Official installation and update guide: \(installationGuide.absoluteString)")
     }
 
     static func stableVersion(_ text: String) -> NpmVersion? {
@@ -129,7 +135,7 @@ public struct DouyinOpenCLIProvider: CLIToolProvider {
             let data: Release
         }
 
-        guard data.count <= 4096, let response = try? JSONDecoder().decode(Envelope.self, from: data),
+        guard data.count <= maxVersionResponseBytes, let response = try? JSONDecoder().decode(Envelope.self, from: data),
               response.err_no == 0
         else { return nil }
         return stableVersion(response.data.latest_version.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -138,9 +144,17 @@ public struct DouyinOpenCLIProvider: CLIToolProvider {
     private func latestVersion() async throws -> NpmVersion? {
         var request = URLRequest(url: Self.versionURL, cachePolicy: URLRequest.versionFeedCachePolicy, timeoutInterval: 15)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await session.countedData(for: request, purpose: .versionCheck)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return Self.decodeLatest(data)
+        request.httpShouldHandleCookies = false
+        let (bytes, response) = try await session.countedBytes(for: request, purpose: .versionCheck)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              response.expectedContentLength <= Self.maxVersionResponseBytes
+        else { return nil }
+        var body = Data()
+        for try await byte in bytes {
+            guard body.count < Self.maxVersionResponseBytes else { return nil }
+            body.append(byte)
+        }
+        return Self.decodeLatest(body)
     }
 
     public func update(

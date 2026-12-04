@@ -18,7 +18,8 @@ private let infoEnd: [UInt8] = hex("f932433186182072008242104116d8f2")
 struct DouyinOpenCLIProviderTests {
     @Test func scansDefaultAndCustomInstallsWithoutExecutingTheBinary() async throws {
         let files = FileManager.default
-        let home = files.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+        let temporary = try #require(CLIToolProcesses.realpath(files.temporaryDirectory.path))
+        let home = URL(fileURLWithPath: temporary, isDirectory: true).appendingPathComponent(UUID().uuidString)
         defer { try? files.removeItem(at: home) }
         let standard = home.appendingPathComponent(".local/bin")
         let custom = home.appendingPathComponent("custom bin")
@@ -41,6 +42,10 @@ struct DouyinOpenCLIProviderTests {
         #expect(sightings.map(\.path) == [standard, custom].map { $0.appendingPathComponent("douyin-open-cli").path })
         #expect(sightings.map(\.version) == ["1.0.2", "1.0.2"])
         #expect(sightings.map(\.state) == ["official", "noReceipt"])
+
+        let mirrorReceipt = "https://example.com/release\n\(home.path)/skills\n"
+        try Data(mirrorReceipt.utf8).write(to: custom.appendingPathComponent(".douyin-open-cli-install"))
+        #expect(await provider.scan().map(\.state) == ["official", "other"])
     }
 
     @Test func decodesTheVendorVersionOnlyOnSuccess() {
@@ -54,15 +59,17 @@ struct DouyinOpenCLIProviderTests {
         #expect(decode(version: "1.0.3", code: 1) == nil)
         #expect(decode(version: "1.0.3-beta.1") == nil)
         #expect(decode(version: "01.0.3") == nil)
+        #expect(decode(version: "1.0.3" + String(repeating: " ", count: 4096)) == nil)
     }
 
-    @Test func offersTheManualUpgradeOnlyForAnOlderOfficialInstall() async {
+    @Test func olderOfficialInstallsPointToTheGuideWithoutAnExecutableCommand() async {
         let path = "/fixture/it's a prefix/bin/douyin-open-cli"
         let install = DouyinOpenCLIInstall(path: path, version: NpmVersion("1.0.2"), source: .official)
         let status = DouyinOpenCLIProvider.status(install, latest: NpmVersion("1.0.3"))
         #expect(status.state == .updateAvailable)
         #expect(status.withheld == .ownUpgrade)
-        #expect(status.commandToCopy?.display == "'/fixture/it'\\''s a prefix/bin/douyin-open-cli' self update")
+        #expect(status.note?.contains(DouyinOpenCLIProvider.installationGuide.absoluteString) == true)
+        #expect(status.commandToCopy == nil)
         #expect(!status.joinsUpdateAll)
         #expect(await DouyinOpenCLIProvider().update(status, progress: { _ in }) == .notOffered)
         #expect(DouyinOpenCLIProvider.status(install, latest: NpmVersion("1.0.2")).state == .upToDate)

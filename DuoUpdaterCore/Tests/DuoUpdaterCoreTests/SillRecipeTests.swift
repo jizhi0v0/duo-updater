@@ -75,11 +75,28 @@ import Testing
         <p><strong>Earlier nightlies on this page</strong></p>
         <ul><li>2026-11-25, 22ab5a3</li></ul>
         """
-        let recipe = try #require(me_saffer_sill_mac.set.changelogs.first)
+        let recipe = try #require(ChangelogRecipeRegistry.recipe(
+            forBundleID: me_saffer_sill_mac.bundleID, channel: .nightly))
         let entry = try #require(ChangelogExtractor.extract(from: html, using: recipe)?.entries.first)
         #expect(entry.version == "0.6.3 (1938)")
         #expect(entry.date == "2026-11-30")
         #expect(entry.items == ["Open Apps on the Virtual Desktop: an app picked from the Apps list opens there"])
         #expect(entry.content.first == .heading("Merged into main since Sill 0.6.2 (19 pull requests)"))
+    }
+
+    @Test func stableNotesSelectTheStableHistoryAndIgnoreTheRollingPrerelease() throws {
+        let recipe = try #require(ChangelogRecipeRegistry.recipe(
+            forBundleID: me_saffer_sill_mac.bundleID, channel: .stable))
+        let body = """
+        [
+          {"tag_name":"nightly","prerelease":true,"draft":false,"body":"Changes on main"},
+          {"tag_name":"v0.6.2","prerelease":false,"draft":false,"published_at":"2026-11-16T08:01:37Z",
+           "body":"Sill for Mac can now update itself."}
+        ]
+        """
+        let entries = try #require(ChangelogService.parse(recipe, body: body)?.entries)
+        #expect(entries.map(\.version) == ["0.6.2"])
+        #expect(ChangelogRecipeRegistry.recipe(
+            forBundleID: me_saffer_sill_mac.bundleID, channel: .undetermined) == nil)
     }
 }

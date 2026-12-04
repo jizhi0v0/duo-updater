@@ -77,6 +77,17 @@ enum me_saffer_sill_mac {
                 channel: .nightly),
         ],
         changelogs: [
+            // Cask-owned stable copies do not have the GitHub source's release
+            // notes in their update result. Give those copies the same history.
+            ChangelogRecipe(
+                bundleID: bundleID,
+                source: URL(string: "https://api.github.com/repos/Saffsanity/sill/releases?per_page=20")!,
+                mode: .json,
+                maxEntries: 20,
+                channel: .stable,
+                excludedChannels: [.nightly, .undetermined],
+                structuredFormat: .gitHubReleases,
+                tagPattern: #"^v(\#(marketing))$"#),
             // The first-published date on the prerelease stays fixed. Its
             // "Newest" line and the following PR section describe this build.
             ChangelogRecipe(
@@ -86,6 +97,7 @@ enum me_saffer_sill_mac {
                 itemPatterns: [#"<li>(?<item>.*?)</li>"#],
                 maxEntries: 1,
                 channel: .nightly,
+                excludedChannels: [.stable, .undetermined],
                 headingPattern: #"<h3>(?<heading>.*?)</h3>"#),
         ],
         githubRules: [

@@ -48,7 +48,7 @@ Stable 和 nightly 共用 bundle ID。较新的 nightly 由包内 `SillChannel` 
 
 ## Changelog
 
-- Stable 由 GitHub 源结构化解析发布说明。
+- Stable 的 GitHub 发行说明按正式版标签结构化解析，Homebrew 副本也用这一份历史。
 - Nightly 日志保留自上一正式版以来的 PR 小节，标题和日期取正文的 `Newest` 行。历史构建的附件列表只包含日期、commit 和下载链接。 [Nightly 正文](https://github.com/Saffsanity/sill/releases/tag/nightly)
 
 ## 一键安装
@@ -58,7 +58,7 @@ Stable 和 nightly 共用 bundle ID。较新的 nightly 由包内 `SillChannel` 
 
 ## 夜扫覆盖
 
-Stable GitHub rule、nightly VendorProbe 和 nightly Changelog 由各自 registry 枚举。无标记且无法确认轨道的早期副本没有自动更新入口。
+Stable GitHub rule（`github:Saffsanity/sill:stable`）、nightly VendorProbe（`vendor:me.saffer.sill.mac:nightly`）和两轨 Changelog 由各自 registry 枚举。无标记且无法确认轨道的早期副本没有自动更新入口。
 
 ## 如何复验
 
@@ -70,3 +70,4 @@ Stable GitHub rule、nightly VendorProbe 和 nightly Changelog 由各自 registr
 ## 历史与实测
 
 - 2026-12-04，VM 核对七个 stable 和两个 nightly 的原始 ZIP。两轨最新包通过 Gatekeeper，实际 ZIP 的 SHA-256 与各自 manifest 一致。Stable 和 nightly 都带同一个 Sill 专属 Keychain access group。
+- 2026-12-04，`duo verify-install --only me.saffer.sill.mac --full` 下载并检查了两个安装包，均通过。Stable 为 `0.6.2`，nightly 为 `0.6.3`，均返回 `me.saffer.sill.mac / 9B2KKVM937`。

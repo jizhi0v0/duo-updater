@@ -92,8 +92,15 @@ public struct GoBuildInfo: Sendable, Equatable {
     /// The build info of the Mach-O image at `url`, or nil when it was not linked
     /// by Go, or was and cannot be read.
     public static func read(at url: URL) -> GoBuildInfo? {
-        guard let section = MachOImports.loadCommands(at: url)?.goBuildInfo else { return nil }
-        return read(at: url, section: section)
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        return read(from: handle)
+    }
+
+    /// Read both headers and build info from the caller's already-open image.
+    static func read(from handle: FileHandle) -> GoBuildInfo? {
+        guard let section = MachOImports.loadCommands(from: handle)?.goBuildInfo else { return nil }
+        return read(from: handle, section: section)
     }
 
     /// The same, for a caller that already has the load commands — the scan does,
@@ -103,7 +110,12 @@ public struct GoBuildInfo: Sendable, Equatable {
               let handle = try? FileHandle(forReadingFrom: url)
         else { return nil }
         defer { try? handle.close() }
-        guard (try? handle.seek(toOffset: section.offset)) != nil,
+        return read(from: handle, section: section)
+    }
+
+    private static func read(from handle: FileHandle, section: MachOImports.FileRange) -> GoBuildInfo? {
+        guard section.size >= 32, section.size <= maxSectionBytes,
+              (try? handle.seek(toOffset: section.offset)) != nil,
               let bytes = try? handle.read(upToCount: Int(section.size)),
               bytes.count == Int(section.size)
         else { return nil }

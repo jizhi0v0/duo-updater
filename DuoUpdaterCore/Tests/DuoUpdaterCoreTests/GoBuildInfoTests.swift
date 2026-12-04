@@ -15,6 +15,92 @@ import Foundation
 private let infoStart: [UInt8] = hex("3077af0c9274080241e1c107e6d618e6")
 private let infoEnd: [UInt8] = hex("f932433186182072008242104116d8f2")
 
+struct DouyinOpenCLIProviderTests {
+    @Test func scansDefaultAndCustomInstallsWithoutExecutingTheBinary() async throws {
+        let files = FileManager.default
+        let temporary = try #require(CLIToolProcesses.realpath(files.temporaryDirectory.path))
+        let home = URL(fileURLWithPath: temporary, isDirectory: true).appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: home) }
+        let standard = home.appendingPathComponent(".local/bin")
+        let system = home.appendingPathComponent("usr/local/bin")
+        let custom = home.appendingPathComponent("custom bin")
+        let foreign = home.appendingPathComponent("foreign")
+        let keg = home.appendingPathComponent("Cellar/douyin-open-cli/1.0.2/bin")
+        let alias = home.appendingPathComponent("links")
+        let brewAlias = home.appendingPathComponent("brew links")
+        let module = DouyinOpenCLIProvider.module
+        for (directory, package) in [(standard, module + "/cmd/douyin-open-cli"),
+                                     (system, module + "/cmd/douyin-open-cli"),
+                                     (custom, module + "/cmd/douyin-open-cli"),
+                                     (keg, module + "/cmd/douyin-open-cli"),
+                                     (foreign, module + "/cmd/other")] {
+            try files.createDirectory(at: directory, withIntermediateDirectories: true)
+            let binary = directory.appendingPathComponent("douyin-open-cli")
+            let modinfo = "path\t\(package)\nmod\t\(module)\tv1.0.2\t\n"
+            try image(buildInfo: section(modinfo: modinfo)).write(to: binary)
+            try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+        }
+
+        let receipt = "\(DouyinOpenCLIProvider.releaseBase)\n\(home.path)/skills\n"
+        try Data(receipt.utf8).write(to: standard.appendingPathComponent(".douyin-open-cli-install"))
+        let systemReceipt = system.appendingPathComponent(".douyin-open-cli-install")
+        try Data(receipt.utf8).write(to: systemReceipt)
+        try files.setAttributes([.posixPermissions: 0], ofItemAtPath: systemReceipt.path)
+        for (directory, target) in [(alias, custom), (brewAlias, keg)] {
+            try files.createDirectory(at: directory, withIntermediateDirectories: true)
+            try files.createSymbolicLink(at: directory.appendingPathComponent("douyin-open-cli"),
+                                         withDestinationURL: target.appendingPathComponent("douyin-open-cli"))
+        }
+        let path = "\(standard.path):\(alias.path):\(brewAlias.path):\(foreign.path)"
+        let provider = DouyinOpenCLIProvider(home: home, path: path,
+                                             systemBin: system.path)
+        let sightings = await provider.scan()
+        #expect(sightings.map(\.path) == [standard, system, custom].map { $0.appendingPathComponent("douyin-open-cli").path })
+        #expect(sightings.map(\.version) == ["1.0.2", "1.0.2", "1.0.2"])
+        #expect(sightings.map(\.state) == ["official", "noReceipt", "noReceipt"])
+
+        let mirrorReceipt = "https://example.com/release\n\(home.path)/skills\n"
+        try Data(mirrorReceipt.utf8).write(to: custom.appendingPathComponent(".douyin-open-cli-install"))
+        let withBothPaths = DouyinOpenCLIProvider(home: home, path: path + ":\(custom.path)", systemBin: system.path)
+        #expect(await withBothPaths.scan().map(\.state) == ["official", "noReceipt", "other"])
+    }
+
+    @Test func decodesTheVendorVersionOnlyOnSuccess() {
+        func decode(version: String, code: Int = 0) -> NpmVersion? {
+            DouyinOpenCLIProvider.decodeLatest(
+                Data(#"{"err_no":\#(code),"data":{"latest_version":"\#(version)"}}"#.utf8))
+        }
+
+        #expect(decode(version: "1.0.3") == NpmVersion("1.0.3"))
+        #expect(decode(version: "2.0.0") == NpmVersion("2.0.0"))
+        #expect(decode(version: "1.0.3", code: 1) == nil)
+        #expect(decode(version: "1.0.3-beta.1") == nil)
+        #expect(decode(version: "01.0.3") == nil)
+        #expect(decode(version: "1.0.3" + String(repeating: " ", count: 4096)) == nil)
+    }
+
+    @Test func olderOfficialInstallsPointToTheGuideWithoutAnExecutableCommand() async throws {
+        let path = "/fixture/it's a prefix/bin/douyin-open-cli"
+        let install = DouyinOpenCLIInstall(path: path, version: NpmVersion("1.0.2"), source: .official)
+        let status = DouyinOpenCLIProvider.status(install, latest: NpmVersion("1.0.3"))
+        #expect(status.state == .updateAvailable)
+        #expect(status.withheld == .ownUpgrade)
+        #expect(status.note?.contains(DouyinOpenCLIProvider.installationGuide.absoluteString) == true)
+        #expect(status.commandToCopy == nil)
+        #expect(!status.joinsUpdateAll)
+        #expect(await DouyinOpenCLIProvider().update(status, progress: { _ in }) == .notOffered)
+        #expect(try await DouyinOpenCLIProvider().releaseNotes(for: status, force: false).entries.isEmpty)
+        #expect(DouyinOpenCLIProvider.status(install, latest: NpmVersion("1.0.2")).state == .upToDate)
+        #expect(DouyinOpenCLIProvider.status(install, latest: NpmVersion("1.0.1")).state == .ahead)
+        #expect(DouyinOpenCLIProvider.status(install, latest: nil).withheld == .channelUnreadable)
+
+        let unmanaged = DouyinOpenCLIInstall(path: path, version: install.version, source: .noReceipt)
+        #expect(DouyinOpenCLIProvider.status(unmanaged, latest: NpmVersion("1.0.3")).commandToCopy == nil)
+        let custom = DouyinOpenCLIInstall(path: path, version: install.version, source: .other)
+        #expect(DouyinOpenCLIProvider.status(custom, latest: NpmVersion("1.0.3")).state == .unknown)
+    }
+}
+
 private func hex(_ string: String) -> [UInt8] {
     var bytes: [UInt8] = []
     var index = string.startIndex

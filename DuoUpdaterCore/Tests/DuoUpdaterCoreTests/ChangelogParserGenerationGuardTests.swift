@@ -135,8 +135,10 @@ import Foundation
     /// `stableReadsVersionedSummariesFromTheOfficialRSS`.
     /// 24 (VMPal's macOS blog) moves neither fixture. Pinned by
     /// `extractsVMPalEntriesInOrder`.
+    /// 25 (Antigravity section headings) moves neither fixture. Pinned by
+    /// `AntigravityChangelogRecipeTests`.
     @Test func pinnedGeneration() {
-        #expect(Changelog.parserGeneration == 24)
+        #expect(Changelog.parserGeneration == 25)
     }
 
     /// Stable (v4.3.6, bulleted): exercises `skipSections` — the `### Included

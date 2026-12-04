@@ -143,14 +143,15 @@ enum com_google_antigravity {
         // without a headline would otherwise pair its version with the NEXT row's
         // notes, and the last hub row would reach into the next panel. Items are
         // the lead paragraph (`div.rn-summary`) followed by every `li.rn-item` in
-        // the "Improvements" / "Fixes" disclosure groups — the group labels
-        // themselves are dropped, as everywhere else.
+        // the disclosure groups. Each group's title comes from its
+        // data-item-title attribute and appears above its notes.
         ChangelogRecipe(
             bundleID: "com.google.antigravity",
             source: URL(string: "https://antigravity.google/docs/changelog")!,
             entryPattern: antigravityEntryPattern(tab: "hub"),
             itemPatterns: [antigravityItemPattern],
-            maxEntries: 20),
+            maxEntries: 20,
+            headingPattern: antigravityHeadingPattern),
 
         // Antigravity IDE — the `ide` panel of the same page, for the second,
         // separate app (`com.google.antigravity-ide`, a VS Code fork), whose probe
@@ -162,7 +163,8 @@ enum com_google_antigravity {
             source: URL(string: "https://antigravity.google/docs/changelog")!,
             entryPattern: antigravityEntryPattern(tab: "ide"),
             itemPatterns: [antigravityItemPattern],
-            maxEntries: 20),
+            maxEntries: 20,
+            headingPattern: antigravityHeadingPattern),
         ])
 
     /// One row of the `tab` panel — see the hub `ChangelogRecipe` for the shape.
@@ -176,4 +178,7 @@ enum com_google_antigravity {
     private static let antigravityItemPattern =
         #"(?:<div class="rn-summary[^"]*"[^>]*><p>|<li[^>]*class="rn-item[^"]*"[^>]*>)"#
         + #"(?<item>.*?)(?:</p>|</li>)"#
+
+    private static let antigravityHeadingPattern =
+        #"<details\b[^>]*\sdata-item-title="(?<heading>[^"]+)""#
 }

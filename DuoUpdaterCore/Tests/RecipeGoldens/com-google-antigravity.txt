@@ -109,7 +109,7 @@ changelogs[0].includesPromotedStable = false
 changelogs[0].ordersByPublishedDate = false
 changelogs[0].excludedChannels = Array(count: 0)
 changelogs[0].imagePattern = nil
-changelogs[0].headingPattern = nil
+changelogs[0].headingPattern? = "<details\\b[^>]*\\sdata-item-title=\"(?<heading>[^\"]+)\""
 changelogs[0].minimumAppVersion = nil
 changelogs[0].belowAppVersion = nil
 changelogs[0].carriesOtherTrainEntries = false
@@ -142,7 +142,7 @@ changelogs[1].includesPromotedStable = false
 changelogs[1].ordersByPublishedDate = false
 changelogs[1].excludedChannels = Array(count: 0)
 changelogs[1].imagePattern = nil
-changelogs[1].headingPattern = nil
+changelogs[1].headingPattern? = "<details\\b[^>]*\\sdata-item-title=\"(?<heading>[^\"]+)\""
 changelogs[1].minimumAppVersion = nil
 changelogs[1].belowAppVersion = nil
 changelogs[1].carriesOtherTrainEntries = false

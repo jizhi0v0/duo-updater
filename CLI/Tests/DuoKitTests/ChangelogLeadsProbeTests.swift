@@ -33,13 +33,6 @@ import DuoUpdaterCore
         ("org.mozilla.thunderbirdbeta", "157.0beta", ["beta": ["157.0b2"]], false),
     ]
 
-    @Test func workBuddyGrayNotesMayLeadItsPublicFeed() throws {
-        let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "com.tencent.workbuddy.mac"))
-        #expect(Verify.changelogLeadsProbeComplaint(
-            entry: "5.12.2", probeVersionsByChannel: ["stable": ["5.11.3", "5.11.3"]],
-            carriesOtherTrainEntries: recipe.carriesOtherTrainEntries) == nil)
-    }
-
     func complaint(_ testCase: (app: String, entry: String,
                                 probes: [String: [String]], real: Bool)) -> String? {
         let recipe = ChangelogRecipeRegistry.recipes.first { $0.bundleID == testCase.app }

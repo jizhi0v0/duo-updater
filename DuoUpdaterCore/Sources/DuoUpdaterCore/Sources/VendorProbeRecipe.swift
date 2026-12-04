@@ -288,6 +288,8 @@ public struct VendorProbeRecipe: Sendable {
         case longbridgeManifest
         /// GET OpenCode (Rune)'s dev feed and select its fully rolled-out release and exact arm64 DMG.
         case opencodeRuneManifest
+        /// Verify Sill's nightly manifest before using its version, build and archive digest.
+        case sillNightlyManifest
         /// GET Docker Desktop's JSON appcast and scope the patterns to the
         /// selected release and its matching full Apple Silicon DMG.
         case dockerAppcast

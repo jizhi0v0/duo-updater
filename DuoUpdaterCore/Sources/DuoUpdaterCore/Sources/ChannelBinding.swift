@@ -446,8 +446,8 @@ public enum ChannelBinding {
         bundleURL: URL? = nil, bounded: BoundedBlockingWork
     ) -> ResolvedChannel? {
         guard let id = bundleID?.lowercased(), let resolver = resolver(for: id, bundleURL: bundleURL) else { return nil }
-        if id == com_quark_desktop.bundleID {
-            // The scanner already read updatech. Resolve it here so a timeout
+        if id == com_quark_desktop.bundleID || id == me_saffer_sill_mac.bundleID {
+            // The scanner already read the channel metadata. Resolve it here so a timeout
             // cannot fall back to inferring stable from a numeric version.
             return resolver(bundleFeeds, bundleStrings)
         }
@@ -591,6 +591,8 @@ public enum ChannelBinding {
             return { _, strings in
                 ResolvedChannel(channel: strings["updatech"] == "stable" ? .stable : .undetermined)
             }
+        case me_saffer_sill_mac.bundleID:
+            return { _, strings in ResolvedChannel(channel: me_saffer_sill_mac.channel(bundleStrings: strings)) }
         case OpenScreenSharingChannel.bundleID.lowercased():
             return { _, _ in OpenScreenSharingChannel.resolveCurrent() }
         case AirBuildChannel.bundleID.lowercased():
@@ -802,6 +804,7 @@ public enum ChannelBinding {
         CindyChannel.globalBundleID.lowercased(),
         CindyChannel.chinaBundleID.lowercased(),
         OpenScreenSharingChannel.bundleID.lowercased(),
+        me_saffer_sill_mac.bundleID,
         TextMateChannel.bundleID.lowercased(),
         MaestroChannel.bundleID.lowercased(),
         niteo_co_Pareto.bundleID.lowercased(),

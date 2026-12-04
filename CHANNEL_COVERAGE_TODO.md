@@ -170,6 +170,10 @@ Info.plist 在 2.02 上**完全不可用**（版本是 Electron 的 `36.6.0`）�
   （`releases/download/nightly/metadata.json` 的 `build`，`versionIsBuild`），一键 pkg，`ChannelProofRegistry` 登记
   `.artifact(/releases/download/nightly/OpenScreenSharing.pkg)`。没有 FDA 时 nightly 副本按 stable 读，不会被降级。
 
+### Sill — Stable 与滚动 Nightly（2026-12-04）
+
+- **Sill**：两轨共用 `me.saffer.sill.mac`。新版 nightly 读包内 `SillChannel`，再从固定 tag 的签名 manifest 检查 build 和 ZIP。Stable 走 GitHub 版本标签或厂商 Homebrew tap。早期未标记且不匹配已知 stable 构建的副本暂缓检查。应用内的 nightly 开关由厂商专属 Keychain 保存。 [审计](docs/app-audits/me-saffer-sill-mac.md)
+
 ### Pattern C 续 — RuntimeViewer（2026-10-18 接 beta）
 
 - **RuntimeViewer** `com.JH.RuntimeViewer` — 设置 → Updates →「Include pre-release versions (Beta)」写

@@ -180,6 +180,7 @@ struct RecipeCodableTests {
                      #"{"kind":"installedVersionJSONURL","queryParameter":"version"}"#),
                     (.longbridgeManifest, #"{"kind":"longbridgeManifest"}"#),
                     (.opencodeRuneManifest, #"{"kind":"opencodeRuneManifest"}"#),
+                    (.sillNightlyManifest, #"{"kind":"sillNightlyManifest"}"#),
                     (.dockerAppcast, #"{"kind":"dockerAppcast"}"#),
                     (.jetBrainsIdeaEAP, #"{"kind":"jetBrainsIdeaEAP"}"#),
                     (.versionedDirectory(linkPattern: "(dir)(1.2)"),

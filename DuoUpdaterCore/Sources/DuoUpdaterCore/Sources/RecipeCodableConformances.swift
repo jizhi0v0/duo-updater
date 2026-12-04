@@ -139,13 +139,15 @@ extension VendorProbeRecipe: Codable {
 extension VendorProbeRecipe.Mode: Codable {
     enum CodingKind: String, CaseIterable {
         case redirectFilename, responseBody, hostCompatibleEntries, installedVersionJSONURL, longbridgeManifest,
-             opencodeRuneManifest, dockerAppcast, jetBrainsIdeaEAP, versionedDirectory, zipEntryPlist, redirectArchiveInfoPlist
+             opencodeRuneManifest, sillNightlyManifest, dockerAppcast, jetBrainsIdeaEAP,
+             versionedDirectory, zipEntryPlist, redirectArchiveInfoPlist
     }
 
     public init(from decoder: Decoder) throws {
         let (kind, c) = try RecipeCoding.taggedObject(CodingKind.self, in: decoder) {
             switch $0 {
-            case .redirectFilename, .responseBody, .longbridgeManifest, .opencodeRuneManifest, .dockerAppcast, .jetBrainsIdeaEAP: return []
+            case .redirectFilename, .responseBody, .longbridgeManifest, .opencodeRuneManifest,
+                 .sillNightlyManifest, .dockerAppcast, .jetBrainsIdeaEAP: return []
             case .hostCompatibleEntries: return ["releasePageBase"]
             case .installedVersionJSONURL: return ["queryParameter"]
             case .versionedDirectory: return ["linkPattern"]
@@ -163,6 +165,7 @@ extension VendorProbeRecipe.Mode: Codable {
                 queryParameter: try c.decode(String.self, forKey: .init("queryParameter")))
         case .longbridgeManifest: self = .longbridgeManifest
         case .opencodeRuneManifest: self = .opencodeRuneManifest
+        case .sillNightlyManifest: self = .sillNightlyManifest
         case .dockerAppcast: self = .dockerAppcast
         case .jetBrainsIdeaEAP: self = .jetBrainsIdeaEAP
         case .versionedDirectory:
@@ -194,6 +197,8 @@ extension VendorProbeRecipe.Mode: Codable {
             try c.encode(CodingKind.longbridgeManifest.rawValue, forKey: .init("kind"))
         case .opencodeRuneManifest:
             try c.encode(CodingKind.opencodeRuneManifest.rawValue, forKey: .init("kind"))
+        case .sillNightlyManifest:
+            try c.encode(CodingKind.sillNightlyManifest.rawValue, forKey: .init("kind"))
         case .dockerAppcast:
             try c.encode(CodingKind.dockerAppcast.rawValue, forKey: .init("kind"))
         case .jetBrainsIdeaEAP:

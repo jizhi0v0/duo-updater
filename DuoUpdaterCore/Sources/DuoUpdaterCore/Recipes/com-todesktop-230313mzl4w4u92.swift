@@ -4,10 +4,10 @@ enum com_todesktop_230313mzl4w4u92 {
     static let set = AppRecipeSet(
         family: "com-todesktop-230313mzl4w4u92",
         probes: [
-        // Cursor — official update API; the first `version` field is the latest
+        // Cursor (now Grok Build) — official update API; the first `version` field is the latest
         // build. Single channel (its "stable"/"latest" tracks resolve to the same
         // build). One-click: the same JSON carries `downloadUrl` → the arm64
-        // `Cursor-darwin-arm64.dmg` on downloads.cursor.com. (Cursor self-updates via
+        // Cursor or Grok Build DMG on downloads.cursor.com. (Cursor self-updates via
         // ToDesktop; this is the fallback, guarded by the same-Team gate.)
         VendorProbeRecipe(
             bundleID: "com.todesktop.230313mzl4w4u92",
@@ -17,7 +17,7 @@ enum com_todesktop_230313mzl4w4u92 {
             downloadURL: URL(string: "https://www.cursor.com/downloads"),
             changelogURL: URL(string: "https://www.cursor.com/changelog"),
             install: VendorInstallSpec(
-                urlSource: .bodyPattern(#""downloadUrl"\s*:\s*"(https://downloads\.cursor\.com/[^"]+\.dmg)""#),
+                urlSource: .bodyPattern(#""downloadUrl"\s*:\s*"(https://downloads\.cursor\.com/[^"]+/(?:Cursor|GrokBuild)-darwin-arm64\.dmg)""#),
                 kind: .dmg)),
         ],
         changelogs: [

@@ -89,3 +89,7 @@ long history (20 versions back to 0.1.0) at the most recent handful. The
 page lists an upcoming version a few days ahead of its date; that's fine —
 the changelog is informational and the vendor probe still gates "update
 available" on the GA electron-builder feed.
+
+### 2026-12-04 官网发行说明（#2320）
+
+解开官方帮助页的原始 `compressedData`，最高版本是 2.12.0（2026-11-17）；Apple Silicon 的公开更新清单给出 2.14.0。将 2.12.0 记为已核实的说明更新滞后，换一个说明头部版本时恢复常规检查。

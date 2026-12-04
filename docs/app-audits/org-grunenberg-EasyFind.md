@@ -13,3 +13,7 @@
 One-click verified 2026-08-16 against that zip: `EasyFind.app`,
 org.grunenberg.EasyFind, 5.0.2, Team 679S2QUWR8 (DEVONtechnologies,
 LLC), notarized Developer ID, spctl accepted.
+
+### 2026-12-04 官网迁移（#2323）
+
+免费软件总览改为跳转到 EasyFind 独立产品页。该页直接链接 Standard 6.0 ZIP。Apple Silicon macOS 核查包内为 `org.grunenberg.EasyFind`、6.0（1034）、最低 macOS 15，Team `679S2QUWR8`，签名及 Gatekeeper 公证通过。现有 Vendor 与安装夜扫沿用 `vendor:org.grunenberg.EasyFind:stable`。

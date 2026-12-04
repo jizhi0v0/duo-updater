@@ -65,11 +65,14 @@ enum com_tencent_workbuddy_mac {
         // dropped it once the page caught up, issue #913). A future reader finding
         // only a few entries there has found the vendor's page, not a broken
         // recipe — the CN page, parsed by the identical pattern, returns dozens.
+        // The CN page also publishes explicitly marked gray rollout notes.
+        // Keep those entries in the pane; their lead over the GA feed is expected.
         ChangelogRecipe(
             bundleID: "com.tencent.workbuddy.mac",
             source: URL(string: "https://www.workbuddy.cn/docs/workbuddy/Changelog")!,
             entryPattern: ChangelogRecipeRegistry.workBuddyEntryPattern,
             itemPatterns: [#"<li[^>]*>(?<item>.*?)</li>"#],
-            headingPattern: ChangelogRecipeRegistry.workBuddyHeadingPattern),
+            headingPattern: ChangelogRecipeRegistry.workBuddyHeadingPattern,
+            carriesOtherTrainEntries: true),
         ])
 }

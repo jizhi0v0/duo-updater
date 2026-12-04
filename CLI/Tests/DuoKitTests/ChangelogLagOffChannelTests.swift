@@ -36,3 +36,9 @@ struct ChangelogLagOffChannelTests {
         #expect(Verify.changelogLagWarning(stable, entry: "7.0", detected: "7.2.1") != nil)
     }
 }
+
+@Test func typelessAcknowledgesOnlyTheReviewedNotesHead() throws {
+    let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "now.typeless.desktop"))
+    #expect(Verify.changelogLagWarning(recipe, entry: "2.12.0", detected: "2.14.0") == nil)
+    #expect(Verify.changelogLagWarning(recipe, entry: "2.11.0", detected: "2.14.0") != nil)
+}

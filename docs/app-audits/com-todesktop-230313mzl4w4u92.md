@@ -21,3 +21,7 @@ Two things the real response teaches that the markup doesn't:
 ```
 `www.cursor.com` 308s to the apex domain; followed once here rather than
 on every fetch.
+
+### 2026-12-04 Grok Build 桌面改名与公开版本回落（#2325）
+
+厂商 11 月 30 日公告将 Cursor 桌面版改名为 Grok Build。公开下载页标记 3.32 为最新，原 stable 与 latest API 同时给出 3.32.25。下载的 Apple Silicon DMG 内是 `Grok Build.app` 3.32.25，保留 Bundle ID `com.todesktop.230313mzl4w4u92` 与 Team `VDXQ22DGB9`，严格验签通过。保留原 `vendor:com.todesktop.230313mzl4w4u92:stable` 夜扫键并接纳核实过的公开版本回落。

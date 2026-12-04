@@ -75,8 +75,8 @@ private let alfredChangelogFixture = #"""
     #expect(beta.source == stable.source)
 }
 
-@Test(arguments: [ReleaseChannel.stable, .beta])
-func alfredSixUpdatesInPlaceOnlyWithinSix(channel: ReleaseChannel) throws {
+@Test(arguments: [ReleaseChannel.stable, .beta], ["tar.gz", "tar.xz"])
+func alfredSixUpdatesInPlaceOnlyWithinSix(channel: ReleaseChannel, archiveSuffix: String) throws {
     let bundleID = "com.runningwithcrayons.Alfred"
     let recipes = VendorProbeRegistry.recipes.filter { $0.bundleID == bundleID && $0.channel == channel }
     let five = try #require(recipes.first { $0.variant == "alfred5" })
@@ -92,7 +92,7 @@ func alfredSixUpdatesInPlaceOnlyWithinSix(channel: ReleaseChannel) throws {
 
     let sixXML = """
     <key>build</key><integer>3222</integer>
-    <key>location</key><string>https://cachefly.alfredapp.com/Alfred_6.0.2_3222.tar.gz</string>
+    <key>location</key><string>https://cachefly.alfredapp.com/Alfred_6.0.2_3222.\(archiveSuffix)</string>
     <key>version</key><string>6.0.2</string>
     """
     let current = try #require(VendorProbeRecipe.extractVersion(from: sixXML, pattern: six.versionPattern))
@@ -106,7 +106,14 @@ func alfredSixUpdatesInPlaceOnlyWithinSix(channel: ReleaseChannel) throws {
     }
 
     let fiveURL = try #require(URL(string: "https://cachefly.alfredapp.com/Alfred_5.8.2_2353.tar.gz"))
-    let sixURL = try #require(URL(string: "https://cachefly.alfredapp.com/Alfred_6.0.2_3222.tar.gz"))
+    let sixInstall = try #require(six.install)
+    guard case .bodyPattern(let pattern) = sixInstall.urlSource else {
+        Issue.record("expected a body pattern"); return
+    }
+    let resolved = try #require(VendorProbeRecipe.extractVersion(from: sixXML, pattern: pattern))
+    let sixURL = try #require(URL(string: resolved))
+    #expect(sixURL.pathExtension == archiveSuffix.split(separator: ".").last.map(String.init))
+    #expect(sixInstall.kind == .tarGz)
     let fiveOffer = VendorProbeSource.makeRemoteVersion(
         recipe: five, version: "5.8.2", install: five.install, plan: (fiveURL, nil), resolvedDownload: nil)
     let sixOffer = VendorProbeSource.makeRemoteVersion(

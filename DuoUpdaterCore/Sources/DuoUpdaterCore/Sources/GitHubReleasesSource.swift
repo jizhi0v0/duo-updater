@@ -1996,8 +1996,16 @@ public struct GitHubReleasesSource: UpdateSource {
                 // Rune's notes and skipped releases use tags; its bundle
                 // version orders installs, not releases on GitHub.
                 let releaseVersion = isRune ? version : offered
-                let structured = body.flatMap {
-                    GitHubMarkdownParser.parse(body: $0, version: releaseVersion, date: release.publishedAt)
+                let structured = body.flatMap { notes -> Changelog? in
+                    if let parsed = GitHubMarkdownParser.parse(
+                        body: notes, version: releaseVersion, date: release.publishedAt) {
+                        return parsed
+                    }
+                    guard rule.slug == phpstudy_xpfme_com.slug,
+                          let entry = phpstudy_xpfme_com.proseReleaseNotes(
+                            body: notes, version: releaseVersion, date: release.publishedAt)
+                    else { return nil }
+                    return Changelog(entries: [entry], itemSyntax: .markdown)
                 }
                 // #300: same day/minute split as the history backfill above —
                 // `release.publishedAt` is normally a full ISO8601 timestamp,

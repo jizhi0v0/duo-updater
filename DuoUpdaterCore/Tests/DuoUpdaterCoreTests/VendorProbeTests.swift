@@ -1836,6 +1836,13 @@ private let weChatFeed = #"""
     #expect(VendorProbeRecipe.extractVersion(from: cursorBody, pattern: try bodyPattern(try recipe("com.todesktop.230313mzl4w4u92")))
         == "https://downloads.cursor.com/production/abc/darwin/arm64/Cursor-darwin-arm64.dmg")
 
+    let grokBuildBody = #"{"version":"3.32.25","downloadUrl":"https://downloads.cursor.com/production/abc/darwin/arm64/GrokBuild-darwin-arm64.dmg"}"#
+    let cursorInstall = try bodyPattern(try recipe("com.todesktop.230313mzl4w4u92"))
+    #expect(VendorProbeRecipe.extractVersion(from: grokBuildBody, pattern: cursorInstall)
+        == "https://downloads.cursor.com/production/abc/darwin/arm64/GrokBuild-darwin-arm64.dmg")
+    let otherProduct = grokBuildBody.replacingOccurrences(of: "GrokBuild-darwin-arm64", with: "GrokBot-darwin-arm64")
+    #expect(VendorProbeRecipe.extractVersion(from: otherProduct, pattern: cursorInstall) == nil)
+
     // Raycast — downloadURL (proxy-wrapped presigned url, no literal quote inside).
     let rayBody = #"{"version":"1.104.19","downloadURL":"https://worker.raycast-releases.com/?url=https%3A%2F%2Fx.dmg%26X-Amz-Algorithm%3DAWS4"}"#
     #expect(VendorProbeRecipe.extractVersion(from: rayBody, pattern: try bodyPattern(try recipe("com.raycast.macos")))

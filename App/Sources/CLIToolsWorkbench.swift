@@ -1099,7 +1099,10 @@ struct CLIToolDetailPane: View {
                     manualCommandBox(command)
                 }
                 if status.kind == .douyinOpenCLI, status.state == .updateAvailable {
-                    Link("Open the official download page", destination: DouyinOpenCLIProvider.installationGuide)
+                    Button("Open the official download page") {
+                        NSWorkspace.shared.open(DouyinOpenCLIProvider.installationGuide)
+                    }
+                    .buttonStyle(.link)
                 }
             }
         } else if status.state == .ahead {

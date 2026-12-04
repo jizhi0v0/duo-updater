@@ -53,13 +53,13 @@ public struct DouyinOpenCLIProvider: CLIToolProvider {
     private func installations() -> [DouyinOpenCLIInstall] {
         var seen: Set<String> = []
         return directories.compactMap { directory in
-            guard let directory = CLIToolProcesses.realpath(directory),
-                  !FlyctlScanner.isOtherOwner(directory), seen.insert(directory).inserted
+            let candidate = (directory as NSString).appendingPathComponent("douyin-open-cli")
+            guard let path = CLIToolProcesses.realpath(candidate),
+                  !FlyctlScanner.isOtherOwner(path), seen.insert(path).inserted,
+                  let main = Self.readModule(at: path)
             else { return nil }
-            let path = directory + "/douyin-open-cli"
-            guard let main = Self.readModule(at: path) else { return nil }
             return DouyinOpenCLIInstall(path: path, version: main.builtVersion.flatMap(Self.stableVersion),
-                                        source: Self.source(in: directory))
+                                        source: Self.source(in: (path as NSString).deletingLastPathComponent))
         }
     }
 
@@ -84,7 +84,13 @@ public struct DouyinOpenCLIProvider: CLIToolProvider {
     private static func source(in directory: String) -> DouyinOpenCLIInstall.Source {
         let receipt = directory + "/.douyin-open-cli-install"
         let fd = open(receipt, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
-        guard fd >= 0 else { return errno == ENOENT ? .noReceipt : .other }
+        guard fd >= 0 else {
+            // A system installer's root-owned receipt can be private even though the binary is readable.
+            switch errno {
+            case ENOENT, EACCES, EPERM: return .noReceipt
+            default: return .other
+            }
+        }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         var info = stat()
         guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, (1...4096).contains(info.st_size),

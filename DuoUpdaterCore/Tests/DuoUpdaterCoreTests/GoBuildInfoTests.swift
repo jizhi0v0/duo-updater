@@ -25,10 +25,14 @@ struct DouyinOpenCLIProviderTests {
         let system = home.appendingPathComponent("usr/local/bin")
         let custom = home.appendingPathComponent("custom bin")
         let foreign = home.appendingPathComponent("foreign")
+        let keg = home.appendingPathComponent("Cellar/douyin-open-cli/1.0.2/bin")
+        let alias = home.appendingPathComponent("links")
+        let brewAlias = home.appendingPathComponent("brew links")
         let module = DouyinOpenCLIProvider.module
         for (directory, package) in [(standard, module + "/cmd/douyin-open-cli"),
                                      (system, module + "/cmd/douyin-open-cli"),
                                      (custom, module + "/cmd/douyin-open-cli"),
+                                     (keg, module + "/cmd/douyin-open-cli"),
                                      (foreign, module + "/cmd/other")] {
             try files.createDirectory(at: directory, withIntermediateDirectories: true)
             let binary = directory.appendingPathComponent("douyin-open-cli")
@@ -39,7 +43,16 @@ struct DouyinOpenCLIProviderTests {
 
         let receipt = "\(DouyinOpenCLIProvider.releaseBase)\n\(home.path)/skills\n"
         try Data(receipt.utf8).write(to: standard.appendingPathComponent(".douyin-open-cli-install"))
-        let provider = DouyinOpenCLIProvider(home: home, path: "\(standard.path):\(custom.path):\(foreign.path)",
+        let systemReceipt = system.appendingPathComponent(".douyin-open-cli-install")
+        try Data(receipt.utf8).write(to: systemReceipt)
+        try files.setAttributes([.posixPermissions: 0], ofItemAtPath: systemReceipt.path)
+        for (directory, target) in [(alias, custom), (brewAlias, keg)] {
+            try files.createDirectory(at: directory, withIntermediateDirectories: true)
+            try files.createSymbolicLink(at: directory.appendingPathComponent("douyin-open-cli"),
+                                         withDestinationURL: target.appendingPathComponent("douyin-open-cli"))
+        }
+        let path = "\(standard.path):\(alias.path):\(brewAlias.path):\(foreign.path)"
+        let provider = DouyinOpenCLIProvider(home: home, path: path,
                                              systemBin: system.path)
         let sightings = await provider.scan()
         #expect(sightings.map(\.path) == [standard, system, custom].map { $0.appendingPathComponent("douyin-open-cli").path })
@@ -48,7 +61,8 @@ struct DouyinOpenCLIProviderTests {
 
         let mirrorReceipt = "https://example.com/release\n\(home.path)/skills\n"
         try Data(mirrorReceipt.utf8).write(to: custom.appendingPathComponent(".douyin-open-cli-install"))
-        #expect(await provider.scan().map(\.state) == ["official", "noReceipt", "other"])
+        let withBothPaths = DouyinOpenCLIProvider(home: home, path: path + ":\(custom.path)", systemBin: system.path)
+        #expect(await withBothPaths.scan().map(\.state) == ["official", "noReceipt", "other"])
     }
 
     @Test func decodesTheVendorVersionOnlyOnSuccess() {

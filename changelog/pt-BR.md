@@ -2,6 +2,23 @@
 
 Esta é a tradução para o português do Brasil do arquivo CHANGELOG.md. A versão em inglês prevalece em caso de divergência. Os números de versão que não aparecem aqui são mostrados automaticamente em inglês na janela Novidades.
 
+## 0.5.39
+
+### Adicionado
+
+- Verifique e instale atualizações do Sill Stable e Nightly e da versão estável do navegador Quark no Apple Silicon.
+- Acompanhe as atualizações da instalação independente do Douyin Open CLI no Workbench e abra o guia oficial de atualização.
+- Passe um token do GitHub para uma única execução do `duo` com `--github-token-env`.
+
+### Alterado
+
+- O Rex para Mac segue o canal Stable, Preview ou Snapshot selecionado no Rex, tanto na versão Universal quanto na versão para Apple Silicon.
+
+### Corrigido
+
+- As atualizações com um clique voltaram a funcionar para Alfred 6, Cursor e EasyFind. A atualização atual do Cursor instala o Grok Build, o novo nome do app do fornecedor.
+- As notas de versão do Antigravity App e do IDE exibem os títulos originais das seções. O FlyEnv agora exibe as notas de versão completas da versão 4.21.1.
+
 ## 0.5.38
 
 ### Adicionado

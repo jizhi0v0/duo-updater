@@ -2,6 +2,23 @@
 
 このページは `CHANGELOG.md` の日本語訳です。英語版が権威あるバージョンであり、ここに記載されていないバージョンは自動的に英語版へフォールバックします。
 
+## 0.5.39
+
+### 追加
+
+- Sill の安定版と Nightly、および Apple Silicon 向け Quark ブラウザの安定版の更新を確認してインストールできます。
+- 単体インストールした Douyin Open CLI の更新を Workbench で確認し、公式の更新ガイドを開けます。
+- `--github-token-env` で、1 回の `duo` の実行に GitHub トークンを渡せます。
+
+### 変更
+
+- Mac 版 Rex は、Universal 版と Apple Silicon 版のどちらでも、Rex で選択した Stable、Preview、Snapshot の各チャンネルに従います。
+
+### 修正
+
+- Alfred 6、Cursor、EasyFind のワンクリック更新が再び使えるようになりました。現在の Cursor の更新では、提供元が名称を変更した Grok Build がインストールされます。
+- Antigravity App と IDE のリリースノートに元のセクション見出しが表示されます。FlyEnv では 4.21.1 のリリースノートがすべて表示されます。
+
 ## 0.5.38
 
 ### 追加

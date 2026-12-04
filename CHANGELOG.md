@@ -25,6 +25,23 @@ commit summaries, implementation details and changes invisible to users.
 Translate those same benefits and category headings for each supported language.
 Keep already published entries in their original wording.
 
+## 0.5.39
+
+### Added
+
+- Check for and install updates for Sill stable and Nightly, and for the stable Quark browser on Apple Silicon.
+- Track standalone Douyin Open CLI updates in Workbench and open the official upgrade guide.
+- Pass a GitHub token to a single `duo` invocation with `--github-token-env`.
+
+### Changed
+
+- Rex for Mac follows the Stable, Preview, or Snapshot channel selected in Rex on both Universal and Apple Silicon builds.
+
+### Fixed
+
+- One-click updates work again for Alfred 6, Cursor, and EasyFind. The current Cursor update installs the vendor’s rebranded Grok Build.
+- Antigravity App and IDE release notes show their original section headings. FlyEnv now shows the full release notes for 4.21.1.
+
 ## 0.5.38
 
 ### Added

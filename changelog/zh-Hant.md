@@ -2,6 +2,23 @@
 
 本文件是 CHANGELOG.md 的繁體中文翻譯，以英文版為準。本文件中未列出的版本會自動改以英文顯示。
 
+## 0.5.39
+
+### 新增
+
+- 可以檢查並安裝 Sill 穩定版和 Nightly 版的更新，以及 Apple 晶片 Mac 上夸克瀏覽器穩定版的更新。
+- 在 Workbench 中查看獨立安裝的抖音開放平台 CLI 的可用更新，並開啟官方升級指南。
+- 使用 `--github-token-env` 為單次 `duo` 指令提供 GitHub 權杖。
+
+### 變更
+
+- Rex 的通用版和 Apple 晶片版皆會跟隨 Rex 設定中選取的 Stable、Preview 或 Snapshot 頻道。
+
+### 修正
+
+- Alfred 6、Cursor 和 EasyFind 恢復一鍵更新。目前的 Cursor 更新會安裝廠商更名後的 Grok Build。
+- Antigravity App 和 IDE 的版本說明恢復顯示原有章節標題。FlyEnv 現可顯示 4.21.1 的完整版本說明。
+
 ## 0.5.38
 
 ### 新增

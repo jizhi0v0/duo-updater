@@ -28,11 +28,12 @@ public struct DouyinOpenCLIProvider: CLIToolProvider {
 
     public init() {
         self.init(home: FileManager.default.homeDirectoryForCurrentUser,
-                  path: ProcessInfo.processInfo.environment["PATH"] ?? "")
+                  path: ProcessInfo.processInfo.environment["PATH"] ?? "",
+                  systemBin: "/usr/local/bin")
     }
 
-    init(home: URL, path: String = "", session: URLSession = .updates) {
-        directories = [home.appendingPathComponent(".local/bin").path]
+    init(home: URL, path: String = "", systemBin: String? = nil, session: URLSession = .updates) {
+        directories = [home.appendingPathComponent(".local/bin").path] + [systemBin].compactMap { $0 }
             + path.split(separator: ":").filter { $0.hasPrefix("/") }.map(String.init)
         self.session = session
     }

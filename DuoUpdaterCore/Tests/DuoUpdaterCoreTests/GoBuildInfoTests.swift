@@ -22,10 +22,12 @@ struct DouyinOpenCLIProviderTests {
         let home = URL(fileURLWithPath: temporary, isDirectory: true).appendingPathComponent(UUID().uuidString)
         defer { try? files.removeItem(at: home) }
         let standard = home.appendingPathComponent(".local/bin")
+        let system = home.appendingPathComponent("usr/local/bin")
         let custom = home.appendingPathComponent("custom bin")
         let foreign = home.appendingPathComponent("foreign")
         let module = DouyinOpenCLIProvider.module
         for (directory, package) in [(standard, module + "/cmd/douyin-open-cli"),
+                                     (system, module + "/cmd/douyin-open-cli"),
                                      (custom, module + "/cmd/douyin-open-cli"),
                                      (foreign, module + "/cmd/other")] {
             try files.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -37,15 +39,16 @@ struct DouyinOpenCLIProviderTests {
 
         let receipt = "\(DouyinOpenCLIProvider.releaseBase)\n\(home.path)/skills\n"
         try Data(receipt.utf8).write(to: standard.appendingPathComponent(".douyin-open-cli-install"))
-        let provider = DouyinOpenCLIProvider(home: home, path: "\(standard.path):\(custom.path):\(foreign.path)")
+        let provider = DouyinOpenCLIProvider(home: home, path: "\(standard.path):\(custom.path):\(foreign.path)",
+                                             systemBin: system.path)
         let sightings = await provider.scan()
-        #expect(sightings.map(\.path) == [standard, custom].map { $0.appendingPathComponent("douyin-open-cli").path })
-        #expect(sightings.map(\.version) == ["1.0.2", "1.0.2"])
-        #expect(sightings.map(\.state) == ["official", "noReceipt"])
+        #expect(sightings.map(\.path) == [standard, system, custom].map { $0.appendingPathComponent("douyin-open-cli").path })
+        #expect(sightings.map(\.version) == ["1.0.2", "1.0.2", "1.0.2"])
+        #expect(sightings.map(\.state) == ["official", "noReceipt", "noReceipt"])
 
         let mirrorReceipt = "https://example.com/release\n\(home.path)/skills\n"
         try Data(mirrorReceipt.utf8).write(to: custom.appendingPathComponent(".douyin-open-cli-install"))
-        #expect(await provider.scan().map(\.state) == ["official", "other"])
+        #expect(await provider.scan().map(\.state) == ["official", "noReceipt", "other"])
     }
 
     @Test func decodesTheVendorVersionOnlyOnSuccess() {

@@ -3,18 +3,34 @@ import Testing
 @testable import DuoUpdaterCore
 
 @Suite struct ThirdPartyCaskSourceTests {
-    private func fixture(tap: String = "example/tap", version: String = "1.0") throws -> (URL, InstalledApp) {
+    private func fixture(
+        tap: String = "example/tap", version: String = "1.0", token: String = "example",
+        bundleID: String = "example.app", channel: ReleaseChannel = .stable
+    ) throws -> (URL, InstalledApp) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let app = root.appendingPathComponent("Applications/Nested/Example.app")
-        let cask = root.appendingPathComponent("Caskroom/example")
+        let cask = root.appendingPathComponent("Caskroom/\(token)")
         try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: cask.appendingPathComponent(".metadata"), withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: cask.appendingPathComponent("1.0"), withIntermediateDirectories: true)
         try Data("{\"source\":{\"tap\":\"\(tap)\"}}".utf8)
             .write(to: cask.appendingPathComponent(".metadata/INSTALL_RECEIPT.json"))
         try FileManager.default.createSymbolicLink(at: cask.appendingPathComponent("1.0/Example.app"), withDestinationURL: app)
-        return (root, InstalledApp(name: "Example", bundleID: "example.app", shortVersion: version, buildVersion: nil,
-                                   path: app, isMASApp: false, sparkleFeedURL: nil))
+        return (root, InstalledApp(name: "Example", bundleID: bundleID, shortVersion: version, buildVersion: nil,
+                                   path: app, isMASApp: false, sparkleFeedURL: nil, releaseChannel: channel))
+    }
+
+    @Test(arguments: [ReleaseChannel.stable, .nightly])
+    func sillStableTapDoesNotOverrideANightlyBundle(channel: ReleaseChannel) async throws {
+        let (root, app) = try fixture(tap: "saffsanity/sill", version: "0.6.1", token: "sill",
+                                      bundleID: me_saffer_sill_mac.bundleID, channel: channel)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = ThirdPartyCaskSource(caskroomPaths: [root.appendingPathComponent("Caskroom").path]) { _ in
+            #expect(channel == .stable)
+            return (0, Data(#"{"casks":[{"token":"sill","tap":"saffsanity/sill","version":"0.6.2","auto_updates":true}]}"#.utf8))
+        }
+        let remote = try await source.latestVersion(for: app)
+        #expect(remote?.shortVersion == (channel == .stable ? "0.6.2" : nil))
     }
 
     private struct Vendor: UpdateSource {

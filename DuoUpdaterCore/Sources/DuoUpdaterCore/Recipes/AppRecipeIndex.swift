@@ -369,6 +369,7 @@ public enum AppRecipeIndex {
         Mattermost_Desktop.set,
         md_obsidian.set,
         me_qii404_another_redis_desktop_manager.set,
+        me_saffer_sill_mac.set,
         MeowingCat_MacsyZones.set,
         MstyStudio.set,
         net_activitywatch_ActivityWatch.set,

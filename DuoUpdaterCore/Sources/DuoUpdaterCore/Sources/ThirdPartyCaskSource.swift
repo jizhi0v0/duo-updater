@@ -96,6 +96,12 @@ public actor ThirdPartyCaskSource: UpdateSource {
         guard Set(owners.map(\.qualifiedName)).count == 1 else {
             throw Unavailable(cask: owners.map(\.qualifiedName).sorted().joined(separator: ", "))
         }
+        // The vendor's Sill cask is stable-only, but Sill can replace an app it
+        // installed with a nightly in place. The receipt still points at it.
+        if owner.tap == "saffsanity/sill", owner.token == "sill",
+           app.bundleID?.lowercased() == me_saffer_sill_mac.bundleID, app.releaseChannel == .nightly {
+            return nil
+        }
         for owner in owners { try HomebrewInstaller.validateOwnerPrefix(owner.brewPrefix) }
         let qualified = owner.qualifiedName
         if reads[qualified] == nil {

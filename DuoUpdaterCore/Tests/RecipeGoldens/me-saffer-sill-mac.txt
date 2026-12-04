@@ -1,0 +1,162 @@
+// Generated from AppRecipeIndex.all by RecipeGoldenTests. Do not edit by hand.
+// Regenerate: DUO_RECORD_RECIPE_GOLDENS=1 swift test --package-path DuoUpdaterCore --filter RecipeGoldenTests
+
+family = "me-saffer-sill-mac"
+
+probes = Array(count: 1)
+probes[0] = struct VendorProbeRecipe
+probes[0].bundleID = "me.saffer.sill.mac"
+probes[0].channel = .nightly
+probes[0].variant = nil
+probes[0].hostRequirement = nil
+probes[0].installedVersionPattern = nil
+probes[0].buildLineage = nil
+probes[0].headBuildPattern = nil
+probes[0].url = URL("https://github.com/Saffsanity/sill/releases/download/nightly/Sill-nightly.zip.manifest")
+probes[0].identities = Array(count: 0)
+probes[0].track = nil
+probes[0].mode = .sillNightlyManifest
+probes[0].versionPattern = "(?m)^build ([0-9]{1,9})$"
+probes[0].transientBodyPattern = nil
+probes[0].trackClosedPattern = nil
+probes[0].downloadURL? = URL("https://github.com/Saffsanity/sill/releases/tag/nightly")
+probes[0].changelogURL? = URL("https://github.com/Saffsanity/sill/releases/tag/nightly")
+probes[0].selectHighest = false
+probes[0].selectsHighestPublishedBuild = false
+probes[0].versionIsBuild = false
+probes[0].buildNamespace = .bundle
+probes[0].displayVersionPattern = nil
+probes[0].publishedAtPattern? = "(?m)^signed ([0-9TZ:-]+)$"
+probes[0].minimumSystemVersionPattern = nil
+probes[0].maximumSystemVersionPattern = nil
+probes[0].entryStartPattern = nil
+probes[0].install? = struct VendorInstallSpec
+probes[0].install?.urlSource = .fixed(_:)
+probes[0].install?.urlSource.0 = URL("https://github.com/Saffsanity/sill/releases/download/nightly/Sill-nightly.zip")
+probes[0].install?.kind = .zip
+probes[0].install?.installerApp = nil
+probes[0].install?.checksumPattern? = "(?m)^sha256 ([0-9a-f]{64})$"
+probes[0].install?.checksumFormat = .sha256Hex
+probes[0].install?.requestHeaders = Dictionary(count: 0)
+probes[0].install?.nestedArchivePath = nil
+probes[0].install?.contentsArchivePattern = nil
+probes[0].install?.myGoPublicKey = nil
+probes[0].requestBody = nil
+probes[0].followRedirects = true
+probes[0].requestHeaders = Dictionary(count: 0)
+
+changelogs = Array(count: 2)
+changelogs[0] = struct ChangelogRecipe
+changelogs[0].bundleID = "me.saffer.sill.mac"
+changelogs[0].source = URL("https://api.github.com/repos/Saffsanity/sill/releases?per_page=20")
+changelogs[0].sourceTemplate = nil
+changelogs[0].versionFromTemplate = false
+changelogs[0].mode = .json
+changelogs[0].entryPattern = ""
+changelogs[0].itemPatterns = Array(count: 0)
+changelogs[0].stripTags = true
+changelogs[0].decodeEntities = true
+changelogs[0].escapedMarkup = false
+changelogs[0].markdownSource = false
+changelogs[0].maxEntries? = 20
+changelogs[0].minItemLength = 1
+changelogs[0].newestLast = false
+changelogs[0].indexLinkPattern = nil
+changelogs[0].feedPagePattern = nil
+changelogs[0].channel? = .stable
+changelogs[0].includesPromotedStable = false
+changelogs[0].ordersByPublishedDate = false
+changelogs[0].excludedChannels = Array(count: 2)
+changelogs[0].excludedChannels[0] = .nightly
+changelogs[0].excludedChannels[1] = .undetermined
+changelogs[0].imagePattern = nil
+changelogs[0].headingPattern = nil
+changelogs[0].minimumAppVersion = nil
+changelogs[0].belowAppVersion = nil
+changelogs[0].carriesOtherTrainEntries = false
+changelogs[0].acknowledgedStaleEntry = nil
+changelogs[0].structuredFormat? = .gitHubReleases
+changelogs[0].httpMethod = .get
+changelogs[0].requestBody = nil
+changelogs[0].skipSections = Array(count: 0)
+changelogs[0].tagPattern? = "^v([0-9]+(?:\\.[0-9]+)+)$"
+changelogs[1] = struct ChangelogRecipe
+changelogs[1].bundleID = "me.saffer.sill.mac"
+changelogs[1].source = URL("https://github.com/Saffsanity/sill/releases/tag/nightly")
+changelogs[1].sourceTemplate = nil
+changelogs[1].versionFromTemplate = false
+changelogs[1].mode = .html
+changelogs[1].entryPattern = "<strong>Newest: Sill for Mac (?<version>[0-9]+(?:\\.[0-9]+)+ \\([0-9]+\\)), (?<date>[0-9-]+),[^<]*(?:<a\\b[^>]*>.*?</a>)?</strong>.*?(?<body><h3>Merged into main since Sill\\b[^<]*</h3>\\s*<ul>.*?</ul>)"
+changelogs[1].itemPatterns = Array(count: 1)
+changelogs[1].itemPatterns[0] = "<li>(?<item>.*?)</li>"
+changelogs[1].stripTags = true
+changelogs[1].decodeEntities = true
+changelogs[1].escapedMarkup = false
+changelogs[1].markdownSource = false
+changelogs[1].maxEntries? = 1
+changelogs[1].minItemLength = 1
+changelogs[1].newestLast = false
+changelogs[1].indexLinkPattern = nil
+changelogs[1].feedPagePattern = nil
+changelogs[1].channel? = .nightly
+changelogs[1].includesPromotedStable = false
+changelogs[1].ordersByPublishedDate = false
+changelogs[1].excludedChannels = Array(count: 2)
+changelogs[1].excludedChannels[0] = .stable
+changelogs[1].excludedChannels[1] = .undetermined
+changelogs[1].imagePattern = nil
+changelogs[1].headingPattern? = "<h3>(?<heading>.*?)</h3>"
+changelogs[1].minimumAppVersion = nil
+changelogs[1].belowAppVersion = nil
+changelogs[1].carriesOtherTrainEntries = false
+changelogs[1].acknowledgedStaleEntry = nil
+changelogs[1].structuredFormat = nil
+changelogs[1].httpMethod = .get
+changelogs[1].requestBody = nil
+changelogs[1].skipSections = Array(count: 0)
+changelogs[1].tagPattern = nil
+
+githubRules = Array(count: 1)
+githubRules[0] = struct GitHubReleaseRule
+githubRules[0].bundleID = "me.saffer.sill.mac"
+githubRules[0].owner = "Saffsanity"
+githubRules[0].repo = "sill"
+githubRules[0].usePrereleases = false
+githubRules[0].listPageSize = 20
+githubRules[0].versionPattern = "^v([0-9]+(?:\\.[0-9]+)+)$"
+githubRules[0].candidateScope = .newest
+githubRules[0].probesNewestFirst = true
+githubRules[0].installedTagPrefix = nil
+githubRules[0].channel = .stable
+githubRules[0].installAssetPattern? = "^Sill\\.zip$"
+githubRules[0].installerKind? = .zip
+githubRules[0].installTrust = .developerID
+githubRules[0].variant = nil
+githubRules[0].architectureRequirement = nil
+githubRules[0].tagRefPrefix = nil
+githubRules[0].installedExecutableMarker = nil
+githubRules[0].assetVersionPattern = nil
+
+appStoreCases = Array(count: 0)
+
+channelProofs = Dictionary(count: 1)
+channelProofs[ChannelProofKey(bundleID: "me.saffer.sill.mac", channel: .nightly)] = .artifact(_:)
+channelProofs[ChannelProofKey(bundleID: "me.saffer.sill.mac", channel: .nightly)].0 = "/Saffsanity/sill/releases/download/nightly/Sill-nightly\\.zip$"
+
+githubChannelProofs = Dictionary(count: 0)
+
+bindingProofs = Dictionary(count: 0)
+
+sparkleFeeds = Dictionary(count: 0)
+
+supersededFeeds = Dictionary(count: 0)
+
+loginWalls = Dictionary(count: 0)
+
+changelogPages = Dictionary(count: 0)
+
+oneClickGates = Array(count: 0)
+
+loginItemAgentRestarts = Dictionary(count: 0)
+
+sunsets = Dictionary(count: 0)

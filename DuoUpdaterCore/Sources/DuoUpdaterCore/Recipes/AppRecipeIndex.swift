@@ -230,6 +230,7 @@ public enum AppRecipeIndex {
         com_qoder_ide.set,
         com_qodercn_app.set,
         com_quark_clouddrive_desktop.set,
+        com_quark_desktop.set,
         com_qvacua_VimR.set,
         com_rambox.set,
         com_raspberrypi_rpi_imager.set,

@@ -173,6 +173,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Free Download Manager**](org-freedownloadmanager-fdm6.md) · `org.freedownloadmanager.fdm6` — P+C · 官网 ARM 正式版 DMG 与结构化日志 · 2026-12-03
 
 - [x] [**夸克网盘**](com-quark-clouddrive-desktop.md) · `com.quark.clouddrive.desktop` — P · 官网新版 stable 用 arm64 完整 DMG · Homebrew 副本沿用 Brew · 旧 Electron 版 feed 跳回官网 · 2026-12-01
+- [x] [**夸克浏览器**](com-quark-desktop.md) · `com.quark.desktop` — P · 官网 stable 用 arm64 完整 DMG · 2026-12-04
 
 - [x] [**Integrity**](com-peacockmedia-integrity.md) · `com.peacockmedia.integrity` — P+C · 官网免费版正式 DMG 与结构化发布记录 · 2026-11-29
 

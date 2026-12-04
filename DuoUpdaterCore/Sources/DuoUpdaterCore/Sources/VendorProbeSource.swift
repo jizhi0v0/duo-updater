@@ -1717,6 +1717,7 @@ public struct VendorProbeSource: UpdateSource {
             // The release named by a download page or enclosure must match the sealed payload.
             recipe.bundleID == com_peacockmedia_integrity.bundleID
                 || recipe.bundleID == com_quark_clouddrive_desktop.bundleID
+                || recipe.bundleID == com_quark_desktop.bundleID
                 || recipe.bundleID == org_freedownloadmanager_fdm6.bundleID
                 || recipe.bundleID == com_dejal_timeout.bundleID
                 || recipe.bundleID == com_seafile_seafile_client.bundleID

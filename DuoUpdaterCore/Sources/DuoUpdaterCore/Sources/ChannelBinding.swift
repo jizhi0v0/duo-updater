@@ -446,6 +446,11 @@ public enum ChannelBinding {
         bundleURL: URL? = nil, bounded: BoundedBlockingWork
     ) -> ResolvedChannel? {
         guard let id = bundleID?.lowercased(), let resolver = resolver(for: id, bundleURL: bundleURL) else { return nil }
+        if id == com_quark_desktop.bundleID {
+            // The scanner already read updatech. Resolve it here so a timeout
+            // cannot fall back to inferring stable from a numeric version.
+            return resolver(bundleFeeds, bundleStrings)
+        }
         let resolved = bounded.run(key: id, timeout: resolveTimeout) { resolver(bundleFeeds, bundleStrings) } ?? nil
         if resolved == nil, bundleURL != nil, id == net_tunnelblick_tunnelblick.bundleID {
             return ResolvedChannel(channel: .undetermined)
@@ -580,6 +585,12 @@ public enum ChannelBinding {
         case SwiftVMChannel.bundleID.lowercased(): return { feeds, _ in SwiftVMChannel.resolve(bundleFeeds: feeds) }
         case AdGuardChannel.bundleID.lowercased():
             return { _, strings in AdGuardChannel.resolve(bundleStrings: strings) }
+        case com_quark_desktop.bundleID:
+            // The full-package endpoint serves stable. Only a bundle carrying
+            // the vendor's stable marker is eligible for that recipe.
+            return { _, strings in
+                ResolvedChannel(channel: strings["updatech"] == "stable" ? .stable : .undetermined)
+            }
         case OpenScreenSharingChannel.bundleID.lowercased():
             return { _, _ in OpenScreenSharingChannel.resolveCurrent() }
         case AirBuildChannel.bundleID.lowercased():

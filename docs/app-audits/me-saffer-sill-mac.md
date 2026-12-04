@@ -13,7 +13,7 @@
 | 渠道 | Sparkle | Homebrew | MAS | GitHub | VendorProbe |
 |---|---|---|---|---|---|
 | Stable | — | ✓ 厂商 tap 的收据由通用源识别 | — | ✓ 识别已知稳定版，逐版本标签 | — |
-| Nightly | — | — | — | 固定 tag 提供 ZIP 和发布说明 | △ 有包内标记的构建 |
+| Nightly | — | — | — | 固定 tag 提供 ZIP 和发布说明 | ✓ 有包内标记的构建，一键 |
 
 官网和 GitHub 安装的稳定版由 GitHub Releases 源检查。厂商 tap 的 Caskroom 收据仍管理稳定版；若 Sill 自己在原位置换成带标记的 nightly，稳定版 tap 让位给 nightly probe。
 

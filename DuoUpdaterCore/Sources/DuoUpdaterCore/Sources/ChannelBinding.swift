@@ -688,8 +688,8 @@ public enum ChannelBinding {
         (OsaurusChannel.bundleID, OsaurusChannel.resolveCurrent()),
     ] + (CleanShotChannel.resolve(activationKey: CleanShotChannel.placeholderActivationKey)
         .map { [(CleanShotChannel.bundleID, $0)] } ?? [])
-    + ["preview", "snapshot"].compactMap { preference in
-        RexChannel.resolve(preference: preference)
+    + RexChannel.knownFeeds.compactMap { feed in
+        RexChannel.resolve(preference: nil, declaredFeed: feed)
             .map { (bundleID: RexChannel.bundleID, resolved: $0) }
     }
     + [true, false].compactMap { flag in

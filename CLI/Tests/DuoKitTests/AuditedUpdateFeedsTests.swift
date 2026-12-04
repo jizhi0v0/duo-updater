@@ -78,7 +78,7 @@ import Testing
     }
 
     @Test func allCatalogURLsArePublicHTTPSWithoutCredentials() {
-        #expect(AuditedUpdateFeeds.entries.count == 98)
+        #expect(AuditedUpdateFeeds.entries.count == 102)
         for entry in AuditedUpdateFeeds.entries {
             let url: URL?
             if case .electron(let config) = entry.source {
@@ -154,7 +154,7 @@ import Testing
         let excludedDocuments = Set(AuditedUpdateFeeds.uncoveredRows.map(\.auditDocument))
 
         #expect(electronEntries.count == 14)
-        #expect(sparkleEntries.count == 84)
+        #expect(sparkleEntries.count == 88)
         #expect(electronDocuments == electronRows)
         #expect(sparkleDocuments.isDisjoint(with: excludedDocuments))
         #expect(sparkleDocuments.union(excludedDocuments) == sparkleRows)
@@ -193,11 +193,12 @@ import Testing
         }
     }
 
-    @Test func rexInventoryCoversBothBindingFeeds() {
+    @Test func rexInventoryCoversUniversalAndArm64Feeds() {
         let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == "com.superlogical.rex" }
         let bindings = ChannelBinding.feedVerificationCases.filter { $0.bundleID == "com.superlogical.rex" }
         #expect(Set(entries.map(\.recipeID)) == [
-            "sparkle:com.superlogical.rex:preview", "sparkle:com.superlogical.rex:snapshot",
+            "sparkle:com.superlogical.rex:stable", "sparkle:com.superlogical.rex:preview", "sparkle:com.superlogical.rex:snapshot",
+            "sparkle:com.superlogical.rex:stable:universal", "sparkle:com.superlogical.rex:preview:universal", "sparkle:com.superlogical.rex:snapshot:universal",
         ])
         for entry in entries {
             #expect(bindings.contains {

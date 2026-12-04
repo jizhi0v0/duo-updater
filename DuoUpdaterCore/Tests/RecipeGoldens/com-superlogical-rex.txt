@@ -17,11 +17,11 @@ githubChannelProofs = Dictionary(count: 0)
 
 bindingProofs = Dictionary(count: 2)
 bindingProofs[ChannelProofKey(bundleID: "com.superlogical.rex", channel: .nightly)] = .recipeAnchor(_:in:)
-bindingProofs[ChannelProofKey(bundleID: "com.superlogical.rex", channel: .nightly)].0 = "\\Ahttps://blob\\.superlogical\\.com/public/rex-app/snapshot-arm64/appcast\\.xml\\z"
+bindingProofs[ChannelProofKey(bundleID: "com.superlogical.rex", channel: .nightly)].0 = "\\Ahttps://blob\\.superlogical\\.com/public/rex-app/snapshot(?:-arm64)?/appcast\\.xml\\z"
 bindingProofs[ChannelProofKey(bundleID: "com.superlogical.rex", channel: .nightly)].in = Set(count: 1)
 bindingProofs[ChannelProofKey(bundleID: "com.superlogical.rex", channel: .nightly)].in{0} = "feedOverride"
 bindingProofs[ChannelProofKey(bundleID: "com.superlogical.rex", channel: .preview)] = .recipeAnchor(_:in:)
-bindingProofs[ChannelProofKey(bundleID: "com.superlogical.rex", channel: .preview)].0 = "\\Ahttps://blob\\.superlogical\\.com/public/rex-app/preview-arm64/appcast\\.xml\\z"
+bindingProofs[ChannelProofKey(bundleID: "com.superlogical.rex", channel: .preview)].0 = "\\Ahttps://blob\\.superlogical\\.com/public/rex-app/preview(?:-arm64)?/appcast\\.xml\\z"
 bindingProofs[ChannelProofKey(bundleID: "com.superlogical.rex", channel: .preview)].in = Set(count: 1)
 bindingProofs[ChannelProofKey(bundleID: "com.superlogical.rex", channel: .preview)].in{0} = "feedOverride"
 

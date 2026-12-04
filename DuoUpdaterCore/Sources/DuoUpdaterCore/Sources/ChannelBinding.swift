@@ -446,6 +446,11 @@ public enum ChannelBinding {
         bundleURL: URL? = nil, bounded: BoundedBlockingWork
     ) -> ResolvedChannel? {
         guard let id = bundleID?.lowercased(), let resolver = resolver(for: id, bundleURL: bundleURL) else { return nil }
+        if id == com_quark_desktop.bundleID {
+            // The scanner already read updatech. Resolve it here so a timeout
+            // cannot fall back to inferring stable from a numeric version.
+            return resolver(bundleFeeds, bundleStrings)
+        }
         let resolved = bounded.run(key: id, timeout: resolveTimeout) { resolver(bundleFeeds, bundleStrings) } ?? nil
         if resolved == nil, bundleURL != nil, id == net_tunnelblick_tunnelblick.bundleID {
             return ResolvedChannel(channel: .undetermined)

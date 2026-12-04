@@ -55,4 +55,15 @@ import Testing
         #expect(ChannelBinding.resolve(bundleID: "com.quark.clouddrive.desktop",
                                        bundleStrings: ["updatech": "stable"]) == nil)
     }
+
+    @Test func unavailableBlockingReadsCannotDropTheBundleChannel() {
+        let bounded = BoundedBlockingWork(label: "test")
+        bounded.mark("com.quark.desktop", stuck: true)
+        #expect(ChannelBinding.resolve(bundleID: "com.quark.desktop",
+                                       bundleStrings: ["updatech": "stable"],
+                                       bounded: bounded)?.channel == .stable)
+        #expect(ChannelBinding.resolve(bundleID: "com.quark.desktop",
+                                       bundleStrings: ["updatech": "beta"],
+                                       bounded: bounded)?.channel == .undetermined)
+    }
 }

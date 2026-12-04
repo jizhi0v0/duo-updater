@@ -209,7 +209,13 @@ public enum SparkleFeedCatalog {
         /// one address per channel. This table's ids never have that third
         /// part, so the two kinds cannot share an id.
         public var recipeID: String {
-            resolution.map { "feed:\(bundleID):\($0.channel.rawValue)" } ?? "feed:\(bundleID)"
+            guard let resolution else { return "feed:\(bundleID)" }
+            let id = "feed:\(bundleID):\(resolution.channel.rawValue)"
+            // The original Rex IDs carry the arm64 feeds' baseline and issue history.
+            if bundleID == RexChannel.bundleID, RexChannel.universalFeeds.contains(feed) {
+                return id + ":universal"
+            }
+            return id
         }
     }
 

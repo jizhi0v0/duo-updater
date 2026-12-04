@@ -50,6 +50,10 @@ import Foundation
             "feed:com.qvacua.VimR:stable",
             "feed:com.superlogical.rex:nightly",
             "feed:com.superlogical.rex:preview",
+            "feed:com.superlogical.rex:stable",
+            "feed:com.superlogical.rex:stable:universal",
+            "feed:com.superlogical.rex:preview:universal",
+            "feed:com.superlogical.rex:nightly:universal",
             "feed:studio.fireball.OneSwitch:beta",
             "feed:studio.fireball.OneSwitch:stable",
         ], "swept: \(ids.sorted())")
@@ -67,8 +71,9 @@ import Foundation
         let ids = cases.map(\.recipeID)
         #expect(ids.count == Set(ids).count, "duplicate ids: \(ids)")
         for entry in cases {
+            let suffix = entry.bundleID == RexChannel.bundleID && RexChannel.universalFeeds.contains(entry.feed) ? ":universal" : ""
             #expect(entry.recipeID
-                == "feed:\(entry.bundleID):\(entry.resolution?.channel.rawValue ?? "?")")
+                == "feed:\(entry.bundleID):\(entry.resolution?.channel.rawValue ?? "?")\(suffix)")
         }
         let catalog = Set(SparkleFeedCatalog.verificationCases.map(\.recipeID))
         #expect(catalog.isDisjoint(with: ids))
@@ -82,9 +87,8 @@ import Foundation
     /// not swept — and the exclusion is not inert.
     ///
     /// Mutation: exclude by something wider than the bundle id. A feed then
-    /// drops out of the sweep. (Folding by id alone instead of id and address
-    /// is NOT caught today: no app hands out two addresses for one channel, so
-    /// the two folds agree on every current input.)
+    /// drops out of the sweep. (Rex exposes two architectures for each channel.
+    /// Each address must have its own baseline identity.)
     @Test func everyFeedOverrideIsSweptOrExcused() {
         for binding in ChannelBinding.allResolutions {
             guard let feed = binding.resolved.feedOverride else { continue }

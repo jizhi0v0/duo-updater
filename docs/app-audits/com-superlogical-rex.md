@@ -3,16 +3,20 @@
 ## 基本信息
 
 Rex 的 macOS 客户端通过 [Superlogical](https://www.superlogical.com/rex/docs/installation)
-分发。Preview 和 Bleeding Edge 都使用 `com.superlogical.rex`，Team ID
-`AG92C3PT77`。观测的两个 DMG 都是 arm64，最低 macOS 15.0，内含 Sparkle，
-并在 Info.plist 声明 `SURequireSignedFeed` 和相同的 `SUPublicEDKey`。
+分发。Universal 与 arm64 单架构包的客户端 Bundle ID 均为 `com.superlogical.rex`，
+Team ID 均为 `AG92C3PT77`。两类包使用同一 Sparkle 公钥，并要求签名 feed。
+内嵌 Server 的 Bundle ID 为 `com.superlogical.rex.server`。Server Channel 中的
+Bundled、Snapshot、Preview、Stable 属于独立的服务端设置。
 
 ## Channel 详情
 
-| Rex 设置 | Defaults 值 | Duo Updater | Sparkle feed |
-|---|---|---|---|
-| Preview | `preview` | Preview | [preview-arm64](https://blob.superlogical.com/public/rex-app/preview-arm64/appcast.xml) |
-| Bleeding Edge（Snapshot） | `snapshot` | Nightly | [snapshot-arm64](https://blob.superlogical.com/public/rex-app/snapshot-arm64/appcast.xml) |
+以下均为客户端 feed，路径相对于 `https://blob.superlogical.com/public/rex-app/`。
+
+| Update Channel | RexAppUpdateChannel | Duo Updater | Universal | arm64 |
+|---|---|---|---|---|
+| Stable | `stable` | Stable | `stable/appcast.xml` | `stable-arm64/appcast.xml` |
+| Preview | `preview` | Preview | `preview/appcast.xml` | `preview-arm64/appcast.xml` |
+| Snapshot | `snapshot` | Nightly | `snapshot/appcast.xml` | `snapshot-arm64/appcast.xml` |
 
 设置位于 [General → App Version](https://www.superlogical.com/rex/docs/reference/mac-settings)。
 `defaults read com.superlogical.rex RexAppUpdateChannel` 可读取当前选择。
@@ -21,7 +25,7 @@ Rex 的 macOS 客户端通过 [Superlogical](https://www.superlogical.com/rex/do
 
 ## 更新检测与更新说明
 
-两条 appcast 均为签名 XML，观察到的条目均无 `sparkle:channel` 和增量包。
+早期两条 arm64 appcast 均为签名 XML，观察到的条目均无 `sparkle:channel` 和增量包。
 通用 Sparkle 源按 `sparkle:version` 对比 `CFBundleVersion`。例如 Preview
 2061 与 Snapshot 2104 的营销版本均为 0.1.0。若已在 2104，切回
 Preview 后不会退回较旧的 2061。
@@ -53,14 +57,17 @@ Duo Updater 按既有自动更新策略将运行中的 Rex 从 2061 更新到 21
 
 ## 夜扫覆盖
 
-- Feed：`feed:com.superlogical.rex:preview` 与
-  `feed:com.superlogical.rex:nightly`，由 `ChannelBinding` 枚举。
-- 安装包：`sparkle:com.superlogical.rex:preview` 与
-  `sparkle:com.superlogical.rex:snapshot`，由 `AuditedUpdateFeeds` 枚举。
-  2026-11-24 运行 `duo verify-install --only com.superlogical.rex`，
-  两份归档首次验证均为 `ok`。
+每个包型的三个渠道都有 feed 和安装包巡检。arm64 保留原有标识；Universal 的标识带
+`:universal` 后缀。2026-12-04 运行 `duo verify-install --only com.superlogical.rex`，
+六项归档的签名和身份检查均通过。
 
 ## 如何复验
+
+2026-12-04，在 macOS 27.2 arm64 VM 的 Rex 1.0.0 (2275) Universal 包中，通过
+General → Update Channel 实切三轨。观察到偏好依次对应上表；Duo Updater 在 Stable
+和 Preview 均报已最新，在 Snapshot 报可升至 1.0.1 (2280)。对真实 arm64 单架构
+2275 包，用相同偏好验证，三次检查分别采用对应的 `-arm64` feed，版本判断相同。
+本轮核对渠道、更新检查与归档，未执行安装替换。
 
 2026-11-24 核对 Preview 0.1.0 (2061) 和 Snapshot 0.1.0 (2104) 真包，
 两包的 `RexReleaseChannel` 与各自 Info.plist 的 `SUFeedURL` 一致。

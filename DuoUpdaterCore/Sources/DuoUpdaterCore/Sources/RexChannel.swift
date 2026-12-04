@@ -3,8 +3,16 @@ import Foundation
 enum RexChannel {
     static let bundleID = "com.superlogical.rex"
     static let preferenceKey = "RexAppUpdateChannel"
-    static let previewFeed = URL(string: "https://blob.superlogical.com/public/rex-app/preview-arm64/appcast.xml")!
-    static let snapshotFeed = URL(string: "https://blob.superlogical.com/public/rex-app/snapshot-arm64/appcast.xml")!
+    static let armStableFeed = URL(string: "https://blob.superlogical.com/public/rex-app/stable-arm64/appcast.xml")!
+    static let armPreviewFeed = URL(string: "https://blob.superlogical.com/public/rex-app/preview-arm64/appcast.xml")!
+    static let armSnapshotFeed = URL(string: "https://blob.superlogical.com/public/rex-app/snapshot-arm64/appcast.xml")!
+
+    static let stableFeed = URL(string: "https://blob.superlogical.com/public/rex-app/stable/appcast.xml")!
+    static let previewFeed = URL(string: "https://blob.superlogical.com/public/rex-app/preview/appcast.xml")!
+    static let snapshotFeed = URL(string: "https://blob.superlogical.com/public/rex-app/snapshot/appcast.xml")!
+    static let armFeeds: Set<URL> = [armStableFeed, armPreviewFeed, armSnapshotFeed]
+    static let universalFeeds: Set<URL> = [stableFeed, previewFeed, snapshotFeed]
+    static let knownFeeds = armFeeds.union(universalFeeds)
 
     static func resolveCurrent(declaredFeed: URL?) -> ResolvedChannel? {
         CFPreferencesAppSynchronize(bundleID as CFString)
@@ -13,24 +21,21 @@ enum RexChannel {
     }
 
     static func resolve(preference: String?, declaredFeed: URL? = nil) -> ResolvedChannel? {
-        // Bind the two observed feeds. Leave other feeds to Sparkle's normal dispatch.
-        if let declaredFeed, declaredFeed != previewFeed, declaredFeed != snapshotFeed {
-            return nil
-        }
-
-        // The watcher has no bundle metadata. Keep an absent preference
-        // distinct from either explicit choice so it can observe every toggle.
+        if let declaredFeed, !knownFeeds.contains(declaredFeed) { return nil }
+        let armOnly = declaredFeed.map(armFeeds.contains) ?? false
+        let feed: URL
         switch preference {
-        case "preview":
-            return ResolvedChannel(channel: .preview, feedOverride: previewFeed)
-        case "snapshot":
-            return ResolvedChannel(channel: .nightly, feedOverride: snapshotFeed)
+        case "stable": feed = armOnly ? armStableFeed : stableFeed
+        case "preview": feed = armOnly ? armPreviewFeed : previewFeed
+        case "snapshot": feed = armOnly ? armSnapshotFeed : snapshotFeed
         default:
-            switch declaredFeed {
-            case previewFeed: return ResolvedChannel(channel: .preview, feedOverride: previewFeed)
-            case snapshotFeed: return ResolvedChannel(channel: .nightly, feedOverride: snapshotFeed)
-            default: return nil
-            }
+            guard let declaredFeed else { return nil }
+            feed = declaredFeed
+        }
+        switch feed {
+        case stableFeed, armStableFeed: return ResolvedChannel(channel: .stable, feedOverride: feed)
+        case previewFeed, armPreviewFeed: return ResolvedChannel(channel: .preview, feedOverride: feed)
+        default: return ResolvedChannel(channel: .nightly, feedOverride: feed)
         }
     }
 }

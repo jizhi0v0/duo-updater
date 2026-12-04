@@ -8,7 +8,7 @@ public enum RexChangelog {
         guard result.app.bundleID?.lowercased() == RexChannel.bundleID,
               !result.app.isMASApp, result.remote?.sourceName == "Sparkle",
               let feed = result.app.sparkleFeedURL,
-              feed == RexChannel.previewFeed || feed == RexChannel.snapshotFeed
+              RexChannel.knownFeeds.contains(feed)
         else { return nil }
         return feed
     }

@@ -79,6 +79,41 @@ import DuoUpdaterCore
         }
     }
 
+    @Test func anExplicitTokenSkipsSavedCredentialsAndLegacyMigration() async {
+        let scratch = ScratchDefaults("github-sign-in-runtime-token")
+        defer { scratch.clear() }
+        scratch.defaults.set(false, forKey: GitHubToken.usesCLIKey)
+        scratch.defaults.set("token-from-the-plist", forKey: GitHubToken.legacyDefaultsKey)
+
+        await withEnvironmentToken {
+            let settings = await Settings.load(
+                defaults: scratch.defaults, githubTokenOverride: "token-for-this-run",
+                keychain: { account in
+                    Issue.record("Unexpected Keychain read for \(account)")
+                    return "token-from-keychain"
+                }, store: { _, _ in Issue.record("Unexpected Keychain write") })
+            #expect(settings.githubToken == "token-for-this-run")
+            #expect(settings.alcove == nil)
+            #expect(scratch.defaults.string(forKey: GitHubToken.legacyDefaultsKey) == "token-from-the-plist")
+            #expect(await CLITools.vendorUpdatersGetOurToken() == true)
+        }
+    }
+
+    @Test func onlyTheNamedVariableIsUsedAndFailuresDoNotEchoItsName() throws {
+        let environment = ["MY_TOKEN": " token-for-this-run \n", "GH_TOKEN": "other-token", "EMPTY": " "]
+        #expect(try Settings.githubToken(fromEnvironmentVariable: nil, environment: environment) == nil)
+        #expect(try Settings.githubToken(fromEnvironmentVariable: "MY_TOKEN", environment: environment)
+            == "token-for-this-run")
+        for name in ["EMPTY", "accidentally-pasted-token-value"] {
+            do {
+                _ = try Settings.githubToken(fromEnvironmentVariable: name, environment: environment)
+                Issue.record("Expected a usage error")
+            } catch let error as UsageError {
+                #expect(error.description == "--github-token-env needs the name of a non-empty environment variable")
+            }
+        }
+    }
+
     /// `duo verify` never loads settings, so `main` applies the switch alone.
     /// Mutation: make `configureGitHubSignIn(defaults:)` do nothing.
     @Test func theSwitchAloneIsAppliedWithoutLoadingSettings() async {

@@ -132,8 +132,22 @@ public struct Settings: Sendable {
         GitHubToken.setUsesCLI(usesGitHubCLI(from: defaults))
     }
 
-    public static func load() async -> Settings {
+    /// Resolve a token from the named environment variable. Errors omit both
+    /// the value and the name in case the caller supplied a token as an argument.
+    public static func githubToken(
+        fromEnvironmentVariable name: String?,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) throws -> String? {
+        guard let name else { return nil }
+        guard let token = environment[name]?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !token.isEmpty
+        else { throw UsageError("--github-token-env needs the name of a non-empty environment variable") }
+        return token
+    }
+
+    public static func load(githubTokenOverride: String? = nil) async -> Settings {
         await load(defaults: UserDefaults(suiteName: suiteName) ?? .standard,
+                   githubTokenOverride: githubTokenOverride,
                    keychain: { Keychain.string(account: $0) },
                    store: { Keychain.set($0, account: $1) })
     }
@@ -142,7 +156,8 @@ public struct Settings: Sendable {
     /// value then account) injected for tests. `store` has no default: a test that
     /// forgot it would write the user's real Keychain.
     static func load(
-        defaults: UserDefaults, keychain: (String) -> String?, store: (String, String) -> Void
+        defaults: UserDefaults, githubTokenOverride: String? = nil,
+        keychain: (String) -> String?, store: (String, String) -> Void
     ) async -> Settings {
         let strategy = defaults.string(forKey: UpdateSettings.appStoreUpdateStrategyKey)
             .flatMap(AppStoreUpdateStrategy.init(rawValue:)) ?? .full
@@ -155,7 +170,9 @@ public struct Settings: Sendable {
         // (absent reads as on, as there).
         // An old plaintext copy in the defaults is moved to the Keychain here, as
         // the app does at launch: the one write `duo` makes to these settings.
-        let explicit = GitHubToken.storedToken(defaults: defaults, read: keychain, write: store)
+        // A supplied token makes this a run with its own credentials. Skip
+        // Keychain access and migration, which can prompt on a fresh VM build.
+        let explicit = githubTokenOverride ?? GitHubToken.storedToken(defaults: defaults, read: keychain, write: store)
         let usesCLI = usesGitHubCLI(from: defaults)
         // And the same two values to the Core globals the app sets from
         // `Preferences`: `ChangelogService.gitHubToken()` — what the uv, bun and
@@ -163,8 +180,15 @@ public struct Settings: Sendable {
         GitHubToken.setUsesCLI(usesCLI)
         ChangelogService.setExplicitGitHubToken(explicit)
         let githubToken = await GitHubToken.resolve(explicit: explicit, usesCLI: usesCLI)
-        let licenseKey = keychain("alcove-license-key") ?? ""
-        let instanceID = keychain("alcove-instance-id") ?? ""
+        let alcove: AlcoveUpdateSource.Credentials?
+        if githubTokenOverride == nil {
+            let licenseKey = keychain("alcove-license-key") ?? ""
+            let instanceID = keychain("alcove-instance-id") ?? ""
+            alcove = licenseKey.isEmpty || instanceID.isEmpty
+                ? nil : AlcoveUpdateSource.Credentials(licenseKey: licenseKey, instanceID: instanceID)
+        } else {
+            alcove = nil
+        }
 
         return Settings(
             updateSettings: UpdateSettings(
@@ -191,10 +215,7 @@ public struct Settings: Sendable {
             testFlightDetection: testFlightDetection(from: defaults),
             keepBackups: UpdateSettings.keepBackups(in: defaults),
             githubToken: githubToken,
-            alcove: licenseKey.isEmpty || instanceID.isEmpty
-                ? nil
-                : AlcoveUpdateSource.Credentials(
-                    licenseKey: licenseKey, instanceID: instanceID))
+            alcove: alcove)
     }
 
     /// Whether a check should spend a request on this app. Only outright ignore

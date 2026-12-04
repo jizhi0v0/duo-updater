@@ -46,7 +46,7 @@ public struct Args {
     /// `ArgParserTests` derives both directions from the sources instead.
     static let valueFlags: Set<String> = [
         "triage", "budget",
-        "only", "route", "max-concurrency", "source",
+        "only", "route", "max-concurrency", "source", "github-token-env",
         "baseline", "report", "markdown", "out", "max-calls", "identities", "findings",
         "worktree", "issue", "recipe",
         "model", "variant",

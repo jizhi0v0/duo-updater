@@ -166,7 +166,9 @@ public struct Changelog: Codable, Sendable, Hashable {
     ///   so cached notes that omit the newest release are fetched again.
     /// - 24: VMPal's macOS blog replaces the old list and publishes different
     ///   notes for already cached releases such as 0.36.
-    public static let parserGeneration = 24
+    /// - 25: Antigravity App and IDE keep the official section headings in
+    ///   their release notes, including for previously cached versions.
+    public static let parserGeneration = 25
 
     public let entries: [Entry]
 

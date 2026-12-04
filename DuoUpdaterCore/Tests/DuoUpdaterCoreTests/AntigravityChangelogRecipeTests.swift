@@ -26,13 +26,20 @@ import Foundation
         #expect(newest.date == "September 30, 2026")
         #expect(newest.title
             == "Message subagents directly, export Markdown as PDF, and conversation-only undo")
-        // Lead paragraph first, then both disclosure lists in document order; the
-        // "Improvements" / "Fixes" labels are not items.
-        #expect(newest.items.count == 5)
+        // Keep the lead paragraph and both groups in document order.
+        try #require(newest.items.count == 5)
         #expect(newest.items.first?.hasPrefix("You can now send messages straight to a subagent") == true)
         #expect(newest.items.last
             == "Fixed an issue where custom agents ignored your global and project rules.")
-        #expect(!newest.items.contains { $0.hasPrefix("Improvements") || $0.hasPrefix("Fixes") })
+        #expect(newest.content == [
+            .note(newest.items[0]),
+            .heading("Improvements"),
+            .note(newest.items[1]),
+            .note(newest.items[2]),
+            .heading("Fixes"),
+            .note(newest.items[3]),
+            .note(newest.items[4]),
+        ])
     }
 
     @Test func theIDEReadsOnlyTheIDEPanel() throws {
@@ -45,8 +52,15 @@ import Foundation
         // fixture was fetched — confirmation that the page's `ide` panel covers the
         // IDE, not only the hub.
         #expect(changelog.entries.map(\.version) == ["2.5.5"])
-        #expect(changelog.entries.first?.date == "August 13, 2026")
-        #expect(changelog.entries.first?.items.count == 3)
+        let newest = try #require(changelog.entries.first)
+        #expect(newest.date == "August 13, 2026")
+        try #require(newest.items.count == 3)
+        #expect(newest.content == [
+            .note(newest.items[0]),
+            .heading("Fixes"),
+            .note(newest.items[1]),
+            .note(newest.items[2]),
+        ])
     }
 
     /// The two products' version lines are unrelated (2.19.1 against 2.5.5), so a

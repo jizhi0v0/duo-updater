@@ -23,6 +23,7 @@ public enum Install {
         public var dryRun = false
         public var assumeYes = false
         public var json = false
+        public var githubTokenOverride: String?
         /// Narrow the batch to updates that would take these routes. Empty means
         /// all of them.
         ///
@@ -122,7 +123,7 @@ public enum Install {
             return 2
         }
 
-        let settings = await Settings.load()
+        let settings = await Settings.load(githubTokenOverride: options.githubTokenOverride)
         // What an earlier `duo` or app process killed mid-install left behind:
         // cleaned up, and each app it left missing or broken reported, with the
         // way back. Before the rollback sweep below, which keeps those apps'

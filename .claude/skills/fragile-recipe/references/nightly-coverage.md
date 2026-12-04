@@ -48,6 +48,22 @@ fields from a newer sibling product or channel.
 
 ## Verify before claiming coverage
 
+For a GitHub-backed release, use any GitHub token already authorized for the
+onboarding run before the first live check. Put it in the verification
+process's environment, including in the VM if verification runs there.
+`duo check`, `duo install`, `duo verify` and `duo verify-install` accept
+`--github-token-env <name>`. For example, use
+`duo check Sill --github-token-env GH_TOKEN` when the value is in `GH_TOKEN`.
+The named token is used for that invocation, and
+`check` and `install` skip loading saved credentials, including the Alcove
+licence. This avoids Keychain prompts during onboarding QA. When no token is
+available, begin anonymously and distinguish a rate limit from a broken recipe.
+
+Use a trusted VM transport and scope the credential to the test process. If the
+transport needs a temporary file, restrict access to its owner and remove the
+host and guest copies as soon as the guest has loaded it. Keep the value out of
+command arguments, logs, audit evidence and PR text.
+
 1. Keep the existing functional verification. `verify-install` only downloads and
    inspects; it does not replace old-to-new one-click installation evidence.
 2. Run the relevant inventory tests (`AuditedUpdateFeedsTests` in the CLI package

@@ -44,6 +44,13 @@ import Testing
         #expect(args.unrecognised() == nil)
     }
 
+    @Test func githubTokenFlagTakesAnEnvironmentVariableName() {
+        let args = self.args("check", "--github-token-env", "GH_TOKEN", "Sill")
+        #expect(args.value("github-token-env") == "GH_TOKEN")
+        #expect(args.operands == ["Sill"])
+        #expect(args.unrecognised() == nil)
+    }
+
     /// Both spellings of the same slip. `--only --samples` is the nastier one:
     /// it used to bind `--samples` as the value, so the sweep ran scoped to a
     /// bundle id no recipe has and the sample dump silently never happened.

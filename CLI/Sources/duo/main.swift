@@ -84,6 +84,9 @@ list / check options:
                       testflight. `check` only — `list` asks no source, so it has
                       nothing to filter on. Leaves the command-line tools out:
                       none of them has a source by these names.
+  --github-token-env <name>
+                      Use a GitHub token from this environment variable for this
+                      command. Skips saved credentials. Available for check.
 
   Both read the menu-bar app's own settings — same sources, same order, same
   ignore and skip lists — so a disagreement between duo and the app is a bug.
@@ -105,6 +108,9 @@ install options:
   --dry-run           Print the plan and stop. Exits 1 if there is work.
   --yes               Don't ask. Required when stdin isn't a terminal, so a
                       script never has consent assumed for it.
+  --github-token-env <name>
+                      Use a GitHub token from this environment variable for this
+                      command. Skips saved credentials.
   --route <names>     Only updates that would take these routes, comma-separated:
                       homebrew, installer, vendor, sparkle. A filter, NOT an
                       override — the route follows from the source, and forcing a
@@ -286,6 +292,8 @@ verify options:
                       what you need to re-derive a broken pattern.
   --no-installed      Don't cross-check against locally installed apps. Implied
                       on a machine where nothing is installed (i.e. CI).
+  --github-token-env <name>
+                      Use a GitHub token from this environment variable.
   --baseline <path>   Read and update the run-to-run baseline (version history,
                       failure streaks, issue numbers). Without it every sweep is
                       judged in isolation and nothing is remembered.
@@ -310,6 +318,8 @@ verify-install options:
                       Electron feed is
                       resolved and, unless left out as unchanged (see
                       --full), downloaded; meant for a hosted runner.
+  --github-token-env <name>
+                      Use a GitHub token from this environment variable.
   --report <path>     Write the results as JSON.
   --markdown <path>   Write a summary as Markdown.
   --identities <path> Read and update what each installer was when first seen:
@@ -439,6 +449,14 @@ guard let args = Args(CommandLine.arguments) else {
 // them are deliberately two steps so that a typo costs nothing.
 let run: @Sendable () async -> Int32
 
+func suppliedGitHubToken(_ variable: String?) -> String? {
+    do {
+        return try Settings.githubToken(fromEnvironmentVariable: variable)
+    } catch {
+        die(String(describing: error), code: 2)
+    }
+}
+
 switch args.subcommand {
 case "list", "check":
     var options = Check.Options()
@@ -449,6 +467,9 @@ case "list", "check":
     // `list` is the offline inventory, so "everything" is the only sensible
     // default; `check` shows what needs doing unless asked for the rest.
     options.checkForUpdates = (args.subcommand == "check")
+    if options.checkForUpdates {
+        options.githubTokenOverride = suppliedGitHubToken(args.value("github-token-env"))
+    }
     options.all = args.has("all") || args.subcommand == "list"
     options.sources = args.list("source")
     // `list` never asks a source anything, so every row's source is unknown and
@@ -472,6 +493,7 @@ case "install":
     options.dryRun = args.has("dry-run")
     options.assumeYes = args.has("yes")
     options.json = args.has("json")
+    options.githubTokenOverride = suppliedGitHubToken(args.value("github-token-env"))
     switch Install.routes(named: args.list("route")) {
     case .success(let routes): options.routes = routes
     case .failure(let failure): die(failure.description, code: 2)
@@ -667,6 +689,7 @@ case "verify":
         break
     }
     var options = VerifyOptions()
+    options.githubToken = suppliedGitHubToken(args.value("github-token-env"))
     options.only = (args.value("only") ?? "")
         .split(separator: ",")
         .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -685,10 +708,14 @@ case "verify":
     options.baselinePath = args.value("baseline").map { URL(fileURLWithPath: $0) }
     options.jsonPath = args.value("report").map { URL(fileURLWithPath: $0) }
     options.markdownPath = args.value("markdown").map { URL(fileURLWithPath: $0) }
-    run = { [options] in await Verify.run(options) }
+    run = { [options] in
+        if let token = options.githubToken { ChangelogService.setExplicitGitHubToken(token) }
+        return await Verify.run(options)
+    }
 
 case "verify-install":
     var options = InstallVerifyOptions()
+    options.githubToken = suppliedGitHubToken(args.value("github-token-env"))
     options.only = (args.value("only") ?? "")
         .split(separator: ",")
         .map { $0.trimmingCharacters(in: .whitespaces) }

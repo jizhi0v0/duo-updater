@@ -10,6 +10,7 @@ public enum Check {
     public struct Options: Sendable {
         public var queries: [String] = []
         public var json = false
+        public var githubTokenOverride: String?
         /// Show every app, not just the ones with an update. Implied by `list`.
         public var all = false
         /// Include apps the user ignored or whose offered version they skipped.
@@ -219,7 +220,7 @@ public enum Check {
     }
 
     public static func run(_ options: Options) async -> Int32 {
-        let settings = await Settings.load()
+        let settings = await Settings.load(githubTokenOverride: options.githubTokenOverride)
         // Before the scan, not just before the check. `AppScanner` reads the
         // TestFlight store too — that is where a bundle gets tagged
         // `isTestFlightApp`, and for a wrapped iPhone/iPad app the store is the

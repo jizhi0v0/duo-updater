@@ -1223,9 +1223,9 @@ private struct CLIToolReleaseNotesView: View {
             ContentUnavailableView {
                 Label("No release notes", systemImage: "doc.text.magnifyingglass")
             } description: {
-                if kind == .boat || kind == .amp {
+                if kind == .boat || kind == .amp || kind == .douyinOpenCLI {
                     // Boat's releases carry no notes at all (`BoatProvider`), nor
-                    // do Amp's several builds a day (`AmpProvider`).
+                    // do Amp's builds or the Douyin Open CLI distribution.
                     Text("\(kind.displayName) publishes no release notes.")
                 } else if case .bun = status.detail {
                     // bun's releases carry install commands; its notes are blog posts.

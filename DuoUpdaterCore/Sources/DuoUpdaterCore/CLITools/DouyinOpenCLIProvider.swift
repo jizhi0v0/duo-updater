@@ -171,6 +171,6 @@ public struct DouyinOpenCLIProvider: CLIToolProvider {
     }
 
     public func releaseNotes(for status: CLIToolStatus, force: Bool) async throws -> Changelog {
-        throw CLIToolReleaseNotesError.noSections
+        Changelog(entries: [])
     }
 }

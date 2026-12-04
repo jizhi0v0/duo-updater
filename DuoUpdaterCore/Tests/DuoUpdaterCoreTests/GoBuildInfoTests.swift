@@ -79,7 +79,7 @@ struct DouyinOpenCLIProviderTests {
         #expect(decode(version: "1.0.3" + String(repeating: " ", count: 4096)) == nil)
     }
 
-    @Test func olderOfficialInstallsPointToTheGuideWithoutAnExecutableCommand() async {
+    @Test func olderOfficialInstallsPointToTheGuideWithoutAnExecutableCommand() async throws {
         let path = "/fixture/it's a prefix/bin/douyin-open-cli"
         let install = DouyinOpenCLIInstall(path: path, version: NpmVersion("1.0.2"), source: .official)
         let status = DouyinOpenCLIProvider.status(install, latest: NpmVersion("1.0.3"))
@@ -89,6 +89,7 @@ struct DouyinOpenCLIProviderTests {
         #expect(status.commandToCopy == nil)
         #expect(!status.joinsUpdateAll)
         #expect(await DouyinOpenCLIProvider().update(status, progress: { _ in }) == .notOffered)
+        #expect(try await DouyinOpenCLIProvider().releaseNotes(for: status, force: false).entries.isEmpty)
         #expect(DouyinOpenCLIProvider.status(install, latest: NpmVersion("1.0.2")).state == .upToDate)
         #expect(DouyinOpenCLIProvider.status(install, latest: NpmVersion("1.0.1")).state == .ahead)
         #expect(DouyinOpenCLIProvider.status(install, latest: nil).withheld == .channelUnreadable)

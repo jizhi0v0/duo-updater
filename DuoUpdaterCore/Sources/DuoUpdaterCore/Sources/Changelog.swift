@@ -168,7 +168,9 @@ public struct Changelog: Codable, Sendable, Hashable {
     ///   notes for already cached releases such as 0.36.
     /// - 25: Antigravity App and IDE keep the official section headings in
     ///   their release notes, including for previously cached versions.
-    public static let parserGeneration = 25
+    /// - 26: FlyEnv keeps the prose-only release documents that were missing
+    ///   from the cached GitHub changelog.
+    public static let parserGeneration = 26
 
     public let entries: [Entry]
 

@@ -64,3 +64,7 @@ duo verify --only flyenv
 # VM 里：装 4.20.1，duo check 应报 4.20.1 → 4.20.2
 # 一键前后各跑一次：scutil --proxy、shasum /etc/hosts、ls /Library/LaunchDaemons
 ```
+
+### 2026-12-04 FlyEnv 4.21.1 长文发行说明（#2314）
+
+GitHub 仍正常提供 4.21.1 和 Apple Silicon ZIP。该版发行说明由三级编号标题和长段落组成，共有 26 行进入通用 prose 退路，超过其 12 行限制。更新历史和 GitHub 检查结果共享 Markdown 显示退路，传统项目符号发行说明继续走原路径。

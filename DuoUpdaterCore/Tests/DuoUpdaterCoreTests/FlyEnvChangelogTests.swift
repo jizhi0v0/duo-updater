@@ -17,7 +17,7 @@ import Testing
 
     @Test func readsTheReleaseBodiesAsStructuredMarkdown() throws {
         let r = try recipe()
-        #expect(r.structuredFormat == .gitHubReleases)
+        #expect(r.structuredFormat == .flyEnvReleases)
         #expect(r.source.absoluteString.contains("xpf0000/FlyEnv"))
     }
 
@@ -59,4 +59,40 @@ import Testing
         #expect(!entry.items.contains { $0.contains("Update Release Notes") })
         #expect(!entry.items.contains { $0.contains("This integration provides") })
     }
+    @Test func keepsLongProseNotesBesideOlderBulletReleases() throws {
+        let body = """
+        # **FlyEnv v4.21.1 Update Release Notes**
+
+        ## **🚀 New Features**
+
+        ### **1. Added NTP Server Plugin**
+
+        Run a local NTP server on Windows, macOS, or Linux to test how applications and devices behave at a particular time.
+
+        Install a server version through **Version Manager**.
+
+        ## **🛠️ Improvements & Bug Fixes**
+
+        ### **3. Fixed Podman Lists and Remote Machine Connections**
+
+        Podman now displays containers whose port data is returned as null.
+        """
+        let longBody = body + (1...13).map { "\n\nAdditional implementation detail \($0) for server testing." }.joined()
+        #expect(GitHubMarkdownParser.parse(body: longBody, version: "4.21.1", date: nil) == nil)
+
+        let releases: [[String: Any]] = [
+            ["tag_name": "v4.21.1", "prerelease": false, "draft": false, "body": longBody],
+            ["tag_name": "v4.21.0", "prerelease": false, "draft": false, "body": "- Global and Project Memories"],
+        ]
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: releases), as: UTF8.self)
+        let notes = try #require(ChangelogService.parse(try recipe(), body: json))
+        #expect(notes.entries.map(\.version) == ["4.21.1", "4.21.0"])
+        let markdown = try #require(notes.entries.first?.markdown)
+        #expect(markdown.contains("### **1. Added NTP Server Plugin**"))
+        #expect(markdown.contains("Additional implementation detail 13"))
+        #expect(!markdown.contains("FlyEnv v4.21.1 Update Release Notes"))
+        #expect(notes.entries.last?.items == ["Global and Project Memories"])
+        #expect(notes.entries.last?.markdown == nil)
+    }
+
 }

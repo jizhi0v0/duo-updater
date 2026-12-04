@@ -138,7 +138,7 @@ import Foundation
     /// 25 (Antigravity section headings) moves neither fixture. Pinned by
     /// `AntigravityChangelogRecipeTests`.
     @Test func pinnedGeneration() {
-        #expect(Changelog.parserGeneration == 25)
+        #expect(Changelog.parserGeneration == 26)
     }
 
     /// Stable (v4.3.6, bulleted): exercises `skipSections` — the `### Included

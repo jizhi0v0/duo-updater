@@ -488,6 +488,9 @@ public struct ChangelogRecipe: Codable, Sendable {
         /// Stable releases only: a prerelease is a track the user did not opt into,
         /// and unlike `zedGitHubReleases` this format carries no channel split.
         case gitHubReleases
+        /// FlyEnv's GitHub releases also carry long documents with numbered
+        /// headings and prose, rendered as Markdown when the bullet parser has no entry.
+        case flyEnvReleases
         /// Alcove's own changelog API, `api.tryalcove.com/changelog` — public and
         /// unauthenticated, unlike the license-gated update endpoint beside it.
         case alcoveChangelog

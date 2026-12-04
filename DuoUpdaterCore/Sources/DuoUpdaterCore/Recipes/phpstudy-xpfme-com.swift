@@ -1,6 +1,8 @@
 import Foundation
 
 enum phpstudy_xpfme_com {
+    static let slug = "xpf0000/FlyEnv"
+
     static let set = AppRecipeSet(
         family: "phpstudy-xpfme-com",
         changelogs: [
@@ -10,7 +12,8 @@ enum phpstudy_xpfme_com {
         // numbered `### **1. <title>**` subsections explained in prose, with
         // bullets under some of them. `GitHubMarkdownParser` handles arbitrary
         // headings and bullet styles (that is its hand-written-body half), and
-        // falls back to numbered lists when a body carries no top-level bullet.
+        // keeps its normal bullet path on older releases. The longer, prose-only
+        // release documents use the existing full Markdown renderer.
         // The tag is the version (`v4.20.2`), so no `tagPattern` is needed.
         ChangelogRecipe(
             bundleID: "phpstudy.xpfme.com",
@@ -18,7 +21,7 @@ enum phpstudy_xpfme_com {
             mode: .json,
             maxEntries: 20,
             channel: .stable,
-            structuredFormat: .gitHubReleases),
+            structuredFormat: .flyEnvReleases),
         ],
         githubRules: [
         // FlyEnv — Electron environment manager for PHP/Node/local servers, with
@@ -42,4 +45,14 @@ enum phpstudy_xpfme_com {
             installAssetPattern: #"^FlyEnv-[0-9]+(?:\.[0-9]+)+-arm64-mac\.zip$"#,
             installerKind: .zip),
         ])
+
+    static func proseReleaseNotes(body: String, version: String, date: String?) -> Changelog.Entry? {
+        let text = GitHubMarkdownParser.withoutEarlierReleases(
+            in: GitHubMarkdownParser.firstLanguage(of: body), version: version)
+        guard let markdown = AppcastMarkdownParser.renderableMarkdown(from: text, version: version),
+              markdown.range(of: #"(?m)^###[ \t]+\*\*[0-9]+\.[ \t]+\S"#, options: .regularExpression) != nil
+        else { return nil }
+        return Changelog.Entry(version: version, date: date,
+                               items: AppcastMarkdownParser.items(from: markdown), markdown: markdown)
+    }
 }

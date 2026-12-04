@@ -57,6 +57,12 @@ public enum StructuredChangelogDecoder {
                 body, channel: channel, maxEntries: maxEntries, skipSections: skipSections,
                 includesPromotedStable: includesPromotedStable, tagPattern: tagPattern,
                 ordersByPublishedDate: ordersByPublishedDate)
+        case .flyEnvReleases:
+            return decodeGitHubReleases(
+                body, channel: channel, maxEntries: maxEntries, skipSections: skipSections,
+                includesPromotedStable: includesPromotedStable, tagPattern: tagPattern,
+                ordersByPublishedDate: ordersByPublishedDate,
+                fallbackEntry: phpstudy_xpfme_com.proseReleaseNotes(body:version:date:))
         case .alcoveChangelog:
             return decodeAlcoveChangelog(body, maxEntries: maxEntries)
         case .notionPageChunk:
@@ -1077,7 +1083,8 @@ public enum StructuredChangelogDecoder {
         _ body: String, channel: ReleaseChannel? = nil, maxEntries: Int?,
         skipSections: [String] = [], includesPromotedStable: Bool = false,
         tagPattern: String? = nil, ordersByPublishedDate: Bool = false,
-        rewritingBody rewrite: ((_ body: String, _ version: String) -> String)? = nil
+        rewritingBody rewrite: ((_ body: String, _ version: String) -> String)? = nil,
+        fallbackEntry: ((_ body: String, _ version: String, _ date: String?) -> Changelog.Entry?)? = nil
     ) -> Changelog? {
         guard let data = body.data(using: .utf8),
               var releases = try? JSONDecoder().decode([GitHubRelease].self, from: data)
@@ -1128,10 +1135,10 @@ public enum StructuredChangelogDecoder {
             }
             guard !version.isEmpty else { continue }
             let date = isoDay(release.publishedAt)
-            guard let parsed = GitHubMarkdownParser.parse(
-                    body: rewrite?(raw, version) ?? raw, version: version, date: date,
-                    skipSections: skipSections),
-                  let entry = parsed.entries.first
+            let notes = rewrite?(raw, version) ?? raw
+            let parsed = GitHubMarkdownParser.parse(
+                body: notes, version: version, date: date, skipSections: skipSections)
+            guard let entry = parsed?.entries.first ?? fallbackEntry?(notes, version, date)
             else { continue }
             entries.append(entry)
             if let cap = maxEntries, entries.count >= cap { break }

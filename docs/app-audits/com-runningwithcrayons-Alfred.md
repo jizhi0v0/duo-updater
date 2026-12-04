@@ -56,3 +56,7 @@ offered 同一口径（build 号只出现在日期前那段文字里）。beta �
 - 夜扫用 `alfred5` 与 `alfred6` 区分同 Bundle ID、同渠道的两个版本代际。原 5.x 安装身份和基线随 recipe ID 改名保留。
 
 [官方迁移与授权说明](https://www.alfredapp.com/blog/tips-and-tricks/getting-started-with-alfred-6/) · [Homebrew cask 元数据](https://formulae.brew.sh/api/cask/alfred.json)
+
+### 2026-12-04 Alfred 6 归档格式变更（#2321、#2322）
+
+稳定和预览 plist 都给出 Alfred 6.0.5（3238）及同一份 `Alfred_6.0.5_3238.tar.xz`。归档可以由系统 tar 解包，内含 `com.runningwithcrayons.Alfred`，Team `XZZXE9SED4`，签名及 Gatekeeper 公证通过。夜扫继续使用 `vendor:com.runningwithcrayons.Alfred:stable:alfred6` 和 `vendor:com.runningwithcrayons.Alfred:beta:alfred6`。

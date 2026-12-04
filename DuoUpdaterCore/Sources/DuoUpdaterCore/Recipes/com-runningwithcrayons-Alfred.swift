@@ -112,7 +112,7 @@ enum com_runningwithcrayons_Alfred {
                 bundleID: AlfredChannel.bundleID,
                 requirement: .installedVersion(pattern: #"^6\."#),
                 reason: "install Alfred 6 separately and follow its Migration Assistant",
-                offering: #"^(?:Vendor:Alfred_6(?:\.[0-9]+)+_[0-9]+\.tar\.gz|Homebrew:alfred|Homebrew:alfred@prerelease)$"#),
+                offering: #"^(?:Vendor:Alfred_6(?:\.[0-9]+)+_[0-9]+\.tar\.(?:gz|xz)|Homebrew:alfred|Homebrew:alfred@prerelease)$"#),
             OneClickGate(
                 bundleID: AlfredChannel.bundleID,
                 requirement: .installedVersion(pattern: #"^[0-5]\."#),
@@ -120,6 +120,8 @@ enum com_runningwithcrayons_Alfred {
                 offering: #"^Vendor:Alfred_5(?:\.[0-9]+)+_[0-9]+\.tar\.gz$"#),
         ])
 
+    // The two Alfred 6 plists switched to .tar.xz. The existing tar installer
+    // also handles xz, so match both formats in the feed and the migration gate.
     private static func alfred6(channel: ReleaseChannel, feed: String) -> VendorProbeRecipe {
         VendorProbeRecipe(
             bundleID: AlfredChannel.bundleID,
@@ -130,7 +132,7 @@ enum com_runningwithcrayons_Alfred {
             changelogURL: URL(string: "https://www.alfredapp.com/changelog/"),
             install: VendorInstallSpec(
                 urlSource: .bodyPattern(
-                    #"<key>location</key>\s*<string>(https://cachefly\.alfredapp\.com/Alfred_6(?:\.[0-9]+)+_[0-9]+\.tar\.gz)</string>"#),
+                    #"<key>location</key>\s*<string>(https://cachefly\.alfredapp\.com/Alfred_6(?:\.[0-9]+)+_[0-9]+\.tar\.(?:gz|xz))</string>"#),
                 kind: .tarGz),
             channel: channel,
             variant: "alfred6",

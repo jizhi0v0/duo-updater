@@ -41,4 +41,21 @@ private let devonFreewareFixture = #"""
             == "https://download.devontechnologies.com/download/freeware/easyfind/5.0.2/EasyFind.app.zip")
         #expect(spec.kind == .zip)
     }
+    @Test func resolvesTheStandardDownloadFromTheDedicatedPage() throws {
+        let recipe = try self.recipe()
+        #expect(recipe.url.path == "/apps/freeware/easyfind")
+        #expect(recipe.downloadURL == recipe.url)
+        let body = #"""
+        <a href="https://download.devontechnologies.com/download/freeware/easyfind/6.0/EasyFind.app.zip">Standard</a>
+        <p>Version 6.0. Requires macOS Sequoia or later.</p>
+        """#
+        #expect(VendorProbeRecipe.extractVersion(from: body, pattern: recipe.versionPattern) == "6.0")
+        let install = try #require(recipe.install)
+        guard case .bodyPattern(let pattern) = install.urlSource else {
+            Issue.record("expected a body pattern"); return
+        }
+        #expect(VendorProbeRecipe.extractVersion(from: body, pattern: pattern)
+            == "https://download.devontechnologies.com/download/freeware/easyfind/6.0/EasyFind.app.zip")
+    }
+
 }

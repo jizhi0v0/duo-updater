@@ -43,10 +43,13 @@ enum now_typeless_desktop {
         // version a few days ahead of its date; that's fine — the changelog is
         // informational and the vendor probe still gates "update available" on the
         // GA electron-builder feed.
+        // The help page publishes selected major updates and currently ends at
+        // 2.12.0. A different newest entry re-enables the usual lag check.
         ChangelogRecipe(
             bundleID: "now.typeless.desktop",
             source: URL(string: "https://www.typeless.com/help/release-notes/macos")!,
             maxEntries: 12,
-            structuredFormat: .typelessReleaseNotes),
+            structuredFormat: .typelessReleaseNotes,
+            acknowledgedStaleEntry: "2.12.0"),
         ])
 }

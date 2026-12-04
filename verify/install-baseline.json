@@ -2157,14 +2157,14 @@
       "sweepsSinceComment" : 0
     },
     "install:vendor:app.getmoshi.desktop.tauri:stable" : {
-      "consecutiveActionable" : 46,
+      "consecutiveActionable" : 47,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 1167,
       "lastCommentedAt" : "2026-11-29T15:17:17Z",
       "lastSignature" : "inventoryEntryMissing: a previously trac",
       "previousSignature" : "inventoryEntryMissing: a previously trac",
-      "sweepsSinceComment" : 7
+      "sweepsSinceComment" : 8
     },
     "install:vendor:app.getmoshi.desktop:stable" : {
       "consecutiveActionable" : 0,
@@ -2896,10 +2896,9 @@
     },
     "install:vendor:com.tencent.inputmethod.wetype:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 1,
+      "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
-      "infraSince" : "2026-12-04T10:16:30Z",
-      "sweepsSinceComment" : 1
+      "sweepsSinceComment" : 0
     },
     "install:vendor:com.tencent.wechatdevtools:nightly" : {
       "consecutiveActionable" : 0,
@@ -3038,14 +3037,14 @@
       "sweepsSinceComment" : 0
     },
     "install:vendor:com.youqu.todesk.mac:stable" : {
-      "consecutiveActionable" : 22,
+      "consecutiveActionable" : 23,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 2201,
       "lastCommentedAt" : "2026-12-01T08:42:20Z",
       "lastSignature" : "install.content",
       "previousSignature" : "install.content",
-      "sweepsSinceComment" : 4
+      "sweepsSinceComment" : 5
     },
     "install:vendor:com.zarifpour.superconductor:nightly" : {
       "consecutiveActionable" : 0,
@@ -3465,5 +3464,5 @@
     }
   },
   "schemaVersion" : 1,
-  "updatedAt" : "2026-12-04T10:16:36Z"
+  "updatedAt" : "2026-12-04T20:44:29Z"
 }

@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.39] - 2026-12-04
+
+### Aggiunte
+
+- Cerca e installa gli aggiornamenti per Sill Stable e Nightly e per la versione stabile del browser Quark su Apple Silicon.
+- Segui gli aggiornamenti dell’installazione autonoma di Douyin Open CLI in Workbench e apri la guida ufficiale all’aggiornamento.
+- Passa un token GitHub a una singola esecuzione di `duo` con `--github-token-env`.
+
+### Modifiche
+
+- Rex per Mac segue il canale Stable, Preview o Snapshot selezionato in Rex, sia nella versione Universal sia in quella per Apple Silicon.
+
+### Correzioni
+
+- Gli aggiornamenti con un clic funzionano di nuovo per Alfred 6, Cursor ed EasyFind. L’aggiornamento attuale di Cursor installa Grok Build, il nuovo nome dell’app del produttore.
+- Le note di rilascio di Antigravity App e IDE mostrano i titoli originali delle sezioni. FlyEnv ora mostra le note di rilascio complete della versione 4.21.1.
+
 ## [0.5.38] - 2026-12-03
 
 ### Aggiunte

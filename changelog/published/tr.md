@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.39] - 2026-12-04
+
+### Eklenenler
+
+- Sill Stable ve Nightly ile Apple Silicon'daki kararlı Quark tarayıcısının güncellemelerini denetleyip yükleyebilirsiniz.
+- Bağımsız kurulan Douyin Open CLI güncellemelerini Workbench'te takip edebilir ve resmi güncelleme kılavuzunu açabilirsiniz.
+- `--github-token-env` ile tek bir `duo` çalıştırmasına GitHub belirteci iletebilirsiniz.
+
+### Değişiklikler
+
+- Mac için Rex, hem Universal hem de Apple Silicon sürümlerinde Rex'te seçilen Stable, Preview veya Snapshot kanalını izler.
+
+### Düzeltmeler
+
+- Alfred 6, Cursor ve EasyFind için tek tıklamayla güncelleme yeniden çalışıyor. Mevcut Cursor güncellemesi, geliştiricinin Grok Build olarak yeniden adlandırdığı uygulamayı yüklüyor.
+- Antigravity App ve IDE sürüm notlarında özgün bölüm başlıkları gösteriliyor. FlyEnv artık 4.21.1 sürümünün tüm notlarını gösteriyor.
+
 ## [0.5.38] - 2026-12-03
 
 ### Eklenenler

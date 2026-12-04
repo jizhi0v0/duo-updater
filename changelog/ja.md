@@ -16,7 +16,7 @@
 
 ### 修正
 
-- Alfred 6、Cursor、EasyFind のワンクリック更新が再び使えるようになりました。
+- Alfred 6、Cursor、EasyFind のワンクリック更新が再び使えるようになりました。現在の Cursor の更新では、提供元が名称を変更した Grok Build がインストールされます。
 - Antigravity App と IDE のリリースノートに元のセクション見出しが表示されます。FlyEnv では 4.21.1 のリリースノートがすべて表示されます。
 
 ## 0.5.38

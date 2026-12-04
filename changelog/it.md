@@ -16,7 +16,7 @@ Questa è la traduzione di `CHANGELOG.md`. In caso di differenze fa fede la vers
 
 ### Correzioni
 
-- Gli aggiornamenti con un clic funzionano di nuovo per Alfred 6, Cursor ed EasyFind.
+- Gli aggiornamenti con un clic funzionano di nuovo per Alfred 6, Cursor ed EasyFind. L’aggiornamento attuale di Cursor installa Grok Build, il nuovo nome dell’app del produttore.
 - Le note di rilascio di Antigravity App e IDE mostrano i titoli originali delle sezioni. FlyEnv ora mostra le note di rilascio complete della versione 4.21.1.
 
 ## 0.5.38

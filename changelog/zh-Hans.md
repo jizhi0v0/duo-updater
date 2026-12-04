@@ -16,7 +16,7 @@
 
 ### 修复
 
-- Alfred 6、Cursor 和 EasyFind 恢复一键更新。
+- Alfred 6、Cursor 和 EasyFind 恢复一键更新。当前的 Cursor 更新会安装厂商更名后的 Grok Build。
 - Antigravity App 和 IDE 的发布说明恢复显示原有章节标题。FlyEnv 现可显示 4.21.1 的完整发布说明。
 
 ## 0.5.38

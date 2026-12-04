@@ -16,7 +16,7 @@ Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce 
 
 ### Düzeltmeler
 
-- Alfred 6, Cursor ve EasyFind için tek tıklamayla güncelleme yeniden çalışıyor.
+- Alfred 6, Cursor ve EasyFind için tek tıklamayla güncelleme yeniden çalışıyor. Mevcut Cursor güncellemesi, geliştiricinin Grok Build olarak yeniden adlandırdığı uygulamayı yüklüyor.
 - Antigravity App ve IDE sürüm notlarında özgün bölüm başlıkları gösteriliyor. FlyEnv artık 4.21.1 sürümünün tüm notlarını gösteriyor.
 
 ## 0.5.38

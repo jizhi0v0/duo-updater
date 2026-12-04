@@ -39,7 +39,7 @@ Keep already published entries in their original wording.
 
 ### Fixed
 
-- One-click updates work again for Alfred 6, Cursor, and EasyFind.
+- One-click updates work again for Alfred 6, Cursor, and EasyFind. The current Cursor update installs the vendor’s rebranded Grok Build.
 - Antigravity App and IDE release notes show their original section headings. FlyEnv now shows the full release notes for 4.21.1.
 
 ## 0.5.38

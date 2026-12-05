@@ -68,9 +68,8 @@ public struct GoReleaseCLIProvider: CLIToolProvider {
 
     public init() { self.init(.geminiAPI) }
 
-    init(_ tool: GoReleaseCLI.Tool) {
-        self.init(release: GoReleaseCLI(tool: tool),
-                  home: FileManager.default.homeDirectoryForCurrentUser,
+    init(_ tool: GoReleaseCLI.Tool, home: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        self.init(release: GoReleaseCLI(tool: tool), home: home,
                   customDirectory: ProcessInfo.processInfo.environment[tool.installDirectoryVariable])
     }
 
@@ -123,9 +122,15 @@ public struct GoReleaseCLIProvider: CLIToolProvider {
         return installs
     }
 
+    /// The Go manager may list the same directory as this provider. Only
+    /// claim a file here if the standalone scan can actually display it.
+    func claims(_ path: String) -> Bool {
+        paths.contains(path) && installed(at: path) != nil
+    }
+
     private func installed(at path: String) -> GoReleaseCLIInstall? {
         guard let executable = CLIToolProcesses.realpath(path), !FlyctlScanner.isOtherOwner(executable),
-              !executable.hasPrefix("/opt/homebrew/"),
+              release.tool != .geminiAPI || !executable.hasPrefix("/opt/homebrew/"),
               let file = StandaloneCLIFileStamp.read(at: executable)
         else { return nil }
         let parent = (executable as NSString).deletingLastPathComponent

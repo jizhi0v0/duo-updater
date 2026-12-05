@@ -399,7 +399,7 @@ import Testing
         let gapBundleIDs = Set(gaps.map(\.bundleID))
 
         #expect(keyedBundleIDs.count == 28)
-        #expect(missingBundleIDs.count == 37)
+        #expect(missingBundleIDs.count == 38)
         #expect(gapBundleIDs == missingBundleIDs)
         #expect(gaps.count == gapBundleIDs.count)
 

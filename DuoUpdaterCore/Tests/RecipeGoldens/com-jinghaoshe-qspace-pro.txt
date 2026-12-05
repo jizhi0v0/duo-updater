@@ -16,7 +16,7 @@ probes[0].url = URL("https://qspace.awehunt.com/en-us/changelog.html")
 probes[0].identities = Array(count: 0)
 probes[0].track = nil
 probes[0].mode = .responseBody
-probes[0].versionPattern = "(?s)<div id=\"V([0-9]+(?:\\.[0-9]+)+)\" class=\"section-title-current\">\\s*V\\1<span\\b(?:(?!<div class=\"section-desc).)*?<a href=\"https://d\\.awehunt\\.com/qs/rel/QSpace%20Pro_V\\1\\.dmg\"[^>]*>\\s*<img\\b[^>]*>\\s*</a>\\s*<span class=\"section-sha2\">SHA2:\\s*[0-9A-Fa-f]{64}</span>"
+probes[0].versionPattern = "(?s)<div id=\"V([0-9]+(?:\\.[0-9]+)+)\" class=\"section-title-current\">\\s*V\\1<span\\b(?:(?!<div class=\"section-desc|<a href=\"https://d\\.awehunt\\.com/qs/rel/QSpace%20Pro_V).)*?<a href=\"https://d\\.awehunt\\.com/qs/rel/QSpace%20Pro_V\\1\\.dmg\"[^>]*>\\s*<img\\b[^>]*>\\s*</a>\\s*<span class=\"section-sha2\">SHA2:\\s*[0-9A-Fa-f]{64}</span>"
 probes[0].transientBodyPattern = nil
 probes[0].trackClosedPattern = nil
 probes[0].downloadURL? = URL("https://qspace.awehunt.com/en-us/")
@@ -35,7 +35,7 @@ probes[0].install?.urlSource = .versionTemplate(_:)
 probes[0].install?.urlSource.0 = "https://d.awehunt.com/qs/rel/QSpace%20Pro_V{version}.dmg"
 probes[0].install?.kind = .dmg
 probes[0].install?.installerApp = nil
-probes[0].install?.checksumPattern? = "<span class=\"section-sha2\">SHA2:\\s*([0-9A-Fa-f]{64})</span>"
+probes[0].install?.checksumPattern? = "<a href=\"https://d\\.awehunt\\.com/qs/rel/QSpace%20Pro_V[0-9]+(?:\\.[0-9]+)+\\.dmg\"[^>]*>\\s*<img\\b[^>]*>\\s*</a>\\s*<span class=\"section-sha2\">SHA2:\\s*([0-9A-Fa-f]{64})</span>"
 probes[0].install?.checksumFormat = .sha256Hex
 probes[0].install?.requestHeaders = Dictionary(count: 0)
 probes[0].install?.nestedArchivePath = nil

@@ -23,10 +23,11 @@ enum com_omnigroup_OmniDiskSweeper {
                 .recipeAnchor(#"(?i)\btest\b"#, in: ["url", "versionPattern", "install"]),
         ])
 
-    static func channel(bundleTrack: String?, visibleTracks: [String]) -> ReleaseChannel {
+    static func channel(bundleTrack: String?, visibleTracks: Any?) -> ReleaseChannel {
         // OSU takes the first visible track, falling back to the bundle's track.
         guard bundleTrack == nil || bundleTrack == "" || bundleTrack == "test" else { return .undetermined }
-        switch visibleTracks.first ?? bundleTrack ?? "" {
+        guard visibleTracks == nil || visibleTracks is [String] else { return .undetermined }
+        switch (visibleTracks as? [String])?.first ?? bundleTrack ?? "" {
         case "": return .stable
         case "test": return .preview
         default: return .undetermined

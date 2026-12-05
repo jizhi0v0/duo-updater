@@ -62,9 +62,10 @@ import Testing
 
     @Test func routesTestCopiesWithoutOverridingOtherTracks() {
         let channel = com_omnigroup_OmniDiskSweeper.channel
-        #expect(channel("", []) == .stable)
-        #expect(channel("test", []) == .preview)
+        #expect(channel("", nil) == .stable)
+        #expect(channel("test", nil) == .preview)
         #expect(channel("", ["test"]) == .preview)
-        #expect(channel("internal", []) == .undetermined)
+        #expect(channel("internal", nil) == .undetermined)
+        #expect(channel("", "test") == .undetermined)
     }
 }

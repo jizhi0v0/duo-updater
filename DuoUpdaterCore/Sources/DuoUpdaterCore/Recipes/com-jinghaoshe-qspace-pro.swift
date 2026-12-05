@@ -8,6 +8,9 @@ enum com_jinghaoshe_qspace_pro {
     private static let sectionStart = #"<div id="V\#(version)" class="section-title(?:-current|-beta)?">"#
     private static let date = #"[0-9]{4}/[0-9]{2}/[0-9]{2}"#
     private static let package = #"https://d\.awehunt\.com/qs/rel/QSpace%20Pro_V"#
+    private static let proLink = #"<a href="\#(package)"#
+    private static let afterVersion = #"\.dmg"[^>]*>\s*<img\b[^>]*>\s*</a>\s*"#
+    private static let beforeProLink = #"(?:(?!<div class="section-desc|\#(proLink)).)*?"#
     private static let noteCharacter = #"(?:(?!<br\s*/?>).)"#
     private static let checksumPrefix = #"<span class="section-sha2">SHA2:\s*"#
     private static let digest = #"[0-9A-Fa-f]{64}"#
@@ -21,14 +24,14 @@ enum com_jinghaoshe_qspace_pro {
                 bundleID: bundleID,
                 url: releases,
                 mode: .responseBody,
-                versionPattern: #"(?s)<div id="V(\#(version))" class="section-title-current">\s*V\1<span\b(?:(?!<div class="section-desc).)*?<a href="\#(package)\1\.dmg"[^>]*>\s*<img\b[^>]*>\s*</a>\s*"# + checksumPrefix + digest + "</span>",
+                versionPattern: #"(?s)<div id="V(\#(version))" class="section-title-current">\s*V\1<span\b\#(beforeProLink)\#(proLink)\1\#(afterVersion)"# + checksumPrefix + digest + "</span>",
                 downloadURL: homepage,
                 changelogURL: releases,
                 entryStartPattern: sectionStart,
                 install: VendorInstallSpec(
                     urlSource: .versionTemplate("https://d.awehunt.com/qs/rel/QSpace%20Pro_V{version}.dmg"),
                     kind: .dmg,
-                    checksumPattern: checksumPrefix + "(" + digest + ")</span>",
+                    checksumPattern: proLink + version + afterVersion + checksumPrefix + "(" + digest + ")</span>",
                     checksumFormat: .sha256Hex)),
         ],
         changelogs: [
@@ -46,9 +49,10 @@ enum com_jinghaoshe_qspace_pro {
 
     static func resolveCurrent() -> ResolvedChannel {
         CFPreferencesAppSynchronize(bundleID as CFString)
-        let includeBetas = CFPreferencesCopyAppValue(
-            betaPreference as CFString, bundleID as CFString) as? Bool
-        return ResolvedChannel(channel: includeBetas == true ? .beta : .stable)
+        guard let preferences = UserDefaults(suiteName: bundleID) else {
+            return ResolvedChannel(channel: .undetermined)
+        }
+        return ResolvedChannel(channel: preferences.bool(forKey: betaPreference) ? .beta : .stable)
     }
 
     private static func notes(titleSuffix: String, label: String, channel: ReleaseChannel) -> ChangelogRecipe {

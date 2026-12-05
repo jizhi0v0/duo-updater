@@ -53,7 +53,8 @@ import Testing
 
     @Test func protectsTheCopiesThatCanStillHaveTransmitDisk() throws {
         let gate = try #require(com_panic_Transmit.set.oneClickGates.first)
-        for (version, admitted) in [("5.0", false), ("5.5.3", false), ("5.6.0", true), ("5.11.6", true)] {
+        for (version, admitted) in [("4.4.13", false), ("5.0", false), ("5.5.3", false),
+                                    ("5.6.0", true), ("5.11.6", true), ("6.0b1", false)] {
             let app = InstalledApp(
                 name: "Transmit", bundleID: com_panic_Transmit.bundleID, shortVersion: version,
                 buildVersion: nil, path: URL(fileURLWithPath: "/Transmit.app"),

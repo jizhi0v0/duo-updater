@@ -33,6 +33,11 @@ struct QSpaceProRecipeTests {
         let checksum = try #require(stable.install?.checksumPattern)
         #expect(VendorProbeRecipe.extractVersion(from: stableEntry, pattern: checksum) == Self.digest)
 
+        let siblingDigest = #"<span class="section-sha2">SHA2: \#(String(repeating: "b", count: 64))</span>"#
+        let withSibling = Self.latest.replacingOccurrences(of: "<div><a", with: siblingDigest + "<div><a")
+        let proEntry = try #require(Self.entry(for: stable, in: Self.beta + withSibling + Self.history))
+        #expect(VendorProbeRecipe.extractVersion(from: proEntry, pattern: checksum) == Self.digest)
+
         let mismatchedURL = Self.latest.replacingOccurrences(of: "Pro_V7.0.4.dmg", with: "Pro_V7.0.2.dmg")
         #expect(Self.entry(for: stable, in: Self.beta + mismatchedURL + Self.history) == nil)
         let missingDigest = Self.latest.replacingOccurrences(of: Self.digest, with: "")

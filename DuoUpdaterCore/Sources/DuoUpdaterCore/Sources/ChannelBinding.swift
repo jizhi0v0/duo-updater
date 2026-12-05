@@ -541,7 +541,7 @@ public enum ChannelBinding {
         case com_omnigroup_OmniDiskSweeper.bundleID.lowercased():
             return { _, strings in
                 let tracks = UserDefaults(suiteName: com_omnigroup_OmniDiskSweeper.bundleID)?
-                    .stringArray(forKey: "OSUVisibleTracks") ?? []
+                    .object(forKey: "OSUVisibleTracks")
                 return ResolvedChannel(channel: com_omnigroup_OmniDiskSweeper.channel(
                     bundleTrack: strings["OSUSoftwareUpdateTrack"], visibleTracks: tracks))
             }

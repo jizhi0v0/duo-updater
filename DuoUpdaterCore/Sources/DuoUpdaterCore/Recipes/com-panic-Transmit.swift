@@ -38,7 +38,7 @@ enum com_panic_Transmit {
             // users of those older releases to choose the migration themselves.
             OneClickGate(
                 bundleID: bundleID,
-                requirement: .installedVersion(pattern: #"\A(?!5\.[0-5](?:[^0-9]|\z)).+\z"#),
+                requirement: .installedVersion(pattern: #"\A5\.(?:[6-9]|[1-9][0-9]+)(?:\.[0-9]+)*\z"#),
                 reason: "Panic removed Transmit Disk in Transmit 5.6. Review Panic's migration instructions before updating"),
         ])
 }

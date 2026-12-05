@@ -222,6 +222,7 @@ public enum ChannelBinding {
         com_github_wox.bundleID,
         niteo_co_Pareto.bundleID.lowercased(),
         ClaudeDesktopChannel.bundleID,
+        xyz_nextalone_nagram_desktop.bundleID,
     ]
 
     /// The directories holding every preference a resolver above reads, for a
@@ -456,7 +457,13 @@ public enum ChannelBinding {
             // cannot fall back to inferring stable from a numeric version.
             return resolver(bundleFeeds, bundleStrings)
         }
-        let resolved = bounded.run(key: id, timeout: resolveTimeout) { resolver(bundleFeeds, bundleStrings) } ?? nil
+        let resolution = bounded.run(key: id, timeout: resolveTimeout) { resolver(bundleFeeds, bundleStrings) }
+        if resolution == nil, bundleURL != nil, id == xyz_nextalone_nagram_desktop.bundleID {
+            // A missing preference permits release discovery. An unread preference
+            // could belong to a user following CI, so refuse a public offer.
+            return ResolvedChannel(channel: .undetermined)
+        }
+        let resolved = resolution ?? nil
         if resolved == nil, bundleURL != nil,
            id == net_tunnelblick_tunnelblick.bundleID || id == com_jinghaoshe_qspace_pro.bundleID
                 || id == com_omnigroup_OmniDiskSweeper.bundleID.lowercased()
@@ -644,6 +651,7 @@ public enum ChannelBinding {
         case VimRChannel.bundleID.lowercased():    return { _, _ in VimRChannel.resolveCurrent() }
         case TextMateChannel.bundleID.lowercased(): return { _, _ in TextMateChannel.resolveCurrent() }
         case MaestroChannel.bundleID.lowercased(): return { _, _ in MaestroChannel.resolveCurrent() }
+        case xyz_nextalone_nagram_desktop.bundleID: return { _, _ in NagramDesktopChannel.resolve() }
         case dev_recordly_app.bundleID:
             return { _, strings in RecordlyChannel.resolveCurrent(installedVersion: strings["CFBundleShortVersionString"]) }
         case com_github_wox.bundleID:
@@ -862,6 +870,7 @@ public enum ChannelBinding {
         com_github_wox.bundleID,
         niteo_co_Pareto.bundleID.lowercased(),
         ClaudeDesktopChannel.bundleID,
+        xyz_nextalone_nagram_desktop.bundleID,
     ]
 
     /// Every feed address a binding hands out as its `feedOverride`, one case per

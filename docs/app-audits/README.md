@@ -286,6 +286,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 ## Single-channel — GitHub Releases
 
 - [x] [**Nagram for macOS**](xyz-nextalone-nagram.md) · Swift 直装测试版及旧 ID — G（按构建号检测、结构化日志、手动更新）· 2026-12-05
+- [x] [**Nagram Desktop**](xyz-nextalone-nagram-desktop.md) · Qt Stable / Beta — G（结构化发布说明、允许摘要更新后可原位安装）· 2026-12-05
 - [x] [**Changes 与 Tempo**](dev-aoyama-changes.md) · `dev.aoyama.changes` / `dev.aoyama.tempo` — G（各自正式版，通用 ZIP，结构化日志）· 2026-12-05
 - [x] [**Notes Better**](io-github-nuttyartist-notes.md) · `io.github.nuttyartist.notes` — G（正式版，通用 DMG，结构化日志）· 旧模板 ID 副本手动换包 · 2026-12-05
 

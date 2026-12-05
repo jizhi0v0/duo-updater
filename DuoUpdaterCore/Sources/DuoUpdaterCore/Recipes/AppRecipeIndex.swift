@@ -475,5 +475,6 @@ public enum AppRecipeIndex {
         us_eidinger_SwiftPlantUML.set,
         wang_jianing_app_OpenInTerminal.set,
         xyz_chatboxapp_app.set,
+        xyz_nextalone_nagram.set,
     ]
 }

@@ -181,6 +181,10 @@ struct GitHubListPageSizeTests {
         // CleanClip Beta: among 59 public releases, the highest beta is at
         // index 7. The older beta at index 58 does not affect the offer.
         "com.antiless.cleanclip.mac/beta": 8,
+        // Nagram: the five public releases carry three current-ID archives
+        // followed by two legacy-ID archives. The newest matching rows are 1 and 4.
+        "xyz.nextalone.nagram/stable": 1,
+        "xyz.nextalone.nagram.macos/stable": 4,
     ]
 
     private static func key(_ rule: GitHubReleaseRule) -> String {

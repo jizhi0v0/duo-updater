@@ -16,8 +16,10 @@ Notes 2.1.0 起的直装副本使用 `io.github.nuttyartist.notes`。Duo 从 Git
 
 2026-12-05 在 Apple Silicon macOS 27.2 VM 检查官方 1.5.0、2.0.0、2.1.0、2.2.0、2.3.0 和 2.3.1。2.1.0 起的样本通过严格签名和 Gatekeeper，2.3.0 的两种架构包均通过。旧版 Duo 检查 Intel 2.3.0 时没有应答源或日志。
 
+Developer ID 签名的首轮 Release CLI 将退出中的通用 2.3.0 原地更新到通用 2.3.1。严格签名与 Gatekeeper 验收通过。生产日志面板解析出 2 项。Intel 2.3.0 样本也检测到同一个 2.3.1 通用包。测试未启动 Notes 验证数据库迁移。
+
 ## 夜扫覆盖
 
-GitHub 检测与安装包核验由现有注册表枚举，标识分别为 `github:nuttyartist/notes:stable` 和 `install:github:nuttyartist/notes:stable`。
+GitHub 检测与安装包核验由现有注册表枚举，标识分别为 `github:nuttyartist/notes:stable` 和 `install:github:nuttyartist/notes:stable`。2026-12-05，VM 的在线规则检查和 2.3.1 通用整包检查均通过。
 
 [Notes FOSS 下载页](https://www.notes-foss.com/download/) · [厂商发布记录](https://github.com/nuttyartist/notes/releases) · [旧清单](https://github.com/nuttyartist/notes/blob/master/UPDATES.json) · [FOSS 清单](https://github.com/nuttyartist/notes/blob/master/UPDATES_FOSS.json) · [Daino Notes 下载页](https://www.get-notes.com/macos-download)

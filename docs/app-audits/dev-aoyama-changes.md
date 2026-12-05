@@ -13,8 +13,10 @@
 
 2026-12-05 在 Apple Silicon macOS 27.2 VM 检查了官方 Changes 2.0 Beta、2.4、2.5 和 Tempo 1.18。四个包均为通用架构、Team ID `JRA6VW2DG4`，通过严格签名及 Gatekeeper 检查。旧版 Duo 检查 Changes 2.4 和 Tempo 1.18 时均无应答源。
 
+Developer ID 签名的首轮 Release CLI 将退出中的 Changes 2.4 原地更新到 2.5，将 Tempo 1.17 原地更新到 1.18。两份新包通过严格签名和 Gatekeeper。生产日志面板分别读到 3 项和 16 项。Changes 2.0 Beta 样本识别到 2.5 正式版。
+
 ## 夜扫覆盖
 
-现有 GitHub 注册表枚举 `github:maoyama/Changes:stable` 和 `github:maoyama/Changes:stable:tempo`。整包检查在两条标识前加 `install:`，分别下载 Changes 和 Tempo 的 ZIP。
+现有 GitHub 注册表枚举 `github:maoyama/Changes:stable` 和 `github:maoyama/Changes:stable:tempo`。整包检查在两条标识前加 `install:`，分别下载 Changes 和 Tempo 的 ZIP。2026-12-05，VM 的在线检查与完整安装包核验均通过，解析的正式版分别为 2.5 和 1.18。
 
 [厂商安装说明](https://github.com/maoyama/Changes#installation) · [Changes 2.5](https://github.com/maoyama/Changes/releases/tag/v2.5) · [Tempo 1.18](https://github.com/maoyama/Changes/releases/tag/v1.18)

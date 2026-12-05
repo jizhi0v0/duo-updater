@@ -16,8 +16,12 @@
 
 2026-12-05 实查 2.5.0、2.5.1-beta.1 和 2.5.1 ARM64 DMG。三个包的短版本和构建版本均对应 tag，Team 为 `AGYCFD2ZGN`，严格签名和 Gatekeeper 公证检查通过。旧版 Duo 在 VM 中检查 2.5.0 时没有应答源。
 
+Apple Silicon macOS 27.2 VM 通过签名 Release CLI 完成 2.5.0 → 2.5.1，以及在厂商数据库选择 Beta 后的 2.5.1-beta.1 → 2.5.1。两次均从关闭状态原地更新，之后在各自轨道复查为最新。结构化日志返回正式轨 14 条与 Beta 轨 20 条。固定便携目录拦住了一键，保留旧版本和测试文件。将配置指向 App 包内目录的 APFS 等价路径后，尝试恢复 Beta 备份被拒绝，已安装的 2.5.1 保持完整。测试结束后恢复数据目录配置。未实测运行中升级或需要管理员授权的换包。
+
 ## 夜扫覆盖
 
 `duo verify` 枚举 `vendor:com.github.wox:stable`、`vendor:com.github.wox:beta`、`changelog:com.github.wox:stable` 和 `changelog:com.github.wox:beta`。`duo verify-install` 使用两个 VendorProbe ID 验证当前清单对应的 ARM64 DMG。
+
+2026-12-05 当前轨道的在线检查与全部 ARM64 安装包检查通过。
 
 [正式清单](https://raw.githubusercontent.com/Wox-launcher/Wox/master/updater.json) · [Beta 清单](https://raw.githubusercontent.com/Wox-launcher/Wox/master/updater.beta.json) · [官方发布](https://github.com/Wox-launcher/Wox/releases) · [厂商数据目录解析](https://github.com/Wox-launcher/Wox/blob/v2.5.1/wox.core/util/location.go)

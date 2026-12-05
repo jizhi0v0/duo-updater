@@ -88,7 +88,24 @@ struct OneClickGateTests {
             == ["com.runningwithcrayons.Alfred", "org.musescore.MuseScore", "com.axosoft.gitkraken", "ai.memoh.desktop", "io.hoppscotch.desktop",
                 "co.zeit.hyper", "com.bilingify.readest", "io.masscode.app", "netdcy.FlowVision", "org.ferdium.ferdium-app", "io.museeks.app", "com.rambox",
                 "com.mucommander.muCommander", "com.bitwarden.desktop", "net.xmind.vana.app", "studio.fireball.OneSwitch",
-                "com.panic.Transmit", "com.jinghaoshe.qspace.pro"])
+                "com.panic.Transmit", "com.jinghaoshe.qspace.pro", "com.github.wox"])
+    }
+
+    @Test func woxPortableDataKeepsOneClickOffEvenWhenItAppearsDuringDownload() throws {
+        let path = try bundle(nil)
+        let copy = app("com.github.wox", "2.5.0", at: path)
+        let portable = path.appendingPathComponent(WoxChannel.portableDataPath)
+        #expect(OneClickGateRegistry.withholding(copy, offering: nil) == nil)
+        #expect(OneClickGateRegistry.mutablePathRefusal(for: copy, offering: nil) == nil)
+
+        try FileManager.default.createDirectory(at: portable, withIntermediateDirectories: true)
+        #expect(OneClickGateRegistry.withholding(copy, offering: nil) != nil)
+        #expect(OneClickGateRegistry.mutablePathRefusal(for: copy, offering: nil) != nil)
+
+        try FileManager.default.removeItem(at: portable)
+        try FileManager.default.createSymbolicLink(
+            at: portable, withDestinationURL: path.appendingPathComponent("missing"))
+        #expect(OneClickGateRegistry.mutablePathRefusal(for: copy, offering: nil) != nil)
     }
 
     /// Versions of the real bundles: stable 7.2.3, 7.2.2, 6.0.0, the nightlies

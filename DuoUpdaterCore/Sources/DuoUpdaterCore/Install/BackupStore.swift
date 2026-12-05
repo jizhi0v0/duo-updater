@@ -2215,8 +2215,22 @@ public enum BackupStore {
                 try await InPlaceSwap.placeBack(
                     newApp: staged, at: target, stagedCheck: rootCheck, refuseElevationWithoutCheck: true)
             } else {
-                _ = try await InPlaceSwap.replace(
-                    newApp: staged, over: target, stagedCheck: rootCheck, refuseElevationWithoutCheck: true)
+                // A rollback point may predate a Wox copy putting data inside its bundle.
+                let stagedID = SignatureVerifier.infoPlist(of: staged)["CFBundleIdentifier"] as? String
+                let restoringWox = stagedID == com_github_wox.bundleID
+                let originalCheck = InPlaceSwap.preExchangeCheck
+                try await InPlaceSwap.$preExchangeCheck.withValue({
+                    try originalCheck?()
+                    if restoringWox, !WoxChannel.canReplaceBundle(target) {
+                        throw OneClickGateRegistry.Withheld(
+                            appName: target.deletingPathExtension().lastPathComponent,
+                            reason: WoxChannel.dataProtectionReason)
+                    }
+                }) {
+                    _ = try await InPlaceSwap.replace(
+                        newApp: staged, over: target, stagedCheck: rootCheck,
+                        refuseElevationWithoutCheck: true)
+                }
             }
         }
         // The app is back, so an install recorded as having cut it off no

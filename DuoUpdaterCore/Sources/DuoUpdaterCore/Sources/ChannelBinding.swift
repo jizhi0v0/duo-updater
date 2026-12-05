@@ -218,6 +218,8 @@ public enum ChannelBinding {
         VimRChannel.bundleID.lowercased(),
         TextMateChannel.bundleID.lowercased(),
         MaestroChannel.bundleID.lowercased(),
+        dev_recordly_app.bundleID,
+        com_github_wox.bundleID,
         niteo_co_Pareto.bundleID.lowercased(),
         ClaudeDesktopChannel.bundleID,
     ]
@@ -457,7 +459,8 @@ public enum ChannelBinding {
         let resolved = bounded.run(key: id, timeout: resolveTimeout) { resolver(bundleFeeds, bundleStrings) } ?? nil
         if resolved == nil, bundleURL != nil,
            id == net_tunnelblick_tunnelblick.bundleID || id == com_jinghaoshe_qspace_pro.bundleID
-                || id == com_omnigroup_OmniDiskSweeper.bundleID.lowercased() {
+                || id == com_omnigroup_OmniDiskSweeper.bundleID.lowercased()
+                || id == com_github_wox.bundleID || id == dev_recordly_app.bundleID {
             return ResolvedChannel(channel: .undetermined)
         }
         return resolved
@@ -621,6 +624,10 @@ public enum ChannelBinding {
         case VimRChannel.bundleID.lowercased():    return { _, _ in VimRChannel.resolveCurrent() }
         case TextMateChannel.bundleID.lowercased(): return { _, _ in TextMateChannel.resolveCurrent() }
         case MaestroChannel.bundleID.lowercased(): return { _, _ in MaestroChannel.resolveCurrent() }
+        case dev_recordly_app.bundleID:
+            return { _, strings in RecordlyChannel.resolveCurrent(installedVersion: strings["CFBundleShortVersionString"]) }
+        case com_github_wox.bundleID:
+            return { _, strings in WoxChannel.resolveCurrent(bundleURL: bundleURL, installedVersion: strings["CFBundleShortVersionString"]) }
         case niteo_co_Pareto.bundleID.lowercased():
             return { _, strings in niteo_co_Pareto.resolveCurrent(installedVersion: strings["CFBundleShortVersionString"]) }
         case ClaudeDesktopChannel.bundleID:
@@ -831,6 +838,8 @@ public enum ChannelBinding {
         me_saffer_sill_mac.bundleID,
         TextMateChannel.bundleID.lowercased(),
         MaestroChannel.bundleID.lowercased(),
+        dev_recordly_app.bundleID,
+        com_github_wox.bundleID,
         niteo_co_Pareto.bundleID.lowercased(),
         ClaudeDesktopChannel.bundleID,
     ]

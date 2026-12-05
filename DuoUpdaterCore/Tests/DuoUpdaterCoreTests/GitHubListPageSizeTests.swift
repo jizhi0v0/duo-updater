@@ -44,6 +44,9 @@ struct GitHubListPageSizeTests {
         // Yaak: latest 100 releases on 2026-09-06, 72 beta tags; worst gap 5
         // (v2025.8.0-beta.1 → v2025.7.0-beta.5), so the floor is 6.
         "app.yaak.desktop/beta": 6,
+        // Recordly: all 51 published tags match the experimental rule on 2026-12-05.
+        // Three have no ARM64 DMG, with a maximum consecutive run of one.
+        "dev.recordly.app/beta": 1,
         // Rune's 2.x Alpha releases are consecutive. Alpha.6 shipped no macOS
         // package, so the adjacent Alpha.5 brought the maximum depth to two.
         "ci.not.rune/alpha": 2,

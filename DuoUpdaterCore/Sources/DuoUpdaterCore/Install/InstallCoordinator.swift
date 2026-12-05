@@ -729,6 +729,9 @@ public actor InstallCoordinator {
             // bundle aside itself, once it has checksummed and unpacked the
             // download.
             try checkRunningProcesses(result)
+            if let refusal = OneClickGateRegistry.privilegedHelperRefusal(for: result.app, offering: result.remote) {
+                throw AutomaticInstall.classifiedRefusal(refusal)
+            }
             let agents = snapshotLoginItemAgents(result)
             try await homebrew.upgrade(caskToken: token, app: result.app.path, password: brewPassword) { line in
                 progress(.runningCommand(line))
@@ -987,6 +990,9 @@ public actor InstallCoordinator {
             try automaticCheck()
             try AutomaticInstall.$active.withValue(automatic) {
                 if let refusal = Self.processRefusal(for: result, processes: processes) {
+                    throw AutomaticInstall.classifiedRefusal(refusal)
+                }
+                if let refusal = OneClickGateRegistry.privilegedHelperRefusal(for: result.app, offering: result.remote) {
                     throw AutomaticInstall.classifiedRefusal(refusal)
                 }
             }

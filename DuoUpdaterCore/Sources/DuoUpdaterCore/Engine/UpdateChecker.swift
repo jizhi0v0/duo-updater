@@ -226,6 +226,12 @@ public struct UpdateChecker: Sendable {
             return UpdateResult(app: app, remote: nil, status: .unknown)
         }
 
+        // The public QSpace Beta notes do not identify the bundle's build.
+        // Leave that track with the vendor updater, including Brew-owned copies.
+        if app.releaseChannel == .beta, app.recipeBundleID?.lowercased() == com_jinghaoshe_qspace_pro.bundleID {
+            return UpdateResult(app: app, remote: nil, status: .unknown)
+        }
+
         if app.isToolboxManaged && !app.prefersVendorProbeOverToolbox {
             if let verdict = await toolbox?.verdict(for: app) {
                 let remote = RemoteVersion(

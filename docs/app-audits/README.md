@@ -107,6 +107,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Multi-channel families (audit covers all channels)
 
+- [x] [**QSpace Pro**](com-jinghaoshe-qspace-pro.md) · `com.jinghaoshe.qspace.pro` — P+C · 官网 stable 检测与版本化 DMG，stable/Beta 逐版日志 · 2026-12-05
+
 - [x] [**Sill**](me-saffer-sill-mac.md) · `me.saffer.sill.mac` — G(stable) P C(nightly) · 官方 ZIP，滚动 nightly 验签并比较 build；早期未标记副本只认已知的正式发行构建 · 2026-12-04
 - [x] [**Pareto Security**](niteo-co-Pareto.md) · `niteo.co.Pareto` — G(stable/beta) · 官网直接发行 universal DMG，按应用 Beta 偏好选版，VM 实测一键 1.49.0 → 1.50.0、重启和五项结构化日志；已启用的特权检查可能需在应用中重新授权 · 2026-11-28
 - [x] [**Rune Player**](ci-not-rune.md) · `ci.not.rune` — G(stable/alpha) C · 官方 universal DMG，按实际 bundle 版本分流 · 2026-11-28

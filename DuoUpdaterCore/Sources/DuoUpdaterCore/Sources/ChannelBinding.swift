@@ -181,6 +181,7 @@ public enum ChannelBinding {
     public static let boundBundleIDs: Set<String> = [
         DuoPasteChannel.bundleID.lowercased(),
         net_tunnelblick_tunnelblick.bundleID,
+        com_jinghaoshe_qspace_pro.bundleID,
         KuvoCodeChannel.bundleID.lowercased(),
         ForkChannel.bundleID.lowercased(),
         RexChannel.bundleID,
@@ -453,7 +454,8 @@ public enum ChannelBinding {
             return resolver(bundleFeeds, bundleStrings)
         }
         let resolved = bounded.run(key: id, timeout: resolveTimeout) { resolver(bundleFeeds, bundleStrings) } ?? nil
-        if resolved == nil, bundleURL != nil, id == net_tunnelblick_tunnelblick.bundleID {
+        if resolved == nil, bundleURL != nil,
+           id == net_tunnelblick_tunnelblick.bundleID || id == com_jinghaoshe_qspace_pro.bundleID {
             return ResolvedChannel(channel: .undetermined)
         }
         return resolved
@@ -541,6 +543,8 @@ public enum ChannelBinding {
                 return ResolvedChannel(channel: com_omnigroup_OmniDiskSweeper.channel(
                     bundleTrack: strings["OSUSoftwareUpdateTrack"], visibleTracks: tracks))
             }
+        case com_jinghaoshe_qspace_pro.bundleID:
+            return { _, _ in com_jinghaoshe_qspace_pro.resolveCurrent() }
         case KuvoCodeChannel.bundleID.lowercased():
             return { _, strings in KuvoCodeChannel.resolveCurrent(bundleStrings: strings) }
         case ForkChannel.bundleID.lowercased():     return { _, _ in ForkChannel.resolveCurrent() }

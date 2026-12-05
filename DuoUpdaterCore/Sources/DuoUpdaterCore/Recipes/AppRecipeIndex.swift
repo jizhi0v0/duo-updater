@@ -147,6 +147,7 @@ public enum AppRecipeIndex {
         com_jetbrains_air.set,
         com_jetbrains_intellij.set,
         com_jetbrains_toolbox.set,
+        com_jinghaoshe_qspace_pro.set,
         com_jgraph_drawio_desktop.set,
         com_JH_RuntimeViewer.set,
         com_jorisgallot_reviu.set,

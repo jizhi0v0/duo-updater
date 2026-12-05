@@ -1661,7 +1661,8 @@ public struct GitHubReleasesSource: UpdateSource {
         var releases: [Release] = []
         for tag in ordered.prefix(Self.maxReleasesWithoutMacOSAsset + 1) {
             guard let release = try await fetchReleases(rule, list: false, tag: tag)?.first,
-                  rule.usePrereleases || !release.isPrerelease else {
+                  rule.usePrereleases || (release.tag == tag
+                      && release.hasExplicitReleaseState && !release.isPrerelease) else {
                 continue
             }
             releases.append(release)
@@ -1778,11 +1779,14 @@ public struct GitHubReleasesSource: UpdateSource {
         let isCleanClip = rule.bundleID == com_antiless_cleanclip_mac.bundleID
         let isRune = rule.bundleID == ci_not_rune.bundleID
         let isCutter = rule.bundleID == re_rizin_cutter.bundleID
-        // Gray, Pareto and Recordly reuse an archive name. Its sealed marketing version
-        // must match the offer even when no build or asset digest is published.
+        // A publisher can reuse an archive name or upload the wrong signed
+        // package. For these rules the sealed marketing version must match the tag.
         let isRecordly = rule.bundleID == dev_recordly_app.bundleID
         let requiresExactPackageVersion = isCutter || rule.bundleID == com_zenangst_Gray.bundleID
             || rule.bundleID == niteo_co_Pareto.bundleID || isRecordly
+            || rule.bundleID == dev_aoyama_changes.changesBundleID
+            || rule.bundleID == dev_aoyama_changes.tempoBundleID
+            || rule.bundleID == io_github_nuttyartist_notes.bundleID
         let pinsDMGToTag = isZeaburDesktop || isCleanClip || isRune
             || rule.bundleID == com_burakgon_openscreens.bundleID
 

@@ -5,9 +5,9 @@
 | Changes 2.x | `dev.aoyama.changes` | GitHub 正式发布的通用 `Changes.zip`，当前版本要求 macOS 26.0 | GitHub 发布正文 |
 | Tempo 1.x | `dev.aoyama.tempo` | GitHub 的 `v1.` 标签下发布的 `Tempo.zip`，当前版本要求 macOS 14.6 | GitHub 发布正文 |
 
-两条规则共用厂商仓库，分别匹配各自的包名。Tempo 从标签引用中按数值查找 1.x 的发布，避免较新的 Changes 发布把 Tempo 挤出列表。GitHub 标为预发行的条目与带后缀的标签均不会进入正式更新。Tempo 副本保留其仍可运行的版本系列。厂商的安装说明按系统版本分别提供两款 app，Changes 使用独立身份，Duo 不跨 bundle ID 替换。Homebrew 所有的 Changes 副本继续由 Brew 更新。
+两条规则共用厂商仓库，分别匹配各自的包名。Tempo 从标签引用中按数值查找 1.x 的发布，避免较新的 Changes 发布把 Tempo 挤出列表。Tempo 只接受标签与请求一致、发布状态明确的正式条目。带候选版后缀的标签也不会进入这一轨。Tempo 副本保留其仍可运行的版本系列。厂商的安装说明按系统版本分别提供两款 app，Changes 使用独立身份，Duo 不跨 bundle ID 替换。Homebrew 所有的 Changes 副本继续由 Brew 更新。
 
-发布记录中 Changes 的公开候选包为 `v2.0-beta`。它和正式 2.0 的短版本都是 `2.0`，使用同一身份。该副本沿正式轨升级，规则排除带后缀的候选标签。官网提供的 GitHub 归档可手动下载，Duo 复用现有 GitHub 摘要和签名检查，并核对 Team ID、bundle ID 和目标 macOS 版本。
+发布记录中 Changes 的公开候选包为 `v2.0-beta`。它和正式 2.0 的短版本都是 `2.0`，使用同一身份。该副本沿正式轨升级，规则排除带后缀的候选标签。官网提供的 GitHub 归档可手动下载，Duo 复用现有 GitHub 摘要和签名检查，并核对 Team ID、bundle ID 和目标 macOS 版本。签名包内的短版本必须与 GitHub 标签对应。
 
 ## 历史与实测
 

@@ -1,6 +1,6 @@
 # Notes Better（Notes FOSS）
 
-Notes 2.1.0 起的直装副本使用 `io.github.nuttyartist.notes`。Duo 从 GitHub 正式发布读取版本、匹配官网 `Notes.<version>.dmg` 并解析同一发布的 Markdown 更新日志。最新 2.3.1 的同名 DMG 是通用包，另有带架构标记的 Intel DMG，后者不参与选择。厂商用不同文件名发布的其他架构包由用户按需下载。有 Homebrew 所有权的副本由 Brew 更新，带商店收据的副本走 App Store 路径。
+Notes 2.1.0 起的直装副本使用 `io.github.nuttyartist.notes`。Duo 从 GitHub 正式发布读取版本、匹配官网 `Notes.<version>.dmg` 并解析同一发布的 Markdown 更新日志。一键更新核对签名包里的短版本是否与标签对应。最新 2.3.1 的同名 DMG 是通用包，另有带架构标记的 Intel DMG，后者不参与选择。厂商用不同文件名发布的其他架构包由用户按需下载。有 Homebrew 所有权的副本由 Brew 更新，带商店收据的副本走 App Store 路径。
 
 ## Notes FOSS 与 Daino Notes
 

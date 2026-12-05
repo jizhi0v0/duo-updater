@@ -14,6 +14,8 @@
 
 2026-12-05 检查了官网 1.15.1/38.0.0、1.16/39.0.8 和测试包 1.17 test/39.0.20。实包都使用 Team `34YW5XSRB7`，新旧正式版为 universal。官方正式 feed 返回 1.16，测试 feed 返回 1.17 test。Apple Silicon 测试主机的最低系统要求分别为 macOS 11 和 14。厂商正式日志列明支持到 macOS 26，测试版日志注明改进 macOS 27 崩溃报告兼容性。
 
+Apple Silicon macOS 27.2 VM 中，Duo 一键将运行着的 1.15.1 升级至 1.16，重开后 1.16 成功扫描测试目录。关闭应用并选择测试轨后，Duo 再从 1.16 升到 1.17 test/39.0.20，当前测试包显示已是最新。两包严格签名和 Gatekeeper 公证通过。VM 未核验完全磁盘访问授权的迁移。两个轨道的在线检查和整包校验均通过。
+
 ## 夜扫覆盖
 
 `duo verify` 自动枚举 `vendor:com.omnigroup.OmniDiskSweeper:stable`、`vendor:com.omnigroup.OmniDiskSweeper:preview` 和对应的 `changelog:com.omnigroup.OmniDiskSweeper:stable`、`changelog:com.omnigroup.OmniDiskSweeper:preview`。`duo verify-install` 复用两个 VendorProbe ID 下载并校验完整包。公开测试页与两个公共 feed 当前没有单独的 RC 更新包，其他轨道没有收录。

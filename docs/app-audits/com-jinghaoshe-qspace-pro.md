@@ -33,10 +33,13 @@
 
 正式版 7.0.4 DMG 的实测 SHA-256 与该版官网条目一致。DMG 直接包含 `QSpace Pro.app`。Finder 与 Stash Shelf Share 扩展随应用 bundle 分发。用于管理员文件操作的独立 `com.jinghaoshe.qspace.pro.helper` 随主程序提供副本，应用在请求管理员操作时自行校验和连接 helper。安装门禁检查厂商 SMJobBless 的 `/Library/PrivilegedHelperTools/com.jinghaoshe.qspace.pro.helper` 和 `/Library/LaunchDaemons/com.jinghaoshe.qspace.pro.helper.plist`。任一路径已存在或无法确认时，版本检测继续，更新交由厂商应用处理。Beta 通过应用内更新器下载。
 
+2026-12-05 在 Apple Silicon macOS 27.2 VM 中，7.0.2 和 6.3.2 均通过一键升级至 7.0.4/536。签名、公证及最新状态通过。用临时文件占位模拟独立 helper 时，CLI 正确拒绝一键并保留 7.0.2。VM 激活页限制了工作区、扩展和真实管理员操作的验收。通过已确认的厂商偏好检查 Beta 选轨，Beta 日志可读且无正式版更新提示。
+
 ## 夜扫覆盖
 
 - `vendor:com.jinghaoshe.qspace.pro:stable`，和日志 `changelog:com.jinghaoshe.qspace.pro:stable`、`changelog:com.jinghaoshe.qspace.pro:beta`，由 `duo verify --only com.jinghaoshe.qspace.pro` 枚举。Stable 另由 `duo verify-install --only com.jinghaoshe.qspace.pro` 取实际下载并查身份。
 - Beta 的公开日志可读，缺实包版本映射及公开 Beta 下载和摘要，夜扫版本探针及安装包字节仅覆盖 Stable。商店版使用独立 bundle ID 和商店渠道。
+- 2026-12-05 实跑通过 Stable 版本与完整 DMG 检查，两个轨道的结构化日志检查也通过。
 
 ## 如何复验
 

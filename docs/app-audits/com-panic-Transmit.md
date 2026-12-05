@@ -23,6 +23,8 @@ Bundle ID 为 `com.panic.Transmit`。
 
 Panic 的菜单文档说明退出会停止正在进行的传输。程序内的一键安装沿用 Duo 的运行中更新策略。 [厂商菜单说明](https://help.panic.com/transmit/transmit5/menus/)
 
+Apple Silicon macOS 27.2 VM 中，首次检查识别到厂商已经暂存 5.11.7 并让该更新先完成。重置测试包至 5.11.6 并关闭应用后，Duo 一键替换为 5.11.7/821687。签名、公证及最新状态通过，含测试收藏的 `Connections.transmitstore` 与更新前字节一致。未运行活动传输。
+
 ## 夜扫覆盖
 
-`install:sparkle:com.panic.Transmit:stable` 从已审核的公开 feed 读取当前正式项，下载并检查完整 ZIP 及代码签名。正式版两组共用同一公开版本和 ZIP。Ed25519 校验缺口来自官网包本身。4.x 已退休的独立 feed 和 6.x 已关闭的公开测试分别在公开 feed 清单记录缺口。逐版日志由 `changelog:com.panic.Transmit:-` 检查。
+`sparkle:com.panic.Transmit:stable` 从已审核的公开 feed 读取当前正式项，下载并检查完整 ZIP 及代码签名。正式版两组共用同一公开版本和 ZIP。Ed25519 校验缺口来自官网包本身。4.x 已退休的独立 feed 和 6.x 已关闭的公开测试分别在公开 feed 清单记录缺口。逐版日志由 `changelog:com.panic.Transmit:-` 检查。2026-12-05 的完整 ZIP 和逐版日志实跑均通过。

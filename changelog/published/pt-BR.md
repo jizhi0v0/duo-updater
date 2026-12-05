@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.40] - 2026-12-05
+
+### Adicionado
+
+- Confira atualizações e leia as notas de versão do Tower, Transmit 5, OmniDiskSweeper e QSpace Pro Stable. Instale as atualizações compatíveis direto pelo DuoUpdater. As notas de versão do QSpace Pro Beta também estão disponíveis. Use o próprio QSpace Pro para conferir e instalar atualizações Beta.
+- Confira atualizações, leia as notas de versão e instale as atualizações compatíveis do Recordly, Wox, Changes, Tempo e Notes Better (Notes FOSS).
+- Confira e instale atualizações estáveis do `img-cli` instalado separadamente em Macs com Apple Silicon e leia as notas de versão no Workbench.
+- Confira atualizações Stable ou Beta do Nagram Desktop (Qt) e leia as notas de versão. A instalação com um clique usa a configuração existente para apps sem assinatura de desenvolvedor.
+
+### Corrigido
+
+- O DuoUpdater usa o feed do Nagram para versões de prévia do app nativo Nagram para macOS baixadas diretamente do GitHub. Ele detecta builds mais recentes mesmo quando a versão exibida é a mesma e abre a página da versão correspondente para instalação manual.
+
 ## [0.5.39] - 2026-12-04
 
 ### Adicionado

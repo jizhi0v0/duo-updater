@@ -303,18 +303,50 @@ struct GitHubTagRefResolutionTests {
         #expect(ByURLProtocol.script.urls == [refsURL, releaseURL])
     }
 
+    @Test(arguments: [true, false])
+    func tempoSkipsNumericPrereleaseAndStaysInTheTagScope(stableHasAsset: Bool) async throws {
+        let rule = try #require(GitHubReleaseRegistry.rules.first { $0.bundleID == "dev.aoyama.tempo" })
+        let api = "https://api.github.com/repos/maoyama/Changes"
+        let refsURL = "\(api)/git/matching-refs/tags/v1."
+        let betaURL = "\(api)/releases/tags/v1.19"
+        let stableURL = "\(api)/releases/tags/v1.18"
+        let download = "https://github.com/maoyama/Changes/releases/download"
+        let beta = """
+        {"tag_name":"v1.19","prerelease":true,"draft":false,"assets":[
+          {"name":"Tempo.zip","browser_download_url":"\(download)/v1.19/Tempo.zip","size":10}]}
+        """
+        let asset = stableHasAsset ? "Tempo.zip" : "Checksum.txt"
+        let stable = """
+        {"tag_name":"v1.18","prerelease":false,"draft":false,"assets":[
+          {"name":"\(asset)","browser_download_url":"\(download)/v1.18/\(asset)","size":10}]}
+        """
+        ByURLProtocol.script.load([
+            refsURL: Self.refs(["v1.18", "v1.19"]),
+            betaURL: beta,
+            stableURL: stable,
+        ])
+        let source = GitHubReleasesSource(rules: [rule], session: Self.session())
+
+        let outcome = await source.resolveDiagnostic(
+            rule, preferring: .arm64, allowingIntelTranslation: false)
+
+        #expect(outcome.remote?.shortVersion == (stableHasAsset ? "1.18" : nil))
+        #expect(outcome.remote?.downloadURL?.absoluteString
+                == (stableHasAsset ? "\(download)/v1.18/Tempo.zip" : nil))
+        #expect(ByURLProtocol.script.urls == [refsURL, betaURL, stableURL])
+    }
+
     // MARK: - Registry invariants
 
     /// The tag-ref path replaces only the `.newest` list walk. A line-anchored
     /// scope needs the window a list gives, `installedTagPrefix` discovery
-    /// reads the list page, and a stable `/releases/latest` rule has its own
-    /// endpoint — none of them is what this field changes.
+    /// reads the list page, and tag refs keep both stable and prerelease rules
+    /// within the requested prefix.
     @Test func tagRefRulesAreWellFormed() {
         let tagRefRules = GitHubReleaseRegistry.rules.filter { $0.tagRefPrefix != nil }
         #expect(!tagRefRules.isEmpty, "no rule uses tagRefPrefix, so this guard checks nothing")
         for rule in tagRefRules {
             let key = "\(rule.bundleID)/\(rule.channel.rawValue)"
-            #expect(rule.usePrereleases, "\(key): tagRefPrefix needs usePrereleases")
             #expect(rule.candidateScope == .newest, "\(key): tagRefPrefix needs .newest scope")
             #expect(rule.installedTagPrefix == nil, "\(key): tagRefPrefix and installedTagPrefix don't combine")
             #expect(rule.tagRefPrefix?.isEmpty == false, "\(key): an empty prefix lists every tag in the repo")

@@ -15,7 +15,7 @@ enum dev_aoyama_changes {
             // so newer Changes releases can't push Tempo out of the list window.
             GitHubReleaseRule(
                 bundleID: "dev.aoyama.tempo", owner: "maoyama", repo: "Changes",
-                usePrereleases: true, versionPattern: releaseTag,
+                versionPattern: releaseTag,
                 installAssetPattern: #"^Tempo\.zip$"#, installerKind: .zip,
                 variant: "tempo", tagRefPrefix: "v1."),
         ])

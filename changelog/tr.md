@@ -2,6 +2,19 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## 0.5.40
+
+### Eklenenler
+
+- Tower, Transmit 5, OmniDiskSweeper ve QSpace Pro Stable için güncellemeleri denetleyin ve sürüm notlarını okuyun. Desteklenen güncellemeleri doğrudan DuoUpdater'dan yükleyin. QSpace Pro Beta sürüm notlarını da okuyabilirsiniz. Beta güncellemelerini denetlemek ve yüklemek için QSpace Pro'yu kullanın.
+- Recordly, Wox, Changes, Tempo ve Notes Better (Notes FOSS) için güncellemeleri denetleyin, sürüm notlarını okuyun ve desteklenen güncellemeleri yükleyin.
+- Apple Silicon'da ayrı olarak kurulan `img-cli` için kararlı sürüm güncellemelerini denetleyip yükleyin ve sürüm notlarını Workbench'te okuyun.
+- Nagram Desktop (Qt) için Stable veya Beta güncellemelerini denetleyin ve sürüm notlarını okuyun. Tek tıklamayla kurulum, geliştirici imzası olmayan uygulamalar için mevcut ayarı kullanır.
+
+### Düzeltmeler
+
+- DuoUpdater, doğrudan GitHub'dan indirilen yerel macOS Nagram önizlemeleri için Nagram'ın kendi sürüm akışını kullanıyor. Görünen sürüm numarası aynı kalsa bile daha yeni derlemeleri algılıyor ve elle kurulum için ilgili sürüm sayfasını açıyor.
+
 ## 0.5.39
 
 ### Eklenenler

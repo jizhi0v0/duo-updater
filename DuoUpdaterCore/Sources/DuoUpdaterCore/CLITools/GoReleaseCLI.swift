@@ -2,7 +2,10 @@ import Foundation
 
 struct GoReleaseCLI: Sendable {
     enum Tool: Sendable {
-        case geminiAPI, imgCLI
+        // History: docs/app-audits/gemini-api.md#历史与实测
+        case geminiAPI
+        // History: docs/app-audits/img-cli.md#历史与实测
+        case imgCLI
 
         var kind: CLIToolKind { self == .geminiAPI ? .geminiAPI : .imgCLI }
         var executable: String { kind.rawValue }

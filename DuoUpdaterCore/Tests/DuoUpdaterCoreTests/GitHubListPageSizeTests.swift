@@ -185,6 +185,8 @@ struct GitHubListPageSizeTests {
         // followed by two legacy-ID archives. The newest matching rows are 1 and 4.
         "xyz.nextalone.nagram/stable": 1,
         "xyz.nextalone.nagram.macos/stable": 4,
+        // Nagram Desktop: the highest Beta macOS ZIP is the first row.
+        "xyz.nextalone.nagram.desktop/beta": 1,
     ]
 
     private static func key(_ rule: GitHubReleaseRule) -> String {

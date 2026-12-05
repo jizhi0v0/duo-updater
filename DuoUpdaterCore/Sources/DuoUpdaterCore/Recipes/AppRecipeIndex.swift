@@ -476,5 +476,6 @@ public enum AppRecipeIndex {
         wang_jianing_app_OpenInTerminal.set,
         xyz_chatboxapp_app.set,
         xyz_nextalone_nagram.set,
+        xyz_nextalone_nagram_desktop.set,
     ]
 }

@@ -438,7 +438,7 @@ private func length(_ value: UInt64) -> Data {
 
 /// A thin arm64 Mach-O with one `LC_SEGMENT_64` per segment named, in order of
 /// first appearance, each section's bytes laid down after the load commands.
-private func image(_ sections: [(segment: String, name: String, bytes: Data)]) -> Data {
+func image(_ sections: [(segment: String, name: String, bytes: Data)]) -> Data {
     var segments: [String] = []
     for section in sections where !segments.contains(section.segment) { segments.append(section.segment) }
     let commandSize = segments.count * 72 + sections.count * 80

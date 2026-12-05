@@ -1051,6 +1051,17 @@ public struct GitHubReleasesSource: UpdateSource {
             release = try await utmInstalledRelease(
                 rule, plain: release, version: installed, build: build)
         }
+        if rule.bundleID == xyz_nextalone_nagram_desktop.bundleID {
+            if release.map({ xyz_nextalone_nagram_desktop.assets(for: $0, rule: rule).isEmpty }) ?? true {
+                // Qt stores a plain four-part version even in a Beta bundle.
+                let betaTag = tag + "-beta"
+                let beta = try await fetchReleases(rule, list: false, tag: betaTag)?.first
+                release = beta.flatMap { $0.tag == betaTag ? $0 : nil }
+            }
+            release = release.flatMap {
+                xyz_nextalone_nagram_desktop.assets(for: $0, rule: rule).isEmpty ? nil : $0
+            }
+        }
         guard let release else {
             Log.source.info(
                 "GitHub \(app.bundleID ?? "?", privacy: .public): exact installed release \(tag, privacy: .public) could not prove a channel — answering on the stable rule rather than dropping the row")
@@ -1171,11 +1182,15 @@ public struct GitHubReleasesSource: UpdateSource {
             return (.channelDiscoveryBroken("could not fetch the releases list"), nil, [], [])
         }
         let tags = list.map(\.tag)
-        guard let newest = list.first(where: { release in
+        let isNagramDesktop = rule.bundleID == xyz_nextalone_nagram_desktop.bundleID
+        let matchingTags = list.filter { release in
             !release.isDraft
                 && VendorProbeRecipe.extractVersion(
                     from: release.tag, pattern: rule.versionPattern) != nil
-        }),
+                && (!isNagramDesktop || !xyz_nextalone_nagram_desktop.assets(for: release, rule: rule).isEmpty)
+        }
+        let prerelease = isNagramDesktop ? matchingTags.first(where: \.isPrerelease) : nil
+        guard let newest = prerelease ?? matchingTags.first,
         let version = VendorProbeRecipe.extractVersion(
             from: newest.tag, pattern: rule.versionPattern)
         else {
@@ -1184,7 +1199,8 @@ public struct GitHubReleasesSource: UpdateSource {
                 nil, tags, list)
         }
 
-        let tag = rule.slug == com_utmapp_UTM.slug && newest.tag.hasPrefix(prefix)
+        let usesActualTag = rule.slug == com_utmapp_UTM.slug || isNagramDesktop
+        let tag = usesActualTag && newest.tag.hasPrefix(prefix)
             ? newest.tag : prefix + version
         guard let exact = try await fetchReleases(rule, list: false, tag: tag)?.first else {
             // `fetchReleases` turns a 404 on an exact-tag lookup into nil — the
@@ -1202,6 +1218,9 @@ public struct GitHubReleasesSource: UpdateSource {
         guard exact.tag == tag, !exact.isDraft else {
             return (.channelDiscoveryBroken(
                 "\(tag) resolved to a different tag (\(exact.tag))"), nil, tags, list)
+        }
+        if isNagramDesktop, xyz_nextalone_nagram_desktop.assets(for: exact, rule: rule).isEmpty {
+            return (.channelDiscoveryBroken("\(tag) no longer has its macOS ZIP"), nil, tags, list)
         }
         return (nil, version, tags, list)
     }
@@ -1780,6 +1799,7 @@ public struct GitHubReleasesSource: UpdateSource {
         let isRune = rule.bundleID == ci_not_rune.bundleID
         let isCutter = rule.bundleID == re_rizin_cutter.bundleID
         let isNagram = xyz_nextalone_nagram.matchesBundleID(rule.bundleID)
+        let isNagramDesktop = rule.bundleID == xyz_nextalone_nagram_desktop.bundleID
         if isNagram {
             // Preview release text alone can describe a Store or TestFlight
             // build. The matching direct archive establishes the distribution.
@@ -1799,6 +1819,9 @@ public struct GitHubReleasesSource: UpdateSource {
         // These publishers generate exactly one Mac DMG named from the tag.
         // A signed DMG from another release cannot establish this version.
         func eligibleAssets(in release: Release) -> [(name: String, url: URL, size: Int64?)] {
+            if isNagramDesktop {
+                return xyz_nextalone_nagram_desktop.assets(for: release, rule: rule)
+            }
             if isCutter {
                 // The tag pins the archive name. Cutter appends a build suffix
                 // inside the bundle, so its full marketing version is separate.
@@ -1906,7 +1929,7 @@ public struct GitHubReleasesSource: UpdateSource {
             guard let v = VendorProbeRecipe.extractVersion(from: release.tag, pattern: rule.versionPattern)
             else { return nil }
             // A release can omit this app's Mac installer.
-            if pinsDMGToTag || isCutter || rule.bundleID == niteo_co_Pareto.bundleID,
+            if pinsDMGToTag || isCutter || isNagramDesktop || rule.bundleID == niteo_co_Pareto.bundleID,
                let pattern = rule.installAssetPattern,
                !GitHubReleaseRule.carriesInstallableAsset(from: eligibleAssets(in: release), matching: pattern) {
                 return nil

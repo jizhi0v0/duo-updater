@@ -7,7 +7,7 @@
 | Swift 直装测试版 | `xyz.nextalone.nagram`，13.1.0 test.3 至 13.2.0 test.2 | 读取 [Nagram-macOS Releases](https://github.com/NextAlone/Nagram-macOS/releases)，打开对应发布页手动安装 |
 | Swift 早期直装测试版 | `xyz.nextalone.nagram.macos`，13.1.0 test.1 / test.2 | 同一发布仓库，匹配 `Nagram-Native` 归档。test.3 换了 bundle ID，厂商说明为另一个可并存的应用 |
 | Swift Mac App Store / TestFlight | `xyz.nextalone.nagram`，[App Store](https://apps.apple.com/app/id6781000861) | 由现有商店或 TestFlight 流程处理 |
-| Qt 版 Nagram Desktop | `xyz.nextalone.nagram.desktop`，7.4.6.1 | 属于 [Nagram-Qt](https://github.com/NextAlone/Nagram-Qt/releases)；本次未接入独立检测，厂商包自带更新器 |
+| Qt 版 Nagram Desktop | `xyz.nextalone.nagram.desktop`，7.4.6.1 | 使用独立的 [Nagram Desktop 规则](xyz-nextalone-nagram-desktop.md) |
 
 ## 更新检测和发布说明
 

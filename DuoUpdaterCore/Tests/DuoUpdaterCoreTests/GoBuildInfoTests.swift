@@ -18,8 +18,8 @@ private let infoEnd: [UInt8] = hex("f932433186182072008242104116d8f2")
 struct ImgCLIInstallOwnershipTests {
     @Test func sharedGoBinKeepsOfficialAndModuleInstallsOnTheirOwnUpdatePaths() async throws {
         let files = FileManager.default
-        let temporary = try #require(CLIToolProcesses.realpath(files.temporaryDirectory.path))
-        let home = URL(fileURLWithPath: temporary, isDirectory: true).appendingPathComponent(UUID().uuidString)
+        let temporary = files.temporaryDirectory.resolvingSymlinksInPath()
+        let home = temporary.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? files.removeItem(at: home) }
 
         let bin = home.appendingPathComponent(".local/bin")

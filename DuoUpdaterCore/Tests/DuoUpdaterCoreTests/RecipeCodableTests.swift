@@ -164,6 +164,8 @@ struct RecipeCodableTests {
                     (.asarEntry(path: "a/b.js", pattern: "N"), #"{"kind":"asarEntry","path":"a\/b.js","pattern":"N"}"#),
                     (.executableContains(marker: "m.json"), #"{"kind":"executableContains","marker":"m.json"}"#),
                     (.executableLacks(marker: "m.json"), #"{"kind":"executableLacks","marker":"m.json"}"#),
+                    (.privilegedHelperAbsent(label: "com.example.helper"),
+                     #"{"kind":"privilegedHelperAbsent","label":"com.example.helper"}"#),
                 ]),
 
             // Each sample beside the exact JSON it must encode to. These literals are

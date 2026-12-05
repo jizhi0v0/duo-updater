@@ -4,7 +4,7 @@
 
 官网包 `com.omnigroup.OmniDiskSweeper` 使用 OmniSoftwareUpdate。正式包的 `OSUSoftwareUpdateTrack` 为空，公开测试包为 `test`。更新器读取 `OSUVisibleTracks` 的首项，缺省时读取包内轨道。Duo 将公开测试轨映射为 `preview`，其他非空轨道交由厂商处理。已验证的官网包无独立 Mac App Store 版本。历史归档 `1.15.1b` 的 `b` 是文件名，实包仍为同一正式轨道的 `1.15.1`/`38.0.0`。
 
-正式 feed 与公开测试 feed 均按条目比较 `CFBundleVersion`。测试 feed 混有正式包，配方先按 `omniappcast:updateTrack` 筛选。正式轨一键选 TXZ，测试轨选 TBZ2，两条路径都要求同条目中对应归档的 SHA-256，并使用现有签名、Team ID、bundle ID 和所报版本校验。厂商 DMG 另有磁盘映像许可页，官方 tar 归档直接提供应用包。
+正式 feed 与公开测试 feed 均按条目比较 `CFBundleVersion`。正式用户只收到空轨道条目，公开测试用户可收到 `test` 或构建号更高的正式版，与厂商选轨一致。正式包用 TXZ，测试包用 TBZ2，两条路径都要求同条目中对应归档的 SHA-256，并使用现有签名、Team ID、bundle ID 和所报版本校验。厂商 DMG 另有磁盘映像许可页，官方 tar 归档直接提供应用包。
 
 ## 更新日志
 

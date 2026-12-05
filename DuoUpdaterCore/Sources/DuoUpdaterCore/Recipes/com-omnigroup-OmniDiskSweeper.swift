@@ -9,11 +9,19 @@ enum com_omnigroup_OmniDiskSweeper {
     private static let notesPage = "https://www.omnigroup.com/releasenotes/omnidisksweeper/"
     private static let version = #"[0-9]+(?:\.[0-9]+)+"#
 
+    static func isStableNotesVersion(_ version: String?) -> Bool {
+        version?.range(of: #"\A\#(Self.version)\z"#, options: .regularExpression) != nil
+    }
+
     // History: docs/app-audits/com-omnigroup-OmniDiskSweeper.md
     static let set = AppRecipeSet(
         family: "com-omnigroup-OmniDiskSweeper",
         probes: [probe(test: false), probe(test: true)],
-        changelogs: [changelog(test: false), changelog(test: true)])
+        changelogs: [changelog(test: false), changelog(test: true)],
+        channelProofs: [
+            ChannelProofKey(bundleID, .preview):
+                .recipeAnchor(#"(?i)\btest\b"#, in: ["url", "versionPattern", "install"]),
+        ])
 
     static func channel(bundleTrack: String?, visibleTracks: [String]) -> ReleaseChannel {
         // OSU takes the first visible track, falling back to the bundle's track.
@@ -26,17 +34,17 @@ enum com_omnigroup_OmniDiskSweeper {
     }
 
     private static func probe(test: Bool) -> VendorProbeRecipe {
-        let track = test ? #"<omniappcast:updateTrack>\s*test\s*</omniappcast:updateTrack>"#
-                         : #"<omniappcast:updateTrack\s*/>|<omniappcast:updateTrack>\s*</omniappcast:updateTrack>"#
+        let stableTrack = #"<omniappcast:updateTrack\s*/>|<omniappcast:updateTrack>\s*</omniappcast:updateTrack>"#
+        let track = test ? stableTrack + #"|<omniappcast:updateTrack>\s*test\s*</omniappcast:updateTrack>"# : stableTrack
         let bundleBuild = #"<omniappcast:buildVersion>(\#(version))</omniappcast:buildVersion>"#
-        let archive = test
-            ? #"https://omnistaging\.omnigroup\.com/omnidisksweeper/releases/OmniDiskSweeper-v\#(version)-[0-9a-f]+-Test\.tbz2"#
-            : #"https://downloads\.omnigroup\.com/software/(?:macOS|MacOSX)/[0-9.]+/OmniDiskSweeper-\#(version)\.txz"#
+        let stableArchive = #"https://downloads\.omnigroup\.com/software/(?:macOS|MacOSX)/[0-9.]+/OmniDiskSweeper-\#(version)\.txz"#
+        let testArchive = #"https://omnistaging\.omnigroup\.com/omnidisksweeper/releases/OmniDiskSweeper-v\#(version)-[0-9a-f]+-Test\.tbz2"#
+        let archive = test ? "(?:" + stableArchive + "|" + testArchive + ")" : stableArchive
         let enclosure = #"<enclosure\b[^>]*\surl=""#
         let digestAttribute = #""[^>]*\somniappcast:sha(?:2-)?256=""#
         let digest = #"[0-9a-f]{64}"#
-        // The test feed also lists stable releases. Pick by build on the intended
-        // track, and read the archive and its digest from the same entry.
+        // Omni lets public test subscribers receive a newer stable build too.
+        // Pick by build and read the archive and its digest from the same entry.
         return VendorProbeRecipe(
             bundleID: bundleID,
             url: test ? testFeed : stableFeed,
@@ -46,7 +54,7 @@ enum com_omnigroup_OmniDiskSweeper {
             changelogURL: test ? testPage : nil,
             versionIsBuild: true,
             displayVersionPattern: test
-                ? #"<title>OmniDiskSweeper (\#(version) test) v\#(version)</title>"#
+                ? #"<title>OmniDiskSweeper (\#(version)(?: test)?)(?: v\#(version))?</title>"#
                 : #"<omniappcast:marketingVersion>(\#(version))</omniappcast:marketingVersion>"#,
             publishedAtPattern: #"<pubDate>([^<]+)</pubDate>"#,
             minimumSystemVersionPattern: #"<omniappcast:minimumSystemVersion>v(\#(version))</omniappcast:minimumSystemVersion>"#,

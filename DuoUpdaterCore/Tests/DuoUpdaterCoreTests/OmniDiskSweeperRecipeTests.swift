@@ -44,6 +44,20 @@ import Testing
             #expect(answer.expectedSHA256 == digest)
             #expect(answer.requiresExactPackageVersion)
         }
+
+        let promotedFeed = feed.replacingOccurrences(of: "39.0.8", with: "39.0.21")
+        let promoted = try RecipeVerificationTests.StubServer(body: promotedFeed, contentType: "application/rss+xml")
+        defer { promoted.stop() }
+        let testApp = InstalledApp(name: "OmniDiskSweeper", bundleID: com_omnigroup_OmniDiskSweeper.bundleID,
+            shortVersion: "1.15.1", buildVersion: "38.0.0",
+            path: URL(fileURLWithPath: "/Applications/OmniDiskSweeper.app"),
+            isMASApp: false, sparkleFeedURL: nil, releaseChannel: .preview)
+        let promotedSource = VendorProbeSource(recipes: family.probes.map { $0.with(url: promoted.url) })
+        let result = await UpdateChecker(sources: [promotedSource]).check(testApp)
+        #expect(result.remote?.version == "39.0.21")
+        #expect(result.remote?.downloadURL?.absoluteString == stable)
+        #expect(result.remote?.expectedSHA256 == stableDigest)
+        #expect(ChangelogRecipeSelection.recipe(for: result)?.channel == .stable)
     }
 
     @Test func routesTestCopiesWithoutOverridingOtherTracks() {

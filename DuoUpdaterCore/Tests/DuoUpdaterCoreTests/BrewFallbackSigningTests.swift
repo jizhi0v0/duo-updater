@@ -131,6 +131,26 @@ import Testing
         #expect(await vendor.calls == 1)
     }
 
+    @Test func selfUpdatingTowerAndOmniDiskSweeperFollowTheirSelectedTestTracks() async {
+        for (bundleID, cask, channel) in [
+            (com_fournova_Tower3.bundleID, "tower", ReleaseChannel.beta),
+            (com_omnigroup_OmniDiskSweeper.bundleID, "omnidisksweeper", .preview),
+        ] {
+            let app = InstalledApp(name: cask, bundleID: bundleID, shortVersion: "1.0", buildVersion: nil,
+                path: URL(fileURLWithPath: "/Applications/\(cask).app"),
+                isMASApp: false, sparkleFeedURL: nil, releaseChannel: channel, channelIsAuthoritative: true)
+            let brew = Brew(selfUpdating: true, version: "2.0", channel: .stable, token: cask)
+            let vendor = Downstream(name: "Vendor", version: "2.1")
+            let result = await UpdateChecker(sources: [brew, vendor]).check(app)
+            #expect(result.remote?.sourceName == "Vendor")
+            #expect(result.homebrewSourceIdentifier == cask)
+            let brewOnly = await UpdateChecker(sources: [brew, vendor],
+                brewFallback: BrewFallbackPolicy(blockedKeys: [InstallPreferenceKey.key(for: app)])).check(app)
+            #expect(brewOnly.remote?.sourceName == "Homebrew")
+            #expect(await vendor.calls == 1)
+        }
+    }
+
     @Test func alfredCaskShowsVendorPointUpdateBeforeManualMigration() async throws {
         let alfred = InstalledApp(
             name: "Alfred", bundleID: AlfredChannel.bundleID, shortVersion: "5.8.1",

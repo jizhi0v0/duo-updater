@@ -182,6 +182,7 @@ public enum ChannelBinding {
         DuoPasteChannel.bundleID.lowercased(),
         net_tunnelblick_tunnelblick.bundleID,
         com_jinghaoshe_qspace_pro.bundleID,
+        com_omnigroup_OmniDiskSweeper.bundleID.lowercased(),
         KuvoCodeChannel.bundleID.lowercased(),
         ForkChannel.bundleID.lowercased(),
         RexChannel.bundleID,
@@ -455,7 +456,8 @@ public enum ChannelBinding {
         }
         let resolved = bounded.run(key: id, timeout: resolveTimeout) { resolver(bundleFeeds, bundleStrings) } ?? nil
         if resolved == nil, bundleURL != nil,
-           id == net_tunnelblick_tunnelblick.bundleID || id == com_jinghaoshe_qspace_pro.bundleID {
+           id == net_tunnelblick_tunnelblick.bundleID || id == com_jinghaoshe_qspace_pro.bundleID
+                || id == com_omnigroup_OmniDiskSweeper.bundleID.lowercased() {
             return ResolvedChannel(channel: .undetermined)
         }
         return resolved
@@ -811,6 +813,8 @@ public enum ChannelBinding {
     /// selects a recipe), the term starts doing work and somebody is told.
     public static let vendorProbeBackedBindings: Set<String> = [
         net_tunnelblick_tunnelblick.bundleID,
+        com_jinghaoshe_qspace_pro.bundleID,
+        com_omnigroup_OmniDiskSweeper.bundleID.lowercased(),
         OrbStackChannel.bundleID.lowercased(),
         AlfredChannel.bundleID.lowercased(),
         DockerDesktopChannel.bundleID,

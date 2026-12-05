@@ -542,9 +542,15 @@ public struct UpdateChecker: Sendable {
                     let bundleID = app.bundleID?.lowercased()
                     let athasBeta = remote.offeredChannel == .stable
                         && BrewFallbackPolicy.followsAthasBeta(app, cask: remote.sourceIdentifier)
+                    let followsPublicTestTrack = app.channelIsAuthoritative && (
+                        (bundleID == com_fournova_Tower3.bundleID.lowercased()
+                            && remote.sourceIdentifier == "tower" && app.releaseChannel == .beta)
+                        || (bundleID == com_omnigroup_OmniDiskSweeper.bundleID.lowercased()
+                            && remote.sourceIdentifier == "omnidisksweeper" && app.releaseChannel == .preview))
                     let followsSelfUpdatingChannel = remote.homebrewSelfUpdating
                         && ((bundleID == ClaudeDesktopChannel.bundleID && app.releaseChannel == .latest)
-                            || (bundleID == DockerDesktopChannel.bundleID && app.releaseChannel == .nightly))
+                            || (bundleID == DockerDesktopChannel.bundleID && app.releaseChannel == .nightly)
+                            || followsPublicTestTrack)
                     let followsVendorChannel = athasBeta
                         || (remote.offeredChannel == .stable && followsSelfUpdatingChannel)
                     // A self-updating cask can advertise a separate new generation.

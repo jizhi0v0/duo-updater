@@ -181,6 +181,7 @@ public struct SparkleAppcastSource: UpdateSource {
             minimumSystemVersion: best.minimumSystemVersion,
             sourceName: name,
             minimumAutoupdateVersion: best.minimumAutoupdateVersion,
+            requiresExactPackageVersion: isTransmit5Feed,
             sparklePackageEnclosure: best.installationType == "package",
             requiresMatchingSparkleBuild: isRogueAmoebaFeed || isAcornFeed || isGifox2 || isTransmit5Feed
                 || com_fournova_Tower3.matchesFeed(bundleID: app.bundleID, feedURL: feedURL),

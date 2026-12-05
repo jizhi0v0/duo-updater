@@ -33,7 +33,10 @@ SETTINGS = ROOT / "App/Sources/Settings/GeneralSettingsPage.swift"
 XCSTRINGS = ROOT / "App/Resources/Localizable.xcstrings"
 MARKER = "only ad-hoc signed"
 # repository owner/name (lowercase) -> the name the Settings text uses
-ALIASES: dict[str, str] = {"openmouse-project/desktop": "OpenMouse Desktop"}
+ALIASES: dict[str, str] = {
+    "nextalone/nagram-qt": "Nagram Desktop",
+    "openmouse-project/desktop": "OpenMouse Desktop",
+}
 # repository names that are ordinary words in the translations ("app")
 GENERIC = {"app"}
 

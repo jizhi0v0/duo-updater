@@ -86,5 +86,19 @@ struct AwesomeMacBatch13Tests {
         try fm.createSymbolicLink(
             at: neighboringData.appendingPathComponent("wox.db"), withDestinationURL: database)
         #expect(!WoxChannel.canReplaceBundle(bundle, home: home))
+
+        try fm.removeItem(at: location)
+        try fm.createSymbolicLink(at: location, withDestinationURL: home.appendingPathComponent("missing"))
+        #expect(!WoxChannel.canReplaceBundle(bundle, home: home))
+    }
+
+    @Test func smallPreferenceReadsDistinguishAbsenceFromUnreadableContents() throws {
+        let file = TestScratch.file("channel-pref")
+        #expect(try ChannelBinding.readSmallPreferenceFile(at: file, limit: 2) == nil)
+        try Data("abc".utf8).write(to: file)
+        #expect(throws: CocoaError.self) {
+            try ChannelBinding.readSmallPreferenceFile(at: file, limit: 2)
+        }
+        #expect(try ChannelBinding.readSmallPreferenceFile(at: file, limit: 3) == Data("abc".utf8))
     }
 }

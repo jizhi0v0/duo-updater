@@ -9,14 +9,11 @@ enum RecordlyChannel {
         }
         let file = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Recordly/app-settings.json")
-        guard (try? file.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
-              let handle = try? FileHandle(forReadingFrom: file) else { return resolve(settings: nil) }
-        defer { try? handle.close() }
-        let limit = 256 * 1024
-        guard let data = try? handle.read(upToCount: limit + 1), data.count <= limit else {
-            return resolve(settings: nil)
+        do {
+            return resolve(settings: try ChannelBinding.readSmallPreferenceFile(at: file, limit: 256 * 1024))
+        } catch {
+            return ResolvedChannel(channel: .undetermined)
         }
-        return resolve(settings: data)
     }
 
     static func resolve(settings data: Data?) -> ResolvedChannel {

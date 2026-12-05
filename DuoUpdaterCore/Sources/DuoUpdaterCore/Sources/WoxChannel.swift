@@ -27,18 +27,13 @@ enum WoxChannel {
         let base = home.appendingPathComponent(".wox", isDirectory: true)
         let location = base.appendingPathComponent(".userdata.location")
         do {
-            guard try location.resolvingSymlinksInPath()
-                .resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { return nil }
-            let handle = try FileHandle(forReadingFrom: location)
-            defer { try? handle.close() }
-            guard let bytes = try handle.read(upToCount: 4097), bytes.count <= 4096,
-                  let path = String(data: bytes, encoding: .utf8) else { return nil }
+            guard let bytes = try ChannelBinding.readSmallPreferenceFile(at: location, limit: 4096) else {
+                return base.appendingPathComponent("wox-user", isDirectory: true)
+            }
+            guard let path = String(data: bytes, encoding: .utf8) else { return nil }
             let expanded = NSString(string: path.replacingOccurrences(of: "\n", with: "")).expandingTildeInPath
             guard expanded.hasPrefix("/"), !expanded.contains("\0") else { return nil }
             return URL(fileURLWithPath: expanded, isDirectory: true)
-        } catch let error as CocoaError
-            where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
-            return base.appendingPathComponent("wox-user", isDirectory: true)
         } catch {
             return nil
         }
@@ -78,15 +73,11 @@ enum WoxChannel {
     }
 
     static func channel(in database: URL) -> ReleaseChannel {
-        do {
-            guard try database.resolvingSymlinksInPath()
-                .resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-                return .undetermined
-            }
-        } catch let error as CocoaError
-            where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
-            return .stable
-        } catch {
+        var info = stat()
+        if lstat(database.path, &info) == -1 {
+            return errno == ENOENT ? .stable : .undetermined
+        }
+        guard stat(database.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
             return .undetermined
         }
         var connection: OpaquePointer?
@@ -94,9 +85,16 @@ enum WoxChannel {
         guard sqlite3_open_v2(database.path, &connection, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
             return .undetermined
         }
+        // Wox uses a primary-key lookup. Bound the work of arbitrary schemas
+        // and allow a short retry while Wox is writing its own settings.
+        sqlite3_busy_timeout(connection, 50)
+        sqlite3_progress_handler(connection, 10_000, { _ in 1 }, nil)
         var statement: OpaquePointer?
-        let sql = "SELECT value FROM wox_settings WHERE key = 'ReleaseChannel'"
-        guard sqlite3_prepare_v2(connection, sql, -1, &statement, nil) == SQLITE_OK else {
+        let sql = """
+            SELECT value FROM wox_settings WHERE key = 'ReleaseChannel'
+            AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'wox_settings')
+            """
+        guard sqlite3_prepare_v3(connection, sql, -1, UInt32(SQLITE_PREPARE_NO_VTAB), &statement, nil) == SQLITE_OK else {
             return .undetermined
         }
         defer { sqlite3_finalize(statement) }

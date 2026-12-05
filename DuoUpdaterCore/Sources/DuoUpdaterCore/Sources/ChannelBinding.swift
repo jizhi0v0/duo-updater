@@ -466,6 +466,26 @@ public enum ChannelBinding {
         return resolved
     }
 
+    /// Read a small preference file, distinguishing absence from a broken link
+    /// or unreadable value. Opening non-blocking also avoids waiting on a pipe
+    /// substituted between the path and descriptor checks.
+    static func readSmallPreferenceFile(at url: URL, limit: Int) throws -> Data? {
+        var info = stat()
+        if lstat(url.path, &info) == -1 {
+            if errno == ENOENT { return nil }
+            throw CocoaError(.fileReadUnknown)
+        }
+        let fd = open(url.path, O_RDONLY | O_NONBLOCK)
+        guard fd >= 0 else { throw CocoaError(.fileReadUnknown) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_size <= limit else { throw CocoaError(.fileReadUnknown) }
+        let data = try handle.read(upToCount: limit + 1) ?? Data()
+        guard data.count <= limit else { throw CocoaError(.fileReadTooLarge) }
+        return data
+    }
+
     /// What a fresh install that nobody has configured is allowed, for an app whose
     /// feed puts even that install off the default channel. Machine-independent:
     /// answered from the vendor's own default, never from this Mac's preferences.

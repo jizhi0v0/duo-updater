@@ -25,6 +25,19 @@ commit summaries, implementation details and changes invisible to users.
 Translate those same benefits and category headings for each supported language.
 Keep already published entries in their original wording.
 
+## 0.5.40
+
+### Added
+
+- Check for updates and read release notes for Tower, Transmit 5, OmniDiskSweeper, and QSpace Pro. Install supported updates directly from DuoUpdater.
+- Check for updates, read release notes, and install supported updates for Recordly, Wox, Changes, Tempo, and Notes Better (Notes FOSS).
+- Check for and install stable updates to the standalone `img-cli` on Apple Silicon, and read its release notes in Workbench.
+- Check for Stable or Beta updates to Nagram Desktop (Qt) and read its release notes. One-click installation uses the existing setting for apps without a developer signature.
+
+### Fixed
+
+- Native Nagram for macOS uses Nagram’s own release feed. DuoUpdater detects newer preview builds even when the displayed version is the same and opens the matching release for manual installation.
+
 ## 0.5.39
 
 ### Added

@@ -2,6 +2,19 @@
 
 Esta é a tradução para o português do Brasil do arquivo CHANGELOG.md. A versão em inglês prevalece em caso de divergência. Os números de versão que não aparecem aqui são mostrados automaticamente em inglês na janela Novidades.
 
+## 0.5.40
+
+### Adicionado
+
+- Confira atualizações e leia as notas de versão do Tower, Transmit 5, OmniDiskSweeper e QSpace Pro. Instale as atualizações compatíveis direto pelo DuoUpdater.
+- Confira atualizações, leia as notas de versão e instale as atualizações compatíveis do Recordly, Wox, Changes, Tempo e Notes Better (Notes FOSS).
+- Confira e instale atualizações estáveis do `img-cli` instalado separadamente em Macs com Apple Silicon e leia as notas de versão no Workbench.
+- Confira atualizações Stable ou Beta do Nagram Desktop (Qt) e leia as notas de versão. A instalação com um clique usa a configuração existente para apps sem assinatura de desenvolvedor.
+
+### Corrigido
+
+- A versão nativa do Nagram para macOS usa seu próprio feed de versões. O DuoUpdater detecta builds de prévia mais recentes mesmo quando a versão exibida é a mesma e abre a página da versão correspondente para instalação manual.
+
 ## 0.5.39
 
 ### Adicionado

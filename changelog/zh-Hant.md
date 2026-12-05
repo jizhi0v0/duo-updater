@@ -2,6 +2,19 @@
 
 本文件是 CHANGELOG.md 的繁體中文翻譯，以英文版為準。本文件中未列出的版本會自動改以英文顯示。
 
+## 0.5.40
+
+### 新增
+
+- 檢查 Tower、Transmit 5、OmniDiskSweeper 和 QSpace Pro 的更新並查看發行說明。符合條件的更新可直接在 DuoUpdater 中安裝。
+- 檢查 Recordly、Wox、Changes、Tempo 和 Notes Better（Notes FOSS）的更新，查看發行說明，並安裝符合條件的更新。
+- 在 Apple Silicon 上檢查並安裝獨立版 `img-cli` 的穩定版更新，並在工作台查看發行說明。
+- 檢查 Nagram Desktop（Qt）的 Stable 或 Beta 更新並查看發行說明。一鍵安裝沿用針對沒有開發者簽章的 App 的現有設定。
+
+### 修正
+
+- 原生 macOS 版 Nagram 改用自己的發行來源。即使顯示的版本號相同，也能識別較新的預覽組建，並開啟對應的發行頁面供手動安裝。
+
 ## 0.5.39
 
 ### 新增

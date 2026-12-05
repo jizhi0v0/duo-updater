@@ -2,6 +2,19 @@
 
 Ceci est la traduction de `CHANGELOG.md`. La version anglaise fait autorité. Les versions non énumérées ici reviennent automatiquement à l’anglais.
 
+## 0.5.40
+
+### Ajouts
+
+- Recherchez les mises à jour de Tower, Transmit 5, OmniDiskSweeper et QSpace Pro et consultez leurs notes de version. Installez les mises à jour prises en charge directement depuis DuoUpdater.
+- Recherchez les mises à jour de Recordly, Wox, Changes, Tempo et Notes Better (Notes FOSS), consultez leurs notes de version et installez les mises à jour prises en charge.
+- Recherchez et installez les mises à jour stables de `img-cli` installé séparément sur Apple Silicon et consultez ses notes de version dans Workbench.
+- Recherchez les mises à jour Stable ou Beta de Nagram Desktop (Qt) et consultez ses notes de version. L’installation en un clic utilise le réglage existant pour les apps sans signature de développeur.
+
+### Corrections
+
+- La version native de Nagram pour macOS utilise son propre flux de versions. DuoUpdater détecte les builds de préversion plus récents même si le numéro affiché reste identique et ouvre la page de la version correspondante pour une installation manuelle.
+
 ## 0.5.39
 
 ### Ajouts

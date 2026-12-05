@@ -1728,6 +1728,7 @@ public struct VendorProbeSource: UpdateSource {
                 || recipe.bundleID == jp_plentycom_CursorSense_app.bundleID
                 || recipe.bundleID == info_pkpk_inkdrop.bundleID
                 || recipe.bundleID == com_stairways_keyboardmaestro_editor.bundleID
+                || recipe.bundleID == com_omnigroup_OmniDiskSweeper.bundleID
         }
         let marketingMatchesBundle = bundle != nil || requiresExactPackageVersion
             || (recipe.bundleID == net_xmind_vana_app.bundleID && display != nil)

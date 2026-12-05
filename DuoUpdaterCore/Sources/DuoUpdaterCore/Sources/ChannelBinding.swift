@@ -533,6 +533,13 @@ public enum ChannelBinding {
         case DuoPasteChannel.bundleID.lowercased(): return { _, _ in DuoPasteChannel.resolveCurrent() }
         case net_tunnelblick_tunnelblick.bundleID:
             return { _, strings in net_tunnelblick_tunnelblick.resolveCurrent(bundleStrings: strings, bundleURL: bundleURL) }
+        case com_omnigroup_OmniDiskSweeper.bundleID.lowercased():
+            return { _, strings in
+                let tracks = UserDefaults(suiteName: com_omnigroup_OmniDiskSweeper.bundleID)?
+                    .stringArray(forKey: "OSUVisibleTracks") ?? []
+                return ResolvedChannel(channel: com_omnigroup_OmniDiskSweeper.channel(
+                    bundleTrack: strings["OSUSoftwareUpdateTrack"], visibleTracks: tracks))
+            }
         case KuvoCodeChannel.bundleID.lowercased():
             return { _, strings in KuvoCodeChannel.resolveCurrent(bundleStrings: strings) }
         case ForkChannel.bundleID.lowercased():     return { _, _ in ForkChannel.resolveCurrent() }

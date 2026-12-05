@@ -15,6 +15,39 @@ import Foundation
 private let infoStart: [UInt8] = hex("3077af0c9274080241e1c107e6d618e6")
 private let infoEnd: [UInt8] = hex("f932433186182072008242104116d8f2")
 
+struct ImgCLIInstallOwnershipTests {
+    @Test func sharedGoBinKeepsOfficialAndModuleInstallsOnTheirOwnUpdatePaths() async throws {
+        let files = FileManager.default
+        let temporary = try #require(CLIToolProcesses.realpath(files.temporaryDirectory.path))
+        let home = URL(fileURLWithPath: temporary, isDirectory: true).appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: home) }
+
+        let bin = home.appendingPathComponent(".local/bin")
+        let environment = home.appendingPathComponent("Library/Application Support/go/env")
+        try files.createDirectory(at: bin, withIntermediateDirectories: true)
+        try files.createDirectory(at: environment.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("GOBIN=\(bin.path)\n".utf8).write(to: environment)
+
+        let binary = bin.appendingPathComponent("img-cli")
+        let module = "github.com/djyde/img-cli"
+        let moduleInfo = "path\t\(module)/cmd/img-cli\nmod\t\(module)\tv0.2.0\n"
+        func writeBinary(_ modinfo: String) throws {
+            try image(buildInfo: section(modinfo: modinfo)).write(to: binary, options: .atomic)
+            try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+        }
+
+        let standalone = GoReleaseCLIProvider(.imgCLI, home: home)
+        let managed = GoAdapter(home: home)
+        try writeBinary(moduleInfo + "build\tvcs.modified=false\n")
+        #expect(await standalone.scan().map(\.path) == [binary.path])
+        #expect(await managed.scan().items.isEmpty)
+
+        try writeBinary(moduleInfo)
+        #expect(await standalone.scan().isEmpty)
+        #expect(await managed.scan().items.map(\.installPath) == [binary.path])
+    }
+}
+
 struct DouyinOpenCLIProviderTests {
     @Test func scansDefaultAndCustomInstallsWithoutExecutingTheBinary() async throws {
         let files = FileManager.default

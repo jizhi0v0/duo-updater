@@ -14,7 +14,8 @@
 
 安装来源之外，GitHub 当前只有稳定版。未发现 Homebrew 官方 formula 或 App bundle。
 检查过程读取 Mach-O 和 Go 构建信息，要求正确的主包、模块、干净的 VCS 标记及稳定版模块版本。
-常规 `go install` 构建不带这个 VCS 标记。
+常规 `go install` 构建不带这个 VCS 标记。若 Go 的 bin 目录和发行版安装目录重叠，
+Duo 将识别到的官方发行版交给独立更新器。
 
 ## 一键更新
 

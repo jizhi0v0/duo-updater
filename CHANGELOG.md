@@ -29,7 +29,7 @@ Keep already published entries in their original wording.
 
 ### Added
 
-- Check for updates and read release notes for Tower, Transmit 5, OmniDiskSweeper, and QSpace Pro. Install supported updates directly from DuoUpdater.
+- Check for updates and read release notes for Tower, Transmit 5, OmniDiskSweeper, and QSpace Pro Stable. Install supported updates directly from DuoUpdater. QSpace Pro Beta release notes are also available. Use QSpace Pro itself to check for and install Beta updates.
 - Check for updates, read release notes, and install supported updates for Recordly, Wox, Changes, Tempo, and Notes Better (Notes FOSS).
 - Check for and install stable updates to the standalone `img-cli` on Apple Silicon, and read its release notes in Workbench.
 - Check for Stable or Beta updates to Nagram Desktop (Qt) and read its release notes. One-click installation uses the existing setting for apps without a developer signature.

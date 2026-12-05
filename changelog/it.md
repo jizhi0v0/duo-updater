@@ -6,7 +6,7 @@ Questa è la traduzione di `CHANGELOG.md`. In caso di differenze fa fede la vers
 
 ### Aggiunte
 
-- Cerca aggiornamenti e leggi le note di rilascio di Tower, Transmit 5, OmniDiskSweeper e QSpace Pro. Installa gli aggiornamenti supportati direttamente da DuoUpdater.
+- Cerca aggiornamenti e leggi le note di rilascio di Tower, Transmit 5, OmniDiskSweeper e QSpace Pro Stable. Installa gli aggiornamenti supportati direttamente da DuoUpdater. Sono disponibili anche le note di QSpace Pro Beta. Usa QSpace Pro per cercare e installare gli aggiornamenti Beta.
 - Cerca aggiornamenti, leggi le note di rilascio e installa gli aggiornamenti supportati di Recordly, Wox, Changes, Tempo e Notes Better (Notes FOSS).
 - Cerca e installa gli aggiornamenti stabili di `img-cli` installato separatamente su Apple Silicon e leggi le note di rilascio in Workbench.
 - Cerca aggiornamenti Stable o Beta di Nagram Desktop (Qt) e leggi le note di rilascio. L’installazione con un clic usa l’impostazione esistente per le app senza firma dello sviluppatore.

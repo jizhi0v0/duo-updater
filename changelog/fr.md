@@ -6,7 +6,7 @@ Ceci est la traduction de `CHANGELOG.md`. La version anglaise fait autorité. Le
 
 ### Ajouts
 
-- Recherchez les mises à jour de Tower, Transmit 5, OmniDiskSweeper et QSpace Pro et consultez leurs notes de version. Installez les mises à jour prises en charge directement depuis DuoUpdater.
+- Recherchez les mises à jour de Tower, Transmit 5, OmniDiskSweeper et QSpace Pro Stable et consultez leurs notes de version. Installez les mises à jour prises en charge directement depuis DuoUpdater. Les notes de QSpace Pro Beta sont également disponibles. Utilisez QSpace Pro pour rechercher et installer les mises à jour Beta.
 - Recherchez les mises à jour de Recordly, Wox, Changes, Tempo et Notes Better (Notes FOSS), consultez leurs notes de version et installez les mises à jour prises en charge.
 - Recherchez et installez les mises à jour stables de `img-cli` installé séparément sur Apple Silicon et consultez ses notes de version dans Workbench.
 - Recherchez les mises à jour Stable ou Beta de Nagram Desktop (Qt) et consultez ses notes de version. L’installation en un clic utilise le réglage existant pour les apps sans signature de développeur.

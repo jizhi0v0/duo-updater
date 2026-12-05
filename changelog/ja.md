@@ -6,7 +6,7 @@
 
 ### 追加
 
-- Tower、Transmit 5、OmniDiskSweeper、QSpace Pro のアップデートを確認し、リリースノートを読めるようになりました。対応するアップデートは DuoUpdater から直接インストールできます。
+- Tower、Transmit 5、OmniDiskSweeper、QSpace Pro Stable のアップデートを確認し、リリースノートを読めるようになりました。対応するアップデートは DuoUpdater から直接インストールできます。QSpace Pro Beta のリリースノートも表示します。Beta のアップデートの確認とインストールは QSpace Pro で行ってください。
 - Recordly、Wox、Changes、Tempo、Notes Better（Notes FOSS）のアップデートを確認し、リリースノートを読んで、対応するアップデートをインストールできます。
 - Apple Silicon 向けに個別にインストールした `img-cli` の安定版アップデートを確認してインストールし、Workbench でリリースノートを読めます。
 - Nagram Desktop（Qt）の Stable または Beta のアップデートを確認し、リリースノートを読めます。ワンクリックインストールには、開発者署名のないアプリ向けの既存設定を使います。

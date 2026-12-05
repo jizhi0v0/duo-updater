@@ -6,7 +6,7 @@
 
 ### 新增
 
-- 檢查 Tower、Transmit 5、OmniDiskSweeper 和 QSpace Pro 的更新並查看發行說明。符合條件的更新可直接在 DuoUpdater 中安裝。
+- 檢查 Tower、Transmit 5、OmniDiskSweeper 和 QSpace Pro 穩定版的更新並查看發行說明。符合條件的更新可直接在 DuoUpdater 中安裝。也可查看 QSpace Pro Beta 的發行說明。請在 QSpace Pro 內檢查並安裝 Beta 更新。
 - 檢查 Recordly、Wox、Changes、Tempo 和 Notes Better（Notes FOSS）的更新，查看發行說明，並安裝符合條件的更新。
 - 在 Apple Silicon 上檢查並安裝獨立版 `img-cli` 的穩定版更新，並在工作台查看發行說明。
 - 檢查 Nagram Desktop（Qt）的 Stable 或 Beta 更新並查看發行說明。一鍵安裝沿用針對沒有開發者簽章的 App 的現有設定。

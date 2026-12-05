@@ -254,7 +254,14 @@ public enum SparkleFeedCatalog {
     /// bundle-id-only lookup would pin the app to our copy of the truth and keep
     /// pinning it after the vendor fixes their plist; matching the address means
     /// the entry expires by itself the moment the app stops naming the dead feed.
-    public static func replacement(forBundleID bundleID: String?, declaredFeed: URL?) -> URL? {
+    /// Transmit also needs the installed generation: releases with different
+    /// licenses name the same bare address, which needs a product query.
+    public static func replacement(
+        forBundleID bundleID: String?, declaredFeed: URL?, installedVersion: String? = nil
+    ) -> URL? {
+        if bundleID?.lowercased() == com_panic_Transmit.bundleID.lowercased() {
+            return com_panic_Transmit.replacement(for: declaredFeed, installedVersion: installedVersion)
+        }
         guard let bundleID, let declaredFeed,
               let entry = supersededFeeds[bundleID.lowercased()],
               entry.declared.absoluteString == declaredFeed.absoluteString

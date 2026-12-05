@@ -218,6 +218,7 @@ public enum AppRecipeIndex {
         com_oracle_mysqlworkbench.set,
         com_oray_sunlogin_macclient.set,
         com_pais_handy.set,
+        com_panic_Transmit.set,
         com_paulthetall_portingkit.set,
         com_peacockmedia_integrity.set,
         com_philandro_anydesk.set,

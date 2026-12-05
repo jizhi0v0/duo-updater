@@ -497,7 +497,7 @@ if chainFeedURL == nil {
 }
 let supersededFeed = chainFeedURL
 if let live = SparkleFeedCatalog.replacement(
-    forBundleID: bundleID, declaredFeed: chainFeedURL) {
+    forBundleID: bundleID, declaredFeed: chainFeedURL, installedVersion: shortVersion) {
     chainFeedURL = live
 }
 if let override = bound?.feedOverride { chainFeedURL = override }

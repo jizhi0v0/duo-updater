@@ -487,6 +487,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
+- [x] [**Transmit 5**](com-panic-Transmit.md) · `com.panic.Transmit` — S+C · 官网正式版按产品参数读取 Sparkle feed，一键适用于 5.6+，逐版日志保留分节 · 2026-12-05
+
 - [x] [**Gifox 2**](com-gifox-gifox2.md) · `com.gifox.gifox2` — S+C · 官网正式 feed 与结构化发布记录 · 2026-11-29
 
 - [x] [**One Switch**](studio-fireball-OneSwitch.md) · `studio.fireball.OneSwitch` — S+B（官网正式版与显式开启的 Beta）+ C（所选版本和语言的发布页）· VM 一键升级 429 → 440 及主进程和 XPC 重启通过 · 1.x → 2.x 由厂商更新器处理 · 2026-11-28

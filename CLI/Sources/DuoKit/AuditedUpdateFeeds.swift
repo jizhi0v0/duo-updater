@@ -100,6 +100,12 @@ enum AuditedUpdateFeeds {
     /// Sparkle-covered sections, represented only where an exact public feed
     /// and track are established by that row's linked audit.
     static let entries: [Entry] = ([
+        sparkle("Transmit 5", "com.panic.Transmit", .stable,
+                feed: SparkleFeedCatalog.replacement(
+                    forBundleID: "com.panic.Transmit",
+                    declaredFeed: URL(string: "https://www.panic.com/updates/update.php"),
+                    installedVersion: "5.0")!.absoluteString,
+                audit: "docs/app-audits/com-panic-Transmit.md"),
         sparkle("Acorn 8", "com.flyingmeat.Acorn8", .stable,
                 feed: "https://flyingmeat.com/download/acorn8update.xml",
                 audit: "docs/app-audits/com-flyingmeat-Acorn8.md"),
@@ -548,6 +554,14 @@ enum AuditedUpdateFeeds {
     /// entries because the public feed or the track itself is not established.
     static let uncoveredTracks: [Gap] = [
         Gap(
+            bundleID: "com.panic.Transmit", trackID: "legacy-4",
+            auditDocument: "docs/app-audits/com-panic-Transmit.md",
+            reason: "Panic discontinued Transmit 4. Its separate public feed is frozen at 4.4.13."),
+        Gap(
+            bundleID: "com.panic.Transmit", trackID: "transmit-6-beta",
+            auditDocument: "docs/app-audits/com-panic-Transmit.md",
+            reason: "Panic closed the public Transmit 6 beta. The public product query returns 404."),
+        Gap(
             bundleID: "org.sil.ukelele", trackID: "beta",
             auditDocument: "docs/app-audits/org-sil-ukelele.md",
             reason: "The shared appcast retains historical beta items whose enclosures all returned 404. Beta copies can graduate to the current stable release, which is monitored."),
@@ -601,6 +615,9 @@ enum AuditedUpdateFeeds {
     /// value stays nil in `Source.sparkle`; these records make that limitation
     /// explicit for archive-verification consumers.
     static let unavailablePublicKeys: [PublicKeyGap] = [
+        PublicKeyGap(bundleID: "com.panic.Transmit",
+                     auditDocument: "docs/app-audits/com-panic-Transmit.md",
+                     reason: "The verified Transmit 5 ZIP bundles carry no SUPublicEDKey. Panic's enclosure requires validating the app's code signature."),
         PublicKeyGap(bundleID: "com.flyingmeat.Acorn8",
                      auditDocument: "docs/app-audits/com-flyingmeat-Acorn8.md",
                      reason: "The verified stable and test release archives use a legacy DSA key and carry no SUPublicEDKey."),

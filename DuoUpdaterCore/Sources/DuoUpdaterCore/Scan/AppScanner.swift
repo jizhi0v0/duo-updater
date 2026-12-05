@@ -747,7 +747,7 @@ public struct AppScanner: Sendable {
         // The narrower gap: the bundle DOES name a feed, and the vendor stopped
         // publishing to it. Matched on the dead address itself, not on the bundle
         // id, so the entry stops applying the moment the app names anything else —
-        // see `SparkleFeedCatalog.replacement(forBundleID:declaredFeed:)`. Placed
+        // see `SparkleFeedCatalog.replacement`. Placed
         // after the fill-in because a fill-in address is ours already and has
         // nothing to supersede, and before `ChannelBinding` below because a
         // binding's `feedOverride` is a channel decision and still outranks this.
@@ -758,7 +758,7 @@ public struct AppScanner: Sendable {
         // address resolves a frozen 2022 feed and reads "up to date"; redirected to
         // the live one it would be offered a direct .zip instead.
         if !isMAS, let live = SparkleFeedCatalog.replacement(
-            forBundleID: bundleID, declaredFeed: feedURL) {
+            forBundleID: bundleID, declaredFeed: feedURL, installedVersion: shortVersion) {
             feedURL = live
         }
 

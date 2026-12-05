@@ -97,21 +97,32 @@ import Testing
              "obg-0.15.0-x86_64-pc-windows-msvc.zip", "obg-0.15.0-x86_64-unknown-linux-gnu.tar.xz",
              "obg-0.15.0-x86_64.AppImage", "SHA256SUMS"],
         ],
+        "xyz.nextalone.nagram.desktop": [
+            ["Nagram-7.4.6.1-macos.zip"],
+        ],
     ]
 
     private func rule(_ bundleID: String) -> GitHubReleaseRule? {
-        GitHubReleaseRegistry.rules.first { $0.bundleID == bundleID }
+        GitHubReleaseRegistry.rules.first { $0.bundleID == bundleID && $0.channel == .stable }
     }
 
     /// Presence anchor, and the shape every digest-only rule must have: an asset
-    /// pattern, a format the bundle gates can read (never `.pkg`), stable only.
-    @Test func everyDigestOnlyRuleIsADmgZipOrTarballOnTheStableChannel() {
+    /// pattern, a format the bundle gates can read, and an audited channel.
+    @Test func everyDigestOnlyRuleUsesABundleArchiveOnAnAuditedChannel() throws {
         let digestOnly = GitHubReleaseRegistry.rules.filter { $0.installTrust == .publishedDigestOnly }
-        #expect(Set(digestOnly.map(\.bundleID)) == Set(Self.expected.keys))
+        let stable = digestOnly.filter { $0.channel == .stable }
+        #expect(Set(stable.map(\.bundleID)) == Set(Self.expected.keys))
+        #expect(stable.allSatisfy { !$0.usePrereleases })
+
+        let additionalChannels = digestOnly.filter { $0.channel != .stable }
+        #expect(additionalChannels.count == 1)
+        let beta = try #require(additionalChannels.first)
+        #expect(beta.bundleID == "xyz.nextalone.nagram.desktop")
+        #expect(beta.channel == .beta && beta.usePrereleases)
+
         for rule in digestOnly {
             #expect(rule.installAssetPattern != nil, "\(rule.bundleID)")
             #expect(rule.installerKind != nil && rule.installerKind != .pkg, "\(rule.bundleID)")
-            #expect(rule.channel == .stable && !rule.usePrereleases, "\(rule.bundleID)")
         }
     }
 
@@ -132,6 +143,7 @@ import Testing
             "io.github.tobi.disktree": ["disktree-0.11.0-aarch64-macos.zip", "disktree-0.10.1-aarch64-macos.zip"],
             "io.github.obelus-editor.obelus": ["Obelus-0.16.0-universal2-apple-darwin.app.zip",
                                                "Obelus-0.15.0-universal2-apple-darwin.app.zip"],
+            "xyz.nextalone.nagram.desktop": ["Nagram-7.4.6.1-macos.zip"],
         ]
         for (bundleID, releases) in Self.expected {
             let pattern = try #require(rule(bundleID)?.installAssetPattern, "\(bundleID)")

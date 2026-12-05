@@ -48,8 +48,6 @@ import Testing
         #expect(legacyRemote.requiresManualInstaller)
         #expect(legacyRemote.downloadURL?.lastPathComponent == "v13.1.0-283358-test.2")
 
-        let qt = Self.installed("xyz.nextalone.nagram.desktop", version: "7.4.6.1", build: "7.4.6.1")
-        #expect(try await source.latestVersion(for: qt) == nil)
         let store = Self.installed(Self.native, build: "283468", isMASApp: true)
         #expect(try await source.latestVersion(for: store) == nil)
     }

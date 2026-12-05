@@ -13,7 +13,7 @@ Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce 
 
 ### Düzeltmeler
 
-- macOS için yerel Nagram uygulaması kendi sürüm akışını kullanıyor. DuoUpdater, görünen sürüm numarası aynı kalsa bile daha yeni önizleme derlemelerini algılıyor ve elle kurulum için ilgili sürüm sayfasını açıyor.
+- DuoUpdater, doğrudan GitHub'dan indirilen yerel macOS Nagram önizlemeleri için Nagram'ın kendi sürüm akışını kullanıyor. Görünen sürüm numarası aynı kalsa bile daha yeni derlemeleri algılıyor ve elle kurulum için ilgili sürüm sayfasını açıyor.
 
 ## 0.5.39
 

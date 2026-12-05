@@ -36,7 +36,7 @@ Keep already published entries in their original wording.
 
 ### Fixed
 
-- Native Nagram for macOS uses Nagram’s own release feed. DuoUpdater detects newer preview builds even when the displayed version is the same and opens the matching release for manual installation.
+- DuoUpdater uses Nagram’s own release feed for native macOS previews downloaded directly from GitHub. It detects newer preview builds even when the displayed version is the same and opens the matching release for manual installation.
 
 ## 0.5.39
 

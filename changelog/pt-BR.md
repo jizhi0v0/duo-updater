@@ -13,7 +13,7 @@ Esta é a tradução para o português do Brasil do arquivo CHANGELOG.md. A vers
 
 ### Corrigido
 
-- A versão nativa do Nagram para macOS usa seu próprio feed de versões. O DuoUpdater detecta builds de prévia mais recentes mesmo quando a versão exibida é a mesma e abre a página da versão correspondente para instalação manual.
+- O DuoUpdater usa o feed do Nagram para versões de prévia nativas do macOS baixadas diretamente do GitHub. Ele detecta builds mais recentes mesmo quando a versão exibida é a mesma e abre a página da versão correspondente para instalação manual.
 
 ## 0.5.39
 

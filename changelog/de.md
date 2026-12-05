@@ -13,7 +13,7 @@ Dies ist eine deutsche Übersetzung von `CHANGELOG.md`. Die englische Fassung is
 
 ### Behoben
 
-- Die native macOS-Version von Nagram nutzt den eigenen Release-Feed. DuoUpdater erkennt neuere Vorschau-Builds auch bei gleicher angezeigter Versionsnummer und öffnet die passende Release-Seite für die manuelle Installation.
+- Für direkt von GitHub geladene Vorschauversionen der nativen macOS-App nutzt DuoUpdater den eigenen Release-Feed von Nagram. Neuere Vorschau-Builds werden auch bei gleicher angezeigter Versionsnummer erkannt. DuoUpdater öffnet die passende Release-Seite für die manuelle Installation.
 
 ## 0.5.39
 

@@ -100,6 +100,33 @@ public struct AppScanner: Sendable {
         self.locations = (locations ?? Self.defaultLocations) + extraLocations
     }
 
+    /// Count installed apps for first-run Setup without reading private per-app
+    /// containers, channel preferences, or JetBrains Toolbox state.
+    public static func onboardingAppCount(
+        locations: [URL]? = nil,
+        extraLocations: [URL] = []
+    ) -> Int {
+        AppScanner(
+            locations: locations,
+            extraLocations: extraLocations,
+            toolbox: ToolboxInventory(managedPaths: []),
+            testflight: TestFlightInventory(macRows: [], accessible: false),
+            channelBinding: { _, _, _, _ in nil }
+        ).scan().count
+    }
+
+    /// Runs ``onboardingAppCount(locations:extraLocations:)`` off Swift's
+    /// cooperative thread pool so filesystem scanning never blocks a pool worker.
+    public static func onboardingAppCountOffPool(
+        locations: [URL]? = nil,
+        extraLocations: [URL] = [],
+        qos: DispatchQoS.QoSClass = .userInitiated
+    ) async -> Int {
+        await offCooperativePool(qos: qos) {
+            onboardingAppCount(locations: locations, extraLocations: extraLocations)
+        }
+    }
+
     /// Whether a framework directly under `Contents/Frameworks` carries its own
     /// `Sparkle.framework` — Helium's case, where Sparkle ships inside the
     /// Chromium framework (`Helium Framework.framework/Frameworks/Sparkle.framework`,

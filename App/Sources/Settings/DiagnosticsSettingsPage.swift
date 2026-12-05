@@ -106,8 +106,8 @@ struct DiagnosticsSettingsPage: View {
             }
             .settingsAnchor(.fullDiskAccess)
             SettingsDivider()
-            // Privileged helper: a one-time approval that lets App Store ("full")
-            // updates run without a password each time.
+            // Privileged helper: a one-time approval for App Store updates,
+            // supported verified PKG updates, and limited read-only helper checks.
             HelperStatusRow(helper: model.helperClient)
                 .settingsAnchor(.appStoreHelper)
             SettingsDivider()
@@ -306,6 +306,12 @@ private struct HelperStatusRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             field
+            Text(verbatim: scopeSummary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14)
+                .padding(.bottom, helper.isEnabled || helper.lastRegisterError != nil ? 0 : 8)
             if helper.isEnabled { reachability }
             if let error = helper.lastRegisterError {
                 Text(error)
@@ -320,6 +326,15 @@ private struct HelperStatusRow: View {
                     .padding(.bottom, 6)
             }
         }
+    }
+
+    private var scopeSummary: String {
+        [
+            String(localized: "Optional background helper that runs as root after you approve it in System Settings → Login Items & Extensions."),
+            String(localized: "Update Mac App Store apps without an administrator prompt each time"),
+            String(localized: "Install supported verified installer packages (.pkg)"),
+            String(localized: "Read staged update versions and running process identities that require root access"),
+        ].joined(separator: "\n")
     }
 
     /// Plain-language result, no protocol vocabulary: people reading this page are
@@ -339,7 +354,7 @@ private struct HelperStatusRow: View {
             ZStack(alignment: .trailing) {
                 HStack(spacing: 6) {
                     statusIcon
-                    Text("Responding — App Store updates will work")
+                    Text("Helper is responding")
                 }
                 .hidden()
                 if checking || answering != nil {
@@ -348,7 +363,7 @@ private struct HelperStatusRow: View {
                         Text(checking && answering == nil
                              ? String(localized: "Checking…")
                              : (answering == true
-                                ? String(localized: "Responding — App Store updates will work")
+                                ? String(localized: "Helper is responding")
                                 : String(localized: "Switched on but not responding — use Restart Helper")))
                             .foregroundStyle(checking ? Color.secondary
                                              : (answering == true ? Color.green : Color.orange))
@@ -385,7 +400,7 @@ private struct HelperStatusRow: View {
         Button("Check") { helper.checkReachability(manual: true) }
         .settingsGlassButton()
         .disabled(checking)
-        .help("Ask the helper to answer — tells you whether App Store updates can actually run right now")
+        .help("Ask the helper to answer — checks whether the background helper responds right now")
     }
 
     private var field: some View {
@@ -400,7 +415,7 @@ private struct HelperStatusRow: View {
                 // `enabledLabel`.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
-                        Text("App Store helper")
+                        Text("Privileged Helper")
                         Spacer(minLength: 8)
                         checkButton
                         restartButton
@@ -408,7 +423,7 @@ private struct HelperStatusRow: View {
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 12) {
-                            Text("App Store helper")
+                            Text("Privileged Helper")
                             Spacer(minLength: 8)
                             enabledLabel
                         }
@@ -420,7 +435,7 @@ private struct HelperStatusRow: View {
                 }
                 .settingsRow()
             } else {
-                SettingsField(title: "App Store helper") {
+                SettingsField(title: "Privileged Helper") {
                     if helper.isConfirmingApproval {
                         Text("Confirming helper approval…")
                             .foregroundStyle(.secondary)
@@ -473,7 +488,7 @@ private struct HelperStatusRow: View {
         }
         .settingsGlassButton()
         .disabled(restarting)
-        .help("Restart the background helper — use this if App Store updates fail saying the helper isn’t answering. Asks for an administrator password.")
+        .help("Restart the background helper — use this if updates fail saying the helper isn’t answering. Asks for an administrator password.")
     }
 }
 

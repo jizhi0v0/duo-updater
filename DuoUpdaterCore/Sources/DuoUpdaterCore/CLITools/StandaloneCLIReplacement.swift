@@ -36,6 +36,20 @@ struct StandaloneCLIFileStamp: Sendable, Equatable {
         guard lstat(path, &info) == 0 else { return nil }
         return Self(info, maxBytes: maxBytes)
     }
+
+    /// Bind a read to the same regular file observed at scan time.
+    func read<T>(from path: String, _ body: (FileHandle) -> T?) -> T? {
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, Self(info) == self,
+              let result = body(handle),
+              fstat(fd, &info) == 0, Self(info) == self
+        else { return nil }
+        return result
+    }
 }
 
 enum StandaloneCLIReplacement {

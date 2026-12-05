@@ -148,12 +148,16 @@ public struct GoAdapter: ManagerAdapter {
         return await offCooperativePool {
             let root = binDirectory()
             guard let names = host.directories(root) else { return .empty }
+            let standaloneImgCLI = GoReleaseCLIProvider(.imgCLI, home: home)
             var items: [ManagedItem] = []
             var states: [String: String] = [:]
             for name in names.sorted() where !name.hasPrefix(".") {
                 let path = root + "/" + name
                 // A link is not what `go install` writes.
-                guard host.resolve(path) == path, let info = host.buildInfo(path) else { continue }
+                guard host.resolve(path) == path,
+                      name != "img-cli" || !standaloneImgCLI.claims(path),
+                      let info = host.buildInfo(path)
+                else { continue }
                 let item = Self.item(name: name, info: info, root: root, descriptor: descriptor)
                 items.append(item)
                 states[item.identity] = [item.installed ?? "-", info.goVersion].joined(separator: ",")

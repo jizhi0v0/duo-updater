@@ -66,14 +66,17 @@ public struct GoBuildInfo: Sendable, Equatable {
     public let dependencies: [Module]
     /// The recorded `-ldflags` build setting, including Go's outer quotes if needed.
     let linkerFlags: String?
+    /// A clean Git checkout stamped by the Go toolchain.
+    let cleanVCSBuild: Bool
 
     public init(goVersion: String, packagePath: String? = nil, main: Module?, dependencies: [Module],
-                linkerFlags: String? = nil) {
+                linkerFlags: String? = nil, cleanVCSBuild: Bool = false) {
         self.goVersion = goVersion
         self.packagePath = packagePath
         self.main = main
         self.dependencies = dependencies
         self.linkerFlags = linkerFlags
+        self.cleanVCSBuild = cleanVCSBuild
     }
 
     /// The main module or the dependency with this module path.
@@ -154,13 +157,14 @@ public struct GoBuildInfo: Sendable, Equatable {
     /// The module lines, as `runtime/debug.ParseBuildInfo` reads them: one record
     /// per newline-*terminated* line, tab-separated, an `=>` line replacing the
     /// module on the line before it. `path` names the main package. Build
-    /// settings other than linker flags are skipped, as is anything
+    /// settings other than linker flags and clean VCS state are skipped, as is anything
     /// malformed — one bad line does not cost the rest.
     static func parse(goVersion: String, modinfo: String) -> GoBuildInfo {
         var packagePath: String?
         var main: Module?
         var dependencies: [Module] = []
         var linkerFlags: String?
+        var cleanVCSBuild = false
         let linkerFlagKey = "-ldflags="
         // Which module an `=>` line applies to, so it can be rebuilt with it.
         enum Last { case main, dependency, none }
@@ -196,12 +200,15 @@ public struct GoBuildInfo: Sendable, Equatable {
             case "build" where fields.count == 2 && fields[1].hasPrefix(linkerFlagKey):
                 linkerFlags = String(fields[1].dropFirst(linkerFlagKey.count))
                 last = .none
+            case "build" where fields.count == 2 && fields[1] == "vcs.modified=false":
+                cleanVCSBuild = true
+                last = .none
             default:
                 last = .none
             }
         }
         return GoBuildInfo(goVersion: goVersion, packagePath: packagePath, main: main, dependencies: dependencies,
-                           linkerFlags: linkerFlags)
+                           linkerFlags: linkerFlags, cleanVCSBuild: cleanVCSBuild)
     }
 
     /// A uvarint length and that many bytes, as `debug/buildinfo.decodeString`.

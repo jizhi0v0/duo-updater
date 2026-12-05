@@ -1539,7 +1539,7 @@ struct WorkbenchWindowView: View {
             return CLIToolPresentation.channels(of: model.cliTools.statuses.filter { $0.kind == .fx })
         case .bub:
             return nil
-        case .uv, .junie, .rust, .npm, .boat, .codex, .antigravityCLI, .bun, .pnpm, .yarn, .opencode, .cursorAgent, .amp, .vitePlus, .herdr, .luvus, .lorca, .zoxide, .nvm, .atuin, .ghcup, .flyctl, .helm, .starship, .deno, .mise, .obelus, .biome, .terminalMac, .leaf, .fixStorage, .multica, .nospeaker, .kido, .nui, .geminiAPI, .lore, .douyinOpenCLI:
+        case .uv, .junie, .rust, .npm, .boat, .codex, .antigravityCLI, .bun, .pnpm, .yarn, .opencode, .cursorAgent, .amp, .vitePlus, .herdr, .luvus, .lorca, .zoxide, .nvm, .atuin, .ghcup, .flyctl, .helm, .starship, .deno, .mise, .obelus, .biome, .terminalMac, .leaf, .fixStorage, .multica, .nospeaker, .kido, .nui, .geminiAPI, .lore, .douyinOpenCLI, .imgCLI:
             return CLIToolPresentation.headerSummary(
                 kind, statuses: model.cliTools.statuses, context: model.cliTools.contexts[kind])
         case .managed:

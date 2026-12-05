@@ -88,6 +88,7 @@ public enum CLIToolKind: String, Sendable, Codable, CaseIterable {
     case geminiAPI = "gemini-api"
     case lore
     case douyinOpenCLI = "douyin-open-cli"
+    case imgCLI = "img-cli"
     /// Every item any manager keeps — mise's tools, uv's tools and Pythons,
     /// pipx venvs, nvm's and fnm's Nodes, pyenv's and rbenv's lines, cargo's
     /// and go's installs (`CLITools/Managed/`). Which manager is a value on
@@ -139,6 +140,7 @@ public enum CLIToolKind: String, Sendable, Codable, CaseIterable {
         case .geminiAPI: return "Gemini API CLI"
         case .lore: return "Lore CLI"
         case .douyinOpenCLI: return "Douyin Open CLI"
+        case .imgCLI: return "img-cli"
         case .pnpm: return "pnpm"
         case .yarn: return "Yarn"
         // Never a row's title: a managed row is named by its item, its group
@@ -342,6 +344,7 @@ public struct CLIToolStatus: Sendable, Equatable {
         case geminiAPI(GeminiAPIInstall)
         case lore(LoreInstall)
         case douyinOpenCLI(DouyinOpenCLIInstall)
+        case imgCLI(GoReleaseCLIInstall)
         /// Any manager's item (`CLITools/Managed/`).
         case managed(ManagedItem)
     }
@@ -454,6 +457,7 @@ public struct CLIToolReport: Sendable, Equatable {
         case geminiAPI
         case lore
         case douyinOpenCLI
+        case imgCLI
         case pnpm
         case yarn
         /// A manager and the installs of it the check found (`ManagedProvider`).

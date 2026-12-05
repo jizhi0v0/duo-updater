@@ -15,7 +15,7 @@
 - 官方 [Nagram-Qt Releases](https://github.com/NextAlone/Nagram-Qt/releases) 的 `v<版本>` / `v<版本>-beta` 标签。候选需带相同标签下的 `Nagram-<版本>[-beta]-macos.zip`，以四段数值排序。`v7.4.6.3-beta` 没有 macOS 包，`ci` 和 `updates` 是内置更新渠道的资产标签。
 - 两轨保留通用 GitHub Markdown 结构化发布说明，历史排除无适用 Mac 归档的标签。
 - Qt 使用 [独立的内置更新源](https://github.com/NextAlone/Nagram-Qt/blob/main/Telegram/SourceFiles/nagram/core/updates.cpp)，按 Stable / Beta 或 CI 路径取签名的 `td-update-` 包。DuoUpdater 使用同仓库发布的完整 ZIP。渠道偏好读取默认的 `~/Library/Application Support/Nagram Desktop/tdata`，或应用同级的 `NagramForcePortable` 及旧便携目录。旧 Alpha 标记交给内置更新器。`-workdir` 是每次启动的参数，DuoUpdater 无法从静态 bundle 判断任意自定义路径中的偏好。
-- CI 偏好缺失时，只读主程序的 Mach-O UTF-16 字符串段，识别 CI 编译的版本后缀。偏好或必要的构建信息无法读取时暂停公开版更新。渠道偏好在扫描、应用启动或退出，以及安装前重新读取。
+- CI 偏好缺失时，只读主程序的 Mach-O UTF-16 字符串段，识别 CI 编译的版本后缀。偏好或必要的构建信息无法读取时暂停公开版更新。扫描和安装前会重新读取默认目录或便携目录的偏好，应用启动或退出时还会检查默认目录的偏好变化。
 
 ## 一键安装
 

@@ -13,7 +13,7 @@ Ceci est la traduction de `CHANGELOG.md`. La version anglaise fait autorité. Le
 
 ### Corrections
 
-- DuoUpdater utilise le flux de Nagram pour les préversions natives de macOS téléchargées directement depuis GitHub. Il détecte les builds plus récents même si le numéro de version affiché reste identique et ouvre la page correspondante pour une installation manuelle.
+- DuoUpdater utilise le flux de Nagram pour les préversions de l’app native Nagram pour macOS téléchargées directement depuis GitHub. Il détecte les builds plus récents même si le numéro de version affiché reste identique et ouvre la page correspondante pour une installation manuelle.
 
 ## 0.5.39
 

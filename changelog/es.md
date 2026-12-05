@@ -13,7 +13,7 @@ Esta es la traducción al español del archivo CHANGELOG.md. La versión en ingl
 
 ### Corregido
 
-- DuoUpdater usa las publicaciones de Nagram para las versiones preliminares nativas de macOS descargadas directamente de GitHub. Detecta compilaciones más recientes aunque el número de versión visible sea el mismo y abre la publicación correspondiente para instalarla manualmente.
+- DuoUpdater usa las publicaciones de Nagram para las versiones preliminares de la app nativa Nagram para macOS descargadas directamente de GitHub. Detecta compilaciones más recientes aunque el número de versión visible sea el mismo y abre la publicación correspondiente para instalarla manualmente.
 
 ## 0.5.39
 

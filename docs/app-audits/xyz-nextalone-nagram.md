@@ -23,9 +23,9 @@
 
 ## 夜扫覆盖
 
-- 版本和资产匹配由 `duo verify --github --only xyz.nextalone.nagram` 枚举，覆盖 `github:NextAlone/Nagram-macOS:stable` 与 `github:NextAlone/Nagram-macOS:stable:legacy`。这些是两条直装测试包规则的监测 ID。
+- 版本和资产匹配由 `duo verify --github --only xyz.nextalone.nagram` 枚举，覆盖 `github:NextAlone/Nagram-macOS:stable` 与 `github:NextAlone/Nagram-macOS:stable:legacy`。2026-12-05 实跑两条均通过。
 - 两条规则均提供手动更新，因而没有 `verify-install` 安装字节检查。Telegram 的 appcast 与 Nagram 的包无关，未加入 Nagram 的夜扫清单。
 
 ## 历史与实测
 
-- 2026-12-05，macOS 27.2 (26B123) Apple Silicon VM：官方 Swift 13.2.0 build 283468 / 283469 与 Swift 13.1.0 build 283358 都携带 Telegram feed，Team 为 `7P8CLHDH5G`。同一 feed 下载的 Telegram 13.4.0 build 283679 是 `ru.keepcoder.Telegram`，Team `6N38VWS5BX`，Gatekeeper 接受为 Notarized Developer ID。同日查到的 feed 还列出其 13.3.0 更新项。
+- 2026-12-05，macOS 27.2 (26B123) Apple Silicon VM：官方 Swift 13.2.0 build 283468 / 283469 与 Swift 13.1.0 build 283358 都携带 Telegram feed，Team 为 `7P8CLHDH5G`。同一 feed 中的 Telegram 13.3.0 build 283603 和 13.4.0 build 283679 均为 `ru.keepcoder.Telegram`，Team `6N38VWS5BX`。旧版 `duo install` 下载当日 feed 顶部的 Telegram 13.4.0，复现 Team Identifier mismatch，保留 Nagram build 283469。

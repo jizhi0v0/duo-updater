@@ -125,7 +125,9 @@ public struct GoReleaseCLIProvider: CLIToolProvider {
     /// The Go manager may list the same directory as this provider. Only
     /// claim a file here if the standalone scan can actually display it.
     func claims(_ path: String) -> Bool {
-        paths.contains(path) && installed(at: path) != nil
+        paths.contains { candidate in
+            CLIToolProcesses.realpath(candidate) == path && installed(at: candidate)?.executable == path
+        }
     }
 
     private func installed(at path: String) -> GoReleaseCLIInstall? {

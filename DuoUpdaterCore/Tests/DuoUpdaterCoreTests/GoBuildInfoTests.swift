@@ -45,6 +45,15 @@ struct ImgCLIInstallOwnershipTests {
         try writeBinary(moduleInfo)
         #expect(await standalone.scan().isEmpty)
         #expect(await managed.scan().items.map(\.installPath) == [binary.path])
+
+        try writeBinary(moduleInfo + "build\tvcs.modified=false\n")
+        let goBin = home.appendingPathComponent("go/bin")
+        try files.createDirectory(at: goBin.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try files.moveItem(at: bin, to: goBin)
+        try files.createSymbolicLink(at: bin, withDestinationURL: goBin)
+        try Data("GOBIN=\(goBin.path)\n".utf8).write(to: environment)
+        #expect(await standalone.scan().map(\.path) == [binary.path])
+        #expect(await managed.scan().items.isEmpty)
     }
 }
 

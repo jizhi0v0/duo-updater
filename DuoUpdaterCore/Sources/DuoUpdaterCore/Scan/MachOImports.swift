@@ -183,6 +183,10 @@ public enum MachOImports {
     public static func architectures(at url: URL) -> [String]? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
+        return architectures(from: handle)
+    }
+
+    static func architectures(from handle: FileHandle) -> [String]? {
         guard let magic = read32(handle, at: 0, bigEndian: false) else { return nil }
 
         func sliceName(at offset: UInt64) -> String? {

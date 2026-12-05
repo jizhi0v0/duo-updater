@@ -78,7 +78,7 @@ import Testing
     }
 
     @Test func allCatalogURLsArePublicHTTPSWithoutCredentials() {
-        #expect(AuditedUpdateFeeds.entries.count == 102)
+        #expect(AuditedUpdateFeeds.entries.count == 105)
         for entry in AuditedUpdateFeeds.entries {
             let url: URL?
             if case .electron(let config) = entry.source {
@@ -113,6 +113,11 @@ import Testing
             } else if entry.recipeID == "sparkle:studio.fireball.OneSwitch:beta" {
                 #expect(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems == [
                     URLQueryItem(name: "beta", value: "1"),
+                ])
+            } else if entry.recipeID == "sparkle:com.panic.Transmit:stable" {
+                #expect(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems == [
+                    URLQueryItem(name: "appName", value: "Transmit 5"),
+                    URLQueryItem(name: "appVersion", value: "5"),
                 ])
             } else if entry.recipeID == "sparkle:com.gifox.gifox2:stable" {
                 #expect(url == SparkleFeedCatalog.feed(forBundleID: entry.bundleID))
@@ -154,7 +159,7 @@ import Testing
         let excludedDocuments = Set(AuditedUpdateFeeds.uncoveredRows.map(\.auditDocument))
 
         #expect(electronEntries.count == 14)
-        #expect(sparkleEntries.count == 88)
+        #expect(sparkleEntries.count == 91)
         #expect(electronDocuments == electronRows)
         #expect(sparkleDocuments.isDisjoint(with: excludedDocuments))
         #expect(sparkleDocuments.union(excludedDocuments) == sparkleRows)
@@ -177,6 +182,28 @@ import Testing
         })
         let trackGapIDs = AuditedUpdateFeeds.uncoveredTracks.map(\.id)
         #expect(trackGapIDs.count == Set(trackGapIDs).count)
+    }
+
+    @Test func transmitInventoryMonitorsOnlyThePublishedTransmit5Track() {
+        let bundleID = "com.panic.Transmit"
+        let targets = InstallVerify.auditedTargets(only: [bundleID])
+        #expect(Set(targets.map(\.recipeID)) == ["sparkle:com.panic.Transmit:stable"])
+        let gaps = AuditedUpdateFeeds.uncoveredTracks.filter { $0.bundleID == bundleID }
+        #expect(Set(gaps.map(\.trackID)) == ["legacy-4", "transmit-6-beta"])
+    }
+
+    @Test func towerTracksMatchTheirRuntimeFeeds() throws {
+        let bundleID = "com.fournova.Tower3"
+        let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == bundleID }
+        #expect(Set(entries.map(\.recipeID)) == [
+            "sparkle:com.fournova.Tower3:stable", "sparkle:com.fournova.Tower3:beta",
+        ])
+        let bindings = ChannelBinding.feedVerificationCases.filter { $0.bundleID == bundleID }
+        for entry in entries {
+            let details = try #require(sparkleDetails(entry))
+            #expect(bindings.contains { $0.feed == details.feed && $0.resolution?.channel == entry.channel })
+            #expect(details.publicKey == nil)
+        }
     }
 
     @Test func acornInventoryCoversBothBindingFeeds() {
@@ -372,7 +399,7 @@ import Testing
         let gapBundleIDs = Set(gaps.map(\.bundleID))
 
         #expect(keyedBundleIDs.count == 28)
-        #expect(missingBundleIDs.count == 36)
+        #expect(missingBundleIDs.count == 38)
         #expect(gapBundleIDs == missingBundleIDs)
         #expect(gaps.count == gapBundleIDs.count)
 

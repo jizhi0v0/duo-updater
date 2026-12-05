@@ -80,12 +80,18 @@ private let hbuilderXCodeSpanFixture = #"""
 /// (`cdn.getmoshi.app/<track>/latest/manifest.json`), whose `notes` field is the
 /// same Markdown the app's own What's New renders — each opens with a
 /// `## What's Changed` heading and spells options as inline code (`` `-L` ``).
+/// Tower's public histories embed raw Markdown headings, code spans and links
+/// as the text of HTML list items.
 @Test func onlyMarkdownSourceRecipesUnwrapCodeSpans() {
     func bodyIsMarkdown(_ recipe: ChangelogRecipe) -> Bool {
         if let template = recipe.sourceTemplate { return template.hasSuffix(".md") || template.hasSuffix(".mdx") }
         let source = recipe.source
         if source.path.hasSuffix(".md") || source.path.hasSuffix(".mdx") { return true }
         if source.host == "cdn.getmoshi.app" && source.path.hasSuffix("/latest/manifest.json") { return true }
+        if source.host == "www.git-tower.com",
+           ["/updates/tower3-mac/stable/releases", "/updates/tower3-mac/beta/releases"].contains(source.path) {
+            return true
+        }
         return source.host == "api.github.com" && source.path.hasSuffix("/releases")
     }
     let flagged = ChangelogRecipeRegistry.recipes.filter(\.markdownSource)

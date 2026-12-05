@@ -976,7 +976,7 @@ extension OneClickGate: Codable {
 
 extension OneClickGate.Requirement: Codable {
     enum CodingKind: String, CaseIterable {
-        case installedVersion, migratedMajor, asarEntry, executableContains, executableLacks
+        case installedVersion, migratedMajor, asarEntry, executableContains, executableLacks, privilegedHelperAbsent
     }
 
     public init(from decoder: Decoder) throws {
@@ -986,6 +986,7 @@ extension OneClickGate.Requirement: Codable {
             case .migratedMajor: return ["source", "firstMajor"]
             case .asarEntry: return ["path", "pattern"]
             case .executableContains, .executableLacks: return ["marker"]
+            case .privilegedHelperAbsent: return ["label"]
             }
         }
         switch kind {
@@ -1003,6 +1004,8 @@ extension OneClickGate.Requirement: Codable {
             self = .executableContains(marker: try c.decode(String.self, forKey: .init("marker")))
         case .executableLacks:
             self = .executableLacks(marker: try c.decode(String.self, forKey: .init("marker")))
+        case .privilegedHelperAbsent:
+            self = .privilegedHelperAbsent(label: try c.decode(String.self, forKey: .init("label")))
         }
     }
 
@@ -1027,6 +1030,9 @@ extension OneClickGate.Requirement: Codable {
         case .executableLacks(let marker):
             kind = .executableLacks
             try c.encode(marker, forKey: .init("marker"))
+        case .privilegedHelperAbsent(let label):
+            kind = .privilegedHelperAbsent
+            try c.encode(label, forKey: .init("label"))
         }
         try c.encode(kind.rawValue, forKey: .init("kind"))
     }

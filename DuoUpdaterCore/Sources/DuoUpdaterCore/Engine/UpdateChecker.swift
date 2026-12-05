@@ -226,6 +226,12 @@ public struct UpdateChecker: Sendable {
             return UpdateResult(app: app, remote: nil, status: .unknown)
         }
 
+        // The public QSpace Beta notes do not identify the bundle's build.
+        // Leave that track with the vendor updater, including Brew-owned copies.
+        if app.releaseChannel == .beta, app.recipeBundleID?.lowercased() == com_jinghaoshe_qspace_pro.bundleID {
+            return UpdateResult(app: app, remote: nil, status: .unknown)
+        }
+
         if app.isToolboxManaged && !app.prefersVendorProbeOverToolbox {
             if let verdict = await toolbox?.verdict(for: app) {
                 let remote = RemoteVersion(
@@ -536,9 +542,15 @@ public struct UpdateChecker: Sendable {
                     let bundleID = app.bundleID?.lowercased()
                     let athasBeta = remote.offeredChannel == .stable
                         && BrewFallbackPolicy.followsAthasBeta(app, cask: remote.sourceIdentifier)
+                    let followsPublicTestTrack = app.channelIsAuthoritative && (
+                        (bundleID == com_fournova_Tower3.bundleID.lowercased()
+                            && remote.sourceIdentifier == "tower" && app.releaseChannel == .beta)
+                        || (bundleID == com_omnigroup_OmniDiskSweeper.bundleID.lowercased()
+                            && remote.sourceIdentifier == "omnidisksweeper" && app.releaseChannel == .preview))
                     let followsSelfUpdatingChannel = remote.homebrewSelfUpdating
                         && ((bundleID == ClaudeDesktopChannel.bundleID && app.releaseChannel == .latest)
-                            || (bundleID == DockerDesktopChannel.bundleID && app.releaseChannel == .nightly))
+                            || (bundleID == DockerDesktopChannel.bundleID && app.releaseChannel == .nightly)
+                            || followsPublicTestTrack)
                     let followsVendorChannel = athasBeta
                         || (remote.offeredChannel == .stable && followsSelfUpdatingChannel)
                     // A self-updating cask can advertise a separate new generation.

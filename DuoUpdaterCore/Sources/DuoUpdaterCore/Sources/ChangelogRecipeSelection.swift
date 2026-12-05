@@ -9,7 +9,12 @@ public enum ChangelogRecipeSelection {
         // per-release page for a known tag; the catalog offers the release history.
         if version == nil, com_yourcompany_AmneziaVPN.matches(result.app.recipeBundleID) { return nil }
         let isAntinoteBeta = com_chabomakers_Antinote.isBeta(bundleID: result.app.recipeBundleID, version: version)
-        let channel = isAntinoteBeta ? .beta : result.effectiveReleaseChannel
+        let isOmniDiskSweeperStable = result.effectiveReleaseChannel == .preview
+            && result.app.recipeBundleID?.lowercased() == com_omnigroup_OmniDiskSweeper.bundleID.lowercased()
+            && com_omnigroup_OmniDiskSweeper.isStableNotesVersion(version)
+        let channel: ReleaseChannel = if isAntinoteBeta { .beta }
+            else if isOmniDiskSweeperStable { .stable }
+            else { result.effectiveReleaseChannel }
         guard !result.app.isMASApp, result.remote?.appStore == nil,
               let recipe = ChangelogRecipeRegistry.recipe(
                 forBundleID: result.app.recipeBundleID, channel: channel,
@@ -74,6 +79,10 @@ public enum ChangelogRecipeSelection {
         // retained on an up-to-date row; use the installed beta for selection and caching.
         if !result.hasUpdate,
            com_chabomakers_Antinote.isBeta(bundleID: result.app.recipeBundleID, version: result.app.shortVersion) {
+            return result.app.shortVersion
+        }
+        if !result.hasUpdate, result.effectiveReleaseChannel == .preview,
+           result.app.recipeBundleID?.lowercased() == com_omnigroup_OmniDiskSweeper.bundleID.lowercased() {
             return result.app.shortVersion
         }
         return result.remote?.displayVersion ?? result.app.shortVersion

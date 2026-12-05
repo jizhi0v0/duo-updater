@@ -381,6 +381,9 @@ public enum SignatureVerifier {
     static func verifyOfferedSparkleBuild(downloadedApp: URL, remote: RemoteVersion) throws {
         guard remote.requiresMatchingSparkleBuild else { return }
         try verifyOfferedVersion(downloadedApp: downloadedApp, offered: remote.version ?? "", compareBuild: true)
+        if remote.requiresExactPackageVersion {
+            try verifyOfferedVersion(downloadedApp: downloadedApp, offered: remote.shortVersion ?? "")
+        }
     }
 
     // MARK: Gates 3 + 4, Sparkle route without a Team ID

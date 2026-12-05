@@ -15,8 +15,8 @@ import Synchronization
 ///  - GitKraken's On-Premise Serverless edition shares the normal edition's id,
 ///    Team and Info.plist; the normal build would swap its edition.
 ///
-/// A gate is a requirement on the copy on disk, never on the machine. Several
-/// gates for one id must all admit.
+/// A gate is a requirement on the copy on disk or on its separately installed
+/// helper. Several gates for one id must all admit.
 ///
 /// A gate may also be scoped to the package on offer (`offering`), for an id
 /// whose editions each have their own package: Hoppscotch's Cloud and Self-Host
@@ -66,6 +66,9 @@ public struct OneClickGate: Sendable {
         /// closed the same way: an empty marker, or anything that keeps the
         /// whole executable from being read, is not admitted.
         case executableLacks(marker: String)
+        /// An SMJobBless tool must be absent. A bundle swap cannot update a
+        /// separately installed tool or its launch daemon.
+        case privilegedHelperAbsent(label: String)
     }
 
     public init(bundleID: String, requirement: Requirement, reason: String, offering: String? = nil) {
@@ -119,6 +122,24 @@ public struct OneClickGate: Sendable {
             return ExecutableMarker.presence(marker, inMainExecutableOf: app.path, fresh: fresh) == .present
         case .executableLacks(let marker):
             return ExecutableMarker.presence(marker, inMainExecutableOf: app.path, fresh: fresh) == .absent
+        case .privilegedHelperAbsent(let label):
+            return Self.privilegedHelperIsAbsent(label: label)
+        }
+    }
+
+    static func privilegedHelperIsAbsent(
+        label: String, systemLibrary: URL = URL(fileURLWithPath: "/Library", isDirectory: true)
+    ) -> Bool {
+        guard label.range(of: #"\A[A-Za-z0-9][A-Za-z0-9._-]*\z"#, options: .regularExpression) != nil
+        else { return false }
+
+        let tool = systemLibrary.appendingPathComponent("PrivilegedHelperTools").appendingPathComponent(label)
+        let daemon = systemLibrary.appendingPathComponent("LaunchDaemons").appendingPathComponent(label + ".plist")
+        return [tool, daemon].allSatisfy { url in
+            // lstat sees an existing symlink even when its target is missing.
+            // Access errors are not evidence that the tool is absent.
+            var info = stat()
+            return lstat(url.path, &info) == -1 && errno == ENOENT
         }
     }
 
@@ -281,6 +302,20 @@ public enum OneClickGateRegistry {
         return candidates.first { $0.applies(toOffer: identity) && !$0.admits(app, offering: remote, fresh: fresh) }
     }
 
+    /// Recheck the helper immediately before an app swap. A copy may have
+    /// installed it while its replacement was downloading or being verified.
+    static func privilegedHelperRefusal(for app: InstalledApp, offering remote: RemoteVersion?) -> Withheld? {
+        guard let id = app.recipeBundleID?.lowercased(), let candidates = byBundleID[id] else { return nil }
+        let identity = offerIdentity(remote)
+        for gate in candidates {
+            if case .privilegedHelperAbsent = gate.requirement,
+               gate.applies(toOffer: identity), !gate.admits(app, offering: remote) {
+                return Withheld(appName: app.name, reason: gate.reason)
+            }
+        }
+        return nil
+    }
+
     /// `"<source>:<package>"` for an offer: the Homebrew cask token, else the
     /// last path component of the download URL (a GitHub asset's name). Nil
     /// without an offer or a package name.
@@ -320,7 +355,7 @@ public enum OneClickGateRegistry {
             switch gate.requirement {
             case .executableContains(let marker): return PackageMarker(marker: marker, present: true)
             case .executableLacks(let marker): return PackageMarker(marker: marker, present: false)
-            case .installedVersion, .migratedMajor, .asarEntry: return nil
+            case .installedVersion, .migratedMajor, .asarEntry, .privilegedHelperAbsent: return nil
             }
         }
     }

@@ -107,6 +107,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Multi-channel families (audit covers all channels)
 
+- [x] [**QSpace Pro**](com-jinghaoshe-qspace-pro.md) · `com.jinghaoshe.qspace.pro` — P+C · 官网 stable 检测与版本化 DMG，stable/Beta 逐版日志 · 2026-12-05
+
 - [x] [**Sill**](me-saffer-sill-mac.md) · `me.saffer.sill.mac` — G(stable) P C(nightly) · 官方 ZIP，滚动 nightly 验签并比较 build；早期未标记副本只认已知的正式发行构建 · 2026-12-04
 - [x] [**Pareto Security**](niteo-co-Pareto.md) · `niteo.co.Pareto` — G(stable/beta) · 官网直接发行 universal DMG，按应用 Beta 偏好选版，VM 实测一键 1.49.0 → 1.50.0、重启和五项结构化日志；已启用的特权检查可能需在应用中重新授权 · 2026-11-28
 - [x] [**Rune Player**](ci-not-rune.md) · `ci.not.rune` — G(stable/alpha) C · 官方 universal DMG，按实际 bundle 版本分流 · 2026-11-28
@@ -168,6 +170,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Inkdrop**](info-pkpk-inkdrop.md) · `info.pkpk.inkdrop` — P+C · 官网正式版 ARM ZIP 与桌面版公告 · 2026-12-03
 - [x] [**Keyboard Maestro**](com-stairways-keyboardmaestro-editor.md) · `com.stairways.keyboardmaestro.editor` — P+C · 同付费大版本检测与日志 · 2026-12-03
 - [x] [**Tunnelblick**](net-tunnelblick-tunnelblick.md) · `net.tunnelblick.tunnelblick` — P+C · 官网稳定及测试版检测与逐版日志，厂商负责安装 · 2026-12-03
+- [x] [**OmniDiskSweeper**](com-omnigroup-OmniDiskSweeper.md) · `com.omnigroup.OmniDiskSweeper` — P+C · 官网正式及公开测试版检测、签名归档和逐版日志 · 2026-12-05
 
 - [x] [**Seafile Client**](com-seafile-seafile-client.md) · `com.seafile.seafile-client` — P+C · 官网 Mac 同步客户端版本化 DMG 与 Wiki 日志 · 2026-12-03
 - [x] [**SteerMouse**](jp-plentycom-app-SteerMouse.md) · `jp.plentycom.app.SteerMouse` — P+C · 官网正式版 DMG 与更新历史 · 2026-12-03
@@ -486,9 +489,13 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
+- [x] [**Transmit 5**](com-panic-Transmit.md) · `com.panic.Transmit` — S+C · 官网正式版按产品参数读取 Sparkle feed，一键适用于 5.6+，逐版日志保留分节 · 2026-12-05
+
 - [x] [**Gifox 2**](com-gifox-gifox2.md) · `com.gifox.gifox2` — S+C · 官网正式 feed 与结构化发布记录 · 2026-11-29
 
 - [x] [**One Switch**](studio-fireball-OneSwitch.md) · `studio.fireball.OneSwitch` — S+B（官网正式版与显式开启的 Beta）+ C（所选版本和语言的发布页）· VM 一键升级 429 → 440 及主进程和 XPC 重启通过 · 1.x → 2.x 由厂商更新器处理 · 2026-11-28
+
+- [x] [**Tower**](com-fournova-Tower3.md) · `com.fournova.Tower3` — S+B（通过应用偏好选择正式版或 Beta）+ C（按轨道和 build 的结构化历史）· 校验目标 build 的官网 ZIP 一键更新 · 2026-12-05
 
 - [x] [**ONLYOFFICE**](asc-onlyoffice-ONLYOFFICE.md) · `asc.onlyoffice.ONLYOFFICE` — S（官网包内 ARM、Intel 和旧 Intel appcast）+ C（官方版本历史与迁移提示）· 2026-11-28
 

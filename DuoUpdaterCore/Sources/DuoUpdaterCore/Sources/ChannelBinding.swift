@@ -181,6 +181,8 @@ public enum ChannelBinding {
     public static let boundBundleIDs: Set<String> = [
         DuoPasteChannel.bundleID.lowercased(),
         net_tunnelblick_tunnelblick.bundleID,
+        com_jinghaoshe_qspace_pro.bundleID,
+        com_omnigroup_OmniDiskSweeper.bundleID.lowercased(),
         KuvoCodeChannel.bundleID.lowercased(),
         ForkChannel.bundleID.lowercased(),
         RexChannel.bundleID,
@@ -202,6 +204,7 @@ public enum ChannelBinding {
         MacMouseFixChannel.bundleID.lowercased(),
         CuaDriverChannel.bundleID.lowercased(),
         studio_fireball_OneSwitch.bundleID.lowercased(),
+        com_fournova_Tower3.bundleID.lowercased(),
         CindyChannel.globalBundleID.lowercased(),
         CindyChannel.chinaBundleID.lowercased(),
         OBSChannel.bundleID.lowercased(),
@@ -452,7 +455,9 @@ public enum ChannelBinding {
             return resolver(bundleFeeds, bundleStrings)
         }
         let resolved = bounded.run(key: id, timeout: resolveTimeout) { resolver(bundleFeeds, bundleStrings) } ?? nil
-        if resolved == nil, bundleURL != nil, id == net_tunnelblick_tunnelblick.bundleID {
+        if resolved == nil, bundleURL != nil,
+           id == net_tunnelblick_tunnelblick.bundleID || id == com_jinghaoshe_qspace_pro.bundleID
+                || id == com_omnigroup_OmniDiskSweeper.bundleID.lowercased() {
             return ResolvedChannel(channel: .undetermined)
         }
         return resolved
@@ -533,6 +538,15 @@ public enum ChannelBinding {
         case DuoPasteChannel.bundleID.lowercased(): return { _, _ in DuoPasteChannel.resolveCurrent() }
         case net_tunnelblick_tunnelblick.bundleID:
             return { _, strings in net_tunnelblick_tunnelblick.resolveCurrent(bundleStrings: strings, bundleURL: bundleURL) }
+        case com_omnigroup_OmniDiskSweeper.bundleID.lowercased():
+            return { _, strings in
+                let tracks = UserDefaults(suiteName: com_omnigroup_OmniDiskSweeper.bundleID)?
+                    .object(forKey: "OSUVisibleTracks")
+                return ResolvedChannel(channel: com_omnigroup_OmniDiskSweeper.channel(
+                    bundleTrack: strings["OSUSoftwareUpdateTrack"], visibleTracks: tracks))
+            }
+        case com_jinghaoshe_qspace_pro.bundleID:
+            return { _, _ in com_jinghaoshe_qspace_pro.resolveCurrent() }
         case KuvoCodeChannel.bundleID.lowercased():
             return { _, strings in KuvoCodeChannel.resolveCurrent(bundleStrings: strings) }
         case ForkChannel.bundleID.lowercased():     return { _, _ in ForkChannel.resolveCurrent() }
@@ -566,6 +580,11 @@ public enum ChannelBinding {
         case CuaDriverChannel.bundleID.lowercased(): return { _, _ in CuaDriverChannel.resolveCurrent() }
         case studio_fireball_OneSwitch.bundleID.lowercased():
             return { feeds, _ in studio_fireball_OneSwitch.resolveCurrent(declaredFeed: feeds["SUFeedURL"]) }
+        case com_fournova_Tower3.bundleID.lowercased():
+            return { _, strings in
+                com_fournova_Tower3.resolveCurrent(
+                    declaredFeed: strings["SUFeedURL"], hasBundle: bundleURL != nil || !strings.isEmpty)
+            }
         case CindyChannel.globalBundleID.lowercased():
             return { _, _ in CindyChannel.resolveCurrent(bundleID: CindyChannel.globalBundleID) }
         case CindyChannel.chinaBundleID.lowercased():
@@ -722,6 +741,9 @@ public enum ChannelBinding {
         studio_fireball_OneSwitch.resolve(includeBeta: flag)
             .map { (bundleID: studio_fireball_OneSwitch.bundleID, resolved: $0) }
     }
+    + ["stable", "beta"].map {
+        (com_fournova_Tower3.bundleID, com_fournova_Tower3.resolve(preference: $0))
+    }
     + [true, false].compactMap { flag in
         MonitorControlChannel.resolve(isBetaChannel: flag)
             .map { (bundleID: MonitorControlChannel.bundleID, resolved: $0) }
@@ -791,6 +813,8 @@ public enum ChannelBinding {
     /// selects a recipe), the term starts doing work and somebody is told.
     public static let vendorProbeBackedBindings: Set<String> = [
         net_tunnelblick_tunnelblick.bundleID,
+        com_jinghaoshe_qspace_pro.bundleID,
+        com_omnigroup_OmniDiskSweeper.bundleID.lowercased(),
         OrbStackChannel.bundleID.lowercased(),
         AlfredChannel.bundleID.lowercased(),
         DockerDesktopChannel.bundleID,

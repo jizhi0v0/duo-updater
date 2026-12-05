@@ -1779,6 +1779,12 @@ public struct GitHubReleasesSource: UpdateSource {
         let isCleanClip = rule.bundleID == com_antiless_cleanclip_mac.bundleID
         let isRune = rule.bundleID == ci_not_rune.bundleID
         let isCutter = rule.bundleID == re_rizin_cutter.bundleID
+        let isNagram = xyz_nextalone_nagram.matchesBundleID(rule.bundleID)
+        if isNagram {
+            // Preview release text alone can describe a Store or TestFlight
+            // build. The matching direct archive establishes the distribution.
+            releases.removeAll { !xyz_nextalone_nagram.hasDirectArchive($0, for: rule) }
+        }
         // A publisher can reuse an archive name or upload the wrong signed
         // package. For these rules the sealed marketing version must match the tag.
         let isRecordly = rule.bundleID == dev_recordly_app.bundleID
@@ -1877,7 +1883,8 @@ public struct GitHubReleasesSource: UpdateSource {
         // Sort after the Stable fallback fetch as well. A backport can appear
         // before the highest desktop version on GitHub's list.
         if rule.candidateScope == .highestVersion {
-            releases = Self.byVersionDescending(releases, pattern: rule.versionPattern)
+            let rankingPattern = isNagram ? xyz_nextalone_nagram.orderedTagPattern : rule.versionPattern
+            releases = Self.byVersionDescending(releases, pattern: rankingPattern)
         }
         if rule.slug == com_utmapp_UTM.slug, releases.count > 1 {
             // Rank UTM's repacks after their plain tag for candidate selection.
@@ -1977,6 +1984,9 @@ public struct GitHubReleasesSource: UpdateSource {
                         release.assets.first { $0.url == chosen.url }?.name
                     }, pattern: rule.assetVersionPattern)
                 var offeredBuild: String?
+                if isNagram {
+                    offeredBuild = xyz_nextalone_nagram.build(forTag: release.tag)
+                }
                 if isRune {
                     // Release tags are user-facing SemVer. Both bundle fields
                     // use Flutter's version and must match the installer.
@@ -1996,7 +2006,7 @@ public struct GitHubReleasesSource: UpdateSource {
                 }
 
                 let releasesPage = "https://github.com/\(rule.slug)/releases"
-                let page = isCutter
+                let page = isCutter || isNagram
                     ? URL(string: "\(releasesPage)/tag/\(release.tag)")
                     : release.htmlURL ?? URL(string: releasesPage)
                 let body = release.body.flatMap { $0.isEmpty ? nil : $0 }
@@ -2049,8 +2059,7 @@ public struct GitHubReleasesSource: UpdateSource {
                     shortVersion: offered,
                     version: offeredBuild,
                     marketingMatchesBundle: offeredBuild != nil || pinsDMGToTag || isRecordly,
-                    downloadURL: asset?.url
-                        ?? URL(string: releasesPage),
+                    downloadURL: asset?.url ?? (isNagram ? page : URL(string: releasesPage)),
                     // The release page — an asset URL would download the archive.
                     pageURL: page,
                     downloadSize: asset?.size,

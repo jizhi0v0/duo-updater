@@ -40,7 +40,8 @@ public struct SparkleAppcastSource: UpdateSource {
         // Tunnelblick uses its own appcast signature and a privileged updater.
         guard app.bundleID?.lowercased() != net_tunnelblick_tunnelblick.bundleID,
               let feedURL = app.sparkleFeedURL,
-              !com_antiless_cleanclip_mac.usesObsoleteAppcast(app, feedURL: feedURL)
+              !com_antiless_cleanclip_mac.usesObsoleteAppcast(app, feedURL: feedURL),
+              !xyz_nextalone_nagram.usesTelegramAppcast(app, feedURL: feedURL)
         else { return nil }
 
         let isGifox2 = com_gifox_gifox2.matchesBundleID(app.bundleID)

@@ -61,6 +61,36 @@ import Testing
         #expect(NagramDesktopChannel.resolve(dataDirectory: directory)?.channel == .undetermined)
     }
 
+    @Test func compiledCIAndPortableCopiesKeepTheirOwnTrack() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let bundle = root.appendingPathComponent("Nagram Desktop.app")
+        let macOS = bundle.appendingPathComponent("Contents/MacOS")
+        let dataDirectory = root.appendingPathComponent("default")
+        let portable = root.appendingPathComponent("NagramForcePortable/tdata")
+        try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dataDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let executable = "Nagram Desktop"
+        let binary = macOS.appendingPathComponent(executable)
+        let ciVersion = try #require("-ci.%1".data(using: .utf16LittleEndian))
+        try image([("__TEXT", "__ustring", ciVersion)]).write(to: binary)
+        func channel() -> ReleaseChannel? {
+            NagramDesktopChannel.resolve(
+                bundleURL: bundle, executable: executable, dataDirectory: dataDirectory)?.channel
+        }
+        #expect(channel() == .canary)
+        try Data("0".utf8).write(to: dataDirectory.appendingPathComponent("ciupdates"))
+        try Data("1".utf8).write(to: dataDirectory.appendingPathComponent("devversion"))
+        #expect(channel() == .beta)
+
+        try FileManager.default.createDirectory(at: portable, withIntermediateDirectories: true)
+        try Data("0".utf8).write(to: portable.appendingPathComponent("ciupdates"))
+        try Data("0".utf8).write(to: portable.appendingPathComponent("devversion"))
+        #expect(channel() == .stable)
+        try Data().write(to: portable.appendingPathComponent("alpha"))
+        #expect(channel() == .alpha)
+    }
+
     private static func installed(
         _ version: String, channel: ReleaseChannel = .stable, authoritative: Bool = false
     ) -> InstalledApp {

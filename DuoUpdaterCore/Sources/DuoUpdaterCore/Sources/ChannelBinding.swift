@@ -352,6 +352,8 @@ public enum ChannelBinding {
         // nothing either: its domain is in `~/Library/Preferences`, the first root.
         // Claude Desktop's config also shares its directory with active Electron
         // state. The next scan or Claude launch/quit picks up a channel change.
+        // Nagram Desktop's flags live beside active chat data. Its next scan
+        // or launch/quit picks up a change and the installer rescans on click.
         //
         // Open Screen Sharing deliberately adds nothing, for Cindy's reason: its
         // database sits in the app's group container beside its caches. See
@@ -651,7 +653,10 @@ public enum ChannelBinding {
         case VimRChannel.bundleID.lowercased():    return { _, _ in VimRChannel.resolveCurrent() }
         case TextMateChannel.bundleID.lowercased(): return { _, _ in TextMateChannel.resolveCurrent() }
         case MaestroChannel.bundleID.lowercased(): return { _, _ in MaestroChannel.resolveCurrent() }
-        case xyz_nextalone_nagram_desktop.bundleID: return { _, _ in NagramDesktopChannel.resolve() }
+        case xyz_nextalone_nagram_desktop.bundleID:
+            return { _, strings in
+                NagramDesktopChannel.resolve(bundleURL: bundleURL, executable: strings["CFBundleExecutable"])
+            }
         case dev_recordly_app.bundleID:
             return { _, strings in RecordlyChannel.resolveCurrent(installedVersion: strings["CFBundleShortVersionString"]) }
         case com_github_wox.bundleID:

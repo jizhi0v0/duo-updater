@@ -120,6 +120,7 @@ public enum AppRecipeIndex {
         com_figma_Desktop.set,
         com_FluidApp_app.set,
         com_flyingmeat_Acorn8.set,
+        com_fournova_Tower3.set,
         com_generalarcade_flycut.set,
         com_getdropbox_dropbox.set,
         com_gifox_gifox2.set,

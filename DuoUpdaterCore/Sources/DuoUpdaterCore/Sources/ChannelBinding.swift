@@ -202,6 +202,7 @@ public enum ChannelBinding {
         MacMouseFixChannel.bundleID.lowercased(),
         CuaDriverChannel.bundleID.lowercased(),
         studio_fireball_OneSwitch.bundleID.lowercased(),
+        com_fournova_Tower3.bundleID.lowercased(),
         CindyChannel.globalBundleID.lowercased(),
         CindyChannel.chinaBundleID.lowercased(),
         OBSChannel.bundleID.lowercased(),
@@ -573,6 +574,11 @@ public enum ChannelBinding {
         case CuaDriverChannel.bundleID.lowercased(): return { _, _ in CuaDriverChannel.resolveCurrent() }
         case studio_fireball_OneSwitch.bundleID.lowercased():
             return { feeds, _ in studio_fireball_OneSwitch.resolveCurrent(declaredFeed: feeds["SUFeedURL"]) }
+        case com_fournova_Tower3.bundleID.lowercased():
+            return { _, strings in
+                com_fournova_Tower3.resolveCurrent(
+                    declaredFeed: strings["SUFeedURL"], hasBundle: bundleURL != nil || !strings.isEmpty)
+            }
         case CindyChannel.globalBundleID.lowercased():
             return { _, _ in CindyChannel.resolveCurrent(bundleID: CindyChannel.globalBundleID) }
         case CindyChannel.chinaBundleID.lowercased():
@@ -728,6 +734,9 @@ public enum ChannelBinding {
     + [true, false].compactMap { flag in
         studio_fireball_OneSwitch.resolve(includeBeta: flag)
             .map { (bundleID: studio_fireball_OneSwitch.bundleID, resolved: $0) }
+    }
+    + ["stable", "beta"].map {
+        (com_fournova_Tower3.bundleID, com_fournova_Tower3.resolve(preference: $0))
     }
     + [true, false].compactMap { flag in
         MonitorControlChannel.resolve(isBetaChannel: flag)

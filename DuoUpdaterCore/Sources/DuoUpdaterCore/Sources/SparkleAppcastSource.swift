@@ -182,7 +182,8 @@ public struct SparkleAppcastSource: UpdateSource {
             sourceName: name,
             minimumAutoupdateVersion: best.minimumAutoupdateVersion,
             sparklePackageEnclosure: best.installationType == "package",
-            requiresMatchingSparkleBuild: isRogueAmoebaFeed || isAcornFeed || isGifox2 || isTransmit5Feed,
+            requiresMatchingSparkleBuild: isRogueAmoebaFeed || isAcornFeed || isGifox2 || isTransmit5Feed
+                || com_fournova_Tower3.matchesFeed(bundleID: app.bundleID, feedURL: feedURL),
             downloadHeaders: isRogueAmoebaFeed ? RogueAmoebaAppcast.downloadHeaders : [:],
             releaseNotesHTML: best.descriptionHTML,
             structuredChangelog: structured,

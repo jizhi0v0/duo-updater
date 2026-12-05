@@ -108,4 +108,17 @@ struct SparkleDiagnosticTests {
             #expect(remote.downloadHeaders.isEmpty)
         }
     }
+
+    @Test func towerChecksTheBuildForBothPublicFeeds() async throws {
+        let tower = com_fournova_Tower3.self
+        for feed in [tower.stableFeed, tower.betaFeed] {
+            let app = InstalledApp(name: "Tower", bundleID: tower.bundleID,
+                                   shortVersion: "1", buildVersion: "100",
+                                   path: URL(fileURLWithPath: "/nonexistent/Tower.app"),
+                                   isMASApp: false, sparkleFeedURL: feed)
+            let remote = try #require(try await source().latestVersion(for: app))
+            #expect(remote.version == "200")
+            #expect(remote.requiresMatchingSparkleBuild)
+        }
+    }
 }

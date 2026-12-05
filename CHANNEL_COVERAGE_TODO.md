@@ -174,6 +174,10 @@ Info.plist 在 2.02 上**完全不可用**（版本是 Electron 的 `36.6.0`）�
 
 - **Sill**：两轨共用 `me.saffer.sill.mac`。新版 nightly 读包内 `SillChannel`，再从固定 tag 的签名 manifest 检查 build 和 ZIP。Stable 走 GitHub 版本标签或厂商 Homebrew tap。早期未标记且不匹配已知 stable 构建的副本暂缓检查。应用内的 nightly 开关由厂商专属 Keychain 保存。 [审计](docs/app-audits/me-saffer-sill-mac.md)
 
+### Tower — Stable 与 Beta（2026-12-05）
+
+- **Tower** `com.fournova.Tower3` 的官网包以 `SUFeedURL=NULL` 委托应用选择轨道。读 `GTUserDefaultsUpdatesReleaseChannel`，为 `stable` 和 `beta` 分别选择公开 appcast 和结构化日志。Alpha 与 Development 的访问 token 轨道留给厂商更新器。独立授权产品 Tower 2 的两轨停在 2019 年的 build 362。 [审计](docs/app-audits/com-fournova-Tower3.md)
+
 ### Pattern C 续 — RuntimeViewer（2026-10-18 接 beta）
 
 - **RuntimeViewer** `com.JH.RuntimeViewer` — 设置 → Updates →「Include pre-release versions (Beta)」写

@@ -241,8 +241,9 @@ public struct GitHubReleaseRule: Sendable {
     /// the ones `versionPattern` accepts, orders them itself — GitHub documents
     /// no order for that endpoint, and the one it returns is lexical, `v0.9.1`
     /// after `v0.10.0` — and fetches the newest by exact tag. `listPageSize`
-    /// and `probesNewestFirst` play no part. Only for a `usePrereleases`,
-    /// `.newest` rule without `installedTagPrefix`;
+    /// and `probesNewestFirst` play no part. Rules that don't use prereleases
+    /// skip GitHub prereleases even if the tag matches. Only for a `.newest`
+    /// rule without `installedTagPrefix`;
     /// `GitHubTagRefResolutionTests.tagRefRulesAreWellFormed` enforces that.
     public let tagRefPrefix: String?
 
@@ -1659,7 +1660,9 @@ public struct GitHubReleasesSource: UpdateSource {
         let ordered = Self.newestTagsFirst(tags, prefix: prefix, pattern: rule.versionPattern)
         var releases: [Release] = []
         for tag in ordered.prefix(Self.maxReleasesWithoutMacOSAsset + 1) {
-            guard let release = try await fetchReleases(rule, list: false, tag: tag)?.first else {
+            guard let release = try await fetchReleases(rule, list: false, tag: tag)?.first,
+                  rule.usePrereleases || (release.tag == tag
+                      && release.hasExplicitReleaseState && !release.isPrerelease) else {
                 continue
             }
             releases.append(release)
@@ -1672,7 +1675,7 @@ public struct GitHubReleasesSource: UpdateSource {
         guard !releases.isEmpty else {
             let detail = ordered.isEmpty
                 ? "\(tags.count) tag(s) under \(prefix), none matched the version pattern"
-                : "\(ordered.count) tag(s) matched the version pattern, none of the newest has a published release"
+                : "\(ordered.count) tag(s) matched the version pattern, none of the newest has an eligible published release"
             Log.source.error("GitHub \(rule.slug, privacy: .public): \(detail, privacy: .public)")
             await RecipeHealth.shared.recordMiss(id: rule.recipeID, source: name, detail: detail)
             return Resolution(remote: nil, tags: tags, archIncompatible: false)
@@ -1776,11 +1779,14 @@ public struct GitHubReleasesSource: UpdateSource {
         let isCleanClip = rule.bundleID == com_antiless_cleanclip_mac.bundleID
         let isRune = rule.bundleID == ci_not_rune.bundleID
         let isCutter = rule.bundleID == re_rizin_cutter.bundleID
-        // Gray, Pareto and Recordly reuse an archive name. Its sealed marketing version
-        // must match the offer even when no build or asset digest is published.
+        // A publisher can reuse an archive name or upload the wrong signed
+        // package. For these rules the sealed marketing version must match the tag.
         let isRecordly = rule.bundleID == dev_recordly_app.bundleID
         let requiresExactPackageVersion = isCutter || rule.bundleID == com_zenangst_Gray.bundleID
             || rule.bundleID == niteo_co_Pareto.bundleID || isRecordly
+            || rule.bundleID == dev_aoyama_changes.changesBundleID
+            || rule.bundleID == dev_aoyama_changes.tempoBundleID
+            || rule.bundleID == io_github_nuttyartist_notes.bundleID
         let pinsDMGToTag = isZeaburDesktop || isCleanClip || isRune
             || rule.bundleID == com_burakgon_openscreens.bundleID
 
@@ -1838,7 +1844,7 @@ public struct GitHubReleasesSource: UpdateSource {
         // no matching asset there is nothing to fall back to — pay for the list
         // then, and only then. The healthy path stays at one request, which is
         // what the unauthenticated 60/hour budget can afford.
-        if let pattern = rule.installAssetPattern, !rule.usePrereleases,
+        if let pattern = rule.installAssetPattern, !rule.usePrereleases, rule.tagRefPrefix == nil,
            !releases.contains(where: {
                (!rule.ranksStableList || VendorProbeRecipe.extractVersion(from: $0.tag, pattern: rule.versionPattern) != nil)
                    && GitHubReleaseRule.carriesInstallableAsset(from: eligibleAssets(in: $0), matching: pattern)
@@ -1861,7 +1867,7 @@ public struct GitHubReleasesSource: UpdateSource {
         // The same single-object problem for a release this host may not be
         // offered (`architectureRequirement`): `/releases/latest` names only the
         // release to skip, and the one this host may take sits below it.
-        if !rule.usePrereleases, !releases.isEmpty,
+        if !rule.usePrereleases, rule.tagRefPrefix == nil, !releases.isEmpty,
            releases.allSatisfy({ !rule.admits($0, on: hostArch) }) {
             Log.source.debug("GitHub \(rule.slug, privacy: .public): latest release is not offered to this host's architecture, falling back to the releases list")
             if let list = try await fetchReleases(rule, list: true) {

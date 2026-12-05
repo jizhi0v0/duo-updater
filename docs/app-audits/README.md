@@ -285,6 +285,9 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — GitHub Releases
 
+- [x] [**Changes 与 Tempo**](dev-aoyama-changes.md) · `dev.aoyama.changes` / `dev.aoyama.tempo` — G（各自正式版，通用 ZIP，结构化日志）· 2026-12-05
+- [x] [**Notes Better**](io-github-nuttyartist-notes.md) · `io.github.nuttyartist.notes` — G（正式版，通用 DMG，结构化日志）· 旧模板 ID 副本手动换包 · 2026-12-05
+
 - [x] [**DeskPort**](io-github-keithxc-DeskPort.md) · `io.github.keithxc.DeskPort` — G + C（Stable，macOS 26.0 起，arm64 ZIP 原地更新，Homebrew 副本由 tap 托管）· 2026-12-03
 - [x] [**Flick**](app-Flick-Flick.md) · `app.Flick.Flick` — G + C（Stable，macOS 26.0 起，用户允许时按发布摘要一键更新 arm64 DMG）· 2026-12-01
 - [x] [**Quiet**](com-s1dashu-quietmd.md) · `com.s1dashu.quietmd` — G + C（Stable，arm64 ZIP 原地更新）· 2026-12-01

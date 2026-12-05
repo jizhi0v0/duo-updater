@@ -303,18 +303,105 @@ struct GitHubTagRefResolutionTests {
         #expect(ByURLProtocol.script.urls == [refsURL, releaseURL])
     }
 
+    @Test(arguments: [true, false])
+    func tempoRequiresConfirmedStableReleaseInItsTagScope(stableHasAsset: Bool) async throws {
+        let rule = try #require(GitHubReleaseRegistry.rules.first { $0.bundleID == "dev.aoyama.tempo" })
+        let api = "https://api.github.com/repos/maoyama/Changes"
+        let refsURL = "\(api)/git/matching-refs/tags/v1."
+        let betaURL = "\(api)/releases/tags/v1.19"
+        let missingStateURL = "\(api)/releases/tags/v1.20"
+        let differentTagURL = "\(api)/releases/tags/v1.21"
+        let stableURL = "\(api)/releases/tags/v1.18"
+        let download = "https://github.com/maoyama/Changes/releases/download"
+        let beta = """
+        {"tag_name":"v1.19","prerelease":true,"draft":false,"assets":[
+          {"name":"Tempo.zip","browser_download_url":"\(download)/v1.19/Tempo.zip","size":10}]}
+        """
+        let missingState = """
+        {"tag_name":"v1.20","draft":false,"assets":[
+          {"name":"Tempo.zip","browser_download_url":"\(download)/v1.20/Tempo.zip","size":10}]}
+        """
+        let differentTag = """
+        {"tag_name":"v2.5","prerelease":false,"draft":false,"assets":[
+          {"name":"Tempo.zip","browser_download_url":"\(download)/v2.5/Tempo.zip","size":10}]}
+        """
+        let asset = stableHasAsset ? "Tempo.zip" : "Checksum.txt"
+        let stable = """
+        {"tag_name":"v1.18","prerelease":false,"draft":false,"assets":[
+          {"name":"\(asset)","browser_download_url":"\(download)/v1.18/\(asset)","size":10}]}
+        """
+        ByURLProtocol.script.load([
+            refsURL: Self.refs(["v1.18", "v1.19", "v1.20", "v1.21"]),
+            differentTagURL: differentTag,
+            missingStateURL: missingState,
+            betaURL: beta,
+            stableURL: stable,
+        ])
+        let source = GitHubReleasesSource(rules: [rule], session: Self.session())
+
+        let outcome = await source.resolveDiagnostic(
+            rule, preferring: .arm64, allowingIntelTranslation: false)
+
+        #expect(outcome.remote?.shortVersion == (stableHasAsset ? "1.18" : nil))
+        #expect(outcome.remote?.downloadURL?.absoluteString
+                == (stableHasAsset ? "\(download)/v1.18/Tempo.zip" : nil))
+        #expect(ByURLProtocol.script.urls == [refsURL, differentTagURL, missingStateURL, betaURL, stableURL])
+    }
+
+    @Test(arguments: [
+        (dev_aoyama_changes.changesBundleID, "v2.5", "Changes.zip", "2.4"),
+        (dev_aoyama_changes.tempoBundleID, "v1.18", "Tempo.zip", "1.17"),
+        (io_github_nuttyartist_notes.bundleID, "v2.3.1", "Notes.2.3.1.dmg", "2.3.0"),
+    ])
+    func batch14RejectsThePreviousVersionInTheSelectedAsset(
+        example: (id: String, tag: String, asset: String, previous: String)
+    ) async throws {
+        let rule = try #require(GitHubReleaseRegistry.rules.first { $0.bundleID == example.id })
+        let api = "https://api.github.com/repos/\(rule.slug)"
+        let release = """
+        {"tag_name":"\(example.tag)","prerelease":false,"draft":false,"assets":[
+          {"name":"\(example.asset)","browser_download_url":"https://github.com/\(rule.slug)/releases/download/\(example.tag)/\(example.asset)","size":10}]}
+        """
+        var responses = ["\(api)/releases/latest": release]
+        if let prefix = rule.tagRefPrefix {
+            responses["\(api)/git/matching-refs/tags/\(prefix)"] = Self.refs([example.tag])
+            responses["\(api)/releases/tags/\(example.tag)"] = release
+        }
+        ByURLProtocol.script.load(responses)
+        let source = GitHubReleasesSource(rules: [rule], session: Self.session())
+        let outcome = await source.resolveDiagnostic(
+            rule, preferring: .arm64, allowingIntelTranslation: false)
+        let remote = try #require(outcome.remote)
+        let expectedVersion = String(example.tag.dropFirst())
+        #expect(remote.shortVersion == expectedVersion)
+
+        let dir = try DigestOnlyInstallTests.scratch("batch14-version")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let previous = try await DigestOnlyInstallTests.makeApp(
+            at: dir.appendingPathComponent("Previous.app"), bundleID: example.id,
+            version: example.previous, build: "1", signing: .sealed(identifier: nil))
+        #expect(throws: VendorInstaller.InstallError.self) {
+            try VendorInstaller.verifyOfferedPackageVersion(
+                app: previous, remote: remote, expectedBundleID: example.id)
+        }
+        let expected = try await DigestOnlyInstallTests.makeApp(
+            at: dir.appendingPathComponent("Expected.app"), bundleID: example.id,
+            version: expectedVersion, build: "1", signing: .sealed(identifier: nil))
+        try VendorInstaller.verifyOfferedPackageVersion(
+            app: expected, remote: remote, expectedBundleID: example.id)
+    }
+
     // MARK: - Registry invariants
 
     /// The tag-ref path replaces only the `.newest` list walk. A line-anchored
     /// scope needs the window a list gives, `installedTagPrefix` discovery
-    /// reads the list page, and a stable `/releases/latest` rule has its own
-    /// endpoint — none of them is what this field changes.
+    /// reads the list page, and tag refs keep both stable and prerelease rules
+    /// within the requested prefix.
     @Test func tagRefRulesAreWellFormed() {
         let tagRefRules = GitHubReleaseRegistry.rules.filter { $0.tagRefPrefix != nil }
         #expect(!tagRefRules.isEmpty, "no rule uses tagRefPrefix, so this guard checks nothing")
         for rule in tagRefRules {
             let key = "\(rule.bundleID)/\(rule.channel.rawValue)"
-            #expect(rule.usePrereleases, "\(key): tagRefPrefix needs usePrereleases")
             #expect(rule.candidateScope == .newest, "\(key): tagRefPrefix needs .newest scope")
             #expect(rule.installedTagPrefix == nil, "\(key): tagRefPrefix and installedTagPrefix don't combine")
             #expect(rule.tagRefPrefix?.isEmpty == false, "\(key): an empty prefix lists every tag in the repo")

@@ -218,6 +218,8 @@ public enum ChannelBinding {
         VimRChannel.bundleID.lowercased(),
         TextMateChannel.bundleID.lowercased(),
         MaestroChannel.bundleID.lowercased(),
+        dev_recordly_app.bundleID,
+        com_github_wox.bundleID,
         niteo_co_Pareto.bundleID.lowercased(),
         ClaudeDesktopChannel.bundleID,
     ]
@@ -457,10 +459,31 @@ public enum ChannelBinding {
         let resolved = bounded.run(key: id, timeout: resolveTimeout) { resolver(bundleFeeds, bundleStrings) } ?? nil
         if resolved == nil, bundleURL != nil,
            id == net_tunnelblick_tunnelblick.bundleID || id == com_jinghaoshe_qspace_pro.bundleID
-                || id == com_omnigroup_OmniDiskSweeper.bundleID.lowercased() {
+                || id == com_omnigroup_OmniDiskSweeper.bundleID.lowercased()
+                || id == com_github_wox.bundleID || id == dev_recordly_app.bundleID {
             return ResolvedChannel(channel: .undetermined)
         }
         return resolved
+    }
+
+    /// Read a small preference file, distinguishing absence from a broken link
+    /// or unreadable value. Opening non-blocking also avoids waiting on a pipe
+    /// substituted between the path and descriptor checks.
+    static func readSmallPreferenceFile(at url: URL, limit: Int) throws -> Data? {
+        var info = stat()
+        if lstat(url.path, &info) == -1 {
+            if errno == ENOENT { return nil }
+            throw CocoaError(.fileReadUnknown)
+        }
+        let fd = open(url.path, O_RDONLY | O_NONBLOCK)
+        guard fd >= 0 else { throw CocoaError(.fileReadUnknown) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_size <= limit else { throw CocoaError(.fileReadUnknown) }
+        let data = try handle.read(upToCount: limit + 1) ?? Data()
+        guard data.count <= limit else { throw CocoaError(.fileReadTooLarge) }
+        return data
     }
 
     /// What a fresh install that nobody has configured is allowed, for an app whose
@@ -621,6 +644,10 @@ public enum ChannelBinding {
         case VimRChannel.bundleID.lowercased():    return { _, _ in VimRChannel.resolveCurrent() }
         case TextMateChannel.bundleID.lowercased(): return { _, _ in TextMateChannel.resolveCurrent() }
         case MaestroChannel.bundleID.lowercased(): return { _, _ in MaestroChannel.resolveCurrent() }
+        case dev_recordly_app.bundleID:
+            return { _, strings in RecordlyChannel.resolveCurrent(installedVersion: strings["CFBundleShortVersionString"]) }
+        case com_github_wox.bundleID:
+            return { _, strings in WoxChannel.resolveCurrent(bundleURL: bundleURL, installedVersion: strings["CFBundleShortVersionString"]) }
         case niteo_co_Pareto.bundleID.lowercased():
             return { _, strings in niteo_co_Pareto.resolveCurrent(installedVersion: strings["CFBundleShortVersionString"]) }
         case ClaudeDesktopChannel.bundleID:
@@ -831,6 +858,8 @@ public enum ChannelBinding {
         me_saffer_sill_mac.bundleID,
         TextMateChannel.bundleID.lowercased(),
         MaestroChannel.bundleID.lowercased(),
+        dev_recordly_app.bundleID,
+        com_github_wox.bundleID,
         niteo_co_Pareto.bundleID.lowercased(),
         ClaudeDesktopChannel.bundleID,
     ]

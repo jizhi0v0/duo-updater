@@ -166,6 +166,7 @@ struct RecipeCodableTests {
                     (.executableLacks(marker: "m.json"), #"{"kind":"executableLacks","marker":"m.json"}"#),
                     (.privilegedHelperAbsent(label: "com.example.helper"),
                      #"{"kind":"privilegedHelperAbsent","label":"com.example.helper"}"#),
+                    (.woxDataOutsideBundle, #"{"kind":"woxDataOutsideBundle"}"#),
                 ]),
 
             // Each sample beside the exact JSON it must encode to. These literals are

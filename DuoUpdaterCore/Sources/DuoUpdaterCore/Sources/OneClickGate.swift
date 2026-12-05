@@ -69,6 +69,8 @@ public struct OneClickGate: Sendable {
         /// An SMJobBless tool must be absent. A bundle swap cannot update a
         /// separately installed tool or its launch daemon.
         case privilegedHelperAbsent(label: String)
+        /// Wox can place its database and other data inside the app it runs from.
+        case woxDataOutsideBundle
     }
 
     public init(bundleID: String, requirement: Requirement, reason: String, offering: String? = nil) {
@@ -124,6 +126,8 @@ public struct OneClickGate: Sendable {
             return ExecutableMarker.presence(marker, inMainExecutableOf: app.path, fresh: fresh) == .absent
         case .privilegedHelperAbsent(let label):
             return Self.privilegedHelperIsAbsent(label: label)
+        case .woxDataOutsideBundle:
+            return WoxChannel.canReplaceBundle(app.path)
         }
     }
 
@@ -135,12 +139,14 @@ public struct OneClickGate: Sendable {
 
         let tool = systemLibrary.appendingPathComponent("PrivilegedHelperTools").appendingPathComponent(label)
         let daemon = systemLibrary.appendingPathComponent("LaunchDaemons").appendingPathComponent(label + ".plist")
-        return [tool, daemon].allSatisfy { url in
-            // lstat sees an existing symlink even when its target is missing.
-            // Access errors are not evidence that the tool is absent.
-            var info = stat()
-            return lstat(url.path, &info) == -1 && errno == ENOENT
-        }
+        return [tool, daemon].allSatisfy(pathIsAbsent)
+    }
+
+    private static func pathIsAbsent(_ url: URL) -> Bool {
+        // lstat sees an existing symlink even when its target is missing.
+        // Access errors are not evidence that the path is absent.
+        var info = stat()
+        return lstat(url.path, &info) == -1 && errno == ENOENT
     }
 
     private static func marketingMajor(_ version: String?) -> Int? {
@@ -302,15 +308,18 @@ public enum OneClickGateRegistry {
         return candidates.first { $0.applies(toOffer: identity) && !$0.admits(app, offering: remote, fresh: fresh) }
     }
 
-    /// Recheck the helper immediately before an app swap. A copy may have
-    /// installed it while its replacement was downloading or being verified.
-    static func privilegedHelperRefusal(for app: InstalledApp, offering remote: RemoteVersion?) -> Withheld? {
+    /// Recheck paths that can change while the replacement is downloading.
+    static func mutablePathRefusal(for app: InstalledApp, offering remote: RemoteVersion?) -> Withheld? {
         guard let id = app.recipeBundleID?.lowercased(), let candidates = byBundleID[id] else { return nil }
         let identity = offerIdentity(remote)
-        for gate in candidates {
-            if case .privilegedHelperAbsent = gate.requirement,
-               gate.applies(toOffer: identity), !gate.admits(app, offering: remote) {
-                return Withheld(appName: app.name, reason: gate.reason)
+        for gate in candidates where gate.applies(toOffer: identity) {
+            switch gate.requirement {
+            case .privilegedHelperAbsent, .woxDataOutsideBundle:
+                if !gate.admits(app, offering: remote) {
+                    return Withheld(appName: app.name, reason: gate.reason)
+                }
+            case .installedVersion, .migratedMajor, .asarEntry, .executableContains, .executableLacks:
+                continue
             }
         }
         return nil
@@ -355,7 +364,7 @@ public enum OneClickGateRegistry {
             switch gate.requirement {
             case .executableContains(let marker): return PackageMarker(marker: marker, present: true)
             case .executableLacks(let marker): return PackageMarker(marker: marker, present: false)
-            case .installedVersion, .migratedMajor, .asarEntry, .privilegedHelperAbsent: return nil
+            case .installedVersion, .migratedMajor, .asarEntry, .privilegedHelperAbsent, .woxDataOutsideBundle: return nil
             }
         }
     }

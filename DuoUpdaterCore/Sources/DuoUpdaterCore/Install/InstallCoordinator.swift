@@ -729,7 +729,7 @@ public actor InstallCoordinator {
             // bundle aside itself, once it has checksummed and unpacked the
             // download.
             try checkRunningProcesses(result)
-            if let refusal = OneClickGateRegistry.privilegedHelperRefusal(for: result.app, offering: result.remote) {
+            if let refusal = OneClickGateRegistry.mutablePathRefusal(for: result.app, offering: result.remote) {
                 throw AutomaticInstall.classifiedRefusal(refusal)
             }
             let agents = snapshotLoginItemAgents(result)
@@ -992,7 +992,7 @@ public actor InstallCoordinator {
                 if let refusal = Self.processRefusal(for: result, processes: processes) {
                     throw AutomaticInstall.classifiedRefusal(refusal)
                 }
-                if let refusal = OneClickGateRegistry.privilegedHelperRefusal(for: result.app, offering: result.remote) {
+                if let refusal = OneClickGateRegistry.mutablePathRefusal(for: result.app, offering: result.remote) {
                     throw AutomaticInstall.classifiedRefusal(refusal)
                 }
             }

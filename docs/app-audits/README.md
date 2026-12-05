@@ -107,6 +107,9 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Multi-channel families (audit covers all channels)
 
+- [x] [**Recordly**](dev-recordly-app.md) · G(stable/beta) · 官网 ARM64 DMG、更新检测与结构化日志 · 2026-12-05
+- [x] [**Wox**](com-github-wox.md) · P(stable/beta) C · 官方 ARM64 DMG、结构化日志，便携数据换包受保护 · 2026-12-05
+
 - [x] [**QSpace Pro**](com-jinghaoshe-qspace-pro.md) · `com.jinghaoshe.qspace.pro` — P+C · 官网 stable 检测与版本化 DMG，stable/Beta 逐版日志 · 2026-12-05
 
 - [x] [**Sill**](me-saffer-sill-mac.md) · `me.saffer.sill.mac` — G(stable) P C(nightly) · 官方 ZIP，滚动 nightly 验签并比较 build；早期未标记副本只认已知的正式发行构建 · 2026-12-04

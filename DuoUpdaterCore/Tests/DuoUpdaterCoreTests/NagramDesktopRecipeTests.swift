@@ -128,6 +128,7 @@ import Testing
             case path: (payload, status) = (releases, 200)
             case path + "/latest": (payload, status) = (stable, 200)
             case path + "/tags/v7.4.4.1": (payload, status) = (oldStable, 200)
+            case path + "/tags/v7.4.6.2": (payload, status) = (release("7.4.6.2", hasMac: false), 200)
             case path + "/tags/v7.4.6.2-beta": (payload, status) = (beta, 200)
             default: (payload, status) = ([:], 404)
             }

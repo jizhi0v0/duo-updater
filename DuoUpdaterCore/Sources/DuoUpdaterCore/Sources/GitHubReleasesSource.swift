@@ -1052,7 +1052,7 @@ public struct GitHubReleasesSource: UpdateSource {
                 rule, plain: release, version: installed, build: build)
         }
         if rule.bundleID == xyz_nextalone_nagram_desktop.bundleID {
-            if release == nil {
+            if release.map({ xyz_nextalone_nagram_desktop.assets(for: $0, rule: rule).isEmpty }) ?? true {
                 // Qt stores a plain four-part version even in a Beta bundle.
                 let betaTag = tag + "-beta"
                 let beta = try await fetchReleases(rule, list: false, tag: betaTag)?.first
@@ -1218,6 +1218,9 @@ public struct GitHubReleasesSource: UpdateSource {
         guard exact.tag == tag, !exact.isDraft else {
             return (.channelDiscoveryBroken(
                 "\(tag) resolved to a different tag (\(exact.tag))"), nil, tags, list)
+        }
+        if isNagramDesktop, xyz_nextalone_nagram_desktop.assets(for: exact, rule: rule).isEmpty {
+            return (.channelDiscoveryBroken("\(tag) no longer has its macOS ZIP"), nil, tags, list)
         }
         return (nil, version, tags, list)
     }

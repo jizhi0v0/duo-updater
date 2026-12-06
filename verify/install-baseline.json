@@ -62,9 +62,10 @@
     },
     "install:electron:com.kimi.code.desktop:stable:global" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-06T15:34:32Z",
+      "sweepsSinceComment" : 1
     },
     "install:electron:com.kimi.code.desktop:stable:mainland-cn" : {
       "consecutiveActionable" : 0,
@@ -2217,14 +2218,14 @@
       "sweepsSinceComment" : 0
     },
     "install:vendor:app.getmoshi.desktop.tauri:stable" : {
-      "consecutiveActionable" : 51,
+      "consecutiveActionable" : 52,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 1167,
-      "lastCommentedAt" : "2026-11-29T15:17:17Z",
+      "lastCommentedAt" : "2026-12-06T15:34:35Z",
       "lastSignature" : "inventoryEntryMissing: a previously trac",
       "previousSignature" : "inventoryEntryMissing: a previously trac",
-      "sweepsSinceComment" : 12
+      "sweepsSinceComment" : 0
     },
     "install:vendor:app.getmoshi.desktop:stable" : {
       "consecutiveActionable" : 0,
@@ -3127,14 +3128,14 @@
       "sweepsSinceComment" : 0
     },
     "install:vendor:com.youqu.todesk.mac:stable" : {
-      "consecutiveActionable" : 26,
+      "consecutiveActionable" : 27,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 2201,
       "lastCommentedAt" : "2026-12-01T08:42:20Z",
       "lastSignature" : "install.content",
       "previousSignature" : "install.content",
-      "sweepsSinceComment" : 8
+      "sweepsSinceComment" : 9
     },
     "install:vendor:com.zarifpour.superconductor:nightly" : {
       "consecutiveActionable" : 0,
@@ -3554,5 +3555,5 @@
     }
   },
   "schemaVersion" : 1,
-  "updatedAt" : "2026-12-06T04:54:48Z"
+  "updatedAt" : "2026-12-06T15:34:35Z"
 }

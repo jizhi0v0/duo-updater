@@ -23,7 +23,7 @@ struct DuoUpdaterApp: App {
         Window("Welcome to DuoUpdater", id: WelcomeView.windowID) {
             WelcomeView(model: model)
         }
-        .defaultSize(width: 560, height: 790)
+        .defaultSize(width: WelcomeView.windowSize.width, height: WelcomeView.windowSize.height)
         .windowResizability(.contentSize)
         .windowStyle(.hiddenTitleBar)  // chromeless, setup-assistant feel
 

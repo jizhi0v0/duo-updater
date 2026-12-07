@@ -1,6 +1,8 @@
 import Foundation
 
 enum at_studio_AsideBrowser {
+    private static let changelogIndex = URL(string: "https://aside.com/changelog")!
+
     static let set = AppRecipeSet(
         family: "at-studio-AsideBrowser",
         probes: [
@@ -41,12 +43,25 @@ enum at_studio_AsideBrowser {
             mode: .responseBody,
             versionPattern: #""mac"\s*:\s*\{[^{}]*?"version"\s*:\s*"([0-9]+(?:\.[0-9]+){3})""#,
             downloadURL: URL(string: "https://aside.com/"),
-            changelogURL: URL(string: "https://docs.aside.com/changelog/native")),
+            changelogURL: changelogIndex),
         ],
         changelogs: [
-        // Aside — the Mintlify docs site serves every page as Markdown too
-        // (`…/changelog/native.md`, `text/markdown`), so this reads that rather than
-        // the rendered HTML.
+        // The current site links dated articles from its changelog index. The
+        // article headline labels its notes; the Omaha feed owns build numbers.
+        ChangelogRecipe(
+            bundleID: "at.studio.AsideBrowser",
+            source: changelogIndex,
+            entryPattern:
+                #"<article\b[^>]*>\s*<header\b[^>]*>\s*<h1\b[^>]*>(?<title>[^<]+)</h1>"#
+                + #"(?:(?!</header>).)*?<time\b[^>]*>(?<date>[^<]+)</time>(?:(?!</header>).)*?</header>"#
+                + #"(?<body>.*?)</article>"#,
+            itemPatterns: [#"<(?:p|li)\b[^>]*>(?<item>.*?)</(?:p|li)>"#],
+            maxEntries: 1,
+            indexLinkPattern: #"<a\b[^>]*\bhref="(?<link>/changelog/[^/"?#]+)"[^>]*>\s*<time\b"#,
+            headingPattern: #"<h[23]\b[^>]*>(?<heading>.*?)(?=<a\b|</h[23]>)"#,
+            minimumAppVersion: "2"),
+
+        // The Mintlify archive covers 1.x and serves the page as Markdown.
         //
         // ONE page for every platform, and entries are not marked with one. An entry
         // can therefore be newer than anything the Mac has been offered: when checked
@@ -81,6 +96,7 @@ enum at_studio_AsideBrowser {
             decodeEntities: false,
             markdownSource: true,
             maxEntries: 10,
-            headingPattern: #"(?m)^###[ \t]+(?<heading>[^\n]+?)[ \t]*$"#),
+            headingPattern: #"(?m)^###[ \t]+(?<heading>[^\n]+?)[ \t]*$"#,
+            belowAppVersion: "2"),
         ])
 }

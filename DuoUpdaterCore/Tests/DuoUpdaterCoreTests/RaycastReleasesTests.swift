@@ -330,14 +330,15 @@ private let raycastChangelogFixture = #"""
     /// Compare's 4.x and 5.x pages, two paid generations under one bundle id.
     /// MagicQuit has a website archive and a separate line of tagged releases.
     /// Keyboard Maestro keeps three licensed generations with their own histories.
+    /// Aside has the 1.x Markdown archive and the 2.0+ release articles.
     @Test func versionScopingIsANoOpForRecipesWithoutAWindow() {
         let windowed = ChangelogRecipeRegistry.recipes.filter(\.declaresVersionWindow)
         #expect(Set(windowed.map { $0.bundleID.lowercased() })
                 == ["com.raycast.macos", "org.audacityteam.audacity", "com.bombich.ccc",
                     "com.surteesstudios.bartender", "org.krita",
                     "com.scootersoftware.beyondcompare", "com.magicquit",
-                    "com.stairways.keyboardmaestro.editor"])
-        #expect(windowed.count == 18)
+                    "com.stairways.keyboardmaestro.editor", "at.studio.asidebrowser"])
+        #expect(windowed.count == 20)
 
         for recipe in ChangelogRecipeRegistry.recipes where !recipe.declaresVersionWindow {
             // Every bundle id whose group has no window resolves to the same recipe

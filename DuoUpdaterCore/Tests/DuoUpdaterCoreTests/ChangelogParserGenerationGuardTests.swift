@@ -137,8 +137,10 @@ import Foundation
     /// `extractsVMPalEntriesInOrder`.
     /// 25 (Antigravity section headings) moves neither fixture. Pinned by
     /// `AntigravityChangelogRecipeTests`.
+    /// 27 (Aside 2.0's release articles) moves neither fixture. Pinned by
+    /// `anOfferedAside2UsesTheOfficialReleaseArticle`.
     @Test func pinnedGeneration() {
-        #expect(Changelog.parserGeneration == 26)
+        #expect(Changelog.parserGeneration == 27)
     }
 
     /// Stable (v4.3.6, bulleted): exercises `skipSections` — the `### Included

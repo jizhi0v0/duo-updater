@@ -69,7 +69,8 @@ struct GitHubListPageSizeTests {
         "dev.zed.Zed-Preview/preview": 4,     // gap 3 (v1.5.1-pre→v1.5.0-pre), +1
         "com.insomnia.app/stable": 10,        // gap 9 (core@11.0.0→core@10.3.1), +1
         "com.github.GitHubClient/beta": 5,    // gap 4 (release-3.4.16-beta1→…3.4.13-beta2), +1
-        "com.vorssaint.utils/beta": 2,        // gap 1 (only 4 -beta. tags ever), +1
+        // Vorssaint: five stable releases pushed v3.4.2-beta.2 to row six (#2368).
+        "com.vorssaint.utils/beta": 6,
         // Zeabur Desktop: all 6 DMG releases were consecutive and started at index 0.
         "com.zeabur.oss.desktop/beta": 1,
         "com.microsoft.Headlamp/stable": 5,   // gap 4 (v0.23.0→v0.22.0), +1

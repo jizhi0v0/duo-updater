@@ -110,6 +110,7 @@ struct AsideProbeRecipeTests {
         #expect(outcome.failure == nil)
         // The marketing string, as `CFBundleShortVersionString` reads on that build.
         #expect(outcome.remote?.displayVersion == "1.0.910.1")
+        #expect(outcome.remote?.changelogURL?.absoluteString == "https://aside.com/changelog")
     }
 
     @Test func theWindowsBuildDoesNotAnswerForTheMacWhateverTheKeyOrder() async throws {

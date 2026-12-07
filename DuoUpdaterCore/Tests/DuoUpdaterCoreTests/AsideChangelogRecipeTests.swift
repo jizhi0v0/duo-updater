@@ -88,8 +88,49 @@ June 24, 2026
 @Suite struct AsideChangelogRecipeTests {
 
     private func changelog() throws -> Changelog {
-        let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "at.studio.AsideBrowser"))
+        let recipe = try #require(ChangelogRecipeRegistry.recipe(
+            forBundleID: "at.studio.AsideBrowser", version: "1.0.914.1"))
         return try #require(ChangelogExtractor.extract(from: asideChangelogFixture, using: recipe))
+    }
+
+    @Test func anOfferedAside2UsesTheOfficialReleaseArticle() throws {
+        let bundleID = "at.studio.AsideBrowser"
+        let installed = InstalledApp(
+            name: "Aside", bundleID: bundleID, shortVersion: "1.0.1125.1",
+            buildVersion: "1125.1", path: URL(fileURLWithPath: "/Applications/Aside.app"),
+            isMASApp: false, sparkleFeedURL: nil)
+        let offered = RemoteVersion(shortVersion: "2.0.2649.138", version: "2.0.2649.138",
+                                    downloadURL: nil, sourceName: "Vendor")
+        let result = UpdateResult(app: installed, remote: offered,
+                                  status: .updateAvailable(latest: "2.0.2649.138"))
+        let recipe = try #require(ChangelogRecipeSelection.recipe(for: result))
+        let indexPattern = try #require(recipe.indexLinkPattern)
+
+        // Trimmed from the vendor's index and the article linked there on December 7.
+        let index = """
+        <li><a href="/changelog/261204"><time>Dec 4, 2026</time></a></li>
+        """
+        let article = """
+        <article class="mx-auto max-w-2xl"><header>
+        <h1>Aside 2.0: Redefining the personal browser for agents</h1>
+        <div><time>December 4, 2026</time></div>
+        </header><div class="typeset blog-prose">
+        <h3 id="sub-profiles">Sub-profiles<a href="#sub-profiles">#</a></h3>
+        <p>Aside creates reusable browser profiles for your agents, so you can switch between multiple accounts.</p>
+        </div></article>
+        """
+        let page = ChangelogService.firstLink(in: index, pattern: indexPattern, base: recipe.source)
+        #expect(page?.absoluteString == "https://aside.com/changelog/261204")
+
+        let notes = try #require(ChangelogExtractor.extract(from: article, using: recipe))
+        let entry = try #require(notes.entries.first)
+        #expect(entry.version.isEmpty)
+        #expect(entry.title == "Aside 2.0: Redefining the personal browser for agents")
+        #expect(entry.date == "December 4, 2026")
+        #expect(entry.content == [
+            .heading("Sub-profiles"),
+            .note("Aside creates reusable browser profiles for your agents, so you can switch between multiple accounts."),
+        ])
     }
 
     /// Both heading spellings, in page order. The page shares one list across

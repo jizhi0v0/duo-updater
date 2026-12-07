@@ -170,7 +170,9 @@ public struct Changelog: Codable, Sendable, Hashable {
     ///   their release notes, including for previously cached versions.
     /// - 26: FlyEnv keeps the prose-only release documents that were missing
     ///   from the cached GitHub changelog.
-    public static let parserGeneration = 26
+    /// - 27: Aside 2.0 follows the official release articles, replacing 1.x
+    ///   Markdown notes previously cached under 2.0 target versions.
+    public static let parserGeneration = 27
 
     public let entries: [Entry]
 

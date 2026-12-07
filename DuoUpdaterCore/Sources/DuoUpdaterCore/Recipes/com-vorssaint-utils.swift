@@ -42,18 +42,14 @@ enum com_vorssaint_utils {
             versionPattern: #"^v([0-9]+(?:\.[0-9]+)+)$"#,
             installAssetPattern: #"^Vorssaint-[0-9.]+\.dmg$"#,
             installerKind: .dmg),
-        // listPageSize: `-beta.` tags are rare in this repo and have shipped
-        // consecutively, but stable releases published after a beta run push the
-        // newest beta tag down the list. When checked (2026-09-14) it sat at index
-        // 3 of a page of 5, so the page still holds it after one more stable
-        // release and not after two without a new beta. 5 was sized on 2026-09-04,
-        // before those stable releases (History has both measurements and the
-        // page sizes).
+        // Stable releases following a beta run push the newest beta down the
+        // shared list. Leave room beyond the depth that broke the previous
+        // window (History); the tag and asset patterns still isolate the beta.
         GitHubReleaseRule(
             bundleID: "com.vorssaint.utils",
             owner: "vorssaint", repo: "vorssaint-utils",
             usePrereleases: true,
-            listPageSize: 5,
+            listPageSize: 10,
             versionPattern: #"^v([0-9]+(?:\.[0-9]+)+-beta\.[0-9]+)$"#,
             installAssetPattern: #"^Vorssaint-[0-9.]+-beta\.[0-9]+\.dmg$"#,
             installerKind: .dmg,

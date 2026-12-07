@@ -170,6 +170,12 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
+- [x] [**钉钉**](com-alibaba-DingTalkMac.md) · `com.alibaba.DingTalkMac` — P · 官网正式版检测与签名 PKG · 2026-12-07
+- [x] [**抖音**](com-bytedance-douyin-desktop.md) · `com.bytedance.douyin.desktop` — P · 官网正式版检测与 DMG · 2026-12-07
+- [x] [**剪映专业版**](com-lemon-lvpro.md) · `com.lemon.lvpro` — P+C · 官网正式版检测、DMG 与日志 · 2026-12-07
+- [x] [**企业微信**](com-tencent-WeWorkMac.md) · `com.tencent.WeWorkMac` — P+C · 官网正式版检测、DMG 与日志 · 2026-12-07
+- [x] [**腾讯会议**](com-tencent-meeting.md) · `com.tencent.meeting` — P+C · 官网正式版检测、DMG 与日志 · 2026-12-07
+- [x] [**QQ**](com-tencent-qq.md) · `com.tencent.qq` — P+C · 官网正式版检测、DMG 与日志 · 2026-12-07
 - [x] [**CursorSense**](jp-plentycom-CursorSense-app.md) · `jp.plentycom.CursorSense.app` — P+C · 官网正式版 DMG 与逐版日志 · 2026-12-03
 - [x] [**Inkdrop**](info-pkpk-inkdrop.md) · `info.pkpk.inkdrop` — P+C · 官网正式版 ARM ZIP 与桌面版公告 · 2026-12-03
 - [x] [**Keyboard Maestro**](com-stairways-keyboardmaestro-editor.md) · `com.stairways.keyboardmaestro.editor` — P+C · 同付费大版本检测与日志 · 2026-12-03

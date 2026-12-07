@@ -27,11 +27,11 @@
 
 ## 一键安装
 
-官网 DMG 直接提供可拖放的完整 app。`Contents/Resources/content.pkg` 是应用 Web 界面的 ZIP 资源，随 app 签名校验。当前和上一版的完整 app 在 VM 均通过 `codesign --verify --deep --strict --check-notarization` 和 `spctl --assess --type execute`，Team ID 均为 `88L2Q4487U`。单独的 app 没有嵌入 notarization ticket，DMG 的 ticket 检查受 VM 到 Apple CloudKit 的连接错误阻断。
+官网 DMG 直接提供可拖放的完整 app。`Contents/Resources/content.pkg` 是应用 Web 界面的 ZIP 资源，随 app 签名校验。当前和上一版的完整 app 在 VM 均通过 `codesign --verify --deep --strict --check-notarization` 和 `spctl --assess --type execute`，Team ID 均为 `88L2Q4487U`。单独的 app 没有嵌入 notarization ticket，DMG 的 ticket 检查受 VM 到 Apple CloudKit 的连接错误阻断。签名 Duo CLI 完成 2.95.1（611）→ 2.96.0（604）原位升级，Team ID 保持一致，升级后整包深度严格验签通过，复查显示已是最新版。
 
 ## 夜扫覆盖
 
-VendorProbe 枚举 `vendor:com.tencent.yuanbao:stable`，安装包扫描枚举 `install:vendor:com.tencent.yuanbao:stable`。两者覆盖官网原生正式版。
+VendorProbe 枚举 `vendor:com.tencent.yuanbao:stable`，安装包扫描枚举 `install:vendor:com.tencent.yuanbao:stable`。两者覆盖官网原生正式版。 安装包夜扫下载 111.9 MB，Bundle ID 与 Team ID 通过检查，无告警。
 
 ## 历史与实测
 

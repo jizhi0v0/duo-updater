@@ -12,8 +12,8 @@
 
 ## 历史与实测
 
-2026-12-07，Apple Silicon macOS 27.2（26B123）VM 只读挂载官网 2.3.1（2.3.1.2602272247）和 2.3.2（2.3.2.2603032246）。两份均通过整包深度严格签名校验，2.3.2 的 Gatekeeper 评估为 `Notarized Developer ID`。两份包的 Bundle ID、Team ID 和空 Electron feed 一致。
+2026-12-07，Apple Silicon macOS 27.2（26B123）VM 只读挂载官网 2.3.1（2.3.1.2602272247）和 2.3.2（2.3.2.2603032246）。两份均通过整包深度严格签名校验，2.3.2 的 Gatekeeper 评估为 `Notarized Developer ID`。两份包的 Bundle ID、Team ID 和空 Electron feed 一致。签名 Duo CLI 完成 2.3.1 → 2.3.2 原位升级。升级后构建号为 2.3.2.2603032246，深度严格验签通过，复查显示已是最新版。
 
 ## 夜扫覆盖
 
-官网正式版由配方自动枚举 `vendor:com.alibaba.tongyi:stable` 和 `install:vendor:com.alibaba.tongyi:stable`。下载中心列出单个 Mac 发行件，另有 Windows 和鸿蒙桌面包。抽样官网包未取得单独的 Mac 实验轨。
+官网正式版由配方自动枚举 `vendor:com.alibaba.tongyi:stable` 和 `install:vendor:com.alibaba.tongyi:stable`。下载中心列出单个 Mac 发行件，另有 Windows 和鸿蒙桌面包。抽样官网包未取得单独的 Mac 实验轨。 安装包夜扫下载 210.0 MB，Bundle ID 与 Team ID 通过检查，无告警。

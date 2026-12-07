@@ -140,6 +140,7 @@ private let raycastChangelogFixture = #"""
             "vendor:anomaly.opencode-rune:dev",
             "vendor:app.dataflare.desktop:stable",
             "vendor:com.gitbutler.app:stable",
+            "vendor:com.alicloud.smartdrive:stable",
             "vendor:com.quark.desktop:stable",
             "vendor:com.alibaba.DingTalkMac:stable",
             "vendor:com.bot.pc.doubao:stable",

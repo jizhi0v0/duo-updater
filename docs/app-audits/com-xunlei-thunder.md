@@ -22,10 +22,10 @@
 
 ## 夜扫覆盖
 
-桌面正式版 appcast 通过 `feed:com.xunlei.thunder` 登记。安装包监测为 `install:sparkle:com.xunlei.Thunder:stable`，使用三份官网下载包内相同的 Sparkle 公钥。检测和安装包监测覆盖使用此 appcast 与签名公钥的正式版，商店 iPad 版由 Apple 分发。
+桌面正式版 appcast 通过 `feed:com.xunlei.thunder` 登记。安装包监测为 `install:sparkle:com.xunlei.Thunder:stable`，使用三份官网下载包内相同的 Sparkle 公钥。检测和安装包监测覆盖使用此 appcast 与签名公钥的正式版，商店 iPad 版由 Apple 分发。 安装包夜扫下载 142.5 MB，Ed25519、Bundle ID 和 Team ID 通过检查，无告警。
 
 ## 历史与实测
 
 2026-12-07，Apple Silicon macOS 27.2（26B123）VM 只读挂载三份官网下载 DMG。5.20.0（66074）、5.80.8（66675）和 5.80.9（66681）均为 universal、最低 macOS 10.15、Team ID `SXKSDVK696`，且严格深度验签通过。当前版通过 Gatekeeper 的 Developer ID 评估。公开 appcast 的版本、构建号和下载地址与 5.80.9 实包一致。
 
-同日，用厂商实时 RSS 验证提取，得到 10 个发布版本，当前版文字为一条修复说明。
+同日，签名 Duo CLI 通过 Sparkle 完成 5.80.8（66675）→ 5.80.9（66681）原位升级。Team ID 保持一致，升级后整包深度严格验签通过，复查显示已是最新版。厂商实时 RSS 提取出 10 个发布版本，当前版有一条修复说明。

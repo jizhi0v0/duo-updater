@@ -298,6 +298,8 @@ if let weChatDevTools {
     bundleID = AppScanner.weChatDevToolsBundleID
     shortVersion = weChatDevTools.version
 }
+let feishuVersion = FeishuBuild.version(in: appPath, bundleID: bundleID)
+if let feishuVersion { shortVersion = feishuVersion }
 
 // MARK: - run the PRODUCTION channel detector
 
@@ -386,7 +388,7 @@ let app = InstalledApp(
     bundleID: bundleID,
     shortVersion: shortVersion,
     buildVersion: buildVersion,
-    vendorBuildVersion: mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild,
+    vendorBuildVersion: feishuVersion ?? mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild,
     vendorBuildDate: blender?.builtAt,
     path: appPath,
     isMASApp: false,
@@ -507,7 +509,7 @@ let chainApp = InstalledApp(
     bundleID: bundleID,
     shortVersion: shortVersion,
     buildVersion: buildVersion,
-    vendorBuildVersion: mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild,
+    vendorBuildVersion: feishuVersion ?? mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild,
     vendorBuildDate: blender?.builtAt,
     path: appPath,
     isMASApp: false,

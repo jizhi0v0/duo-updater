@@ -112,6 +112,7 @@ public enum AppRecipeIndex {
         com_egoist_pulse.set,
         com_electron_goose.set,
         com_electron_kontena_lens.set,
+        com_electron_lark.set,
         com_electron_ollama.set,
         com_electron_open_lens.set,
         com_electron_wispr_flow.set,

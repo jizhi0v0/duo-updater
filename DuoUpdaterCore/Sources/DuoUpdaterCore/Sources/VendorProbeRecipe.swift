@@ -1404,12 +1404,10 @@ public struct VendorProbeRecipe: Sendable {
 ///
 /// Known-unfeasible (left out, would only mislead): Paste (no public version
 /// API; direct build outruns MAS), WeLink (Zoom-SDK private updater),
-/// RunnerNotify / STCM Editor (ad-hoc internal builds), Brave and
-/// Feishu/Lark (their `CFBundleShortVersionString` is Chromium-major-prefixed —
-/// e.g. Brave `148.1.90.128`, Feishu `131.0.6778.268` — but every vendor feed
-/// only exposes the bare app version `1.90.128` / `7.69.9`, which can't be made
-/// to compare in the same scheme, so any probe would phantom-update or
-/// phantom-downgrade; don't re-attempt without a Chromium-major source). Android
+/// RunnerNotify / STCM Editor (ad-hoc internal builds), Brave
+/// (its `CFBundleShortVersionString` includes the Chromium major, e.g.
+/// `148.1.90.128`, while the vendor feed reports `1.90.128`; don't re-attempt
+/// without a source whose versions can be compared to the installed copy). Android
 /// Studio's Stable, Canary, and Beta tracks all share `com.google.android.studio`;
 /// the install's channel is read from the bundle filename (`ReleaseChannel.detect`
 /// step 0.5) and `VendorProbeSource`'s channel gate routes each to its own recipe

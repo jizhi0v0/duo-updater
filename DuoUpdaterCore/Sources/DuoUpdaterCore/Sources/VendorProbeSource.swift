@@ -335,6 +335,9 @@ public struct VendorProbeSource: UpdateSource {
         guard let bundleID = app.recipeBundleID, let candidates = recipes[bundleID] else {
             return nil  // no recipe for this app — not applicable
         }
+        // Feishu's stable recipe needs the official Feishu manifest marker.
+        // The same bundle ID's Chromium version cannot identify a release.
+        if bundleID == FeishuBuild.bundleID && app.vendorBuildVersion == nil { return nil }
         // Channel gate: pick the recipe whose channel matches the installed app's,
         // and refuse if none does. When channels share a bundle id (e.g. Android
         // Studio's stable and Canary both carry `com.google.android.studio`), this
@@ -1725,6 +1728,7 @@ public struct VendorProbeSource: UpdateSource {
                 || recipe.bundleID == com_quark_clouddrive_desktop.bundleID
                 || recipe.bundleID == com_github_wox.bundleID
                 || recipe.bundleID == com_quark_desktop.bundleID
+                || recipe.bundleID == FeishuBuild.bundleID
                 || recipe.bundleID == org_freedownloadmanager_fdm6.bundleID
                 || recipe.bundleID == com_dejal_timeout.bundleID
                 || recipe.bundleID == com_seafile_seafile_client.bundleID

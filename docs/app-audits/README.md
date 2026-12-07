@@ -180,6 +180,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [ ] [**网易云音乐**](com-netease-163music.md) · `com.netease.163music` — P+C · 官网 ARM64 正式版 DMG，结构化历史日志覆盖至 3.1.8 · 2026-12-07
 
 - [~] [**WPS Office（中国官网版）**](com-kingsoft-wpsoffice-mac.md) · `com.kingsoft.wpsoffice.mac` — P · 官网正式版 arm64 DMG · 逐版日志需登录金山文档 · 2026-12-07
+- [x] [**飞书（Feishu）**](com-electron-lark.md) · `com.electron.lark` — P · 官网 Apple Silicon 正式版 DMG，按签名框架清单对比产品版本 · 2026-12-07
 - [x] [**CursorSense**](jp-plentycom-CursorSense-app.md) · `jp.plentycom.CursorSense.app` — P+C · 官网正式版 DMG 与逐版日志 · 2026-12-03
 - [x] [**Inkdrop**](info-pkpk-inkdrop.md) · `info.pkpk.inkdrop` — P+C · 官网正式版 ARM ZIP 与桌面版公告 · 2026-12-03
 - [x] [**Keyboard Maestro**](com-stairways-keyboardmaestro-editor.md) · `com.stairways.keyboardmaestro.editor` — P+C · 同付费大版本检测与日志 · 2026-12-03

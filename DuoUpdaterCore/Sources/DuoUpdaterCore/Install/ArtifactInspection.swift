@@ -287,11 +287,13 @@ public enum ArtifactInspection {
             default: return String(arch)
             }
         }.sorted()
+        let bundleID = plist["CFBundleIdentifier"] as? String
         return Identity(
             signedIdentifier: try SignatureVerifier.signingIdentifier(at: app),
-            bundleIdentifier: plist["CFBundleIdentifier"] as? String,
+            bundleIdentifier: bundleID,
             teamIdentifier: try SignatureVerifier.teamIdentifier(at: app),
-            shortVersion: plist["CFBundleShortVersionString"] as? String,
+            shortVersion: FeishuBuild.version(in: app, bundleID: bundleID)
+                ?? plist["CFBundleShortVersionString"] as? String,
             bundleVersion: plist["CFBundleVersion"] as? String,
             architectures: archs,
             minimumSystemVersion: SignatureVerifier.declaredMinimumSystemVersion(ofAppAt: app),

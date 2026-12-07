@@ -657,6 +657,8 @@ public struct AppScanner: Sendable {
             in: bundleURL, bundleID: bundleID, plistVersion: shortVersion) {
             shortVersion = version
         }
+        let feishuVersion = FeishuBuild.version(in: bundleURL, bundleID: bundleID)
+        if let feishuVersion { shortVersion = feishuVersion }
         let hasReceipt = !isiOSAppOnMac && fm.fileExists(
             atPath: bundleURL.appendingPathComponent("Contents/_MASReceipt/receipt").path)
         // Primary TestFlight signal: the receipt ENVIRONMENT. A TestFlight build
@@ -974,7 +976,7 @@ public struct AppScanner: Sendable {
             bundleID: bundleID,
             shortVersion: displayShortVersion,
             buildVersion: effectiveBuildVersion,
-            vendorBuildVersion: mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild,
+            vendorBuildVersion: feishuVersion ?? mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild,
             vendorBuildDate: blender?.builtAt,
             path: bundleURL,
             isMASApp: isMAS,

@@ -158,6 +158,7 @@ public enum AppRecipeIndex {
         com_kagi_kagimacOS.set,
         com_kangfenmao_CherryStudio.set,
         com_kimi_code_desktop.set,
+        com_kingsoft_wpsoffice_mac.set,
         com_kruszoneq_macUSB.set,
         com_lemon_lvoverseas.set,
         com_lemon_lvpro.set,

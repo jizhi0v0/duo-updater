@@ -204,6 +204,7 @@ public enum AppRecipeIndex {
         com_naarak_Collections.set,
         com_nabocorp_witsy.set,
         com_neovide_neovide.set,
+        com_netease_163music.set,
         com_netease_uuremote.set,
         com_nickustinov_itsypad.set,
         com_nssurge_surge_mac.set,

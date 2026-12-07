@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.41] - 2026-12-07
+
+### 追加
+
+- 豆包（Doubao）、WPS Office 中国版、剪映（Jianying）、抖音（Douyin）、Tencent Meeting、QQ、NetEase Cloud Music、飛書（Feishu）中国版、WeCom、DingTalk の macOS 向け公式アップデートを確認してインストールできます。DingTalk のアップデートは macOS のインストーラで開きます。
+- Qianwen、Thunder、Bilibili、Tencent Yuanbao、AliPan の macOS 向け公式アップデートを確認してインストールできます。Thunder の Mac 向け公式リリースノートと、Bilibili の Mac 向け最新版のリリースノートを表示できます。
+- Apple シリコン搭載 Mac 向け i4Tools のアップデートを確認できます。DuoUpdater が公式ダウンロードページを開くので、手動でインストールできます。
+
+### 修正
+
+- 新しい安定版がリリース一覧の上位を占めても、Vorssaint のベータ版アップデートを検出できるようになりました。
+- Aside 2.0 以降の公式リリース記事を表示します。1.x のリリースノートも引き続き表示できます。
+- Open Screen Sharing の macOS 向け Nightly アップデートを再び確認できるようになりました。
+
 ## [0.5.40] - 2026-12-05
 
 ### 追加

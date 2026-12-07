@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.41] - 2026-12-07
+
+### Neu
+
+- Offizielle macOS-Updates für Doubao, WPS Office China, Jianying, Douyin, Tencent Meeting, QQ, NetEase Cloud Music, Feishu China, WeCom und DingTalk lassen sich suchen und installieren. Updates für DingTalk werden im macOS-Installationsprogramm geöffnet.
+- Offizielle macOS-Updates für Qianwen, Thunder, Bilibili, Tencent Yuanbao und AliPan lassen sich suchen und installieren. Die offiziellen Mac-Versionshinweise für Thunder und die Hinweise zur neuesten Mac-Version von Bilibili sind verfügbar.
+- DuoUpdater sucht nach Updates für i4Tools für Mac auf Apple Silicon und öffnet zur manuellen Installation die offizielle Downloadseite.
+
+### Behoben
+
+- DuoUpdater erkennt Vorssaint-Beta-Updates wieder, auch wenn neuere stabile Versionen sie in der Versionsliste nach unten verschieben.
+- Aside zeigt ab Version 2.0 die offiziellen Veröffentlichungsartikel an. Die Versionshinweise für 1.x bleiben verfügbar.
+- Die Suche nach macOS-Nightly-Updates für Open Screen Sharing funktioniert wieder.
+
 ## [0.5.40] - 2026-12-05
 
 ### Hinzugefügt

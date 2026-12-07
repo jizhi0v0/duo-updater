@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.41] - 2026-12-07
+
+### Added
+
+- Check for and install official macOS updates for Doubao, WPS Office China, Jianying, Douyin, Tencent Meeting, QQ, NetEase Cloud Music, Feishu China, WeCom, and DingTalk. DingTalk updates open in macOS Installer.
+- Check for and install official macOS updates for Qianwen, Thunder, Bilibili, Tencent Yuanbao, and AliPan. Read the official Mac release notes for Thunder and the latest Mac release note for Bilibili.
+- Check for Apple Silicon updates to i4Tools for Mac. DuoUpdater opens the official download page for manual installation.
+
+### Fixed
+
+- Vorssaint Beta updates are detected again when newer Stable releases push them down the release list.
+- Aside shows official release articles for version 2.0 and later and keeps the release notes for 1.x.
+- Open Screen Sharing checks for macOS Nightly updates again.
+
 ## [0.5.40] - 2026-12-05
 
 ### Added

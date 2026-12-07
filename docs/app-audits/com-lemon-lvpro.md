@@ -12,10 +12,11 @@
 | 发行轨 | 检测 | 结构化日志 | 安装 |
 | --- | --- | --- | --- |
 | 官网正式版 | VendorProbe | ChangelogRecipe | 厂商签名 DMG |
+| 官网 Beta | 识别本地测试轨 | — | 继续由厂商更新 |
 
 ## 更新检测
 
-设置接口的 lastest_stable_url，发布版文件名含三段产品版本。
+设置接口的 `lastest_stable_url` 提供正式版，文件名含三段产品版本。Beta 样本和正式版共用 Bundle ID 和 Team，样本的 `CFBundleShortVersionString` 为 `11.9.13660`，只有 `CFBundleVersion` 的 `12.0.0-beta6` 表明它属于测试轨。扫描器用后者识别剪映的发行轨，正式版规则因此不会匹配这份 Beta 副本。
 
 ## Changelog
 

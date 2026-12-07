@@ -317,7 +317,8 @@ let inferred = ReleaseChannel.detect(
     browserCompanyReleaseType: info["BCNYReleaseType"] as? String,
     // JetBrains Air's nightly names its train in its own SUFeedURL, as
     // AppScanner reads it. See `ReleaseChannel.detect` step 0.97.
-    sparkleFeedURL: info["SUFeedURL"] as? String
+    sparkleFeedURL: info["SUFeedURL"] as? String,
+    bundleBuildVersion: buildVersion
 )
 
 // `detect()` alone is NOT what production concludes. `AppScanner` then consults

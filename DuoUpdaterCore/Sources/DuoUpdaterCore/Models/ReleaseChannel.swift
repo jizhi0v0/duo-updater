@@ -135,7 +135,8 @@ public enum ReleaseChannel: String, Codable, Sendable, Hashable, CaseIterable {
         mozillaRemotingName: String? = nil,
         bundleFileName: String? = nil,
         browserCompanyReleaseType: String? = nil,
-        sparkleFeedURL: String? = nil
+        sparkleFeedURL: String? = nil,
+        bundleBuildVersion: String? = nil
     ) -> ReleaseChannel {
         // 0. Mozilla `RemotingName` — authoritative for Firefox/Thunderbird.
         if let remoting = mozillaRemotingName?
@@ -555,8 +556,11 @@ public enum ReleaseChannel: String, Codable, Sendable, Hashable, CaseIterable {
         // 4. A Mozilla-style pre-release/esr suffix in the version string. Tightly
         //    anchored (whole-string match) so an ordinary "1.2.3" stable version
         //    can never trip it — only the exact "<maj>.<min>b<n>" / "a<n>" / "esr"
-        //    shapes Firefox & Thunderbird use.
-        if let version = version?.trimmingCharacters(in: .whitespacesAndNewlines),
+        //    shapes Firefox & Thunderbird use. Jianying's signed beta has a
+        //    numeric marketing version (11.9.13660) and carries its channel in
+        //    CFBundleVersion (12.0.0-beta6).
+        let versionForChannel = bundleID == com_lemon_lvpro.bundleID ? bundleBuildVersion : version
+        if let version = versionForChannel?.trimmingCharacters(in: .whitespacesAndNewlines),
            !version.isEmpty {
             if version.lowercased().contains("esr") { return .esr }
             if fullyMatches(#"[0-9]+\.[0-9]+b[0-9]+"#, version) { return .beta }

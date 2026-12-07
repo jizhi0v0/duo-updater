@@ -84,6 +84,7 @@ private func makeApp(at dir: URL, name: String, info: [String: Any]) throws -> U
     let apps = AppScanner(locations: [tmp], testflight: TestFlightInventory(macRows: [])).scan()
     let channels = Dictionary(uniqueKeysWithValues: apps.map { ($0.shortVersion, $0.releaseChannel) })
     #expect(channels == ["11.9.13660": .beta, "11.9.2": .stable])
+    #expect(ChangelogRecipeRegistry.recipe(forBundleID: "com.lemon.lvpro", channel: .beta) == nil)
 }
 
 @Test func scannerStripsInvisibleBidiMarksFromDisplayName() throws {

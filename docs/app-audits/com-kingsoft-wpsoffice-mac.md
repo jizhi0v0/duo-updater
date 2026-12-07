@@ -10,7 +10,7 @@
 
 | 副本 | 检测与安装 | 更新日志 |
 | --- | --- | --- |
-| 中国官网个人正式版 | VendorProbe 读官网下载区块，按其中的版本选择 Apple Silicon 完整 DMG。 | 官网日志入口要求登录金山文档。 |
+| 中国官网个人正式版 | VendorProbe 读官网下载区块，按其中的版本选择 Apple Silicon 完整 DMG。 | 全新 HTTP 会话停在金山文档单点登录页。 |
 | Homebrew `wpsoffice-cn` | 同一官网下载，按既有 Homebrew 安装归属处理。 | 官网日志入口。 |
 | 国际版 | 国际包使用独立的 `com.kingsoft.wpsoffice.mac.global`。 | 国际版发布轨独立。 |
 | Mac App Store | 按商店收据由 Mac App Store 管理。 | 商店发布说明。 |
@@ -27,13 +27,13 @@
 
 ## 更新日志
 
-[官网更新日志](https://jump.wps.cn/jumper/v1?code=macwpsweb_2019) 跳转至[金山文档](https://www.kdocs.cn/l/cmp3Wp4rVMzB)，未登录时返回登录页面。中国官网公开下载区块提供版本与发布日期。[国际站 Mac 日志](https://www.wps.com/whatsnew/mac/)截至 2026-12-07 的最新条目为 `12.1.29697.29697`，与中国官网上一版同号。页面没有标明适用的安装包，也未列出中国官网当前版 `12.1.30313`。结构化发布说明缺口登记于 `ChangelogCoverage`。
+[官网更新日志](https://jump.wps.cn/jumper/v1?code=macwpsweb_2019) 跳转至[金山文档](https://www.kdocs.cn/l/cmp3Wp4rVMzB)，全新 HTTP 会话只取到单点登录页，能否匿名取得正文仍待确认。中国官网公开下载区块提供版本与发布日期。[国际站 Mac 日志](https://www.wps.com/whatsnew/mac/)截至 2026-12-07 的最新条目为 `12.1.29697.29697`，与中国官网上一版同号。页面没有标明适用的安装包，也未列出中国官网当前版 `12.1.30313`。结构化发布说明缺口登记于 `ChangelogCoverage`。
 
 ## 夜扫覆盖
 
 - `vendor:com.kingsoft.wpsoffice.mac:stable` 由 VendorProbe 注册表自动枚举，监控中国官网正式版版本。
 - `install:vendor:com.kingsoft.wpsoffice.mac:stable` 检查 Apple Silicon 完整 DMG 和签名身份。
-- 日志入口需要账号，未建立公开内容夜扫。
+- 日志正文尚无经过验证的公开机器读取入口，未建立日志夜扫。
 
 ## 历史与实测
 

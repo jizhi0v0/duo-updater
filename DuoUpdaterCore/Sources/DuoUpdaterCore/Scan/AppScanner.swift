@@ -878,10 +878,8 @@ public struct AppScanner: Sendable {
             name: metadataName,
             bundleID: bundleID,
             keystoneChannel: plist["KSChannelID"] as? String,
-            // Keep the raw marketing version for normal detection, e.g. Mozilla's
-            // "153.0a1". Jianying's signed beta has a numeric marketing version
-            // (11.9.13660) and carries its channel in CFBundleVersion (12.0.0-beta6).
-            version: bundleID == com_lemon_lvpro.bundleID ? buildVersion : shortVersion,
+            // Use the raw marketing version, e.g. Mozilla's "153.0a1".
+            version: shortVersion,
             mozillaRemotingName: mozillaRemotingName,
             // Android Studio's only on-disk channel signal is the bundle filename
             // (Stable/Canary/Beta share id, CFBundleName, and a truncated version).
@@ -893,7 +891,8 @@ public struct AppScanner: Sendable {
             // JetBrains Air's nightly names its train in the feed it bakes in.
             // The bundle's own value, not a catalog replacement for it. See
             // `ReleaseChannel.detect` step 0.97.
-            sparkleFeedURL: plist["SUFeedURL"] as? String
+            sparkleFeedURL: plist["SUFeedURL"] as? String,
+            bundleBuildVersion: buildVersion
         )
 
         // Some apps hide the user's channel choice in a private preference (no

@@ -31,6 +31,7 @@ enum com_lemon_lvpro {
                 entryPattern: #""lastest_stable_update_content"\s*:\s*"(?:\\n)*剪映专业版\s+(?<version>[0-9]+(?:\.[0-9]+){2})最新版来啦！\\n(?<body>(?:[^"\\]|\\.)+)""#,
                 itemPatterns: [#"(?:^|\\n)\s*-\s*(?<item>.*?)(?=\\n|$)"#],
                 mode: .json,
-                maxEntries: 1),
+                maxEntries: 1,
+                excludedChannels: [.beta]),
         ])
 }

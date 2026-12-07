@@ -647,6 +647,9 @@ public enum ChangelogService {
         // and just 304 here.)
         request.cachePolicy = URLRequest.versionFeedCachePolicy
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        if let acceptLanguage = recipe?.acceptLanguage {
+            request.setValue(acceptLanguage, forHTTPHeaderField: "Accept-Language")
+        }
         if let recipe, recipe.httpMethod == .post {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

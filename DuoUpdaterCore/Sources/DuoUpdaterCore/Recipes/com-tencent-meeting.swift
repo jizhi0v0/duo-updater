@@ -39,6 +39,7 @@ enum com_tencent_meeting {
                 entryPattern: #"(?:\A.*?<a id="Mac">macOS</a>.*?<div class="mt-tabs-panel is-active"><div class="mt-tabs-panel-inner"><div class="mt-version-detail-list">|\G)<div class="mt-version-detail"><div class="mt-version-detail__title">V(?<version>[0-9]+(?:\.[0-9]+){2}) 版本更新<span[^>]*>发布于：<!-- -->(?<date>[0-9-]+)</span></div>(?<body>.*?)(?=<div class="mt-version-detail">|<div class="mt-tabs-panel\b)"#,
                 itemPatterns: [#"<p[^>]*>(?!\s*(?:<span[^>]*>\s*)?<strong>)(?<item>.*?)</p>"#,
                                #"<strong>(?<item>.*?)</strong>"#],
-                headingPattern: #"<strong>(?<heading>.*?)</strong>"#),
+                headingPattern: #"<strong>(?<heading>.*?)</strong>"#,
+                acknowledgedStaleEntry: "3.48.0"),
         ])
 }

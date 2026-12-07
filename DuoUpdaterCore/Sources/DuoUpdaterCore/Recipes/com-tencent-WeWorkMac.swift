@@ -32,6 +32,7 @@ enum com_tencent_WeWorkMac {
                 source: website,
                 entryPattern: #"<a class="index_log_section_title[^"]*"[^>]*>\s*企业微信\s+(?<version>[0-9]+(?:\.[0-9]+){2}).*?<time[^>]*>(?<date>[0-9-]+)</time></a>\s*<ol\b[^>]*>(?<body>.*?)</ol>"#,
                 itemPatterns: [#"<span class="index_log_section_list_item_des">\s*(?:<span[^>]*>)?\s*(?:-\s*)?(?<item>.*?)</span>"#],
-                headingPattern: #"<span class="index_log_section_list_item_title">[0-9]+\.&nbsp;\s*(?:<span[^>]*>)?(?<heading>.*?)</span>"#),
+                headingPattern: #"<span class="index_log_section_list_item_title">[0-9]+\.&nbsp;\s*(?:<span[^>]*>)?(?<heading>.*?)</span>"#,
+                acceptLanguage: "zh-CN"),
         ])
 }

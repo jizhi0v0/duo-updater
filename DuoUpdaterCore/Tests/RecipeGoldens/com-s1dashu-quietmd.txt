@@ -36,6 +36,7 @@ changelogs[0].acknowledgedStaleEntry = nil
 changelogs[0].structuredFormat? = .gitHubReleases
 changelogs[0].httpMethod = .get
 changelogs[0].requestBody = nil
+changelogs[0].acceptLanguage = nil
 changelogs[0].skipSections = Array(count: 3)
 changelogs[0].skipSections[0] = "English"
 changelogs[0].skipSections[1] = "Packages / \u{5B89}\u{88C5}\u{5305}"

@@ -625,6 +625,9 @@ public struct ChangelogRecipe: Codable, Sendable {
     /// page id on the same host).
     public let requestBody: Data?
 
+    /// Request language for a page whose notes and markup vary by locale.
+    public let acceptLanguage: String?
+
     /// Headings whose whole section this app's notes should drop, matched WHOLE and
     /// case-insensitively (see `GitHubMarkdownParser.parse`). Only consulted by the
     /// formats that go through `GitHubMarkdownParser` — `.gitHubReleases` and
@@ -698,6 +701,7 @@ public struct ChangelogRecipe: Codable, Sendable {
         structuredFormat: StructuredFormat? = nil,
         httpMethod: HTTPMethod = .get,
         requestBody: Data? = nil,
+        acceptLanguage: String? = nil,
         skipSections: [String] = [],
         tagPattern: String? = nil,
         acknowledgedStaleEntry: String? = nil,
@@ -730,6 +734,7 @@ public struct ChangelogRecipe: Codable, Sendable {
         self.carriesOtherTrainEntries = carriesOtherTrainEntries
         self.httpMethod = httpMethod
         self.requestBody = requestBody
+        self.acceptLanguage = acceptLanguage
         self.skipSections = skipSections
         self.tagPattern = tagPattern
         self.acknowledgedStaleEntry = acknowledgedStaleEntry
@@ -887,7 +892,7 @@ public struct ChangelogRecipe: Codable, Sendable {
         case minimumAppVersion
         case belowAppVersion, carriesOtherTrainEntries, acknowledgedStaleEntry
         case structuredFormat, httpMethod
-        case requestBody, skipSections, tagPattern
+        case requestBody, acceptLanguage, skipSections, tagPattern
     }
 
     private static var codingDefaults: ChangelogRecipe {
@@ -956,6 +961,8 @@ public struct ChangelogRecipe: Codable, Sendable {
                 StructuredFormat.self, forKey: .structuredFormat, default: d.structuredFormat),
             httpMethod: try c.decode(HTTPMethod.self, forKey: .httpMethod, default: d.httpMethod),
             requestBody: requestBody,
+            acceptLanguage: try c.decodeOptional(
+                String.self, forKey: .acceptLanguage, default: d.acceptLanguage),
             skipSections: try c.decode(
                 [String].self, forKey: .skipSections, default: d.skipSections),
             tagPattern: try c.decodeOptional(String.self, forKey: .tagPattern, default: d.tagPattern),
@@ -1004,6 +1011,7 @@ public struct ChangelogRecipe: Codable, Sendable {
         try c.encodeOptional(
             structuredFormat, forKey: .structuredFormat, defaultIsNil: d.structuredFormat == nil)
         try c.encode(httpMethod, forKey: .httpMethod)
+        try c.encodeOptional(acceptLanguage, forKey: .acceptLanguage, defaultIsNil: d.acceptLanguage == nil)
         if let requestBody {
             try c.encode(
                 RecipeCoding.text(of: requestBody, at: c.codingPath + [CodingKeys.requestBody]),

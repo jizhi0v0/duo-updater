@@ -27,7 +27,7 @@
 
 ## 更新日志
 
-[官网更新日志](https://jump.wps.cn/jumper/v1?code=macwpsweb_2019) 跳转至金山文档，未登录时返回登录页面。公开下载区块提供版本与发布日期。结构化发布说明缺口登记于 `ChangelogCoverage`。
+[官网更新日志](https://jump.wps.cn/jumper/v1?code=macwpsweb_2019) 跳转至[金山文档](https://www.kdocs.cn/l/cmp3Wp4rVMzB)，未登录时返回登录页面。中国官网公开下载区块提供版本与发布日期。[国际站 Mac 日志](https://www.wps.com/whatsnew/mac/)截至 2026-12-07 的最新条目为 `12.1.29697.29697`，与中国官网上一版同号。页面没有标明适用的安装包，也未列出中国官网当前版 `12.1.30313`。结构化发布说明缺口登记于 `ChangelogCoverage`。
 
 ## 夜扫覆盖
 

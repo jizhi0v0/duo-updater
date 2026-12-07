@@ -76,6 +76,7 @@ changelogs[0].acknowledgedStaleEntry = nil
 changelogs[0].structuredFormat? = .gitHubReleases
 changelogs[0].httpMethod = .get
 changelogs[0].requestBody = nil
+changelogs[0].acceptLanguage = nil
 changelogs[0].skipSections = Array(count: 0)
 changelogs[0].tagPattern? = "^dsh-v([0-9]+(?:\\.[0-9]+)+(?:-rc\\.[0-9]+)?)$"
 changelogs[1] = struct ChangelogRecipe
@@ -108,6 +109,7 @@ changelogs[1].acknowledgedStaleEntry = nil
 changelogs[1].structuredFormat? = .gitHubReleases
 changelogs[1].httpMethod = .get
 changelogs[1].requestBody = nil
+changelogs[1].acceptLanguage = nil
 changelogs[1].skipSections = Array(count: 0)
 changelogs[1].tagPattern? = "^dsh-v([0-9]+(?:\\.[0-9]+)+(?:-(?:alpha|rc)\\.[0-9]+)?)$"
 

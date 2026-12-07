@@ -1,7 +1,7 @@
 import Foundation
 
 enum com_lemon_lvpro {
-    private static let bundleID = "com.lemon.lvpro"
+    static let bundleID = "com.lemon.lvpro"
     private static let endpoint = URL(string: "https://lv-api-hl.ulikecam.com/service/settings/v3/"
         + "?&aid=3704&rom_version=9965&version_code=328960&channel=jianyingpro_0&device_platform=mac")!
     private static let prefix = #"https://lf[0-9]+-package\.vlabstatic\.com/obj/faceu-packages/Jianying_"#

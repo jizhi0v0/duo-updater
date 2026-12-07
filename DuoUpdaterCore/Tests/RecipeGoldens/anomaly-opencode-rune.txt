@@ -80,6 +80,7 @@ changelogs[0].acknowledgedStaleEntry = nil
 changelogs[0].structuredFormat? = .gitHubReleases
 changelogs[0].httpMethod = .get
 changelogs[0].requestBody = nil
+changelogs[0].acceptLanguage = nil
 changelogs[0].skipSections = Array(count: 0)
 changelogs[0].tagPattern? = "^v([0-9]+\\.[0-9]+\\.[0-9]+-dev-[0-9]+)$"
 

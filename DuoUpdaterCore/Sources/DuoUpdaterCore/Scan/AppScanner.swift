@@ -878,9 +878,10 @@ public struct AppScanner: Sendable {
             name: metadataName,
             bundleID: bundleID,
             keystoneChannel: plist["KSChannelID"] as? String,
-            // Use the RAW marketing version (not the Toolbox-aligned display one)
-            // so Mozilla's "153.0a1" nightly suffix can be read for channel.
-            version: shortVersion,
+            // Keep the raw marketing version for normal detection, e.g. Mozilla's
+            // "153.0a1". Jianying's signed beta has a numeric marketing version
+            // (11.9.13660) and carries its channel in CFBundleVersion (12.0.0-beta6).
+            version: bundleID == com_lemon_lvpro.bundleID ? buildVersion : shortVersion,
             mozillaRemotingName: mozillaRemotingName,
             // Android Studio's only on-disk channel signal is the bundle filename
             // (Stable/Canary/Beta share id, CFBundleName, and a truncated version).

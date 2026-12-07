@@ -16,7 +16,7 @@ probes[0].url = URL("https://github.com/nekohasekai/open-screen-sharing/releases
 probes[0].identities = Array(count: 0)
 probes[0].track = nil
 probes[0].mode = .responseBody
-probes[0].versionPattern = "^\\s*\\{[^{}]*\"build\"\\s*:\\s*([0-9]+)\\s*(?=[,}])"
+probes[0].versionPattern = "^\\s*\\{\\s*(?:\"[^\"]+\"\\s*:\\s*(?:\\{[^{}]*\\}|\"[^\"]*\"|[^,{}\"]+)\\s*,\\s*)*?\"build\"\\s*:\\s*([0-9]+)\\s*(?=[,}])"
 probes[0].transientBodyPattern = nil
 probes[0].trackClosedPattern = nil
 probes[0].downloadURL? = URL("https://github.com/nekohasekai/open-screen-sharing/releases/tag/nightly")
@@ -25,7 +25,7 @@ probes[0].selectHighest = false
 probes[0].selectsHighestPublishedBuild = false
 probes[0].versionIsBuild = true
 probes[0].buildNamespace = .bundle
-probes[0].displayVersionPattern? = "\"version\"\\s*:\\s*\"([0-9]+(?:\\.[0-9]+)+)\""
+probes[0].displayVersionPattern? = "^\\s*\\{\\s*(?:\"[^\"]+\"\\s*:\\s*(?:\\{[^{}]*\\}|\"[^\"]*\"|[^,{}\"]+)\\s*,\\s*)*?\"version\"\\s*:\\s*\"([0-9]+(?:\\.[0-9]+)+)\"\\s*(?=[,}])"
 probes[0].publishedAtPattern = nil
 probes[0].minimumSystemVersionPattern = nil
 probes[0].maximumSystemVersionPattern = nil

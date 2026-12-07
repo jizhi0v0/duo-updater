@@ -43,7 +43,7 @@
 - stable 源: `nekohasekai/open-screen-sharing` GitHub Releases，`/releases/latest`
 - 版本: tag `v1.0.1` → `^v([0-9]+(?:\.[0-9]+)+)$` → `1.0.1`，等于 `CFBundleShortVersionString`。`nightly` tag 不匹配
 - app 自己比的是 `build` 与 `CFBundleVersion`；正式版之间营销版本单调递增（每次发版前有「Bump」提交），两种比法给同样结论
-- nightly 源为 [metadata.json](https://github.com/nekohasekai/open-screen-sharing/releases/download/nightly/metadata.json)。探针读取 Windows 子对象之前的顶层 `build` 与已装 `CFBundleVersion` 比较，并使用顶层 `version` 作为显示版本。
+- nightly 源为 [metadata.json](https://github.com/nekohasekai/open-screen-sharing/releases/download/nightly/metadata.json)。探针读取顶层 `build` 与已装 `CFBundleVersion` 比较，并使用顶层 `version` 作为显示版本。Windows 子对象的位置不影响这两个值。
 - nightly 读的是轨道最新：app 自己的 nightly 轨就是这么给的，下载链接 README 公开
 
 ## 按架构 / 按 OS 分轨

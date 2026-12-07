@@ -1,6 +1,10 @@
 import Foundation
 
 enum io_nekohasekai_screensharing {
+    // The vendor merges flat platform objects into one document. Skip complete
+    // members so either field can appear after windows without matching inside it.
+    private static let topLevelField = #"^\s*\{\s*(?:"[^"]+"\s*:\s*(?:\{[^{}]*\}|"[^"]*"|[^,{}"]+)\s*,\s*)*?"#
+
     static let set = AppRecipeSet(
         family: "io-nekohasekai-screensharing",
         probes: [
@@ -30,12 +34,11 @@ enum io_nekohasekai_screensharing {
             bundleID: "io.nekohasekai.screensharing",
             url: URL(string: "https://github.com/nekohasekai/open-screen-sharing/releases/download/nightly/metadata.json")!,
             mode: .responseBody,
-            // The macOS build is at the top level, before the optional windows object.
-            versionPattern: #"^\s*\{[^{}]*"build"\s*:\s*([0-9]+)\s*(?=[,}])"#,
+            versionPattern: #"\#(topLevelField)"build"\s*:\s*([0-9]+)\s*(?=[,}])"#,
             downloadURL: URL(string: "https://github.com/nekohasekai/open-screen-sharing/releases/tag/nightly"),
             changelogURL: URL(string: "https://github.com/nekohasekai/open-screen-sharing/releases/tag/nightly"),
             versionIsBuild: true,
-            displayVersionPattern: #""version"\s*:\s*"([0-9]+(?:\.[0-9]+)+)""#,
+            displayVersionPattern: #"\#(topLevelField)"version"\s*:\s*"([0-9]+(?:\.[0-9]+)+)"\s*(?=[,}])"#,
             install: VendorInstallSpec(
                 urlSource: .fixed(URL(string:
                     "https://github.com/nekohasekai/open-screen-sharing/releases/download/nightly/OpenScreenSharing.pkg")!),

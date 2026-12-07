@@ -34,3 +34,5 @@ VendorProbe、安装包扫描使用 `vendor:com.tencent.qq:stable` 和 `install:
 2026-12-07 对官网下载样本做了只读包检查，严格签名通过。分诊时生产检测无应答。
 
 2026-12-07 在 Apple Silicon macOS 27.2（26B123）VM 用签名 Release CLI，官网测试副本从 `7.0.0` 原位升级至 `7.0.5`，`duo install` 返回 `installed` 和 `applied: true`。
+
+复查官网 JS 时，`7.0.1` 的日期带时分秒，`6.9.20` 的说明使用编号而非短横线。规则读取这两种格式，VM 的日志夜扫达到 40 个版本的展示上限。下载签名服务的永久失败会在厂商源夜扫标出。

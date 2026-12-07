@@ -36,3 +36,5 @@ VendorProbe 自动登记 `vendor:com.electron.lark:stable`，完整 DMG 检查�
 对照的 [国际版 8.9.13](https://lf16-larkversion.larksuitecdn.com/obj/lark-version-sg/5b6d54bb/Lark-darwin_arm64-8.9.13-signed.dmg) 拥有相同的 Chromium 版本和不同的 Bundle ID、Team ID，清单产品名为 `Lark`。
 
 2026-12-07 在 Apple Silicon macOS 27.2（26B123）VM 用签名 Release CLI，官网测试副本从 `8.9.9` 原位升级至 `8.9.13`，`duo install` 返回 `installed` 和 `applied: true`。
+
+另在 VM 启动 `8.9.9` 后原位升级。磁盘产品版本变为 `8.9.13`，Chromium 构建号仍是 `7727.149`，升级前的飞书进程存活。Duo 工作台按这个旧进程是否仍存活保留重启状态。签名界面构建和 App 测试通过，VM 中未完成工作台重启按钮的联测。

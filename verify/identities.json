@@ -33,9 +33,9 @@
       "bundleIdentifier" : "ai.ducoro.desktop",
       "firstSeenAt" : "2026-11-15T13:07:26Z",
       "firstSeenVersion" : "2026.1115.1130",
-      "lastSeenAt" : "2026-12-06T15:34:32Z",
-      "lastSeenURLSHA256" : "fdcfc55d006108670cd5901a2071a4a68d0279713acf100e4d757555f5c07330",
-      "lastSeenVersion" : "2026.1206.1237",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "8485f93ad379534e4292d88ea4e2562f95fe0c8f25b3d57b0ccb4db782704ee5",
+      "lastSeenVersion" : "2026.1207.914",
       "signedIdentifier" : "ai.ducoro.desktop",
       "teamIdentifier" : "6YU2PK44KX"
     },
@@ -754,9 +754,9 @@
       ],
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "2.8.6",
-      "lastSeenAt" : "2026-10-11T17:17:49Z",
-      "lastSeenURLSHA256" : "2ec16f17dc4d2f55500b326d44b6ccb8a4dc343b61262fc7a3ea8677524c791b",
-      "lastSeenVersion" : "2.8.6",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "d9a13ee3a3135be361222a435894c69546c750bbef48cf478b1d8bf495120e25",
+      "lastSeenVersion" : "2.8.7",
       "packageTeamIdentifier" : "NA574AWV7E"
     },
     "github:Zackriya-Solutions\/meetily:stable" : {
@@ -805,9 +805,9 @@
       "bundleIdentifier" : "com.electron.goose",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "1.54.0",
-      "lastSeenAt" : "2026-11-26T01:52:17Z",
-      "lastSeenURLSHA256" : "8c7f35e287a248e115dd6a2eae095e83b13b6f650acb81e37f79b17c3977d805",
-      "lastSeenVersion" : "1.61.1",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "eaca7e61f06d1eecd567e0201df70bbef39409c9ec6a043e5fdc5c80ac1bf205",
+      "lastSeenVersion" : "1.62.0",
       "signedIdentifier" : "com.electron.goose",
       "teamIdentifier" : "5N2JF58U87"
     },
@@ -1142,9 +1142,9 @@
       "bundleIdentifier" : "com.pais.handy",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "0.9.8",
-      "lastSeenAt" : "2026-11-24T17:02:24Z",
-      "lastSeenURLSHA256" : "f6cb595a09291bf620657ed05f717f90f6a569696392ff28b7666738e8e8dfc7",
-      "lastSeenVersion" : "0.10.2",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "e767e9593f05aa95f3fc11dba334a63a4a22a134976c61920c5bcc6fa506e7ba",
+      "lastSeenVersion" : "0.10.3",
       "signedIdentifier" : "com.pais.handy",
       "teamIdentifier" : "UWFLB4GC25"
     },
@@ -1242,9 +1242,9 @@
       "bundleIdentifier" : "rocks.spotifast.Spotifast",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "0.12.0",
-      "lastSeenAt" : "2026-11-29T23:57:20Z",
-      "lastSeenURLSHA256" : "f72df5968833b890c58d525e8d806396b1e49df63a2afe9cef01181d84cf9c5d",
-      "lastSeenVersion" : "0.17.3",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "c45ae6fabe8658abf9c5e09085f712aa45e88bed82466c55eaa9e11f9a643009",
+      "lastSeenVersion" : "0.18.0",
       "signedIdentifier" : "rocks.spotifast.Spotifast",
       "teamIdentifier" : "JPL7999US3"
     },
@@ -1335,9 +1335,9 @@
       "bundleIdentifier" : "com.github.GitHubClient",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "3.6.7-beta3",
-      "lastSeenAt" : "2026-12-04T20:44:26Z",
-      "lastSeenURLSHA256" : "57661eec4a2e2b64af6504313504b9439813a66ddab7d402878303f3ea762db4",
-      "lastSeenVersion" : "3.7.3-beta1",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "f6f91213bb77c8c3b1d60449abe4c7f2d0d7532fd71e1d92b8e7b32d0a8c7519",
+      "lastSeenVersion" : "3.7.3-beta2",
       "signedIdentifier" : "com.github.GitHubClient",
       "teamIdentifier" : "VEKTX9H2N7"
     },
@@ -1443,9 +1443,9 @@
       "bundleIdentifier" : "com.ccswitch.desktop",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "4.0.5",
-      "lastSeenAt" : "2026-12-07T00:26:42Z",
-      "lastSeenURLSHA256" : "98fe1be99603927e463fc5c00593c66182de18ce59bf75be69f4454081e89c43",
-      "lastSeenVersion" : "4.0.49",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "ef97a3241c17e6fc7ceb87d6219ed23ce690158d3ae5c72b8baf29233159df65",
+      "lastSeenVersion" : "4.0.50",
       "signedIdentifier" : "com.ccswitch.desktop",
       "teamIdentifier" : "R8UR22V2F9"
     },
@@ -1507,9 +1507,9 @@
       "bundleIdentifier" : "sh.paseo.desktop",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "0.11.1",
-      "lastSeenAt" : "2026-12-07T00:26:42Z",
-      "lastSeenURLSHA256" : "e9320b7a4e3d7a6f09afa8d601b3feb88222ea2f88a5c0266a6117c15b2b47f9",
-      "lastSeenVersion" : "0.19.3",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "8a2c423b00d89203cc49517af04736d40a394baa1ca46aea339a43e7e7040bb3",
+      "lastSeenVersion" : "0.20.1",
       "signedIdentifier" : "sh.paseo.desktop",
       "teamIdentifier" : "99ZMJMKU9Y"
     },
@@ -1521,9 +1521,9 @@
       "bundleIdentifier" : "com.extraheadroom.headroom",
       "firstSeenAt" : "2026-10-22T10:43:03Z",
       "firstSeenVersion" : "0.9.46",
-      "lastSeenAt" : "2026-12-03T10:46:15Z",
-      "lastSeenURLSHA256" : "282c41a46c7cce1a7aa6b5741eb3326eb4942a82aea449d37ecb56a6c56e7229",
-      "lastSeenVersion" : "0.9.69",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "d562e6547461ea02cd288959c81a5191a331e90da1332f42faefe03a3abcbd84",
+      "lastSeenVersion" : "0.9.70",
       "signedIdentifier" : "com.extraheadroom.headroom",
       "teamIdentifier" : "ZA6LNF9PF9"
     },
@@ -1980,9 +1980,9 @@
       "bundleIdentifier" : "com.xd.cindycn",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "0.1.101",
-      "lastSeenAt" : "2026-12-07T05:09:40Z",
-      "lastSeenURLSHA256" : "f97332c4533660587fe1023dbb0a645518b718e4f0bae9557085b7be0a6ca800",
-      "lastSeenVersion" : "0.1.165",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "5289a015a0d904509af4f87b1bc3f72c7d8f16708ac2e0283fbf3f0b6595479b",
+      "lastSeenVersion" : "0.1.167",
       "signedIdentifier" : "com.xd.cindycn",
       "teamIdentifier" : "NTC4BJ542G"
     },
@@ -1993,9 +1993,9 @@
       "bundleIdentifier" : "com.xd.cindy",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "0.1.101",
-      "lastSeenAt" : "2026-12-07T05:09:40Z",
-      "lastSeenURLSHA256" : "d01b53967ffe4771e0fde18320cf4b61153187e1baa46fff00b72d112a6f4049",
-      "lastSeenVersion" : "0.1.165",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "41419ee0505723c18fdb240e62e9c5ecaeedb5c4d0764bb393369082eda5100a",
+      "lastSeenVersion" : "0.1.167",
       "signedIdentifier" : "com.xd.cindy",
       "teamIdentifier" : "SX9RG894L5"
     },
@@ -2006,9 +2006,9 @@
       "bundleIdentifier" : "com.xd.cindycn",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "0.1.97",
-      "lastSeenAt" : "2026-12-04T20:44:26Z",
-      "lastSeenURLSHA256" : "ac6013e973655aeecb975ca8a6a88cd1aaaaf6c0503d4e53dc229f852b807bdc",
-      "lastSeenVersion" : "0.1.160",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "55e6febe76adad2b0f03ed8dc9ff0891f0b87e03bc30622ceee6074312910385",
+      "lastSeenVersion" : "0.1.166",
       "signedIdentifier" : "com.xd.cindycn",
       "teamIdentifier" : "NTC4BJ542G"
     },
@@ -2019,9 +2019,9 @@
       "bundleIdentifier" : "com.xd.cindy",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "0.1.97",
-      "lastSeenAt" : "2026-12-04T20:44:26Z",
-      "lastSeenURLSHA256" : "8f320e05c13b2c09d2c86c0d9894326a3b525fe84bf2d0fd2b4a86fb1522c5df",
-      "lastSeenVersion" : "0.1.160",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "6f4173d24e72d2abac421c52e2b046dcc791b21ce2296363712f8e0b3c0246f5",
+      "lastSeenVersion" : "0.1.166",
       "signedIdentifier" : "com.xd.cindy",
       "teamIdentifier" : "SX9RG894L5"
     },
@@ -2439,9 +2439,9 @@
       "bundleIdentifier" : "dev.nkzw-tech.codiff",
       "firstSeenAt" : "2026-11-16T14:15:28Z",
       "firstSeenVersion" : "1.20.0",
-      "lastSeenAt" : "2026-12-02T10:01:07Z",
-      "lastSeenURLSHA256" : "748fd2844f4868e140e7480f01965720dac4645d8073e50609dcda04df119970",
-      "lastSeenVersion" : "1.22.0",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "f6a45beda9ba6a705c2281caf3711f97d09b558d41ab194c46b723692712cf26",
+      "lastSeenVersion" : "1.23.0",
       "signedIdentifier" : "dev.nkzw-tech.codiff",
       "teamIdentifier" : "G397874544"
     },
@@ -2670,9 +2670,9 @@
       "bundleIdentifier" : "com.t3tools.t3code",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "0.0.46-nightly.20261008.2849",
-      "lastSeenAt" : "2026-12-07T00:26:42Z",
-      "lastSeenURLSHA256" : "edd74632dc673e11c539df9ad55ab3eb26e9dc1511fdf9c63b1533a6e427694c",
-      "lastSeenVersion" : "0.1.15-nightly.20261206.5838",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "f18d0a18f31a3ea62dc57afc761821c7dcd985f5d010de035fd3448c63f4e44f",
+      "lastSeenVersion" : "0.1.15-nightly.20261207.5864",
       "signedIdentifier" : "com.t3tools.t3code",
       "teamIdentifier" : "ARK85ZXQ4Z"
     },
@@ -2790,9 +2790,9 @@
       "bundleIdentifier" : "com.reqable.macosx",
       "firstSeenAt" : "2026-11-02T14:26:21Z",
       "firstSeenVersion" : "3.3.9",
-      "lastSeenAt" : "2026-12-02T10:01:07Z",
-      "lastSeenURLSHA256" : "dd90cddd769adba9a86484775a9f21bbc53d00b60da44f6e4ac1be54766e2d08",
-      "lastSeenVersion" : "3.3.17",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "e91f5c1313de9f7d8b96f056076baad35ebc9bb963d9817d48309f7146084233",
+      "lastSeenVersion" : "3.3.18",
       "signedIdentifier" : "com.reqable.macosx",
       "sparklePublicKey" : "Mn4mBlAEfJbDZPXfP16roWEm6n6zMkJRar0q4gM9mSk=",
       "teamIdentifier" : "DXY5A5J7C4"
@@ -3021,9 +3021,9 @@
       "bundleIdentifier" : "ai.storyteller.filmcraft",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "0.4.0",
-      "lastSeenAt" : "2026-11-28T23:40:57Z",
-      "lastSeenURLSHA256" : "bb66f117e9b0cab04670604d1ed404d9a6ead3deb56c312190bf4785a650b042",
-      "lastSeenVersion" : "0.21.0",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "af58c164c31bb8d6e83e4a1a2b1f6599b2609d29a3daa344faea31f86b801508",
+      "lastSeenVersion" : "0.21.1",
       "signedIdentifier" : "ai.storyteller.filmcraft",
       "teamIdentifier" : "DJ6XS33FX8"
     },
@@ -3063,9 +3063,9 @@
       "bundleIdentifier" : "ai.storyteller.photocraft",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "0.5.0",
-      "lastSeenAt" : "2026-12-07T00:26:42Z",
-      "lastSeenURLSHA256" : "2104f3f1a790e83a42b0751dca995f3c27e953e58db9c31813c2778f03644e98",
-      "lastSeenVersion" : "0.24.2",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "41bf46cf82916a7e4ec378be44612b28be6006280e8523fa87d372cec2f3eaad",
+      "lastSeenVersion" : "0.24.3",
       "signedIdentifier" : "ai.storyteller.photocraft",
       "teamIdentifier" : "DJ6XS33FX8"
     },
@@ -3077,9 +3077,9 @@
       "bundleIdentifier" : "ai.storyteller.vectorcraft",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "0.7.0",
-      "lastSeenAt" : "2026-12-03T10:46:15Z",
-      "lastSeenURLSHA256" : "a71e62645c97cb630b47868edca59e1380e35090acaa82f56941090950da8484",
-      "lastSeenVersion" : "0.25.2",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "6f5269b5f3bd6d4d24a6194bf63e0ad97aa1f18ebf1ac091d1cb3e7651688078",
+      "lastSeenVersion" : "0.25.3",
       "signedIdentifier" : "ai.storyteller.vectorcraft",
       "teamIdentifier" : "DJ6XS33FX8"
     },
@@ -3184,9 +3184,9 @@
       "bundleIdentifier" : "pro.affine.canary",
       "firstSeenAt" : "2026-10-26T17:44:32Z",
       "firstSeenVersion" : "2026.10.26-canary.915",
-      "lastSeenAt" : "2026-12-07T00:26:42Z",
-      "lastSeenURLSHA256" : "fe4f9588dd1564d3b860b76a51390ca0a4a0cfe490dcc9d802217e6c34a71ee2",
-      "lastSeenVersion" : "2026.12.6-canary.904",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "4060189388f49560f92a4338653f7b543043245ebbd597e52c5e175789e48338",
+      "lastSeenVersion" : "2026.12.7-canary.907",
       "signedIdentifier" : "pro.affine.canary",
       "teamIdentifier" : "73YMMDVT2M"
     },
@@ -3225,9 +3225,9 @@
       "bundleIdentifier" : "com.treesoop.mycel",
       "firstSeenAt" : "2026-11-23T17:32:21Z",
       "firstSeenVersion" : "0.15.0",
-      "lastSeenAt" : "2026-12-07T05:09:40Z",
-      "lastSeenURLSHA256" : "bd7f07a04d028e72dc89daf459f35e5428129643bd07852544716f3162b771e0",
-      "lastSeenVersion" : "0.42.0",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "fd8415bf908888d4cdcdf17c604fd1c68ebc342cfade52ea4a3a9b27c6193eda",
+      "lastSeenVersion" : "0.44.0",
       "signedIdentifier" : "com.treesoop.mycel",
       "teamIdentifier" : "YWW96288YY"
     },
@@ -3265,9 +3265,9 @@
       "bundleIdentifier" : "com.trycua.driver",
       "firstSeenAt" : "2026-10-09T12:37:52Z",
       "firstSeenVersion" : "0.30.5",
-      "lastSeenAt" : "2026-12-06T15:34:32Z",
-      "lastSeenURLSHA256" : "45fb7c96ea5d066f7b0ee6c6406c3ea92006190d580d1f78dee38d2c8729ec58",
-      "lastSeenVersion" : "0.73.2",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "ae235ef69d54e086daa84dcad444cdfe2d35a1c4f26244d5427fddb2136f9697",
+      "lastSeenVersion" : "0.73.4",
       "signedIdentifier" : "com.trycua.driver",
       "teamIdentifier" : "YCK386LBJ7"
     },
@@ -3452,9 +3452,9 @@
       "bundleIdentifier" : "phpstudy.xpfme.com",
       "firstSeenAt" : "2026-11-02T14:26:21Z",
       "firstSeenVersion" : "4.20.2",
-      "lastSeenAt" : "2026-11-23T04:42:35Z",
-      "lastSeenURLSHA256" : "7e32e1b97433705a0578540e269ced1998c5669aac75048ba88e29b52a436040",
-      "lastSeenVersion" : "4.21.1",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "4fb1afe32df128dfdb3c5f45fe4c7f1c79b218bf4647eedb05259000f945e2da",
+      "lastSeenVersion" : "4.21.2",
       "signedIdentifier" : "phpstudy.xpfme.com",
       "teamIdentifier" : "956BZQ2F2P"
     },
@@ -3465,9 +3465,9 @@
       "bundleIdentifier" : "com.yetone.magpie",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "0.1.1133",
-      "lastSeenAt" : "2026-12-07T05:09:40Z",
-      "lastSeenURLSHA256" : "7a3a186fcad1fe1b7509b07dac35ff9fd5b90cf1285da4636fdd387fd66662a3",
-      "lastSeenVersion" : "0.1.5869",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "114f106f219e40a09c48925bef40480bb2fd15d57d1a9cd5adfb722eec3bb7c3",
+      "lastSeenVersion" : "0.1.5910",
       "signedIdentifier" : "com.yetone.magpie",
       "teamIdentifier" : "LY7MVTUDZG"
     },
@@ -3866,9 +3866,9 @@
       "bundleIdentifier" : "com.dinoki.osaurus",
       "firstSeenAt" : "2026-11-15T13:07:26Z",
       "firstSeenVersion" : "0.25.33",
-      "lastSeenAt" : "2026-11-15T13:07:26Z",
-      "lastSeenURLSHA256" : "04f4039eae04b61216e893dfbff86453d6ac0025d92ed3801bb05f7aa65ffa4b",
-      "lastSeenVersion" : "0.25.33",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "1b8ba9cc71f99a1bf6f8de813c483d38328778939e4e0713ac034fec1df28fd4",
+      "lastSeenVersion" : "0.25.34",
       "signedIdentifier" : "com.dinoki.osaurus",
       "sparklePublicKey" : "HBRBQ8QQOhmvMKnSxQxqb3upTjyirdx0xkHSSRqn7aI=",
       "teamIdentifier" : "4W8QF9VR2F"
@@ -3952,9 +3952,9 @@
       "bundleIdentifier" : "com.github.CopilotForXcode",
       "firstSeenAt" : "2026-11-15T13:07:26Z",
       "firstSeenVersion" : "0.51.182",
-      "lastSeenAt" : "2026-12-03T10:46:15Z",
-      "lastSeenURLSHA256" : "baf2bd3cc54f6f0b67824e6a426b9354fabc416af8e11d90a1317be0a20ca597",
-      "lastSeenVersion" : "0.51.184",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "ca8feef2012d0ecedf5769f3fca5c9ce2176773fa26eb3ca63df85dfd23707b7",
+      "lastSeenVersion" : "0.51.185",
       "signedIdentifier" : "com.github.CopilotForXcode",
       "sparklePublicKey" : "EGlZbKpzATrZFfzr142PrZbmQr5opzdC8urMU8+dKL0=",
       "teamIdentifier" : "VEKTX9H2N7"
@@ -4218,9 +4218,9 @@
       "bundleIdentifier" : "com.robinebers.openusage",
       "firstSeenAt" : "2026-11-15T13:07:26Z",
       "firstSeenVersion" : "0.8.1-beta.2",
-      "lastSeenAt" : "2026-12-06T15:34:32Z",
-      "lastSeenURLSHA256" : "7b0803bfc0d16a389742bcc9e66be7e7527f4cf3aa166b49bcd7ef98ba197f3a",
-      "lastSeenVersion" : "0.8.2-beta.2",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "237c8a9e6501df6d16dd6ddead1eeaf38e1742efaf0b209df1af5b8e64cc7972",
+      "lastSeenVersion" : "0.8.2-beta.3",
       "signedIdentifier" : "com.robinebers.openusage",
       "sparklePublicKey" : "mNodQoOL3cI2ym60dX20yL8NlwgoAKVeX3eMWAjvusE=",
       "teamIdentifier" : "QC3D3H67V9"
@@ -4446,8 +4446,8 @@
       "bundleIdentifier" : "com.superlogical.rex",
       "firstSeenAt" : "2026-11-24T17:02:24Z",
       "firstSeenVersion" : "0.1.0",
-      "lastSeenAt" : "2026-12-07T00:26:42Z",
-      "lastSeenURLSHA256" : "eb70bd0b80c30ecbb5a479ff7d53fb1cf9bcfd15c7bb4188d19e6c5590f8a4d7",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "191e40371d8de4a4ff38870287ab9eaa2251b744e55e456226c611bd982f0069",
       "lastSeenVersion" : "1.0.1",
       "signedIdentifier" : "com.superlogical.rex",
       "sparklePublicKey" : "jG2oqfrStpD6pfzWIBAHHbER3yTLaZWToni8eZiBzxE=",
@@ -4461,8 +4461,8 @@
       "bundleIdentifier" : "com.superlogical.rex",
       "firstSeenAt" : "2026-12-04T10:16:29Z",
       "firstSeenVersion" : "1.0.1",
-      "lastSeenAt" : "2026-12-07T00:26:42Z",
-      "lastSeenURLSHA256" : "7394f2b0a80d864b3f8a46c9c38d3692c1897511683f4e92a32d8d677f65f6f3",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "b9b35888dd49df42cd858686e87660d09a45da0a4f5fef6a84bb4a9536d979c1",
       "lastSeenVersion" : "1.0.1",
       "signedIdentifier" : "com.superlogical.rex",
       "sparklePublicKey" : "jG2oqfrStpD6pfzWIBAHHbER3yTLaZWToni8eZiBzxE=",
@@ -4562,9 +4562,9 @@
       "bundleIdentifier" : "com.typewhisper.mac",
       "firstSeenAt" : "2026-11-15T13:07:26Z",
       "firstSeenVersion" : "1.9.0-daily.20261115",
-      "lastSeenAt" : "2026-12-06T15:34:32Z",
-      "lastSeenURLSHA256" : "0665ad9100956ccc040a05cc3c93af78fc67ca1715ce10337ca16e3e808723da",
-      "lastSeenVersion" : "1.9.0-daily.20261206",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "e929ab37d5ce1206f6b8ca57863429d54d47e9799d476d5a8d7fc1e4c3951e79",
+      "lastSeenVersion" : "1.9.0-daily.20261207",
       "signedIdentifier" : "com.typewhisper.mac",
       "sparklePublicKey" : "OdAMiN136Ckglxnq4FeLagPjcrZiASYGaeUWBkK6tuc=",
       "teamIdentifier" : "2D8ALY3LCL"
@@ -4628,6 +4628,21 @@
       "signedIdentifier" : "com.vivaldi.Vivaldi",
       "sparklePublicKey" : "3tFhu3zD\/nVxTY+R4nH1ISgcWa5Jk7yxLuq3aQQOIgY=",
       "teamIdentifier" : "4XF3XNRN6Y"
+    },
+    "sparkle:com.xunlei.Thunder:stable" : {
+      "architectures" : [
+        "arm64",
+        "x86_64"
+      ],
+      "bundleIdentifier" : "com.xunlei.Thunder",
+      "firstSeenAt" : "2026-12-07T18:30:53Z",
+      "firstSeenVersion" : "5.80.9",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "8f8a6b958e7e8fb55de307f23354a4442919013f936ce3f1f8aefbddecae2900",
+      "lastSeenVersion" : "5.80.9",
+      "signedIdentifier" : "com.xunlei.Thunder",
+      "sparklePublicKey" : "\/NMXNRwowlSqn85Vr+BrjjRltxdy9GWWgyOHQjzkaTY=",
+      "teamIdentifier" : "SXKSDVK696"
     },
     "sparkle:com.xx.seedmux:stable" : {
       "architectures" : [
@@ -4753,8 +4768,8 @@
       "bundleIdentifier" : "plus.yellow.AirBuild",
       "firstSeenAt" : "2026-11-15T13:07:26Z",
       "firstSeenVersion" : "1.7",
-      "lastSeenAt" : "2026-12-07T05:09:40Z",
-      "lastSeenURLSHA256" : "7e59c94901854d0f0f773ba663b25d55dada11b7b041b932600fe145dc6d62e7",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "0f010dd29874de8ae5d9bbc83d340e8e6fa1c1341f27f2737f396087cc58bf0f",
       "lastSeenVersion" : "1.8.0",
       "signedIdentifier" : "plus.yellow.AirBuild",
       "sparklePublicKey" : "xPc2c4nfaYOLmG2PTK3uDRxSaMsTgeq1qvZ\/pFjFk7I=",
@@ -4870,9 +4885,9 @@
       "bundleIdentifier" : "uk.co.bzwrd.macperfmonitor",
       "firstSeenAt" : "2026-11-15T13:07:26Z",
       "firstSeenVersion" : "2.7.0",
-      "lastSeenAt" : "2026-11-15T22:08:46Z",
-      "lastSeenURLSHA256" : "0b26c397c47d870b1f5cd28d31bbd89b8cae4abb0639b3463abade3e0f80a3e7",
-      "lastSeenVersion" : "2.8.1",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "538d0a38b97ea1724a98f0908a1f66cfe1fe2b81bccf26f1448c13caa9b6567d",
+      "lastSeenVersion" : "2.9.0",
       "signedIdentifier" : "uk.co.bzwrd.macperfmonitor",
       "sparklePublicKey" : "HuKDMlLqkj1\/pq6IuuIBLBAo0XVdRVCA8fdABu3Kh2M=",
       "teamIdentifier" : "8352865GK4"
@@ -4990,9 +5005,9 @@
       "bundleIdentifier" : "anomaly.opencode-rune",
       "firstSeenAt" : "2026-11-28T15:13:18Z",
       "firstSeenVersion" : "0.0.0-dev-504",
-      "lastSeenAt" : "2026-12-07T05:09:40Z",
-      "lastSeenURLSHA256" : "afbc24607680bee5736d294c92d117519b64df293f5bfa93d1969d45cc761a8c",
-      "lastSeenVersion" : "0.0.0-dev-547",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "87d69b41895a6b8ce2350383fd0bc824af02b020e5477d7ec3962ac78f3bedd9",
+      "lastSeenVersion" : "0.0.0-dev-549",
       "signedIdentifier" : "anomaly.opencode-rune",
       "teamIdentifier" : "5NZ4Q7NXJ4"
     },
@@ -5029,9 +5044,9 @@
       "bundleIdentifier" : "app.getmoshi.desktop",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "0.5.10",
-      "lastSeenAt" : "2026-12-06T00:02:28Z",
-      "lastSeenURLSHA256" : "faa86208cd76b9e2d984cdf7eebd90c260f071e88cb6a6d02c65d44f525f8c90",
-      "lastSeenVersion" : "0.5.55",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "87ef327c490bf4a5398c4a3d16f5ca5a57bec61e7affcb894683523356d2ff7f",
+      "lastSeenVersion" : "0.5.56",
       "signedIdentifier" : "app.getmoshi.desktop",
       "teamIdentifier" : "FL442366Y7"
     },
@@ -5141,6 +5156,44 @@
       "signedIdentifier" : "com.aionui.app",
       "teamIdentifier" : "52JQX2HUSC"
     },
+    "vendor:com.alibaba.DingTalkMac:stable" : {
+      "architectures" : [
+
+      ],
+      "firstSeenAt" : "2026-12-07T18:30:53Z",
+      "firstSeenVersion" : "9.0.10",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "f2b89528efc0ee7de246a9b0f7e409167bde3ee582c44fc6b9c477b108db1561",
+      "lastSeenVersion" : "9.0.10",
+      "packageTeamIdentifier" : "XN6U3EV979"
+    },
+    "vendor:com.alibaba.tongyi:stable" : {
+      "architectures" : [
+        "arm64",
+        "x86_64"
+      ],
+      "bundleIdentifier" : "com.alibaba.tongyi",
+      "firstSeenAt" : "2026-12-07T18:30:53Z",
+      "firstSeenVersion" : "2.3.2",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "909b6ac7ceed8a6d38cc9afb03e0bd131283480e590840289f574db0dc5efeff",
+      "lastSeenVersion" : "2.3.2",
+      "signedIdentifier" : "com.alibaba.tongyi",
+      "teamIdentifier" : "8T9NQJXDU3"
+    },
+    "vendor:com.alicloud.smartdrive:stable" : {
+      "architectures" : [
+        "arm64"
+      ],
+      "bundleIdentifier" : "com.alicloud.smartdrive",
+      "firstSeenAt" : "2026-12-07T18:30:53Z",
+      "firstSeenVersion" : "6.9.3",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "1128ad04c73a7aafc44645307a370bb1865d26bb1a1ab30bc74acf5f5ea931db",
+      "lastSeenVersion" : "6.9.3",
+      "signedIdentifier" : "com.alicloud.smartdrive",
+      "teamIdentifier" : "94F2JS8SWX"
+    },
     "vendor:com.aliyun.lingma.ide:stable" : {
       "architectures" : [
         "arm64"
@@ -5234,6 +5287,20 @@
       "signedIdentifier" : "com.baidu.BaiduNetdisk-mac",
       "teamIdentifier" : "738UU3Y57V"
     },
+    "vendor:com.bilibili.bilibiliPC:stable" : {
+      "architectures" : [
+        "arm64",
+        "x86_64"
+      ],
+      "bundleIdentifier" : "com.bilibili.bilibiliPC",
+      "firstSeenAt" : "2026-12-07T18:30:53Z",
+      "firstSeenVersion" : "1.21.0",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "3311596335130f23273febcd8a9ce32687163a39b9d131578bd022bcbeac5d85",
+      "lastSeenVersion" : "1.21.0",
+      "signedIdentifier" : "com.bilibili.bilibiliPC",
+      "teamIdentifier" : "746845GC96"
+    },
     "vendor:com.bjango.istatmenus:stable" : {
       "architectures" : [
         "arm64",
@@ -5247,6 +5314,19 @@
       "lastSeenVersion" : "7.50",
       "signedIdentifier" : "com.bjango.istatmenus",
       "teamIdentifier" : "Y93TK974AT"
+    },
+    "vendor:com.bot.pc.doubao:stable" : {
+      "architectures" : [
+        "arm64"
+      ],
+      "bundleIdentifier" : "com.bot.pc.doubao",
+      "firstSeenAt" : "2026-12-07T18:30:53Z",
+      "firstSeenVersion" : "2.38.20",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "9b834cd16207743865788f86ebc89a5b7f1e1df57101d6db95131b5d815b540e",
+      "lastSeenVersion" : "2.38.20",
+      "signedIdentifier" : "com.bot.pc.doubao",
+      "teamIdentifier" : "96L78H6LMH"
     },
     "vendor:com.brave.Browser.beta:beta" : {
       "architectures" : [
@@ -5275,6 +5355,20 @@
       "signedIdentifier" : "com.brave.Browser.nightly",
       "sparklePublicKey" : "KjcVXTGW5IOBzbzcZoZXTMf\/Od\/iVWUiVNhQkeL8vJ4=",
       "teamIdentifier" : "KL8N8XSYF4"
+    },
+    "vendor:com.bytedance.douyin.desktop:stable" : {
+      "architectures" : [
+        "arm64",
+        "x86_64"
+      ],
+      "bundleIdentifier" : "com.bytedance.douyin.desktop",
+      "firstSeenAt" : "2026-12-07T18:30:53Z",
+      "firstSeenVersion" : "8.8.0",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "c3ad686466e72e3b122df1a9d34a4496d2a658cfbed75c2ceb1d984944497552",
+      "lastSeenVersion" : "8.8.0",
+      "signedIdentifier" : "com.bytedance.douyin.desktop",
+      "teamIdentifier" : "JH23ZR9LF5"
     },
     "vendor:com.bytedance.inputmethod.doubaoime:stable" : {
       "architectures" : [
@@ -5447,9 +5541,9 @@
       "bundleIdentifier" : "com.docker.docker",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "4.94.0",
-      "lastSeenAt" : "2026-12-01T08:42:16Z",
-      "lastSeenURLSHA256" : "c92c1a61a259140ead10c6aab1dbb105fa6b5a08e75e93a34fb2c30165f49d71",
-      "lastSeenVersion" : "4.101.0",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "8930e9958bd4c912c4df4790757566bc2473968a6a1c93ab75113e2596f78cd8",
+      "lastSeenVersion" : "4.102.0",
       "signedIdentifier" : "com.docker.docker",
       "teamIdentifier" : "9BNSXJN65R"
     },
@@ -5465,6 +5559,19 @@
       "lastSeenVersion" : "2026.11.261430-latest",
       "signedIdentifier" : "com.electron.kontena-lens",
       "teamIdentifier" : "JJ22T2W355"
+    },
+    "vendor:com.electron.lark:stable" : {
+      "architectures" : [
+        "arm64"
+      ],
+      "bundleIdentifier" : "com.electron.lark",
+      "firstSeenAt" : "2026-12-07T18:30:53Z",
+      "firstSeenVersion" : "8.9.13",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "097e013db006bc32e702e9c69fc9f767f1102f8c2e55b91a2ce6beea2e000897",
+      "lastSeenVersion" : "8.9.13",
+      "signedIdentifier" : "com.electron.lark",
+      "teamIdentifier" : "XY6NLV7YTS"
     },
     "vendor:com.electron.ollama:preview" : {
       "architectures" : [
@@ -5633,9 +5740,9 @@
       "bundleIdentifier" : "com.google.Chrome.canary",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "157.0.8093.0",
-      "lastSeenAt" : "2026-12-07T00:26:42Z",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
       "lastSeenURLSHA256" : "11a232feff09fd1bca2fb1115f23af0ac3f3c39d1b12976b737b88bf3244a989",
-      "lastSeenVersion" : "161.0.8205.0",
+      "lastSeenVersion" : "161.0.8206.0",
       "signedIdentifier" : "com.google.Chrome.canary",
       "teamIdentifier" : "EQHXZ8M8AV"
     },
@@ -5770,9 +5877,9 @@
       "bundleIdentifier" : "com.hnc.Discord",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "0.0.415",
-      "lastSeenAt" : "2026-12-01T08:42:16Z",
-      "lastSeenURLSHA256" : "b0d425074c568b3c5c0cc9e546d8a29c7ee333def957c9374bca621c8b830ead",
-      "lastSeenVersion" : "0.0.425",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "9dba1b672e278101f2d8d3b70fc2b27b863f981947906f0edd154c8ca02cba7c",
+      "lastSeenVersion" : "0.0.426",
       "signedIdentifier" : "com.hnc.Discord",
       "teamIdentifier" : "53Q6R32WPB"
     },
@@ -5865,9 +5972,9 @@
       "bundleIdentifier" : "com.jinghaoshe.qspace.pro",
       "firstSeenAt" : "2026-12-05T15:29:53Z",
       "firstSeenVersion" : "7.0.4",
-      "lastSeenAt" : "2026-12-05T15:29:53Z",
-      "lastSeenURLSHA256" : "352a20b9f916ac73188e97803fb281a56f5d99951bff41e515d30ea923e59aad",
-      "lastSeenVersion" : "7.0.4",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "1a06a06f107812f439ee63833a67bf6da9f16cc788562e6a375dc0a668ff0f60",
+      "lastSeenVersion" : "7.1.2",
       "signedIdentifier" : "com.jinghaoshe.qspace.pro",
       "teamIdentifier" : "6JAT6A85B6"
     },
@@ -5894,9 +6001,9 @@
       "bundleIdentifier" : "com.lemon.lvoverseas",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "9.5.5-beta1",
-      "lastSeenAt" : "2026-12-04T10:16:29Z",
-      "lastSeenURLSHA256" : "4542edd7a692703b9d18340f2f84d4ea65e95ecdb803c072a6708b0f34a57bbb",
-      "lastSeenVersion" : "10.0.0-beta5",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "42e05aae47e5c35ab53b8594b4a1c98d839d0125db512f1231f60a4006024683",
+      "lastSeenVersion" : "10.0.0-beta6",
       "signedIdentifier" : "com.lemon.lvoverseas",
       "teamIdentifier" : "22MMUN2RN5"
     },
@@ -5913,6 +6020,20 @@
       "lastSeenVersion" : "9.9.0",
       "signedIdentifier" : "com.lemon.lvoverseas",
       "teamIdentifier" : "22MMUN2RN5"
+    },
+    "vendor:com.lemon.lvpro:stable" : {
+      "architectures" : [
+        "arm64",
+        "x86_64"
+      ],
+      "bundleIdentifier" : "com.lemon.lvpro",
+      "firstSeenAt" : "2026-12-07T18:30:53Z",
+      "firstSeenVersion" : "11.9.3",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "416a830e1c9edfcb71ac6c6b7a0d55c2f6c55cb77bb3ba5384ed25dea36de1dd",
+      "lastSeenVersion" : "11.9.3",
+      "signedIdentifier" : "com.lemon.lvpro",
+      "teamIdentifier" : "X2JNK7LY8J"
     },
     "vendor:com.longbridge.app.desktop.preview:preview" : {
       "architectures" : [
@@ -6000,8 +6121,8 @@
       ],
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "26.153.0809",
-      "lastSeenAt" : "2026-12-01T08:42:16Z",
-      "lastSeenURLSHA256" : "5594786d9172abf5c70d4e4259552f7f654b2db5bc6800bef92736df303a9987",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "ae4e35ae4f18a2c5610f4cfa3faf76838f5b625f28ece1540d53c11466b46561",
       "lastSeenVersion" : "26.213.1101",
       "packageTeamIdentifier" : "UBF8T346G9"
     },
@@ -6047,8 +6168,8 @@
       "bundleIdentifier" : "com.microsoft.VSCodeInsiders",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "1.142.0-insider",
-      "lastSeenAt" : "2026-12-04T20:44:26Z",
-      "lastSeenURLSHA256" : "b32788fceaf7f105bf137a025e9581b714c61296129d0a8d4b36cc2eb68c0780",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "48cefa2496c87e8f67e38702f832e3927de5fe61a0c43e271515d2d126375b54",
       "lastSeenVersion" : "1.150.0-insider",
       "signedIdentifier" : "com.microsoft.VSCodeInsiders",
       "teamIdentifier" : "UBF8T346G9"
@@ -6157,14 +6278,27 @@
       "signedIdentifier" : "com.mothersruin.SuspiciousPackageApp",
       "teamIdentifier" : "936EB786NH"
     },
+    "vendor:com.netease.163music:stable" : {
+      "architectures" : [
+        "arm64"
+      ],
+      "bundleIdentifier" : "com.netease.163music",
+      "firstSeenAt" : "2026-12-07T18:30:53Z",
+      "firstSeenVersion" : "3.1.14",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "5c1bab528b23b2a4d2b78f135916ebd669c53b589b0004d8a166420bf7e6f5fb",
+      "lastSeenVersion" : "3.1.14",
+      "signedIdentifier" : "com.netease.163music",
+      "teamIdentifier" : "43B53CMF9D"
+    },
     "vendor:com.netease.uuremote:stable" : {
       "architectures" : [
 
       ],
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "4.42.0",
-      "lastSeenAt" : "2026-12-07T05:09:40Z",
-      "lastSeenURLSHA256" : "21b9039c5ad4abcefb1157c08ee1a32b68262220d46939438bec6d9ded9d1766",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "5304eaa8a1f0cdc6fdaa7c0b1d47fe86d6887023021e22aaa1f86e6213a33e19",
       "lastSeenVersion" : "4.50.0",
       "packageTeamIdentifier" : "PU9BNSBJW7"
     },
@@ -6218,9 +6352,9 @@
       "bundleIdentifier" : "com.operasoftware.Opera",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "137.0.6036.39",
-      "lastSeenAt" : "2026-12-04T10:16:29Z",
-      "lastSeenURLSHA256" : "30a71de31cd3b1f179149067b298774cab66cb15e750952cc34f9da396d7759c",
-      "lastSeenVersion" : "141.0.6089.55",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "4ebbb532c65713b511322c7de35dd8ea976a9eebd633dafdeb80db12b1e4dfcf",
+      "lastSeenVersion" : "142.0.6098.9",
       "signedIdentifier" : "com.operasoftware.Opera",
       "teamIdentifier" : "A2P9LX4JPN"
     },
@@ -6236,6 +6370,17 @@
       "lastSeenVersion" : "26.10.0.1",
       "signedIdentifier" : "com.oracle.mysqlworkbench",
       "teamIdentifier" : "VB5E2TV963"
+    },
+    "vendor:com.oray.sunlogin.macclient:stable" : {
+      "architectures" : [
+
+      ],
+      "firstSeenAt" : "2026-12-07T18:30:53Z",
+      "firstSeenVersion" : "16.8.0.34767",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "a52261c0524e8f373a3c6f5f55490c9e272cff4dc8ae3f277870a10b80e05243",
+      "lastSeenVersion" : "16.8.0.34767",
+      "packageTeamIdentifier" : "ZBNMDRTU32"
     },
     "vendor:com.peacockmedia.integrity:stable" : {
       "architectures" : [
@@ -6272,9 +6417,9 @@
       "bundleIdentifier" : "com.postmanlabs.mac",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "12.31.6",
-      "lastSeenAt" : "2026-12-04T10:16:29Z",
-      "lastSeenURLSHA256" : "d05c8bea35fb93038e16d81ea77bd8bfce54e8f3b7825afbb0359ba887e16064",
-      "lastSeenVersion" : "12.39.6",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "d01223c9fd35950a7f2b46583ad6b648759f9fa6789072057292a6ddb208a447",
+      "lastSeenVersion" : "12.40.0",
       "signedIdentifier" : "com.postmanlabs.mac",
       "teamIdentifier" : "H7H8Q7M5CK"
     },
@@ -6380,8 +6525,8 @@
       "bundleIdentifier" : "com.raycast.macos",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "1.104.31",
-      "lastSeenAt" : "2026-12-07T05:09:40Z",
-      "lastSeenURLSHA256" : "3b9f2965959f10fa01c5a07d062098c2a25db63d6a07638134486d6463c1d806",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "a893bc726181c9fe40872a4b2e5f645119b35f5dc05acec5794cb39d4efb6299",
       "lastSeenVersion" : "1.104.39",
       "signedIdentifier" : "com.raycast.macos",
       "teamIdentifier" : "SY64MV22J9"
@@ -6490,8 +6635,8 @@
       "bundleIdentifier" : "com.sogou.inputmethod.sogou",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "6.25.1.11973",
-      "lastSeenAt" : "2026-12-07T05:09:40Z",
-      "lastSeenURLSHA256" : "d1890d82332246a89971920f2ec93add061de05fffae841ea077be04129ab5dd",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "6051e1c1ee618b0a1e26420ad1e9d09200ba99906d561a5aa9a453d1d55be7fe",
       "lastSeenVersion" : "6.25.4.12030",
       "signedIdentifier" : "com.sogou.inputmethod.sogou",
       "teamIdentifier" : "DFD88F82SU"
@@ -6647,6 +6792,19 @@
       "signedIdentifier" : "com.tencent.QQMusicMac",
       "teamIdentifier" : "FN2V63AD2J"
     },
+    "vendor:com.tencent.WeWorkMac:stable" : {
+      "architectures" : [
+        "arm64"
+      ],
+      "bundleIdentifier" : "com.tencent.WeWorkMac",
+      "firstSeenAt" : "2026-12-07T18:30:53Z",
+      "firstSeenVersion" : "5.0.16",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "d953daef477436cb033b2c5f153258c92a4389f4180bd299a7d8bd901e5f4d78",
+      "lastSeenVersion" : "5.0.16",
+      "signedIdentifier" : "com.tencent.WeWorkMac",
+      "teamIdentifier" : "88L2Q4487U"
+    },
     "vendor:com.tencent.inputmethod.wetype:stable" : {
       "architectures" : [
         "arm64",
@@ -6661,6 +6819,33 @@
       "signedIdentifier" : "com.tencent.inputmethod.wetype",
       "sparklePublicKey" : "ItP2zQE+RAjnQ90yLAosilnSeenxSU9K1g+Y37htAkk=",
       "teamIdentifier" : "88L2Q4487U"
+    },
+    "vendor:com.tencent.meeting:stable" : {
+      "architectures" : [
+        "arm64"
+      ],
+      "bundleIdentifier" : "com.tencent.meeting",
+      "firstSeenAt" : "2026-12-07T18:30:53Z",
+      "firstSeenVersion" : "3.49.4",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "c16d8228b69c1368716bd3c1a65bc1e42078c57e0b88bc7b2fff58c0a6b6d0f8",
+      "lastSeenVersion" : "3.49.4",
+      "signedIdentifier" : "com.tencent.meeting",
+      "teamIdentifier" : "88L2Q4487U"
+    },
+    "vendor:com.tencent.qq:stable" : {
+      "architectures" : [
+        "arm64",
+        "x86_64"
+      ],
+      "bundleIdentifier" : "com.tencent.qq",
+      "firstSeenAt" : "2026-12-07T18:30:53Z",
+      "firstSeenVersion" : "7.0.3",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "0dc062e2960c72c608e880ee83442c53f4ba2eccefaa091266252768018ecd93",
+      "lastSeenVersion" : "7.0.3",
+      "signedIdentifier" : "com.tencent.qq",
+      "teamIdentifier" : "FN2V63AD2J"
     },
     "vendor:com.tencent.wechatdevtools:nightly" : {
       "architectures" : [
@@ -6729,12 +6914,26 @@
       "bundleIdentifier" : "com.tencent.xinWeChat",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "4.1.15",
-      "lastSeenAt" : "2026-11-26T16:33:14Z",
-      "lastSeenURLSHA256" : "0bc6633bdc5abf0d4d947134bc4493d3e34b2a551d1474e6bcb3efccfb8cd8b0",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "37b6692642c1fdda6cd2be86a3e809c8b81129b52207a0ae7f01531c8eba1ba4",
       "lastSeenVersion" : "4.2.1",
       "signedIdentifier" : "com.tencent.xinWeChat",
       "sparklePublicKey" : "yr6\/VpmTuhSKN2jtfVUCCA+eKHB9MjarlK9ibNRikeA=",
       "teamIdentifier" : "5A4RE8SF68"
+    },
+    "vendor:com.tencent.yuanbao:stable" : {
+      "architectures" : [
+        "arm64",
+        "x86_64"
+      ],
+      "bundleIdentifier" : "com.tencent.yuanbao",
+      "firstSeenAt" : "2026-12-07T18:30:53Z",
+      "firstSeenVersion" : "2.96.0",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "12d627d59da9ea66da951ea871091f6d1721c4758f31eaef1c3024d5d0698590",
+      "lastSeenVersion" : "2.96.0",
+      "signedIdentifier" : "com.tencent.yuanbao",
+      "teamIdentifier" : "88L2Q4487U"
     },
     "vendor:com.termius-beta.mac:beta" : {
       "architectures" : [
@@ -6865,9 +7064,9 @@
       "bundleIdentifier" : "com.westbridge.stremio5-mac",
       "firstSeenAt" : "2026-10-16T10:20:06Z",
       "firstSeenVersion" : "5.1.28",
-      "lastSeenAt" : "2026-11-17T01:12:09Z",
-      "lastSeenURLSHA256" : "f65125b177438029c33772e6897da14b24110ab4e7128e5a322f3cdbd81d51ce",
-      "lastSeenVersion" : "5.1.31",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "c7983f692172f64a8a5747a1c50e3500080af8eb23a8b99cc57b63ca9dbf6523",
+      "lastSeenVersion" : "5.1.32",
       "signedIdentifier" : "com.westbridge.stremio5-mac",
       "teamIdentifier" : "BH62GT22G7"
     },
@@ -6987,9 +7186,9 @@
       "bundleIdentifier" : "dev.hyperframes.desktop.canary",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "b292",
-      "lastSeenAt" : "2026-12-07T05:09:40Z",
-      "lastSeenURLSHA256" : "8c13b1fb95e95bd62864e8cdd7598436bb4d286db83c89a9d0971af062550e63",
-      "lastSeenVersion" : "b1547",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "ca085cb0e27763530de4525d8844f07291b281edfc94411892519de21fe0dddb",
+      "lastSeenVersion" : "b1563",
       "signedIdentifier" : "dev.hyperframes.desktop.canary",
       "teamIdentifier" : "2VW993BDT8"
     },
@@ -7001,9 +7200,9 @@
       "bundleIdentifier" : "dev.hyperframes.desktop",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "b290",
-      "lastSeenAt" : "2026-12-07T05:09:40Z",
-      "lastSeenURLSHA256" : "4a57d23d67f048a1fc4dbd01dfb99d1dde22c5e5f5af7f2afec610a04119cdba",
-      "lastSeenVersion" : "b1543",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "8e619b9c9e33dd894f9fb33202cd57a11450dde1bdd977335a8d3ba067c051d8",
+      "lastSeenVersion" : "b1561",
       "signedIdentifier" : "dev.hyperframes.desktop",
       "teamIdentifier" : "2VW993BDT8"
     },
@@ -7126,9 +7325,9 @@
       "bundleIdentifier" : "im.riot.nightly",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "2026100801",
-      "lastSeenAt" : "2026-12-06T15:34:32Z",
-      "lastSeenURLSHA256" : "53d9f68c9f6b40098ca238a88ef17ab2db327d1d5e32785148dfb20c80eed3f5",
-      "lastSeenVersion" : "2026120601",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "afdefd6dba5ac11bc566cbdbbb8609c20d83200125575edf311a00b14d06b802",
+      "lastSeenVersion" : "2026120701",
       "signedIdentifier" : "im.riot.nightly",
       "teamIdentifier" : "7J4U792NQT"
     },
@@ -7350,8 +7549,8 @@
       "bundleIdentifier" : "net.whatsapp.WhatsApp",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "26.40.20",
-      "lastSeenAt" : "2026-12-07T05:09:40Z",
-      "lastSeenURLSHA256" : "0ada57f55a06ab34d255dc208aa3ca9c8550d9596a5def67cf6a6fb7e91a1ba4",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "4edafbcf75d1c2535ef48b25f5bf776b916096616b63c0ccdce99014112db192",
       "lastSeenVersion" : "26.48.23",
       "signedIdentifier" : "net.whatsapp.WhatsApp",
       "sparklePublicKey" : "2jE1ZmLwrfk0yprKc8DTdt5YlKRGI7lGmnf3EJqBA5A=",
@@ -7879,9 +8078,9 @@
       "bundleIdentifier" : "xyz.chatboxapp.app",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "1.23.5",
-      "lastSeenAt" : "2026-11-24T17:02:24Z",
-      "lastSeenURLSHA256" : "2bb14cbb1ee73175b917c7b72bddbbc8e05ddd4bf999ae1269748932e14056d6",
-      "lastSeenVersion" : "1.24.7",
+      "lastSeenAt" : "2026-12-07T18:30:53Z",
+      "lastSeenURLSHA256" : "e819ce47b16201039abeebb026452ab626f8fcfbaab1029b8bffd92b5f7560d5",
+      "lastSeenVersion" : "1.24.8",
       "signedIdentifier" : "xyz.chatboxapp.app",
       "teamIdentifier" : "YJ5GSB3AMW"
     }

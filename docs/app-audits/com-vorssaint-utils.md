@@ -203,3 +203,7 @@ rather than trimming to the observed minimum; real page measured at
 17 KB, vs 48 KB at the old per_page=20.
 
 复测 2026-09-14（11:02 UTC，只读 `gh api repos/vorssaint/vorssaint-utils/releases?per_page=100`）：共 76 条；`-beta.` tag 仍是 4 个、连续，位于第 3–6 位（`v3.3.3-beta.4`…`v3.3.3-beta.1`），前面是 `v3.3.5`、`v3.3.4`、`v3.3.3`。beta rule 的 `listPageSize` 是 5。
+
+复测 2026-12-07（#2368）：GitHub Releases 返回 97 条，17 条匹配 beta tag。最新 beta
+`v3.4.2-beta.2` 排第 6，带 `Vorssaint-3.4.2-beta.2.dmg`，前 5 条全是稳定版。
+两条 beta 之间的最大位置差为 4。beta 查询窗口改为 10 条，给当前第 6 位留出 4 条余量。

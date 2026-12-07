@@ -83,7 +83,8 @@ cask 只有 `aside` 一个(无 `@beta`);Info.plist 无 `KSChannelID`;Omaha 请�
   会在后台自己更新。和一键安装会不会冲突——**没查**,接一键时要单独看。
 
 ## Changelog
-- 来源: 厂商文档站(Mintlify)`https://docs.aside.com/changelog/native`,**有 Markdown 版** `…/changelog/native.md`
+- Aside 2.0 起读取[官网更新日志](https://aside.com/changelog)的首篇发布文章，以原文标题显示最新说明。官网索引同时作为网页入口。
+- 1.x 原生历史来源: 厂商文档站(Mintlify)`https://docs.aside.com/changelog/native`,**有 Markdown 版** `…/changelog/native.md`
   (200,`text/markdown`,31291 字节,2026-09-14)——建议 recipe 读 `.md`(`markdownSource`)而不是 HTML。
 - 结构: 51 条,标题一律是 `## v1.0.N.N`(`1.0.626.1` 及更新的版本)或 `## 1.0.N.N`(`1.0.624.1` 及更早的,没有 `v`);
   小节 `### …`,条目有 `* …`(有时缩进)也有纯段落,偶尔夹一段 ``` 围起来的命令;`**粗体**` 只在少数条目里出现。**日期行**(`June 26, 2026` 这种格式)只有 38 条带,`1.0.626.1` 及更早的才有,
@@ -210,3 +211,9 @@ window." is the note itself. `**bold**` stays literal: `markdownSource`
 only unwraps code spans and links (4 items in the newest ten carry it).
 
 复测 2026-09-15（UTC 2026-09-14 16:14，只读 GET）：`docs.aside.com/changelog/native.md` 200、`text/markdown; charset=utf-8`、31,321 B；51 个 `## ` 版本标题，带 `v` 的 14 个（最低 `v1.0.626.1`）、不带 `v` 的 37 个（最高 `1.0.624.1`）；紧跟日期行的 38 条（最新的是 `1.0.626.1`），没有日期行的 13 条；最新十条里，按 recipe 取条目的办法（非空、不以 `#`、反引号或 `>` 开头的行）数，含 `**` 的行 4 行。
+
+### 2026-12-07 · Aside 2.0 更新日志（#2357）
+
+macOS 版本接口返回 `2.0.2649.138`。文档站 Markdown 的最新标题仍是 `v1.0.1125.1`。
+官网索引的首篇文章是 2026-12-04 的 [Aside 2.0](https://aside.com/changelog/261204)。
+文章只有发布标题和日期，没有四段构建号。2.0 起用文章标题显示说明，1.x 继续读取原 Markdown 历史。

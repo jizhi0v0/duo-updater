@@ -3,7 +3,7 @@ import Testing
 @testable import DuoUpdaterCore
 
 struct YuanbaoRecipeTests {
-    @Test func officialMacDownloadUsesTheBundleMarketingVersion() throws {
+    @Test func officialMacDownloadReportsBothVersionsEvenWhenTheBuildDecreases() async throws {
         // The public download response also advertises a different Windows build.
         let body = #"""
         {"pcDownloadUrl":{
@@ -13,12 +13,37 @@ struct YuanbaoRecipeTests {
         }}
         """#
         let probe = try #require(com_tencent_yuanbao.set.probes.first)
-        #expect(VendorProbeRecipe.extractVersion(from: body, pattern: probe.versionPattern) == "2.96.0")
-        guard case .bodyPattern(let pattern) = try #require(probe.install).urlSource else {
-            Issue.record("Expected the DMG URL from the same response")
-            return
-        }
-        #expect(VendorProbeRecipe.extractVersion(from: body, pattern: pattern)
+        let server = try RecipeVerificationTests.StubServer(body: body)
+        defer { server.stop() }
+        let outcome = await VendorProbeSource().probeOutcome(probe.with(url: server.url))
+        let remote = try #require(outcome.remote)
+        #expect(remote.shortVersion == "2.96.0")
+        #expect(remote.version == "604")
+        #expect(remote.downloadURL?.absoluteString
                 == "https://cdn-hybrid-prod.hunyuan.tencent.com/Desktop/official/51d9ac5d9ce57067ce614583b2f22eaa/yuanbao_2.96.0.604_universal.dmg")
+        #expect(UpdateChecker.evaluate(installed: installed("2.95.1", "611"), remote: remote)
+                == .updateAvailable(latest: "2.96.0 (604)"))
+        #expect(UpdateChecker.evaluate(installed: installed("2.96.0", "604"), remote: remote) == .upToDate)
+    }
+
+    @Test func aRepackageWithTheSameProductVersionIsStillAnUpdate() async throws {
+        let body = #"""
+        {"pcDownloadUrl":{"mac":"https://cdn-hybrid-prod.hunyuan.tencent.com/Desktop/official/600d5a0783f91832e4263737c043a082/yuanbao_2.29.0.647_universal.dmg"}}
+        """#
+        let probe = try #require(com_tencent_yuanbao.set.probes.first)
+        let server = try RecipeVerificationTests.StubServer(body: body)
+        defer { server.stop() }
+        let outcome = await VendorProbeSource().probeOutcome(probe.with(url: server.url))
+        let remote = try #require(outcome.remote)
+        #expect(UpdateChecker.evaluate(installed: installed("2.29.0", "640"), remote: remote)
+                == .updateAvailable(latest: "2.29.0 (647)"))
+        #expect(UpdateChecker.evaluate(installed: installed("2.29.0", "647"), remote: remote) == .upToDate)
+    }
+
+    private func installed(_ marketing: String, _ build: String) -> InstalledApp {
+        InstalledApp(name: "Yuanbao", bundleID: com_tencent_yuanbao.bundleID,
+                     shortVersion: marketing, buildVersion: build,
+                     path: URL(fileURLWithPath: "/Applications/元宝.app"),
+                     isMASApp: false, sparkleFeedURL: nil)
     }
 }

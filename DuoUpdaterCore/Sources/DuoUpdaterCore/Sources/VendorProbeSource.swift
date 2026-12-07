@@ -1739,6 +1739,7 @@ public struct VendorProbeSource: UpdateSource {
                 || recipe.bundleID == com_quark_clouddrive_desktop.bundleID
                 || recipe.bundleID == com_github_wox.bundleID
                 || recipe.bundleID == com_quark_desktop.bundleID
+                || recipe.bundleID == com_tencent_yuanbao.bundleID
                 || recipe.bundleID == FeishuBuild.bundleID
                 || recipe.bundleID == org_freedownloadmanager_fdm6.bundleID
                 || recipe.bundleID == com_dejal_timeout.bundleID
@@ -1861,8 +1862,10 @@ public struct VendorProbeSource: UpdateSource {
     private func resolveInstall(
         _ spec: VendorInstallSpec, body: String, version: String
     ) async throws -> (url: URL, checksum: String?)? {
-        let checksum = spec.checksumPattern.flatMap {
-            VendorProbeRecipe.extractVersion(from: body, pattern: $0)
+        let checksum = spec.checksumPattern.flatMap { template in
+            let pattern = template.replacingOccurrences(
+                of: "{version}", with: NSRegularExpression.escapedPattern(for: version))
+            return VendorProbeRecipe.extractVersion(from: body, pattern: pattern)
         }
 
         switch spec.urlSource {

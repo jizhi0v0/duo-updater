@@ -28,7 +28,7 @@ enum com_bilibili_bilibilipc {
                     urlSource: .fixed(
                         URL(string: "https://dl.hdslb.com/mobile/fixed/pc_electron_mac/bili_mac.dmg")!),
                     kind: .dmg,
-                    checksumPattern: #"(?m)\#(dmgEntry)\#(version)\#(digestField)(\#(digest))[ \t]*\r?$"#)),
+                    checksumPattern: #"(?m)\#(dmgEntry){version}\#(digestField)(\#(digest))[ \t]*\r?$"#)),
         ],
         changelogs: [
             // The vendor puts the current Mac release's notes under a YAML

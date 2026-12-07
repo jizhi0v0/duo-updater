@@ -23,12 +23,20 @@ import Testing
         stagingPercentage: 100
         """
 
-    @Test func theOfficialDiskImageUsesTheDMGRecordRatherThanTheZIPRecord() throws {
+    @Test func theOfficialDiskImageUsesTheAdvertisedVersionsDMGDigest() async throws {
         let recipe = try #require(com_bilibili_bilibilipc.set.probes.first)
-        let install = try #require(recipe.install)
-        let pattern = try #require(install.checksumPattern)
-        #expect(VendorProbeRecipe.extractVersion(from: manifest, pattern: recipe.versionPattern) == "1.21.0")
-        #expect(VendorProbeRecipe.extractVersion(from: manifest, pattern: pattern)
+        let mixedManifest = manifest.replacingOccurrences(of: "files:\n", with: """
+            files:
+              - url: bilibili-v1.19.0.dmg
+                sha512: fcvO4sc6/bcryQZfdoBdXV3M8G7JCgGobcCP4hQVZBhanNoPsp8Zx4yDywnqPr5/8Xl3YC9WNhq7165YqJGu7w==
+
+            """)
+        let server = try RecipeVerificationTests.StubServer(body: mixedManifest)
+        defer { server.stop() }
+        let probe = await VendorProbeSource().probeOutcome(recipe.with(url: server.url))
+        let remote = try #require(probe.remote)
+        #expect(remote.shortVersion == "1.21.0")
+        #expect(remote.expectedSHA512
             == "ePyDchaqbMaP58tJ4XfKC7KC7Vqlp3bXpeGDNtoeAR0Rqn5K6804KDc9lrxtN8RB8AuY8VsSM0+DKnk8ftq7IA==")
         let advancedManifest = manifest.replacingOccurrences(of: "version: 1.21.0", with: "version: 1.22.0")
         #expect(VendorProbeRecipe.extractVersion(from: advancedManifest, pattern: recipe.versionPattern) == nil)

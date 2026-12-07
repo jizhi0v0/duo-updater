@@ -6,14 +6,14 @@ struct CNOfficialAppRecipeTests {
     @Test func officialVersionsAndAssets() throws {
         // Trimmed official download responses from the supported release tracks.
         let douyin = #"<a href="https://www.douyin.com/download/pc/obj/douyin-pc-web/douyin-pc-client/7044145585217083655/releases/540056698/8.8.0/darwin-universal/douyin-v8.8.0-darwin-universal.dmg" class="RZuwF26I thTEP5oh ALink-a" download="douyin-v8.8.0-darwin-universal-wid-.dmg"><button>下载Mac客户端</button></a>"#
-        let ding = "https://dtapp-pub.dingtalk.com/dingtalk-desktop/mac_dmg/Release/DingTalk_v9.0.10-Installer_60047162_universal.dmg"
+        let ding = "https://dtapp-pub.dingtalk.com/dingtalk-desktop/mac_dmg/Release/DingTalk_v9.0.10-Installer_60047162_arm64.dmg"
         let work = "https://dldir1.qq.com/foxmail/wecom-mac/updatebzl/WeCom_5.0.16.95149_Apple.dmg"
         let qq = #"{"macOS":{"version":"7.0.5 (Intel+Apple Silicon)","updateDate":"2026-12-02","downloadUrl":"https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.38/release/618e80d9/QQ_7.0.5_261202_01.dmg"}}"#
         let meeting = #"{"code":0,"info-list":[{"channel":"0300000000","platform":"mac_arm64","md5":"41413ccd4ad522415222033c11034d22","size":257138333,"url":"https://updatecdn.meeting.qq.com/cos/41413ccd4ad522415222033c11034d22/TencentMeeting_0300000000_3.49.4.405.publish.arm64.officialwebsite.dmg","version":"3.49.4.405","sub-date":"2026-12-04"}]}"#
         let jianying = #"{"lastest_url":"https://lf3-package.vlabstatic.com/obj/faceu-packages/Jianying_12_0_0-beta6_13660_jianyingpro_beta_creatortool_nosandbox.dmg","lastest_stable_url":"https://lf3-package.vlabstatic.com/obj/faceu-packages/Jianying_11_9_3_13630_jianyingpro_0_creatortool_nosandbox.dmg"}"#
         let fixtures: [(String, String, String, String)] = [
             ("com.bytedance.douyin.desktop", douyin, "8.8.0", "douyin-v8.8.0-darwin-universal.dmg"),
-            ("com.alibaba.DingTalkMac", ding, "9.0.10", "DingTalk_v9.0.10-Installer_60047162_universal.dmg"),
+            ("com.alibaba.DingTalkMac", ding, "9.0.10", "DingTalk_v9.0.10-Installer_60047162_arm64.dmg"),
             ("com.tencent.WeWorkMac", work, "5.0.16", "WeCom_5.0.16.95149_Apple.dmg"),
             ("com.tencent.qq", qq, "7.0.5", "QQ_7.0.5_261202_01.dmg"),
             ("com.tencent.meeting", meeting, "3.49.4", "TencentMeeting_0300000000_3.49.4.405.publish.arm64.officialwebsite.dmg"),
@@ -50,6 +50,13 @@ struct CNOfficialAppRecipeTests {
         #expect(throws: URLError.self) {
             try com_tencent_qq.signedAsset(from: other, for: original)
         }
+    }
+
+    @Test func dingTalkDoesNotOfferTheUniversalPackage() throws {
+        // Its postinstall changes the Apple Silicon bundle's sealed Tblive resources.
+        let location = "https://dtapp-pub.dingtalk.com/dingtalk-desktop/mac_dmg/Release/DingTalk_v9.0.10-Installer_60047162_universal.dmg"
+        let probe = try #require(com_alibaba_DingTalkMac.set.probes.first)
+        #expect(VendorProbeRecipe.extractVersion(from: location, pattern: probe.versionPattern) == nil)
     }
 
     @Test func dingTalkBlackboardResolvesTheVersionsOwnDocument() throws {

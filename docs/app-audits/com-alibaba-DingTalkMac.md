@@ -15,7 +15,7 @@
 
 ## 更新检测
 
-官网 mac/d/ 的 GET 重定向。
+[官网 Apple 芯片下载](https://www.dingtalk.com/mac/d/qd=mac-arm64)的 GET 重定向。
 
 ## Changelog
 
@@ -23,7 +23,7 @@
 
 ## 一键安装
 
-官网 DMG 内含已公证的签名 PKG，`Distribution` 声明 `hostArchitectures="arm64,x86_64"`，走系统安装器路线。Bom 的目标是 `/Applications/DingTalk.app`，厂商的 preinstall 会先删除该路径上的官网副本。只有这个固定位置的副本可交给系统安装器执行更新。
+官网 arm64 DMG 内含已公证的签名 PKG，`Distribution` 声明 `hostArchitectures="arm64,x86_64"`，走系统安装器路线。Bom 的目标是 `/Applications/DingTalk.app`，厂商的 preinstall 会先删除该路径上的官网副本。只有这个固定位置的副本可交给系统安装器执行更新。
 
 ## 夜扫覆盖
 
@@ -32,3 +32,5 @@ VendorProbe、安装包扫描使用 `vendor:com.alibaba.DingTalkMac:stable` 和 
 ## 历史与实测
 
 2026-12-07 对官网下载样本做了只读包检查，严格签名通过。分诊时生产检测无应答。
+
+同一 9.0.10 发布提供 universal 与 arm64 官网镜像。VM 把 universal 镜像内的签名 PKG 交给系统安装器后，安装成功，但 `Tblive.app` 中多处签名密封资源被改写，`codesign --verify --deep --strict` 失败。改用 Apple 芯片专用镜像的已公证 PKG，系统安装器升级到 9.0.10，执行文件为 arm64，Team ID 为 `XN6U3EV979`，安装后整包通过严格签名校验。

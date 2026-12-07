@@ -37,4 +37,6 @@ VendorProbe 自动登记 `vendor:com.electron.lark:stable`，完整 DMG 检查�
 
 2026-12-07 在 Apple Silicon macOS 27.2（26B123）VM 用签名 Release CLI，官网测试副本从 `8.9.9` 原位升级至 `8.9.13`，`duo install` 返回 `installed` 和 `applied: true`。
 
-另在 VM 启动 `8.9.9` 后原位升级。磁盘产品版本变为 `8.9.13`，Chromium 构建号仍是 `7727.149`，升级前的飞书进程存活。Duo 工作台按这个旧进程是否仍存活保留重启状态。签名界面构建和 App 测试通过，VM 中未完成工作台重启按钮的联测。
+同日在 VM 用接入分支 `4fef2c2ed` 的签名 Release GUI，从工作台点击「Update 8.9.13」。自动重启开启时，运行 `8.9.9` 的 PID `38584` 退出，升级后的飞书以 PID `46460` 启动。
+
+关闭自动重启后重跑。安装完成时，磁盘签名清单已为 `8.9.13`，运行 `8.9.9` 的 PID `47153` 仍存活，飞书工作台页显示「Relaunch」。点击后旧进程退出，原路径的飞书以 PID `48058` 启动，工作台显示「v8.9.13 · up to date」并收起重启按钮。

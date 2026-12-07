@@ -37,3 +37,7 @@ VendorProbe、安装包扫描使用 `vendor:com.lemon.lvpro:stable` 和 `install
 2026-12-07 在 Apple Silicon macOS 27.2（26B123）VM 用签名 Release CLI，官网测试副本从 `11.9.2` 原位升级至 `11.9.3`，`duo install` 返回 `installed` 和 `applied: true`。
 
 升级后生产检测报告已是最新。VM 的独立安装包夜扫对设置接口或 CDN 的重试仍遇 TLS 错误，实际升级使用的官网包通过生产安装校验。
+
+同日在 VM 复测，`curl` 和使用同一 User-Agent 的 `nscurl` 从设置接口取得 HTTP 200。对响应中 `lastest_stable_url` 指向的 11.9.3 DMG 发起三次单字节请求，均收到 HTTP 206。签名 Release CLI 的 `duo check` 仍报 TLS 错误，`duo verify --vendor` 在设置接口请求阶段连续三次得到 `URLError -1200`。CFNetwork 记录底层错误 `-9816`，连接关闭且未收到 TLS 关闭通知，没有 HTTP 响应。
+
+在同一 VM 复现时，宿主机 Surge 将设置接口的 DNS 别名 `lv-api-hl.ulikecam.com.bytedns1.com` 命中 `REJECT-TINYGIF`。添加该别名的精确直连规则后，两次签名 CLI 厂商检测均解析到 11.9.3。指定该别名建连并保留原域名的 TLS 和 HTTP 校验，接口返回 HTTP 200。VM 中原有的本地代理无服务监听，测试期间暂时停用，测试后已恢复原设置。

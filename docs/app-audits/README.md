@@ -170,6 +170,10 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
+- [x] [**千问**](com-alibaba-tongyi.md) · `com.alibaba.tongyi` — P · 官网 universal DMG 与构建号检测 · 2026-12-07
+- [x] [**哔哩哔哩**](com-bilibili-bilibilipc.md) · `com.bilibili.bilibiliPC` — P+C · 官网 universal DMG 校验清单 SHA-512，解析当前版说明 · 2026-12-07
+- [x] [**腾讯元宝**](com-tencent-yuanbao.md) · `com.tencent.yuanbao` — P · 官网 universal DMG 与三段产品版本检测 · 2026-12-07
+- [x] [**阿里云盘**](com-alicloud-smartdrive.md) · `com.alicloud.smartdrive` — P · 官网 Apple 芯片正式版检测与 DMG · 2026-12-07
 - [x] [**钉钉**](com-alibaba-DingTalkMac.md) · `com.alibaba.DingTalkMac` — P+C · 官网正式版检测、签名 PKG 与 Mac 逐版日志 · 2026-12-07
 - [x] [**抖音**](com-bytedance-douyin-desktop.md) · `com.bytedance.douyin.desktop` — P · 官网正式版检测与 DMG · 2026-12-07
 - [x] [**剪映专业版**](com-lemon-lvpro.md) · `com.lemon.lvpro` — P+C · 官网正式版检测、DMG 与日志 · 2026-12-07
@@ -509,6 +513,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
+- [x] [**迅雷**](com-xunlei-thunder.md) · `com.xunlei.Thunder` — S+C · 补全官网签名 appcast 与分版本 RSS 日志 · 2026-12-07
 - [x] [**Transmit 5**](com-panic-Transmit.md) · `com.panic.Transmit` — S+C · 官网正式版按产品参数读取 Sparkle feed，一键适用于 5.6+，逐版日志保留分节 · 2026-12-05
 
 - [x] [**Gifox 2**](com-gifox-gifox2.md) · `com.gifox.gifox2` — S+C · 官网正式 feed 与结构化发布记录 · 2026-11-29
@@ -576,6 +581,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Investigated — blocked safely
 
+- [ ] [**爱思助手**](cn-i4Tools-mac.md) · `cn.i4Tools.mac` — 官网 Apple 芯片 PKG 未签名，载荷无 Apple Team ID · 2026-12-07
 - [x] [**CotEditor**](com-coteditor-CotEditor.md) · `com.coteditor.CotEditor` — P(stable/beta) B · **两轨全接（GitHub 两条规则 + ChannelBinding，一键 ✓，Team HT3Z3A72WZ 两轨真包核对）**；appcast **故意不读**——它只留一个预发布名额，旧 beta 副本找不到自己会被推 `7.0.9` 这个 marketing 降级包（守卫见 #368），换 GitHub 后渠道由 tag 和 `checksUpdatesForBeta` 决定，盲区消失 · 2026-09-06
 - [x] [**TRAE**](com-trae-app.md) · `com.trae.app` — P（官网下载 API，arm64 / x64 各一条，一键 dmg ✓ 端到端）· 跟随官网，领先应用内分配 · 3.5.87 → 3.5.104 检测 ✓ · changelog 结构化 ✓（docs 页，2026-10-10）· 2026-10-08
 - [x] [**macFUSE**](io-macfuse-preferencepanes-macfuse.md) · `io.macfuse.preferencepanes.macfuse` — 装的是 `.prefPane` + `/Library/Filesystems/macfuse.fs`（嵌套的 `macfuse.app` 自报 `1.0`），都不在 `AppScanner` 的扫描目录里；GitHub 侧可行但接不到检查，是扫描模型的缺口不是 recipe 缺口 · 2026-09-14 复核

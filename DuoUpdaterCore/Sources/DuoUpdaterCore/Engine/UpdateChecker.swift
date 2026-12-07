@@ -824,11 +824,11 @@ public struct UpdateChecker: Sendable {
         if let version = remote.noOfferForInstalledVersion {
             return installed.shortVersion == version ? .upToDate : .unknown
         }
-        if installed.bundleID == me_saffer_sill_mac.bundleID,
-           installed.releaseChannel == .nightly, remote.sourceName == "Vendor" {
-            // Sill's updater uses the build only to break a marketing version tie.
-            let current = VersionSide(marketing: installed.shortVersion, build: installed.buildVersion)
-            return VersionComparator.isNewer(remote.versionSide, than: current)
+        if remote.sourceName == "Vendor",
+           installed.bundleID == com_tencent_yuanbao.bundleID
+            || (installed.bundleID == me_saffer_sill_mac.bundleID && installed.releaseChannel == .nightly) {
+            // These builds distinguish releases within a marketing version.
+            return VersionComparator.isNewer(remote.versionSide, than: installed.versionSide)
                 ? .updateAvailable(latest: remote.versionSide.text(withBuild: true)) : .upToDate
         }
         if remote.sourceName == "Homebrew" {

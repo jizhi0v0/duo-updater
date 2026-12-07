@@ -97,7 +97,8 @@ public struct VendorInstallSpec: Sendable {
     /// Optional regex (capture group 1) for an expected digest of the download,
     /// pulled from the same response body, in the form `checksumFormat` names.
     /// When present we verify it before unpacking — defense in depth on top of the
-    /// code-signature gate.
+    /// code-signature gate. The {version} placeholder matches the resolved
+    /// version as literal text in manifests with a checksum for each version.
     public let checksumPattern: String?
 
     /// What `checksumPattern` captures.

@@ -50,7 +50,7 @@ probes[0].requestHeaders = Dictionary(count: 0)
 
 changelogs = Array(count: 1)
 changelogs[0] = struct ChangelogRecipe
-changelogs[0].bundleID = "com.tencent.weworkmac"
+changelogs[0].bundleID = "com.tencent.WeWorkMac"
 changelogs[0].source = URL("https://work.weixin.qq.com/")
 changelogs[0].sourceTemplate = nil
 changelogs[0].versionFromTemplate = false

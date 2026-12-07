@@ -3,7 +3,7 @@ import Foundation
 /// Feishu's official releases can share both Chromium version fields.
 /// Read the signed framework's product version for the mainland stable client.
 public enum FeishuBuild {
-    static let bundleID = "com.electron.lark"
+    public static let bundleID = "com.electron.lark"
     static let versionPattern = #"[0-9]+(?:\.[0-9]+){2}"#
 
     private struct Manifest: Decodable {

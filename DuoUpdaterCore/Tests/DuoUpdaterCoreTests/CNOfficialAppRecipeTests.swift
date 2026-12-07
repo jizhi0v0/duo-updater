@@ -52,6 +52,31 @@ struct CNOfficialAppRecipeTests {
         }
     }
 
+    @Test func qqHistoryAcceptsTimestampedAndNumberedOfficialEntries() throws {
+        let feed = #"""
+        [
+          {"version":"Version7.0.1","date":"2026-09-02 11:00:25","feature":["本次更新：","- 修复了一些已知问题。"]},
+          {"version":"Version6.9.20","date":"2023-10-11","feature":["1、修复了一些已知bug；"]}
+        ]
+        """#
+        let recipe = try #require(com_tencent_qq.set.changelogs.first)
+        let notes = try #require(ChangelogExtractor.extract(from: feed, using: recipe))
+        #expect(notes.entries.map(\.version) == ["7.0.1", "6.9.20"])
+        #expect(notes.entries.first?.date == "2026-09-02")
+        #expect(notes.entries.last?.items == ["修复了一些已知bug；"])
+    }
+
+    @Test func tencentMeetingBoldOnlyNoteAppearsOnce() throws {
+        let page = #"""
+        <a id="Mac">macOS</a><div class="mt-tabs-panel is-active"><div class="mt-tabs-panel-inner"><div class="mt-version-detail-list"><div class="mt-version-detail"><div class="mt-version-detail__title">V3.46.0 版本更新<span class="mt-version-detail__release">发布于：<!-- -->2026-09-15</span></div><div class="mt-version-detail__features"><div class="mt-version-detail__feature none-title"><div class="mt-markdown"><ul><li><p><strong>修复部分已知问题并优化体验</strong>  </p></li></ul></div></div></div></div><div class="mt-tabs-panel"></div>
+        """#
+        let recipe = try #require(com_tencent_meeting.set.changelogs.first)
+        let notes = try #require(ChangelogExtractor.extract(from: page, using: recipe))
+        let entry = try #require(notes.entries.first)
+        #expect(entry.version == "3.46.0")
+        #expect(entry.items == ["修复部分已知问题并优化体验"])
+    }
+
     @Test func dingTalkDoesNotOfferTheUniversalPackage() throws {
         // Its postinstall changes the Apple Silicon bundle's sealed Tblive resources.
         let location = "https://dtapp-pub.dingtalk.com/dingtalk-desktop/mac_dmg/Release/DingTalk_v9.0.10-Installer_60047162_universal.dmg"

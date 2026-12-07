@@ -249,6 +249,9 @@ final class AppListModel {
     /// process launched with — i.e. updated (by us, the app's own updater, or
     /// brew) but not yet relaunched, so still executing old code.
     private(set) var needsRestart: Set<String> = []
+    /// Old Feishu processes can survive a bundle swap across product releases
+    /// that share the same LaunchServices build.
+    @ObservationIgnored private var feishuRestartProcesses: [String: Set<pid_t>] = [:]
     /// Running apps whose bundle was replaced during Update All, before the batch's
     /// deferred `lsappinfo` sweep can promote them into `needsRestart`. Keep these
     /// rows visible as “Installed · waiting to restart”; a checkmark would falsely
@@ -6639,6 +6642,13 @@ final class AppListModel {
                 wasRunningBeforeInstall: wasRunningBeforeInstall,
                 preInstallPIDs: preInstallPIDs,
                 isAlive: { survivingPIDs.contains($0) })
+            if updated.app.bundleID == FeishuBuild.bundleID,
+               updated.app.buildVersion == result.app.buildVersion,
+               let from = result.app.vendorBuildVersion, let to = updated.app.vendorBuildVersion,
+               from != to, !survivingPIDs.isEmpty {
+                feishuRestartProcesses[updated.id] = Set(survivingPIDs)
+                needsRestart.insert(updated.id)
+            }
             let disposition = PostInstallDisposition.resolve(
                 defersBookkeeping: deferBookkeeping,
                 preInstallProcessStillRunning: preInstallProcessStillRunning,
@@ -6971,6 +6981,7 @@ final class AppListModel {
         var ids: Set<String> = []
         var versions: [String: String] = [:]
         var recovered: [String: String] = [:]
+        var liveFeishuRestarts: [String: Set<pid_t>] = [:]
         let history = prefs.marketingByBuild
         // Rebuilt from scratch each scan, then persisted — so it stays pruned to
         // builds that currently matter (the on-disk build of every install, plus any
@@ -6989,6 +7000,14 @@ final class AppListModel {
             // can currently produce (it skips hidden entries and requires
             // `pathExtension == "app"`, so those components never reach here today).
             let runKey = UpdatePolicy.runtimeBundlePath(result.app.path)
+            if let oldPIDs = feishuRestartProcesses[result.id] {
+                let runningPIDs = AppRestarter.runningInstances(of: result.app).map(\.processIdentifier)
+                let survivors = oldPIDs.intersection(runningPIDs)
+                if !survivors.isEmpty {
+                    liveFeishuRestarts[result.id] = survivors
+                    if !result.hasUpdate { ids.insert(result.id) }
+                }
+            }
             // Remember the marketing version this on-disk build carries, so that
             // AFTER a future self-update — when only the build survives in the running
             // process (via `lsappinfo`) — we can still name the version it launched
@@ -7037,6 +7056,7 @@ final class AppListModel {
         // Fold in the launch-time signal for landed packages the version pass above
         // can't see (frozen-version apps). `pruneStagedPackages` deliberately skips
         // a row that's in this set, so the entry survives to keep the badge lit.
+        feishuRestartProcesses = liveFeishuRestarts
         needsRestart = ids.union(packageRestartPending)
         runningVersionByID = versions
         recoveredRestartMarketing = recovered

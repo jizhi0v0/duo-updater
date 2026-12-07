@@ -946,7 +946,7 @@ public struct VendorProbeSource: UpdateSource {
                     chosen = candidate
                 case .gone:
                     lastGone = (reachability, plan.url.host)
-                case .transient:
+                case .transient, .authorizationFailed:
                     stop = (reachability, plan.url.host)
                 }
                 if chosen != nil || stop != nil { break }
@@ -1497,6 +1497,7 @@ public struct VendorProbeSource: UpdateSource {
         case ok
         /// The vendor answered 4xx to both a HEAD and a ranged GET.
         case gone(status: Int?)
+        case authorizationFailed(status: Int?)
         /// 5xx/429, or the request never completed. The vendor's problem, not
         /// the recipe's — aged by the same machinery as `installURLTransient`.
         case transient(status: Int?)
@@ -1514,6 +1515,7 @@ public struct VendorProbeSource: UpdateSource {
         switch result {
         case .ok: return nil
         case .gone(let status): return .installURLNotFound(status: status, host: host)
+        case .authorizationFailed(let status): return .installURLAuthorizationFailed(status: status)
         case .transient(let status): return .installURLTransient(status: status)
         }
     }
@@ -1559,9 +1561,18 @@ public struct VendorProbeSource: UpdateSource {
     func installURLReachability(
         _ url: URL, spec: VendorInstallSpec
     ) async -> InstallURLReachability {
-        guard let requestURL = try? await com_tencent_qq.authorizedAssetURL(
-            url, session: session, purpose: .versionCheck)
-        else { return .transient(status: nil) }
+        let requestURL: URL
+        do {
+            requestURL = try await com_tencent_qq.authorizedAssetURL(
+                url, session: session, purpose: .versionCheck)
+        } catch com_tencent_qq.AssetAuthorizationError.httpStatus(let status) {
+            return status == 429 || status >= 500
+                ? .transient(status: status) : .authorizationFailed(status: status)
+        } catch com_tencent_qq.AssetAuthorizationError.invalidResponse {
+            return .authorizationFailed(status: nil)
+        } catch {
+            return .transient(status: nil)
+        }
         func request(_ method: String, range: Bool) -> URLRequest {
             var request = URLRequest(url: requestURL)
             request.httpMethod = method

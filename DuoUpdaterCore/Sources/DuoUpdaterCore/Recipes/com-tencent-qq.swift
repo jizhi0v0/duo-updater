@@ -35,11 +35,23 @@ enum com_tencent_qq {
             ChangelogRecipe(
                 bundleID: bundleID,
                 source: notes,
-                entryPattern: #"\{\s*"version"\s*:\s*"Version\s*(?<version>[0-9]+(?:\.[0-9]+){2})"\s*,\s*"date"\s*:\s*"(?<date>[0-9-]+)"\s*,\s*"feature"\s*:\s*\[(?<body>\s*"(?:[^"\\]|\\.)*"(?:\s*,\s*"(?:[^"\\]|\\.)*")*)\s*\]\s*\}"#,
-                itemPatterns: [#""-\s*(?<item>(?:[^"\\]|\\.)+)""#],
+                entryPattern: #"\{\s*"version"\s*:\s*"Version\s*(?<version>[0-9]+(?:\.[0-9]+){2})"\s*,\s*"date"\s*:\s*"(?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})(?: [0-9]{2}:[0-9]{2}:[0-9]{2})?"\s*,\s*"feature"\s*:\s*\[(?<body>\s*"(?:[^"\\]|\\.)*"(?:\s*,\s*"(?:[^"\\]|\\.)*")*)\s*\]\s*\}"#,
+                itemPatterns: [#""(?:-|[0-9]+、)\s*(?<item>(?:[^"\\]|\\.)+)""#],
                 mode: .json,
                 headingPattern: #""(?<heading>(?:本次更新|近期更新)[：:])""#),
         ])
+
+    enum AssetAuthorizationError: LocalizedError {
+        case httpStatus(Int)
+        case invalidResponse
+
+        var errorDescription: String? {
+            switch self {
+            case .httpStatus(let status): return "QQ download signing returned HTTP \(status)."
+            case .invalidResponse: return "QQ download signing did not return a valid URL for the requested asset."
+            }
+        }
+    }
 
     // Vendor's public download button submits the configured URL to this service.
     // Keep the unsigned asset in the result and resolve a fresh token at download.
@@ -60,9 +72,14 @@ enum com_tencent_qq {
         request.httpBody = try JSONEncoder().encode(["url": url.absoluteString])
         let (data, response) = try await session.versionFeedData(
             for: request, label: "QQ Mac sign installer URL", purpose: purpose)
-        guard (response as? HTTPURLResponse)?.statusCode == 200
-        else { throw URLError(.badServerResponse) }
-        return try signedAsset(from: data, for: url)
+        guard let status = (response as? HTTPURLResponse)?.statusCode
+        else { throw AssetAuthorizationError.invalidResponse }
+        guard status == 200 else { throw AssetAuthorizationError.httpStatus(status) }
+        do {
+            return try signedAsset(from: data, for: url)
+        } catch {
+            throw AssetAuthorizationError.invalidResponse
+        }
     }
 
     static func signedAsset(from data: Data, for url: URL) throws -> URL {

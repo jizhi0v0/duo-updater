@@ -34,3 +34,5 @@ VendorProbe、安装包扫描使用 `vendor:com.alibaba.DingTalkMac:stable` 和 
 2026-12-07 对官网下载样本做了只读包检查，严格签名通过。分诊时生产检测无应答。
 
 同一 9.0.10 发布提供 universal 与 arm64 官网镜像。VM 把 universal 镜像内的签名 PKG 交给系统安装器后，安装成功，但 `Tblive.app` 中多处签名密封资源被改写，`codesign --verify --deep --strict` 失败。改用 Apple 芯片专用镜像的已公证 PKG，系统安装器升级到 9.0.10，执行文件为 arm64，Team ID 为 `XN6U3EV979`，安装后整包通过严格签名校验。
+
+最终签名 Release CLI 从 `9.0.5` 检出 `9.0.10`，下载 416,321,790 字节的官网 arm64 镜像，交接其中的签名 PKG。系统安装器执行交接的包后，整包通过 `codesign --verify --deep --strict`，复查报告已是最新。独立安装包夜扫也通过。

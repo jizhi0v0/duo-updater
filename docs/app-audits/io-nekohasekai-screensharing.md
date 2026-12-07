@@ -43,7 +43,7 @@
 - stable 源: `nekohasekai/open-screen-sharing` GitHub Releases，`/releases/latest`
 - 版本: tag `v1.0.1` → `^v([0-9]+(?:\.[0-9]+)+)$` → `1.0.1`，等于 `CFBundleShortVersionString`。`nightly` tag 不匹配
 - app 自己比的是 `build` 与 `CFBundleVersion`；正式版之间营销版本单调递增（每次发版前有「Bump」提交），两种比法给同样结论
-- nightly 源: `https://github.com/nekohasekai/open-screen-sharing/releases/download/nightly/metadata.json`（302 到 release-assets，`cache-control: no-cache`，2026-10-17 内容 `{"version":"1.0.1","build":26}`）。`versionPattern` 锚在整个 JSON 对象上读 `build`，`versionIsBuild`，和已装 `CFBundleVersion` 比；`displayVersionPattern` 读 `version` 作显示
+- nightly 源为 [metadata.json](https://github.com/nekohasekai/open-screen-sharing/releases/download/nightly/metadata.json)。探针读取顶层 `build` 与已装 `CFBundleVersion` 比较，并使用顶层 `version` 作为显示版本。Windows 子对象的位置不影响这两个值。
 - nightly 读的是轨道最新：app 自己的 nightly 轨就是这么给的，下载链接 README 公开
 
 ## 按架构 / 按 OS 分轨
@@ -86,6 +86,10 @@
   - nightly → nightly（营销版本不变、只涨 build；app 运行中）: 已装 1.0.1（26）→ `duo check` `1.0.1 (26) → 1.0.1 (28) [Vendor, installer]` → `duo install` → `openedInstaller`、`bytesDownloaded: 11718969` → Installer 由人完成 → 1.0.1（28），inode 变，`codesign` / `spctl` 通过，`diff -r` 与当时的 nightly pkg payload 相同，`duo check` up to date → `duo restart` 重启成功
   - nightly pkg 无摘要可校：`metadata.json` 不带 digest，走 Team-ID 闸；`metadata.json` 与 pkg 分两次取，中间若落了新构建会装上更新的那个，下一轮检查读到它的 build
 - 阻塞: 无。pkg 路线每次都要人输管理员密码（系统 Installer 的行为）
+
+## 历史与实测
+
+2026-12-07 夜版元数据在 Mac 版 `1.0.13 (91)` 之后列出 `windows` 子对象。原规则要求整个对象没有嵌套字段，因此在线安装检测未能解析构建号。用厂商响应复验，规则读到 Mac 构建 `91` 并解析出原有的夜版 PKG。旧版扁平响应仍读到 `26`，只有 Windows 构建号的响应不会产生 Mac 更新。
 
 ## 已知问题
 - **首启弹框挡退出。** 第一次启动会弹「Check for Updates Automatically?」，不回答之前 app 不肯退出，`duo restart` 只能报 still running。回答一次后不再出现。

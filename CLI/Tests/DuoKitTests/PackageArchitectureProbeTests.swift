@@ -65,6 +65,9 @@ struct PackageArchitectureProbeTests {
             .map { Verify.pkgArchFinding($0, host: "-", outcome: nil, elapsedMs: 0).recipeID })
         #expect(vendorPkgs == [
             "pkgarch:cc.ffitch.shottr:stable",
+            // The official DMG wraps DingTalkInstaller.pkg; its Distribution
+            // declares arm64,x86_64. The range probe sees the DMG wrapper.
+            "pkgarch:com.alibaba.DingTalkMac:stable",
             "pkgarch:com.microsoft.Excel:stable",
             "pkgarch:com.microsoft.OneDrive:stable",
             "pkgarch:com.microsoft.Outlook:stable",

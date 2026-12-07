@@ -657,6 +657,8 @@ public struct AppScanner: Sendable {
             in: bundleURL, bundleID: bundleID, plistVersion: shortVersion) {
             shortVersion = version
         }
+        let feishuVersion = FeishuBuild.version(in: bundleURL, bundleID: bundleID)
+        if let feishuVersion { shortVersion = feishuVersion }
         let hasReceipt = !isiOSAppOnMac && fm.fileExists(
             atPath: bundleURL.appendingPathComponent("Contents/_MASReceipt/receipt").path)
         // Primary TestFlight signal: the receipt ENVIRONMENT. A TestFlight build
@@ -876,8 +878,7 @@ public struct AppScanner: Sendable {
             name: metadataName,
             bundleID: bundleID,
             keystoneChannel: plist["KSChannelID"] as? String,
-            // Use the RAW marketing version (not the Toolbox-aligned display one)
-            // so Mozilla's "153.0a1" nightly suffix can be read for channel.
+            // Use the raw marketing version, e.g. Mozilla's "153.0a1".
             version: shortVersion,
             mozillaRemotingName: mozillaRemotingName,
             // Android Studio's only on-disk channel signal is the bundle filename
@@ -890,7 +891,8 @@ public struct AppScanner: Sendable {
             // JetBrains Air's nightly names its train in the feed it bakes in.
             // The bundle's own value, not a catalog replacement for it. See
             // `ReleaseChannel.detect` step 0.97.
-            sparkleFeedURL: plist["SUFeedURL"] as? String
+            sparkleFeedURL: plist["SUFeedURL"] as? String,
+            bundleBuildVersion: buildVersion
         )
 
         // Some apps hide the user's channel choice in a private preference (no
@@ -974,7 +976,7 @@ public struct AppScanner: Sendable {
             bundleID: bundleID,
             shortVersion: displayShortVersion,
             buildVersion: effectiveBuildVersion,
-            vendorBuildVersion: mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild,
+            vendorBuildVersion: feishuVersion ?? mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild,
             vendorBuildDate: blender?.builtAt,
             path: bundleURL,
             isMASApp: isMAS,

@@ -53,6 +53,16 @@ struct OneClickGateTests {
             isMASApp: false, sparkleFeedURL: nil, releaseChannel: .stable)
     }
 
+    @Test func dingTalkPackageOnlyUpdatesItsCanonicalDestination() {
+        let canonical = app("com.alibaba.DingTalkMac", "9.0.5",
+                            at: URL(fileURLWithPath: "/Applications/DingTalk.app"))
+        let relocated = app("com.alibaba.DingTalkMac", "9.0.5",
+                            at: URL(fileURLWithPath: "/Users/example/Applications/DingTalk.app"))
+        #expect(OneClickGateRegistry.withholding(canonical, offering: nil) == nil)
+        #expect(OneClickGateRegistry.withholding(relocated, offering: nil) != nil)
+        #expect(OneClickGateRegistry.mutablePathRefusal(for: relocated, offering: nil) != nil)
+    }
+
     private func gitKraken(_ edition: String) throws -> InstalledApp {
         app("com.axosoft.gitkraken", "12.5.0", at: try bundle([
             "src/main/static/clientType.js": "// auto-generated\nmodule.exports = '\(edition)';\n",
@@ -88,7 +98,7 @@ struct OneClickGateTests {
             == ["com.runningwithcrayons.Alfred", "org.musescore.MuseScore", "com.axosoft.gitkraken", "ai.memoh.desktop", "io.hoppscotch.desktop",
                 "co.zeit.hyper", "com.bilingify.readest", "io.masscode.app", "netdcy.FlowVision", "org.ferdium.ferdium-app", "io.museeks.app", "com.rambox",
                 "com.mucommander.muCommander", "com.bitwarden.desktop", "net.xmind.vana.app", "studio.fireball.OneSwitch",
-                "com.panic.Transmit", "com.jinghaoshe.qspace.pro", "com.github.wox"])
+                "com.panic.Transmit", "com.jinghaoshe.qspace.pro", "com.github.wox", "com.alibaba.DingTalkMac"])
     }
 
     @Test func woxPortableDataKeepsOneClickOffEvenWhenItAppearsDuringDownload() throws {

@@ -252,6 +252,8 @@ public enum ProbeWarning: Sendable, Equatable {
     /// a healthy recipe file issues against itself. The same 5xx/429-is-not-our-
     /// fault rule already governs version probes (see `ProbeFailure.classification`).
     case installURLTransient(status: Int?)
+    /// The vendor rejected download authorization or returned an invalid signed URL.
+    case installURLAuthorizationFailed(status: Int?)
     /// The installer URL resolved to a well-formed URL that the vendor no longer
     /// serves — a 4xx that survived a `Range: bytes=0-0` GET retry.
     ///
@@ -396,6 +398,9 @@ public enum ProbeWarning: Sendable, Equatable {
             return host.map { "\(code) from \($0)" } ?? code
         case .installURLTransient(let status):
             return status.map { "HTTP \($0)" }
+        case .installURLAuthorizationFailed(let status):
+            return status.map { "HTTP \($0) from the installer signing service" }
+                ?? "installer signing response did not authorize the requested asset"
         case .publishedAtUnreadable(let value):
             // Keep a stable prefix longer than Finding.signature's 40-character
             // window; the captured value can change every release without making
@@ -425,6 +430,7 @@ public enum ProbeWarning: Sendable, Equatable {
         switch self {
         case .installURLUnresolved: return "installURLUnresolved"
         case .installURLTransient: return "installURLTransient"
+        case .installURLAuthorizationFailed: return "installURLAuthorizationFailed"
         case .installURLNotFound: return "installURLNotFound"
         case .checksumPatternNoMatch: return "checksumPatternNoMatch"
         case .myGoSignatureNoMatch: return "myGoSignatureNoMatch"

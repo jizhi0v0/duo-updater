@@ -76,6 +76,7 @@ changelogs[0].acknowledgedStaleEntry? = "7.32.0"
 changelogs[0].structuredFormat? = .notionPageChunk
 changelogs[0].httpMethod = .post
 changelogs[0].requestBody? = Data(base64: "eyJwYWdlSWQiOiI1OTM2ZGFiYy04ZGQ2LTQ5NzgtOTU3OC02YzkxYjlkNmYxMmEiLCJsaW1pdCI6NTAsImN1cnNvciI6eyJzdGFjayI6W119LCJjaHVua051bWJlciI6MCwidmVydGljYWxDb2x1bW5zIjpmYWxzZX0=")
+changelogs[0].acceptLanguage = nil
 changelogs[0].skipSections = Array(count: 0)
 changelogs[0].tagPattern = nil
 

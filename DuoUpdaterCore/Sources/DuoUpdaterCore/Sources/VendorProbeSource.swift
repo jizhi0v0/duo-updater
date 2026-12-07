@@ -335,6 +335,9 @@ public struct VendorProbeSource: UpdateSource {
         guard let bundleID = app.recipeBundleID, let candidates = recipes[bundleID] else {
             return nil  // no recipe for this app — not applicable
         }
+        // Feishu's stable recipe needs the official Feishu manifest marker.
+        // The same bundle ID's Chromium version cannot identify a release.
+        if bundleID == FeishuBuild.bundleID && app.vendorBuildVersion == nil { return nil }
         // Channel gate: pick the recipe whose channel matches the installed app's,
         // and refuse if none does. When channels share a bundle id (e.g. Android
         // Studio's stable and Canary both carry `com.google.android.studio`), this
@@ -943,7 +946,7 @@ public struct VendorProbeSource: UpdateSource {
                     chosen = candidate
                 case .gone:
                     lastGone = (reachability, plan.url.host)
-                case .transient:
+                case .transient, .authorizationFailed:
                     stop = (reachability, plan.url.host)
                 }
                 if chosen != nil || stop != nil { break }
@@ -1494,6 +1497,7 @@ public struct VendorProbeSource: UpdateSource {
         case ok
         /// The vendor answered 4xx to both a HEAD and a ranged GET.
         case gone(status: Int?)
+        case authorizationFailed(status: Int?)
         /// 5xx/429, or the request never completed. The vendor's problem, not
         /// the recipe's — aged by the same machinery as `installURLTransient`.
         case transient(status: Int?)
@@ -1511,6 +1515,7 @@ public struct VendorProbeSource: UpdateSource {
         switch result {
         case .ok: return nil
         case .gone(let status): return .installURLNotFound(status: status, host: host)
+        case .authorizationFailed(let status): return .installURLAuthorizationFailed(status: status)
         case .transient(let status): return .installURLTransient(status: status)
         }
     }
@@ -1556,8 +1561,20 @@ public struct VendorProbeSource: UpdateSource {
     func installURLReachability(
         _ url: URL, spec: VendorInstallSpec
     ) async -> InstallURLReachability {
+        let requestURL: URL
+        do {
+            requestURL = try await com_tencent_qq.authorizedAssetURL(
+                url, session: session, purpose: .versionCheck)
+        } catch com_tencent_qq.AssetAuthorizationError.httpStatus(let status) {
+            return status == 429 || status >= 500
+                ? .transient(status: status) : .authorizationFailed(status: status)
+        } catch com_tencent_qq.AssetAuthorizationError.invalidResponse {
+            return .authorizationFailed(status: nil)
+        } catch {
+            return .transient(status: nil)
+        }
         func request(_ method: String, range: Bool) -> URLRequest {
-            var request = URLRequest(url: url)
+            var request = URLRequest(url: requestURL)
             request.httpMethod = method
             request.timeoutInterval = 20
             request.cachePolicy = URLRequest.versionFeedCachePolicy
@@ -1722,6 +1739,7 @@ public struct VendorProbeSource: UpdateSource {
                 || recipe.bundleID == com_quark_clouddrive_desktop.bundleID
                 || recipe.bundleID == com_github_wox.bundleID
                 || recipe.bundleID == com_quark_desktop.bundleID
+                || recipe.bundleID == FeishuBuild.bundleID
                 || recipe.bundleID == org_freedownloadmanager_fdm6.bundleID
                 || recipe.bundleID == com_dejal_timeout.bundleID
                 || recipe.bundleID == com_seafile_seafile_client.bundleID

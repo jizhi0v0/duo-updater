@@ -249,6 +249,9 @@ final class AppListModel {
     /// process launched with — i.e. updated (by us, the app's own updater, or
     /// brew) but not yet relaunched, so still executing old code.
     private(set) var needsRestart: Set<String> = []
+    /// Product version of each surviving Feishu process across in-place swaps.
+    /// The LaunchServices build can stay fixed even through an update and rollback.
+    @ObservationIgnored private var feishuRunningVersions: [String: [pid_t: String]] = [:]
     /// Running apps whose bundle was replaced during Update All, before the batch's
     /// deferred `lsappinfo` sweep can promote them into `needsRestart`. Keep these
     /// rows visible as “Installed · waiting to restart”; a checkmark would falsely
@@ -6634,11 +6637,24 @@ final class AppListModel {
             let version = updated.app.shortVersion
             // `kill(pid, 0)` asks the kernel, not a cached running-apps list. Probed
             // once, so the decision and the log line below read the same answer.
-            let survivingPIDs = preInstallPIDs.filter { kill($0, 0) == 0 || errno == EPERM }
+            let survivingPreInstallPIDs = preInstallPIDs.filter { kill($0, 0) == 0 || errno == EPERM }
             let preInstallProcessStillRunning = PostInstallDisposition.preInstallProcessStillRunning(
                 wasRunningBeforeInstall: wasRunningBeforeInstall,
                 preInstallPIDs: preInstallPIDs,
-                isAlive: { survivingPIDs.contains($0) })
+                isAlive: { survivingPreInstallPIDs.contains($0) })
+            if updated.app.bundleID == FeishuBuild.bundleID,
+               updated.app.buildVersion == result.app.buildVersion,
+               let from = result.app.vendorBuildVersion, let to = updated.app.vendorBuildVersion,
+               from != to, !survivingPreInstallPIDs.isEmpty {
+                let previous = feishuRunningVersions[updated.id, default: [:]]
+                let tracked = Dictionary(uniqueKeysWithValues:
+                    survivingPreInstallPIDs.map { ($0, previous[$0] ?? from) })
+                feishuRunningVersions[updated.id] = tracked
+                if !deferBookkeeping, !updated.hasUpdate,
+                   tracked.values.contains(where: { $0 != to }) {
+                    needsRestart.insert(updated.id)
+                }
+            }
             let disposition = PostInstallDisposition.resolve(
                 defersBookkeeping: deferBookkeeping,
                 preInstallProcessStillRunning: preInstallProcessStillRunning,
@@ -6646,7 +6662,7 @@ final class AppListModel {
             )
             // `.notice`, not `.info`: `.info` is not persisted, and this is the line
             // that says why a row did or did not offer a relaunch after the fact.
-            Log.install.notice("install disposition: \(updated.app.name, privacy: .public) via \(String(describing: route), privacy: .public) — batch=\(deferBookkeeping, privacy: .public) wasRunning=\(wasRunningBeforeInstall, privacy: .public) prePIDs=\(String(describing: preInstallPIDs), privacy: .public) surviving=\(String(describing: survivingPIDs), privacy: .public) stillRunning=\(preInstallProcessStillRunning, privacy: .public) needsRestart=\(self.needsRestart.contains(updated.id), privacy: .public) → \(String(describing: disposition), privacy: .public)")
+            Log.install.notice("install disposition: \(updated.app.name, privacy: .public) via \(String(describing: route), privacy: .public) — batch=\(deferBookkeeping, privacy: .public) wasRunning=\(wasRunningBeforeInstall, privacy: .public) prePIDs=\(String(describing: preInstallPIDs), privacy: .public) surviving=\(String(describing: survivingPreInstallPIDs), privacy: .public) stillRunning=\(preInstallProcessStillRunning, privacy: .public) needsRestart=\(self.needsRestart.contains(updated.id), privacy: .public) → \(String(describing: disposition), privacy: .public)")
             // The swap is done and re-read; what follows is disposition, including
             // the auto-restart below, which must not be refused as a restart
             // during this install's own bundle change.
@@ -6971,6 +6987,7 @@ final class AppListModel {
         var ids: Set<String> = []
         var versions: [String: String] = [:]
         var recovered: [String: String] = [:]
+        var liveFeishuVersions: [String: [pid_t: String]] = [:]
         let history = prefs.marketingByBuild
         // Rebuilt from scratch each scan, then persisted — so it stays pruned to
         // builds that currently matter (the on-disk build of every install, plus any
@@ -6989,6 +7006,17 @@ final class AppListModel {
             // can currently produce (it skips hidden entries and requires
             // `pathExtension == "app"`, so those components never reach here today).
             let runKey = UpdatePolicy.runtimeBundlePath(result.app.path)
+            if let productVersion = result.app.vendorBuildVersion,
+               let tracked = feishuRunningVersions[result.id] {
+                let runningPIDs = Set(AppRestarter.runningInstances(of: result.app).map(\.processIdentifier))
+                let survivors = tracked.filter { runningPIDs.contains($0.key) }
+                if !survivors.isEmpty {
+                    liveFeishuVersions[result.id] = survivors
+                    if !result.hasUpdate, survivors.values.contains(where: { $0 != productVersion }) {
+                        ids.insert(result.id)
+                    }
+                }
+            }
             // Remember the marketing version this on-disk build carries, so that
             // AFTER a future self-update — when only the build survives in the running
             // process (via `lsappinfo`) — we can still name the version it launched
@@ -7037,6 +7065,7 @@ final class AppListModel {
         // Fold in the launch-time signal for landed packages the version pass above
         // can't see (frozen-version apps). `pruneStagedPackages` deliberately skips
         // a row that's in this set, so the entry survives to keep the badge lit.
+        feishuRunningVersions = liveFeishuVersions
         needsRestart = ids.union(packageRestartPending)
         runningVersionByID = versions
         recoveredRestartMarketing = recovered

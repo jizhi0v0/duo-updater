@@ -24,12 +24,12 @@ their emoji/category prefixes (✨ 🔔 🎨) inline as the vendor wrote them.
 ## The recipe fields
 
 > ⚠️ **The initializer is the reference; this page is a tour of the common half.**
-> `ChangelogRecipe.init` currently takes **31** parameters. Beyond the ones below it
+> `ChangelogRecipe.init` currently takes **32** parameters. Beyond the ones below it
 > also carries `channel`, `includesPromotedStable`, `ordersByPublishedDate`, `excludedChannels`, `sourceTemplate`,
 > `versionFromTemplate`, `newestLast`,
 > `imagePattern`, `headingPattern`, `minimumAppVersion`, `belowAppVersion`,
 > `carriesOtherTrainEntries`,
-> `structuredFormat`, `httpMethod`, `requestBody`, `skipSections`, `tagPattern`,
+> `structuredFormat`, `httpMethod`, `requestBody`, `acceptLanguage`, `skipSections`, `tagPattern`,
 > `acknowledgedStaleEntry` and `feedPagePattern`. Read
 > `DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/ChangelogRecipe.swift` before
 > concluding the registry can't express something.

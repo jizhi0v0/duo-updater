@@ -111,7 +111,8 @@ public enum ArtifactInspection {
                 defer { bytes += downloader.bytesDownloaded }
                 return try await downloader.download(url, headers: remote.downloadHeaders)
             }
-            if let declaredKind = remote.vendorInstallerKind {
+            if let declaredKind = remote.vendorInstallerKind,
+               !(declaredKind == .pkg && downloaded.pathExtension.lowercased() == "dmg") {
                 archive = try VendorInstaller.normalizedArchive(downloaded, kind: declaredKind, workDir: workDir)
             } else {
                 // Sparkle classifies the actual downloaded filename, after
@@ -167,7 +168,7 @@ public enum ArtifactInspection {
             }
             let result = await inspectPackage(
                 archive, remote: remote, kind: kind, bytes: bytes,
-                finalHost: downloader.finalHost)
+                finalHost: downloader.finalHost, bundleName: bundleName, workDir: workDir)
             if case .success(var inspected) = result {
                 inspected.warnings = archiveWarnings
                 inspected.sparkleSignatureVerified = sparkleSignatureVerified
@@ -287,11 +288,13 @@ public enum ArtifactInspection {
             default: return String(arch)
             }
         }.sorted()
+        let bundleID = plist["CFBundleIdentifier"] as? String
         return Identity(
             signedIdentifier: try SignatureVerifier.signingIdentifier(at: app),
-            bundleIdentifier: plist["CFBundleIdentifier"] as? String,
+            bundleIdentifier: bundleID,
             teamIdentifier: try SignatureVerifier.teamIdentifier(at: app),
-            shortVersion: plist["CFBundleShortVersionString"] as? String,
+            shortVersion: FeishuBuild.version(in: app, bundleID: bundleID)
+                ?? plist["CFBundleShortVersionString"] as? String,
             bundleVersion: plist["CFBundleVersion"] as? String,
             architectures: archs,
             minimumSystemVersion: SignatureVerifier.declaredMinimumSystemVersion(ofAppAt: app),
@@ -302,12 +305,10 @@ public enum ArtifactInspection {
 
     /// The pkg route's own gates, as far as they go without an installed copy:
     /// the published digests over the download, then `pkgutil --check-signature`.
-    /// A package inside a disk image (Sunlogin) is `PackageInstaller`'s to find
-    /// by the installed app's name, so it is reported as not opened rather than
-    /// guessed at.
+    /// Disk images use the same package selection as the interactive route.
     private static func inspectPackage(
         _ archive: URL, remote: RemoteVersion, kind: VendorInstallerKind,
-        bytes: Int64, finalHost: String?
+        bytes: Int64, finalHost: String?, bundleName: String, workDir: URL
     ) async -> Result<Inspected, Failure> {
         do {
             if let expected = remote.expectedSHA512 {
@@ -323,13 +324,24 @@ public enum ArtifactInspection {
         } catch {
             return .failure(Failure(stage: .checksum, message: error.localizedDescription, bytes: bytes))
         }
-        guard isFlatPackage(archive) else {
+        let package: URL
+        if isFlatPackage(archive) {
+            package = archive
+        } else if archive.pathExtension.lowercased() == "dmg" {
+            do {
+                package = try await PackageInstaller().resolveInstaller(
+                    from: archive, workDir: workDir,
+                    installedApp: workDir.appendingPathComponent(bundleName + ".app"))
+            } catch {
+                return .failure(Failure(stage: .unpack, message: error.localizedDescription, bytes: bytes))
+            }
+        } else {
             return .success(Inspected(
                 bytes: bytes, finalHost: finalHost, kind: kind, identity: nil,
                 packageTeamIdentifier: nil,
                 notes: ["not a flat package — the package inside it was not opened"]))
         }
-        let signature = await PackageInstaller.packageSignature(of: archive)
+        let signature = await PackageInstaller.packageSignature(of: package)
         guard signature.isValid else {
             return .failure(Failure(
                 stage: .signature, message: "pkgutil --check-signature rejected the package",

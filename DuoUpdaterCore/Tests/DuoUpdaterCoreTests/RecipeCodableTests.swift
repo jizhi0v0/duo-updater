@@ -159,6 +159,8 @@ struct RecipeCodableTests {
                 tags: OneClickGate.Requirement.CodingKind.allCases.map(\.rawValue),
                 samples: [
                     (.installedVersion(pattern: "^4"), #"{"kind":"installedVersion","pattern":"^4"}"#),
+                    (.installedAt(path: "/Applications/DingTalk.app"),
+                     #"{"kind":"installedAt","path":"\/Applications\/DingTalk.app"}"#),
                     (.migratedMajor(source: "Sparkle", firstMajor: 2),
                      #"{"kind":"migratedMajor","source":"Sparkle","firstMajor":2}"#),
                     (.asarEntry(path: "a/b.js", pattern: "N"), #"{"kind":"asarEntry","path":"a\/b.js","pattern":"N"}"#),

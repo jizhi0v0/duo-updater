@@ -42,6 +42,8 @@ public struct OneClickGate: Sendable {
         /// `CFBundleShortVersionString` matches this pattern (searched; write
         /// your own anchors). A copy without one is not admitted.
         case installedVersion(pattern: String)
+        /// A non-relocatable installer must update the copy at this exact path.
+        case installedAt(path: String)
         /// A source's offers at or above this major require a copy already on
         /// that generation. A known installed major can establish this without
         /// interpreting the offer's version format.
@@ -106,6 +108,8 @@ public struct OneClickGate: Sendable {
         case .installedVersion(let pattern):
             guard let version = app.shortVersion else { return false }
             return version.range(of: pattern, options: .regularExpression) != nil
+        case .installedAt(let path):
+            return app.path.resolvingSymlinksInPath().standardizedFileURL.path == path
         case .migratedMajor(let source, let firstMajor):
             guard let remote, remote.sourceName == source else { return true }
             if let installed = Self.marketingMajor(app.shortVersion), installed >= firstMajor {
@@ -314,7 +318,7 @@ public enum OneClickGateRegistry {
         let identity = offerIdentity(remote)
         for gate in candidates where gate.applies(toOffer: identity) {
             switch gate.requirement {
-            case .privilegedHelperAbsent, .woxDataOutsideBundle:
+            case .installedAt, .privilegedHelperAbsent, .woxDataOutsideBundle:
                 if !gate.admits(app, offering: remote) {
                     return Withheld(appName: app.name, reason: gate.reason)
                 }
@@ -364,7 +368,7 @@ public enum OneClickGateRegistry {
             switch gate.requirement {
             case .executableContains(let marker): return PackageMarker(marker: marker, present: true)
             case .executableLacks(let marker): return PackageMarker(marker: marker, present: false)
-            case .installedVersion, .migratedMajor, .asarEntry, .privilegedHelperAbsent, .woxDataOutsideBundle: return nil
+            case .installedVersion, .installedAt, .migratedMajor, .asarEntry, .privilegedHelperAbsent, .woxDataOutsideBundle: return nil
             }
         }
     }

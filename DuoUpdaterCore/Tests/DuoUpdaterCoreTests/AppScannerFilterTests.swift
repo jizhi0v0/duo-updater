@@ -62,6 +62,31 @@ private func makeApp(at dir: URL, name: String, info: [String: Any]) throws -> U
     #expect(byName["EmptyBuild"]?.versionSide.build == nil)
 }
 
+@Test func jianyingUsesTheBetaSuffixInTheBundleBuild() throws {
+    let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("scan-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+
+    _ = try makeApp(at: tmp, name: "JianyingSampleA", info: [
+        "CFBundleIdentifier": "com.lemon.lvpro",
+        "CFBundleDisplayName": "剪映专业版",
+        "CFBundleShortVersionString": "11.9.13660",
+        "CFBundleVersion": "12.0.0-beta6",
+    ])
+    _ = try makeApp(at: tmp, name: "JianyingSampleB", info: [
+        "CFBundleIdentifier": "com.lemon.lvpro",
+        "CFBundleDisplayName": "剪映专业版",
+        "CFBundleShortVersionString": "11.9.2",
+        "CFBundleVersion": "11.9.2",
+    ])
+
+    let apps = AppScanner(locations: [tmp], testflight: TestFlightInventory(macRows: [])).scan()
+    let channels = Dictionary(uniqueKeysWithValues: apps.map { ($0.shortVersion, $0.releaseChannel) })
+    #expect(channels == ["11.9.13660": .beta, "11.9.2": .stable])
+    #expect(ChangelogRecipeRegistry.recipe(forBundleID: "com.lemon.lvpro", channel: .beta) == nil)
+}
+
 @Test func scannerStripsInvisibleBidiMarksFromDisplayName() throws {
     // WhatsApp ships CFBundleDisplayName "\u{200E}WhatsApp" (a leading LEFT-TO-RIGHT
     // MARK). That invisible mark made the canonical name "\u{200E}WhatsApp", which

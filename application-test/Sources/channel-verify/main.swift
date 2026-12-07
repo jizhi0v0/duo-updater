@@ -298,6 +298,8 @@ if let weChatDevTools {
     bundleID = AppScanner.weChatDevToolsBundleID
     shortVersion = weChatDevTools.version
 }
+let feishuVersion = FeishuBuild.version(in: appPath, bundleID: bundleID)
+if let feishuVersion { shortVersion = feishuVersion }
 
 // MARK: - run the PRODUCTION channel detector
 
@@ -315,7 +317,8 @@ let inferred = ReleaseChannel.detect(
     browserCompanyReleaseType: info["BCNYReleaseType"] as? String,
     // JetBrains Air's nightly names its train in its own SUFeedURL, as
     // AppScanner reads it. See `ReleaseChannel.detect` step 0.97.
-    sparkleFeedURL: info["SUFeedURL"] as? String
+    sparkleFeedURL: info["SUFeedURL"] as? String,
+    bundleBuildVersion: buildVersion
 )
 
 // `detect()` alone is NOT what production concludes. `AppScanner` then consults
@@ -386,7 +389,7 @@ let app = InstalledApp(
     bundleID: bundleID,
     shortVersion: shortVersion,
     buildVersion: buildVersion,
-    vendorBuildVersion: mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild,
+    vendorBuildVersion: feishuVersion ?? mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild,
     vendorBuildDate: blender?.builtAt,
     path: appPath,
     isMASApp: false,
@@ -507,7 +510,7 @@ let chainApp = InstalledApp(
     bundleID: bundleID,
     shortVersion: shortVersion,
     buildVersion: buildVersion,
-    vendorBuildVersion: mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild,
+    vendorBuildVersion: feishuVersion ?? mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild,
     vendorBuildDate: blender?.builtAt,
     path: appPath,
     isMASApp: false,

@@ -183,7 +183,7 @@ public enum ChangelogService {
                 detailFetch = (nil, nil)
             }
         } else if recipe.structuredFormat == nil, let linkPattern = recipe.indexLinkPattern {
-            detailURL = firstLink(in: indexBody, pattern: linkPattern, base: resolved)
+            detailURL = firstLink(in: indexBody, pattern: linkPattern, base: resolved, version: version)
             if let detailURL {
                 detailFetch = await fetch(detailURL, session: session)
             } else {
@@ -216,7 +216,7 @@ public enum ChangelogService {
         if recipe.structuredFormat != nil {
             return parse(recipe, body: await fetchBody(resolved, recipe: recipe, session: session))
         }
-        guard let pageURL = await resolveDetailURL(recipe, source: resolved, session: session)
+        guard let pageURL = await resolveDetailURL(recipe, source: resolved, version: version, session: session)
         else { return nil }
         return parse(
             recipe, body: await fetchBody(pageURL, recipe: recipe, session: session),
@@ -399,20 +399,28 @@ public enum ChangelogService {
     /// absolute URL. Nil when the index can't be fetched or yields no link — the
     /// caller then falls back.
     static func resolveDetailURL(
-        _ recipe: ChangelogRecipe, source: URL, session: URLSession = .updates
+        _ recipe: ChangelogRecipe, source: URL, version: String? = nil, session: URLSession = .updates
     ) async -> URL? {
         guard let pattern = recipe.indexLinkPattern else { return source }
         guard let indexBody = await fetchBody(source, session: session) else { return nil }
-        return firstLink(in: indexBody, pattern: pattern, base: source)
+        return firstLink(in: indexBody, pattern: pattern, base: source, version: version)
     }
 
     /// Pure (no network): the first `link` named group (else capture group 1) of
     /// `pattern` in `body`, resolved against `base`. Matched with the same options
     /// as `ChangelogExtractor` so a single pattern behaves identically here.
     /// Unit-testable against a saved index fixture.
-    static func firstLink(in body: String, pattern: String, base: URL) -> URL? {
+    static func firstLink(in body: String, pattern: String, base: URL, version: String? = nil) -> URL? {
+        let resolvedPattern: String
+        if pattern.contains("{version}") {
+            guard let version, !version.isEmpty else { return nil }
+            resolvedPattern = pattern.replacingOccurrences(
+                of: "{version}", with: NSRegularExpression.escapedPattern(for: version))
+        } else {
+            resolvedPattern = pattern
+        }
         guard let regex = try? NSRegularExpression(
-            pattern: pattern, options: [.dotMatchesLineSeparators, .caseInsensitive])
+            pattern: resolvedPattern, options: [.dotMatchesLineSeparators, .caseInsensitive])
         else { return nil }
         let range = NSRange(body.startIndex..., in: body)
         guard let match = regex.firstMatch(in: body, range: range) else { return nil }
@@ -639,6 +647,9 @@ public enum ChangelogService {
         // and just 304 here.)
         request.cachePolicy = URLRequest.versionFeedCachePolicy
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        if let acceptLanguage = recipe?.acceptLanguage {
+            request.setValue(acceptLanguage, forHTTPHeaderField: "Accept-Language")
+        }
         if let recipe, recipe.httpMethod == .post {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

@@ -516,8 +516,8 @@ public enum StagedRelaunch {
         }.count
     }
 
-    /// Read the plist afresh, restoring Mattermost's complete package version
-    /// like the scanner/journal. `Bundle(path:)` memoises per path and would
+    /// Read the plist afresh, with the scanner's product version overrides.
+    /// `Bundle(path:)` memoises per path and would
     /// answer with the build the swap just replaced.
     public static func diskVersionSide(_ bundle: URL) -> VersionSide {
         let info = BundleLayout.infoPlistURL(for: bundle)
@@ -526,10 +526,11 @@ public enum StagedRelaunch {
                 from: data, options: [], format: nil)) as? [String: Any]
         else { return VersionSide() }
         let marketing = VersionSide.plistVersionField(dict["CFBundleShortVersionString"])
+        let bundleID = dict["CFBundleIdentifier"] as? String
         return VersionSide(
-            marketing: MattermostBuild.version(
-                in: bundle, bundleID: dict["CFBundleIdentifier"] as? String,
-                plistVersion: marketing) ?? marketing,
+            marketing: FeishuBuild.version(in: bundle, bundleID: bundleID)
+                ?? MattermostBuild.version(in: bundle, bundleID: bundleID, plistVersion: marketing)
+                ?? marketing,
             build: VersionSide.plistVersionField(dict["CFBundleVersion"]))
     }
 }

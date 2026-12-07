@@ -3,6 +3,22 @@ import Foundation
 import CryptoKit
 @testable import DuoUpdaterCore
 
+@Test func screenSharingNightlyReadsTheTopLevelMacVersion() throws {
+    let probe = try #require(io_nekohasekai_screensharing.set.probes.first)
+    let displayVersionPattern = try #require(probe.displayVersionPattern)
+    let macFirst = #"{"version":"1.0.13","build":91,"nightly":93,"windows":{"version":"1.0.14","build":92}}"#
+    let windowsFirst = #"{"windows":{"version":"1.0.14","build":92},"build":91,"version":"1.0.13","nightly":93}"#
+    let macOnly = #"{"version":"1.0.13","build":91}"#
+    let windowsOnly = #"{"nightly":93,"windows":{"version":"1.0.14","build":92}}"#
+
+    for body in [macFirst, windowsFirst, macOnly] {
+        #expect(VendorProbeRecipe.extractVersion(from: body, pattern: probe.versionPattern) == "91")
+        #expect(VendorProbeRecipe.extractVersion(from: body, pattern: displayVersionPattern) == "1.0.13")
+    }
+    #expect(VendorProbeRecipe.extractVersion(from: windowsOnly, pattern: probe.versionPattern) == nil)
+    #expect(VendorProbeRecipe.extractVersion(from: windowsOnly, pattern: displayVersionPattern) == nil)
+}
+
 /// Live verification of the vendor in-place install pipeline — WITHOUT the final
 /// swap, so it never touches the installed apps. Confirms the two things that
 /// can't be unit-tested offline: that each recipe resolves a real installer URL,

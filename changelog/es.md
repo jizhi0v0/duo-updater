@@ -2,6 +2,20 @@
 
 Esta es la traducción al español del archivo CHANGELOG.md. La versión en inglés es la autoridad en caso de discrepancias. Los números de versión no incluidos aquí se mostrarán automáticamente en inglés en la ventana de Novedades.
 
+## 0.5.41
+
+### Añadido
+
+- Busca e instala actualizaciones oficiales de macOS para Doubao, WPS Office China, Jianying, Douyin, Tencent Meeting, QQ, NetEase Cloud Music, Feishu China, WeCom y DingTalk. Las actualizaciones de DingTalk se abren en el Instalador de macOS.
+- Busca e instala actualizaciones oficiales de macOS para Qianwen, Thunder, Bilibili, Tencent Yuanbao y AliPan. Consulta las notas oficiales para Mac de Thunder y las de la versión más reciente de Bilibili para Mac.
+- Busca actualizaciones de i4Tools para Mac con Apple Silicon. DuoUpdater abre la página oficial de descarga para que puedas instalarlas manualmente.
+
+### Corregido
+
+- DuoUpdater vuelve a detectar las actualizaciones beta de Vorssaint cuando las versiones estables más recientes las desplazan hacia abajo en la lista.
+- Aside muestra los artículos oficiales de cada versión desde la 2.0 y conserva las notas de la serie 1.x.
+- Se restableció la búsqueda de actualizaciones Nightly de Open Screen Sharing para macOS.
+
 ## 0.5.40
 
 ### Añadido

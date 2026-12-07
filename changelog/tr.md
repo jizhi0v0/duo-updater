@@ -2,6 +2,20 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## 0.5.41
+
+### Eklenenler
+
+- Doubao, WPS Office China, Jianying, Douyin, Tencent Meeting, QQ, NetEase Cloud Music, Feishu China, WeCom ve DingTalk için resmî macOS güncellemelerini kontrol edip yükleyin. DingTalk güncellemeleri macOS Yükleyici’de açılır.
+- Qianwen, Thunder, Bilibili, Tencent Yuanbao ve AliPan için resmî macOS güncellemelerini kontrol edip yükleyin. Thunder’ın Mac için resmî sürüm notlarını ve Bilibili’nin en son Mac sürümünün notlarını okuyun.
+- Apple Silicon kullanan Mac’ler için i4Tools güncellemelerini kontrol edin. DuoUpdater, elle kurulum yapabilmeniz için resmî indirme sayfasını açar.
+
+### Düzeltmeler
+
+- Daha yeni kararlı sürümler yayın listesinde üst sıraları alsa bile Vorssaint beta güncellemeleri yeniden algılanıyor.
+- Aside 2.0 ve sonraki sürümler için resmî yayın yazıları gösteriliyor. 1.x sürüm notları da erişilebilir durumda.
+- Open Screen Sharing’in macOS Nightly güncellemeleri yeniden kontrol edilebiliyor.
+
 ## 0.5.40
 
 ### Eklenenler

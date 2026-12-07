@@ -32,3 +32,5 @@ VendorProbe、安装包扫描使用 `vendor:com.bytedance.douyin.desktop:stable`
 ## 历史与实测
 
 2026-12-07 对官网下载样本做了只读包检查，严格签名通过。分诊时生产检测无应答。
+
+2026-12-07 在 Apple Silicon macOS 27.2（26B123）VM 用签名 Release CLI，官网测试副本从 `8.7.0` 原位升级至 `8.8.0`，`duo install` 返回 `installed` 和 `applied: true`。

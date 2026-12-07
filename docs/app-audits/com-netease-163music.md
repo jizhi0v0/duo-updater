@@ -35,3 +35,5 @@
 公开 [厂商 appcast](https://music.163.com/api/mac/appcast.xml) 最新条目对应正式版 3.1.8，这个包与官网下载 API 的当前 3.1.14 处于同一官网产品线。查询官方 Mac 商店条目得到版本 3.1.12，也晚于 appcast 且早于官网当前正式版。结构化历史使用厂商正式版 appcast 原文和各条目的发布日，不补写缺失的 3.1.14 日志。
 
 使用生产链 `channel-verify --expect stable` 对五个官网 DMG 复核。1.5.8、2.3.3、2.3.21 和 3.1.8 均经 Vendor 检出 3.1.14，3.1.14 显示已是最新版，五个样本均返回同一官网 arm64 DMG。结构化面板载入 32 条版本记录，展示 3.1.8 的一条厂商说明。
+
+2026-12-07 在 Apple Silicon macOS 27.2（26B123）VM 用签名 Release CLI，官网测试副本从 `3.1.8` 原位升级至 `3.1.14`，`duo install` 返回 `installed` 和 `applied: true`。

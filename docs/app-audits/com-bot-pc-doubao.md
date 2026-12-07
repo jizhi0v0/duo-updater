@@ -34,3 +34,5 @@
 2026-12-07，官网设置返回 `2.38.20` 和一条「修复了一些问题」。Windows 两个安装器字段仍为 `2.37.18`。Apple Silicon 完整包的两个版本字段均为 `2.38.20`，Bundle ID 与 Team ID 见上。包内应用通过严格签名校验，Gatekeeper 识别为 Notarized Developer ID。
 
 前一个 [官网 universal DMG](https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao_pc/2.37.18/Doubao_universal_2.37.18.dmg) 的 SHA-256 与 [历史 cask](https://github.com/Homebrew/homebrew-cask/blob/60a433ccba94228a3ebb87ea26acad974775a1b0/Casks/d/doubao.rb) 一致。其 bundle 两个版本字段均为 `2.37.18`，与新版的 Bundle ID 和 Team ID 连续，应用的公证票据有效。
+
+2026-12-07 在 Apple Silicon macOS 27.2（26B123）VM 用签名 Release CLI，官网测试副本从 `2.37.18` 原位升级至 `2.38.20`，`duo install` 返回 `installed` 和 `applied: true`。

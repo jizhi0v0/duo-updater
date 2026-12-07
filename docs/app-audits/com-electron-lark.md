@@ -34,3 +34,5 @@ VendorProbe 自动登记 `vendor:com.electron.lark:stable`，完整 DMG 检查�
 2026-12-07 核对 [飞书 8.9.9](https://sf3-cn.feishucdn.com/obj/ee-appcenter/145de2d8/Feishu-darwin_arm64-8.9.9-signed.dmg) 和 [飞书 8.9.13](https://sf3-cn.feishucdn.com/obj/ee-appcenter/cdd3e70d/Feishu-darwin_arm64-8.9.13-signed.dmg)。两个官网包的 Info.plist 都报 `147.0.7727.149 (7727.149)`，框架清单分别报 `8.9.9` 和 `8.9.13`。两者 Bundle ID、Team ID 一致，严格签名和公证票据验证通过。
 
 对照的 [国际版 8.9.13](https://lf16-larkversion.larksuitecdn.com/obj/lark-version-sg/5b6d54bb/Lark-darwin_arm64-8.9.13-signed.dmg) 拥有相同的 Chromium 版本和不同的 Bundle ID、Team ID，清单产品名为 `Lark`。
+
+2026-12-07 在 Apple Silicon macOS 27.2（26B123）VM 用签名 Release CLI，官网测试副本从 `8.9.9` 原位升级至 `8.9.13`，`duo install` 返回 `installed` 和 `applied: true`。

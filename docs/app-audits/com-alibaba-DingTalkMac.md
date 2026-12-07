@@ -23,7 +23,7 @@
 
 ## 一键安装
 
-官网 DMG 内含签名 PKG，走系统安装器路线。Bom 的目标是 `/Applications/DingTalk.app`，厂商的 preinstall 会先删除该路径上的官网副本。只有这个固定位置的副本可交给系统安装器执行更新。
+官网 DMG 内含已公证的签名 PKG，`Distribution` 声明 `hostArchitectures="arm64,x86_64"`，走系统安装器路线。Bom 的目标是 `/Applications/DingTalk.app`，厂商的 preinstall 会先删除该路径上的官网副本。只有这个固定位置的副本可交给系统安装器执行更新。
 
 ## 夜扫覆盖
 

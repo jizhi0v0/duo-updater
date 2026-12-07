@@ -46,4 +46,4 @@
 | `12.1.29697`（29697） | [官方 arm64 DMG](https://package.mac.wpscdn.cn/mac_wps_pkg/12.1.29697/WPS_Office_12.1.29697%2829697%29_arm64.dmg) | 1,157,295,682 字节，SHA-256 与上一版 cask 一致。只读挂载后核对营销版本、构建号、arm64、Bundle ID 和 Team，严格签名校验通过。 |
 | `12.1.30313`（30313） | [官方 arm64 DMG](https://package.mac.wpscdn.cn/mac_wps_pkg/12.1.30313/WPS_Office_12.1.30313%2830313%29_arm64.dmg) | 1,023,559,074 字节，SHA-256 与当前 cask 一致。Apple Silicon VM 的前置分诊记录中严格签名校验通过。 |
 
-Swift fixture 以官网下载区块为输入，核对完整新包 URL、旧包应升级及新包已是最新。在 Apple Silicon VM 的签名发布版上用 `duo check`、`duo install` 和 `duo verify-install` 分别复验生产检测、原地升级和夜扫入口。
+Swift fixture 以官网下载区块为输入，核对完整新包 URL、旧包应升级及新包已是最新。2026-12-07 在 Apple Silicon macOS 27.2（26B123）VM 用签名 Release CLI，将官网 `12.1.29697` 原位升级至 `12.1.30313`，`duo install` 返回 `installed` 和 `applied: true`。

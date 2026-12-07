@@ -2398,3 +2398,12 @@ private let doubaoImeMidSegmentDownloadURLFixture = #"""
     #expect(!outcome.warnings.contains(.entryPatternNoMatch),
             "a healthy DevMate feed with deltas must not degrade the recipe (#1254)")
 }
+
+@Test func i4ToolsUsesTheFullVersionFromTheAppleSiliconRedirect() throws {
+    let recipe = try #require(cn_i4Tools_mac.set.probes.first)
+    let arm = "https://d-updater.i4.cn/i4tools9/download/macos/arm64/i4Tools_v9.12.019_arm64.dmg"
+    let intel = "https://d-updater.i4.cn/i4tools9/download/macos/x64/i4Tools_v9.12.019_x64.dmg"
+    #expect(VendorProbeRecipe.extractVersion(from: arm, pattern: recipe.versionPattern) == "9.12.019")
+    #expect(VendorProbeRecipe.extractVersion(from: intel, pattern: recipe.versionPattern) == nil)
+    #expect(recipe.install == nil)
+}

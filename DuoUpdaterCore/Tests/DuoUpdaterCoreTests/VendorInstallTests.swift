@@ -3,6 +3,17 @@ import Foundation
 import CryptoKit
 @testable import DuoUpdaterCore
 
+@Test func screenSharingNightlyReadsTheMacBuildBeforeWindowsMetadata() throws {
+    let probe = try #require(io_nekohasekai_screensharing.set.probes.first)
+    let macAndWindows = #"{"version":"1.0.13","build":91,"nightly":91,"windows":{"version":"1.0.13","build":91}}"#
+    let macOnly = #"{"version":"1.0.1","build":26}"#
+    let windowsOnly = #"{"nightly":91,"windows":{"version":"1.0.13","build":91}}"#
+
+    #expect(VendorProbeRecipe.extractVersion(from: macAndWindows, pattern: probe.versionPattern) == "91")
+    #expect(VendorProbeRecipe.extractVersion(from: macOnly, pattern: probe.versionPattern) == "26")
+    #expect(VendorProbeRecipe.extractVersion(from: windowsOnly, pattern: probe.versionPattern) == nil)
+}
+
 /// Live verification of the vendor in-place install pipeline — WITHOUT the final
 /// swap, so it never touches the installed apps. Confirms the two things that
 /// can't be unit-tested offline: that each recipe resolves a real installer URL,

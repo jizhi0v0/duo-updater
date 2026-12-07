@@ -25,11 +25,13 @@ enum io_nekohasekai_screensharing {
         //
         // Reads the newest build on the track: the one the app itself offers a
         // nightly user, from a public download link the README gives.
+        // History: docs/app-audits/io-nekohasekai-screensharing.md#历史与实测
         VendorProbeRecipe(
             bundleID: "io.nekohasekai.screensharing",
             url: URL(string: "https://github.com/nekohasekai/open-screen-sharing/releases/download/nightly/metadata.json")!,
             mode: .responseBody,
-            versionPattern: #"^\s*\{[^{}]*"build"\s*:\s*([0-9]+)[^{}]*\}\s*$"#,
+            // The macOS build is at the top level, before the optional windows object.
+            versionPattern: #"^\s*\{[^{}]*"build"\s*:\s*([0-9]+)\s*(?=[,}])"#,
             downloadURL: URL(string: "https://github.com/nekohasekai/open-screen-sharing/releases/tag/nightly"),
             changelogURL: URL(string: "https://github.com/nekohasekai/open-screen-sharing/releases/tag/nightly"),
             versionIsBuild: true,

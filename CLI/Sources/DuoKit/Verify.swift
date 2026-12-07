@@ -1079,7 +1079,7 @@ public enum Verify {
             let version = changelogVersion(for: recipe, versions: versions)
             // A template needs a version it covers. Without one, the fallback
             // source or a URL for another train could report false breakage.
-            if recipe.sourceTemplate != nil {
+            if recipe.sourceTemplate != nil || recipe.indexLinkPattern?.contains("{version}") == true {
                 let skipDetail: String?
                 if let version {
                     skipDetail = recipe.covers(appVersion: version) ? nil

@@ -5,11 +5,13 @@ enum com_tencent_qq {
     private static let website = URL(string: "https://im.qq.com/index/#/macos")!
     private static let config = URL(string: "https://qq-web.cdn-go.cn/im.qq.com_new/latest/rainbow/pcConfig.json")!
     private static let notes = URL(string: "https://qq-web.cdn-go.cn/im.qq.com_new/latest/rainbow/macOSLog.js")!
-    private static let entry = #""macOS"\s*:\s*\{\s*"version"\s*:\s*""#
+    private static let entry = #""macOS"\s*:\s*\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*?"#
     private static let version = #"[0-9]+(?:\.[0-9]+){2}"#
-    private static let asset =
-        #"https://qqdl\.gtimg\.cn/qqfile/QQNTV2/[0-9.]+/release/[a-f0-9]+/QQ_"#
-        + version + #"_[0-9]+_[0-9]+\.dmg"#
+    private static let assetPrefix =
+        #"https://qqdl\.gtimg\.cn/qqfile/QQNTV2/[0-9]+(?:\.[0-9]+)+/release/[a-f0-9]+/QQ_"#
+    private static let assetSuffix = #"_[0-9]+_[0-9]+\.dmg"#
+    private static let asset = assetPrefix + version + assetSuffix
+    private static let macDownload = entry + #""downloadUrl"\s*:\s*""#
 
     static let set = AppRecipeSet(
         family: "com-tencent-qq",
@@ -21,12 +23,12 @@ enum com_tencent_qq {
                 bundleID: bundleID,
                 url: config,
                 mode: .responseBody,
-                versionPattern: #"\#(entry)(\#(version))\s+\("#,
+                versionPattern: #"\#(macDownload + assetPrefix)(\#(version))\#(assetSuffix)""#,
                 downloadURL: website,
                 changelogURL: website,
-                publishedAtPattern: #"\#(entry)[^"]+"\s*,\s*"updateDate"\s*:\s*"([0-9]{4}-[0-9]{2}-[0-9]{2})""#,
+                publishedAtPattern: #"\#(entry)"updateDate"\s*:\s*"([0-9]{4}-[0-9]{2}-[0-9]{2})""#,
                 install: VendorInstallSpec(
-                    urlSource: .bodyPattern(#"\#(entry)[^"]+"\s*,\s*"updateDate"\s*:\s*"[^"]+"\s*,\s*"downloadUrl"\s*:\s*"(\#(asset))"\s*\}"#),
+                    urlSource: .bodyPattern(#"\#(macDownload)(\#(asset))""#),
                     kind: .dmg)),
         ],
         changelogs: [
@@ -41,9 +43,11 @@ enum com_tencent_qq {
 
     // Vendor's public download button submits the configured URL to this service.
     // Keep the unsigned asset in the result and resolve a fresh token at download.
-    static func signedDownloadURL(_ url: URL, session: URLSession = .shared) async throws -> URL {
+    static func authorizedAssetURL(
+        _ url: URL, session: URLSession = .updates, purpose: RequestPurpose
+    ) async throws -> URL {
         guard url.absoluteString.range(of: #"\A\#(asset)\z"#, options: .regularExpression) != nil
-        else { throw URLError(.badURL) }
+        else { return url }
         let origin = "https://im.qq.com"
         var request = URLRequest(url: URL(string: origin
             + "/http2rpc/gotrpc/noauth/trpc.qqntv2.urlsign.UrlSign/GetSign")!)
@@ -55,7 +59,7 @@ enum com_tencent_qq {
         request.setValue(origin + "/index/", forHTTPHeaderField: "Referer")
         request.httpBody = try JSONEncoder().encode(["url": url.absoluteString])
         let (data, response) = try await session.versionFeedData(
-            for: request, label: "QQ Mac sign installer URL", purpose: .install)
+            for: request, label: "QQ Mac sign installer URL", purpose: purpose)
         guard (response as? HTTPURLResponse)?.statusCode == 200
         else { throw URLError(.badServerResponse) }
         return try signedAsset(from: data, for: url)
@@ -70,7 +74,7 @@ enum com_tencent_qq {
         let reply = try JSONDecoder().decode(Response.self, from: data)
         guard reply.retcode == 0, let signed = reply.data?.url,
               var components = URLComponents(url: signed, resolvingAgainstBaseURL: false),
-              components.query != nil else { throw URLError(.badServerResponse) }
+              components.query?.isEmpty == false else { throw URLError(.badServerResponse) }
         components.query = nil
         guard components.url == url else { throw URLError(.badServerResponse) }
         return signed

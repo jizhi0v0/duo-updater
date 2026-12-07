@@ -170,7 +170,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
-- [x] [**钉钉**](com-alibaba-DingTalkMac.md) · `com.alibaba.DingTalkMac` — P · 官网正式版检测与签名 PKG · 2026-12-07
+- [x] [**钉钉**](com-alibaba-DingTalkMac.md) · `com.alibaba.DingTalkMac` — P+C · 官网正式版检测、签名 PKG 与 Mac 逐版日志 · 2026-12-07
 - [x] [**抖音**](com-bytedance-douyin-desktop.md) · `com.bytedance.douyin.desktop` — P · 官网正式版检测与 DMG · 2026-12-07
 - [x] [**剪映专业版**](com-lemon-lvpro.md) · `com.lemon.lvpro` — P+C · 官网正式版检测、DMG 与日志 · 2026-12-07
 - [x] [**企业微信**](com-tencent-WeWorkMac.md) · `com.tencent.WeWorkMac` — P+C · 官网正式版检测、DMG 与日志 · 2026-12-07

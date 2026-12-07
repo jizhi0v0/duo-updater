@@ -347,7 +347,8 @@ final class Downloader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
             try Task.checkCancellation()
             do {
                 try budget.beginAttempt()
-                let result = try await runAttempt(url: url, headers: headers, partial: partial)
+                let assetURL = try await com_tencent_qq.authorizedAssetURL(url, purpose: ledgerPurpose)
+                let result = try await runAttempt(url: assetURL, headers: headers, partial: partial)
                 let secs = Date().timeIntervalSince(started)
                 Log.install.notice(
                     "download ok: \(self.bytesDownloaded, privacy: .public) bytes transferred (\(keptBytes, privacy: .public) of them by an earlier attempt) in \(Int(secs), privacy: .public)s from \(Redactor.host(url), privacy: .public) (attempt \(attempt + 1, privacy: .public))")

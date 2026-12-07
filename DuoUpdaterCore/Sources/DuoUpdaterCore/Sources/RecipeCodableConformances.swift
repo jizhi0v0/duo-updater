@@ -976,7 +976,7 @@ extension OneClickGate: Codable {
 
 extension OneClickGate.Requirement: Codable {
     enum CodingKind: String, CaseIterable {
-        case installedVersion, migratedMajor, asarEntry, executableContains, executableLacks
+        case installedVersion, installedAt, migratedMajor, asarEntry, executableContains, executableLacks
         case privilegedHelperAbsent, woxDataOutsideBundle
     }
 
@@ -984,6 +984,7 @@ extension OneClickGate.Requirement: Codable {
         let (kind, c) = try RecipeCoding.taggedObject(CodingKind.self, in: decoder) {
             switch $0 {
             case .installedVersion: return ["pattern"]
+            case .installedAt: return ["path"]
             case .migratedMajor: return ["source", "firstMajor"]
             case .asarEntry: return ["path", "pattern"]
             case .executableContains, .executableLacks: return ["marker"]
@@ -994,6 +995,8 @@ extension OneClickGate.Requirement: Codable {
         switch kind {
         case .installedVersion:
             self = .installedVersion(pattern: try c.decode(String.self, forKey: .init("pattern")))
+        case .installedAt:
+            self = .installedAt(path: try c.decode(String.self, forKey: .init("path")))
         case .migratedMajor:
             self = .migratedMajor(
                 source: try c.decode(String.self, forKey: .init("source")),
@@ -1020,6 +1023,9 @@ extension OneClickGate.Requirement: Codable {
         case .installedVersion(let pattern):
             kind = .installedVersion
             try c.encode(pattern, forKey: .init("pattern"))
+        case .installedAt(let path):
+            kind = .installedAt
+            try c.encode(path, forKey: .init("path"))
         case .migratedMajor(let source, let firstMajor):
             kind = .migratedMajor
             try c.encode(source, forKey: .init("source"))

@@ -935,7 +935,7 @@ public struct VendorProbeSource: UpdateSource {
             var lastGone: (reachability: InstallURLReachability, host: String?)?
             var stop: (reachability: InstallURLReachability, host: String?)?
             for candidate in candidates.prefix(Self.publishedWalkLimit) {
-                guard let plan = try? await resolveInstall(spec, body: scope, version: candidate, bundleID: recipe.bundleID)
+                guard let plan = try? await resolveInstall(spec, body: scope, version: candidate)
                 else { continue }
                 let reachability = await installURLReachability(plan.url, spec: spec)
                 switch reachability {
@@ -1083,7 +1083,7 @@ public struct VendorProbeSource: UpdateSource {
             var resolved: (url: URL, checksum: String?)?
             var transient: TransientInstallURL?
             do {
-                resolved = try await resolveInstall(spec, body: scope, version: version, bundleID: recipe.bundleID)
+                resolved = try await resolveInstall(spec, body: scope, version: version)
             } catch let error as TransientInstallURL {
                 transient = error
             } catch {
@@ -1556,8 +1556,11 @@ public struct VendorProbeSource: UpdateSource {
     func installURLReachability(
         _ url: URL, spec: VendorInstallSpec
     ) async -> InstallURLReachability {
+        guard let requestURL = try? await com_tencent_qq.authorizedAssetURL(
+            url, session: session, purpose: .versionCheck)
+        else { return .transient(status: nil) }
         func request(_ method: String, range: Bool) -> URLRequest {
-            var request = URLRequest(url: url)
+            var request = URLRequest(url: requestURL)
             request.httpMethod = method
             request.timeoutInterval = 20
             request.cachePolicy = URLRequest.versionFeedCachePolicy
@@ -1841,7 +1844,7 @@ public struct VendorProbeSource: UpdateSource {
     /// Resolve an install spec into a concrete (url, checksum) pair. The body is
     /// the probe response we already fetched, reused for `bodyPattern` extraction.
     private func resolveInstall(
-        _ spec: VendorInstallSpec, body: String, version: String, bundleID: String
+        _ spec: VendorInstallSpec, body: String, version: String
     ) async throws -> (url: URL, checksum: String?)? {
         let checksum = spec.checksumPattern.flatMap {
             VendorProbeRecipe.extractVersion(from: body, pattern: $0)
@@ -1864,9 +1867,6 @@ public struct VendorProbeSource: UpdateSource {
             else { return nil }
             let decoded = spec.installerApp == nil ? raw : raw.replacingOccurrences(of: #"\/"#, with: "/")
             guard let url = URL(string: decoded) else { return nil }
-            if bundleID == com_tencent_qq.bundleID, resolvesInstallRedirects {
-                return (try await com_tencent_qq.signedDownloadURL(url, session: session), checksum)
-            }
             return (Self.preferHTTPS(url), checksum)
 
         case .bodyPatternLast(let pattern):

@@ -171,6 +171,7 @@ public struct ChangelogRecipe: Codable, Sendable {
     /// share one structure, so the entry/item patterns are written against that
     /// detail page exactly as for a direct-source recipe. Nil = `source` is the
     /// changelog page directly (the common case).
+    /// A literal `{version}` selects a specific release by the requested version.
     public let indexLinkPattern: String?
 
     /// When non-nil, the page to parse is not in the registry at all: it is the

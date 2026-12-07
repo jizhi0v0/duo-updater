@@ -11,7 +11,7 @@
 
 | 发行轨 | 检测 | 结构化日志 | 安装 |
 | --- | --- | --- | --- |
-| 官网正式版 | VendorProbe | 待取得官方版本日志 | 签名 PKG |
+| 官网正式版 | VendorProbe | ChangelogRecipe | 签名 PKG |
 
 ## 更新检测
 
@@ -19,15 +19,15 @@
 
 ## Changelog
 
-官网黑板报为在线文档，待确认可按 macOS 版本取到的公开日志。
+官网黑板报的公开索引按精确版本定位文档，再从正文提取明确支持 Mac 的功能分节与条目。索引可以先列出官网尚未分发的版本，例为当时的 9.0.15 和官网正式版 9.0.10。
 
 ## 一键安装
 
-官网 DMG 内含签名 PKG，走系统安装器路线。
+官网 DMG 内含签名 PKG，走系统安装器路线。Bom 的目标是 `/Applications/DingTalk.app`，厂商的 preinstall 会先删除该路径上的官网副本。只有这个固定位置的副本可交给系统安装器执行更新。
 
 ## 夜扫覆盖
 
-VendorProbe、安装包扫描使用 `vendor:com.alibaba.DingTalkMac:stable` 和 `install:vendor:com.alibaba.DingTalkMac:stable`。官网版本日志缺口保留。
+VendorProbe、安装包扫描使用 `vendor:com.alibaba.DingTalkMac:stable` 和 `install:vendor:com.alibaba.DingTalkMac:stable`。日志由 ChangelogRecipeRegistry 枚举，使用本次探针返回的正式版本定位。
 
 ## 历史与实测
 

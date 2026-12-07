@@ -255,11 +255,8 @@ public actor VendorInstaller {
                             onStage(.downloading(fraction: fraction))
                         }
                         defer { bytesDownloaded += downloader.bytesDownloaded }
-                        let url = patch?.url ?? downloadURL
-                        let asset = result.app.bundleID == com_tencent_qq.bundleID && remote.sourceName == "Vendor"
-                            ? try await com_tencent_qq.signedDownloadURL(url) : url
                         return try await downloader.download(
-                            asset, headers: remote.downloadHeaders)
+                            patch?.url ?? downloadURL, headers: remote.downloadHeaders)
                     }
                 }
             } catch InstallError.htmlInsteadOfArchive where patch != nil {

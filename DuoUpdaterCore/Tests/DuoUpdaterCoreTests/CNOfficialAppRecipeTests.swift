@@ -45,9 +45,19 @@ struct CNOfficialAppRecipeTests {
         // The live response adds sign and t to the requested URL. Values omitted.
         let reply = Data(#"{"retcode":0,"data":{"url":"\#(path)?sign=fixture&t=1"}}"#.utf8)
         let other = Data(#"{"retcode":0,"data":{"url":"\#(path.replacingOccurrences(of: "7.0.5", with: "7.0.3"))?sign=fixture&t=1"}}"#.utf8)
-        #expect(try com_tencent_qq.signedAsset(from: reply, for: original).path == original.path)
+        #expect(try com_tencent_qq.signedAsset(from: reply, for: original).absoluteString
+                == path + "?sign=fixture&t=1")
         #expect(throws: URLError.self) {
             try com_tencent_qq.signedAsset(from: other, for: original)
         }
+    }
+
+    @Test func dingTalkBlackboardResolvesTheVersionsOwnDocument() throws {
+        let index = #"\\\"nodeId\\\":\\\"A4Daj4d13NZoQ2LdfE0oKnmKJbX2Zda3\\\",\\\"title\\\":\\\"\\u9489\\u94899.0.15\\u7248\\u672c\\u65b0\\u529f\\u80fd\\u4ecb\\u7ecd\\\",\\\"nodeId\\\":\\\"N7dx2rn0JbZ943aOubxQEGOdJMGjLRb3\\\",\\\"title\\\":\\\"\\u9489\\u94899.0.10\\u7248\\u672c\\u65b0\\u529f\\u80fd\\u4ecb\\u7ecd\\\""#
+        let recipe = try #require(com_alibaba_DingTalkMac.set.changelogs.first)
+        let pattern = try #require(recipe.indexLinkPattern)
+        let page = ChangelogService.firstLink(
+            in: index, pattern: pattern, base: recipe.source, version: "9.0.10")
+        #expect(page?.lastPathComponent == "N7dx2rn0JbZ943aOubxQEGOdJMGjLRb3")
     }
 }

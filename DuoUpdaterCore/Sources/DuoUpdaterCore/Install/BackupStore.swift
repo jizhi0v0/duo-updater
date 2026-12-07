@@ -2981,15 +2981,16 @@ public enum BackupStore {
         }
     }
 
-    /// `CFBundleShortVersionString` of the app currently at `path`, or nil if it
-    /// isn't there or has no readable plist.
+    /// Product version of the app currently at `path`, when readable.
     private static func installedShortVersion(atPath path: String) -> String? {
-        let plist = BundleLayout.infoPlistURL(for: URL(fileURLWithPath: path))
+        let bundle = URL(fileURLWithPath: path)
+        let plist = BundleLayout.infoPlistURL(for: bundle)
         guard let data = try? Data(contentsOf: plist),
               let info = try? PropertyListSerialization.propertyList(
                 from: data, options: [], format: nil) as? [String: Any]
         else { return nil }
-        return info["CFBundleShortVersionString"] as? String
+        return FeishuBuild.version(in: bundle, bundleID: info["CFBundleIdentifier"] as? String)
+            ?? info["CFBundleShortVersionString"] as? String
     }
 
     /// Every stored backup with its size, newest first. Walks each directory to

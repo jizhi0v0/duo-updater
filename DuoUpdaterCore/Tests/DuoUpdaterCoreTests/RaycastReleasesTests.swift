@@ -142,6 +142,7 @@ private let raycastChangelogFixture = #"""
             "vendor:com.gitbutler.app:stable",
             "vendor:com.quark.desktop:stable",
             "vendor:com.bot.pc.doubao:stable",
+            "vendor:com.electron.lark:stable",
             "vendor:com.kingsoft.wpsoffice.mac:stable",
             "vendor:com.netease.163music:stable",
             "vendor:com.tencent.meeting:stable",

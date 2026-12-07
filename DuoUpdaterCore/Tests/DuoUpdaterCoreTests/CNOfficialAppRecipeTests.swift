@@ -53,7 +53,7 @@ struct CNOfficialAppRecipeTests {
     }
 
     @Test func dingTalkBlackboardResolvesTheVersionsOwnDocument() throws {
-        let index = #"\\\"nodeId\\\":\\\"A4Daj4d13NZoQ2LdfE0oKnmKJbX2Zda3\\\",\\\"title\\\":\\\"\\u9489\\u94899.0.15\\u7248\\u672c\\u65b0\\u529f\\u80fd\\u4ecb\\u7ecd\\\",\\\"nodeId\\\":\\\"N7dx2rn0JbZ943aOubxQEGOdJMGjLRb3\\\",\\\"title\\\":\\\"\\u9489\\u94899.0.10\\u7248\\u672c\\u65b0\\u529f\\u80fd\\u4ecb\\u7ecd\\\""#
+        let index = #"\\\"nodeId\\\":\\\"ZgpG2NdyVXrOE2Qmu5j9yMaO8MwvDqPk\\\",\\\"title\\\":\\\"\\u9489\\u94899.0.15\\u7248\\u672c\\u65b0\\u529f\\u80fd\\u4ecb\\u7ecd\\\",\\\"nodeId\\\":\\\"N7dx2rn0JbZ943aOubxQEGOdJMGjLRb3\\\",\\\"title\\\":\\\"\\u9489\\u94899.0.10\\u7248\\u672c\\u65b0\\u529f\\u80fd\\u4ecb\\u7ecd\\\""#
         let recipe = try #require(com_alibaba_DingTalkMac.set.changelogs.first)
         let pattern = try #require(recipe.indexLinkPattern)
         let page = ChangelogService.firstLink(

@@ -79,6 +79,7 @@ public enum AppRecipeIndex {
         com_bjango_istatmenus.set,
         com_BlueBubbles_BlueBubbles_Server.set,
         com_bombich_ccc.set,
+        com_bot_pc_doubao.set,
         com_bradenwong_whispering.set,
         com_brave_Browser.set,
         com_burakgon_openscreens.set,

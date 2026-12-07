@@ -176,6 +176,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**企业微信**](com-tencent-WeWorkMac.md) · `com.tencent.WeWorkMac` — P+C · 官网正式版检测、DMG 与日志 · 2026-12-07
 - [x] [**腾讯会议**](com-tencent-meeting.md) · `com.tencent.meeting` — P+C · 官网正式版检测、DMG 与日志 · 2026-12-07
 - [x] [**QQ**](com-tencent-qq.md) · `com.tencent.qq` — P+C · 官网正式版检测、DMG 与日志 · 2026-12-07
+- [x] [**豆包（Doubao）**](com-bot-pc-doubao.md) · `com.bot.pc.doubao` — P+C · 官网正式版 Apple Silicon DMG 与最新版本说明 · 2026-12-07
 - [x] [**CursorSense**](jp-plentycom-CursorSense-app.md) · `jp.plentycom.CursorSense.app` — P+C · 官网正式版 DMG 与逐版日志 · 2026-12-03
 - [x] [**Inkdrop**](info-pkpk-inkdrop.md) · `info.pkpk.inkdrop` — P+C · 官网正式版 ARM ZIP 与桌面版公告 · 2026-12-03
 - [x] [**Keyboard Maestro**](com-stairways-keyboardmaestro-editor.md) · `com.stairways.keyboardmaestro.editor` — P+C · 同付费大版本检测与日志 · 2026-12-03

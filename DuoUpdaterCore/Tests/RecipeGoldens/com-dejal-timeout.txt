@@ -10,6 +10,7 @@ probes[0].channel = .stable
 probes[0].variant? = "current"
 probes[0].hostRequirement? = struct VendorHostRequirement
 probes[0].hostRequirement?.minimumSystemVersion? = "26.0"
+probes[0].hostRequirement?.exactSystemMajor = nil
 probes[0].hostRequirement?.architectures = Array(count: 0)
 probes[0].installedVersionPattern = nil
 probes[0].buildLineage = nil

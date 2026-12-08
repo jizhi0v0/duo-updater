@@ -118,6 +118,10 @@ private let raycastChangelogFixture = #"""
             "vendor:com.raycast.macos:stable:v2",
             // Time Out: the current line requires Tahoe. The older probe serves pre-Tahoe hosts.
             "vendor:com.dejal.timeout:stable:current",
+            // OnyX distributes a distinct package for each macOS major.
+            "vendor:com.titanium.OnyX:stable:macos-15",
+            "vendor:com.titanium.OnyX:stable:macos-26",
+            "vendor:com.titanium.OnyX:stable:macos-27",
             // WorkBuddy: one recipe per architecture per site, so the install URL
             // can never be the other architecture's zip.
             "vendor:com.workbuddy.workbuddy-ai:stable:arm64",
@@ -334,14 +338,16 @@ private let raycastChangelogFixture = #"""
     /// MagicQuit has a website archive and a separate line of tagged releases.
     /// Keyboard Maestro keeps three licensed generations with their own histories.
     /// Aside has the 1.x Markdown archive and the 2.0+ release articles.
+    /// SmartGit and OnyX scope the logs to the series the vendor documents.
     @Test func versionScopingIsANoOpForRecipesWithoutAWindow() {
         let windowed = ChangelogRecipeRegistry.recipes.filter(\.declaresVersionWindow)
         #expect(Set(windowed.map { $0.bundleID.lowercased() })
                 == ["com.raycast.macos", "org.audacityteam.audacity", "com.bombich.ccc",
                     "com.surteesstudios.bartender", "org.krita",
                     "com.scootersoftware.beyondcompare", "com.magicquit",
-                    "com.stairways.keyboardmaestro.editor", "at.studio.asidebrowser"])
-        #expect(windowed.count == 20)
+                    "com.stairways.keyboardmaestro.editor", "at.studio.asidebrowser",
+                    "com.syntevo.smartgit", "com.titanium.onyx"])
+        #expect(windowed.count == 22)
 
         for recipe in ChangelogRecipeRegistry.recipes where !recipe.declaresVersionWindow {
             // Every bundle id whose group has no window resolves to the same recipe

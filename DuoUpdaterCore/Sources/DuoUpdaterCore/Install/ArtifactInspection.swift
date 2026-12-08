@@ -213,7 +213,7 @@ public enum ArtifactInspection {
                 } else {
                     try SignatureVerifier.verifyCodeSignature(appAt: app)
                 }
-                try VendorInstaller.verifyOfferedPackageVersion(
+                try VendorInstaller.verifyOfferedPackage(
                     app: app, remote: remote, expectedBundleID: expectedBundleID)
                 try SignatureVerifier.verifyOfferedSparkleBuild(downloadedApp: app, remote: remote)
                 let identity = try identity(of: app)

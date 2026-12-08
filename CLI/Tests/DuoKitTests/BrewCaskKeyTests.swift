@@ -157,4 +157,14 @@ import DuoUpdaterCore
             casks: { _ in [CaskFacts(token: "librewolf", version: "157.0,1",
                                      autoUpdates: false, matchedByAppFilename: true)] }) != nil)
     }
+
+    @Test func exactOSRecipesCompareAgainstTheSameCaskVariation() async throws {
+        let recipe = try #require(VendorProbeRegistry.recipes.first {
+            $0.bundleID == "com.titanium.OnyX" && $0.hostRequirement?.exactSystemMajor == 15
+        })
+        #expect(await Verify.brewComplaint(for: recipe, version: "4.8.5", referenceOS: "27.2",
+            casks: { _ in [CaskFacts(token: "onyx", version: "5.1.3", autoUpdates: false)] }) == nil)
+        #expect(await Verify.brewComplaint(for: recipe, version: "4.8.4", referenceOS: "15.7.2",
+            casks: { _ in [CaskFacts(token: "onyx", version: "4.9.0", autoUpdates: false)] }) != nil)
+    }
 }

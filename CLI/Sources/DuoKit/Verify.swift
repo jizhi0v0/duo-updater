@@ -1216,8 +1216,16 @@ public enum Verify {
     static func brewComplaint(
         for recipe: some BrewCrossChecked, version: String,
         publishedAt: Date? = nil, now: Date = Date(),
+        referenceOS: String = HostOS.numericVersion(),
         casks lookup: @Sendable (String) async -> [CaskFacts] = liveCasks
     ) async -> String? {
+        // The catalogue has already selected its variation for the runner's
+        // macOS. The vendor sweep also checks exact-OS recipes for other Macs.
+        if let vendor = recipe as? VendorProbeRecipe,
+           let major = vendor.hostRequirement?.exactSystemMajor,
+           VersionComparator.majorComponent(referenceOS) != major {
+            return nil
+        }
         let casks = await lookup(recipe.bundleID)
         guard let pick = caskIndex(for: recipe.channel, amongTokens: casks.map(\.token)),
               case let cask = casks[pick],

@@ -496,11 +496,24 @@ public actor VendorInstaller {
         let stagedApp = newApp
         let expectedBundleID = result.app.recipeBundleID
         let archiveAlone = try await offCooperativePool {
-            try Self.verifyOfferedPackageVersion(
+            try Self.verifyOfferedPackage(
                 app: stagedApp, remote: remote, expectedBundleID: expectedBundleID)
             return SignatureVerifier.originRestsOnArchiveAlone(trust: finalTrust, installedApp: installedApp)
         }
         return (newApp, stagedCheck, archiveAlone)
+    }
+
+    /// Check the edition and exact version against the same signed payload
+    /// in both a real install and the nightly artifact sweep.
+    static func verifyOfferedPackage(
+        app: URL, remote: RemoteVersion, expectedBundleID: String?
+    ) throws {
+        if OneClickGateRegistry.lacksVendorBundleExecutable(
+            for: expectedBundleID, offering: remote, in: app
+        ) {
+            throw InstallError.packageEditionMismatch
+        }
+        try verifyOfferedPackageVersion(app: app, remote: remote, expectedBundleID: expectedBundleID)
     }
 
     /// Match each published version field against the signed payload.

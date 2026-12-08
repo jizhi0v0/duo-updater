@@ -1795,6 +1795,8 @@ public struct VendorProbeSource: UpdateSource {
                 || recipe.bundleID == com_stairways_keyboardmaestro_editor.bundleID
                 || recipe.bundleID == com_omnigroup_OmniDiskSweeper.bundleID
                 || recipe.bundleID == com_jinghaoshe_qspace_pro.bundleID
+                || recipe.bundleID == com_titanium_OnyX.bundleID
+                || recipe.bundleID == com_syntevo_smartgit.bundleID
         }
         let marketingMatchesBundle = bundle != nil || requiresExactPackageVersion
             || (recipe.bundleID == net_xmind_vana_app.bundleID && display != nil)

@@ -88,6 +88,9 @@ private let hbuilderXCodeSpanFixture = #"""
         let source = recipe.source
         if source.path.hasSuffix(".md") || source.path.hasSuffix(".mdx") { return true }
         if source.host == "cdn.getmoshi.app" && source.path.hasSuffix("/latest/manifest.json") { return true }
+        if source.host == "www.smartgit.dev", source.path == "/changelogs/changelog-26.2.txt" {
+            return true
+        }
         if source.host == "www.git-tower.com",
            ["/updates/tower3-mac/stable/releases", "/updates/tower3-mac/beta/releases"].contains(source.path) {
             return true

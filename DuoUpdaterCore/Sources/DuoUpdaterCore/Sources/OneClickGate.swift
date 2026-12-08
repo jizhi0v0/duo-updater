@@ -68,6 +68,9 @@ public struct OneClickGate: Sendable {
         /// closed the same way: an empty marker, or anything that keeps the
         /// whole executable from being read, is not admitted.
         case executableLacks(marker: String)
+        /// An executable bundled at this app-relative path identifies the
+        /// edition of the copy eligible for a direct vendor bundle swap.
+        case vendorBundleExecutable(path: String)
         /// An SMJobBless tool must be absent. A bundle swap cannot update a
         /// separately installed tool or its launch daemon.
         case privilegedHelperAbsent(label: String)
@@ -128,11 +131,20 @@ public struct OneClickGate: Sendable {
             return ExecutableMarker.presence(marker, inMainExecutableOf: app.path, fresh: fresh) == .present
         case .executableLacks(let marker):
             return ExecutableMarker.presence(marker, inMainExecutableOf: app.path, fresh: fresh) == .absent
+        case .vendorBundleExecutable(let path):
+            guard remote?.sourceName == VendorProbeSource.sourceName else { return true }
+            return Self.hasExecutable(path, in: app.path)
         case .privilegedHelperAbsent(let label):
             return Self.privilegedHelperIsAbsent(label: label)
         case .woxDataOutsideBundle:
             return WoxChannel.canReplaceBundle(app.path)
         }
+    }
+
+    fileprivate static func hasExecutable(_ path: String, in bundle: URL) -> Bool {
+        let file = bundle.appendingPathComponent(path)
+        let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isExecutableKey])
+        return values?.isRegularFile == true && values?.isExecutable == true
     }
 
     static func privilegedHelperIsAbsent(
@@ -318,7 +330,7 @@ public enum OneClickGateRegistry {
         let identity = offerIdentity(remote)
         for gate in candidates where gate.applies(toOffer: identity) {
             switch gate.requirement {
-            case .installedAt, .privilegedHelperAbsent, .woxDataOutsideBundle:
+            case .installedAt, .privilegedHelperAbsent, .woxDataOutsideBundle, .vendorBundleExecutable:
                 if !gate.admits(app, offering: remote) {
                     return Withheld(appName: app.name, reason: gate.reason)
                 }
@@ -368,8 +380,25 @@ public enum OneClickGateRegistry {
             switch gate.requirement {
             case .executableContains(let marker): return PackageMarker(marker: marker, present: true)
             case .executableLacks(let marker): return PackageMarker(marker: marker, present: false)
-            case .installedVersion, .installedAt, .migratedMajor, .asarEntry, .privilegedHelperAbsent, .woxDataOutsideBundle: return nil
+            case .installedVersion, .installedAt, .migratedMajor, .asarEntry,
+                 .privilegedHelperAbsent, .woxDataOutsideBundle, .vendorBundleExecutable: return nil
             }
+        }
+    }
+
+    /// A vendor swap must preserve the edition in the downloaded bundle too.
+    static func lacksVendorBundleExecutable(
+        for bundleID: String?, offering remote: RemoteVersion, in bundle: URL
+    ) -> Bool {
+        guard remote.sourceName == VendorProbeSource.sourceName,
+              let id = bundleID?.lowercased(), let candidates = byBundleID[id]
+        else { return false }
+        let identity = offerIdentity(remote)
+        return candidates.contains { gate in
+            guard gate.applies(toOffer: identity),
+                  case .vendorBundleExecutable(let path) = gate.requirement
+            else { return false }
+            return !OneClickGate.hasExecutable(path, in: bundle)
         }
     }
 

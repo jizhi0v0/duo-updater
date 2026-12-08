@@ -19,5 +19,11 @@ enum com_literatureandlatte_scapple {
                 headingPattern: #"<h[2-6]\b[^>]*>(?<heading>.*?)</h[2-6]>"#,
                 feedPagePattern:
                     #"^https://www\.literatureandlatte\.com/(?:updates/mac-scapple/notes|downloads/scapple)/[0-9]+(?:_[0-9]+)+\.html$"#),
+        ],
+        supersededFeeds: [
+            "com.literatureandlatte.scapple": SparkleFeedCatalog.SupersededFeed(
+                declared: URL(string: "http://www.literatureandlatte.com/downloads/scapple/scapple.xml")!,
+                live: URL(string: "https://www.literatureandlatte.com/downloads/scapple/scapple.xml")!,
+                justification: .declaredFeedUsesHTTP),
         ])
 }

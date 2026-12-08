@@ -103,7 +103,7 @@ extension Verify {
     }
 
     /// The network half: read the address the catalog hands out, plus — for a
-    /// superseding entry — the dead address it overrides, and hand both to
+    /// superseding entry with an HTTPS predecessor — the address it overrides, and hand both to
     /// `classifyFeed`. Decides nothing itself.
     private static func probe(
         _ entry: SparkleFeedCatalog.VerificationCase, source: SparkleAppcastSource,
@@ -112,7 +112,7 @@ extension Verify {
         let started = Date()
         let live = await read(
             entry.feed, bundleID: entry.bundleID, resolution: entry.resolution, source: source)
-        // Two requests for a superseding entry, one for a fill-in. The second is
+        // For a version-lag replacement, the second request is
         // what makes the entry's own expiry condition mechanical rather than a
         // note in a comment: it is only justified for as long as the address it
         // overrides is genuinely behind.
@@ -123,7 +123,8 @@ extension Verify {
         // that is down — the one moment it should be asking for less, not more.
         var declared: FeedObservation.Fetch?
         var requestsSpent = 1
-        if let deadAddress = entry.declared, case .read = live {
+        if entry.supersessionJustification != .declaredFeedUsesHTTP,
+           let deadAddress = entry.declared, case .read = live {
             declared = await read(deadAddress, bundleID: entry.bundleID, source: source)
             requestsSpent += 1
         }
@@ -269,7 +270,8 @@ extension Verify {
         // justified while the address it overrides is behind the one it points
         // at. When the declared address now serves a different product, these
         // versions belong to separate sequences and this comparison has no
-        // meaning; the explicit justification skips only this check.
+        // meaning. A transport upgrade serves the same feed over HTTPS, so
+        // equal version sequences are expected there.
         //
         // An empty dead side is NOT that condition failing — it is the condition
         // at its strongest. A dead address that has stopped offering anything a
@@ -285,7 +287,7 @@ extension Verify {
         // naming only a marketing string. `VersionComparator` refuses to cross
         // those namespaces, and "we can no longer show this entry is justified"
         // is worth being told however it became true.
-        if entry.supersessionJustification != .declaredFeedServesDifferentProduct,
+        if (entry.supersessionJustification ?? .versionLag) == .versionLag,
            case .read(let dead)? = observation.declared {
             let liveSide = VersionSide(marketing: marketing, build: live.headBuildVersion)
             let deadSide = VersionSide(

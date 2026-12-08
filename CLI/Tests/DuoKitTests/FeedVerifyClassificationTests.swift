@@ -20,7 +20,7 @@ import Foundation
     }
 
     private func supersededEntry() throws -> SparkleFeedCatalog.VerificationCase {
-        try #require(SparkleFeedCatalog.verificationCases.first { $0.kind == .superseded },
+        try #require(SparkleFeedCatalog.verificationCases.first { $0.supersessionJustification == .versionLag },
                      "the catalog no longer has a superseding entry to test against")
     }
 
@@ -242,6 +242,19 @@ import Foundation
                 $0.hasPrefix("supersededAddressIsNoLongerBehind")
             }, Comment(rawValue: declaredVersion))
         }
+    }
+
+    @Test func aTransportUpgradeAcceptsTheSameReleaseOverHTTPS() throws {
+        let entry = try #require(SparkleFeedCatalog.verificationCases.first {
+            $0.bundleID == "com.literatureandlatte.scapple"
+        })
+        let declared = try #require(entry.declared)
+        #expect(declared.absoluteString == "http://www.literatureandlatte.com/downloads/scapple/scapple.xml")
+        #expect(entry.feed.absoluteString == "https://www.literatureandlatte.com/downloads/scapple/scapple.xml")
+        let feed = healthy(short: "1.5.5", build: "16427")
+        let verdict = Verify.classifyFeed(entry, FeedObservation(live: .read(feed), declared: .read(feed)))
+        #expect(verdict.status == .ok)
+        #expect(verdict.version == "1.5.5")
     }
 
     /// Product separation exempts only the version comparison. The live Box

@@ -36,7 +36,9 @@ import Network
         private let queue = DispatchQueue(label: "RecipeVerificationStub")
         let port: UInt16
 
-        init(status: Int = 200, body: String, contentType: String = "application/json") throws {
+        init(
+            status: Int = 200, body: String, contentType: String = "application/json", location: String? = nil
+        ) throws {
             let listener = try NWListener(using: .tcp, on: .any)
             self.listener = listener
             let queue = self.queue
@@ -47,6 +49,7 @@ import Network
                     let payload = Data(body.utf8)
                     var header = "HTTP/1.1 \(status) \(status == 200 ? "OK" : "Error")\r\n"
                     header += "Content-Type: \(contentType)\r\n"
+                    if let location { header += "Location: \(location)\r\n" }
                     header += "Content-Length: \(payload.count)\r\n"
                     header += "Connection: close\r\n\r\n"
                     conn.send(

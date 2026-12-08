@@ -297,6 +297,7 @@ public enum AppRecipeIndex {
         com_tclementdev_timemachineeditor_application.set,
         com_tdesktop_Telegram.set,
         com_tencent_codebuddycn.set,
+        com_tencent_Foxmail.set,
         com_tencent_inputmethod_wetype.set,
         com_tencent_meeting.set,
         com_tencent_qq.set,

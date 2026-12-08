@@ -150,12 +150,14 @@ queries reuse a snapshot when the effective APT configuration, dpkg state and
 relevant APT files agree. A repository reaching `Valid-Until` invalidates a
 cached check. Cache hits keep the original `checkedAt`. Older builds, ordinary
 standalone commands and managed installs without a writable cache use live reads.
+A check also uses a live read when APT gives `apt-get` or `apt-cache` its own
+path overrides.
 
 ### Bundling a verified build
 
 `App/LinuxCLI` is an Xcode folder resource covered by the app signature. The
-initial six archives are the exact artifacts from [run 48030599976](https://github.com/jizhi0v0/duo-updater/actions/runs/48030599976)
-at commit `e58ae892e0204b889797ed4dd9e9a8ec177d313b`. For a later verified build,
+six bundled 0.2.0 archives are the exact artifacts from [run 48059247474](https://github.com/jizhi0v0/duo-updater/actions/runs/48059247474)
+at commit `ecc013b0503a891cfcd05f81ae61d53cc047625a`. For a later verified build,
 replace the selected archives and update their manifest entries together.
 Record the ABI, product version, channel and source commit, and compute
 `size` and `sha256` over the extracted ELF. The App channel and remote CLI

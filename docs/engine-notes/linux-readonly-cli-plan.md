@@ -129,7 +129,7 @@ VPS 按 ELF 摘要复用托管构建，支持缓存的构建也在同一 SSH 账
 | C · App 内置 | 工作台选择设备、展示版本和结果，正式打包清单 | 已签名 App 在离线可达的局域网部署对应 ELF；stable/nightly App 分别执行各自清单指定的 ELF；两台设备同名包互不覆盖 |
 | C2 · 两台 Mac 并存 | 开发机和 mini 直连同一 VPS 账户 | 并发查询分别执行各自绑定的 ELF；升级一端后另一端仍执行原构建；同摘要再次查询免上传 |
 | C3 · VPS 共享查询结果 | 通过现有 SSH 入口复用同一 VPS 账户的有效快照，按现有检查频率更新 **Updates** | 工作台关闭时仍按期检查，手动模式只响应手动刷新，SSH 失败时本机 CLI 正常完成。两台 Mac 同时刷新同一操作只触发一次计算，`list` 的包记录一致，`check` 保留原始 `checkedAt`。更改 dpkg 状态、APT 索引或 pin 后重新计算，覆盖仓库过期、查询失败、跨构建不兼容和缓存目录不可写 |
-| D · 第二后端 | 用另一种包管理器验证查询边界 | 对照本机工具的结果；前端无发行版专属连接或版本比较逻辑 |
+| D · Remote 分组与第二后端 | [按来源汇总 Remote，并以 Fedora/DNF5 验证多来源契约](#d-remote-分组与第二个查询后端) | 旧 APT 路径继续可用，真实 Fedora 对照系统工具，Remote 共用列表和刷新路径 |
 | E · 可选远端接管 | 独立提案定义授权主体、目标包、计划、确认、执行与审计 | 设备端分别授权读取、管理 CLI 和修改系统包；写操作用请求 ID 查询终态，失联显示待核实，禁止盲目重放；执行前重新验证包状态及权限 |
 
 E 的系统包写权限和提权代理需另行评审。授予读取权限的旧客户端、SSH 可达性或设备上报的 capabilities 均不能授权写入。升级托管 CLI 可切换回原二进制；系统包事务的恢复由具体包管理器定义，不能承诺通用回滚。
@@ -151,3 +151,30 @@ E 的系统包写权限和提权代理需另行评审。授予读取权限的旧
 - [Linux CLI CI](https://github.com/jizhi0v0/duo-updater/actions/runs/48059247474) 在 `ecc013b05` 通过 6 个架构的 26 个发行版组合，App 随附该次产物。另以 Ubuntu 24.04 隔离数据验证 pin 和索引改动、Release 有效期跨越、失败保留上次缓存，以及不可写目录降级。
 - macOS 27.2 Apple Silicon VM 和 macOS 26.7 Mac mini 并发直连同一 DMIT 普通账户，使用签名验证包内的 x86_64 CI 构建。两份 list 的 568 条包记录一致，check 字节一致，共用 `2026-12-08T12:35:01.220406050Z`，6 个软件源覆盖完整，0 个更新候选。CI 集成测试用实际 dpkg 调用次数验证每次冷缓存只有一次计算。0.1.0 仍可并存并返回各自的实时检查时间。
 - mini 和 VM 的签名 App 都验证了手动模式不发起后台查询，以及工作台关闭时按 5 分钟设置启动后台检查并生成 VPS 快照。VM 的验证包隔离了钥匙串名称，并在配置一个不可达 SSH 目标的同一轮完成了 52 个本机 CLI 工具的检查流程。mini 也实测并发 SSH 失败时，本机 Codex 版本检查正常完成。
+
+## D. Remote 分组与第二个查询后端
+
+### 接手基线
+
+`121dab278` 已交付顶层 Remote 页签、逐主机查询、显式同步托管 ELF 和 APT 快照缓存。另有一次手动刷新并行查询 Installed 和 Updates 的本地试用改动，已经在两台 Mac 安装，并通过隔离 SSH 验证。该改动仍在本地工作树，本分支上的 D 方案提交只包含计划。接手时先核对工作树中的 [`RemoteLinuxWorkbenchModel.refresh`](../../App/Sources/RemoteLinuxWorkbench.swift) 和 [`RemoteLinuxClient.queryManaged`](../../DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/RemoteLinuxClient.swift)，有原型时沿用其一次认证和握手、各操作完成即发布的流程。后台继续只做 `check`。
+
+### D1 · 用现有 APT 数据交付分组
+
+- 保留 **Remote** 与本机 **CLI** 同级。Remote 默认按软件来源汇总，提供「全部主机」和单主机筛选。每行标明主机，同名条目各自保留。已安装项和更新候选合并在同一列表，候选显示在对应条目上，并沿用 CLI 的更新优先排序、搜索和详情交互。合并时采用来源定义的条目 ID，`check` 返回而当前 `list` 快照尚未包含的候选也可显示。
+- 对照 [`WorkbenchWindowView.cliEntries` 和 `cliListView`](../../App/Sources/WorkbenchWindowView.swift)，复用 [`SidebarList`](../../App/Sources/SidebarList.swift) 和 [`HomebrewGroupHeader`](../../App/Sources/HomebrewGroupHeader.swift) 的折叠、选择和滚动行为。现有 APT 返回已足够交付这一阶段。主机添加、SSH 别名、身份文件、主机身份验证和显式同步放在主机配置，沿用现有设备记录。
+- 刷新所选主机范围，每台主机独立执行和报错。读失败时保留最近成功结果及时间。「未发现更新」要求当前范围内支持检查的来源都已成功完成，且候选总数为零。权限问题、缺索引和暂不支持检查的来源有各自的状态。
+
+### D2 · 由远端报告查询来源
+
+- 在 [`LinuxPackageProtocol.swift`](../../DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/LinuxPackageProtocol.swift) 和 [`LinuxCLI/src/main.rs`](../../LinuxCLI/src/main.rs) 约定带版本的来源目录。远端 CLI 报告当前账户下已探测且受支持的来源、稳定的来源 ID、用于展示的分组、各操作及其 schema。Mac 按分组汇总，主机仍是认证、刷新和错误隔离的单位。
+- 新查询按来源定向，例如 `list|check --source <id> --json --schema 2`。响应注明来源和操作。工作台行键使用设备 UUID、来源 ID 和来源内的条目 ID，快照按设备、来源、操作保存并绑定经过验证的 SSH 主机密钥和账户。各来源负责识别条目、比较版本和选择候选，共享协议只表达名称、已安装版本、候选版本和检查完整性等可共用的语义。APT 的 pin、Release 和索引证据留在 APT 格式中。
+- Swift 客户端先支持旧 APT 和新来源目录。保留握手 v1、明确识别的 0.1.0，以及 APT 无来源选择器的命令和 schema 1。按来源公布 `list` 和 `check` 能力，只支持 `list` 的来源仍可显示清单。手动刷新复用一条认证连接并逐项发布，来源或操作失败时只影响对应结果。继续保留远端 `checkedAt` 和本机 `receivedAt`。
+- [`cache.rs`](../../LinuxCLI/src/cache.rs) 继续执行 APT 输入指纹和过期规则。多来源的缓存区分 ELF、来源、操作和 schema，只有能够可靠核验本机查询输入和有效期的来源才复用快照。
+
+### D3 · 在 Fedora/DNF5 上验证第二个来源
+
+- [`RemoteLinuxClient.selectedBuild`](../../DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/RemoteLinuxClient.swift) 目前把 `dpkg --print-architecture` 作为 ABI 探测的一部分。将启动探测与包管理器分开。先使用经过实机验证的 Linux 用户态架构证据匹配签名清单中的 ELF，保留现有受支持的 64 位内核配 32 位用户态组合，再由启动后的 CLI 探测来源。显式同步仍绑定主机身份、账户和构建摘要。
+- 先在真实 Fedora 上采集已装 RPM、本地仓库缓存的候选和缓存缺失样本，据此提取 APT、DNF 共用的最小查询入口。DNF 保留 RPM epoch、release 和架构，同名同架构的并存版本各有条目 ID。以普通用户离线对照系统工具，确认查询前后的包数据库及系统包管理器缓存一致。指向受支持 DNF 实现的 `yum` 归同一来源。经典 Yum 和 DNF4 按自己的实测结果分别声明支持。[Red Hat 的 Yum 兼容说明](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/managing_software_with_the_dnf_tool/con_software-management-tools-in-red-hat-enterprise-linux-9_managing-software-with-the-dnf-tool)
+- Rust 写端和 Swift 读端共用样本。放行至少覆盖真实 Debian/APT 与 Fedora/DNF5、同主机多来源、跨主机同名条目、仅支持 `list`、无共同 schema、截断、一个查询失败时另一项照常发布，以及后台只检查更新。以窄侧栏和搜索验证分组、主机标识与键盘选择。
+
+远端 Homebrew 和手装工具各自接入已经验证的发现方式和版本来源后，即可复用同一套分组。D 的交付范围为已安装清单和可用更新检查。

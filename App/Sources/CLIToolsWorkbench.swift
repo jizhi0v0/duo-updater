@@ -1074,9 +1074,14 @@ struct CLIToolDetailPane: View {
     private var updateValue: some View {
         if let command = status.oneClick {
             VStack(alignment: .leading, spacing: 6) {
-                // Exactly what the Update button runs, so nothing about it is a surprise.
-                Text(verbatim: command.display)
-                    .font(.system(.body, design: .monospaced))
+                if command.executable == "duo", command.arguments.first == "install" {
+                    // The button calls the provider directly. This is its terminal entry point.
+                    Text("Terminal alternative (requires the duo CLI)")
+                    manualCommandBox(command.display)
+                } else {
+                    Text(verbatim: command.display)
+                        .font(.system(.body, design: .monospaced))
+                }
                 if let caution = CLIToolPresentation.caution(status) {
                     Text(verbatim: caution)
                         .font(.callout)

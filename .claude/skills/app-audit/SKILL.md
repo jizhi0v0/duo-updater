@@ -24,10 +24,14 @@ When any of the three cannot be done, state which one and why.
 - **Standalone CLI:** also check its row icon in `CLIToolIcon` and
   `Assets.xcassets/CLILogos` (vendor mark if suitable, else a specific SF
   Symbol) and verify the rendered icon in the CLI workbench.
-  For one-click updates, check whether the vendor provides a self-update
-  command and record why the integration chose its update route. When checking
-  the outdated row in Workbench, trace what **Update** invokes and verify that
-  an equivalent terminal command such as `duo install` is shown as optional.
+  For one-click updates, verify the vendor's documented terminal command and
+  its side effects against the upstream script or implementation. Trace what
+  Workbench's **Update** invokes and record why the integration chose that
+  route. Use `oneClick` for the terminal command users can copy. Never invent
+  a `duo install` command for that field. If the vendor has no standalone
+  terminal command, leave `oneClick` empty. For in-process updates from an
+  official release archive, set `updatesFromReleaseArchive` so Workbench can
+  show that route whether or not a terminal command is available.
 - **Nightly coverage:** for any implementation PR, monitoring or an evidenced
   gap is required in the **same PR** — read
   [nightly coverage acceptance](../fragile-recipe/references/nightly-coverage.md)

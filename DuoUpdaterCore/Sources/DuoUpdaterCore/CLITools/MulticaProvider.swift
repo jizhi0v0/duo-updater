@@ -62,10 +62,12 @@ public struct MulticaProvider: CLIToolProvider {
         _ install: MulticaInstall, published: Result<MulticaRelease.Published, any Error>?, usage: CLIToolUsage?
     ) -> CLIToolStatus {
         func verdict(_ state: CLIToolState, latest: String? = nil, oneClick: CLIToolCommand? = nil,
-                     withheld: CLIToolWithheld? = nil, note: String? = nil) -> CLIToolStatus {
+                     withheld: CLIToolWithheld? = nil, note: String? = nil,
+                     updatesFromReleaseArchive: Bool = false) -> CLIToolStatus {
             CLIToolStatus(
                 kind: .multica, path: install.path, installedVersion: install.version, latestVersion: latest,
-                channel: nil, state: state, oneClick: oneClick, withheld: withheld, note: note, detail: .multica(install))
+                channel: nil, state: state, oneClick: oneClick, withheld: withheld, note: note, detail: .multica(install),
+                updatesFromReleaseArchive: updatesFromReleaseArchive)
         }
 
         guard let installed = install.version, MulticaRelease.isVersion(installed), let published else {
@@ -103,10 +105,11 @@ public struct MulticaProvider: CLIToolProvider {
             return verdict(.updateAvailable, latest: latest.version, withheld: .unsupportedInstaller,
                            note: "Multica’s executable or installation directory cannot be updated by this user.")
         }
-        let quotedPath = NvmCheck.shellQuoted(install.path)
-        let command = CLIToolCommand(executable: "duo", arguments: ["install", install.path], pathPrefix: nil,
-                                     shellLine: "duo install " + quotedPath)
-        return verdict(.updateAvailable, latest: latest.version, oneClick: command)
+        // The CLI first registered the update subcommand in v0.2.0.
+        let command = VersionComparator.isNewer("0.2.0", than: installed) ? nil : CLIToolCommand(
+            executable: install.path, arguments: ["update"], pathPrefix: nil,
+            shellLine: NvmCheck.shellQuoted(install.path) + " update")
+        return verdict(.updateAvailable, latest: latest.version, oneClick: command, updatesFromReleaseArchive: true)
     }
 
     public func releaseNotes(for status: CLIToolStatus, force: Bool) async throws -> Changelog {
@@ -130,7 +133,7 @@ public struct MulticaProvider: CLIToolProvider {
     public func update(
         _ status: CLIToolStatus, progress: @escaping @Sendable (String) -> Void
     ) async -> CLIToolUpdateOutcome {
-        guard status.kind == .multica, status.oneClick != nil, status.state == .updateAvailable,
+        guard status.kind == .multica, status.canUpdate, status.state == .updateAvailable,
               case .multica(let installed) = status.detail, status.path == installed.path,
               status.installedVersion == installed.version, installed.canReplace,
               let before = installed.version, let after = status.latestVersion,

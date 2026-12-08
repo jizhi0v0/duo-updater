@@ -188,7 +188,7 @@ struct MulticaTests {
                                           usage: { _ in [:] }).check()
         let linked = try #require(report.statuses.first)
         #expect(report.statuses.map(\.path) == [source.path])
-        #expect(linked.oneClick == nil)
+        #expect(!linked.canUpdate)
         #expect(linked.manualCommand == nil)
         #expect(linked.withheld == .unsupportedInstaller)
 
@@ -205,8 +205,8 @@ struct MulticaTests {
         try fixture.write(old, to: fixture.executable)
         let provider = try await fixture.provider(old: fixture.archive(old), new: fixture.archive(new))
         let status = try #require(await provider.check().statuses.first)
-        #expect(status.oneClick?.executable == "duo")
-        #expect(status.oneClick?.arguments == ["install", fixture.executable.path])
+        #expect(status.oneClick == nil)
+        #expect(status.joinsUpdateAll)
         #expect(status.latestVersion == after)
         let notes = try await provider.releaseNotes(for: status, force: true)
         #expect(notes.entries.map(\.version) == [after])
@@ -246,7 +246,7 @@ struct MulticaTests {
         let readOnly = try #require(await provider.check().statuses.first)
         #expect(readOnly.state == .updateAvailable)
         #expect(readOnly.withheld == .unsupportedInstaller)
-        #expect(readOnly.oneClick == nil)
+        #expect(!readOnly.canUpdate)
         #expect(readOnly.commandToCopy == nil)
 
         let incomplete = try fixture.release(after, assets: [archive])
@@ -254,7 +254,7 @@ struct MulticaTests {
                                          usage: { _ in [:] })
         let missingManifest = try #require(await badRelease.check().statuses.first)
         #expect(missingManifest.withheld == .unverified)
-        #expect(missingManifest.oneClick == nil)
+        #expect(!missingManifest.canUpdate)
         #expect(missingManifest.commandToCopy == nil)
     }
 
@@ -277,7 +277,7 @@ struct MulticaTests {
                                                   failsDigest: rejection == .checksum,
                                                   staleMetadata: rejection == .mismatchedMetadata)
         let status = try #require(await provider.check().statuses.first)
-        #expect(status.oneClick != nil)
+        #expect(status.canUpdate)
         let result = await provider.update(status, progress: { _ in })
         guard case .failed(let message, _) = result else { Issue.record("Unexpected outcome \(result)"); return }
         switch rejection {
@@ -303,7 +303,7 @@ struct MulticaTests {
                 return Dictionary(uniqueKeysWithValues: targets.map { ($0, .init(current: [123], stale: [])) })
             })
         let status = try #require(await provider.check().statuses.first)
-        #expect(status.oneClick != nil)
+        #expect(status.canUpdate)
         #expect(await provider.update(status, progress: { _ in }) == .busy(MulticaProvider.busyMessage))
         #expect(await provider.check().statuses.first?.withheld == .busy)
         #expect(try Data(contentsOf: fixture.executable) == old)

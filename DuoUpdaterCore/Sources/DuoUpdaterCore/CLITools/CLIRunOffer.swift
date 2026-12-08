@@ -109,7 +109,7 @@ extension CLIRunOffer {
     ) -> Lane {
         // Offered as checked: what the row shows, held back by the GitHub
         // pause or not (as `atTurn`'s `heldByPause` reads it).
-        let checkedOffered = checked.map { $0.state == .updateAvailable && $0.oneClick != nil } ?? false
+        let checkedOffered = checked.map { $0.state == .updateAvailable && $0.canUpdate } ?? false
         let saysNothing = checked.map {
             ($0.state == .updateAvailable || $0.state == .unknown) && (readsTheLane || mayClearByItself($0))
         } ?? false
@@ -124,7 +124,7 @@ extension CLIRunOffer {
             // Updated meanwhile, gone, or held back by a gate of its own.
             return Lane(offer: notOffered(published), onClickedOffer: false)
         }
-        guard turn.oneClick != nil else {
+        guard turn.canUpdate else {
             return Lane(offer: .notRun(.heldBack(reason: turn.withheld.map { CLIToolWording.reason($0, of: turn) })),
                         onClickedOffer: fellBack)
         }

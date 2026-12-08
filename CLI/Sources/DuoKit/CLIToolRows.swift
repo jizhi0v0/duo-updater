@@ -31,7 +31,9 @@ enum CLIToolRows {
         /// `CLIToolState`'s raw value; nil in `list`, which checks nothing.
         var state: String? = nil
         var hasUpdate = false
-        /// The command a one-click update stands for, when one is offered.
+        /// Whether DuoUpdater offers an update. Nil in `list`, which checks nothing.
+        var canUpdate: Bool? = nil
+        /// The offered update's terminal command, when one exists.
         var oneClick: String? = nil
         /// The one-click runs as root behind an administrator password, which
         /// `duo` does not ask for.
@@ -85,7 +87,7 @@ enum CLIToolRows {
         let status: CLIToolStatus?
 
         enum CodingKeys: String, CodingKey {
-            case tool, name, path, installedVersion, latestVersion, channel, state, hasUpdate, oneClick,
+            case tool, name, path, installedVersion, latestVersion, channel, state, hasUpdate, canUpdate, oneClick,
                  needsAdministrator, withheld, reason, note, command, runtime, breakingIn, running,
                  manager, item, root, request, latestBeyondRequest, effects
         }
@@ -120,8 +122,9 @@ enum CLIToolRows {
             channel = status.channel
             state = status.state.rawValue
             hasUpdate = status.state == .updateAvailable
+            canUpdate = status.canUpdate
             oneClick = status.oneClick?.display
-            needsAdministrator = status.oneClick == nil ? nil : status.needsAdministrator
+            needsAdministrator = status.canUpdate ? status.needsAdministrator : nil
             withheld = status.withheld?.rawValue
             reason = status.withheld.map { CLIToolWording.reason($0, of: status) }
             note = status.note
@@ -283,7 +286,7 @@ enum CLIToolRows {
             await RequestAttribution.withApp(provider.attributionName) { await provider.check() }
         }.flatMap { $0.1.statuses }
         guard let gate = GitHubRateLimitGate.active,
-              statuses.contains(where: { $0.oneClick != nil && $0.updaterSpendsGitHubAPI != nil })
+              statuses.contains(where: { $0.canUpdate && $0.updaterSpendsGitHubAPI != nil })
         else { return statuses }
         let pause = await gate.pause()
         guard !pause.isEmpty else { return statuses }
@@ -364,7 +367,7 @@ enum CLIToolRows {
         if let breaking = row.breakingIn, !breaking.isEmpty { lines.append(CLIToolWording.breaking(breaking)) }
         if row.needsAdministrator == true {
             lines.append(administratorReason)
-        } else if row.oneClick == nil {
+        } else if row.canUpdate == false {
             lines.append("held back: \(row.reason ?? row.note ?? "no one-click update")")
         }
         // The verdict's own sentence, when it says more than the reason does —
@@ -397,7 +400,7 @@ enum CLIToolRows {
     static func decide(_ status: CLIToolStatus) -> Decision {
         if status.joinsUpdateAll { return .run }
         let command = status.commandToCopy?.display
-        if status.oneClick != nil, status.needsAdministrator {
+        if status.canUpdate, status.needsAdministrator {
             return .skip(reason: administratorReason, command: command)
         }
         let reason = status.withheld.map { CLIToolWording.reason($0, of: status) }

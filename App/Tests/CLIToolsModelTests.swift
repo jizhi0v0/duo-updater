@@ -31,7 +31,7 @@ struct CLIToolsModelTests {
         _ path: String, kind: CLIToolKind = .claudeCode, method: String = "native",
         version: String? = "2.1.274", state: CLIToolState = .updateAvailable,
         latest: String? = "2.1.285", oneClick: Bool = true, withheld: CLIToolWithheld? = nil,
-        nodePrefix: String? = nil
+        nodePrefix: String? = nil, updatesFromReleaseArchive: Bool = false
     ) -> CLIToolStatus {
         let detail: CLIToolStatus.Detail
         switch kind {
@@ -92,7 +92,7 @@ struct CLIToolsModelTests {
             kind: kind, path: path, installedVersion: version, latestVersion: latest,
             channel: kind == .bub ? nil : "latest", state: state,
             oneClick: oneClick ? CLIToolCommand(executable: path, arguments: ["update"], pathPrefix: nil) : nil,
-            withheld: withheld, note: nil, detail: detail)
+            withheld: withheld, note: nil, detail: detail, updatesFromReleaseArchive: updatesFromReleaseArchive)
     }
 
     static func report(_ statuses: CLIToolStatus...) -> CLIToolReport {
@@ -404,6 +404,24 @@ struct CLIToolsModelTests {
     }
 
     // MARK: oneClickable
+
+    @Test(arguments: [false, true]) func archiveUpdateWithoutCommandRunsFromWorkbench(inBatch: Bool) async {
+        let status = Self.status(Self.fx, kind: .fx, oneClick: false, updatesFromReleaseArchive: true)
+        let check = FakeCheck([(Self.report(.fx, [status]), nil)])
+        let updater = FakeUpdater()
+        let model = Self.model([FakeProvider(kind: .fx, checker: check, updater: updater)])
+        await model.refresh()
+
+        #expect(model.rowTool(status).detailHeader.action == .update(admin: false))
+        #expect(model.batchable == [status])
+        #expect(model.heldBack.isEmpty)
+        if inBatch {
+            await model.updateAll()
+        } else {
+            await model.update(status.toolID)
+        }
+        #expect(await updater.calls == [status.toolID])
+    }
 
     /// The offer excludes a copy DuoUpdater is already updating, and a second
     /// click on it runs nothing.

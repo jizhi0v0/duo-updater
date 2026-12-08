@@ -48,7 +48,7 @@ public struct CLIRowSnapshot<Key: Hashable & Sendable>: Equatable, Sendable {
         /// tells a command's output from a stage word.
         public var lineStage: InstallStage?
         public var state: CLIToolState
-        /// `CLIToolStatus.oneClick != nil`: every gate passed, the GitHub
+        /// `CLIToolStatus.canUpdate`: every gate passed, the GitHub
         /// pause's included.
         public var oneClick: Bool
         public var needsAdministrator: Bool

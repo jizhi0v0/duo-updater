@@ -94,7 +94,7 @@ public struct OpencodeUpdater: Sendable {
     public func update(
         _ status: CLIToolStatus, progress: @escaping @Sendable (String) -> Void = { _ in }
     ) async -> CLIToolUpdateOutcome {
-        guard status.oneClick != nil, case .opencode(let install) = status.detail,
+        guard status.canUpdate, case .opencode(let install) = status.detail,
               let before = install.version, let architecture = install.architecture
         else { return .notOffered }
         let busy = self.busy

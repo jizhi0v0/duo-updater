@@ -96,7 +96,7 @@ import Testing
             }, isVendorBinary: { _ in true }))
         let withheld = try #require(await noChecksum.check().statuses.first)
         #expect(withheld.state == .updateAvailable)
-        #expect(withheld.oneClick == nil)
+        #expect(!withheld.canUpdate)
         #expect(withheld.withheld == .unverified)
 
         for validDownload in [false, true] {
@@ -110,7 +110,8 @@ import Testing
                 }, isVendorBinary: { _ in true }))
             let offer = try #require(await provider.check().statuses.first)
             #expect(offer.state == .updateAvailable)
-            #expect(offer.oneClick?.arguments == ["install", installed.path])
+            #expect(offer.oneClick == nil)
+            #expect(offer.joinsUpdateAll)
             if validDownload {
                 try await expectRefusalWhileLocked(installed, provider: provider, offer: offer)
                 #expect(try Data(contentsOf: installed) == old)
@@ -174,7 +175,7 @@ import Testing
         #expect(offer.installedVersion == "1.1")
         #expect(offer.latestVersion == "1.2")
         #expect(offer.state == .updateAvailable)
-        #expect(offer.oneClick != nil)
+        #expect(offer.joinsUpdateAll)
         #expect(await provider.scan().first?.version == "1.1")
 
         let vendorBin = home.appendingPathComponent(".local/bin")
@@ -202,7 +203,7 @@ import Testing
         #expect(linked.state == .updateAvailable)
         #expect(linked.installedVersion == "1.2")
         #expect(linked.withheld == .unsupportedInstaller)
-        #expect(linked.oneClick == nil)
+        #expect(!linked.canUpdate)
     }
 
     @Test func historyRateLimitPreservesTheCopyAlreadyMatchedToLatest() async throws {

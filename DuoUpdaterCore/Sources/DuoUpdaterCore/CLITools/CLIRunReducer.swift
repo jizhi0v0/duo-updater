@@ -102,7 +102,7 @@ public struct CLIRunChecked: Equatable, Sendable {
     }
 
     /// Offered now: behind, with a one-click.
-    var offered: Bool { status.map { $0.state == .updateAvailable && $0.oneClick != nil } ?? false }
+    var offered: Bool { status.map { $0.state == .updateAvailable && $0.canUpdate } ?? false }
 }
 
 /// A copy of Update All's lanes, as its turn in the queue starts them
@@ -536,7 +536,7 @@ public enum CLIRunReducer {
             // it still holds — not offered, or offered on the other route —
             // unless the row says something else by now.
             guard why != .silent, let now, now.state == .updateAvailable,
-                  now.oneClick == nil || now.needsAdministrator != clickedNeedsAdministrator,
+                  !now.canUpdate || now.needsAdministrator != clickedNeedsAdministrator,
                   s.redLines[id] == nil
             else { return (state, []) }
             s.redLines[id] = .notRun(why)

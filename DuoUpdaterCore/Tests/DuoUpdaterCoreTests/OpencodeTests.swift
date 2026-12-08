@@ -326,7 +326,7 @@ final class OpencodeSandbox {
         #expect(status.latestVersion == "2.2.5")
         #expect(status.withheld == nil)
         #expect(status.manualCommand == nil)
-        #expect(status.oneClick?.arguments == ["install", box.binary.path])
+        #expect(status.oneClick?.display == "opencode upgrade")
 
         let disabled = try await Self.status(box, two: "2.2.5", settings: .init(autoUpdate: false))
         #expect(disabled.withheld == .autoUpdateOff)

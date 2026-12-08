@@ -93,7 +93,7 @@ extension CLIToolStatus {
     /// one panel for the whole batch, which would run every such command as root
     /// on a single answer about none of them in particular. `duo`, which asks for
     /// no password, runs only the copies this admits.
-    public var joinsUpdateAll: Bool { oneClick != nil && !needsAdministrator }
+    public var joinsUpdateAll: Bool { canUpdate && !needsAdministrator }
 
     /// The command to copy beside an update the user turned the tool's
     /// auto-update off for — the same command a one-click would run. nil

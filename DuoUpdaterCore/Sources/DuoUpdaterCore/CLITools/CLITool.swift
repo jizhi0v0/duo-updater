@@ -265,7 +265,11 @@ public struct CLIToolStatus: Sendable, Equatable {
     /// ("stable", "latest", "dev"); nil for a tool without channels.
     public let channel: String?
     public let state: CLIToolState
-    /// The one-click update, present only when every gate passed.
+    /// The provider offers an in-process update from the official release archive.
+    public let updatesFromReleaseArchive: Bool
+    /// Whether the provider offers an update through DuoUpdater.
+    public var canUpdate: Bool { updatesFromReleaseArchive || oneClick != nil }
+    /// The terminal command to show alongside an offered update, when one exists.
     public let oneClick: CLIToolCommand?
     public let withheld: CLIToolWithheld?
     /// Why, in English, for `duo` and the log.
@@ -298,7 +302,7 @@ public struct CLIToolStatus: Sendable, Equatable {
     }
     /// The tool's own view of the install, for its detail pane.
     public let detail: Detail
-    /// `oneClick` runs as root, behind the system's administrator panel
+    /// The update runs as root, behind the system's administrator panel
     /// (`CLIToolAdministratorRun`): the install's directory is root's. Only a
     /// click on the row's own Update runs it, never Update All.
     public let needsAdministrator: Bool
@@ -353,7 +357,8 @@ public struct CLIToolStatus: Sendable, Equatable {
         kind: CLIToolKind, path: String, identity: String? = nil, installedVersion: String?, latestVersion: String?,
         channel: String?, state: CLIToolState, oneClick: CLIToolCommand?,
         withheld: CLIToolWithheld?, note: String?, manualCommand: CLIToolCommand? = nil,
-        name: String? = nil, releaseNotesKey: String? = nil, detail: Detail, needsAdministrator: Bool = false
+        name: String? = nil, releaseNotesKey: String? = nil, detail: Detail, needsAdministrator: Bool = false,
+        updatesFromReleaseArchive: Bool = false
     ) {
         self.kind = kind
         self.path = path
@@ -362,6 +367,7 @@ public struct CLIToolStatus: Sendable, Equatable {
         self.latestVersion = latestVersion
         self.channel = channel
         self.state = state
+        self.updatesFromReleaseArchive = updatesFromReleaseArchive
         self.oneClick = oneClick
         self.withheld = withheld
         self.note = note
@@ -610,8 +616,8 @@ public protocol CLIToolProvider: Sendable {
     /// Scan, read the tool's settings, ask its channel, apply its gates.
     func check() async -> CLIToolReport
 
-    /// Run `status.oneClick` — and nothing else — re-asking any gate that can
-    /// change between the check and the click.
+    /// Run the provider's offered update, rechecking any gate that can change
+    /// between the check and the click.
     func update(_ status: CLIToolStatus, progress: @escaping @Sendable (String) -> Void) async -> CLIToolUpdateOutcome
 
     /// The release notes `status` reads (`CLIToolStatus.releaseNotesKey` names
@@ -691,7 +697,7 @@ extension CLIToolStatus {
     public func applyingGitHubPause(
         _ pause: [GitHubRateLimitGate.Credential: Date], updatersGetOurToken: Bool, now: Date
     ) -> CLIToolStatus {
-        guard oneClick != nil, let access = updaterSpendsGitHubAPI else { return self }
+        guard canUpdate, let access = updaterSpendsGitHubAPI else { return self }
         let credential: GitHubRateLimitGate.Credential =
             access == .ourTokenIfAny && updatersGetOurToken ? .token : .anonymous
         guard let until = pause[credential], until > now else { return self }

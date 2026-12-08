@@ -17,7 +17,10 @@ Pick the most robust source available; only fall down this list when forced:
 1. **A version/JSON API** the vendor (or Homebrew's `livecheck`) already uses —
    stable, unambiguous, survives redesigns. Always prefer this.
 2. **A redirecting "latest" download link** whose final filename carries the
-   version (`…/Foo_3.2.1.dmg`) — robust, no body parsing.
+   version (`…/Foo_3.2.1.dmg`) — robust, no body parsing. When a vendor site
+   omits version segments or has no JSON API, always send a no-redirect
+   HEAD/GET to its Apple Silicon / Universal download button to inspect
+   `Location` before concluding no public version source exists.
 3. **HTML scraping** of a product/release page — brittle; last resort. Comment it
    as such and expect to revisit it.
 
@@ -65,7 +68,7 @@ The rest, by the problem they solve — go to the source for the exact semantics
 | Multi-entry feed: version/URL/date must come from ONE entry | `entryStartPattern` |
 | Endpoint serves a non-stable track | `channel` |
 | One channel has more than one endpoint worth asking | `variant` |
-| Build only runs on some Macs (arch / OS floor) | `hostRequirement` |
+| Build only runs on some Macs (arch / OS floor / exact macOS major) | `hostRequirement` (`minimumSystemVersion`, `exactSystemMajor`, `architectures`) |
 | Endpoint only answers for a machine id already on disk | `identities` |
 | One URL, several vendor-assigned rollout tracks | `track` |
 | Service answers nothing to a GET (Omaha-style) | `requestBody` |
@@ -134,12 +137,19 @@ inside an inner archive:
   `.redirect(URL)` (HEAD-follow a stable latest link), `.fixed(URL)`
 - `checksumPattern`: optional regex (exactly one capture group) for a digest of
   the download in the same body, verified before unpacking — defense in depth on
-  top of the signature gate. Byte-check a real download before wiring it: Signal's
-  CDN staples after hashing, and Granola's and WorkBuddy's digests describe a
-  different file than the one installed. Pair it with the entry the URL pattern
-  reads; the full procedure is in the `app-audit` skill, Phase 4 "Published digest"
+  top of the signature gate. Use `{version}` (escaped as literal text by
+  `VendorProbeSource`) when a manifest lists checksums for multiple versions so
+  an older entry cannot match first. Byte-check a real download before wiring
+  it: Signal's CDN staples after hashing, and Granola's and WorkBuddy's digests
+  describe a different file than the one installed. Full procedure in
+  [installer-safety.md](../../app-audit/references/installer-safety.md).
 - `checksumFormat`: `.sha512Base64` (default, electron-builder's `sha512:`) or
   `.sha256Hex` (64 hex chars, either case); nothing else is supported
+- **Exact signed package version (`requiresExactPackageVersion`):** when a
+  rolling download URL, scraped download page, or lag-prone enclosure can serve
+  an older signed official bundle under a newer advertised version, enable
+  exact signed version verification in `VendorProbeSource` and test that an
+  older signed bundle throws `packageVersionMismatch`.
 
 ### `kind` is a safety decision, not just an unpacking hint
 
@@ -159,8 +169,11 @@ Nothing in the code enforces this; it is a property of the recipes as written.
 When authoring:
 
 - Mount/expand the artifact and look at what is actually in it. If the vendor
-  ships a `.pkg`, that is usually a signal in itself — check with
-  `xar -tf <pkg>` whether the payload extends beyond the app.
+  ships a `.pkg`, run
+  `.agents/skills/coverage-discovery/scripts/check-bundle.sh <pkg>` to check the
+  installer signature, Gatekeeper verdict, non-app payload paths, and
+  `preinstall`/`postinstall` scripts (never execute the package; scripts that
+  mutate user TCC databases or unsafe global state keep the app detection-only).
 - Look for a `LaunchDaemons` / `LaunchAgents` / `PrivilegedHelperTools` entry, a
   bundled system extension, or a `Contents/Library/LoginItems` the vendor also
   registers globally.

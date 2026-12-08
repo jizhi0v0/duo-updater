@@ -182,5 +182,5 @@ byte coverage; this breadth pass does not edit the runner inventory.
 - `DuoUpdaterCore/Sources/DuoUpdaterCore/Models/ReleaseChannel.swift` — channel enum + `detect()` signal hierarchy
 - `DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/ChannelBinding.swift` + `*Channel.swift` — the B/C resolvers already built (Phase 1a lists them)
 - `DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/` — one file per app family; its `channel:` lines are the covered channels to subtract
-- `.claude/skills/app-audit/SKILL.md` — the depth skill this one feeds (Pattern A/B/C/D defined there in full)
+- [app-audit](../app-audit/SKILL.md) — the depth skill this one feeds (Pattern A/B/C/D defined there in full)
 - `application-test/` — `channel-verify`, the on-machine proof `/app-audit` runs

@@ -102,9 +102,21 @@ examples — don't author from memory:
    alone and red together.
 
 8. **Add a regression test.** Two parts, both required:
-   - A fixture test: a trimmed slice of the *real* response, asserting the parse.
-     Tests run offline, so paste a representative fixture rather than hitting the
-     network. Extend the existing test file for that recipe type.
+   - **Positive + adversarial fixtures:** paste a trimmed slice of the *real*
+     response asserting the expected parse, **plus** negative/decoy fixtures so
+     the test proves the pattern cannot drift:
+     1. **Order / decoy resilience:** put a foreign platform (Windows/Linux),
+        wrong architecture (Intel), older version, or prerelease entry *before*
+        the target and assert the recipe still selects the target (or returns
+        `nil` when only foreign entries exist);
+     2. **Digest & version binding:** when `checksumPattern` is set, put an
+        older or sibling archive's digest earlier in the manifest and assert
+        the digest still binds to the advertised version (use `{version}` where
+        applicable) and rejects a mismatched version;
+     3. **Series & format edges:** single-digit dates (e.g. `2026-12-5`),
+        missing optional date, and cross-series rejection (e.g. a rolling page
+        switching to a newer major/minor series must return `nil` rather than
+        misparse).
    - A registry-derived check, if your recipe introduces a property worth
      holding every recipe to. These walk `VendorProbeRegistry.recipes` /
      `ChangelogRecipeRegistry.recipes` instead of naming apps, so a recipe added
@@ -121,16 +133,19 @@ examples — don't author from memory:
    routinely trips those. A run that skips them lets a
    regression through silently.
 
-10. **Hit the real endpoint** — a fixture proves the regex, not the vendor:
+10. **Hit the real endpoint on the final head** — a fixture proves the regex,
+   not the vendor:
 
    ```sh
    duo verify --only <bundle-id-fragment>          # fast, one recipe
    duo verify --samples --report verify/report.json --baseline verify/baseline.json
    ```
 
-   `duo verify` runs the **installed** CLI, so run `make cli` first; inside a
-   checkout it refuses a binary built from a different tree. Rebuilding the menu-bar app
-   (`make install`) is only needed to *see* the result in the UI.
+   `duo verify` runs the **installed** CLI, so run `make cli` from the final
+   head first; inside a checkout it refuses a binary built from a different
+   tree. If a review fix changes any recipe or source code, rebuild the CLI and
+   re-run the affected live checks. Rebuilding the menu-bar app (`make install`)
+   is only needed to *see* the result in the UI.
 
 For a new app/channel, feed change or installer-route change, finish
 [nightly coverage acceptance](references/nightly-coverage.md) in the same implementation PR. Vendor

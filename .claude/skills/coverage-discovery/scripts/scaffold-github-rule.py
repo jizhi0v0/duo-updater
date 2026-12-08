@@ -459,7 +459,8 @@ def older_identities(owner, repo, releases, facts, d):
 def package_facts(path):
     p = subprocess.run([os.path.join(HERE, "check-bundle.sh"), path], capture_output=True, text=True)
     out = p.stdout
-    if "no .app at the top" in out or "attach failed" in out or "not a .dmg or .zip" in out:
+    if ("no .app at the top" in out or "attach failed" in out
+            or "not a .dmg or .zip" in out or "not a .dmg, .zip, or .pkg" in out):
         raise Stop(out.strip())
 
     def val(key):

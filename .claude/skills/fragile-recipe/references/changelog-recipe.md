@@ -250,7 +250,10 @@ DUO_RECORD_RECIPE_GOLDENS=1 swift test --package-path DuoUpdaterCore --filter Re
 
 Add a test to `ChangelogExtractorTests.swift` with an **inline fixture** (a trimmed
 copy of the real markup, including at least one HTML entity to prove decoding) and
-assert entry count, version, date, item count, and a decoded item. Pattern:
+assert entry count, version, date, item count, and a decoded item. Include
+edge-case assertions where applicable: single-digit day dates (`2026-12-5`),
+localized endpoints requiring `acceptLanguage`, and series-pinned pages rejecting
+entries from a different major/minor series. Pattern:
 
 ```swift
 @Test func extractsXEntries() throws {

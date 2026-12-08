@@ -8,28 +8,28 @@ probes = Array(count: 0)
 changelogs = Array(count: 1)
 changelogs[0] = struct ChangelogRecipe
 changelogs[0].bundleID = "com.literatureandlatte.scapple"
-changelogs[0].source = URL("https://www.literatureandlatte.com/scapple/release-notes?os=macOS")
+changelogs[0].source = URL("https://www.literatureandlatte.com/updates/mac-scapple/scapple.xml")
 changelogs[0].sourceTemplate = nil
 changelogs[0].versionFromTemplate = false
 changelogs[0].mode = .html
-changelogs[0].entryPattern = "<h3 class=\"accordion-title with-date\">\\s*Scapple\\s+(?<version>[0-9]+(?:\\.[0-9]+)+)\\s*<div class=\"accordion-date\">(?<date>[^<]+)</div>\\s*</h3>\\s*<div class=\"accordion-content\">\\s*<div class=\"accordion-content-padding\">(?<body>.*?)</div>\\s*</div>"
+changelogs[0].entryPattern = "<header id=\"title-block-header\">\\s*<h1 class=\"title\">Scapple for macOS</h1>\\s*<p class=\"subtitle\">Version\\s+(?<version>[0-9]+(?:\\.[0-9]+)+)</p>\\s*<p class=\"author\">[^<]*</p>\\s*<p class=\"date\">(?<date>[^<]+)</p>\\s*</header>(?<body>.*?)</body>"
 changelogs[0].itemPatterns = Array(count: 1)
-changelogs[0].itemPatterns[0] = "(?:<li\\b[^>]*>|<p\\b[^>]*>(?!\\s*<a class=\"download-icon-text\"))(?<item>.*?)(?=<li[\\s>]|</li>|<[uo]l[\\s>]|</p>)"
+changelogs[0].itemPatterns[0] = "(?:<li\\b[^>]*>|<p\\b[^>]*>)(?<item>.*?)(?=<li[\\s>]|</li>|<[uo]l[\\s>]|</p>)"
 changelogs[0].stripTags = true
 changelogs[0].decodeEntities = true
 changelogs[0].escapedMarkup = false
 changelogs[0].markdownSource = false
-changelogs[0].maxEntries? = 40
+changelogs[0].maxEntries? = 1
 changelogs[0].minItemLength = 1
 changelogs[0].newestLast = false
 changelogs[0].indexLinkPattern = nil
-changelogs[0].feedPagePattern = nil
+changelogs[0].feedPagePattern? = "^https://www\\.literatureandlatte\\.com/(?:updates/mac-scapple/notes|downloads/scapple)/[0-9]+(?:_[0-9]+)+\\.html$"
 changelogs[0].channel = nil
 changelogs[0].includesPromotedStable = false
 changelogs[0].ordersByPublishedDate = false
 changelogs[0].excludedChannels = Array(count: 0)
 changelogs[0].imagePattern = nil
-changelogs[0].headingPattern? = "<h[4-6]\\b[^>]*>(?<heading>.*?)</h[4-6]>"
+changelogs[0].headingPattern? = "<h[2-6]\\b[^>]*>(?<heading>.*?)</h[2-6]>"
 changelogs[0].minimumAppVersion = nil
 changelogs[0].belowAppVersion = nil
 changelogs[0].carriesOtherTrainEntries = false

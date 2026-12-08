@@ -463,6 +463,7 @@ public actor VendorInstaller {
                 remote, download: download,
                 // The installed copy names the bundle, not the archive.
                 bundleName: installed.deletingPathExtension().lastPathComponent,
+                recipeBundleID: result.app.recipeBundleID,
                 onStage: onStage,
                 vetStub: Self.stubSignedByTeam(of: installed))
         }
@@ -557,6 +558,7 @@ public actor VendorInstaller {
         _ remote: RemoteVersion,
         download: DownloadedUpdate,
         bundleName: String,
+        recipeBundleID: String? = nil,
         expectedBundleID: String? = nil,
         onStage: @Sendable @escaping (InstallStage) -> Void,
         vetStub: @Sendable @escaping (URL) throws -> Void
@@ -628,8 +630,13 @@ public actor VendorInstaller {
                 bundleName: bundleName,
                 workDir: download.workDir)
         } else {
+            // The WPS DMG is valid, but copying its app took over five minutes
+            // on a runner and an Apple Silicon VM (#2395).
+            let dmgCopyTimeout: Duration? = recipeBundleID == com_kingsoft_wpsoffice_mac.bundleID
+                ? .seconds(600) : nil
             newApp = try await ArchiveExtractor.extractApp(
-                from: download.archiveURL, workDir: download.workDir, expectedBundleID: expectedBundleID)
+                from: download.archiveURL, workDir: download.workDir,
+                expectedBundleID: expectedBundleID, dmgCopyTimeout: dmgCopyTimeout)
             // 3b. Some vendors ship an installer stub with the app inside it —
             // see `VendorInstallSpec.nestedArchivePath`. Unwrap one level, having
             // first proven the stub is the vendor's: the nested archive sits under

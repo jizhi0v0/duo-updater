@@ -56,12 +56,15 @@ public enum ArchiveExtractor {
     /// copy out was cut short. A DMG left mounted because a cancel landed between
     /// attach and detach is exactly what must not happen.
     public static func extractApp(
-        from archive: URL, workDir: URL, expectedBundleID: String? = nil
+        from archive: URL, workDir: URL, expectedBundleID: String? = nil,
+        dmgCopyTimeout: Duration? = nil
     ) async throws -> URL {
         let ext = archive.pathExtension.lowercased()
         switch ext {
         case "dmg":
-            return try await fromDMG(archive, workDir: workDir, expectedBundleID: expectedBundleID)
+            return try await fromDMG(
+                archive, workDir: workDir, expectedBundleID: expectedBundleID,
+                copyTimeout: dmgCopyTimeout)
         case "zip":
             return try await fromZip(archive, workDir: workDir, expectedBundleID: expectedBundleID)
         case "gz", "bz2", "xz", "tar", "tbz", "tgz":
@@ -106,7 +109,9 @@ public enum ArchiveExtractor {
 
     // MARK: dmg
 
-    private static func fromDMG(_ dmg: URL, workDir: URL, expectedBundleID: String?) async throws -> URL {
+    private static func fromDMG(
+        _ dmg: URL, workDir: URL, expectedBundleID: String?, copyTimeout: Duration?
+    ) async throws -> URL {
         let mountPoint = workDir.appendingPathComponent("mnt-\(dmg.lastPathComponent)")
         try? FileManager.default.createDirectory(at: mountPoint, withIntermediateDirectories: true)
 
@@ -118,10 +123,13 @@ public enum ArchiveExtractor {
         // cancelled (SE-0493), which is why `DiskImageMount.detach` takes its
         // retry pause in a detached task rather than trusting `Task.sleep` here.
         defer { await DiskImageMount.detach(mountPoint, image: dmg) }
-        return try await copyApp(outOf: mountPoint, into: workDir, expectedBundleID: expectedBundleID)
+        return try await copyApp(
+            outOf: mountPoint, into: workDir, expectedBundleID: expectedBundleID, timeout: copyTimeout)
     }
 
-    private static func copyApp(outOf mountPoint: URL, into workDir: URL, expectedBundleID: String?) async throws -> URL {
+    private static func copyApp(
+        outOf mountPoint: URL, into workDir: URL, expectedBundleID: String?, timeout: Duration?
+    ) async throws -> URL {
         guard let appInMount = firstApp(in: mountPoint, expectedBundleID: expectedBundleID) else {
             throw ExtractError.noAppFound
         }
@@ -129,7 +137,7 @@ public enum ArchiveExtractor {
         let dest = workDir.appendingPathComponent(appInMount.lastPathComponent)
         // A leftover here is a whole app bundle, so its removal is off the pool.
         await removeItemOffCooperativePool(at: dest)
-        let copy = try await run("/usr/bin/ditto", [appInMount.path, dest.path])
+        let copy = try await run("/usr/bin/ditto", [appInMount.path, dest.path], timeout: timeout)
         guard copy.code == 0 else {
             throw ExtractError.toolFailed("ditto", copy.code, copy.err)
         }
@@ -216,10 +224,9 @@ public enum ArchiveExtractor {
     /// Run one extraction tool, capturing both streams, and wait for it.
     ///
     /// Watchdog: a pathological `ditto`/`tar` can block indefinitely, freezing the
-    /// install actor with no way out. SIGTERM at 300 s, SIGKILL at 305 s if it
-    /// ignores that — generous enough that a large Electron-bundle extraction on a
-    /// slow disk finishes well within it, short enough that a true hang doesn't
-    /// wedge the install indefinitely. `code` is the signal number when it came to
+    /// install actor with no way out. SIGTERM at 300 s by default, then SIGKILL
+    /// after a 5 s grace. A DMG copy can supply its own limit.
+    /// `code` is the signal number when it came to
     /// that, as `Process.terminationStatus` reported it, so the "failed (15)" in
     /// `ExtractError.toolFailed` reads the same.
     ///
@@ -231,12 +238,13 @@ public enum ArchiveExtractor {
     /// grace), and throws `CancellationError` — see `extractApp` for why that is
     /// safe for every tool it runs.
     @discardableResult
-    private static func run(_ launchPath: String, _ args: [String]) async throws
+    private static func run(_ launchPath: String, _ args: [String], timeout: Duration? = nil) async throws
         -> (code: Int32, out: String, err: String)
     {
+        let terminateAfter = timeout ?? .seconds(300)
         let outcome = try await ChildProcess.run(
             launchPath, args,
-            deadline: .init(terminateAfter: .seconds(300), killAfter: .seconds(305)),
+            deadline: .init(terminateAfter: terminateAfter, killAfter: terminateAfter + .seconds(5)),
             onCancel: .terminateChild)
         return (
             outcome.terminationStatus,

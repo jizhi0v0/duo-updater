@@ -47,3 +47,5 @@
 | `12.1.30313`（30313） | [官方 arm64 DMG](https://package.mac.wpscdn.cn/mac_wps_pkg/12.1.30313/WPS_Office_12.1.30313%2830313%29_arm64.dmg) | 1,023,559,074 字节，SHA-256 与当前 cask 一致。Apple Silicon VM 的前置分诊记录中严格签名校验通过。 |
 
 Swift fixture 以官网下载区块为输入，核对完整新包 URL、旧包应升级及新包已是最新。2026-12-07 在 Apple Silicon macOS 27.2（26B123）VM 用签名 Release CLI，将官网 `12.1.29697` 原位升级至 `12.1.30313`，`duo install` 返回 `installed` 和 `applied: true`。
+
+2026-12-08（#2395），两轮夜扫都下载到 1,023,559,074 字节，然后在复制 DMG 内应用时收到 SIGTERM。VM 只读挂载同一镜像后，手动 `ditto` 复制约 2.8 GiB 的应用用时 330 秒，完整复制后通过严格签名校验。同轮更大的 DMG 均有正常通过的记录。中国版 WPS 的 DMG 应用复制时限因此单独设为 600 秒，夜扫和真实升级共用这段复制流程。挂载时限、取消处理和签名校验沿用原逻辑。

@@ -85,6 +85,7 @@ enum AuditedUpdateFeeds {
     }
 
     private static let rogueAmoebaAudit = "docs/app-audits/com-rogueamoeba-airfoil.md"
+    private static let scapplePublicKey = "fJxgXpvu34WTpz58HKEicfnPZdHnGLSX641pr+Jyp3g="
     private static let oneSwitchPublicKey = "z2lwSPpfFZuIZGl/+GHlMOyf7SmeKV0IbVvvs6rF4Xg="
     private static let rogueAmoebaStable: [(name: String, id: String)] = [
         ("Airfoil", "com.rogueamoeba.Airfoil"),
@@ -102,7 +103,11 @@ enum AuditedUpdateFeeds {
     static let entries: [Entry] = ([
         sparkle("Scapple", "com.literatureandlatte.scapple", .stable,
                 feed: "https://www.literatureandlatte.com/updates/mac-scapple/scapple.xml",
-                publicKey: "fJxgXpvu34WTpz58HKEicfnPZdHnGLSX641pr+Jyp3g=",
+                publicKey: scapplePublicKey,
+                audit: "docs/app-audits/com-literatureandlatte-scapple.md"),
+        sparkle("Scapple (legacy feed)", "com.literatureandlatte.scapple", .stable,
+                feed: "https://www.literatureandlatte.com/downloads/scapple/scapple.xml",
+                publicKey: scapplePublicKey, copyGroup: "legacy-feed",
                 audit: "docs/app-audits/com-literatureandlatte-scapple.md"),
         sparkle("Transmit 5", "com.panic.Transmit", .stable,
                 feed: SparkleFeedCatalog.replacement(

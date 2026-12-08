@@ -78,7 +78,7 @@ import Testing
     }
 
     @Test func allCatalogURLsArePublicHTTPSWithoutCredentials() {
-        #expect(AuditedUpdateFeeds.entries.count == 107)
+        #expect(AuditedUpdateFeeds.entries.count == 108)
         for entry in AuditedUpdateFeeds.entries {
             let url: URL?
             if case .electron(let config) = entry.source {
@@ -159,7 +159,7 @@ import Testing
         let excludedDocuments = Set(AuditedUpdateFeeds.uncoveredRows.map(\.auditDocument))
 
         #expect(electronEntries.count == 14)
-        #expect(sparkleEntries.count == 93)
+        #expect(sparkleEntries.count == 94)
         #expect(electronDocuments == electronRows)
         #expect(sparkleDocuments.isDisjoint(with: excludedDocuments))
         #expect(sparkleDocuments.union(excludedDocuments) == sparkleRows)
@@ -182,6 +182,18 @@ import Testing
         })
         let trackGapIDs = AuditedUpdateFeeds.uncoveredTracks.map(\.id)
         #expect(trackGapIDs.count == Set(trackGapIDs).count)
+    }
+
+    @Test func scappleInventoryKeepsTheTwoStableFeedAddresses() {
+        let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == "com.literatureandlatte.scapple" }
+        #expect(Set(entries.map(\.recipeID)) == [
+            "sparkle:com.literatureandlatte.scapple:stable",
+            "sparkle:com.literatureandlatte.scapple:stable:legacy-feed",
+        ])
+        #expect(Set(entries.compactMap { sparkleDetails($0)?.feed.path }) == [
+            "/updates/mac-scapple/scapple.xml",
+            "/downloads/scapple/scapple.xml",
+        ])
     }
 
     @Test func transmitInventoryMonitorsOnlyThePublishedTransmit5Track() {

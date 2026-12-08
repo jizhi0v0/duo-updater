@@ -11,7 +11,8 @@
 
 ## 夜扫覆盖
 
-- 官网正式版使用 `sparkle:com.literatureandlatte.scapple:stable` 检测 feed 和完整 ZIP，`changelog:com.literatureandlatte.scapple:-` 检测单版日志解析。1.5.4 与 1.5.5 的包内公钥相同，夜扫用该公钥校验 ZIP。
+- 1.5.4 和 1.5.5 使用 `sparkle:com.literatureandlatte.scapple:stable`。官网 1.4.2 和 1.5.1 使用 [旧地址](https://www.literatureandlatte.com/downloads/scapple/scapple.xml)，单独登记为 `sparkle:com.literatureandlatte.scapple:stable:legacy-feed`。两个地址均解析并检查完整 ZIP。
+- 1.5.1、1.5.4 和 1.5.5 的包内 EdDSA 公钥一致，夜扫用该公钥校验两个 feed 指向的 ZIP。1.4.2 只声明旧式 DSA 公钥。`changelog:com.literatureandlatte.scapple:-` 检测单版日志解析。
 - [第十五批 PR](https://github.com/jizhi0v0/duo-updater/pull/2389)记录真包和夜扫命令的验收结果。
 
 ## 历史与实测

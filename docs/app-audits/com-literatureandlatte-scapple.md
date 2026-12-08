@@ -9,8 +9,15 @@
 - Mac App Store 购买副本按 [厂商说明](https://www.literatureandlatte.com/scapple/faqs) 由商店分发更新。本次实包验收范围为官网直装。
 - 厂商将未来的 Scapple 2 列为单独付费升级，现有实包使用的清单位于 `mac-scapple` 路径。本次仅核对该 feed 中的 1.x 正式版。
 
+## 夜扫覆盖
+
+- 官网正式版使用 `sparkle:com.literatureandlatte.scapple:stable` 检测 feed 和完整 ZIP，`changelog:com.literatureandlatte.scapple:-` 检测单版日志解析。1.5.4 与 1.5.5 的包内公钥相同，夜扫用该公钥校验 ZIP。
+- [第十五批 PR](https://github.com/jizhi0v0/duo-updater/pull/2389)记录真包和夜扫命令的验收结果。
+
 ## 历史与实测
 
 2026-12-08 在官网 1.5.4 真包复现：生产链从包内 appcast 检出 1.5.5，日志面板只显示单版网页。
 
 VM 直连测试时，官网总日志返回 HTTP 403 和浏览器验证。清单指向的 1.5.4、1.5.5 单版日志均返回 HTTP 200。
+
+最终单版日志配方在 Apple Silicon macOS 27.2 VM 的生产来源链中保留 1.5.5 的 31 条说明及 4 个分节。签名 Release CLI 从关闭状态的官网 1.5.4 原地升级到 1.5.5，升级后显示已是最新，严格签名和 Gatekeeper 公证检查通过。

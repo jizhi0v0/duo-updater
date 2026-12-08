@@ -100,6 +100,10 @@ enum AuditedUpdateFeeds {
     /// Sparkle-covered sections, represented only where an exact public feed
     /// and track are established by that row's linked audit.
     static let entries: [Entry] = ([
+        sparkle("Scapple", "com.literatureandlatte.scapple", .stable,
+                feed: "https://www.literatureandlatte.com/updates/mac-scapple/scapple.xml",
+                publicKey: "fJxgXpvu34WTpz58HKEicfnPZdHnGLSX641pr+Jyp3g=",
+                audit: "docs/app-audits/com-literatureandlatte-scapple.md"),
         sparkle("Transmit 5", "com.panic.Transmit", .stable,
                 feed: SparkleFeedCatalog.replacement(
                     forBundleID: "com.panic.Transmit",

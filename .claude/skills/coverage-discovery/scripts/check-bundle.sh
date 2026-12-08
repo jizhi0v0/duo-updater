@@ -88,12 +88,17 @@ inspect_pkg() {
   local signer
   signer=$(printf '%s\n' "$sig_out" | sed -nE 's/^[[:space:]]*1\. (.*)$/\1/p' | head -1)
   [ -n "$signer" ] && echo "  pkg-signer $signer"
-  spctl_out=$(spctl -a -vv -t install "$f" 2>&1 || true)
+  local spctl_status
+  if spctl_out=$(spctl -a -vv -t install "$f" 2>&1); then
+    spctl_status="accepted"
+  else
+    spctl_status="rejected"
+  fi
   spctl_src=$(printf '%s\n' "$spctl_out" | grep -E '^source=' | head -1)
   if [ -n "$spctl_src" ]; then
-    echo "  pkg-spctl $spctl_src"
+    echo "  pkg-spctl $spctl_status $spctl_src"
   else
-    echo "  pkg-spctl rejected"
+    echo "  pkg-spctl $spctl_status"
   fi
 
   if ! pkgutil --expand-full "$f" "$t/pkg" >/dev/null 2>&1; then

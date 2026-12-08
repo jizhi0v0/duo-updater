@@ -1187,6 +1187,7 @@ final class AppListModel {
 
     /// Command-line tools that are not Homebrew's (Claude Code, …). See `CLIToolsModel`.
     let cliTools = CLIToolsModel()
+    let remoteLinux = RemoteLinuxWorkbenchModel()
 
     // MARK: - Homebrew formulae (CLI tools)
     //
@@ -10638,6 +10639,7 @@ final class AppListModel {
     func reschedule() {
         scheduler?.cancel()
         guard let interval = prefs.checkFrequency.interval else {
+            remoteLinux.stopBackgroundChecks()
             scheduler = nil
             releaseNapAssertion()  // manual mode → let the app nap freely
             Log.app.info("scheduler: manual — no background checks")
@@ -10684,6 +10686,7 @@ final class AppListModel {
                     // restart would otherwise outlive the run that could withdraw it.
                     // Withdrawing a banner that is not there is a no-op.
                     UpdateNotifier.clearChecksSuspended()
+                    self.remoteLinux.backgroundCheck()
                     await self.backgroundRefresh(automaticallyInstall: true)
                     isFirstCheck = false
                 } else {

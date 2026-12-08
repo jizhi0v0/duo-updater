@@ -1,7 +1,9 @@
 mod apt;
+mod cache;
 mod indexes;
 
 use anyhow::{Context, Result};
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 use std::{
     io::{self, Write},
@@ -34,12 +36,13 @@ fn main() -> ExitCode {
                 "version": env!("CARGO_PKG_VERSION"),
                 "build": CLI_BUILD,
                 "channel": CLI_CHANNEL,
+                "queryCache": true,
                 "operations": {"list": [SCHEMA_VERSION], "check": [SCHEMA_VERSION]}
             }),
         ));
     }
 
-    let (command, json) = match args.as_slice() {
+    let (command, json, cache) = match args.as_slice() {
         ["--version"] => {
             println!("duo {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
@@ -48,20 +51,27 @@ fn main() -> ExitCode {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
-        [command @ ("list" | "check")] => (*command, false),
-        [command @ ("list" | "check"), "--json"] => (*command, true),
+        [command @ ("list" | "check")] => (*command, false, false),
+        [command @ ("list" | "check"), "--json"] => (*command, true, false),
         [command @ ("list" | "check"), "--json", "--schema", version]
             if version.parse::<u8>() == Ok(SCHEMA_VERSION) =>
         {
-            (*command, true)
+            (*command, true, false)
         }
+        [
+            command @ ("list" | "check"),
+            "--json",
+            "--schema",
+            version,
+            "--cache",
+        ] if version.parse::<u8>() == Ok(SCHEMA_VERSION) => (*command, true, true),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
     };
 
-    report(run(command, json, io::stdout().lock()))
+    report(run(command, json, cache, io::stdout().lock()))
 }
 
 fn report(result: Result<()>) -> ExitCode {
@@ -74,17 +84,47 @@ fn report(result: Result<()>) -> ExitCode {
     }
 }
 
-fn run(command: &str, json: bool, mut out: impl Write) -> Result<()> {
+fn run(command: &str, json: bool, cache: bool, mut out: impl Write) -> Result<()> {
+    if cache && cache::write_response(command, &mut out)? {
+        return Ok(());
+    }
     let config = apt::configuration()?;
-    let started = if command == "check" {
-        Some((SystemTime::now().into(), config.snapshot()?))
-    } else {
-        None
-    };
-    let packages = apt::installed_packages(&config)?;
-    let check = started
-        .map(|(at, snapshot)| apt::check(&config, &packages, at, snapshot))
+    let now = SystemTime::now().into();
+    let before = (command == "check")
+        .then(|| config.snapshot(true))
         .transpose()?;
+    write_query(command, json, &config, now, before.as_ref(), &mut out)?;
+    out.flush()?;
+    Ok(())
+}
+
+fn write_query(
+    command: &str,
+    json: bool,
+    config: &apt::Configuration,
+    now: DateTime<Utc>,
+    before: Option<&apt::Snapshot>,
+    mut out: impl Write,
+) -> Result<Option<DateTime<Utc>>> {
+    let packages = apt::installed_packages(config)?;
+    let check = (command == "check")
+        .then(|| apt::check(config, &packages, now))
+        .transpose()?;
+    if let Some(before) = before {
+        anyhow::ensure!(
+            *before == config.snapshot(true)?,
+            "APT indexes, sources, pin preferences, or dpkg status changed during the check; rerun duo check"
+        );
+    }
+    let expires = check.as_ref().and_then(|result| {
+        result
+            .summary
+            .repositories
+            .iter()
+            .filter_map(|repo| repo.valid_until)
+            .filter(|until| *until > now)
+            .min()
+    });
 
     if json {
         line(
@@ -164,8 +204,7 @@ fn run(command: &str, json: bool, mut out: impl Write) -> Result<()> {
             }
         }
     }
-    out.flush()?;
-    Ok(())
+    Ok(expires)
 }
 
 fn line(out: &mut impl Write, value: &impl Serialize) -> Result<()> {

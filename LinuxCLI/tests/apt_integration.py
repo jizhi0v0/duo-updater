@@ -156,6 +156,52 @@ def verify(binary, image, platform, root):
         assert rows.pop(0) == {"schemaVersion": 1, "platform": "linux", "command": command}
         return rows
 
+    # Run both operations twice in one isolated account. Count the actual dpkg
+    # reads so byte-identical list output alone cannot pass this regression test.
+    cached = scenario("cached")
+    (cached / "bin").mkdir()
+    (cached / "dpkg/updates").mkdir()
+    write(cached / "journal-record", package("duo-pinned", native, "9.0-1", "install ok installed"))
+    dpkg = cached / "bin/dpkg-query"
+    write(dpkg, '#!/bin/sh\nprintf "query\\n" >> /fixture/queries\nexec /usr/bin/dpkg-query "$@"\n')
+    dpkg.chmod(0o755)
+    journal_list = run("/bin/sh", "-ec", """
+        mkdir /var/tmp/managed
+        cp /duo /var/tmp/managed/duo
+        export PATH=/fixture/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        for operation in list check; do
+            /var/tmp/managed/duo "$operation" --json --schema 1 --cache > "/fixture/$operation.first" &
+            first=$!
+            /var/tmp/managed/duo "$operation" --json --schema 1 --cache > "/fixture/$operation.second" &
+            wait "$first"
+            wait "$!"
+            cmp "/fixture/$operation.first" "/fixture/$operation.second"
+        done
+        test "$(wc -l < /fixture/queries)" -eq 2
+        mv /fixture/journal-record /fixture/dpkg/updates/0000
+        /var/tmp/managed/duo list --json --schema 1 --cache
+    """, fixture=cached, writable=True)
+    journal_rows = [json.loads(line) for line in journal_list.splitlines()[1:]]
+    assert next(row for row in journal_rows if row["name"] == "duo-pinned")["installedVersion"] == "9.0-1"
+
+    binary_pins = scenario("binary-pins")
+    with (binary_pins / "apt.conf").open("a") as config:
+        config.write('Binary::apt-cache::Dir::Etc::preferences "/fixture/alternate-pins";\n')
+    shutil.copyfile(binary_pins / "preferences", binary_pins / "alternate-pins")
+    pinned, unpinned = run("/bin/sh", "-ec", """
+        mkdir /var/tmp/managed
+        cp /duo /var/tmp/managed/duo
+        /var/tmp/managed/duo check --json --schema 1 --cache
+        printf '%s\\n' '---'
+        : > /fixture/alternate-pins
+        /var/tmp/managed/duo check --json --schema 1 --cache
+    """, fixture=binary_pins, writable=True).split("---\n")
+    assert "duo-pinned" not in pinned and "duo-pinned" in unpinned
+
+    # The standalone path remains usable on a read-only filesystem even when a
+    # managed caller requests caching.
+    assert run("/duo", "list", "--json", "--schema", "1", "--cache") == run("/duo", "list", "--json")
+
     inventory = invoke("list")
     assert len(inventory) == 5 and all(row["name"] != "duo-removed" for row in inventory), inventory
     assert [row["architecture"] for row in inventory if row["held"]] == [native], inventory

@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt, fs, io,
-    os::unix::fs::MetadataExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
 };
 
@@ -122,7 +122,6 @@ pub fn check<'a>(
     config: &Configuration,
     packages: &'a [Package],
     checked_at: DateTime<Utc>,
-    before: Snapshot,
 ) -> Result<Check<'a>> {
     let repositories = indexes::read(checked_at)?;
     let mut updates = Vec::new();
@@ -184,11 +183,6 @@ pub fn check<'a>(
         start = end;
     }
 
-    ensure!(
-        before == config.snapshot()?,
-        "APT indexes, sources, pin preferences, or dpkg status changed during the check; rerun duo check"
-    );
-
     let mut files = repositories.iter().flat_map(|repo| &repo.indexes);
     let present = files.clone().any(|index| index.file.is_some());
     let missing = files.any(|index| index.file.is_none());
@@ -223,7 +217,7 @@ pub struct Configuration {
     preference_parts: Option<String>,
 }
 
-#[derive(Eq, PartialEq)]
+#[derive(Eq, PartialEq, Serialize)]
 struct FileStamp {
     device: u64,
     inode: u64,
@@ -234,25 +228,34 @@ struct FileStamp {
 pub struct Snapshot(BTreeMap<PathBuf, Option<FileStamp>>);
 
 impl Configuration {
-    pub fn snapshot(&self) -> Result<Snapshot> {
-        let mut paths: Vec<_> = [&self.lists_directory, &self.status_file, &self.source_list]
-            .into_iter()
-            .map(String::as_str)
-            .chain(self.preferences.as_deref())
-            .map(PathBuf::from)
-            .collect();
-        // The lists directory and its files detect both renames and rewrites.
-        snapshot_files(&mut paths, &self.lists_directory, |path| {
-            path.file_name().is_some_and(|name| name != "lock")
-        })?;
-        snapshot_files(&mut paths, &self.source_parts, |path| {
-            path.extension()
-                .is_some_and(|ext| ext == "list" || ext == "sources")
-        })?;
-        if let Some(directory) = &self.preference_parts {
-            snapshot_files(&mut paths, directory, |path| {
-                path.extension().is_none_or(|ext| ext == "pref")
+    pub fn snapshot(&self, check: bool) -> Result<Snapshot> {
+        let status = Path::new(&self.status_file);
+        let mut paths = vec![status.to_owned()];
+        if let Some(directory) = status.parent() {
+            // dpkg-query merges numbered journal records into status.
+            snapshot_files(&mut paths, &directory.join("updates"), |path| {
+                path.file_name()
+                    .is_some_and(|name| name.as_bytes().iter().all(u8::is_ascii_digit))
             })?;
+        }
+        if check {
+            paths.extend([&self.lists_directory, &self.source_list].map(PathBuf::from));
+            paths.extend(self.preferences.as_deref().map(PathBuf::from));
+            // The lists directory and its files detect both renames and rewrites.
+            snapshot_files(&mut paths, Path::new(&self.lists_directory), |path| {
+                path.file_name().is_some_and(|name| name != "lock")
+            })?;
+            snapshot_files(&mut paths, Path::new(&self.source_parts), |path| {
+                path.extension()
+                    .is_some_and(|ext| ext == "list" || ext == "sources")
+            })?;
+            if let Some(directory) = &self.preference_parts {
+                snapshot_files(&mut paths, Path::new(directory), |path| {
+                    path.extension().is_none_or(|ext| ext == "pref")
+                })?;
+            }
+            // APT uses the machine ID when applying phased updates.
+            paths.push(PathBuf::from("/etc/machine-id"));
         }
         paths
             .into_iter()
@@ -276,9 +279,23 @@ impl Configuration {
     }
 }
 
+impl Snapshot {
+    pub fn fingerprint(&self, configuration: &str) -> Result<String> {
+        use sha2::{Digest, Sha256};
+
+        let files: Vec<_> = self
+            .0
+            .iter()
+            .map(|(path, stamp)| (path.as_os_str().as_bytes(), stamp))
+            .collect();
+        let data = serde_json::to_vec(&(configuration, files))?;
+        Ok(format!("{:x}", Sha256::digest(data)))
+    }
+}
+
 fn snapshot_files(
     paths: &mut Vec<PathBuf>,
-    directory: &str,
+    directory: &Path,
     include: impl Fn(&Path) -> bool,
 ) -> Result<()> {
     let entries = match fs::read_dir(directory) {
@@ -292,7 +309,9 @@ fn snapshot_files(
         {
             return Ok(());
         }
-        Err(error) => return Err(error).with_context(|| format!("cannot read {directory}")),
+        Err(error) => {
+            return Err(error).with_context(|| format!("cannot read {}", directory.display()));
+        }
     };
     for entry in entries {
         let entry = entry?;

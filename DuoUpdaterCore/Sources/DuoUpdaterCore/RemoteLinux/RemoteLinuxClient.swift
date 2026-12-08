@@ -104,19 +104,20 @@ public struct RemoteLinuxClient: Sendable {
             }
             let identity = try await identify(executable, expected: expected, on: session)
             return try await read(operation, executable: executable, identity: identity,
-                                  captureWireOutput: captureWireOutput, on: session)
+                                  managed: expected != nil, captureWireOutput: captureWireOutput, on: session)
         }
     }
 
     private func read(
         _ operation: LinuxPackageOperation, executable: String, identity: Negotiation,
-        captureWireOutput: Bool = false, on session: SSHSession
+        managed: Bool = false, captureWireOutput: Bool = false, on session: SSHSession
     ) async throws -> LinuxPackageSnapshot {
         let schema = try identity.capabilities?.schema(for: operation) ?? 1
         let response = LinuxPackageResponse(operation, schema: schema)
         let selector = identity.capabilities == nil ? "" : " --schema \(schema)"
+        let cache = managed && identity.capabilities?.queryCache == true ? " --cache" : ""
         let result = try await session.run(
-            "exec \(executable) \(operation.rawValue) --json\(selector)",
+            "exec \(executable) \(operation.rawValue) --json\(selector)\(cache)",
             stage: operation.rawValue, output: captureWireOutput ? .capture : .discard,
             stdoutLimit: LinuxPackageResponse.maximumBytes, onOutput: { response.receive($0) })
         try session.requireSuccess(result, stage: operation.rawValue)
@@ -140,7 +141,7 @@ public struct RemoteLinuxClient: Sendable {
     ) async throws -> LinuxPackageSnapshot {
         try await withSession { session in
             let (build, identity) = try await synchronize(manifest, on: session, approval: approval)
-            return try await read(operation, executable: build.managedExecutable, identity: identity, on: session)
+            return try await read(operation, executable: build.managedExecutable, identity: identity, managed: true, on: session)
         }
     }
 

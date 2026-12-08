@@ -80,6 +80,7 @@ struct LinuxCapabilities: Decodable {
     let build: String
     let channel: String
     let operations: [String: [Int]]
+    let queryCache: Bool?
 
     func validate() throws {
         guard handshakeVersion == 1, platform == "linux", backend == "apt",

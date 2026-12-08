@@ -138,6 +138,18 @@ In the Mac workbench, open **Remote**, add a device, select **Installed** or
 **Updates**, then click **Refresh**. Confirm **Sync Remote CLI** when the bundled
 build needs to be uploaded. Failed and canceled queries retain the last
 successful result for the device and operation during the app session.
+The app's **Check frequency** also schedules remote **Updates** checks while the
+workbench is closed. **Only when I check** leaves Remote refreshes manual.
+
+### Shared query snapshots
+
+For a managed build that advertises `queryCache`, the Mac client requests a cache
+with `--json --schema 1 --cache`. The remote CLI keeps one snapshot per operation
+in the SSH account's private directory next to that build's executable. Concurrent
+queries reuse a snapshot when the effective APT configuration, dpkg state and
+relevant APT files agree. A repository reaching `Valid-Until` invalidates a
+cached check. Cache hits keep the original `checkedAt`. Older builds, ordinary
+standalone commands and managed installs without a writable cache use live reads.
 
 ### Bundling a verified build
 

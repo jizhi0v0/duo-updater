@@ -31,7 +31,13 @@ final class RemoteLinuxWorkbenchModel {
     var selection: UUID?
     var operation: LinuxPackageOperation = .check
     private(set) var results: [UUID: DeviceState] = [:]
-    private var tasks: [UUID: Task<Void, Never>] = [:]
+    private struct QueryTask {
+        let operation: LinuxPackageOperation
+        let task: Task<Void, Never>
+    }
+
+    private var tasks: [UUID: QueryTask] = [:]
+    private var pendingChecks: Set<UUID> = []
     private let manifest: Result<LinuxCLIManifest, any Error>
 
     init() {
@@ -60,7 +66,8 @@ final class RemoteLinuxWorkbenchModel {
     }
 
     func remove(_ device: Device) {
-        tasks[device.id]?.cancel()
+        pendingChecks.remove(device.id)
+        cancel(device)
         devices.removeAll { $0.id == device.id }
         results.removeValue(forKey: device.id)
         if selection == device.id { selection = devices.first?.id }
@@ -69,14 +76,31 @@ final class RemoteLinuxWorkbenchModel {
 
     func isRunning(_ device: Device) -> Bool { tasks[device.id] != nil }
 
-    func cancel(_ device: Device) { tasks[device.id]?.cancel() }
+    func cancel(_ device: Device) { tasks[device.id]?.task.cancel() }
+
+    func backgroundCheck() {
+        for device in devices {
+            if tasks[device.id]?.operation == .list {
+                pendingChecks.insert(device.id)
+            } else {
+                refresh(device, operation: .check)
+            }
+        }
+    }
+
+    func stopBackgroundChecks() { pendingChecks.removeAll() }
 
     func refresh(_ device: Device, operation: LinuxPackageOperation, sync: SyncRequest? = nil) {
         guard tasks[device.id] == nil else { return }
         results[device.id, default: DeviceState()].errors[operation] = nil
         results[device.id, default: DeviceState()].sync[operation] = nil
-        tasks[device.id] = Task {
-            defer { tasks.removeValue(forKey: device.id) }
+        let task = Task {
+            defer {
+                tasks.removeValue(forKey: device.id)
+                if pendingChecks.remove(device.id) != nil {
+                    refresh(device, operation: .check)
+                }
+            }
             do {
                 let client = RemoteLinuxClient(destination: try device.destination())
                 let manifest = try manifest.get()
@@ -104,6 +128,7 @@ final class RemoteLinuxWorkbenchModel {
                 results[device.id, default: DeviceState()].errors[operation] = String(localized: "Could not run the remote Linux query.")
             }
         }
+        tasks[device.id] = QueryTask(operation: operation, task: task)
     }
 
     private func save() {

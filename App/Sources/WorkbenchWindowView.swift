@@ -53,7 +53,6 @@ struct WorkbenchWindowView: View {
     @State private var searchText = ""
     /// Which list the sidebar shows. Not persisted: the window always opens on Apps.
     @State private var sidebarTab: SidebarTab = .apps
-    @State private var remoteLinux = RemoteLinuxWorkbenchModel()
     /// The tabs whose list has been on screen this visit. The Apps and Rollback
     /// lists are kept, hidden, once the reader moves on, rather than torn down:
     /// with 229 apps, rebuilding the Apps list held the main thread for 175–208 ms
@@ -395,7 +394,7 @@ struct WorkbenchWindowView: View {
             let keptTool = sidebarTab == .cli ? nil : lastCLITool.flatMap(model.cliTools.status)
             ZStack {
                 if sidebarTab == .remote {
-                    RemoteLinuxDetail(model: remoteLinux)
+                    RemoteLinuxDetail(model: model.remoteLinux)
                 } else if let selected {
                     detail(for: selected)
                         .id(selected.id)
@@ -866,7 +865,7 @@ struct WorkbenchWindowView: View {
                         cliListView(lists)
                     }
                     if tab == .remote {
-                        RemoteLinuxSidebar(model: remoteLinux)
+                        RemoteLinuxSidebar(model: model.remoteLinux)
                     }
                     if tab == .rollback || builtTabs.contains(.rollback) {
                         VStack(spacing: 0) {
@@ -917,7 +916,7 @@ struct WorkbenchWindowView: View {
                           shown: shown, stacked: stacked, lists: lists)
             }
             tabButton(.remote, title: String(localized: "Remote"), systemImage: "server.rack",
-                      count: remoteLinux.devices.count, reservedCount: remoteLinux.devices.count,
+                      count: model.remoteLinux.devices.count, reservedCount: model.remoteLinux.devices.count,
                       shown: shown, stacked: stacked, lists: lists)
             tabButton(.rollback, title: String(localized: "Restore"), systemImage: "arrow.uturn.backward",
                       count: lists.rollbackable.count, reservedCount: lists.rollbackTotal,

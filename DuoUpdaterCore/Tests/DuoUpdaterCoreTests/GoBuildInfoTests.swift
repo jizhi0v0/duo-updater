@@ -57,6 +57,40 @@ struct ImgCLIInstallOwnershipTests {
     }
 }
 
+struct GoReleaseCLICommandTests {
+    @Test(arguments: [GoReleaseCLI.Tool.imgCLI, .geminiAPI])
+    func installerCommandTargetsTheCheckedCopy(_ tool: GoReleaseCLI.Tool) async throws {
+        let files = FileManager.default
+        let home = files.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: home) }
+        let bin = home.appendingPathComponent("it's a bin")
+        try files.createDirectory(at: bin, withIntermediateDirectories: true)
+        let binary = bin.appendingPathComponent(tool.executable)
+        let module = "github.com/" + tool.repository
+        let modinfo = "path\t\(module)/cmd/\(tool.executable)\nmod\t\(module)\tv0.2.0\n"
+            + "build\tvcs.modified=false\nbuild\t-ldflags=\"-X main.version=0.2.0\"\n"
+        let cpu: UInt32 = tool == .geminiAPI ? 0x0100_0007 : 0x0100_000c
+        try image(buildInfo: section(modinfo: modinfo), cpu: cpu).write(to: binary)
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+
+        let asset = try #require(tool.assetName(for: tool == .geminiAPI ? .x86_64 : .arm64))
+        let digest = String(repeating: "a", count: 64)
+        let release = GoReleaseCLI(tool: tool, fetch: { _, _, _, _ in
+            Data(#"{"tag_name":"v0.2.1","draft":false,"prerelease":false,"assets":[{"name":"\#(asset)","digest":"sha256:\#(digest)"}]}"#.utf8)
+        })
+        let provider = GoReleaseCLIProvider(release: release, home: home, customDirectory: bin.path)
+        let row = try #require(await provider.check().statuses.first { $0.path == binary.path })
+        let quoted = #"'\#(home.path)/it'\''s a bin'"#
+        let expected = switch tool {
+        case .imgCLI:
+            "curl -fsSL https://img-cli.dev/install.sh | IMG_CLI_INSTALL_DIR=\(quoted) IMG_CLI_VERSION=v0.2.1 IMG_CLI_DOWNLOAD_URL= bash"
+        case .geminiAPI:
+            "curl -fsSL https://raw.githubusercontent.com/google-gemini/gemini-api-cli/main/scripts/install.sh | GEMINI_INSTALL_DIR=\(quoted) GEMINI_VERSION=v0.2.1 arch -x86_64 /bin/bash"
+        }
+        #expect(row.oneClick?.display == expected)
+    }
+}
+
 struct DouyinOpenCLIProviderTests {
     @Test func scansDefaultAndCustomInstallsWithoutExecutingTheBinary() async throws {
         let files = FileManager.default
@@ -192,14 +226,14 @@ private func section(
 /// A thin 64-bit Mach-O whose single `__DATA` segment holds `__data` and, when
 /// given, `__go_buildinfo` — the section's bytes laid down after the load
 /// commands, where its `offset` points.
-private func image(buildInfo: Data?) -> Data {
+private func image(buildInfo: Data?, cpu: UInt32 = 0x0100_000c) -> Data {
     let sections = buildInfo == nil ? 1 : 2
     let commandSize = 72 + 80 * sections
     let headerSize = 32
     let dataOffset = UInt32(headerSize + commandSize)
 
     var file = Data()
-    file.le32(0xfeed_facf, 0x0100_000c, 0, 2, 1, UInt32(commandSize), 0, 0)
+    file.le32(0xfeed_facf, cpu, 0, 2, 1, UInt32(commandSize), 0, 0)
     file.le32(0x19, UInt32(commandSize))
     file.name("__DATA")
     file.le64(0, 0, UInt64(dataOffset), UInt64(buildInfo?.count ?? 0))

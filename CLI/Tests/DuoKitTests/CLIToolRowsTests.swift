@@ -11,14 +11,16 @@ import DuoUpdaterCore
     static func status(
         _ kind: CLIToolKind, _ path: String, name: String? = nil, installed: String? = "1.0.0",
         latest: String? = "1.1.0", state: CLIToolState = .updateAvailable, oneClick: Bool = true,
-        withheld: CLIToolWithheld? = nil, manual: String? = nil, administrator: Bool = false, note: String? = nil
+        withheld: CLIToolWithheld? = nil, manual: String? = nil, administrator: Bool = false, note: String? = nil,
+        updatesFromReleaseArchive: Bool = false
     ) -> CLIToolStatus {
         CLIToolStatus(
             kind: kind, path: path, installedVersion: installed, latestVersion: latest, channel: nil, state: state,
             oneClick: oneClick ? CLIToolCommand(executable: path, arguments: ["update"], pathPrefix: nil) : nil,
             withheld: withheld, note: note,
             manualCommand: manual.map { CLIToolCommand(executable: $0, arguments: [], pathPrefix: nil) },
-            name: name, detail: .fx(FxInstall(path: path, version: installed)), needsAdministrator: administrator)
+            name: name, detail: .fx(FxInstall(path: path, version: installed)), needsAdministrator: administrator,
+            updatesFromReleaseArchive: updatesFromReleaseArchive)
     }
 
     static func app(_ name: String, _ path: String) -> InstalledApp {
@@ -110,6 +112,24 @@ import DuoUpdaterCore
     }
 
     // MARK: - What install runs
+
+    @Test func archiveUpdateIsActionableWithoutATerminalCommand() throws {
+        let status = Self.status(.nui, "/ZZFixture-home/.local/bin/nui", oneClick: false, updatesFromReleaseArchive: true)
+        let row = CLIToolRows.Row(status)
+        let data = try JSONEncoder().encode(row)
+        let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(json["canUpdate"] as? Bool == true)
+        #expect(json["oneClick"] == nil)
+        #expect(json["needsAdministrator"] as? Bool == false)
+
+        var lines: [String] = []
+        CLIToolRows.emitText([row], checked: true) { lines.append($0) }
+        #expect(lines.joined(separator: "\n").contains("nui"))
+        #expect(!lines.contains { $0.contains("held back") })
+        let (run, skip) = CLIToolRows.plan([row])
+        #expect(run == [status])
+        #expect(skip.isEmpty)
+    }
 
     /// The guards: a held-back copy and one needing an administrator password
     /// are not run; each is skipped with the app's reason and its command.

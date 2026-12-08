@@ -86,13 +86,13 @@ final class CLIToolsModel {
 
     private func publishStatuses() {
         let current = self.now()
-        let wasOffered = Set(statuses.lazy.filter { $0.oneClick != nil }.map(\.toolID))
+        let wasOffered = Set(statuses.lazy.filter { $0.canUpdate }.map(\.toolID))
         statuses = checkedStatuses.map {
             $0.applyingGitHubPause(gitHubPause, updatersGetOurToken: updatersGetOurToken, now: current)
         }
         // A "Not updated" line beside an Update offered again goes
         // (`CLIRunEvent.offersPublished`).
-        let newlyOffered = Set(statuses.lazy.filter { $0.oneClick != nil }.map(\.toolID)).subtracting(wasOffered)
+        let newlyOffered = Set(statuses.lazy.filter { $0.canUpdate }.map(\.toolID)).subtracting(wasOffered)
         if !newlyOffered.isEmpty { send(.offersPublished(newlyOffered: newlyOffered)) }
     }
     /// The tool-wide settings each tool's verdicts were made under, for its group
@@ -265,16 +265,16 @@ final class CLIToolsModel {
     /// The outdated installs one click may update: every gate passed and
     /// DuoUpdater is not already updating it.
     var oneClickable: [CLIToolStatus] {
-        outdated.filter { $0.oneClick != nil && !updating.contains($0.toolID) }
+        outdated.filter { $0.canUpdate && !updating.contains($0.toolID) }
     }
     /// The outdated installs a click updates, whether or not one is running now:
     /// what an "updates" count says. A held-back one is not among them — counted
     /// with them, "2 updates" sat beside one Update button (2026-10-06: openclaw
     /// 2026.9.8 needs Node ≥ 24.16, its prefix runs 24.13).
-    var offered: [CLIToolStatus] { outdated.filter { $0.oneClick != nil } }
+    var offered: [CLIToolStatus] { outdated.filter { $0.canUpdate } }
     /// The outdated installs no click will update: a gate held them back
     /// (`CLIToolStatus.withheld` says which).
-    var heldBack: [CLIToolStatus] { outdated.filter { $0.oneClick == nil } }
+    var heldBack: [CLIToolStatus] { outdated.filter { !$0.canUpdate } }
     /// The offered updates Update All runs in its lanes: not one that needs an
     /// administrator password (`CLIToolStatus.needsAdministrator`). Lanes never
     /// raise a panel; those are `adminOffered`.
@@ -1062,10 +1062,10 @@ final class CLIToolsModel {
         let index = providers.firstIndex(where: { $0.id == id.providerID })
         let read = { (asked: Bool) in
             CLIRunOffer.atTurn(
-                offered: self.outdated.first { $0.toolID == id && $0.oneClick != nil },
+                offered: self.outdated.first { $0.toolID == id && $0.canUpdate },
                 published: self.status(id),
                 heldByPause: self.checkedStatuses.contains {
-                    $0.toolID == id && $0.state == .updateAvailable && $0.oneClick != nil
+                    $0.toolID == id && $0.state == .updateAvailable && $0.canUpdate
                 },
                 asked: asked, needsAdministrator: needsAdministrator)
         }
@@ -1662,7 +1662,7 @@ final class CLIToolsModel {
             cancelPending: runs && cancelRows.cancelPending.contains(id),
             line: runs ? stageLine(id) : nil,
             lineStage: runs ? stageLineStage(id) : nil,
-            state: status?.state ?? .unknown, oneClick: status?.oneClick != nil,
+            state: status?.state ?? .unknown, oneClick: status?.canUpdate ?? false,
             needsAdministrator: status?.needsAdministrator ?? false, withheld: status?.withheld,
             manualCommand: status.flatMap(CLIToolPresentation.manualCommand),
             hasLatestVersion: status?.latestVersion != nil,

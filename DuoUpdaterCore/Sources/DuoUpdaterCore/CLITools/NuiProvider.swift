@@ -151,7 +151,7 @@ public struct NuiProvider: CLIToolProvider {
     public func update(
         _ status: CLIToolStatus, progress: @escaping @Sendable (String) -> Void
     ) async -> CLIToolUpdateOutcome {
-        guard status.kind == kind, status.state == .updateAvailable, status.oneClick != nil,
+        guard status.kind == kind, status.state == .updateAvailable, status.canUpdate,
               case .nui(var checked) = status.detail, checked.path == status.path, paths.contains(checked.path),
               checked.replaceable, let target = checked.target, target == status.latestVersion,
               VersionComparator.isNewer(target, than: checked.version)
@@ -219,13 +219,9 @@ public struct NuiProvider: CLIToolProvider {
         _ install: NuiInstall, latest: String? = nil, state: CLIToolState,
         withheld: CLIToolWithheld? = nil, note: String? = nil
     ) -> CLIToolStatus {
-        let command = install.target.map { _ in
-            CLIToolCommand(executable: "duo", arguments: ["install", install.path], pathPrefix: nil,
-                           shellLine: "duo install " + NvmCheck.shellQuoted(install.path))
-        }
-        return CLIToolStatus(kind: kind, path: install.path, installedVersion: install.version, latestVersion: latest,
-                             channel: nil, state: state, oneClick: command, withheld: withheld, note: note,
-                             detail: .nui(install))
+        CLIToolStatus(kind: kind, path: install.path, installedVersion: install.version, latestVersion: latest,
+                             channel: nil, state: state, oneClick: nil, withheld: withheld, note: note,
+                             detail: .nui(install), updatesFromReleaseArchive: install.target != nil)
     }
 
     private static func isRateLimited(_ error: any Error) -> Bool {

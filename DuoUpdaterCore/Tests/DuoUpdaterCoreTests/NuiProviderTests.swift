@@ -32,7 +32,8 @@ struct NuiProviderTests {
         let row = try #require(report.statuses.first)
         #expect(row.installedVersion == "0.14.12")
         #expect(row.latestVersion == "0.14.13")
-        #expect(row.oneClick != nil)
+        #expect(row.oneClick == nil)
+        #expect(row.joinsUpdateAll)
         guard case .updated(let version) = await provider.update(row, progress: { _ in }) else {
             Issue.record("The official copy was not updated")
             return
@@ -50,14 +51,14 @@ struct NuiProviderTests {
         let source = try #require(await provider.check().statuses.first)
         #expect(source.state == .updateAvailable)
         #expect(source.withheld == .unverified)
-        #expect(source.oneClick == nil)
+        #expect(!source.canUpdate)
 
         let original = fixture.root.appendingPathComponent("original")
         try FileManager.default.moveItem(at: fixture.path, to: original)
         try FileManager.default.createSymbolicLink(at: fixture.path, withDestinationURL: original)
         let link = try #require(await provider.check().statuses.first)
         #expect(link.withheld == .unsupportedInstaller)
-        #expect(link.oneClick == nil)
+        #expect(!link.canUpdate)
     }
 
     @Test func customFileMetadataPreventsReplacement() async throws {
@@ -68,7 +69,7 @@ struct NuiProviderTests {
         let row = try #require(await fixture.provider().check().statuses.first)
         #expect(row.state == .updateAvailable)
         #expect(row.withheld == .unsupportedInstaller)
-        #expect(row.oneClick == nil)
+        #expect(!row.canUpdate)
         #expect(getxattr(fixture.path.path, "dev.nanoui.test", nil, 0, 0, XATTR_NOFOLLOW) == 1)
     }
 
@@ -77,7 +78,7 @@ struct NuiProviderTests {
         defer { fixture.cleanup() }
         let provider = fixture.provider(badTargetChecksum: true)
         let row = try #require(await provider.check().statuses.first)
-        #expect(row.oneClick != nil)
+        #expect(row.canUpdate)
         guard case .failed = await provider.update(row, progress: { _ in }) else {
             Issue.record("A checksum mismatch was accepted")
             return

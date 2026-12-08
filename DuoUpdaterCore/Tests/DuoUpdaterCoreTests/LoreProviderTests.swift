@@ -3,6 +3,17 @@ import Testing
 @testable import DuoUpdaterCore
 
 struct LoreProviderTests {
+    @Test func terminalInstallerTargetsTheDirectoryInCLIOnlyMode() {
+        let command = LoreProvider.terminalCommand(directory: "/fixture/it's a bin", version: "0.15.0")
+        #expect(command?.display ==
+            #"curl -fsSL https://raw.githubusercontent.com/EpicGames/lore/main/scripts/install.sh | LORE_DEMO=0 LORE_SERVER=0 bash -s -- --repo EpicGames/lore --version v0.15.0 --install-dir '/fixture/it'\''s a bin'"#)
+    }
+
+    @Test(arguments: ["/fixture/$literal/bin", "/fixture/bin:", "/fixture/new\nline"])
+    func terminalInstallerIsWithheldForPathsTheVendorCannotWriteSafelyToAShellProfile(_ directory: String) {
+        #expect(LoreProvider.terminalCommand(directory: directory, version: "0.15.0") == nil)
+    }
+
     @Test func parsesPublishedVersionOutput() {
         #expect(LoreProvider.parseVersion("lore 0.8.3+201\n") == "0.8.3")
         #expect(LoreProvider.parseVersion("lore 0.14.0+2389\r\n") == "0.14.0")

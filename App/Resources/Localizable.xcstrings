@@ -322,6 +322,77 @@
         }
       }
     },
+    "In Terminal, this command may update through Homebrew. DuoUpdater updates this copy in place.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im Terminal kann dieser Befehl über Homebrew aktualisieren. DuoUpdater aktualisiert diese Kopie an Ort und Stelle."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Terminal, this command may update through Homebrew. DuoUpdater updates this copy in place."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En Terminal, este comando puede actualizar mediante Homebrew. DuoUpdater actualiza esta copia en su ubicación actual."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans Terminal, cette commande peut passer par Homebrew. DuoUpdater met à jour cette copie sur place."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nel Terminale, questo comando può aggiornare tramite Homebrew. DuoUpdater aggiorna questa copia sul posto."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルでこのコマンドを実行すると、Homebrew 経由でアップデートされることがあります。DuoUpdater はこのコピーを元の場所でアップデートします。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Terminal, este comando pode atualizar pelo Homebrew. O DuoUpdater atualiza esta cópia no local atual."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В Терминале эта команда может обновить программу через Homebrew. DuoUpdater обновляет эту копию на месте."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal’de bu komut Homebrew üzerinden güncelleme yapabilir. DuoUpdater bu kopyayı yerinde günceller."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在终端运行此命令时，可能会通过 Homebrew 更新。DuoUpdater 会在原位置更新此副本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在終端機執行此指令時，可能會透過 Homebrew 更新。DuoUpdater 會在原位置更新此副本。"
+          }
+        }
+      }
+    },
     "On the permission page, select DuoUpdater and review its access to control the App Store.": {
       "localizations": {
         "de": {
@@ -579,6 +650,77 @@
         }
       }
     },
+    "The terminal installer may add Lore’s installation directory to your shell profile.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Terminal-Installer kann den Installationsordner von Lore zu deinem Shell-Profil hinzufügen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The terminal installer may add Lore’s installation directory to your shell profile."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El instalador de Terminal puede añadir el directorio de instalación de Lore al perfil de tu shell."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le programme d’installation dans Terminal peut ajouter le dossier d’installation de Lore au profil de votre shell."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il programma di installazione da Terminale può aggiungere la cartella di installazione di Lore al profilo della shell."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルのインストーラは、Lore のインストール先をシェルの設定ファイルに追加することがあります。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O instalador do Terminal pode adicionar a pasta de instalação do Lore ao perfil do shell."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установщик в Терминале может добавить каталог установки Lore в профиль оболочки."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal yükleyicisi Lore’un kurulum dizinini kabuk profilinize ekleyebilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "终端安装脚本可能会将 Lore 的安装目录加到 shell 配置文件中。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終端機安裝指令碼可能會將 Lore 的安裝目錄加入 shell 設定檔。"
+          }
+        }
+      }
+    },
     "Update reopens the verified installer. Finish the update in its window.": {
       "extractionState": "manual",
       "localizations": {
@@ -768,6 +910,77 @@
           "stringUnit": {
             "state": "translated",
             "value": "保留原始 ZIP，減少後續更新的下載量。最多 2 GB；空間不足時優先清理。"
+          }
+        }
+      }
+    },
+    "Updates directly from the official release archive.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualisiert direkt aus dem offiziellen Release-Archiv."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates directly from the official release archive."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se actualiza directamente desde el archivo oficial de la versión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se met à jour directement depuis l’archive de la version officielle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiorna direttamente dall’archivio della versione ufficiale."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "公式リリースのアーカイブから直接アップデートします。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualiza diretamente a partir do pacote oficial da versão."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновляется напрямую из официального архива релиза."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doğrudan resmî sürüm arşivinden güncellenir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接从官方发布包更新。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接從官方發行套件更新。"
           }
         }
       }
@@ -80415,71 +80628,6 @@
         }
       }
     },
-    "Terminal alternative (requires the duo CLI)": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alternative im Terminal (erfordert die duo-CLI)"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alternativa en Terminal (requiere la CLI de duo)"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Autre méthode dans Terminal (nécessite la CLI duo)"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alternativa nel Terminale (richiede la CLI di duo)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ターミナルでの代替手段（duo CLI が必要）"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alternativa no Terminal (requer a CLI do duo)"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Вариант для Терминала (требуется CLI duo)"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Terminal alternatifi (duo CLI gerekir)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "终端更新方式（需安装 duo 命令行工具）"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "終端機更新方式（需安裝 duo 命令列工具）"
-          }
-        }
-      }
-    },
     "TestFlight": {
       "extractionState": "manual",
       "localizations": {
@@ -89134,73 +89282,73 @@
         }
       }
     },
-    "Updates each copy in place with its own tool’s update command, on the channel that tool is set to. Copies without a one-click update are left alone. Copies whose update needs sudo ask for an administrator password first, one panel each.": {
+    "Updates each copy in place, on the channel that tool is set to. Copies without a one-click update are left alone. Copies whose update needs sudo ask for an administrator password first, one panel each.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aktualisiert jede Kopie an Ort und Stelle mit dem Update-Befehl ihres eigenen Tools, auf dem Kanal, den dieses Tool eingestellt hat. Kopien ohne Ein-Klick-Update bleiben unberührt. Kopien, deren Update sudo braucht, fragen zuerst nach einem Administratorpasswort, ein Dialog pro Kopie."
+            "value": "Aktualisiert jede Kopie an Ort und Stelle auf dem Kanal, den dieses Tool eingestellt hat. Kopien ohne Ein-Klick-Update bleiben unberührt. Kopien, deren Update sudo braucht, fragen zuerst nach einem Administratorpasswort, ein Dialog pro Kopie."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Updates each copy in place with its own tool’s update command, on the channel that tool is set to. Copies without a one-click update are left alone. Copies whose update needs sudo ask for an administrator password first, one panel each."
+            "value": "Updates each copy in place, on the channel that tool is set to. Copies without a one-click update are left alone. Copies whose update needs sudo ask for an administrator password first, one panel each."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualiza cada copia en su sitio con el comando de actualización de su propia herramienta, en el canal que esa herramienta tenga configurado. Las copias sin actualización en un clic no se tocan. Las copias cuya actualización necesita sudo piden primero una contraseña de administrador, un panel por copia."
+            "value": "Actualiza cada copia en su sitio en el canal que esa herramienta tenga configurado. Las copias sin actualización en un clic no se tocan. Las copias cuya actualización necesita sudo piden primero una contraseña de administrador, un panel por copia."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Met à jour chaque copie sur place avec la commande de mise à jour de son propre outil, sur le canal choisi dans cet outil. Les copies sans mise à jour en un clic ne sont pas touchées. Celles dont la mise à jour nécessite sudo demandent d’abord un mot de passe administrateur, une fenêtre par copie."
+            "value": "Met à jour chaque copie sur place sur le canal choisi dans cet outil. Les copies sans mise à jour en un clic ne sont pas touchées. Celles dont la mise à jour nécessite sudo demandent d’abord un mot de passe administrateur, une fenêtre par copie."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aggiorna ogni copia sul posto con il comando di aggiornamento del suo strumento, sul canale impostato in quello strumento. Le copie senza aggiornamento in un clic non vengono toccate. Quelle il cui aggiornamento richiede sudo chiedono prima una password di amministratore, un pannello per copia."
+            "value": "Aggiorna ogni copia sul posto sul canale impostato in quello strumento. Le copie senza aggiornamento in un clic non vengono toccate. Quelle il cui aggiornamento richiede sudo chiedono prima una password di amministratore, un pannello per copia."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "各コピーを、その場所のまま、それぞれのツール自身のアップデートコマンドで、そのツールに設定されたチャンネルでアップデートします。ワンクリック更新のないコピーには触れません。アップデートに sudo が必要なコピーは、先に管理者パスワードを求めます（コピーごとに 1 回）。"
+            "value": "各コピーを、その場所のまま、そのツールに設定されたチャンネルでアップデートします。ワンクリック更新のないコピーには触れません。アップデートに sudo が必要なコピーは、先に管理者パスワードを求めます（コピーごとに 1 回）。"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atualiza cada cópia no lugar com o comando de atualização da própria ferramenta, no canal definido nessa ferramenta. Cópias sem atualização em um clique não são alteradas. Cópias cuja atualização precisa de sudo pedem antes a senha de administrador, um painel por cópia."
+            "value": "Atualiza cada cópia no lugar no canal definido nessa ferramenta. Cópias sem atualização em um clique não são alteradas. Cópias cuja atualização precisa de sudo pedem antes a senha de administrador, um painel por cópia."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Обновляет каждую копию на месте командой обновления её собственного инструмента, на канале, выбранном в этом инструменте. Копии без обновления в один клик не затрагиваются. Копии, обновлению которых нужен sudo, сначала запрашивают пароль администратора — по одному окну на копию."
+            "value": "Обновляет каждую копию на месте на канале, выбранном в этом инструменте. Копии без обновления в один клик не затрагиваются. Копии, обновлению которых нужен sudo, сначала запрашивают пароль администратора — по одному окну на копию."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Her kopyayı yerinde, kendi aracının güncelleme komutuyla ve o araçta ayarlı kanalda günceller. Tek tıkla güncellemesi olmayan kopyalara dokunulmaz. Güncellemesi sudo gerektiren kopyalar önce yönetici parolası ister, her kopya için bir pencere."
+            "value": "Her kopyayı yerinde o araçta ayarlı kanalda günceller. Tek tıkla güncellemesi olmayan kopyalara dokunulmaz. Güncellemesi sudo gerektiren kopyalar önce yönetici parolası ister, her kopya için bir pencere."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在原位置、用各自工具自己的更新命令、按该工具设定的渠道更新每一份副本。没有一键更新的副本保持不动。更新需要 sudo 的副本会先要求输入管理员密码，每份一个弹窗。"
+            "value": "在原位置、按该工具设定的渠道更新每一份副本。没有一键更新的副本保持不动。更新需要 sudo 的副本会先要求输入管理员密码，每份一个弹窗。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在原位置、用各自工具自己的更新指令、依該工具設定的頻道更新每一份副本。沒有一鍵更新的副本維持不動。更新需要 sudo 的副本會先要求輸入管理者密碼，每份一個對話框。"
+            "value": "在原位置、依該工具設定的頻道更新每一份副本。沒有一鍵更新的副本維持不動。更新需要 sudo 的副本會先要求輸入管理者密碼，每份一個對話框。"
           }
         }
       }
@@ -96560,6 +96708,77 @@
           "stringUnit": {
             "state": "translated",
             "value": "nvm 的預設版本原為 %@；此命令會將其設為 %@。"
+          }
+        }
+      }
+    },
+    "opencode upgrade runs the OpenCode on your terminal’s PATH. Check that it resolves to this copy.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "opencode upgrade führt das OpenCode im PATH deines Terminals aus. Prüfe, ob es diese Kopie ist."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "opencode upgrade runs the OpenCode on your terminal’s PATH. Check that it resolves to this copy."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "opencode upgrade ejecuta el OpenCode que encuentra en el PATH de tu terminal. Comprueba que sea esta copia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "opencode upgrade exécute l’OpenCode trouvé dans le PATH de votre terminal. Vérifiez qu’il s’agit de cette copie."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "opencode upgrade esegue l’OpenCode nel PATH del terminale. Verifica che corrisponda a questa copia."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "opencode upgrade はターミナルの PATH 上にある OpenCode を実行します。このコピーが選ばれることを確認してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "opencode upgrade executa o OpenCode encontrado no PATH do terminal. Confira se ele aponta para esta cópia."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "opencode upgrade запускает OpenCode из PATH вашего терминала. Убедитесь, что это именно эта копия."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "opencode upgrade, terminalinizin PATH değişkeninde bulunan OpenCode’u çalıştırır. Bu kopyayı bulduğundan emin olun."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "opencode upgrade 会运行终端 PATH 中的 OpenCode。请确认它指向此副本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "opencode upgrade 會執行終端機 PATH 中的 OpenCode。請確認它指向此副本。"
           }
         }
       }

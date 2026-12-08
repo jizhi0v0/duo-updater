@@ -344,7 +344,7 @@ enum CLIToolPresentation {
             return ClaudeCodePresentation.explanation(claudeCode)
         }
         if let pinned = CLIToolWording.pinned(status) { return pinned }
-        guard status.oneClick == nil, let withheld = status.withheld else { return nil }
+        guard !status.canUpdate, let withheld = status.withheld else { return nil }
         return CLIToolsModel.reason(withheld, of: status)
     }
 
@@ -367,7 +367,7 @@ enum CLIToolPresentation {
     /// Whether the "sudo" badge stands beside the install's name: its one-click
     /// update asks for an administrator password (`needsAdministrator`).
     static func showsSudoBadge(_ status: CLIToolStatus) -> Bool {
-        status.needsAdministrator && status.oneClick != nil
+        status.needsAdministrator && status.canUpdate
     }
 
     /// The "sudo" badge's tooltip.
@@ -389,13 +389,13 @@ enum CLIToolPresentation {
 
     /// Update All's tooltip, in the popover and the workbench header.
     static var updateAllHelp: String {
-        String(localized: "Updates each copy in place with its own tool’s update command, on the channel that tool is set to. Copies without a one-click update are left alone. Copies whose update needs sudo ask for an administrator password first, one panel each.")
+        String(localized: "Updates each copy in place, on the channel that tool is set to. Copies without a one-click update are left alone. Copies whose update needs sudo ask for an administrator password first, one panel each.")
     }
 
     /// And an update that runs as root (`CLIToolStatus.needsAdministrator`):
     /// the password it asks for, and why.
     static func caution(_ status: CLIToolStatus) -> String? {
-        guard status.oneClick != nil else { return nil }
+        guard status.canUpdate else { return nil }
         if status.needsAdministrator {
             let directory = (status.path as NSString).deletingLastPathComponent
             return String(localized: "Asks for an administrator password, then runs this command as root: only an administrator can write to \(directory).")
@@ -407,6 +407,12 @@ enum CLIToolPresentation {
             return String(localized: "Each update downloads the whole build again (about 330 MB) and rewrites the launcher at ~/.local/bin/junie.")
         case .npm(let package) where package.updater == .openclaw:
             return String(localized: "openclaw update also runs openclaw doctor, restarts openclaw’s gateway if it’s running, and syncs its plugins.")
+        case .opencode where status.updatesFromReleaseArchive:
+            return String(localized: "opencode upgrade runs the OpenCode on your terminal’s PATH. Check that it resolves to this copy.")
+        case .multica where status.oneClick != nil:
+            return String(localized: "In Terminal, this command may update through Homebrew. DuoUpdater updates this copy in place.")
+        case .lore where status.oneClick != nil:
+            return String(localized: "The terminal installer may add Lore’s installation directory to your shell profile.")
         case .uv(let uv) where (uv.signature == .adHoc || uv.signature == .unsigned) && uv.hashVerdict == nil:
             let version = uv.receiptVersion ?? "?"
             return String(localized: "Before this first update, DuoUpdater downloads Astral’s archive of uv \(version) (about 19 MB) to confirm the installed files are Astral’s.")

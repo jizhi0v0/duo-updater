@@ -174,7 +174,7 @@ public struct GoReleaseCLIProvider: CLIToolProvider {
     public func update(
         _ status: CLIToolStatus, progress: @escaping @Sendable (String) -> Void
     ) async -> CLIToolUpdateOutcome {
-        guard status.kind == kind, status.state == .updateAvailable, status.oneClick != nil,
+        guard status.kind == kind, status.state == .updateAvailable, status.canUpdate,
               var checked = installation(in: status.detail), checked.path == status.path, paths.contains(checked.path),
               checked.replaceable, let target = checked.target, target.binary.version == status.latestVersion,
               target.tool == release.tool, target.binary.architecture == checked.binary.architecture,
@@ -280,12 +280,27 @@ public struct GoReleaseCLIProvider: CLIToolProvider {
         _ install: GoReleaseCLIInstall, latest: String? = nil, state: CLIToolState,
         withheld: CLIToolWithheld? = nil, note: String? = nil
     ) -> CLIToolStatus {
-        let command = install.target.map { _ in
-            CLIToolCommand(executable: "duo", arguments: ["install", install.path], pathPrefix: nil,
-                           shellLine: "duo install " + NvmCheck.shellQuoted(install.path))
+        let command = install.target.map { target in
+            let tool = release.tool
+            let script = tool == .imgCLI ? "https://img-cli.dev/install.sh"
+                : "https://raw.githubusercontent.com/google-gemini/gemini-api-cli/main/scripts/install.sh"
+            let directory = (install.path as NSString).deletingLastPathComponent
+            let variable = tool.installDirectoryVariable
+            let version = "v\(target.binary.version)"
+            // Target the checked official release even in a shell configured for a mirror or older tag.
+            let releaseOptions = tool == .imgCLI
+                ? ["IMG_CLI_VERSION=\(version)", "IMG_CLI_DOWNLOAD_URL="] : ["GEMINI_VERSION=\(version)"]
+            // Gemini's script chooses the archive using uname -m.
+            let shell = tool == .geminiAPI ? ["arch", "-\(install.binary.architecture.rawValue)", "/bin/bash"] : ["bash"]
+            return CLIToolCommand(
+                executable: "curl", arguments: ["-fsSL", script, "|", "\(variable)=\(directory)"] + releaseOptions + shell,
+                pathPrefix: nil,
+                shellLine: "curl -fsSL \(script) | \(variable)=\(NvmCheck.shellQuoted(directory)) "
+                    + (releaseOptions + shell).joined(separator: " "))
         }
         return CLIToolStatus(kind: kind, path: install.path, installedVersion: install.binary.version,
                              latestVersion: latest, channel: nil, state: state, oneClick: command,
-                             withheld: withheld, note: note, detail: release.tool == .imgCLI ? .imgCLI(install) : .geminiAPI(install))
+                             withheld: withheld, note: note, detail: release.tool == .imgCLI ? .imgCLI(install) : .geminiAPI(install),
+                             updatesFromReleaseArchive: install.target != nil)
     }
 }

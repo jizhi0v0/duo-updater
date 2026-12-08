@@ -80,12 +80,14 @@ public struct OpencodeCheck: Sendable {
     public func status(of install: OpencodeInstall, settings: OpencodeSettings, busy: OpencodeActivity.Busy?) async -> CLIToolStatus {
         func verdict(
             _ state: CLIToolState, latest: String? = nil, oneClick: CLIToolCommand? = nil,
-            note: String? = nil, withheld: CLIToolWithheld? = nil, manualCommand: CLIToolCommand? = nil
+            note: String? = nil, withheld: CLIToolWithheld? = nil, manualCommand: CLIToolCommand? = nil,
+            updatesFromReleaseArchive: Bool = false
         ) -> CLIToolStatus {
             CLIToolStatus(
                 kind: .opencode, path: install.path, installedVersion: install.version, latestVersion: latest,
                 channel: "latest", state: state, oneClick: oneClick, withheld: withheld, note: note,
-                manualCommand: manualCommand, detail: .opencode(install))
+                manualCommand: manualCommand, detail: .opencode(install),
+                updatesFromReleaseArchive: updatesFromReleaseArchive)
         }
 
         switch install.problem {
@@ -122,9 +124,8 @@ public struct OpencodeCheck: Sendable {
             guard await offCooperativePool({ OpencodeUpdater.secondOriginal(at: install.path) != nil }) else {
                 return verdict(state, latest: newest, withheld: .unsupportedInstaller, manualCommand: command)
             }
-            return verdict(state, latest: newest, oneClick: CLIToolCommand(
-                executable: "duo", arguments: ["install", install.path], pathPrefix: nil,
-                shellLine: "duo install " + NvmCheck.shellQuoted(install.path)))
+            return verdict(state, latest: newest, oneClick: Self.upgradeCommand(major: false),
+                           updatesFromReleaseArchive: true)
         }
 
         let newest: String

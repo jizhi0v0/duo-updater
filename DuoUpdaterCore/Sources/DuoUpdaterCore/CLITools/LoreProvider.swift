@@ -196,7 +196,7 @@ public struct LoreProvider: CLIToolProvider {
     public func update(
         _ status: CLIToolStatus, progress: @escaping @Sendable (String) -> Void
     ) async -> CLIToolUpdateOutcome {
-        guard status.kind == kind, status.state == .updateAvailable, status.oneClick != nil,
+        guard status.kind == kind, status.state == .updateAvailable, status.canUpdate,
               case .lore(var checked) = status.detail, checked.path == status.path, paths.contains(checked.path),
               checked.replaceable, let before = checked.version, let target = checked.target,
               target.version == status.latestVersion, VersionComparator.isNewer(target.version, than: before)
@@ -281,16 +281,28 @@ public struct LoreProvider: CLIToolProvider {
                                 "\(install.replaceable)"].joined(separator: "|"))
     }
 
+    static func terminalCommand(directory: String, version: String) -> CLIToolCommand? {
+        // The vendor script writes the directory as one PATH entry inside double quotes in a shell profile.
+        let unsafeInProfile = CharacterSet(charactersIn: #""\$`:"# + "\r\n")
+        guard directory.rangeOfCharacter(from: unsafeInProfile) == nil else { return nil }
+        let script = "https://raw.githubusercontent.com/EpicGames/lore/main/scripts/install.sh"
+        let options = ["LORE_DEMO=0", "LORE_SERVER=0", "bash", "-s", "--",
+                       "--repo", "EpicGames/lore", "--version", "v" + version, "--install-dir"]
+        return CLIToolCommand(
+            executable: "curl", arguments: ["-fsSL", script, "|"] + options + [directory], pathPrefix: nil,
+            shellLine: "curl -fsSL \(script) | " + options.joined(separator: " ")
+                + " " + NvmCheck.shellQuoted(directory))
+    }
+
     private func verdict(
         _ install: LoreInstall, latest: String? = nil, state: CLIToolState,
         withheld: CLIToolWithheld? = nil, note: String? = nil
     ) -> CLIToolStatus {
-        let command = install.target.map { _ in
-            CLIToolCommand(executable: "duo", arguments: ["install", install.path], pathPrefix: nil,
-                           shellLine: "duo install " + NvmCheck.shellQuoted(install.path))
+        let command = install.target.flatMap { target in
+            Self.terminalCommand(directory: (install.path as NSString).deletingLastPathComponent, version: target.version)
         }
         return CLIToolStatus(kind: kind, path: install.path, installedVersion: install.version,
                              latestVersion: latest, channel: nil, state: state, oneClick: command,
-                             withheld: withheld, note: note, detail: .lore(install))
+                             withheld: withheld, note: note, detail: .lore(install), updatesFromReleaseArchive: install.target != nil)
     }
 }

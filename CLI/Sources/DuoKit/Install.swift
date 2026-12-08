@@ -894,14 +894,13 @@ public enum Install {
                         "      note: asks before installing — \(confirmationText(gate, for: item.result))"))
                 }
             }
-            // A tool's route is its own update command: the one its row's
-            // Update button runs.
             for status in tools {
+                let route = status.updatesFromReleaseArchive ? "official release archive" : status.oneClick?.display ?? "?"
                 // `latestVersion` is the vendor's release string, as in `CLIToolRows`.
                 print(TerminalText.printable(
                     "  \(status.name ?? status.kind.displayName)  \(status.installedVersion ?? "?")"
                     + "  →  \(status.latestVersion ?? "?")  \(status.path)"
-                    + "  [\(status.oneClick?.display ?? "?")]"))
+                    + "  [\(route)]"))
             }
         }
         if !refusals.isEmpty || !toolRefusals.isEmpty {

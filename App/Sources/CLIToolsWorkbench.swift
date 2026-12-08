@@ -225,7 +225,7 @@ struct CLIToolIcon: View {
 // MARK: - Sidebar row
 
 /// One install of any tool in the CLI tab. The trailing control follows the rules
-/// the user set: Update only when every gate passed (`oneClick`), the command to
+/// the user set: Update only when every gate passed (`canUpdate`), the command to
 /// copy when the tool's own auto-update is off, and otherwise nothing — the caption
 /// says why.
 struct CLIToolSidebarRow: View {
@@ -1072,13 +1072,15 @@ struct CLIToolDetailPane: View {
 
     @ViewBuilder
     private var updateValue: some View {
-        if let command = status.oneClick {
+        if status.canUpdate {
             VStack(alignment: .leading, spacing: 6) {
-                if command.executable == "duo", command.arguments.first == "install" {
-                    // The button calls the provider directly. This is its terminal entry point.
-                    Text("Terminal alternative (requires the duo CLI)")
-                    manualCommandBox(command.display)
-                } else {
+                if status.updatesFromReleaseArchive {
+                    Text("Updates directly from the official release archive.")
+                    if let command = status.oneClick {
+                        Text("To update it yourself, run:")
+                        manualCommandBox(command.display)
+                    }
+                } else if let command = status.oneClick {
                     Text(verbatim: command.display)
                         .font(.system(.body, design: .monospaced))
                 }

@@ -590,6 +590,8 @@ public struct ChangelogRecipe: Codable, Sendable {
         /// only the newest preview build. See
         /// `StructuredChangelogDecoder.decodeLongbridgeDesktopManifest`.
         case longbridgeDesktopManifest
+        /// Stable, visible Mac entries from the vendor's platform-specific changelog.
+        case bageshuoChangelog
     }
 
     /// Non-nil → this recipe is parsed by a structured decoder, not the regex

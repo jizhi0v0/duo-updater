@@ -1,0 +1,117 @@
+name: Linux CLI
+
+on:
+  pull_request:
+    paths:
+      - 'LinuxCLI/**'
+      - '.github/workflows/linux-cli.yml'
+  push:
+    paths:
+      - 'LinuxCLI/**'
+      - '.github/workflows/linux-cli.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-cli:
+    name: Linux CLI (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            platform: linux/amd64
+            machine: Advanced Micro Devices X86-64
+            images: debian:bookworm-slim debian:trixie-slim ubuntu:22.04 ubuntu:24.04 ubuntu:26.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            platform: linux/arm64
+            machine: AArch64
+            images: debian:bookworm-slim debian:trixie-slim ubuntu:22.04 ubuntu:24.04 ubuntu:26.04
+          - arch: i686
+            runner: ubuntu-24.04
+            target: i686-unknown-linux-musl
+            platform: linux/386
+            machine: Intel 80386
+            images: debian:bookworm-slim debian:trixie-slim
+          - arch: armv7
+            runner: ubuntu-24.04
+            target: armv7-unknown-linux-musleabihf
+            platform: linux/arm/v7
+            machine: ARM
+            qemu: arm
+            images: debian:bookworm-slim debian:trixie-slim ubuntu:22.04 ubuntu:24.04 ubuntu:26.04
+          - arch: powerpc64le
+            runner: ubuntu-24.04
+            target: powerpc64le-unknown-linux-musl
+            platform: linux/ppc64le
+            machine: PowerPC64
+            qemu: ppc64le
+            images: debian:bookworm-slim debian:trixie-slim ubuntu:22.04 ubuntu:24.04 ubuntu:26.04
+          - arch: riscv64
+            runner: ubuntu-24.04
+            target: riscv64gc-unknown-linux-musl
+            platform: linux/riscv64
+            machine: RISC-V
+            qemu: riscv64
+            images: debian:trixie-slim ubuntu:22.04 ubuntu:24.04 ubuntu:26.04
+    defaults:
+      run:
+        working-directory: LinuxCLI
+    env:
+      LC_ALL: C
+      ARCH: ${{ matrix.arch }}
+      RUST_TARGET: ${{ matrix.target }}
+      DOCKER_PLATFORM: ${{ matrix.platform }}
+      ELF_MACHINE: ${{ matrix.machine }}
+      IMAGES: ${{ matrix.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up QEMU for non-native containers
+        if: matrix.qemu != ''
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: ${{ matrix.qemu }}
+      - name: Install the Rust target
+        run: rustup target add "$RUST_TARGET"
+      - name: Test Rust parsers on the runner
+        if: matrix.arch == 'x86_64' || matrix.arch == 'aarch64'
+        run: |
+          cargo fmt --check
+          cargo test --locked
+      - name: Build and verify the static ELF
+        run: |
+          cargo rustc --release --locked --target "$RUST_TARGET" -- \
+            -C linker=rust-lld -C target-feature=+crt-static -C link-self-contained=yes
+          binary="target/$RUST_TARGET/release/duo"
+          file "$binary" | grep -E 'ELF .* (static-pie linked|statically linked), .*stripped'
+          readelf -h "$binary" | grep -E "Machine:[[:space:]]+$ELF_MACHINE$"
+      - name: Exercise the release binary against real dpkg and APT
+        run: |
+          binary="target/$RUST_TARGET/release/duo"
+          read -ra images <<< "$IMAGES"
+          for image in "${images[@]}"; do
+            docker pull --platform "$DOCKER_PLATFORM" "$image"
+            python3 tests/apt_integration.py "$binary" "$image" --platform "$DOCKER_PLATFORM"
+          done
+      - name: Package and measure
+        run: |
+          release="target/$RUST_TARGET/release"
+          archive="duo-linux-$ARCH.tar.gz"
+          tar -czf "$archive" -C "$release" duo
+          wc -c "$release/duo" "$archive"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: duo-linux-${{ matrix.arch }}
+          path: LinuxCLI/duo-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error

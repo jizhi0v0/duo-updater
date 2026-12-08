@@ -1,0 +1,175 @@
+mod apt;
+mod indexes;
+
+use anyhow::{Context, Result};
+use serde::Serialize;
+use std::{
+    io::{self, Write},
+    process::{Command, ExitCode, Output},
+    time::SystemTime,
+};
+
+const USAGE: &str = "Usage: duo <list|check> [--json]\n\n  list   List installed deb packages.\n  check  Show newer candidates from the local APT indexes.\n\n  --json  Write newline-delimited JSON.";
+
+fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let args: Vec<_> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
+    let (command, json) = match args.as_slice() {
+        ["--version"] => {
+            println!("duo {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        ["help" | "-h" | "--help"] | ["list" | "check", "-h" | "--help"] => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        [command @ ("list" | "check")] => (*command, false),
+        [command @ ("list" | "check"), "--json"] => (*command, true),
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+
+    match run(command, json, io::stdout().lock()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("duo: {error:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(command: &str, json: bool, mut out: impl Write) -> Result<()> {
+    let config = apt::configuration()?;
+    let started = if command == "check" {
+        Some((SystemTime::now().into(), config.snapshot()?))
+    } else {
+        None
+    };
+    let packages = apt::installed_packages(&config)?;
+    let check = started
+        .map(|(at, snapshot)| apt::check(&config, &packages, at, snapshot))
+        .transpose()?;
+
+    if json {
+        line(
+            &mut out,
+            &serde_json::json!({
+                "schemaVersion": 1,
+                "platform": "linux",
+                "command": command
+            }),
+        )?;
+    }
+
+    match check {
+        Some(check) if json => {
+            for update in check.updates {
+                line(&mut out, &update)?;
+            }
+            line(&mut out, &check.summary)?;
+        }
+        Some(check) => {
+            for update in &check.updates {
+                writeln!(out, "{}  -> {}", update.package, update.candidate_version)?;
+                for source in &update.candidate_sources {
+                    writeln!(out, "  {source}")?;
+                }
+            }
+            let summary = check.summary;
+            writeln!(
+                out,
+                "{} newer candidate(s) across {} installed package(s).",
+                check.updates.len(),
+                packages.len()
+            )?;
+            writeln!(out, "Checked at {}.", summary.checked_at.to_rfc3339())?;
+            for repository in &summary.repositories {
+                writeln!(
+                    out,
+                    "{}  {}/{} package indexes{}",
+                    repository.source,
+                    repository
+                        .indexes
+                        .iter()
+                        .filter(|index| index.file.is_some())
+                        .count(),
+                    repository.indexes.len(),
+                    if repository.expired { " (expired)" } else { "" }
+                )?;
+                if let Some(date) = repository.date {
+                    writeln!(out, "  Date         {}", date.to_rfc3339())?;
+                }
+                if let Some(until) = repository.valid_until {
+                    writeln!(out, "  Valid-Until  {}", until.to_rfc3339())?;
+                }
+                for index in repository
+                    .indexes
+                    .iter()
+                    .filter(|index| index.file.is_none())
+                {
+                    writeln!(out, "  Missing      {}", index.description)?;
+                }
+            }
+            if !summary.complete {
+                eprintln!(
+                    "duo: incomplete APT check (index coverage: {}, unresolved packages: {})",
+                    summary.index_coverage,
+                    summary.unresolved_packages.len()
+                );
+            }
+        }
+        None => {
+            for package in packages {
+                if json {
+                    line(&mut out, &package)?;
+                } else {
+                    writeln!(out, "{package}")?;
+                }
+            }
+        }
+    }
+    out.flush()?;
+    Ok(())
+}
+
+fn line(out: &mut impl Write, value: &impl Serialize) -> Result<()> {
+    serde_json::to_writer(&mut *out, value)?;
+    writeln!(out)?;
+    Ok(())
+}
+
+fn run_tool(name: &str, args: &[&str]) -> Result<Output> {
+    Command::new(name)
+        .args(args)
+        .env("LC_ALL", "C")
+        .output()
+        .with_context(|| format!("could not run {name}"))
+}
+
+fn tool_text(name: &str, args: &[&str]) -> Result<String> {
+    let output = run_tool(name, args)?;
+    if !output.status.success() {
+        anyhow::bail!(
+            "{name} failed ({}): {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    if !output.stderr.is_empty() {
+        io::stderr().write_all(&output.stderr)?;
+    }
+    String::from_utf8(output.stdout).with_context(|| format!("invalid UTF-8 from {name}"))
+}
+
+const APT_OPTIONS: &[&str] = &[
+    "-o",
+    "Dir::Cache::pkgcache=",
+    "-o",
+    "Dir::Cache::srcpkgcache=",
+    "-o",
+    "APT::Color=0",
+    "-o",
+    "APT::Pager=cat",
+];

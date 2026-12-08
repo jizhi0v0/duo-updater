@@ -219,8 +219,8 @@ pub struct Configuration {
     lists_directory: String,
     source_list: String,
     source_parts: String,
-    preferences: String,
-    preference_parts: String,
+    preferences: Option<String>,
+    preference_parts: Option<String>,
 }
 
 #[derive(Eq, PartialEq)]
@@ -235,15 +235,12 @@ pub struct Snapshot(BTreeMap<PathBuf, Option<FileStamp>>);
 
 impl Configuration {
     pub fn snapshot(&self) -> Result<Snapshot> {
-        let mut paths: Vec<_> = [
-            &self.lists_directory,
-            &self.status_file,
-            &self.source_list,
-            &self.preferences,
-        ]
-        .into_iter()
-        .map(PathBuf::from)
-        .collect();
+        let mut paths: Vec<_> = [&self.lists_directory, &self.status_file, &self.source_list]
+            .into_iter()
+            .map(String::as_str)
+            .chain(self.preferences.as_deref())
+            .map(PathBuf::from)
+            .collect();
         // The lists directory and its files detect both renames and rewrites.
         snapshot_files(&mut paths, &self.lists_directory, |path| {
             path.file_name().is_some_and(|name| name != "lock")
@@ -252,9 +249,11 @@ impl Configuration {
             path.extension()
                 .is_some_and(|ext| ext == "list" || ext == "sources")
         })?;
-        snapshot_files(&mut paths, &self.preference_parts, |path| {
-            path.extension().is_none_or(|ext| ext == "pref")
-        })?;
+        if let Some(directory) = &self.preference_parts {
+            snapshot_files(&mut paths, directory, |path| {
+                path.extension().is_none_or(|ext| ext == "pref")
+            })?;
+        }
         paths
             .into_iter()
             .map(|path| {
@@ -326,7 +325,8 @@ pub fn configuration() -> Result<Configuration> {
             "PREFERENCES",
             "Dir::Etc::preferences/f",
             "PREFERENCE_PARTS",
-            "Dir::Etc::preferencesparts/d",
+            // The /d suffix can turn an empty value into "/".
+            "Dir::Etc::preferencesparts/f",
         ],
     )?;
     let value = |name: &str| {
@@ -338,16 +338,17 @@ pub fn configuration() -> Result<Configuration> {
                     .strip_suffix('\'')
             })
             .map(|value| value.replace("'\\''", "'"))
-            .ok_or_else(|| anyhow!("missing {name} in apt-config output"))
     };
+    let required =
+        |name: &str| value(name).ok_or_else(|| anyhow!("missing {name} in apt-config output"));
     Ok(Configuration {
-        native_architecture: value("ARCH")?,
-        status_file: value("STATUS")?,
-        lists_directory: value("LISTS")?,
-        source_list: value("SOURCES")?,
-        source_parts: value("SOURCE_PARTS")?,
-        preferences: value("PREFERENCES")?,
-        preference_parts: value("PREFERENCE_PARTS")?,
+        native_architecture: required("ARCH")?,
+        status_file: required("STATUS")?,
+        lists_directory: required("LISTS")?,
+        source_list: required("SOURCES")?,
+        source_parts: required("SOURCE_PARTS")?,
+        preferences: value("PREFERENCES").filter(|path| !path.is_empty()),
+        preference_parts: value("PREFERENCE_PARTS").filter(|path| !path.is_empty()),
     })
 }
 

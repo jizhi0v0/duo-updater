@@ -188,6 +188,18 @@ def verify(binary, image, platform, root):
     without_parts_check = invoke("check", fixture=without_parts)
     assert without_parts_check[:-1] == check[:-1] and without_parts_check[-1]["complete"]
 
+    for mode, settings in (
+        ("empty-pins", 'Dir::Etc::preferences "";\nDir::Etc::preferencesparts "";\n'),
+        ("clear-pins", "#clear Dir::Etc::preferences;\n#clear Dir::Etc::preferencesparts;\n"),
+    ):
+        without_pins = scenario(mode)
+        configuration = without_pins / "apt.conf"
+        write(configuration, configuration.read_text() + settings)
+        assert invoke("list", fixture=without_pins) == inventory
+        unpinned = invoke("check", fixture=without_pins)
+        pinned = next(row for row in unpinned[:-1] if row["name"] == "duo-pinned")
+        assert pinned["candidateVersion"] == "3.0-1" and unpinned[-1]["complete"], unpinned
+
     missing_status = scenario("missing-status")
     (missing_status / "dpkg/status").unlink()
     for command in ("list", "check"):

@@ -379,7 +379,7 @@ swift run --package-path application-test feed-discover <path-to-.app/.dmg/.zip>
 | `UNREADABLE` (MyGo) | The executable links a MyGo feed, but it did not resolve to a complete release | **Do not stop.** `curl` the feed; for a `{version}` feed, the GitHub release list first |
 | `ADOPT` (sparkle) | Address found in code and proved against the bundle | Propose a `SparkleFeedCatalog` entry, not a recipe |
 | `review <blocker>` | The blocker names the reason | Continue the audit; the blocker tells you what to investigate |
-| `noKnownUpdater` | No Sparkle, no electron-builder config, no MyGo feed | Continue the audit |
+| `noKnownUpdater` | No Sparkle, no electron-builder config, no MyGo feed | Continue the audit. Trace the app's own updater in Phase 3 |
 
 **Skipping this step produces a dead recipe that looks alive.**
 `SparkleAppcastSource` sits ahead of `VendorProbeSource`, so a `VendorProbeRecipe`
@@ -564,6 +564,9 @@ binding, add its row here.
 **2e. Does the changelog follow channel?**
 - One changelog page covers all channels → one recipe, channel-agnostic
 - Separate per-channel notes → need investigation
+- If the official page renders release notes in JavaScript, inspect the data
+  request or frontend bundle. Verify that the response contains the macOS
+  entries for the audited channel.
 - **ASK if unclear**: "beta/canary 有独立的 release notes 页面吗？"
 
 ### Phase 3: Update detection
@@ -581,8 +584,14 @@ For each (distribution source × channel) combination that we want to support:
 - Are prereleases properly flagged?
 
 **Vendor endpoint:**
-- What is the version API? (JSON preferred > redirect filename > HTML scrape)
-- Does it take a channel parameter?
+- If Duo reports `unknown` or `feed-discover` finds no known updater, follow
+  the app's own updater. Use the identified updater to find its configuration,
+  bundled resources or executable URLs. For example, a Tauri updater may carry
+  its manifest URL in the main executable.
+- Check the candidate response against the real macOS package and release
+  channel. If the app selects the endpoint at runtime or several candidates
+  could answer, inspect its actual update request before choosing a source.
+  Prefer a verified version API, then a versioned redirect, then HTML.
 - **ASK if not found**: "我没找到公开的版本 API。你能帮我抓包看看这个 app 启动时的更新
   检查端点吗？"
 

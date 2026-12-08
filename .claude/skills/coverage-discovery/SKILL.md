@@ -22,6 +22,10 @@ them without leaving risk on the user's machine.
 
 ## What "onboarded" means — report all three, every time
 
+Run `app-audit` individually for every app selected for the batch, including
+apps that already resolve. A scan or package triage identifies candidates.
+The per-app audit establishes the evidence for each of the three outcomes.
+
 An app is onboarded when **all three** hold:
 
 | | Done means | Evidence |
@@ -52,6 +56,13 @@ In addition to the three product results, each implemented app/track must meet
 monitoring in the same integration PR, or an explicit evidenced gap.
 
 ## Phase 1: Enumerate — from data, not memory
+
+Use the supplied list or plan when it defines the batch. Check the existing
+pending-audit list when selecting the next batch. Record newly found third-party
+apps outside the current scope with a Duo status of `unknown` on that list.
+If there is no backlog, make a **Pending audit** list in the batch handoff and
+carry it forward for the next selection. Include the bundle ID when known and
+what the scan observed.
 
 ```bash
 python3 .claude/skills/coverage-discovery/scripts/candidates.py --limit 40

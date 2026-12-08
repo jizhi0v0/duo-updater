@@ -20,6 +20,9 @@
 新版系统的 OnyX。官网 DMG 链接在小版本更新时保持不变，Duo 校验原厂签名、bundle ID
 和签名 App 内的短版本。
 
+日志页由厂商滚动更新。Duo 只为 5.1 系列读该页的 5.1 正式条目，
+避免网页滚动到其他系列后把整页作为旧版本的更新日志显示。
+
 [官网系统与下载列表](https://titanium-software.fr/en/onyx.html) ·
 [macOS 27 版本日志](https://titanium-software.fr/en/onyx_release.html)
 

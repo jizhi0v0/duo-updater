@@ -25,6 +25,7 @@ struct AwesomeMacBatch16RecipeTests {
         let remote = try #require(try await source.latestVersion(for: app))
         #expect(remote.shortVersion == latest)
         #expect(remote.downloadURL?.absoluteString == "https://www.titanium-software.fr/download/\(major)/OnyX.dmg")
+        #expect(remote.changelogURL == nil)
         #expect(remote.marketingMatchesBundle)
         #expect(try await VendorProbeSource(recipes: recipes, hostOSVersion: "28.0").latestVersion(for: app) == nil)
         let beta = copy(id: com_titanium_OnyX.bundleID, version: "5.1.2 beta")
@@ -85,6 +86,7 @@ struct AwesomeMacBatch16RecipeTests {
     @Test func notesExcludeUnreleasedAndPrereleaseHeadings() throws {
         #expect(ChangelogRecipeRegistry.recipe(forBundleID: com_titanium_OnyX.bundleID, version: "4.8.5") == nil)
         #expect(ChangelogRecipeRegistry.recipe(forBundleID: com_titanium_OnyX.bundleID, version: "5.1.3") != nil)
+        #expect(ChangelogRecipeRegistry.recipe(forBundleID: com_titanium_OnyX.bundleID, version: "5.2.0") == nil)
         #expect(ChangelogRecipeRegistry.recipe(forBundleID: com_syntevo_smartgit.bundleID, version: "26.1.057") == nil)
         #expect(ChangelogRecipeRegistry.recipe(forBundleID: com_syntevo_smartgit.bundleID, version: "26.2.027") != nil)
         let onyx = #"""
@@ -96,6 +98,9 @@ struct AwesomeMacBatch16RecipeTests {
         let notes = try #require(ChangelogExtractor.extract(from: onyx, using: com_titanium_OnyX.set.changelogs[0]))
         #expect(notes.entries.map(\.version) == ["5.1.3"])
         #expect(notes.entries.first?.items == ["Panes reorganized", "Application uninstaller improved"])
+        #expect(ChangelogExtractor.extract(
+            from: onyx.replacingOccurrences(of: "5.1.", with: "5.2."),
+            using: com_titanium_OnyX.set.changelogs[0]) == nil)
 
         let smartGit = """
             # SmartGit 26.2.029 (2026-12-07)

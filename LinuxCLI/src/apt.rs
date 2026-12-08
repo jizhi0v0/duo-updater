@@ -1,4 +1,4 @@
-use crate::{APT_OPTIONS, indexes, run_tool, tool_text};
+use crate::{APT_OPTIONS, apt_text, indexes, run_tool, tool_text};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -73,6 +73,8 @@ pub fn installed_packages(config: &Configuration) -> Result<Vec<Package>> {
         "APT status path {} cannot be opened by dpkg-query, which expects a file named status",
         status.display()
     );
+    fs::metadata(status)
+        .with_context(|| format!("cannot stat dpkg status {}", status.display()))?;
     let admin_dir = status
         .parent()
         .and_then(Path::to_str)
@@ -146,7 +148,7 @@ pub fn check<'a>(
         let mut args = APT_OPTIONS.to_vec();
         args.extend(["policy", "--"]);
         args.extend(operands[start..end].iter().map(String::as_str));
-        let result = tool_text("apt-cache", &args)?;
+        let result = apt_text("apt-cache", &args)?;
         let mut policy = parse_policy(&result, &config.status_file)?;
         for package in &packages[start..end] {
             let qualified = package.id.to_string();
@@ -184,7 +186,7 @@ pub fn check<'a>(
 
     ensure!(
         before == config.snapshot()?,
-        "APT indexes, source configuration, or dpkg status changed during the check; rerun duo check"
+        "APT indexes, sources, pin preferences, or dpkg status changed during the check; rerun duo check"
     );
 
     let mut files = repositories.iter().flat_map(|repo| &repo.indexes);
@@ -217,6 +219,8 @@ pub struct Configuration {
     lists_directory: String,
     source_list: String,
     source_parts: String,
+    preferences: String,
+    preference_parts: String,
 }
 
 #[derive(Eq, PartialEq)]
@@ -231,30 +235,26 @@ pub struct Snapshot(BTreeMap<PathBuf, Option<FileStamp>>);
 
 impl Configuration {
     pub fn snapshot(&self) -> Result<Snapshot> {
-        // APT moves refreshed files into the lists directory. The directory's
-        // change time detects those renames. Source and status files also
-        // need individual stamps because they can be edited in place.
-        let mut paths: Vec<_> = [&self.lists_directory, &self.status_file, &self.source_list]
-            .into_iter()
-            .map(PathBuf::from)
-            .collect();
-        match fs::read_dir(&self.source_parts) {
-            Ok(entries) => {
-                for entry in entries {
-                    let path = entry?.path();
-                    if path
-                        .extension()
-                        .is_some_and(|ext| ext == "list" || ext == "sources")
-                    {
-                        paths.push(path);
-                    }
-                }
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(error).with_context(|| format!("cannot read {}", self.source_parts));
-            }
-        }
+        let mut paths: Vec<_> = [
+            &self.lists_directory,
+            &self.status_file,
+            &self.source_list,
+            &self.preferences,
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+        // The lists directory and its files detect both renames and rewrites.
+        snapshot_files(&mut paths, &self.lists_directory, |path| {
+            path.file_name().is_some_and(|name| name != "lock")
+        })?;
+        snapshot_files(&mut paths, &self.source_parts, |path| {
+            path.extension()
+                .is_some_and(|ext| ext == "list" || ext == "sources")
+        })?;
+        snapshot_files(&mut paths, &self.preference_parts, |path| {
+            path.extension().is_none_or(|ext| ext == "pref")
+        })?;
         paths
             .into_iter()
             .map(|path| {
@@ -277,6 +277,37 @@ impl Configuration {
     }
 }
 
+fn snapshot_files(
+    paths: &mut Vec<PathBuf>,
+    directory: &str,
+    include: impl Fn(&Path) -> bool,
+) -> Result<()> {
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        // APT allows omitting a snippet directory or disabling it with /dev/null.
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(());
+        }
+        Err(error) => return Err(error).with_context(|| format!("cannot read {directory}")),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let path = entry.path();
+        if include(&path) {
+            let kind = entry.file_type()?;
+            if kind.is_file() || kind.is_symlink() {
+                paths.push(path);
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn configuration() -> Result<Configuration> {
     let config = tool_text(
         "apt-config",
@@ -292,6 +323,10 @@ pub fn configuration() -> Result<Configuration> {
             "Dir::Etc::sourcelist/f",
             "SOURCE_PARTS",
             "Dir::Etc::sourceparts/d",
+            "PREFERENCES",
+            "Dir::Etc::preferences/f",
+            "PREFERENCE_PARTS",
+            "Dir::Etc::preferencesparts/d",
         ],
     )?;
     let value = |name: &str| {
@@ -311,6 +346,8 @@ pub fn configuration() -> Result<Configuration> {
         lists_directory: value("LISTS")?,
         source_list: value("SOURCES")?,
         source_parts: value("SOURCE_PARTS")?,
+        preferences: value("PREFERENCES")?,
+        preference_parts: value("PREFERENCE_PARTS")?,
     })
 }
 

@@ -180,6 +180,28 @@ def verify(binary, image, platform, root):
     assert second["validUntil"] is None, second
     assert "3 newer candidate(s)" in run("/duo", "check")
 
+    without_parts = scenario("disabled-source-parts")
+    configuration = without_parts / "apt.conf"
+    write(configuration, configuration.read_text().replace(
+        'Dir::Etc::sourceparts "/fixture/apt.conf.d";', 'Dir::Etc::sourceparts "/dev/null";',
+    ))
+    without_parts_check = invoke("check", fixture=without_parts)
+    assert without_parts_check[:-1] == check[:-1] and without_parts_check[-1]["complete"]
+
+    missing_status = scenario("missing-status")
+    (missing_status / "dpkg/status").unlink()
+    for command in ("list", "check"):
+        diagnostic = run("/duo", command, "--json", fixture=missing_status, failure=True)
+        assert "cannot stat dpkg status" in diagnostic, diagnostic
+
+    unreadable_source = scenario("unreadable-source")
+    private_list = unreadable_source / "apt.conf.d/private.list"
+    write(private_list, sources.splitlines()[0] + "\n")
+    private_list.chmod(0o000)
+    write(unreadable_source / "sources.list", sources.splitlines()[1] + "\n")
+    diagnostic = run("/duo", "check", "--json", fixture=unreadable_source, failure=True)
+    assert "could not read all of its inputs" in diagnostic, diagnostic
+
     cache_control = scenario("cache-control")
     run("apt-cache", "gencaches", fixture=cache_control, writable=True)
     assert (cache_control / "cache/pkgcache.bin").is_file(), "APT cache control did not write"
@@ -200,6 +222,25 @@ def verify(binary, image, platform, root):
 
     assert any(index["architecture"] == foreign and index["file"] is None
                for index in partial["repositories"][0]["indexes"]), partial
+
+    inline_hash = scenario("inline-hash")
+    release = inline_hash / "lists/second.invalid_dists_stable_Release"
+    header, checksums = release.read_text().split("SHA256:\n")
+    write(release, f"{header}SHA256: {checksums.splitlines()[0].strip()}\n")
+    (inline_hash / f"lists/second.invalid_dists_stable_main_binary-{native}_Packages.gz").unlink()
+    inline = invoke("check", fixture=inline_hash)[-1]
+    assert not inline["complete"] and inline["indexCoverage"] == "partial", inline
+
+    for case, component in (("component-alias", "Components: updates/main\n"),
+                            ("no-components-field", "")):
+        empty_arch = scenario(case)
+        release = empty_arch / "lists/first.invalid_dists_stable_Release"
+        headers = release.read_text().replace("Components: main\n", component)
+        write(release, "".join(line for line in headers.splitlines(keepends=True)
+                               if f"binary-{foreign}/Packages" not in line))
+        (empty_arch / f"lists/first.invalid_dists_stable_main_binary-{foreign}_Packages.gz").unlink()
+        coverage = invoke("check", fixture=empty_arch)[-1]
+        assert coverage["complete"] and coverage["indexCoverage"] == "complete", coverage
 
     no_all_fixture = scenario("no-all")
     release = no_all_fixture / "lists/first.invalid_dists_stable_Release"
@@ -233,20 +274,27 @@ def verify(binary, image, platform, root):
                                                "Tue Dec  1 02:30:00 2026"))
     assert invoke("check", fixture=dated_fixture)[-1]["repositories"][0]["date"] == first["date"]
 
-    for name, path, replacement in (
+    for name, path, replacement, operation in (
         ("changed-index", "lists/first.invalid_dists_stable_Release",
          (full / "lists/first.invalid_dists_stable_Release").read_text().replace(
-             "Tue, 01 Dec 2026 02:30:00 +0000", "Wed, 02 Dec 2026 02:30:00 +0000")),
-        ("changed-source", "sources.list", sources.splitlines()[0] + "\n"),
+             "Tue, 01 Dec 2026 02:30:00 +0000", "Wed, 02 Dec 2026 02:30:00 +0000"), "mv"),
+        ("rewritten-index", "lists/first.invalid_dists_stable_Release",
+         (full / "lists/first.invalid_dists_stable_Release").read_text().replace(
+             "Tue, 01 Dec 2026 02:30:00 +0000", "Wed, 02 Dec 2026 02:30:00 +0000"), "cat"),
+        ("changed-source", "sources.list", sources.splitlines()[0] + "\n", "mv"),
+        ("changed-pin", "preferences", (full / "preferences").read_text().replace(
+             "Pin-Priority: 1001", "Pin-Priority: 1"), "cat"),
         ("changed-status", "dpkg/status", (full / "dpkg/status").read_text() +
-         package("duo-newly-installed", native, "1.0-1", "install ok installed")),
+         package("duo-newly-installed", native, "1.0-1", "install ok installed"), "mv"),
     ):
         changing = scenario(name)
         (changing / "bin").mkdir()
         write(changing / "replacement", replacement)
         policy = changing / "bin/apt-cache"
-        write(policy, "#!/bin/sh\n/usr/bin/apt-cache \"$@\" && "
-              f"mv /fixture/replacement /fixture/{path}\n")
+        destination = f"/fixture/{path}"
+        update = (f"mv /fixture/replacement {destination}" if operation == "mv"
+                  else f"cat /fixture/replacement > {destination}")
+        write(policy, f'#!/bin/sh\n/usr/bin/apt-cache "$@" && {update}\n')
         policy.chmod(0o755)
         diagnostic = run("env", "PATH=/fixture/bin:/usr/bin:/bin", "/duo", "check", "--json",
                          fixture=changing, writable=True, failure=True)

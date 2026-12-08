@@ -49,7 +49,7 @@ resolved every installed package and that no Release has passed its published
 `validUntil`. A repository may omit `Date` or `Valid-Until`. A null expiry
 means the metadata provides no expiry. `checkedAt` is the query start time.
 Package manager diagnostics go to stderr. A command or parse failure exits
-nonzero. If the indexes, source list or dpkg status change during a query,
+nonzero. If the indexes, sources, pins or dpkg status change during a query,
 `check` exits nonzero so its candidates and metadata describe the same state. A report
 with incomplete coverage still exits successfully and
 includes the candidates supported by the available indexes.

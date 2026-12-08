@@ -1,4 +1,4 @@
-use crate::{APT_OPTIONS, tool_text};
+use crate::{APT_OPTIONS, apt_text};
 use anyhow::{Context, Result, anyhow};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Serialize;
@@ -49,7 +49,7 @@ pub fn read(now: DateTime<Utc>) -> Result<Vec<Repository>> {
         "--no-release-info",
         "Created-By: Packages",
     ]);
-    let targets = tool_text("apt-get", &args)?;
+    let targets = apt_text("apt-get", &args)?;
     let mut repositories = BTreeMap::new();
     for record in targets
         .split("\n\n")
@@ -225,7 +225,9 @@ fn expects_file(
     !(architecture.is_some()
         && !release.architectures.is_empty()
         && !release.files.is_empty()
-        && component.is_none_or(|component| release.components.contains(component)))
+        && component.is_none_or(|component| {
+            release.components.is_empty() || release.components.contains(component)
+        }))
 }
 
 fn read_release(prefix: &str) -> Result<Release> {
@@ -260,26 +262,31 @@ fn parse_release(path: &Path, text: &str) -> Result<Release> {
         if line.starts_with("-----BEGIN PGP SIGNATURE-----") {
             break;
         }
-        if line.starts_with([' ', '\t']) {
-            if hashes {
-                let parts: Vec<_> = line.split_whitespace().collect();
-                let [_, size, file] = parts.as_slice() else {
-                    return Err(anyhow!("invalid checksum entry in {}", path.display()));
-                };
-                release.files.insert(
-                    (*file).into(),
-                    size.parse()
-                        .with_context(|| format!("invalid index size in {}", path.display()))?,
-                );
-            }
-            continue;
-        }
-        let Some((key, value)) = line.split_once(':') else {
-            continue;
+        let continuation = line.starts_with([' ', '\t']);
+        let (key, value) = if continuation {
+            ("", line)
+        } else {
+            let Some(pair) = line.split_once(':') else {
+                continue;
+            };
+            pair
         };
         let field = key.to_ascii_lowercase();
-        hashes = matches!(field.as_str(), "md5sum" | "sha1" | "sha256" | "sha512");
+        if !continuation {
+            hashes = matches!(field.as_str(), "md5sum" | "sha1" | "sha256" | "sha512");
+        }
         let value = value.trim();
+        if hashes && !value.is_empty() {
+            let parts: Vec<_> = value.split_whitespace().collect();
+            let [_, size, file] = parts.as_slice() else {
+                return Err(anyhow!("invalid checksum entry in {}", path.display()));
+            };
+            release.files.insert(
+                (*file).into(),
+                size.parse()
+                    .with_context(|| format!("invalid index size in {}", path.display()))?,
+            );
+        }
         match field.as_str() {
             "date" => release.date = Some(release_date(key, value, path)?),
             "valid-until" => release.valid_until = Some(release_date(key, value, path)?),
@@ -291,7 +298,12 @@ fn parse_release(path: &Path, text: &str) -> Result<Release> {
                     value.split_whitespace().any(|target| target == "Packages");
             }
             "components" => {
-                release.components = value.split_whitespace().map(String::from).collect()
+                for component in value.split_whitespace() {
+                    release.components.insert(component.into());
+                    if let Some((_, alias)) = component.rsplit_once('/') {
+                        release.components.insert(alias.into());
+                    }
+                }
             }
             _ => {}
         }

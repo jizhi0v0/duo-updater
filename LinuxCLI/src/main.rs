@@ -149,7 +149,21 @@ fn run_tool(name: &str, args: &[&str]) -> Result<Output> {
 }
 
 fn tool_text(name: &str, args: &[&str]) -> Result<String> {
+    output_text(name, run_tool(name, args)?)
+}
+
+fn apt_text(name: &str, args: &[&str]) -> Result<String> {
     let output = run_tool(name, args)?;
+    // APT can return success after skipping an unreadable source or pin file.
+    let unreadable = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .any(|line| line.starts_with("W: Unable to read ") && line.ends_with("Permission denied)"));
+    let stdout = output_text(name, output)?;
+    anyhow::ensure!(!unreadable, "{name} could not read all of its inputs");
+    Ok(stdout)
+}
+
+fn output_text(name: &str, output: Output) -> Result<String> {
     if !output.status.success() {
         anyhow::bail!(
             "{name} failed ({}): {}",

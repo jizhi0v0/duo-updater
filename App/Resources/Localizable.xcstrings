@@ -80415,6 +80415,71 @@
         }
       }
     },
+    "Terminal alternative (requires the duo CLI)": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alternative im Terminal (erfordert die duo-CLI)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alternativa en Terminal (requiere la CLI de duo)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autre méthode dans Terminal (nécessite la CLI duo)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alternativa nel Terminale (richiede la CLI di duo)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルでの代替手段（duo CLI が必要）"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alternativa no Terminal (requer a CLI do duo)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вариант для Терминала (требуется CLI duo)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal alternatifi (duo CLI gerekir)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "终端更新方式（需安装 duo 命令行工具）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終端機更新方式（需安裝 duo 命令列工具）"
+          }
+        }
+      }
+    },
     "TestFlight": {
       "extractionState": "manual",
       "localizations": {

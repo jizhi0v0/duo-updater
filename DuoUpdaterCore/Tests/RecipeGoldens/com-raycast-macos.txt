@@ -50,6 +50,7 @@ probes[1].channel = .stable
 probes[1].variant? = "v2"
 probes[1].hostRequirement? = struct VendorHostRequirement
 probes[1].hostRequirement?.minimumSystemVersion? = "26.0"
+probes[1].hostRequirement?.exactSystemMajor = nil
 probes[1].hostRequirement?.architectures = Array(count: 1)
 probes[1].hostRequirement?.architectures[0] = .arm64
 probes[1].installedVersionPattern = nil

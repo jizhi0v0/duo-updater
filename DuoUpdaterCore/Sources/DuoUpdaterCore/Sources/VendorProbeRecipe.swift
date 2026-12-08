@@ -225,6 +225,9 @@ public struct VendorHostRequirement: Sendable, Equatable {
     /// nil → no OS floor.
     public let minimumSystemVersion: String?
 
+    /// Use when a vendor builds a different package for each macOS major.
+    public let exactSystemMajor: Int?
+
     /// The architectures this build ships. Empty → architecture-neutral.
     ///
     /// Deliberately a plain membership test, with no Rosetta allowance: the only
@@ -234,8 +237,12 @@ public struct VendorHostRequirement: Sendable, Equatable {
     /// on an Intel Mac — has never been runnable at all.
     public let architectures: [HostArch]
 
-    public init(minimumSystemVersion: String? = nil, architectures: [HostArch] = []) {
+    public init(
+        minimumSystemVersion: String? = nil, exactSystemMajor: Int? = nil,
+        architectures: [HostArch] = []
+    ) {
         self.minimumSystemVersion = minimumSystemVersion
+        self.exactSystemMajor = exactSystemMajor
         self.architectures = architectures
     }
 
@@ -251,6 +258,9 @@ public struct VendorHostRequirement: Sendable, Equatable {
     /// a string reach the tokenizer.
     public func isSatisfied(byOS osVersion: String, arch: HostArch) -> Bool {
         if !architectures.isEmpty, !architectures.contains(arch) { return false }
+        if let exactSystemMajor, VersionComparator.majorComponent(osVersion) != exactSystemMajor {
+            return false
+        }
         return SignatureVerifier.canRun(minimumSystemVersion: minimumSystemVersion, on: osVersion)
     }
 }

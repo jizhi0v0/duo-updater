@@ -170,6 +170,9 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
+- [x] [**SmartGit**](com-syntevo-smartgit.md) · `com.syntevo.smartgit` — P C，26.2 同系列正式补丁，官网含 Git 的 ARM64 副本可一键。
+- [x] [**OnyX**](com-titanium-OnyX.md) · `com.titanium.OnyX` — P C，官网正式包按 macOS 大版本分流，当前系统系列有结构化日志。
+
 - [x] [**腾讯视频**](com-tencent-tenvideo.md) · 官网 DMG、构建号检测和当前版日志 · 2026-12-08
 - [x] [**汽水音乐**](com-soda-music.md) · 官网 Apple 芯片版检测和 DMG · 2026-12-08
 - [x] [**爱奇艺**](com-iqiyi-player.md) · 官网 DMG 和当前版日志 · 2026-12-08

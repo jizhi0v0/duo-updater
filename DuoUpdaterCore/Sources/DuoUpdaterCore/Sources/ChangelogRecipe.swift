@@ -1089,7 +1089,16 @@ public enum ChangelogRecipeRegistry {
         let applicable = (byBundleID[bundleID.lowercased()] ?? []).filter { recipe in
             channel.map { !recipe.excludedChannels.contains($0) } ?? true
         }
-        let group = scoped(applicable, toVersion: version)
+        // These histories only document a specific series. A displayed version
+        // outside their window should not fall back to another series' notes.
+        let group: [ChangelogRecipe]
+        if let version, !version.isEmpty,
+           bundleID.caseInsensitiveCompare(com_titanium_OnyX.bundleID) == .orderedSame
+                || bundleID.caseInsensitiveCompare(com_syntevo_smartgit.bundleID) == .orderedSame {
+            group = applicable.filter { $0.covers(appVersion: version) }
+        } else {
+            group = scoped(applicable, toVersion: version)
+        }
         if let channel, let exact = group.first(where: { $0.channel == channel }) {
             return exact
         }

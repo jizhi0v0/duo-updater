@@ -439,7 +439,9 @@ extension VendorInstallerKind: Codable {
 }
 
 extension VendorHostRequirement: Codable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case minimumSystemVersion, architectures }
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case minimumSystemVersion, exactSystemMajor, architectures
+    }
 
     public init(from decoder: Decoder) throws {
         try RecipeCoding.rejectUnknownKeys(in: decoder, allowed: CodingKeys.self)
@@ -448,6 +450,8 @@ extension VendorHostRequirement: Codable {
         self.init(
             minimumSystemVersion: try c.decodeOptional(
                 String.self, forKey: .minimumSystemVersion, default: d.minimumSystemVersion),
+            exactSystemMajor: try c.decodeOptional(
+                Int.self, forKey: .exactSystemMajor, default: d.exactSystemMajor),
             architectures: try c.decode(
                 [HostArch].self, forKey: .architectures, default: d.architectures))
     }
@@ -457,6 +461,7 @@ extension VendorHostRequirement: Codable {
         try c.encodeOptional(
             minimumSystemVersion, forKey: .minimumSystemVersion,
             defaultIsNil: Self().minimumSystemVersion == nil)
+        try c.encodeOptional(exactSystemMajor, forKey: .exactSystemMajor, defaultIsNil: true)
         try c.encode(architectures, forKey: .architectures)
     }
 }
@@ -985,14 +990,14 @@ extension OneClickGate: Codable {
 extension OneClickGate.Requirement: Codable {
     enum CodingKind: String, CaseIterable {
         case installedVersion, installedAt, migratedMajor, asarEntry, executableContains, executableLacks
-        case privilegedHelperAbsent, woxDataOutsideBundle
+        case privilegedHelperAbsent, woxDataOutsideBundle, vendorBundleExecutable
     }
 
     public init(from decoder: Decoder) throws {
         let (kind, c) = try RecipeCoding.taggedObject(CodingKind.self, in: decoder) {
             switch $0 {
             case .installedVersion: return ["pattern"]
-            case .installedAt: return ["path"]
+            case .installedAt, .vendorBundleExecutable: return ["path"]
             case .migratedMajor: return ["source", "firstMajor"]
             case .asarEntry: return ["path", "pattern"]
             case .executableContains, .executableLacks: return ["marker"]
@@ -1005,6 +1010,8 @@ extension OneClickGate.Requirement: Codable {
             self = .installedVersion(pattern: try c.decode(String.self, forKey: .init("pattern")))
         case .installedAt:
             self = .installedAt(path: try c.decode(String.self, forKey: .init("path")))
+        case .vendorBundleExecutable:
+            self = .vendorBundleExecutable(path: try c.decode(String.self, forKey: .init("path")))
         case .migratedMajor:
             self = .migratedMajor(
                 source: try c.decode(String.self, forKey: .init("source")),
@@ -1033,6 +1040,9 @@ extension OneClickGate.Requirement: Codable {
             try c.encode(pattern, forKey: .init("pattern"))
         case .installedAt(let path):
             kind = .installedAt
+            try c.encode(path, forKey: .init("path"))
+        case .vendorBundleExecutable(let path):
+            kind = .vendorBundleExecutable
             try c.encode(path, forKey: .init("path"))
         case .migratedMajor(let source, let firstMajor):
             kind = .migratedMajor

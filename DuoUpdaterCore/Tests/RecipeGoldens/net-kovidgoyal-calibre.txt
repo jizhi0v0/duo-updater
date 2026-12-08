@@ -10,6 +10,7 @@ probes[0].channel = .stable
 probes[0].variant = nil
 probes[0].hostRequirement? = struct VendorHostRequirement
 probes[0].hostRequirement?.minimumSystemVersion? = "14.0"
+probes[0].hostRequirement?.exactSystemMajor = nil
 probes[0].hostRequirement?.architectures = Array(count: 0)
 probes[0].installedVersionPattern? = "^[0-9]+\\.[0-9]+(?:\\.[0-9]{1,2})?$"
 probes[0].buildLineage = nil

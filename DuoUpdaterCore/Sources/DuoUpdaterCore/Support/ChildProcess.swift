@@ -131,6 +131,8 @@ public enum ChildProcess {
     public enum Cancellation: Sendable {
         case runToCompletion
         case terminateChild
+        /// For commands that write only to staging and may spawn installers.
+        case terminateProcessGroup
         case interruptChild
     }
 
@@ -199,7 +201,7 @@ public enum ChildProcess {
     ///   the child's until this call returns, because the child is not reaped
     ///   before then.
     /// - Throws: when the child cannot be launched (a missing executable, say), or
-    ///   `CancellationError` under `.terminateChild`. A non-zero exit is an
+    ///   `CancellationError` under a cancellation-aware policy. A non-zero exit is an
     ///   `Outcome`, never a throw.
     public static func run(
         _ executablePath: String,
@@ -306,6 +308,16 @@ public enum ChildProcess {
             // pass or fail by a race instead of by the policy.
             try Task.checkCancellation()
             let outcome = try await request.raceDeadline(teardownOnCancel: request.ladder)
+            try Task.checkCancellation()
+            return outcome
+        case .terminateProcessGroup:
+            // Staged installers may run a shell and downloader. Target the
+            // whole group before any of them can outlive staging cleanup.
+            // Each launch already creates its own process group or session.
+            try Task.checkCancellation()
+            let outcome = try await request.raceDeadline(teardownOnCancel: [
+                .send(signal: .kill, toProcessGroup: true, allowedDurationToNextStep: .zero)
+            ])
             try Task.checkCancellation()
             return outcome
         case .interruptChild:

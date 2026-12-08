@@ -42,7 +42,7 @@ enum CLIToolCommandRunner {
                 command.executable, command.arguments, environment: environment,
                 workingDirectory: workingDirectory, standardInput: standardInput,
                 standardOutput: .discard, standardError: .mergeIntoOutput,
-                deadline: deadline, onCancel: staging ? .terminateChild : .runToCompletion,
+                deadline: deadline, onCancel: staging ? .terminateProcessGroup : .runToCompletion,
                 onOutputChunk: { log.append($0) })
         }
         let result: Run.Result

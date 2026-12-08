@@ -109,7 +109,7 @@ import Foundation
     /// superseded entry's own complaint is then reported as `.ok`.
     @Test func aTransientEnclosureDoesNotMaskAnotherWarning() throws {
         let entry = try #require(
-            SparkleFeedCatalog.verificationCases.first { $0.kind == .superseded })
+            SparkleFeedCatalog.verificationCases.first { $0.supersessionJustification == .versionLag })
         let verdict = Verify.classifyFeed(entry, FeedObservation(
             live: .read(reading()), declared: .read(reading()),
             enclosure: .answered(status: 503, bytesRead: 0)))

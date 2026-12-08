@@ -170,6 +170,12 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
+- [x] [**腾讯视频**](com-tencent-tenvideo.md) · 官网 DMG、构建号检测和当前版日志 · 2026-12-08
+- [x] [**汽水音乐**](com-soda-music.md) · 官网 Apple 芯片版检测和 DMG · 2026-12-08
+- [x] [**爱奇艺**](com-iqiyi-player.md) · 官网 DMG 和当前版日志 · 2026-12-08
+- [x] [**芒果 TV**](com-mgtv-pcclientx.md) · 官网 Mac 下载版检测和 DMG · 2026-12-08
+- [x] [**淘宝桌面版**](com-taobao-desktop.md) · 官网 Apple 芯片版检测和 DMG · 2026-12-08
+- [x] [**360 极速浏览器 Pro**](net-qihoo-360browser.md) · 官网 16.x 版本检测，安装打开官网下载页 · 2026-12-08
 - [x] [**TRAE CN**](cn-trae-app.md) · 官网正式版 DMG 和结构化日志 · 2026-12-08
 - [x] [**CodeBuddy CN**](com-tencent-codebuddycn.md) · 官网构建号检测、签名 ZIP 和结构化日志 · 2026-12-08
 - [x] [**FinalShell**](st.md) · 官网 PKG 元数据检测和历史日志，安装由用户处理 · 2026-12-08
@@ -591,6 +597,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## App Store distribution
 
+- [x] [**酷狗音乐**](com-kugou-mac-Music.md) · 官网 Mac 下载由 App Store 分发 · 2026-12-08
+- [x] [**连连控 AskLink**](com-asklink-AskLink.md) · 官网个人版 Mac 下载由 App Store 分发 · 2026-12-08
 - [x] [**iShot**](cn-better365-ishot.md) · iShot 与 Pro 由 App Store 分发 · 2026-12-08
 - [x] [**iBar**](cn-better365-iBar.md) · iBar 与 Pro 各走商店渠道 · 2026-12-08
 

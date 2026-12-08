@@ -172,7 +172,9 @@ public struct Changelog: Codable, Sendable, Hashable {
     ///   from the cached GitHub changelog.
     /// - 27: Aside 2.0 follows the official release articles, replacing 1.x
     ///   Markdown notes previously cached under 2.0 target versions.
-    public static let parserGeneration = 27
+    /// - 28: TaskPaper reads the new Hog Bay release list and Little Snitch 7
+    ///   uses its own official notes instead of any cached 6.x entries.
+    public static let parserGeneration = 28
 
     public let entries: [Entry]
 

@@ -139,8 +139,9 @@ import Foundation
     /// `AntigravityChangelogRecipeTests`.
     /// 27 (Aside 2.0's release articles) moves neither fixture. Pinned by
     /// `anOfferedAside2UsesTheOfficialReleaseArticle`.
+    /// 28 (current TaskPaper and Little Snitch notes) moves neither fixture.
     @Test func pinnedGeneration() {
-        #expect(Changelog.parserGeneration == 27)
+        #expect(Changelog.parserGeneration == 28)
     }
 
     /// Stable (v4.3.6, bulleted): exercises `skipSections` — the `### Included

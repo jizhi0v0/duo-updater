@@ -4,6 +4,7 @@ import Foundation
 /// update lookup has not answered or has failed.
 public enum ChangelogRecipeSelection {
     public static func recipe(for result: UpdateResult) -> ChangelogRecipe? {
+        if com_hogbaysoftware_TaskPaper3_direct.usesNativeAppcast(result.app) { return nil }
         let version = targetVersion(for: result)
         // The legacy installer and some PKGs carry placeholder versions. Only open a
         // per-release page for a known tag; the catalog offers the release history.
@@ -137,6 +138,10 @@ public enum ChangelogRecipeSelection {
     /// draft of this comment claimed WhatsApp is "always `isMASApp`", which is
     /// false, and that claim is what made the case invisible.
     public static func fallbackPage(for result: UpdateResult) -> FallbackPage {
+        if result.app.recipeBundleID == at_obdev_littlesnitch.bundleID,
+           let page = recipe(for: result)?.source {
+            return .fromSource(page)
+        }
         if let fromSource = result.remote?.changelogURL { return .fromSource(fromSource) }
         guard let curated = ChangelogCatalog.url(forBundleID: result.app.bundleID) else {
             return .none

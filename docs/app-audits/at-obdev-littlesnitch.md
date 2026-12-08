@@ -120,8 +120,6 @@ Mozilla 的 `aN`/`bN`/`esr` 形状,是空格 + 括号构建号）,`ReleaseChanne
   `Malformed Request`）。目前不需要它——静态 `littlesnitch6.plist` 已经覆盖了两个 channel——
   但如果 obdev 未来收紧或撤下这个 Homebrew 也在用的静态 feed,需要抓包真实客户端才能迁移。
   这一点现场无法确认,记录在此。
-- `littlesnitch6.plist` 按主版本号命名（`6`）,Little Snitch 发布 7.x 之后这个 URL 会需要改成
-  `littlesnitch7.plist`（Homebrew 的 livecheck 同样受此限制,不是本仓库独有的脆弱点）。
 
 ## 建议下一步
 
@@ -136,6 +134,8 @@ Mozilla 的 `aN`/`bN`/`esr` 形状,是空格 + 括号构建号）,`ReleaseChanne
 从 recipe 注释迁出（2026-09-14）。正文逐字，只去掉了行首 `// `；每组标明出处。
 
 ### Recipes/at-obdev-littlesnitch.swift — stable VendorProbe（`littlesnitch6.plist` 的 `final` 条目）
+
+2026-12-08，同一个 `littlesnitch6.plist` 提供 6.6（7314，最低 macOS 14.0）和 7.0（8100，最低 macOS 15.4）。稳定版探针先按条目的 macOS 上下限筛选，再比较构建号。稳定版日志的主配方 `changelog:at.obdev.littlesnitch:stable` 读取[当前发布说明](https://obdev.at/products/littlesnitch/releasenotes.html)，`changelog:at.obdev.littlesnitch:stable:<7` 读取[6.x 归档](https://obdev.at/products/littlesnitch/releasenotes6.html)。两页共用解析格式，夜间版仍不使用正式版日志。见 #2385。
 
 转引自 recipe 注释，未复测。
 

@@ -717,6 +717,9 @@ private func matches(
     #expect(matches("balenaEtcher-2.1.6-arm64.dmg", "io.balena.etcher"))
     #expect(!matches("balenaEtcher-2.1.6-x64.dmg", "io.balena.etcher"))
     #expect(!matches("balenaEtcher-darwin-arm64-2.1.6.zip", "io.balena.etcher"))
+    #expect(matches("Etcher-2.1.12-arm64.dmg", "io.balena.etcher"))
+    #expect(!matches("Etcher-2.1.12-x64.dmg", "io.balena.etcher"))
+    #expect(!matches("Etcher-darwin-arm64-2.1.12.zip", "io.balena.etcher"))
 }
 
 @Test func caffeineRuleMatchesConstantDmgName() {

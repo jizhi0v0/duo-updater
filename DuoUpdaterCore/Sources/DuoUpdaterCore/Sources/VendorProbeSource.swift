@@ -624,7 +624,8 @@ public struct VendorProbeSource: UpdateSource {
             else { return Scope(text: "", fellBack: false) }
             let entry = VendorProbeRecipe.highestVersionEntry(
                 in: body, entryStartPattern: start, versionPattern: recipe.versionPattern,
-                selectHighest: recipe.selectHighest, compatibleOn: (hostOSVersion, minimum))
+                selectHighest: recipe.selectHighest,
+                compatibleOn: (hostOSVersion, minimum, recipe.maximumSystemVersionPattern))
             return Scope(text: entry ?? "", fellBack: false)
         }
         guard let pattern = recipe.entryStartPattern else {
@@ -1812,7 +1813,7 @@ public struct VendorProbeSource: UpdateSource {
             recipe.versionIsBuild || headBuild != nil ? recipe.buildNamespace : .bundle
 
         let page: URL? = if case .hostCompatibleEntries(let base) = recipe.mode {
-            base.appendingPathComponent(version, isDirectory: true)
+            base.hasDirectoryPath ? base.appendingPathComponent(version, isDirectory: true) : base
         } else {
             recipe.downloadURL
         }

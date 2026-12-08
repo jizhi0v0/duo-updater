@@ -288,7 +288,7 @@ public struct VendorProbeRecipe: Sendable {
         /// entry start and minimum system version patterns are required. Invalid
         /// entries are skipped, and if none are compatible the highest valid
         /// entry is retained for the ordinary OS refusal. The selected version
-        /// is appended to `releasePageBase` for the human-facing download page.
+        /// is appended to a directory `releasePageBase`; a fixed page is used as-is.
         case hostCompatibleEntries(releasePageBase: URL)
         /// GET with the installed marketing version in the named query
         /// parameter. Patterns read the top-level JSON URL from a 200 reply.
@@ -791,15 +791,10 @@ public struct VendorProbeRecipe: Sendable {
     /// `.redirectFilename`/`.zipEntryPlist`, where the probed text is a URL or a
     /// single plist value rather than a document.
     ///
-    /// ⚠️ Applied to the entry `highestVersionEntry` already PICKED, not before
-    /// picking — "pick highest, then refuse", where Sparkle's `usableItems` is
-    /// "filter, then pick". Right for a feed with one entry per channel (Little
-    /// Snitch: one `final`, one `nightly`). Wrong for a feed that buckets ONE
-    /// version by OS into several entries (WeChat): the first-listed bucket
-    /// wins the strict-newer tie-break, and if that is the capped one the whole
-    /// probe is refused although an applicable sibling exists. Don't adopt
-    /// these on such a feed without moving the window into the candidate
-    /// filter first.
+    /// With .hostCompatibleEntries, both bounds are used to rank compatible
+    /// entries first. With .responseBody they apply to the entry that already
+    /// won on version. Use .hostCompatibleEntries when an older release may
+    /// still be the current one on a different macOS, as in Little Snitch.
     public let minimumSystemVersionPattern: String?
     public let maximumSystemVersionPattern: String?
 
@@ -1282,7 +1277,7 @@ public struct VendorProbeRecipe: Sendable {
     public static func highestVersionEntry(
         in text: String, entryStartPattern: String, versionPattern: String,
         selectHighest: Bool = false,
-        compatibleOn host: (osVersion: String, minimumPattern: String)? = nil
+        compatibleOn host: (osVersion: String, minimumPattern: String, maximumPattern: String?)? = nil
     ) -> String? {
         guard let startRegex = try? NSRegularExpression(pattern: entryStartPattern)
         else { return nil }
@@ -1303,7 +1298,9 @@ public struct VendorProbeRecipe: Sendable {
                 guard let minimum = extractVersion(from: entry, pattern: host.minimumPattern),
                       minimum.range(of: #"\A[0-9]+(?:\.[0-9]+)*\z"#, options: .regularExpression) != nil
                 else { continue }
-                compatible = SignatureVerifier.canRun(minimumSystemVersion: minimum, on: host.osVersion)
+                let maximum = host.maximumPattern.flatMap { extractVersion(from: entry, pattern: $0) }
+                compatible = OSWindowRefusal.evaluate(
+                    minimum: minimum, maximum: maximum, osVersion: host.osVersion, version: candidate) == nil
             }
             if let best {
                 let outranks = (compatible && !best.compatible)

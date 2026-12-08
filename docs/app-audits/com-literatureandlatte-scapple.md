@@ -11,8 +11,8 @@
 
 ## 夜扫覆盖
 
-- 1.5.4 和 1.5.5 使用 `sparkle:com.literatureandlatte.scapple:stable`。官网 1.4.2 和 1.5.1 使用 [旧地址](https://www.literatureandlatte.com/downloads/scapple/scapple.xml)，单独登记为 `sparkle:com.literatureandlatte.scapple:stable:legacy-feed`。两个地址均解析并检查完整 ZIP。
-- 1.5.1、1.5.4 和 1.5.5 的包内 EdDSA 公钥一致，夜扫用该公钥校验两个 feed 指向的 ZIP。1.4.2 只声明旧式 DSA 公钥。`changelog:com.literatureandlatte.scapple:-` 检测单版日志解析。
+- 1.5.4 和 1.5.5 使用 `sparkle:com.literatureandlatte.scapple:stable`。官网 1.4.2 和 1.5.1 使用 [旧地址](https://www.literatureandlatte.com/downloads/scapple/scapple.xml)。1.5.1 对应 `sparkle:com.literatureandlatte.scapple:stable:legacy-feed`，使用相同的 EdDSA 公钥。
+- 1.4.2 只声明旧式 DSA 公钥。对应的 `sparkle:com.literatureandlatte.scapple:stable:legacy-dsa` 检查完整 ZIP 的应用身份和 Developer ID，沿用现有验证器对无 EdDSA 公钥副本的检查方式。`changelog:com.literatureandlatte.scapple:-` 检测单版日志解析。
 - [第十五批 PR](https://github.com/jizhi0v0/duo-updater/pull/2389)记录真包和夜扫命令的验收结果。
 
 ## 历史与实测
@@ -21,4 +21,4 @@
 
 VM 直连测试时，官网总日志返回 HTTP 403 和浏览器验证。清单指向的 1.5.4、1.5.5 单版日志均返回 HTTP 200。
 
-最终单版日志配方在 Apple Silicon macOS 27.2 VM 的生产来源链中保留 1.5.5 的 31 条说明及 4 个分节。签名 Release CLI 从关闭状态的官网 1.5.4 原地升级到 1.5.5，升级后显示已是最新，严格签名和 Gatekeeper 公证检查通过。
+最终单版日志配方在 Apple Silicon macOS 27.2 VM 的生产来源链中保留 1.5.5 的 31 条说明及 4 个分节。签名 Release CLI 将关闭状态的官网 1.4.2 和 1.5.4 分别原地升级到 1.5.5，升级后均显示已是最新，严格签名和 Gatekeeper 公证检查通过。

@@ -53,6 +53,7 @@ struct WorkbenchWindowView: View {
     @State private var searchText = ""
     /// Which list the sidebar shows. Not persisted: the window always opens on Apps.
     @State private var sidebarTab: SidebarTab = .apps
+    @State private var remoteLinux = RemoteLinuxWorkbenchModel()
     /// The tabs whose list has been on screen this visit. The Apps and Rollback
     /// lists are kept, hidden, once the reader moves on, rather than torn down:
     /// with 229 apps, rebuilding the Apps list held the main thread for 175–208 ms
@@ -393,7 +394,9 @@ struct WorkbenchWindowView: View {
             let currentTool = selectedCLITool
             let keptTool = sidebarTab == .cli ? nil : lastCLITool.flatMap(model.cliTools.status)
             ZStack {
-                if let selected {
+                if sidebarTab == .remote {
+                    RemoteLinuxDetail(model: remoteLinux)
+                } else if let selected {
                     detail(for: selected)
                         .id(selected.id)
                 } else if let formula = selectedFormula(in: lists) {
@@ -425,8 +428,8 @@ struct WorkbenchWindowView: View {
                         }
                     }
                     .id(status.toolID.tag)
-                    .disabled(currentTool == nil)
-                    .keptLayer(isShown: currentTool != nil)
+                    .disabled(currentTool == nil || sidebarTab == .remote)
+                    .keptLayer(isShown: currentTool != nil && sidebarTab != .remote)
                 }
             }
         }
@@ -781,7 +784,7 @@ struct WorkbenchWindowView: View {
     /// `cli` was the Brew tab. It holds command-line tools by group now — Homebrew,
     /// then one per `CLIToolKind` — and a later tool adds a group rather than a tab.
     enum SidebarTab: Hashable {
-        case apps, cli, rollback
+        case apps, cli, remote, rollback
     }
 
     /// Rows the Homebrew group shows after the search.
@@ -838,10 +841,12 @@ struct WorkbenchWindowView: View {
             .padding(.horizontal, 10)
             .padding(.top, 8)
 
-            AppSearchField(text: $searchText)
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
-                .padding(.bottom, showsCategoryBar ? 4 : 10)
+            if tab != .remote {
+                AppSearchField(text: $searchText)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 10)
+                    .padding(.bottom, showsCategoryBar ? 4 : 10)
+            }
 
             // Every list built so far, the one on screen above the others
             // (`builtTabs`). Each is its own branch, so showing one leaves the
@@ -860,6 +865,9 @@ struct WorkbenchWindowView: View {
                     if lists.hasCLI, tab == .cli {
                         cliListView(lists)
                     }
+                    if tab == .remote {
+                        RemoteLinuxSidebar(model: remoteLinux)
+                    }
                     if tab == .rollback || builtTabs.contains(.rollback) {
                         VStack(spacing: 0) {
                             // Shown even with nothing restorable locally: that is precisely
@@ -875,7 +883,7 @@ struct WorkbenchWindowView: View {
                 }
             }
             .onChange(of: tab, initial: true) { _, shown in
-                if shown != .cli, !builtTabs.contains(shown) { builtTabs.insert(shown) }
+                if shown != .cli, shown != .remote, !builtTabs.contains(shown) { builtTabs.insert(shown) }
             }
         }
     }
@@ -908,6 +916,9 @@ struct WorkbenchWindowView: View {
                           count: cliItemCount(lists), reservedCount: lists.cliTotal,
                           shown: shown, stacked: stacked, lists: lists)
             }
+            tabButton(.remote, title: String(localized: "Remote"), systemImage: "server.rack",
+                      count: remoteLinux.devices.count, reservedCount: remoteLinux.devices.count,
+                      shown: shown, stacked: stacked, lists: lists)
             tabButton(.rollback, title: String(localized: "Restore"), systemImage: "arrow.uturn.backward",
                       count: lists.rollbackable.count, reservedCount: lists.rollbackTotal,
                       shown: shown, stacked: stacked, lists: lists)
@@ -1084,6 +1095,8 @@ struct WorkbenchWindowView: View {
                 managers: lists.cliManagers.map {
                     (managerLevelExpanded($0, lists), visibleCLI($0.statuses, in: lists).map(\.toolID.tag))
                 })
+        case .remote:
+            return []
         case .rollback:
             return lists.rollbackable.map(\.id)
         }

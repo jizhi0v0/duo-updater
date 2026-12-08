@@ -22,9 +22,9 @@ internal import System
 /// - **Both pipes drain concurrently**, always. Neither can fill its ~64 KB buffer
 ///   while we wait on the other — the deadlock the old sites each worked around on
 ///   their own, with a background drain, a `nullDevice` or a temporary file.
-/// - **No output limit.** The old sites read to EOF unbounded, so this does too:
-///   swift-subprocess's `limit:` throws `outputLimitExceeded` rather than
-///   truncating, which would have turned a verbose tool into a launch failure.
+/// - **No default output limit.** Existing tool invocations collect through EOF.
+///   Callers processing untrusted output can supply byte limits for both pipes.
+///   Exceeding either fails the invocation and discards its result.
 /// - **`terminationStatus` means what `Process.terminationStatus` meant**: the
 ///   exit code, or the signal number when the child died of one
 ///   (`uncaughtSignal` tells the two apart). Error strings built from it — "tar
@@ -174,6 +174,18 @@ public enum ChildProcess {
         }
     }
 
+    public struct OutputLimits: Sendable {
+        let stdout: Int
+        let stderr: Int
+
+        public init(stdout: Int, stderr: Int) {
+            self.stdout = stdout
+            self.stderr = stderr
+        }
+    }
+
+    public struct OutputLimitExceeded: Error {}
+
     public struct Outcome: Sendable {
         /// The exit code, or the signal number when `uncaughtSignal` — the same
         /// convention as `Process.terminationStatus`.
@@ -193,6 +205,8 @@ public enum ChildProcess {
     /// - Parameter onOutputChunk: called with each chunk of standard output as it
     ///   arrives, before the child has exited — for `brew`'s streamed log. With
     ///   `standardOutput: .capture` the chunks are also collected.
+    /// - Parameter inputFile: supplies a readable file as stdin for a larger
+    ///   payload. Use it in place of `standardInput`.
     /// - Parameter onLaunch: called once with the child's pid, after the spawn and
     ///   before anything is read. For a caller that must signal more than the
     ///   child itself (`LoginShellEnvironment`'s process-tree kill); the pid stays
@@ -213,14 +227,17 @@ public enum ChildProcess {
         onCancel: Cancellation,
         onOutputChunk: (@Sendable (Data) -> Void)? = nil,
         onLaunch: (@Sendable (pid_t) -> Void)? = nil,
-        newSession: Bool = false
+        newSession: Bool = false,
+        inputFile: FileHandle? = nil,
+        outputLimits: OutputLimits? = nil
     ) async throws -> Outcome {
         try await run(
             executablePath, arguments, environment: environment,
             workingDirectory: workingDirectory, standardInput: standardInput,
             standardOutput: standardOutput, standardError: standardError,
             deadline: deadline, onCancel: onCancel, onOutputChunk: onOutputChunk,
-            onLaunch: onLaunch, newSession: newSession, beforeSpawn: nil)
+            onLaunch: onLaunch, newSession: newSession, inputFile: inputFile,
+            outputLimits: outputLimits, beforeSpawn: nil)
     }
 
     /// The read end of a pipe already holding `bytes`, write end closed — or
@@ -280,6 +297,8 @@ public enum ChildProcess {
         onOutputChunk: (@Sendable (Data) -> Void)? = nil,
         onLaunch: (@Sendable (pid_t) -> Void)? = nil,
         newSession: Bool = false,
+        inputFile: FileHandle? = nil,
+        outputLimits: OutputLimits? = nil,
         beforeSpawn: (@Sendable () async -> Void)?,
         deadlineSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async throws -> Outcome {
@@ -289,6 +308,7 @@ public enum ChildProcess {
             standardInput: standardInput, standardOutput: standardOutput,
             standardError: standardError, deadline: deadline,
             onOutputChunk: onOutputChunk, onLaunch: onLaunch, newSession: newSession,
+            inputFile: inputFile, outputLimits: outputLimits,
             beforeSpawn: beforeSpawn, deadlineSleep: deadlineSleep)
         switch onCancel {
         case .runToCompletion:
@@ -374,6 +394,8 @@ public enum ChildProcess {
         /// starts a group of its own, even once its parent is gone — so a
         /// caller can find all of them (`ManagedStop`).
         let newSession: Bool
+        let inputFile: FileHandle?
+        let outputLimits: OutputLimits?
         let beforeSpawn: (@Sendable () async -> Void)?
         let deadlineSleep: @Sendable (Duration) async throws -> Void
 
@@ -470,7 +492,7 @@ public enum ChildProcess {
                 platformOptions: options)
             let sink = Sink(keepOutput: standardOutput == .capture,
                             keepError: standardError == .capture,
-                            onOutputChunk: onOutputChunk)
+                            onOutputChunk: onOutputChunk, limits: outputLimits)
             let onLaunch = self.onLaunch
             let started: @Sendable (pid_t) -> Void = { pid in
                 onLaunch?(pid)
@@ -478,11 +500,19 @@ public enum ChildProcess {
             }
             await beforeSpawn?()
 
-            if standardInput == nil, fcntl(STDIN_FILENO, F_GETFD) == -1 {
+            if standardInput == nil, inputFile == nil, fcntl(STDIN_FILENO, F_GETFD) == -1 {
                 ChildProcess.reportClosedStandardInput(executablePath)
             }
             let status: TerminationStatus
-            if let standardInput, let prefilled = ChildProcess.prefilledPipe(standardInput) {
+            if let inputFile {
+                // The caller retains the file handle through the run. The child
+                // reads directly from it, so a disconnect cannot SIGPIPE this app.
+                status = try await spawn(
+                    configuration,
+                    input: .fileDescriptor(FileDescriptor(rawValue: inputFile.fileDescriptor),
+                                           closeAfterSpawningProcess: false),
+                    sink: sink, started: started)
+            } else if let standardInput, let prefilled = ChildProcess.prefilledPipe(standardInput) {
                 status = try await spawn(
                     configuration,
                     input: .fileDescriptor(FileDescriptor(rawValue: prefilled), closeAfterSpawningProcess: true),
@@ -574,11 +604,14 @@ public enum ChildProcess {
         private let lock = NSLock()
         private var outputBytes = Data()
         private var errorBytes = Data()
+        private let limits: OutputLimits?
 
-        init(keepOutput: Bool, keepError: Bool, onOutputChunk: (@Sendable (Data) -> Void)?) {
+        init(keepOutput: Bool, keepError: Bool, onOutputChunk: (@Sendable (Data) -> Void)?,
+             limits: OutputLimits?) {
             self.keepOutput = keepOutput
             self.keepError = keepError
             self.onOutputChunk = onOutputChunk
+            self.limits = limits
         }
 
         var output: Data { lock.withLock { outputBytes } }
@@ -607,22 +640,32 @@ public enum ChildProcess {
         ) async throws {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask {
+                    var received = 0
                     for try await buffer in output {
                         let chunk = Data(buffer: buffer)
+                        if let limit = self.limits?.stdout {
+                            received += chunk.count
+                            if received > limit { throw OutputLimitExceeded() }
+                        }
                         self.onOutputChunk?(chunk)
                         if self.keepOutput { self.lock.withLock { self.outputBytes.append(chunk) } }
                     }
                 }
                 if let error {
                     group.addTask {
+                        var received = 0
                         for try await buffer in error {
-                            guard self.keepError else { continue }
                             let chunk = Data(buffer: buffer)
+                            if let limit = self.limits?.stderr {
+                                received += chunk.count
+                                if received > limit { throw OutputLimitExceeded() }
+                            }
+                            guard self.keepError else { continue }
                             self.lock.withLock { self.errorBytes.append(chunk) }
                         }
                     }
                 }
-                try await group.waitForAll()
+                while let _ = try await group.next() {}
             }
         }
     }

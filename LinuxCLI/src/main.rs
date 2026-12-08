@@ -9,11 +9,36 @@ use std::{
     time::SystemTime,
 };
 
-const USAGE: &str = "Usage: duo <list|check> [--json]\n\n  list   List installed deb packages.\n  check  Show newer candidates from the local APT indexes.\n\n  --json  Write newline-delimited JSON.";
+const SCHEMA_VERSION: u8 = 1;
+const CLI_BUILD: &str = match option_env!("DUO_LINUX_BUILD") {
+    Some(build) => build,
+    None => "development",
+};
+const CLI_CHANNEL: &str = match option_env!("DUO_LINUX_CHANNEL") {
+    Some(channel) => channel,
+    None => "development",
+};
+
+const USAGE: &str = "Usage: duo <list|check> [--json [--schema 1]]\n       duo capabilities --json\n\n  list   List installed deb packages.\n  check  Show newer candidates from the local APT indexes.\n\n  --json  Write newline-delimited JSON.";
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let args: Vec<_> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
+    if args == ["capabilities", "--json"] {
+        return report(line(
+            &mut io::stdout().lock(),
+            &serde_json::json!({
+                "handshakeVersion": 1,
+                "platform": "linux",
+                "backend": "apt",
+                "version": env!("CARGO_PKG_VERSION"),
+                "build": CLI_BUILD,
+                "channel": CLI_CHANNEL,
+                "operations": {"list": [SCHEMA_VERSION], "check": [SCHEMA_VERSION]}
+            }),
+        ));
+    }
+
     let (command, json) = match args.as_slice() {
         ["--version"] => {
             println!("duo {}", env!("CARGO_PKG_VERSION"));
@@ -25,13 +50,22 @@ fn main() -> ExitCode {
         }
         [command @ ("list" | "check")] => (*command, false),
         [command @ ("list" | "check"), "--json"] => (*command, true),
+        [command @ ("list" | "check"), "--json", "--schema", version]
+            if version.parse::<u8>() == Ok(SCHEMA_VERSION) =>
+        {
+            (*command, true)
+        }
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
     };
 
-    match run(command, json, io::stdout().lock()) {
+    report(run(command, json, io::stdout().lock()))
+}
+
+fn report(result: Result<()>) -> ExitCode {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("duo: {error:#}");
@@ -56,7 +90,7 @@ fn run(command: &str, json: bool, mut out: impl Write) -> Result<()> {
         line(
             &mut out,
             &serde_json::json!({
-                "schemaVersion": 1,
+                "schemaVersion": SCHEMA_VERSION,
                 "platform": "linux",
                 "command": command
             }),

@@ -1,0 +1,6 @@
+Usage: duo <list|check> [--json]
+
+  list   List installed deb packages.
+  check  Show newer candidates from the local APT indexes.
+
+  --json  Write newline-delimited JSON.

@@ -175,6 +175,9 @@ targets:
       - Shared
       - path: Resources
         buildPhase: resources
+      - path: LinuxCLI
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: DuoUpdaterCore
         product: DuoUpdaterCore

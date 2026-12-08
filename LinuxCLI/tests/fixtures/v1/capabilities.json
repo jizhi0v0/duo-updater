@@ -1,0 +1,1 @@
+{"backend":"apt","build":"fixture","channel":"fixture","handshakeVersion":1,"operations":{"check":[1],"list":[1]},"platform":"linux","version":"fixture"}

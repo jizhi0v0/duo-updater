@@ -67,6 +67,8 @@ jobs:
         working-directory: LinuxCLI
     env:
       LC_ALL: C
+      DUO_LINUX_BUILD: ${{ github.sha }}
+      DUO_LINUX_CHANNEL: ci
       ARCH: ${{ matrix.arch }}
       RUST_TARGET: ${{ matrix.target }}
       DOCKER_PLATFORM: ${{ matrix.platform }}
@@ -104,6 +106,9 @@ jobs:
             docker pull --platform "$DOCKER_PLATFORM" "$image"
             python3 tests/apt_integration.py "$binary" "$image" --platform "$DOCKER_PLATFORM"
           done
+      - name: Check the shared protocol fixtures
+        if: matrix.arch == 'x86_64'
+        run: python3 tests/protocol_fixtures.py "target/$RUST_TARGET/release/duo"
       - name: Package and measure
         run: |
           release="target/$RUST_TARGET/release"

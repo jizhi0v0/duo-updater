@@ -51,6 +51,7 @@ public struct Args {
         "worktree", "issue", "recipe",
         "model", "variant",
         "since", "limit", "kind", "host", "purpose", "client", "filter", "path",
+        "identity", "existing", "manifest",
     ]
 
     /// A repeatable comma-separated flag, lowercased and de-duplicated.

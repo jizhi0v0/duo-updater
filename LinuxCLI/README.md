@@ -87,3 +87,65 @@ cargo rustc --release --locked --target x86_64-unknown-linux-musl -- \
 python3 tests/apt_integration.py target/x86_64-unknown-linux-musl/release/duo \
   debian:bookworm-slim --platform linux/amd64
 ```
+
+## Capability negotiation
+
+Duo 0.2.0 supports `duo capabilities --json`. On success it emits one UTF-8
+JSON object with `handshakeVersion: 1`, `platform: "linux"`, `backend: "apt"`,
+`version`, `build`, `channel`, and an `operations` object mapping operation
+names to schema numbers. The build pipeline supplies `DUO_LINUX_BUILD` and
+`DUO_LINUX_CHANNEL` at compilation. Local builds default to `development`.
+Product version and build identify a binary. Schema negotiation is per
+operation based on the numbers supported by both ends.
+
+Both operations accept `--json --schema 1`. The existing `--json` commands
+continue to emit Linux schema 1. A header must name the requested operation.
+Each line ends in LF, and a check ends with one summary. The consumer must also
+wait for a successful exit before using the result. Missing or expired indexes
+can return a valid but incomplete check. Unknown optional object keys are
+allowed. New row types, incompatible field changes and incompatible coverage
+semantics require a new operation schema. Unknown operations disable only
+that operation.
+
+The Mac reader recognizes 0.1.0 by the legacy usage error from the handshake
+command, followed by the exact version response. It validates each requested
+legacy operation against the same Linux schema 1. The shared fixture files
+were captured from the x86_64 CI artifact from run 48030599976 using synthetic
+APT data and normalized timestamps. `tests/protocol_fixtures.py` compares the
+current writer, including explicit schema selection, against those fixtures.
+
+## Query a Linux device from macOS
+
+Verify the SSH host key in Terminal first. Supply an SSH config alias, a
+`user@host` destination, or an SSH URI such as `ssh://user@host:2222`. SSH uses
+your normal configuration and known hosts. Use `--identity FILE` when you need
+to select a local identity explicitly.
+
+```sh
+duo remote list --host linux-host --existing /home/me/bin/duo --json
+duo remote check --host linux-host --manifest App/LinuxCLI/manifest.json --json
+duo remote sync --host linux-host --manifest App/LinuxCLI/manifest.json
+```
+
+Supply the manifest only from a trusted local checkout or a signed app's
+`Contents/Resources/LinuxCLI/manifest.json`. A managed query verifies and
+executes the build named by that manifest. Explicit sync installs it for the
+SSH account under `~/.local/share/duo/builds/<ELF SHA-256>/duo`. A different
+build can remain in its own directory for another client. Package commands
+read the device's existing APT data.
+
+In the Mac workbench, open **Remote**, add a device, select **Installed** or
+**Updates**, then click **Refresh**. Confirm **Sync Remote CLI** when the bundled
+build needs to be uploaded. Failed and canceled queries retain the last
+successful result for the device and operation during the app session.
+
+### Bundling a verified build
+
+`App/LinuxCLI` is an Xcode folder resource covered by the app signature. The
+initial six archives are the exact artifacts from [run 48030599976](https://github.com/jizhi0v0/duo-updater/actions/runs/48030599976)
+at commit `e58ae892e0204b889797ed4dd9e9a8ec177d313b`. For a later verified build,
+replace the selected archives and update their manifest entries together.
+Record the ABI, product version, channel and source commit, and compute
+`size` and `sha256` over the extracted ELF. The App channel and remote CLI
+release channel are independent. Stable and nightly can initially share this
+verified stable bundle, and each app uses the manifest packaged with that app.

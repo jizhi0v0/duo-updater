@@ -78,7 +78,7 @@ import Testing
     }
 
     @Test func allCatalogURLsArePublicHTTPSWithoutCredentials() {
-        #expect(AuditedUpdateFeeds.entries.count == 106)
+        #expect(AuditedUpdateFeeds.entries.count == 109)
         for entry in AuditedUpdateFeeds.entries {
             let url: URL?
             if case .electron(let config) = entry.source {
@@ -159,7 +159,7 @@ import Testing
         let excludedDocuments = Set(AuditedUpdateFeeds.uncoveredRows.map(\.auditDocument))
 
         #expect(electronEntries.count == 14)
-        #expect(sparkleEntries.count == 92)
+        #expect(sparkleEntries.count == 95)
         #expect(electronDocuments == electronRows)
         #expect(sparkleDocuments.isDisjoint(with: excludedDocuments))
         #expect(sparkleDocuments.union(excludedDocuments) == sparkleRows)
@@ -182,6 +182,24 @@ import Testing
         })
         let trackGapIDs = AuditedUpdateFeeds.uncoveredTracks.map(\.id)
         #expect(trackGapIDs.count == Set(trackGapIDs).count)
+    }
+
+    @Test func scappleInventoryKeepsStableFeedsAndTrustGroupsSeparate() throws {
+        let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == "com.literatureandlatte.scapple" }
+        #expect(Set(entries.map(\.recipeID)) == [
+            "sparkle:com.literatureandlatte.scapple:stable",
+            "sparkle:com.literatureandlatte.scapple:stable:legacy-feed",
+            "sparkle:com.literatureandlatte.scapple:stable:legacy-dsa",
+        ])
+        #expect(Set(entries.compactMap { sparkleDetails($0)?.feed.path }) == [
+            "/updates/mac-scapple/scapple.xml",
+            "/downloads/scapple/scapple.xml",
+        ])
+        let legacyDSA = try #require(entries.first { $0.copyGroup == "legacy-dsa" })
+        let legacyEdDSA = try #require(entries.first { $0.copyGroup == "legacy-feed" })
+        #expect(sparkleDetails(legacyDSA)?.publicKey == nil)
+        #expect(!legacyDSA.usesRecordedSparkleKey)
+        #expect(sparkleDetails(legacyEdDSA)?.publicKey != nil)
     }
 
     @Test func transmitInventoryMonitorsOnlyThePublishedTransmit5Track() {
@@ -398,8 +416,8 @@ import Testing
         let gaps = AuditedUpdateFeeds.unavailablePublicKeys
         let gapBundleIDs = Set(gaps.map(\.bundleID))
 
-        #expect(keyedBundleIDs.count == 29)
-        #expect(missingBundleIDs.count == 38)
+        #expect(keyedBundleIDs.count == 30)
+        #expect(missingBundleIDs.count == 39)
         #expect(gapBundleIDs == missingBundleIDs)
         #expect(gaps.count == gapBundleIDs.count)
 

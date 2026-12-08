@@ -514,6 +514,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
+- [x] [**Scapple**](com-literatureandlatte-scapple.md) · `com.literatureandlatte.scapple` — S+C · 官网正式版与结构化发布记录 · 2026-12-08
+
 - [x] [**迅雷**](com-xunlei-thunder.md) · `com.xunlei.Thunder` — S+C · 补全官网签名 appcast 与分版本 RSS 日志 · 2026-12-07
 - [x] [**Transmit 5**](com-panic-Transmit.md) · `com.panic.Transmit` — S+C · 官网正式版按产品参数读取 Sparkle feed，一键适用于 5.6+，逐版日志保留分节 · 2026-12-05
 

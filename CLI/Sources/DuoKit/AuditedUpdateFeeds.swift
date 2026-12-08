@@ -85,6 +85,7 @@ enum AuditedUpdateFeeds {
     }
 
     private static let rogueAmoebaAudit = "docs/app-audits/com-rogueamoeba-airfoil.md"
+    private static let scapplePublicKey = "fJxgXpvu34WTpz58HKEicfnPZdHnGLSX641pr+Jyp3g="
     private static let oneSwitchPublicKey = "z2lwSPpfFZuIZGl/+GHlMOyf7SmeKV0IbVvvs6rF4Xg="
     private static let rogueAmoebaStable: [(name: String, id: String)] = [
         ("Airfoil", "com.rogueamoeba.Airfoil"),
@@ -100,6 +101,18 @@ enum AuditedUpdateFeeds {
     /// Sparkle-covered sections, represented only where an exact public feed
     /// and track are established by that row's linked audit.
     static let entries: [Entry] = ([
+        sparkle("Scapple", "com.literatureandlatte.scapple", .stable,
+                feed: "https://www.literatureandlatte.com/updates/mac-scapple/scapple.xml",
+                publicKey: scapplePublicKey,
+                audit: "docs/app-audits/com-literatureandlatte-scapple.md"),
+        sparkle("Scapple (legacy feed)", "com.literatureandlatte.scapple", .stable,
+                feed: "https://www.literatureandlatte.com/downloads/scapple/scapple.xml",
+                publicKey: scapplePublicKey, copyGroup: "legacy-feed",
+                audit: "docs/app-audits/com-literatureandlatte-scapple.md"),
+        sparkle("Scapple (legacy DSA)", "com.literatureandlatte.scapple", .stable,
+                feed: "https://www.literatureandlatte.com/downloads/scapple/scapple.xml",
+                copyGroup: "legacy-dsa", usesRecordedSparkleKey: false,
+                audit: "docs/app-audits/com-literatureandlatte-scapple.md"),
         sparkle("Transmit 5", "com.panic.Transmit", .stable,
                 feed: SparkleFeedCatalog.replacement(
                     forBundleID: "com.panic.Transmit",
@@ -633,6 +646,9 @@ enum AuditedUpdateFeeds {
     /// value stays nil in `Source.sparkle`; these records make that limitation
     /// explicit for archive-verification consumers.
     static let unavailablePublicKeys: [PublicKeyGap] = [
+        PublicKeyGap(bundleID: "com.literatureandlatte.scapple",
+                     auditDocument: "docs/app-audits/com-literatureandlatte-scapple.md",
+                     reason: "The verified 1.4.2 bundle uses legacy DSA and carries no SUPublicEDKey."),
         PublicKeyGap(bundleID: "com.panic.Transmit",
                      auditDocument: "docs/app-audits/com-panic-Transmit.md",
                      reason: "The verified Transmit 5 ZIP bundles carry no SUPublicEDKey. Panic's enclosure requires validating the app's code signature."),

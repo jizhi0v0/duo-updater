@@ -48,10 +48,12 @@ public enum SparkleFeedCatalog {
     /// Why a superseded-feed override is still justified. Most entries redirect
     /// from a feed that serves an older version; a small number redirect away
     /// from an address that now serves a different product, whose version
-    /// sequence cannot be compared with the intended app's.
+    /// sequence cannot be compared with the intended app's. An HTTP-only bundle declaration
+    /// can also point to its HTTPS equivalent on the vendor host.
     public enum SupersessionJustification: String, Codable, CaseIterable, Sendable, Equatable {
         case versionLag
         case declaredFeedServesDifferentProduct
+        case declaredFeedUsesHTTP
     }
 
     /// bundleID (lowercased) → appcast. Lowercase keys only; `feed(forBundleID:)`

@@ -105,9 +105,13 @@ struct MulticaTests {
         func provider(
             old: Data, new: Data, failsDigest: Bool = false, staleMetadata: Bool = false,
             afterDownload: @escaping @Sendable () throws -> Void = {},
-            usage: @escaping MulticaProvider.Usage = { _ in [:] }
+            usage: @escaping MulticaProvider.Usage = { _ in [:] },
+            installedVersion before: String = MulticaTests.before,
+            runCommand: @escaping MulticaProvider.RunCommand = { _, _ in
+                Issue.record("A legacy release should use Duo's verified replacement")
+                return .init(result: .couldNotStart("Unexpected command"), lines: [])
+            }
         ) throws -> MulticaProvider {
-            let before = MulticaTests.before
             let after = MulticaTests.after
             let oldAsset = "multica_darwin_arm64.tar.gz"
             let newAsset = "multica-cli-\(after)-darwin-arm64.tar.gz"
@@ -135,7 +139,7 @@ struct MulticaTests {
                 Issue.record("Unexpected Multica request: \(url)")
                 throw CLIToolReleaseNotesError.http(404)
             }
-            return MulticaProvider(scanner: scanner, release: release, usage: usage)
+            return MulticaProvider(scanner: scanner, release: release, usage: usage, runCommand: runCommand)
         }
 
         func release(_ version: String, assets: [[String: String]]) throws -> Data {
@@ -231,6 +235,50 @@ struct MulticaTests {
         guard case .failed(let message, _) = result else { Issue.record("Unexpected outcome \(result)"); return }
         #expect(message.contains("differs from the official release"))
         #expect(try Data(contentsOf: fixture.executable) == local)
+    }
+
+    enum VendorResult: CaseIterable { case verified, unchanged, rateLimited }
+
+    @Test(arguments: VendorResult.allCases)
+    func verifiedModernCopyRunsItsOwnUpdateAndChecksTheResult(result: VendorResult) async throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        let path = fixture.executable
+        let old = Self.binary("0.3.2")
+        let new = Self.binary(after)
+        try fixture.write(old, to: path)
+        let selectedPath = try #require(CLIToolProcesses.realpath(path.path))
+        let provider = try await fixture.provider(
+            old: fixture.archive(old), new: fixture.archive(new),
+            installedVersion: "0.3.2", runCommand: { command, _ in
+                #expect(command.executable == "/usr/bin/env")
+                #expect(command.arguments.last == "update")
+                do {
+                    let stagedPath = try #require(command.arguments.dropLast().last)
+                    let staged = URL(fileURLWithPath: stagedPath)
+                    #expect(stagedPath != selectedPath)
+                    #expect(try Data(contentsOf: staged) == old)
+                    #expect(try Data(contentsOf: path) == old)
+                    if result == .verified { try new.write(to: staged, options: .atomic) }
+                } catch {
+                    return .init(result: .couldNotStart(error.localizedDescription), lines: [])
+                }
+                let outcome = ChildProcess.Outcome(terminationStatus: result == .rateLimited ? 1 : 0,
+                                                   uncaughtSignal: false, timedOut: false, standardOutput: Data(),
+                                                   standardError: Data())
+                return .init(result: .finished(outcome), lines: result == .rateLimited ? ["release API returned 403"] : [])
+            })
+        let status = try #require(await provider.check().statuses.first)
+        #expect(status.oneClick?.display.hasSuffix("'\(selectedPath)' update") == true)
+        let outcome = await provider.update(status, progress: { _ in })
+        if result != .unchanged {
+            #expect(outcome == .updated(version: after))
+            #expect(try Data(contentsOf: path) == new)
+        } else {
+            #expect(outcome == .failed(message: "Multica update did not produce the verified \(after) executable",
+                                       output: ""))
+            #expect(try Data(contentsOf: path) == old)
+        }
     }
 
     @Test func readOnlyStandaloneHasNoCommandThatCouldUpdateAnotherCopy() async throws {

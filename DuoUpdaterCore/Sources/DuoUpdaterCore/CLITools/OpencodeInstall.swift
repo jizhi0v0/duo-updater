@@ -38,8 +38,8 @@ public struct OpencodeInstall: Sendable, Equatable, Codable {
     public let version: String?
     /// The file's CPU in the release assets' spelling, `arm64` or `x64`.
     public let architecture: String?
-    /// Anomaly's Team ID on the file, measured by the check: informational
-    /// before an update — the file is never run — and a gate after one.
+    /// Anomaly's Team ID on the file, measured by the check. Required to run
+    /// the arm64 OpenCode 2 upgrade command and to accept the updated executable.
     public let signature: CLIToolTrust.Signature?
     public let problem: Problem?
 

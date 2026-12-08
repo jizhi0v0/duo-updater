@@ -25,8 +25,9 @@ import Foundation
 ///    file. `OpencodeUpdater` runs its equivalent without the pipe. OpenCode is
 ///    never run, so an ad hoc copy (every release before 1.18.34) is offered the
 ///    installer too; the file it leaves must then carry Anomaly's Developer ID.
-/// 4. **OpenCode 2 one-click** installs the matching npm binary for an existing
-///    install on the same major line. Migration from OpenCode 1 is reported with
+/// 4. **OpenCode 2 one-click** runs the signed arm64 copy's own upgrade command.
+///    Other replaceable 2.x copies can install the signed npm binary directly.
+///    Migration from OpenCode 1 is reported with
 ///    the vendor's manual command, which runs the installed binary and removes 1.x.
 /// 5. **OpenCode's own setting is respected**: `"autoupdate": false` reports the
 ///    update with the command; an installer already running is not raced
@@ -62,13 +63,15 @@ public struct OpencodeCheck: Sendable {
             pathPrefix: nil)
     }
 
-    /// The vendor's own way along or across the major line, which DuoUpdater hands
-    /// over instead of running: `opencode upgrade --major` installs OpenCode 2 and
-    /// removes OpenCode 1 (its own flag description), and plain `opencode upgrade`
-    /// is OpenCode 2's update. Both run the installed binary, which this app never
-    /// does.
+    /// The vendor's manual command for withheld updates and major migrations.
     static func upgradeCommand(major: Bool) -> CLIToolCommand {
         CLIToolCommand(executable: "opencode", arguments: major ? ["upgrade", "--major"] : ["upgrade"], pathPrefix: nil)
+    }
+
+    static func secondCommand(path: String, version: String) -> CLIToolCommand {
+        let arguments = ["upgrade", version, "--method", "curl"]
+        return CLIToolCommand(executable: path, arguments: arguments, pathPrefix: nil,
+                              shellLine: ([NvmCheck.shellQuoted(path)] + arguments).joined(separator: " "))
     }
 
     /// Whether `version` is OpenCode 2's line: what decides which channel a row
@@ -121,6 +124,11 @@ public struct OpencodeCheck: Sendable {
             }
             guard await offCooperativePool({ OpencodeUpdater.secondOriginal(at: install.path) != nil }) else {
                 return verdict(state, latest: newest, withheld: .unsupportedInstaller, manualCommand: command)
+            }
+            // The curl installer switches a Rosetta x64 copy to arm64.
+            if install.architecture == "arm64", install.signature == .vendor,
+               await offCooperativePool({ !CLIToolTrust.hasQuarantine(URL(fileURLWithPath: install.path)) }) {
+                return verdict(state, latest: newest, oneClick: Self.secondCommand(path: install.path, version: newest))
             }
             return verdict(state, latest: newest, oneClick: CLIToolCommand(
                 executable: "duo", arguments: ["install", install.path], pathPrefix: nil,

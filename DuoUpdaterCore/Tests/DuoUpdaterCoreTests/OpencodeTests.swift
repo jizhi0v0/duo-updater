@@ -360,6 +360,15 @@ final class OpencodeSandbox {
         #expect(status.commandToCopy?.display == "opencode upgrade")
     }
 
+    @Test func aRosettaCopyKeepsItsArchitectureWhenUpdated() async throws {
+        let box = try OpencodeSandbox()
+        try box.install("2.4.3", signer: "anomaly")
+        let intel = OpencodeInstall(path: box.binary.path, version: "2.4.3", architecture: "x64", signature: .vendor)
+        let status = await Self.check(two: "2.4.4").status(of: intel, settings: .init(), busy: nil)
+        #expect(status.oneClick?.executable == "duo")
+        #expect(status.oneClick?.arguments == ["install", box.binary.path])
+    }
+
     @Test func linkedOpenCodeTwoKeepsItsManualUpdateCommand() async throws {
         let box = try OpencodeSandbox()
         let copy = try box.write(box.root.appendingPathComponent("external/opencode"),

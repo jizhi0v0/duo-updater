@@ -175,7 +175,7 @@ import Foundation
     @Test(arguments: ["anomaly", "adhoc"])
     func openCodeTwoVerifiesBeforeReplacing(signer: String) async throws {
         let box = try OpencodeSandbox()
-        try box.install("2.4.3", signer: "anomaly")
+        try box.install("2.4.3")
         let shim = try box.write(box.binary.deletingLastPathComponent().appendingPathComponent("opencode2"), "keep")
         let status = try await OpencodeTests.status(box, two: "2.4.4")
         let archive = try await Self.archive(box, version: "2.4.4", signer: signer)
@@ -205,6 +205,56 @@ import Foundation
             "https://registry.npmjs.org/@opencode/cli-darwin-arm64/-/cli-darwin-arm64-2.4.4.tgz",
             "https://registry.npmjs.org/@opencode-ai/cli-darwin-arm64/-/cli-darwin-arm64-2.4.4.tgz",
         ])
+    }
+
+    @Test(arguments: ["anomaly", "adhoc"])
+    func signedOpenCodeTwoRunsItsUpgradeInStaging(signer: String) async throws {
+        let box = try OpencodeSandbox()
+        let directory = box.binary.deletingLastPathComponent()
+        let shim = try box.write(directory.appendingPathComponent("opencode2"), "keep")
+        let receipt = directory.appendingPathComponent("args")
+        try box.write(box.binary, """
+            #!/bin/sh
+            # --user-agent=opencode/latest/2.4.3/cli --use-system-ca --
+            # SIGNER:anomaly
+            set -e
+            test -z "${NPM_CONFIG_REGISTRY:-}${npm_config_registry:-}"
+            dir=${0%/*}
+            test "$dir" = "$HOME/.opencode/bin"
+            printf '%s\\n' "$@" > "$DUO_OPENCODE_TEST_RECEIPT"
+            printf '#!/bin/sh\\n# --user-agent=%s/%s/cli --use-system-ca --\\n# SIGNER:%s\\n' \
+                'opencode/latest' '2.4.4' '\(signer)' > "$0.next"
+            chmod 755 "$0.next"
+            mv "$0.next" "$0"
+            echo shim-from-vendor > "$dir/opencode2"
+            """, executable: true)
+        let status = try await OpencodeTests.status(box, two: "2.4.4")
+        #expect(status.oneClick?.executable == box.binary.path)
+        #expect(status.oneClick?.display == "'\(box.binary.path)' upgrade 2.4.4 --method curl")
+        let updater = OpencodeUpdater(
+            busy: { nil }, scanner: box.scanner, check: OpencodeTests.check(two: "2.4.4"),
+            environment: { ["NPM_CONFIG_REGISTRY": "https://example.invalid", "npm_config_registry": "https://example.invalid",
+                            "DUO_OPENCODE_TEST_RECEIPT": receipt.path] },
+            fetchScript: { _ in
+                Issue.record("The signed copy should run its own upgrade")
+                return Data()
+            }, downloadSecond: { _, _ in
+                Issue.record("The signed copy should run its own upgrade")
+                throw Downloader.DownloadError.httpStatus(404)
+            })
+
+        let outcome = await updater.update(status)
+        if signer == "anomaly" {
+            #expect(outcome == .updated(version: "2.4.4"))
+            #expect(box.scanner.scan()?.version == "2.4.4")
+        } else {
+            guard case .failed(let message, _) = outcome else { Issue.record("\(outcome)"); return }
+            #expect(message.contains("is not signed by Anomaly"))
+            #expect(box.scanner.scan()?.version == "2.4.3")
+        }
+        #expect(try String(contentsOf: shim, encoding: .utf8) == "keep")
+        #expect(try String(contentsOf: receipt, encoding: .utf8)
+            == "upgrade\n2.4.4\n--method\ncurl\n")
     }
 
     @Test func openCodeTwoRejectsACrossMajorReleaseAtClickTime() async throws {

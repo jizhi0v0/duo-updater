@@ -1,7 +1,7 @@
 import Foundation
 
-/// Runs the one-click update an OpenCode status offers. OpenCode 2 uses the
-/// signed npm binary directly (`updateSecond`); the OpenCode 1 path uses its
+/// Runs the one-click update an OpenCode status offers. OpenCode 2 uses its
+/// own upgrade command or the signed npm binary (`updateSecond`); OpenCode 1 uses its
 /// vendor installer, pinned to the checked version, and checks what it left.
 ///
 /// `status.oneClick` is `curl -fsSL https://opencode.ai/install | bash -s --
@@ -94,7 +94,7 @@ public struct OpencodeUpdater: Sendable {
     public func update(
         _ status: CLIToolStatus, progress: @escaping @Sendable (String) -> Void = { _ in }
     ) async -> CLIToolUpdateOutcome {
-        guard status.oneClick != nil, case .opencode(let install) = status.detail,
+        guard let command = status.oneClick, case .opencode(let install) = status.detail,
               let before = install.version, let architecture = install.architecture
         else { return .notOffered }
         let busy = self.busy
@@ -104,7 +104,7 @@ public struct OpencodeUpdater: Sendable {
         let settings = self.settings
         guard await offCooperativePool({ settings() }).autoUpdate else { return .notOffered }
         if OpencodeCheck.isOpenCodeTwo(before) {
-            return await updateSecond(install, before: before, architecture: architecture, progress: progress)
+            return await updateSecond(install, command: command, before: before, architecture: architecture, progress: progress)
         }
         let scanner = self.scanner
         guard let now = await offCooperativePool({ scanner.scan() }), now.path == install.path, now.problem == nil,

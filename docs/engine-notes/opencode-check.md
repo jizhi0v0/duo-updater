@@ -60,17 +60,18 @@ moving to 2.x.
 - **1.x → 2.x is a manual migration** (`CLIToolWithheld.ownUpgrade`): the 1.x
   installer exits 1 on a 2.x version, and the vendor's way across
   (`opencode upgrade --major`) runs the installed binary and removes OpenCode 1.
-  DuoUpdater never runs an installed OpenCode — everything before 1.18.34 is ad
-  hoc signed — so the row names the version and hands the command over to copy,
+  DuoUpdater does not run OpenCode 1's installed binary, which was ad hoc signed
+  before 1.18.34. The row names the version and hands the command over to copy,
   with the migration guide in the note and in the detail pane.
 - **A pending 1.x release wins the row.** One row carries one version, and the
   1.x patch is the one DuoUpdater can install itself; the 2.x notice returns on
   the next check.
 - **A 2.x install follows 2.x's channel.** For a newer version on the same major
-  line, DuoUpdater downloads the macOS npm package for the installed architecture,
-  checks the staged binary's version and Developer ID, then replaces the installed
-  executable atomically. The update uses the executable only, so the npm
-  package's contents do not run during the install.
+  line, DuoUpdater runs `upgrade <version> --method curl` on a private copy
+  of the Anomaly-signed arm64 binary. It verifies the resulting version,
+  architecture, and Developer ID before replacing the installed executable.
+  The curl installer switches Rosetta copies to arm64, so DuoUpdater updates
+  x64 and other replaceable copies with the matching verified npm executable.
 
 ## How to re-check
 

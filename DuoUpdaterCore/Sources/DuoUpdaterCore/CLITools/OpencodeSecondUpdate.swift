@@ -16,7 +16,7 @@ extension OpencodeUpdater {
     }
 
     func updateSecond(
-        _ install: OpencodeInstall, before: String, architecture: String,
+        _ install: OpencodeInstall, command: CLIToolCommand, before: String, architecture: String,
         progress: @escaping @Sendable (String) -> Void
     ) async -> CLIToolUpdateOutcome {
         let limit = Self.secondBinaryLimit
@@ -57,27 +57,63 @@ extension OpencodeUpdater {
                 return work
             }
             defer { await removeItemOffCooperativePool(at: work) }
-            progress("Downloading OpenCode \(target)")
-            let archive: URL
-            do {
-                archive = try await downloadSecond(Self.secondArchive(target, architecture: architecture, scope: "@opencode"), work)
-            } catch Downloader.DownloadError.httpStatus(404) {
-                archive = try await downloadSecond(Self.secondArchive(target, architecture: architecture, scope: "@opencode-ai"), work)
-            }
-
             let staged = OpencodeScanner(home: work, checkSignature: scanner.checkSignature,
                                          readArchitecture: scanner.readArchitecture)
-            let bytes = try await StandaloneCLIArchive.executable(named: "package/bin/opencode", in: archive, limit: limit)
-            let candidate = try await offCooperativePool {
+            try await offCooperativePool {
                 try FileManager.default.createDirectory(at: staged.location.deletingLastPathComponent(),
                                                         withIntermediateDirectories: true)
-                try bytes.write(to: staged.location)
-                return staged.scan().map(staged.withSignature)
             }
-            let verdict = Self.verdict(after: candidate, target: target, output: "")
+            let output: String
+            if command.executable == install.path {
+                guard architecture == "arm64",
+                      command == OpencodeCheck.secondCommand(path: install.path, version: target) else {
+                    return .failed(message: "not run: OpenCode's offered version changed; check again", output: "")
+                }
+                // The vendor installer owns its staging home, including its
+                // opencode2 compatibility shim and any shell configuration.
+                try await offCooperativePool {
+                    try FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: staged.location)
+                    guard Self.secondOriginal(at: path) == original,
+                          let copy = staged.scan().map(staged.withSignature),
+                          copy.version == before, copy.architecture == architecture, copy.signature == .vendor,
+                          !CLIToolTrust.hasQuarantine(staged.location)
+                    else { throw StandaloneCLIReplacement.Failure.changed }
+                }
+                var childEnvironment = environment()
+                for key in Self.overrides + ["NPM_CONFIG_REGISTRY", "npm_config_registry"] { childEnvironment[key] = nil }
+                childEnvironment["HOME"] = staged.home.path
+                childEnvironment["PATH"] = CLIToolCommandRunner.systemPath
+                childEnvironment["TMPDIR"] = staged.home.path + "/"
+                let run = await CLIToolCommandRunner.run(
+                    OpencodeCheck.secondCommand(path: staged.location.path, version: target),
+                    environment: childEnvironment, deadline: deadline, staging: true, progress: progress)
+                try Task.checkCancellation()
+                switch run.result {
+                case .couldNotStart(let error):
+                    return .failed(message: "could not run OpenCode upgrade: \(error)", output: run.text)
+                case .finished(let outcome) where !outcome.succeeded:
+                    return .failed(message: Self.failureMessage(run.lines, outcome, deadline: deadline), output: run.text)
+                case .finished:
+                    output = run.text
+                }
+            } else {
+                progress("Downloading OpenCode \(target)")
+                let archive: URL
+                do {
+                    archive = try await downloadSecond(Self.secondArchive(target, architecture: architecture, scope: "@opencode"), work)
+                } catch Downloader.DownloadError.httpStatus(404) {
+                    archive = try await downloadSecond(Self.secondArchive(target, architecture: architecture, scope: "@opencode-ai"), work)
+                }
+                let bytes = try await StandaloneCLIArchive.executable(named: "package/bin/opencode", in: archive, limit: limit)
+                try await offCooperativePool { try bytes.write(to: staged.location) }
+                output = ""
+            }
+
+            let candidate = await offCooperativePool { staged.scan().map(staged.withSignature) }
+            let verdict = Self.verdict(after: candidate, target: target, output: output)
             guard case .updated = verdict else { return verdict }
             guard candidate?.architecture == architecture else {
-                return .failed(message: "OpenCode \(target) has the wrong architecture", output: "")
+                return .failed(message: "OpenCode \(target) has the wrong architecture", output: output)
             }
             return try await InstallCommit.run("OpenCode replacement") {
                 try await offCooperativePool {

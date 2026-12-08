@@ -21,6 +21,8 @@ enum CLIToolCommandRunner {
     /// Runs to completion if the caller is cancelled, as brew's upgrade does: this
     /// replaces what is installed, and a kill halfway is worse than letting it
     /// finish. `deadline` still stops a child that hangs.
+    /// An updater running against a private staging copy can be cancelled up to
+    /// the caller's later replacement, which owns the install commit.
     ///
     /// `standardInput` replaces the inherited stdin — a terminal, under a `duo`
     /// run from one — for a tool that asks questions when it has a terminal
@@ -31,9 +33,18 @@ enum CLIToolCommandRunner {
     /// where it runs (mise, `ManagedProvider`).
     static func run(
         _ command: CLIToolCommand, environment: [String: String], deadline: ChildProcess.Deadline,
-        standardInput: Data? = nil, workingDirectory: URL? = nil, progress: @escaping @Sendable (String) -> Void
+        standardInput: Data? = nil, workingDirectory: URL? = nil, staging: Bool = false,
+        progress: @escaping @Sendable (String) -> Void
     ) async -> Run {
         let log = OutputLog(onLine: progress)
+        let execute: @Sendable () async throws -> ChildProcess.Outcome = {
+            try await ChildProcess.run(
+                command.executable, command.arguments, environment: environment,
+                workingDirectory: workingDirectory, standardInput: standardInput,
+                standardOutput: .discard, standardError: .mergeIntoOutput,
+                deadline: deadline, onCancel: staging ? .terminateChild : .runToCompletion,
+                onOutputChunk: { log.append($0) })
+        }
         let result: Run.Result
         do {
             // The tool's point of no return (`InstallCommit`): a caller cancelled
@@ -45,15 +56,15 @@ enum CLIToolCommandRunner {
             // uv, bun and mise run again), and a cancel before such a retry must
             // still be a cancel. A command killed by a signal or by our deadline
             // stopped partway, possibly mid-write, so it counts as landed.
-            result = .finished(try await InstallCommit.run(
-                "update command", landed: { $0.succeeded || $0.uncaughtSignal || $0.timedOut }
-            ) {
-                try await ChildProcess.run(
-                    command.executable, command.arguments, environment: environment,
-                    workingDirectory: workingDirectory, standardInput: standardInput, standardOutput: .discard, standardError: .mergeIntoOutput,
-                    deadline: deadline, onCancel: .runToCompletion,
-                    onOutputChunk: { log.append($0) })
-            })
+            if staging {
+                result = .finished(try await execute())
+            } else {
+                result = .finished(try await InstallCommit.run(
+                    "update command", landed: { $0.succeeded || $0.uncaughtSignal || $0.timedOut }
+                ) {
+                    try await execute()
+                })
+            }
         } catch {
             result = .couldNotStart("\(error)")
         }

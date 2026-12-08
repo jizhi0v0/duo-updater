@@ -149,6 +149,6 @@ import Foundation
             if text.contains("processInfo.environmentWithSystemProxy") { inheriting.append(file.lastPathComponent) }
         }
         #expect(inheriting == ["CLIToolAdministratorRun.swift"], "\(inheriting)")
-        #expect(scrubbed == 34)
+        #expect(scrubbed == 35)
     }
 }

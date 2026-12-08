@@ -282,8 +282,9 @@ public struct LoreProvider: CLIToolProvider {
     }
 
     static func terminalCommand(directory: String) -> CLIToolCommand? {
-        // The vendor script can write the literal directory inside double quotes in a shell profile.
-        guard !directory.contains(where: { #""\$`"#.contains($0) }) else { return nil }
+        // The vendor script writes the directory as one PATH entry inside double quotes in a shell profile.
+        let unsafeInProfile = CharacterSet(charactersIn: #""\$`:"# + "\r\n")
+        guard directory.rangeOfCharacter(from: unsafeInProfile) == nil else { return nil }
         let script = "https://raw.githubusercontent.com/EpicGames/lore/main/scripts/install.sh"
         let options = ["LORE_DEMO=0", "LORE_SERVER=0", "bash", "-s", "--", "--install-dir"]
         return CLIToolCommand(

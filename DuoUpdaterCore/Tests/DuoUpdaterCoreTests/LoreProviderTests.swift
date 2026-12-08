@@ -9,8 +9,9 @@ struct LoreProviderTests {
             #"curl -fsSL https://raw.githubusercontent.com/EpicGames/lore/main/scripts/install.sh | LORE_DEMO=0 LORE_SERVER=0 bash -s -- --install-dir '/fixture/it'\''s a bin'"#)
     }
 
-    @Test func terminalInstallerIsWithheldForPathsTheVendorCannotWriteSafelyToAShellProfile() {
-        #expect(LoreProvider.terminalCommand(directory: "/fixture/$literal/bin") == nil)
+    @Test(arguments: ["/fixture/$literal/bin", "/fixture/bin:", "/fixture/new\nline"])
+    func terminalInstallerIsWithheldForPathsTheVendorCannotWriteSafelyToAShellProfile(_ directory: String) {
+        #expect(LoreProvider.terminalCommand(directory: directory) == nil)
     }
 
     @Test func parsesPublishedVersionOutput() {

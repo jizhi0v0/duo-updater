@@ -27,11 +27,11 @@ When any of the three cannot be done, state which one and why.
   For one-click updates, verify the vendor's documented terminal command and
   its side effects against the upstream script or implementation. Trace what
   Workbench's **Update** invokes and record why the integration chose that
-  route. Use `oneClick` for the terminal command users can copy. Never invent
-  a `duo install` command for that field. If the vendor has no standalone
-  terminal command, leave `oneClick` empty. For in-process updates from an
-  official release archive, set `updatesFromReleaseArchive` so Workbench can
-  show that route whether or not a terminal command is available.
+  route. Use `oneClick` for an offered update's documented terminal command.
+  Never invent a `duo install` command for that field. For in-process updates
+  from an official release archive, set `updatesFromReleaseArchive` and use
+  `oneClick` for the optional terminal alternative. Leave it empty when the
+  vendor's command is unavailable for that copy or has unacceptable side effects.
 - **Nightly coverage:** for any implementation PR, monitoring or an evidenced
   gap is required in the **same PR** — read
   [nightly coverage acceptance](../fragile-recipe/references/nightly-coverage.md)

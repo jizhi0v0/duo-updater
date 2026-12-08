@@ -91,7 +91,7 @@ extension OpencodeUpdater {
                 switch run.result {
                 case .couldNotStart(let error):
                     return .failed(message: "could not run OpenCode upgrade: \(error)", output: run.text)
-                case .finished(let outcome) where !outcome.succeeded:
+                case .finished(let outcome) where !outcome.succeeded || outcome.timedOut:
                     return .failed(message: Self.failureMessage(run.lines, outcome, deadline: deadline), output: run.text)
                 case .finished:
                     output = run.text

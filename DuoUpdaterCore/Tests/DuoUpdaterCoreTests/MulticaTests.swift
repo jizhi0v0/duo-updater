@@ -237,7 +237,7 @@ struct MulticaTests {
         #expect(try Data(contentsOf: fixture.executable) == local)
     }
 
-    enum VendorResult: CaseIterable { case verified, unchanged, rateLimited }
+    enum VendorResult: CaseIterable { case verified, unchanged, forbidden, throttled, timedOut }
 
     @Test(arguments: VendorResult.allCases)
     func verifiedModernCopyRunsItsOwnUpdateAndChecksTheResult(result: VendorResult) async throws {
@@ -263,20 +263,33 @@ struct MulticaTests {
                 } catch {
                     return .init(result: .couldNotStart(error.localizedDescription), lines: [])
                 }
-                let outcome = ChildProcess.Outcome(terminationStatus: result == .rateLimited ? 1 : 0,
-                                                   uncaughtSignal: false, timedOut: false, standardOutput: Data(),
+                let lines: [String] = switch result {
+                case .verified, .unchanged: []
+                case .forbidden, .timedOut: ["Error: could not check for updates: release API returned 403"]
+                case .throttled: ["Error: could not check for updates: GitHub API returned 429"]
+                }
+                let outcome = ChildProcess.Outcome(terminationStatus: lines.isEmpty ? 0 : 1,
+                                                   uncaughtSignal: false, timedOut: result == .timedOut,
+                                                   standardOutput: Data(),
                                                    standardError: Data())
-                return .init(result: .finished(outcome), lines: result == .rateLimited ? ["release API returned 403"] : [])
+                return .init(result: .finished(outcome), lines: lines)
             })
         let status = try #require(await provider.check().statuses.first)
         #expect(status.oneClick?.display.hasSuffix("'\(selectedPath)' update") == true)
         let outcome = await provider.update(status, progress: { _ in })
-        if result != .unchanged {
+        switch result {
+        case .verified, .forbidden, .throttled:
             #expect(outcome == .updated(version: after))
             #expect(try Data(contentsOf: path) == new)
-        } else {
+        case .unchanged:
             #expect(outcome == .failed(message: "Multica update did not produce the verified \(after) executable",
                                        output: ""))
+            #expect(try Data(contentsOf: path) == old)
+        case .timedOut:
+            guard case .failed = outcome else {
+                Issue.record("A timed-out vendor command must not replace the installed executable: \(outcome)")
+                return
+            }
             #expect(try Data(contentsOf: path) == old)
         }
     }

@@ -202,7 +202,7 @@ public struct MulticaProvider: CLIToolProvider {
                 switch run.result {
                 case .couldNotStart(let error):
                     return .failed(message: "could not run Multica update: \(error)", output: run.text)
-                case .finished(let outcome) where outcome.succeeded:
+                case .finished(let outcome) where outcome.succeeded && !outcome.timedOut:
                     let matches = await offCooperativePool {
                         CLIToolTrust.matches(CLIToolTrust.sha256(of: staged), published: CLIToolTrust.sha256(of: newBinary))
                     }
@@ -211,7 +211,12 @@ public struct MulticaProvider: CLIToolProvider {
                                        output: run.text)
                     }
                     replacement = staged
-                case .finished where run.lines.contains(where: { $0.contains("release API returned 403") }):
+                case .finished(let outcome) where !outcome.uncaughtSignal && !outcome.timedOut
+                    && run.lines.contains(where: { line in
+                        [403, 429].contains { code in
+                            line.hasSuffix("release API returned \(code)") || line.hasSuffix("GitHub API returned \(code)")
+                        }
+                    }):
                     // The vendor command has no GitHub token option. The release
                     // fetched by Duo is already pinned and verified.
                     progress("Using the verified Multica \(after) archive because GitHub denied the vendor's request")

@@ -4,14 +4,14 @@ import Testing
 
 struct LoreProviderTests {
     @Test func terminalInstallerTargetsTheDirectoryInCLIOnlyMode() {
-        let command = LoreProvider.terminalCommand(directory: "/fixture/it's a bin")
+        let command = LoreProvider.terminalCommand(directory: "/fixture/it's a bin", version: "0.15.0")
         #expect(command?.display ==
-            #"curl -fsSL https://raw.githubusercontent.com/EpicGames/lore/main/scripts/install.sh | LORE_DEMO=0 LORE_SERVER=0 bash -s -- --install-dir '/fixture/it'\''s a bin'"#)
+            #"curl -fsSL https://raw.githubusercontent.com/EpicGames/lore/main/scripts/install.sh | LORE_DEMO=0 LORE_SERVER=0 bash -s -- --repo EpicGames/lore --version v0.15.0 --install-dir '/fixture/it'\''s a bin'"#)
     }
 
     @Test(arguments: ["/fixture/$literal/bin", "/fixture/bin:", "/fixture/new\nline"])
     func terminalInstallerIsWithheldForPathsTheVendorCannotWriteSafelyToAShellProfile(_ directory: String) {
-        #expect(LoreProvider.terminalCommand(directory: directory) == nil)
+        #expect(LoreProvider.terminalCommand(directory: directory, version: "0.15.0") == nil)
     }
 
     @Test func parsesPublishedVersionOutput() {

@@ -82,9 +82,10 @@ struct GoReleaseCLICommandTests {
         let row = try #require(await provider.check().statuses.first { $0.path == binary.path })
         let quoted = #"'\#(home.path)/it'\''s a bin'"#
         let expected = switch tool {
-        case .imgCLI: "curl -fsSL https://img-cli.dev/install.sh | IMG_CLI_INSTALL_DIR=\(quoted) bash"
+        case .imgCLI:
+            "curl -fsSL https://img-cli.dev/install.sh | IMG_CLI_INSTALL_DIR=\(quoted) IMG_CLI_VERSION=v0.2.1 IMG_CLI_DOWNLOAD_URL= bash"
         case .geminiAPI:
-            "curl -fsSL https://raw.githubusercontent.com/google-gemini/gemini-api-cli/main/scripts/install.sh | GEMINI_INSTALL_DIR=\(quoted) arch -x86_64 /bin/bash"
+            "curl -fsSL https://raw.githubusercontent.com/google-gemini/gemini-api-cli/main/scripts/install.sh | GEMINI_INSTALL_DIR=\(quoted) GEMINI_VERSION=v0.2.1 arch -x86_64 /bin/bash"
         }
         #expect(row.oneClick?.display == expected)
     }

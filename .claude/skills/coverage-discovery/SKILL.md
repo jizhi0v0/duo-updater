@@ -65,7 +65,7 @@ carry it forward for the next selection. Include the bundle ID when known and
 what the scan observed.
 
 ```bash
-python3 .claude/skills/coverage-discovery/scripts/candidates.py --limit 40
+python3 .agents/skills/coverage-discovery/scripts/candidates.py --limit 40
 ```
 
 It ranks casks whose download is a GitHub release asset by 365-day installs
@@ -86,7 +86,9 @@ A minute or two per app, against up to 20 minutes and 180k tokens per agent.
 ```bash
 gh api repos/<owner>/<repo>/releases/latest -q '.tag_name, (.assets[] | "\(.name)\t\(.size)")'
 curl -sSL -o "$SCR/<asset>" "https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>"
-.claude/skills/coverage-discovery/scripts/check-bundle.sh "$SCR/<asset>"
+.agents/skills/coverage-discovery/scripts/check-bundle.sh "$SCR/<asset>"
+# When comparing previous vs newest packages, run:
+.agents/skills/coverage-discovery/scripts/check-bundle.sh --diff "$SCR/<prev-asset>" "$SCR/<asset>"
 swift run --package-path application-test feed-discover "$SCR/<asset>"
 grep -rnF '<bundle id>' DuoUpdaterCore/Sources docs/app-audits
 ```
@@ -99,17 +101,18 @@ grep -rnF '<bundle id>' DuoUpdaterCore/Sources docs/app-audits
 | No Team ID, shipped as a GitHub release asset | Dispatch. One-click goes through `installTrust: .publishedDigestOnly` when every condition in `Recipes/org-alacritty.swift` holds; otherwise detection-only. Lokii and disktree are the worked examples |
 | No Team ID / not notarized | Detection-only at best — except a MyGo app (`declared`, MyGo), whose vendor signature carries one-click behind the user's setting. Dispatch only if detection alone is worth it |
 | A prerelease ships an asset with the stable one's name (Lapce's `nightly` and `Lapce-macos.dmg`) | Download it too and diff its Info.plist with the stable one's. Same bundle id means another track on the same id: flag it in the brief, so the agent settles it per app-audit's coverage checklist |
-| `check-bundle.sh` lists a `component` (system extension, XPC service, launchd job) `exe-references` the app's own releases, or an `updater` (`electron-updater` from `app-update.yml`, `sparkle-framework` with no `SUFeedURL`) | Flag it in the brief: something that runs outside the bundle, or an updater with no plist signal (Lapce, Hyper, AltTab) |
+| `check-bundle.sh` lists a `component` (system extension, XPC service, launchd job), `pkg-script ... risk=...`, `warning large-archive`, `exe-references` the app's own releases, or an `updater` (`electron-updater` from `app-update.yml`, `sparkle-framework` with no `SUFeedURL`) | Flag it in the brief: external components, risky PKG install scripts, `>500 MB` unpack timeout risk, or an updater with no plist signal |
 | `check-bundle.sh` lists a `nested` app with `LSUIElement=true` | Flag it in the brief: a resident helper that keeps running after a bundle swap. `LSBackgroundOnly` launchers that exit are fine (OpenInTerminal) |
 | Another product under the same bundle id: an older major shipped beside the new one (MuseScore 3 / 4), or an edition (GitKraken On-Premise differs only in `app.asar`'s `clientType.js`) | Flag it in the brief. Detection stays; one-click for those copies goes behind a `OneClickGate` in the family's recipe file (`.installedVersion` / `.asarEntry`) |
 
 ## Phase 3: Dispatch — one agent per app, isolated
 
-The brief follows the memory note `subagent-brief-rules`. It must say:
+Give each worker an isolated git worktree on its own branch cut from
+`origin/main` (`git fetch origin && git switch -c recipe/<app> origin/main`).
+The brief must include:
 
-- `isolation: "worktree"`, and first `git fetch origin && git switch -c recipe/<app> origin/main`;
 - its own `SCR=$(mktemp -d "$TMPDIR/recipe-<app>.XXXX")`;
-- follow `.claude/skills/app-audit/SKILL.md` and `fragile-recipe`; a new family starts from `scripts/scaffold-github-rule.py <owner/repo> --package <asset>`, which drafts the rule, its `AppRecipeIndex` line, the audit doc and the README row, reads the previous and oldest listed stable packages too, and leaves `TODO(audit)` where judgment is needed (an older bundle id or Team, a same-name prerelease, another installer in the release under the same bundle id, a system extension or other component, an `app-update.yml` or a `Sparkle.framework` without `SUFeedURL`, an executable naming its own releases). Every `TODO(audit)` is resolved with evidence before the commit; `scripts/check_app_audits.py` (in `make test`) fails on one left in an audit or a recipe file. When it stops (the package is itself a prerelease, pkg/tarball, an Intel-only bundle, a version that is not plain dotted, a Sparkle feed), write the rule by hand with `git show <a recent GitHubReleaseRule commit>` as the worked example;
+- follow [app-audit](../app-audit/SKILL.md) (including its Pre-Review Self-Check) and [fragile-recipe](../fragile-recipe/SKILL.md); a new GitHub family starts from `.agents/skills/coverage-discovery/scripts/scaffold-github-rule.py <owner/repo> --package <asset>`, which drafts the rule, its `AppRecipeIndex` line, the audit doc and the README row, reads the previous and oldest listed stable packages too, and leaves `TODO(audit)` where judgment is needed. Every `TODO(audit)` is resolved with evidence before the commit (`scripts/check_app_audits.py` fails on any left behind). When it stops (prerelease, pkg/tarball, Intel-only bundle, non-dotted version, Sparkle feed), write the rule by hand using a recent `GitHubReleaseRule` commit as reference;
 - the facts triage already found (bundle id, Team, feed-discover verdict, nested helpers, other products under the same id), so the agent doesn't rediscover them;
 - one-click when the app is Developer ID signed with a Team ID, `spctl` says Notarized, and the asset is dmg or zip; prefer universal, otherwise arm64. An ad-hoc build gets `.publishedDigestOnly` as in Phase 2; when a condition fails the audit names it, and "ad-hoc" alone is not a reason;
 - check the **previous** release's Team ID too, because a change means the gate refuses every old copy;
@@ -145,7 +148,7 @@ Then pick the agents' **own** commits (parent = `origin/main`) onto one
 integration branch cut from `origin/main`:
 
 ```bash
-.claude/skills/coverage-discovery/scripts/integrate.sh <sha> [<sha> ...]
+.agents/skills/coverage-discovery/scripts/integrate.sh <sha> [<sha> ...]
 ```
 
 It resolves README rows and `<family>.set,` rows in `AppRecipeIndex.swift`, and
@@ -155,10 +158,15 @@ stops on any other conflict. Append-only tables conflict too —
 (`RaycastReleasesTests.swift`). Finish with `make test` on the combined branch,
 judged by exit code.
 
-If the batch touches engine code — a binding, `BundleIDMigration`,
-`UpdateResult` / `UpdatePolicy`, or the installer — run one `adversary` agent
-(Opus, xhigh) on that diff before opening the PR: #1358's review found bugs
-in `UpdateResult` and `ZettlrChannel` that no recipe check would.
+**Batch splitting discipline:** pure declarative recipes can batch 4–6 apps per
+PR. As soon as an app requires **engine changes** (`App/`, `UpdateChecker`,
+`VendorInstaller`, `BackupStore`, or new `ChannelBinding` infrastructure), split
+it into its own PR so review and real-machine re-verification stay scoped.
+
+Before opening any PR that touches engine code or high-risk install/trust paths,
+run an **independent adversarial review** (using a separate model or clean
+review session against `REVIEW.md` risk areas: process-control, data-loss,
+privilege, trust, secrets, untrusted-input) in addition to built-in self-review.
 
 Merge public-inventory/gap edits from all workers as a union of their recipe
 IDs, not just a count. The integration helper may stop on these shared-file
@@ -170,25 +178,26 @@ inventory tests. The parent completes and records delegated nightly checks.
 The Team-ID gate, the archive extraction and the swap only run on a real
 install. `duo verify` and `channel-verify` never download an installer.
 
-**Permission.** Copying apps into /Applications is blocked by the auto-mode
-classifier, and a yes in chat does not clear it. Ask the user to add this to the
-**worktree's** `.claude/settings.local.json` (gitignored). It matches single
-commands that start with `ditto`, so run one `ditto` per command:
+Prefer an isolated **Apple Silicon VM** using the signed Release CLI built from
+the **final head commit** — follow
+[vm-verification.md](../app-audit/references/vm-verification.md) for the full
+two-round SOP (pre-flight proxy/network check, clean-state downgrades,
+closed-app upgrade, running-app restart + stash diff, and live nightly sweeps).
 
-```json
-{ "permissions": { "allow": [ "Bash(ditto:*)" ] } }
-```
-
-Then:
+**Host fallback & runtime permissions.** When running directly on a host Mac
+instead of a VM: if the agent runtime blocks copying apps into `/Applications`
+(e.g., Claude Code's auto-mode classifier), grant approval through the runtime's
+own mechanism (for Claude Code, an allow rule `Bash(ditto:*)` in the worktree's
+gitignored `.claude/settings.local.json`, running one `ditto` per command):
 
 ```bash
-make cli                                    # the CLI from THIS branch
+make cli                                    # the CLI from THIS branch (final head)
 mdfind "kMDItemCFBundleIdentifier == '<bundle id>'"    # must be empty: never overwrite a real install
 hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$SCR/old/<app>" <previous.dmg>
 ditto "$SCR/old/<app>/<App>.app" "/Applications/<App>.app"     # alone, one per command
 duo check <bundle id>                       # proves the recipe is in this CLI; by id, since duo's name can differ
 duo install <bundle id> --yes               #   ("MuseScore Studio": "MuseScore 4" matched nothing)
-.claude/skills/coverage-discovery/scripts/check-bundle.sh <newest package>   # compare with the installed copy:
+.agents/skills/coverage-discovery/scripts/check-bundle.sh --diff <previous package> <newest package>
 codesign -dvv "/Applications/<App>.app" 2>&1 | grep TeamIdentifier
 codesign --verify --deep --strict "/Applications/<App>.app"; echo $?
 spctl -a -vv -t exec "/Applications/<App>.app"
@@ -257,9 +266,9 @@ after the review round is read and found free of blocking findings. A green
 ## File map
 
 - `scripts/candidates.py` — Phase 1 ranking, minus what the repo covers
-- `scripts/check-bundle.sh` — package identity, signature, notarization, nested apps, components that run outside the app, references to the app's own GitHub releases
+- `scripts/check-bundle.sh` — package identity, signature, notarization, `.pkg` script audit, `>500 MB` warning, `--diff` old-vs-new comparison, nested apps, components, references to the app's own GitHub releases
 - `scripts/scaffold-github-rule.py` — drafts a new single-rule GitHub family from its real package (`--facts` replays it on an `install-verify` report)
 - `scripts/integrate.sh` — cherry-pick with README/index conflict resolution
-- `.claude/skills/app-audit/SKILL.md` — the per-app method each agent follows
-- `.claude/skills/channel-discovery/SKILL.md` — the sibling breadth pass, for channels of covered apps
+- [app-audit](../app-audit/SKILL.md) — the per-app method each agent follows
+- [channel-discovery](../channel-discovery/SKILL.md) — the sibling breadth pass, for channels of covered apps
 - `application-test/` — `feed-discover` (Phase 2), `channel-verify` (detection and the `changelog pane` line)

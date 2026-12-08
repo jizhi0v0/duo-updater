@@ -195,6 +195,7 @@ public enum ArtifactInspection {
         do {
             app = try await VendorInstaller.unpackVerified(
                 remote, download: download, bundleName: bundleName,
+                recipeBundleID: expectedBundleID,
                 expectedBundleID: remote.requiresMatchingSparkleBuild ? expectedBundleID : nil,
                 onStage: { _ in }, vetStub: stubSealVerifies)
         } catch VendorInstaller.InstallError.checksumMismatch {

@@ -1,6 +1,7 @@
 import Foundation
 
 enum com_kingsoft_wpsoffice_mac {
+    static let bundleID = "com.kingsoft.wpsoffice.mac"
     private static let homepage = URL(string: "https://mac.wps.cn/")!
     private static let banner = #"<p class="banner_txt">\s*"#
     private static let end = #"/[0-9]{4}\.[0-9]{2}\.[0-9]{2}\s*</p>"#
@@ -16,7 +17,7 @@ enum com_kingsoft_wpsoffice_mac {
             // that banner's marketing version and final (build) segment instead.
             // The international edition has its own bundle ID.
             VendorProbeRecipe(
-                bundleID: "com.kingsoft.wpsoffice.mac",
+                bundleID: bundleID,
                 url: homepage,
                 mode: .responseBody,
                 versionPattern: version,

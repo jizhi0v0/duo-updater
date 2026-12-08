@@ -12,3 +12,5 @@
 ## 历史与实测
 
 2026-12-08 在官网 1.5.4 真包复现：生产链从包内 appcast 检出 1.5.5，日志面板只显示单版网页。
+
+[第十五批 PR 的验收记录](https://github.com/jizhi0v0/duo-updater/pull/2389#real-machine-result-2026-12-08)包含最终面板和同一官网拷贝的升级结果。

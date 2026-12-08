@@ -831,6 +831,8 @@ public struct AppScanner: Sendable {
         let hyperFramesBuild = bundleID.map(Self.hyperFramesBundleIDs.contains) == true
             ? Self.hyperFramesBuildNumber(plist) : nil
         let xmindBuild = Self.xmindArchiveBuild(bundleID: bundleID, bundleBuild: buildVersion)
+        let codeBuddyBuild = bundleID == com_tencent_codebuddycn.bundleID
+            ? CodeBuddyBuild.version(in: bundleURL) : nil
 
         let toolboxTool = toolbox.tool(forApp: bundleURL)
         let displayShortVersion: String = {
@@ -911,6 +913,12 @@ public struct AppScanner: Sendable {
             releaseChannel = channel
             channelIsAuthoritative = true
         }
+        // Apifox declares Alpha in its Electron configuration. The feed
+        // already reads that track, and the changelog must follow it too.
+        if bundleID == cn_apifox_app.bundleID, electronUpdate?.channel == "alpha" {
+            releaseChannel = .alpha
+            channelIsAuthoritative = true
+        }
         // Blender: every build shares the bundle id and a cycle-free version
         // string; the cycle and the commit exist only in the executable. See
         // `BlenderBuildInfo`.
@@ -976,7 +984,8 @@ public struct AppScanner: Sendable {
             bundleID: bundleID,
             shortVersion: displayShortVersion,
             buildVersion: effectiveBuildVersion,
-            vendorBuildVersion: feishuVersion ?? mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild,
+            vendorBuildVersion: feishuVersion ?? mozillaINI.buildID ?? blender?.trackCommit
+                ?? hyperFramesBuild ?? xmindBuild ?? codeBuddyBuild,
             vendorBuildDate: blender?.builtAt,
             path: bundleURL,
             isMASApp: isMAS,

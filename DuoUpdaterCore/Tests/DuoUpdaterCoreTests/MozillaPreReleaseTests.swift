@@ -220,14 +220,15 @@ struct MozillaPreReleaseTests {
     /// in it — `versionIsBuild`, or a `headBuildPattern` (Blender's commit) — and
     /// only apps whose scan fills `InstalledApp.vendorBuildVersion` can speak it:
     /// Mozilla's application.ini, Blender's commit, HyperFrames' HFBuildLabel,
-    /// and Xmind's archive timestamp.
+    /// Xmind's archive timestamp, and CodeBuddy CN's product JSON build.
     @Test func theVendorNamespaceIsOnlyEverUsedWithABuild() {
         for recipe in VendorProbeRegistry.recipes where recipe.buildNamespace == .vendor {
             #expect(recipe.versionIsBuild || recipe.headBuildPattern != nil,
                     Comment(rawValue: "\(recipe.recipeID) declares the vendor build namespace but reports a marketing version"))
             #expect(recipe.bundleID.hasPrefix("org.mozilla") || recipe.bundleID == BlenderBuildInfo.bundleID
                         || AppScanner.hyperFramesBundleIDs.contains(recipe.bundleID)
-                        || recipe.bundleID == net_xmind_vana_app.bundleID,
+                        || recipe.bundleID == net_xmind_vana_app.bundleID
+                        || recipe.bundleID == com_tencent_codebuddycn.bundleID,
                     Comment(rawValue: "\(recipe.recipeID) has no registered scanner for `InstalledApp.vendorBuildVersion`"))
         }
     }

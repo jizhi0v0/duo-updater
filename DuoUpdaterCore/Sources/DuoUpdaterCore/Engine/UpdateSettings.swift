@@ -303,11 +303,13 @@ public struct BrewFallbackPolicy: Sendable, Equatable {
         choice != override(for: key) || rowWithheld || signingRefusals[key] != nil
     }
 
-    /// Athas can follow Beta with the same app that the standard stable cask
-    /// installed. Its explicit channel preference can take priority over the cask.
-    public static func followsAthasBeta(_ app: InstalledApp, cask: String?) -> Bool {
-        cask == "athas" && app.bundleID?.lowercased() == AthasChannel.bundleID
-            && app.releaseChannel == .beta && app.channelIsAuthoritative
+    /// These stable casks install the same app that can explicitly opt into Beta.
+    public static func followsSelectedBeta(_ app: InstalledApp, cask: String?) -> Bool {
+        guard app.releaseChannel == .beta, app.channelIsAuthoritative else { return false }
+        let bundleID = app.bundleID?.lowercased()
+        return (cask == "athas" && bundleID == AthasChannel.bundleID)
+            || (cask == "pixpin" && bundleID == com_depthpicture_PixPin.bundleID.lowercased())
+            || (cask == "easydict" && bundleID == EasydictChannel.bundleID.lowercased())
     }
 
     /// The default for an official `auto_updates` cask or a copy that explicitly

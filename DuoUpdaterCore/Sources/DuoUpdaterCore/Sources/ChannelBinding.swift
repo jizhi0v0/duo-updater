@@ -182,6 +182,8 @@ public enum ChannelBinding {
         DuoPasteChannel.bundleID.lowercased(),
         net_tunnelblick_tunnelblick.bundleID,
         com_jinghaoshe_qspace_pro.bundleID,
+        com_depthpicture_PixPin.bundleID.lowercased(),
+        EasydictChannel.bundleID.lowercased(),
         com_omnigroup_OmniDiskSweeper.bundleID.lowercased(),
         KuvoCodeChannel.bundleID.lowercased(),
         ForkChannel.bundleID.lowercased(),
@@ -469,7 +471,9 @@ public enum ChannelBinding {
         if resolved == nil, bundleURL != nil,
            id == net_tunnelblick_tunnelblick.bundleID || id == com_jinghaoshe_qspace_pro.bundleID
                 || id == com_omnigroup_OmniDiskSweeper.bundleID.lowercased()
-                || id == com_github_wox.bundleID || id == dev_recordly_app.bundleID {
+                || id == com_github_wox.bundleID || id == dev_recordly_app.bundleID
+                || id == com_depthpicture_PixPin.bundleID.lowercased()
+                || id == EasydictChannel.bundleID.lowercased() {
             return ResolvedChannel(channel: .undetermined)
         }
         return resolved
@@ -579,6 +583,10 @@ public enum ChannelBinding {
             }
         case com_jinghaoshe_qspace_pro.bundleID:
             return { _, _ in com_jinghaoshe_qspace_pro.resolveCurrent() }
+        case com_depthpicture_PixPin.bundleID.lowercased():
+            return { _, _ in com_depthpicture_PixPin.resolveCurrent() }
+        case EasydictChannel.bundleID.lowercased():
+            return { _, _ in EasydictChannel.resolveCurrent() }
         case KuvoCodeChannel.bundleID.lowercased():
             return { _, strings in KuvoCodeChannel.resolveCurrent(bundleStrings: strings) }
         case ForkChannel.bundleID.lowercased():     return { _, _ in ForkChannel.resolveCurrent() }
@@ -713,6 +721,8 @@ public enum ChannelBinding {
         (TablePlusChannel.bundleID, TablePlusChannel.resolve(receiveBeta: true)),
         (IINAChannel.bundleID, IINAChannel.resolve(receiveBeta: false)),
         (IINAChannel.bundleID, IINAChannel.resolve(receiveBeta: true)),
+        (EasydictChannel.bundleID, EasydictChannel.resolve(includeBeta: false)),
+        (EasydictChannel.bundleID, EasydictChannel.resolve(includeBeta: true)),
         (MacMouseFixChannel.bundleID, MacMouseFixChannel.resolve(checkForPrereleases: false)),
         (MacMouseFixChannel.bundleID, MacMouseFixChannel.resolve(checkForPrereleases: true)),
         (VimRChannel.bundleID, VimRChannel.resolve(useSnapshot: false)),
@@ -854,6 +864,7 @@ public enum ChannelBinding {
     public static let vendorProbeBackedBindings: Set<String> = [
         net_tunnelblick_tunnelblick.bundleID,
         com_jinghaoshe_qspace_pro.bundleID,
+        com_depthpicture_PixPin.bundleID.lowercased(),
         com_omnigroup_OmniDiskSweeper.bundleID.lowercased(),
         OrbStackChannel.bundleID.lowercased(),
         AlfredChannel.bundleID.lowercased(),

@@ -78,82 +78,28 @@ public enum PackageArchitectureProbe {
     /// requests" an earlier version of this comment claimed. Bytes are what stays
     /// small: ~197 KB for all 22, against GB-scale Office packages if the payload
     /// were expanded — which is why #400 ruled expansion out.
-    static let headerLength = 28
-    /// Caps a hostile or corrupt endpoint. Every Distribution in this registry is
-    /// far under it; Edge's is 716 bytes.
-    static let maxMemberBytes = 4 << 20
+    static let headerLength = FlatPackageMetadata.headerLength
+    static let maxMemberBytes = FlatPackageMetadata.maxMemberBytes
 
-    /// Read one package. Vendor-side trouble comes back as a value, never as a
-    /// throw: this runs inside a sweep whose job is to report, and an endpoint
-    /// that hangs up is `infra`, not a recipe defect.
+    /// Read the same XAR directory as the detection source while retaining the
+    /// architecture sweep's distinct diagnostics and request accounting.
     public static func declaration(
         at url: URL, session: URLSession = .updates
     ) async -> Result<Declaration, any Error> {
         do {
-            let head = try await bytes(url, 0, headerLength - 1, session)
-            // An empty or short body is its own story and must not be reported as
-            // a wrong magic number. Measured on Sunlogin 2026-09-07: its install
-            // URL 302s to the vendor's download page, which answers 206 with a
-            // ZERO-length body to `URLSession` while `curl` gets 28 bytes of HTML
-            // from the same request — so "we read nothing" is the true finding, and
-            // `magic=0x` alone would have read as "we saw bytes and they were odd".
-            guard head.count >= 24 else {
-                return .success(.notAFlatPackage("short body (\(head.count) bytes)"))
+            func fetch(_ start: Int, _ end: Int) async throws -> Data {
+                try await bytes(url, start, end, session)
             }
-            guard head.prefix(4) == Data("xar!".utf8) else {
-                // Hex, not the bytes themselves. A vendor serving an HTML
-                // interstitial here starts the body `<!DO`, and `Redactor` — which
-                // every `Finding` string goes through — strips markup, so the raw
-                // spelling reaches the report as an EMPTY diagnostic. Measured on
-                // Sunlogin: `NOT-XAR(magic=)`, which says nothing at all. Hex
-                // survives redaction and still identifies what arrived.
-                let magic = head.prefix(4).map { String(format: "%02x", $0) }.joined()
-                return .success(.notAFlatPackage("magic=0x\(magic)"))
-            }
-            let headerSize = Int(head.withUnsafeBytes {
-                UInt16(bigEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt16.self))
-            })
-            // ⚠️ Range-check as UInt64 and only then narrow. `Int(someUInt64)` TRAPS
-            // above `Int.max`, and a trap is not catchable — so a file whose first
-            // four bytes are `xar!` and whose length field has the high bit set
-            // would kill `duo verify` outright, from vendor-controlled bytes. The
-            // Python witness gets this right by construction (`struct.unpack(">Q")`
-            // is unsigned and its bound check runs on that value), and the two
-            // disagreeing on a hostile input is exactly what a second witness is
-            // for. Verified: 0x8000000000000000 now reports, rather than crashing.
-            let tocRawLength = head.withUnsafeBytes {
-                UInt64(bigEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt64.self))
-            }
-            guard tocRawLength > 0, tocRawLength <= UInt64(maxMemberBytes) else {
-                return .success(.notAFlatPackage("toc=\(tocRawLength)"))
-            }
-            let tocCompressed = Int(tocRawLength)
-            let tocRaw = try await bytes(url, headerSize, headerSize + tocCompressed - 1, session)
-            guard let toc = Inflate.zlib(tocRaw) else {
-                return .success(.notAFlatPackage("toc-not-deflate"))
-            }
-            let heap = headerSize + tocCompressed
-            // Distribution before PackageInfo: on a product archive it is the file
-            // that carries the declaration, and a component PackageInfo beside it
-            // need not repeat it.
+            let head = try await fetch(0, headerLength - 1)
+            let metadata = try await FlatPackageMetadata(header: head, fetch: fetch)
             for name in ["Distribution", "PackageInfo"] {
-                // `offset` and `length` are parsed out of vendor-controlled XML, so
-                // they are attacker input in the same sense the header is. A
-                // NEGATIVE length passed the old `<= maxMemberBytes` check and then
-                // reached `prefix(-1)`, whose precondition failure is another
-                // uncatchable trap; a huge offset overflowed the `heap + offset +
-                // length` arithmetic. Both are bounded here, before any of it runs.
-                guard let member = XarTOC.member(named: name, in: toc),
-                      (0...maxMemberBytes).contains(member.length),
-                      member.offset >= 0,
-                      member.offset <= Int.max - heap - member.length else { continue }
-                let raw = try await bytes(
-                    url, heap + member.offset, heap + member.offset + member.length - 1, session)
-                let body = member.isCompressed ? (Inflate.zlib(raw) ?? raw) : raw
-                guard let value = hostArchitecturesAttribute(in: body) else { continue }
+                guard let body = try await metadata.member(named: name, fetch: fetch),
+                      let value = hostArchitecturesAttribute(in: body) else { continue }
                 return .success(classify(value))
             }
             return .success(.absent)
+        } catch let unreadable as FlatPackageMetadata.Unreadable {
+            return .success(.notAFlatPackage(unreadable.detail))
         } catch {
             return .failure(error)
         }
@@ -243,63 +189,4 @@ public enum PackageArchitectureProbe {
         }
         return out
     }
-}
-
-/// The two TOC fields this needs, so the XML walk lives in one place rather than
-/// inline in the reader.
-enum XarTOC {
-    struct Member { let offset: Int; let length: Int; let isCompressed: Bool }
-
-    static func member(named name: String, in toc: Data) -> Member? {
-        guard let doc = try? XMLDocument(data: toc) else { return nil }
-        guard let nodes = try? doc.nodes(
-            forXPath: "//file[name='\(name)']/data") else { return nil }
-        for node in nodes {
-            guard let element = node as? XMLElement,
-                  let offset = Int(element.elements(forName: "offset").first?.stringValue ?? ""),
-                  let length = Int(element.elements(forName: "length").first?.stringValue ?? "")
-            else { continue }
-            let style = element.elements(forName: "encoding").first?
-                .attribute(forName: "style")?.stringValue ?? ""
-            return Member(offset: offset, length: length,
-                          isCompressed: style.contains("gzip") || style.contains("zlib"))
-        }
-        return nil
-    }
-}
-
-enum Inflate {
-    /// ⚠️ Read the order carefully, because the obvious reading is backwards.
-    /// Apple's `NSData.CompressionAlgorithm.zlib` is **raw DEFLATE** (RFC 1951,
-    /// `windowBits = -15`), NOT the RFC 1950 zlib wrapper its name suggests. xar
-    /// writes the RFC 1950 form, so the FIRST call here is the raw-deflate attempt
-    /// — which fails on xar's 2-byte header — and the `dropFirst(2)` fallback is
-    /// what actually reads a real package. The ordering is correct; an earlier
-    /// version of this comment described it as "zlib-wrapped first", which inverts
-    /// what each branch does and would mislead anyone trying to simplify it.
-    ///
-    /// Not verbatim-verified against Apple's documentation (those pages render as
-    /// SPA shells); rests on Apple's Archive-format docs plus developer-forums
-    /// thread 712115, and on the round-trip the unit tests exercise both ways.
-    ///
-    /// Bounded: nil once the output would pass `limit`, because DEFLATE turns a
-    /// few KB into gigabytes and `maxMemberBytes` only caps the input (a 4 MiB
-    /// member is ~4 GiB at the ratio measured 2026-10-25).
-    ///
-    /// The header-skipping retry is gated on the bytes really being an RFC 1950
-    /// header (method 8, `(CMF << 8 | FLG) % 31 == 0`). Without the gate, a raw
-    /// stream refused for being over `limit` would be retried two bytes in, which
-    /// decodes to *something* and hands the bomb back as an answer.
-    static func zlib(_ data: Data, limit: Int = maxInflatedBytes) -> Data? {
-        if let out = BoundedInflate.rawDeflate(data, limit: limit) { return out }
-        guard data.count > 2,
-              data[data.startIndex] & 0x0F == 8,
-              (Int(data[data.startIndex]) << 8 | Int(data[data.startIndex + 1])) % 31 == 0
-        else { return nil }
-        return BoundedInflate.rawDeflate(data.dropFirst(2), limit: limit)
-    }
-
-    /// What a TOC or member may inflate to. Real ones are KB (Edge's Distribution
-    /// is 716 bytes); a TOC for a very large package runs to a few MB.
-    static let maxInflatedBytes = 32 << 20
 }

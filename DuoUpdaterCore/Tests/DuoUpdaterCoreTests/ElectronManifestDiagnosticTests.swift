@@ -24,6 +24,14 @@ struct ElectronManifestDiagnosticTests {
                     """
             } else if url.path.contains("version-only") {
                 body = "version: 1.2.3\n"
+            } else if url.path.contains("apifox") {
+                body = """
+                    version: 2.8.55
+                    files:
+                      - url: >-
+                          http://file-assets.apifox.com/download/2.8.55/legacy-Apifox-macOS-arm64-2.8.55.zip
+                        sha512: manifestChecksum==
+                    """
             } else {
                 body = """
                     version: 1.2.3
@@ -49,15 +57,24 @@ struct ElectronManifestDiagnosticTests {
         return ElectronManifestSource(session: URLSession(configuration: config))
     }
 
-    private func app(_ route: String) -> InstalledApp {
+    private func app(_ route: String, bundleID: String? = nil) -> InstalledApp {
         InstalledApp(
-            name: "Manifest fixture", bundleID: "com.example.\(route)",
+            name: "Manifest fixture", bundleID: bundleID ?? "com.example.\(route)",
             shortVersion: "1.0.0", buildVersion: "1.0.0",
             path: URL(fileURLWithPath: "/nonexistent/Manifest.app"), isMASApp: false,
             sparkleFeedURL: nil,
             electronUpdate: ElectronUpdateConfig(
                 provider: "generic", url: "https://electron.example/\(route)",
                 owner: nil, repo: nil, channel: "latest"))
+    }
+
+    @Test func apifoxUsesItsOfficialHTTPSArchiveWithTheOriginalChecksum() async throws {
+        let remote = try #require(try await source().latestVersion(
+            for: app("apifox", bundleID: cn_apifox_app.bundleID)))
+        #expect(remote.downloadURL?.absoluteString ==
+            "https://file-assets.apifox.com/download/2.8.55/legacy-Apifox-macOS-arm64-2.8.55.zip")
+        #expect(remote.expectedSHA512 == "manifestChecksum==")
+        #expect(remote.vendorInstallerKind == .zip)
     }
 
     @Test func aSuccessfulDiagnosticIsTheInteractiveSourcesOwnOffer() async throws {

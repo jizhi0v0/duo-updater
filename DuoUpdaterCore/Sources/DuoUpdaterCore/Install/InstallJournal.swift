@@ -251,7 +251,8 @@ public enum InstallJournal {
             if !earlier.isEmpty,
                await InstallJournal.isVerifiablyAt(
                    mine.targetSide, app: moved ?? app,
-                   wasSigned: InstallJournal.wasSigned([mine] + earlier.map(\.entry))) {
+                   wasSigned: InstallJournal.wasSigned([mine] + earlier.map(\.entry)),
+                   bundleID: mine.bundleID) {
                 for (file, entry) in earlier where entry.workDirectories.isEmpty && entry.mounts.isEmpty {
                     unlink(file.path)
                 }
@@ -336,7 +337,8 @@ public enum InstallJournal {
         guard !dead.isEmpty else { return true }
         guard let mine = entries.first(where: { $0.ownerIsRunning && $0.owner.pid == getpid() })
         else { return false }
-        return await isVerifiablyAt(mine.targetSide, app: app, wasSigned: wasSigned([mine] + dead))
+        return await isVerifiablyAt(
+            mine.targetSide, app: app, wasSigned: wasSigned([mine] + dead), bundleID: mine.bundleID)
     }
 
     /// Whether `recording`, this process's install of `app`, has not reached
@@ -400,9 +402,16 @@ public enum InstallJournal {
     /// ad-hoc signed local builds: -67056). Not re-measured here. The same
     /// review measured Xcode at 10.56 s strict against 0.01 s lenient; this
     /// runs only when an earlier interrupted install of the app is on record.
-    static func isVerifiablyAt(_ target: VersionSide, app: URL, wasSigned: Bool) async -> Bool {
+    static func isVerifiablyAt(
+        _ target: VersionSide, app: URL, wasSigned: Bool, bundleID: String? = nil
+    ) async -> Bool {
         guard BackupStore.hasReadableBundle(at: app) else { return false }
-        let onDisk = versions(at: app)
+        var onDisk = versions(at: app)
+        if bundleID == com_tencent_codebuddycn.bundleID, target.build != nil {
+            // The vendor target uses the IDE's product build, not CFBundleVersion.
+            guard let build = CodeBuddyBuild.version(in: app) else { return false }
+            onDisk = VersionSide(marketing: onDisk.marketing, build: build)
+        }
         guard !target.isEmpty, !onDisk.isEmpty, !VersionComparator.isNewer(target, than: onDisk)
         else { return false }
         // An unsigned bundle has no signature to say its executable is

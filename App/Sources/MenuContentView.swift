@@ -2282,7 +2282,7 @@ private struct AppRow: View {
             BrewFallbackMenu(
                 choice: model.brewFallbackOverride(for: result),
                 checksByDefault: model.brewFallbackChecksByDefault(for: result),
-                followsAppChannel: BrewFallbackPolicy.followsAthasBeta(result.app, cask: result.homebrewSourceIdentifier),
+                followsAppChannel: BrewFallbackPolicy.followsSelectedBeta(result.app, cask: result.homebrewSourceIdentifier),
                 withheldForSigning: result.brewFallbackWithheldForSigning,
                 set: { model.setBrewFallbackOverride($0, for: result) })
                 .disabled(stage != nil)

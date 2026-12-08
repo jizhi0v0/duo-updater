@@ -306,6 +306,8 @@ public struct VendorProbeRecipe: Sendable {
         /// If `entryStartPattern` is set, entry slicing must succeed: an index
         /// shape change cannot fall back to another entry's first-match URL.
         case versionedDirectory(linkPattern: String)
+        /// Reads the first matching release page linked by a vendor's index.
+        case linkedReleasePage(linkPattern: String)
         /// `url` is a (small) ZIP whose version lives in a bundled Info.plist —
         /// for vendors whose only cheap version surface is a "stub installer"
         /// archive: we GET the zip, extract the named `entry`, parse it as a
@@ -337,6 +339,9 @@ public struct VendorProbeRecipe: Sendable {
         /// — the version comes from the bundle, not from a pattern — which
         /// `ArchiveInfoPlistRegistryClaims` holds every registry recipe to.
         case redirectArchiveInfoPlist(entry: String)
+        /// Reads the flat PKG's PackageInfo by byte range. The recipe parses
+        /// that XML and provides a manual download page.
+        case flatPackageMetadata
     }
 
     /// `CFBundleIdentifier` of the installed app this recipe targets.

@@ -170,6 +170,10 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
+- [x] [**TRAE CN**](cn-trae-app.md) · 官网正式版 DMG 和结构化日志 · 2026-12-08
+- [x] [**CodeBuddy CN**](com-tencent-codebuddycn.md) · 官网构建号检测、签名 ZIP 和结构化日志 · 2026-12-08
+- [x] [**FinalShell**](st.md) · 官网 PKG 元数据检测和历史日志，安装由用户处理 · 2026-12-08
+- [x] [**PixPin**](com-depthpicture-PixPin.md) · 官网正式版与 Beta 各自更新及日志 · 2026-12-08
 - [x] [**爱思助手**](cn-i4Tools-mac.md) · `cn.i4Tools.mac` — P · 官网 Apple 芯片版版本检测，安装由用户处理 · 2026-12-07
 - [x] [**千问**](com-alibaba-tongyi.md) · `com.alibaba.tongyi` — P · 官网 universal DMG 与构建号检测 · 2026-12-07
 - [x] [**哔哩哔哩**](com-bilibili-bilibilipc.md) · `com.bilibili.bilibiliPC` — P+C · 官网 universal DMG 校验清单 SHA-512，解析当前版说明 · 2026-12-07
@@ -495,6 +499,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Electron-covered (auto-detected via the bundle's `app-update.yml`, no version recipe)
 
+- [x] [**Apifox**](cn-apifox-app.md) · 正式版、Alpha 和分轨日志 · 2026-12-08
 - [x] [**Alibaba Cloud Client**](com-alibaba-cloud-client.md) · `com.alibaba-cloud.client` · Electron 运行时按服务器、语言和架构取清单；清单中的十六进制 SHA-512 已与签名 ZIP 核对 · 2026-12-01
 - [x] [**Kimi**](com-moonshot-kimichat.md) · `com.moonshot.kimichat` — C · 检测走 ElectronManifestSource · manifest 要带 `noCache` 查询串才过得了 CDN 边缘副本 · 官网 DMG 是安装器 · 2026-09-11
 - [x] [**Kimi Code**](com-kimi-code-desktop.md) · `com.kimi.code.desktop` — C（`versionFromTemplate`：每版一个不带版本号的 `changelog.en.md`）· 检测与 zip 一键走 ElectronManifestSource · canary 在私有 GitHub 仓库，不接 · 2026-09-18
@@ -514,6 +519,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
+- [x] [**Easydict**](com-izual-Easydict.md) · 通用 Sparkle 正式版与 Beta · 2026-12-08
+- [x] [**Bob**](com-ripperhe-Bob.md) · 历史社区版 Sparkle、现行 App Store · 2026-12-08
 - [x] [**Scapple**](com-literatureandlatte-scapple.md) · `com.literatureandlatte.scapple` — S+C · 官网正式版与结构化发布记录 · 2026-12-08
 
 - [x] [**迅雷**](com-xunlei-thunder.md) · `com.xunlei.Thunder` — S+C · 补全官网签名 appcast 与分版本 RSS 日志 · 2026-12-07
@@ -581,6 +588,11 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Tamio**](sb-moe-tamio.md) · `sb.moe.tamio` — S · 单轨 · changelog recipe ✓（仓库 CHANGELOG.md，分节保留）· 一键真机端到端 ✓（不运行 + 运行中）· 首启许可窗挡退出，restart 未验 · 2026-10-19
 - [x] [**Loon**](com-loon-Loon.md) · `com.loon.Loon` — S · 单轨 · 一键真机不运行 ✓、运行中（未激活）✓，扩展/helper 升级仅静态分析· changelog 结构化（inline 列表，无分节）· 2026-10-21
 - [x] [**Rex**](com-superlogical-rex.md) · `com.superlogical.rex` — S + binding · Stable / Preview / Snapshot · Universal 与 arm64 六条签名 feed · 2026-12-04
+
+## App Store distribution
+
+- [x] [**iShot**](cn-better365-ishot.md) · iShot 与 Pro 由 App Store 分发 · 2026-12-08
+- [x] [**iBar**](cn-better365-iBar.md) · iBar 与 Pro 各走商店渠道 · 2026-12-08
 
 ## Investigated — blocked safely
 

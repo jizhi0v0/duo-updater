@@ -211,6 +211,8 @@ public struct ElectronManifestSource: UpdateSource {
         // apart below.
         let resolvedDownloadURL = file.flatMap {
             URL(string: $0.url, relativeTo: resolvedURL.deletingLastPathComponent())?.absoluteURL
+        }.map { url in
+            app.bundleID == cn_apifox_app.bundleID ? cn_apifox_app.secureAssetURL(url) : url
         }
         if let candidate = file, resolvedDownloadURL == nil || candidate.sha512 == nil {
             Log.source.notice(

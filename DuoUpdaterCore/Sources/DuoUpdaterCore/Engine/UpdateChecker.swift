@@ -540,8 +540,8 @@ public struct UpdateChecker: Sendable {
                     // A copy that opts into a vendor track can use that feed
                     // even when the stable cask has an update of its own.
                     let bundleID = app.bundleID?.lowercased()
-                    let athasBeta = remote.offeredChannel == .stable
-                        && BrewFallbackPolicy.followsAthasBeta(app, cask: remote.sourceIdentifier)
+                    let followsSelectedBeta = remote.offeredChannel == .stable
+                        && BrewFallbackPolicy.followsSelectedBeta(app, cask: remote.sourceIdentifier)
                     let followsPublicTestTrack = app.channelIsAuthoritative && (
                         (bundleID == com_fournova_Tower3.bundleID.lowercased()
                             && remote.sourceIdentifier == "tower" && app.releaseChannel == .beta)
@@ -551,14 +551,14 @@ public struct UpdateChecker: Sendable {
                         && ((bundleID == ClaudeDesktopChannel.bundleID && app.releaseChannel == .latest)
                             || (bundleID == DockerDesktopChannel.bundleID && app.releaseChannel == .nightly)
                             || followsPublicTestTrack)
-                    let followsVendorChannel = athasBeta
+                    let followsVendorChannel = followsSelectedBeta
                         || (remote.offeredChannel == .stable && followsSelfUpdatingChannel)
                     // A self-updating cask can advertise a separate new generation.
                     // Keep checking the installed generation's own update feed
                     // when this copy allows non-Brew checks.
                     let offersManualMigration = remote.homebrewSelfUpdating && result.manualMajorUpgradePage != nil
                     let allowsOtherSources = brewFallback.checksOtherSources(
-                        key, selfUpdating: remote.homebrewSelfUpdating, followsAppChannel: athasBeta)
+                        key, selfUpdating: remote.homebrewSelfUpdating, followsAppChannel: followsSelectedBeta)
                     let checksOtherSources = allowsOtherSources
                         && (status == .upToDate || followsVendorChannel || offersManualMigration)
                     if checksOtherSources && followsVendorChannel {

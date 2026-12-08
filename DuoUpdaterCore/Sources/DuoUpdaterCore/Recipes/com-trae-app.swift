@@ -65,15 +65,15 @@ enum com_trae_app {
             structuredFormat: .traeDocsChangelog),
         ])
 
-    /// Everything up to the start of the `manifest.darwin.versions[]` entry for
-    /// region `va` and the API's name for `arch`.
-    private static func darwinEntry(arch: HostArch) -> String {
+    /// Everything up to the start of the public desktop manifest entry for
+    /// the selected region and architecture.
+    static func darwinEntry(arch: HostArch, region: String = "va") -> String {
         let label = arch == .arm64 ? "apple" : "intel"
         return #"(?s)"data"\s*:\s*\{(?:(?!"(?:solo|tob|mobile)"\s*:).)*?"#
             + #""manifest"\s*:\s*\{(?:(?!"(?:solo|tob|mobile)"\s*:).)*?"#
             + #""darwin"\s*:\s*\{(?:(?!"(?:solo|tob|mobile|win32|linux)"\s*:).)*?"#
             + #""versions"\s*:\s*\[[^\]]*?"#
-            + #"\{(?=[^{}]*"region"\s*:\s*"va")(?=[^{}]*"arch"\s*:\s*"\#(label)")"#
+            + #"\{(?=[^{}]*"region"\s*:\s*"\#(region)")(?=[^{}]*"arch"\s*:\s*"\#(label)")"#
     }
 
     static func traeRecipe(arch: HostArch) -> VendorProbeRecipe {

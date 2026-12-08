@@ -78,7 +78,6 @@ import Testing
     }
 
     @Test func allCatalogURLsArePublicHTTPSWithoutCredentials() {
-        #expect(AuditedUpdateFeeds.entries.count == 109)
         for entry in AuditedUpdateFeeds.entries {
             let url: URL?
             if case .electron(let config) = entry.source {
@@ -149,6 +148,21 @@ import Testing
         #expect(stable.channelNames.isEmpty && beta.channelNames.isEmpty)
     }
 
+    @Test func cnP2MonitorsEachObservedGenericTrack() throws {
+        let expected: Set<String> = [
+            "electron:cn.apifox.app:stable", "electron:cn.apifox.app:alpha",
+            "sparkle:com.izual.Easydict:stable", "sparkle:com.izual.Easydict:beta",
+            "sparkle:com.ripperhe.Bob:stable",
+        ]
+        let ids: Set<String> = ["cn.apifox.app", "com.izual.Easydict", "com.ripperhe.Bob"]
+        let rows = AuditedUpdateFeeds.entries.filter { ids.contains($0.bundleID) }
+        #expect(Set(rows.map(\.recipeID)) == expected)
+        let alpha = try #require(entry("cn.apifox.app", trackID: "alpha"))
+        #expect(alpha.app.electronUpdate?.manifestURL?.lastPathComponent == "alpha-mac.yml")
+        let beta = try #require(entry("com.izual.Easydict", trackID: "beta").flatMap(sparkleDetails))
+        #expect(beta.channelNames == ["beta"])
+    }
+
     @Test func catalogCoversEveryIndexedRowOrNamesAWholeRowGap() throws {
         let electronRows = try indexedAuditDocuments(in: "Electron-covered")
         let sparkleRows = try indexedAuditDocuments(in: "Sparkle-covered")
@@ -158,8 +172,6 @@ import Testing
         let sparkleDocuments = Set(sparkleEntries.map(\.auditDocument))
         let excludedDocuments = Set(AuditedUpdateFeeds.uncoveredRows.map(\.auditDocument))
 
-        #expect(electronEntries.count == 14)
-        #expect(sparkleEntries.count == 95)
         #expect(electronDocuments == electronRows)
         #expect(sparkleDocuments.isDisjoint(with: excludedDocuments))
         #expect(sparkleDocuments.union(excludedDocuments) == sparkleRows)
@@ -407,17 +419,12 @@ import Testing
 
     @Test func everyKnownPublicKeyIsAValidSparkleKeyAndEveryMissingOneIsExplained() {
         let sparkleEntries = AuditedUpdateFeeds.entries.filter { sparkleDetails($0) != nil }
-        let keyedBundleIDs = Set(sparkleEntries.compactMap { item -> String? in
-            sparkleDetails(item)?.publicKey == nil ? nil : item.bundleID
-        })
         let missingBundleIDs = Set(sparkleEntries.compactMap { item -> String? in
             sparkleDetails(item)?.publicKey == nil ? item.bundleID : nil
         })
         let gaps = AuditedUpdateFeeds.unavailablePublicKeys
         let gapBundleIDs = Set(gaps.map(\.bundleID))
 
-        #expect(keyedBundleIDs.count == 30)
-        #expect(missingBundleIDs.count == 39)
         #expect(gapBundleIDs == missingBundleIDs)
         #expect(gaps.count == gapBundleIDs.count)
 

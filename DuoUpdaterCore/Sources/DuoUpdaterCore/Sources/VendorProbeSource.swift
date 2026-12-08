@@ -1341,6 +1341,38 @@ public struct VendorProbeSource: UpdateSource {
              .opencodeRuneManifest, .sillNightlyManifest, .dockerAppcast, .jetBrainsIdeaEAP:
             return await fetchResponseBody(recipe, endpoint: endpoint)
 
+        case .flatPackageMetadata:
+            do {
+                let head = try await Self.archiveBytes(
+                    endpoint, .span(0, FlatPackageMetadata.headerLength - 1),
+                    headers: recipe.requestHeaders, session: session)
+                func fetch(_ start: Int, _ end: Int) async throws -> Data {
+                    let chunk = try await Self.archiveBytes(
+                        endpoint, .span(start, end), headers: recipe.requestHeaders, session: session)
+                    guard chunk.identity == head.identity, chunk.totalLength == head.totalLength else {
+                        throw RemoteZipEntry.ArchiveChanged(detail: "the package changed between range reads")
+                    }
+                    return chunk.data
+                }
+                let metadata = try await FlatPackageMetadata(header: head.data, fetch: fetch)
+                guard let bytes = try await metadata.member(named: "PackageInfo", fetch: fetch),
+                      let xml = String(data: bytes, encoding: .utf8) else {
+                    return .failure(.archiveExtractionFailed("package has no readable PackageInfo"))
+                }
+                return .success(FetchedBody(text: xml, resolvedDownload: nil, status: 206))
+            } catch let changed as RemoteZipEntry.ArchiveChanged {
+                return .failure(.archiveChangedDuringRead(changed.detail))
+            } catch let unreadable as FlatPackageMetadata.Unreadable {
+                return .failure(.archiveExtractionFailed(unreadable.detail))
+            } catch let refused as ArchiveRangeRefused {
+                if (200..<300).contains(refused.status) {
+                    return .failure(.archiveExtractionFailed(refused.detail))
+                }
+                return .failure(.httpStatus(refused.status))
+            } catch {
+                return .failure(Self.transportFailure(error))
+            }
+
         case .versionedDirectory(let pattern):
             guard recipe.requestBody == nil, endpoint.hasDirectoryPath,
                   endpoint.query == nil, endpoint.fragment == nil else {
@@ -1361,6 +1393,19 @@ public struct VendorProbeSource: UpdateSource {
                 return .failure(.versionPatternNoMatch(sampleBytes: body.text.utf8.count))
             }
             return listing
+
+        case .linkedReleasePage(let linkPattern):
+            switch await fetchResponseBody(recipe, endpoint: endpoint) {
+            case .failure(let failure):
+                return .failure(failure)
+            case .success(let index):
+                guard let path = VendorProbeRecipe.extractVersion(from: index.text, pattern: linkPattern),
+                      let page = URL(string: path, relativeTo: endpoint)?.absoluteURL,
+                      CrossHostCredentialStripper.sameOrigin(endpoint, page) else {
+                    return .failure(.versionPatternNoMatch(sampleBytes: index.text.utf8.count))
+                }
+                return await fetchResponseBody(recipe, endpoint: page)
+            }
 
         case .zipEntryPlist(let entry, let key):
             // The version lives in a bundled Info.plist inside a (small) zip —

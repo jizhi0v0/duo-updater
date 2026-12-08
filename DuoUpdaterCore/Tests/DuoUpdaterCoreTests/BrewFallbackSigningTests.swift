@@ -96,31 +96,38 @@ import Testing
         #expect(await vendor.calls == 1)
     }
 
-    @Test func athasFollowsTheSelectedBetaUnlessTheUserKeepsHomebrewOnly() async {
-        func athas(_ channel: ReleaseChannel, authoritative: Bool = true) -> InstalledApp {
+    @Test(arguments: [
+        ("athas", AthasChannel.bundleID, "Vendor"),
+        ("pixpin", com_depthpicture_PixPin.bundleID, "Vendor"),
+        ("easydict", EasydictChannel.bundleID, "Sparkle"),
+    ])
+    func followsTheSelectedBetaUnlessTheUserKeepsHomebrewOnly(
+        cask: String, bundleID: String, sourceName: String
+    ) async {
+        func installedApp(_ channel: ReleaseChannel, authoritative: Bool = true) -> InstalledApp {
             InstalledApp(
-                name: "Athas", bundleID: AthasChannel.bundleID, shortVersion: "0.16.0",
-                buildVersion: "0.16.0", path: URL(fileURLWithPath: "/Applications/Athas.app"),
+                name: cask, bundleID: bundleID, shortVersion: "0.16.0",
+                buildVersion: "0.16.0", path: URL(fileURLWithPath: "/Applications/\(cask).app"),
                 isMASApp: false, sparkleFeedURL: nil, releaseChannel: channel,
                 channelIsAuthoritative: authoritative)
         }
-        let beta = athas(.beta)
-        let brew = Brew(version: "0.17.0", channel: .stable, token: "athas")
-        let vendor = Downstream(name: "Vendor", version: "0.19.0-beta.4")
+        let beta = installedApp(.beta)
+        let brew = Brew(version: "0.17.0", channel: .stable, token: cask)
+        let vendor = Downstream(name: sourceName, version: "0.19.0-beta.4")
         let checker = UpdateChecker(sources: [brew, vendor])
         let optedIn = await checker.check(beta)
-        #expect(optedIn.remote?.sourceName == "Vendor")
+        #expect(optedIn.remote?.sourceName == sourceName)
         #expect(optedIn.status == .updateAvailable(latest: "0.19.0-beta.4"))
-        #expect(optedIn.homebrewSourceIdentifier == "athas")
+        #expect(optedIn.homebrewSourceIdentifier == cask)
 
         let noBetaAnswer = await UpdateChecker(sources: [brew]).check(beta)
         #expect(noBetaAnswer.status == .unknown)
         #expect(noBetaAnswer.remote == nil)
-        #expect(noBetaAnswer.homebrewSourceIdentifier == "athas")
+        #expect(noBetaAnswer.homebrewSourceIdentifier == cask)
 
-        let stable = await checker.check(athas(.stable))
+        let stable = await checker.check(installedApp(.stable))
         #expect(stable.remote?.sourceName == "Homebrew")
-        let inferredBeta = await checker.check(athas(.beta, authoritative: false))
+        let inferredBeta = await checker.check(installedApp(.beta, authoritative: false))
         #expect(inferredBeta.remote?.sourceName == "Homebrew")
 
         let held = await UpdateChecker(

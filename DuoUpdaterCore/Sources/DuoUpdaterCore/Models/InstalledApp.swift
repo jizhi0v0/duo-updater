@@ -264,6 +264,8 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
         // Mixxx snapshots share the stable bundle ID and plist versions. A
         // missing executable verdict must not make one eligible for stable recipes.
         guard bundleID != MixxxBuild.bundleID || channelIsAuthoritative else { return nil }
+        // FinalShell uses the short ID "st"; its original bundle name identifies the copy.
+        guard bundleID != finalshell.bundleID || metadataName == "FinalShell" else { return nil }
         return bundleID.map { BundleIDMigration.recipeBundleID(for: $0, installedVersion: shortVersion) }
     }
 

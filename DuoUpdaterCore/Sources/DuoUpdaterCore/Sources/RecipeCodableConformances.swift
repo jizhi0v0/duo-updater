@@ -140,17 +140,17 @@ extension VendorProbeRecipe.Mode: Codable {
     enum CodingKind: String, CaseIterable {
         case redirectFilename, responseBody, hostCompatibleEntries, installedVersionJSONURL, longbridgeManifest,
              opencodeRuneManifest, sillNightlyManifest, dockerAppcast, jetBrainsIdeaEAP,
-             versionedDirectory, zipEntryPlist, redirectArchiveInfoPlist
+             versionedDirectory, linkedReleasePage, zipEntryPlist, redirectArchiveInfoPlist, flatPackageMetadata
     }
 
     public init(from decoder: Decoder) throws {
         let (kind, c) = try RecipeCoding.taggedObject(CodingKind.self, in: decoder) {
             switch $0 {
             case .redirectFilename, .responseBody, .longbridgeManifest, .opencodeRuneManifest,
-                 .sillNightlyManifest, .dockerAppcast, .jetBrainsIdeaEAP: return []
+                 .sillNightlyManifest, .dockerAppcast, .jetBrainsIdeaEAP, .flatPackageMetadata: return []
             case .hostCompatibleEntries: return ["releasePageBase"]
             case .installedVersionJSONURL: return ["queryParameter"]
-            case .versionedDirectory: return ["linkPattern"]
+            case .versionedDirectory, .linkedReleasePage: return ["linkPattern"]
             case .zipEntryPlist: return ["entry", "key"]
             case .redirectArchiveInfoPlist: return ["entry"]
             }
@@ -158,6 +158,7 @@ extension VendorProbeRecipe.Mode: Codable {
         switch kind {
         case .redirectFilename: self = .redirectFilename
         case .responseBody: self = .responseBody
+        case .flatPackageMetadata: self = .flatPackageMetadata
         case .hostCompatibleEntries:
             self = .hostCompatibleEntries(releasePageBase: try c.decode(URL.self, forKey: .init("releasePageBase")))
         case .installedVersionJSONURL:
@@ -170,6 +171,8 @@ extension VendorProbeRecipe.Mode: Codable {
         case .jetBrainsIdeaEAP: self = .jetBrainsIdeaEAP
         case .versionedDirectory:
             self = .versionedDirectory(linkPattern: try c.decode(String.self, forKey: .init("linkPattern")))
+        case .linkedReleasePage:
+            self = .linkedReleasePage(linkPattern: try c.decode(String.self, forKey: .init("linkPattern")))
         case .zipEntryPlist:
             self = .zipEntryPlist(
                 entry: try c.decode(String.self, forKey: .init("entry")),
@@ -187,6 +190,8 @@ extension VendorProbeRecipe.Mode: Codable {
             try c.encode(CodingKind.redirectFilename.rawValue, forKey: .init("kind"))
         case .responseBody:
             try c.encode(CodingKind.responseBody.rawValue, forKey: .init("kind"))
+        case .flatPackageMetadata:
+            try c.encode(CodingKind.flatPackageMetadata.rawValue, forKey: .init("kind"))
         case .hostCompatibleEntries(let base):
             try c.encode(CodingKind.hostCompatibleEntries.rawValue, forKey: .init("kind"))
             try c.encode(base, forKey: .init("releasePageBase"))
@@ -205,6 +210,9 @@ extension VendorProbeRecipe.Mode: Codable {
             try c.encode(CodingKind.jetBrainsIdeaEAP.rawValue, forKey: .init("kind"))
         case .versionedDirectory(let pattern):
             try c.encode(CodingKind.versionedDirectory.rawValue, forKey: .init("kind"))
+            try c.encode(pattern, forKey: .init("linkPattern"))
+        case .linkedReleasePage(let pattern):
+            try c.encode(CodingKind.linkedReleasePage.rawValue, forKey: .init("kind"))
             try c.encode(pattern, forKey: .init("linkPattern"))
         case .zipEntryPlist(let entry, let key):
             try c.encode(CodingKind.zipEntryPlist.rawValue, forKey: .init("kind"))

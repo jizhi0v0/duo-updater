@@ -431,6 +431,24 @@ struct InstallJournalTests {
         try data.prefix(data.count / 2).write(to: file)
     }
 
+    @Test func codeBuddyRecoveryComparesTheSignedProductBuild() async throws {
+        try await withScratch { scratch in
+            let app = try makeApp(in: scratch.apps, version: "5.0.0", withExecutable: true)
+            let resources = app.appendingPathComponent("Contents/Resources/app")
+            try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+            try Data(#"{"genieVersion":"5.0.0","genieUpdateVersion":"5.0.0.45707234"}"#.utf8)
+                .write(to: resources.appendingPathComponent("product.json"))
+            try await adHocSign(app)
+            let bundleID = com_tencent_codebuddycn.bundleID
+            #expect(await InstallJournal.isVerifiablyAt(
+                VersionSide(marketing: "5.0.0", build: "5.0.0.45707234"),
+                app: app, wasSigned: true, bundleID: bundleID))
+            #expect(await !InstallJournal.isVerifiablyAt(
+                VersionSide(marketing: "5.0.0", build: "5.0.0.45707235"),
+                app: app, wasSigned: true, bundleID: bundleID))
+        }
+    }
+
     /// The measurement behind `InstallJournal.signature(of:)`'s flags, on an
     /// ad-hoc signed bundle with real code: a rewritten resource fails the
     /// default check and passes with resources left out; code cut short fails.

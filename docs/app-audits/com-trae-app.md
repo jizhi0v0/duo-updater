@@ -194,6 +194,10 @@ python3 -c 'import json; p=json.load(open("<Trae.app>/Contents/Resources/app/pac
 
 ## 历史与实测
 
+### 2026-12-08：3.6.24 公证票据复查
+
+Apple Silicon VM 的国际版 3.6.24 签名为 Team `79M8227NKH`。VM 的本机代理端口不可达，系统首次评估失败。临时关闭 VM 的代理后，原始国际版 DMG 的 `stapler validate` 通过。原始国内版 3.4.30 DMG 也通过了同项复查。
+
 ### 2026-10-10：接入 changelog（docs 页追上了）
 
 - 2026-10-08 审计时 docs 页最新一条是 2026-08-19（v3.5.89~3.5.91），没有 3.5.104，所以没写 recipe。2026-10-10 重取：

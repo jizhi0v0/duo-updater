@@ -429,8 +429,8 @@ public enum ChildProcess {
                     switch event {
                     case .deadlinePassed:
                         fired.set()
-                        // Cancels the launch task, which swift-subprocess answers
-                        // with `steps`: SIGTERM, the grace, then SIGKILL.
+                        // Cancels the launch task so swift-subprocess applies
+                        // the teardown steps chosen by the caller.
                         group.cancelAll()
                     case .deadlineAbandoned:
                         continue
@@ -453,9 +453,8 @@ public enum ChildProcess {
             options.teardownSequence = steps
             // Its own group (pgid = its pid), as `Process` gave it: a terminal's
             // Ctrl-C goes to our foreground group and must not reach a `ditto` or an
-            // `osascript` halfway through a swap. Teardown signals the pid alone, so
-            // nothing else changes — except `.interruptChild`'s, which signals this
-            // group, the child's own and never ours.
+            // `osascript` halfway through a swap. Only the group-aware teardown
+            // policies signal this group. The default targets the child PID.
             // A new session leads a new group too; asking for both makes
             // swift-subprocess fork first (`PlatformOptions.preSpawnProcessConfigurator`).
             if newSession { options.createSession = true } else { options.processGroupID = 0 }

@@ -44,7 +44,8 @@ private let littleSnitchReleaseNotesFixture = #"""
 
 @Test func littleSnitchReadsItsStableReleaseNotes() throws {
     let recipe = try #require(
-        ChangelogRecipeRegistry.recipe(forBundleID: "at.obdev.littlesnitch", channel: .stable))
+        ChangelogRecipeRegistry.recipe(forBundleID: "at.obdev.littlesnitch", channel: .stable, version: "6.6"))
+    #expect(recipe.source.path.hasSuffix("/releasenotes6.html"))
     let log = try #require(ChangelogExtractor.extract(from: littleSnitchReleaseNotesFixture, using: recipe))
 
     // The marketing version, as the stable probe's display version reads it — not
@@ -66,6 +67,30 @@ private let littleSnitchReleaseNotesFixture = #"""
         "Fixes an issue where some older licenses were not accepted, causing Little Snitch to fall back to demo mode.",
         "If you are not affected by this issue, you may skip this update.",
     ])
+}
+
+@Test func littleSnitch7ReadsTheCurrentStablePage() throws {
+    let recipe = try #require(
+        ChangelogRecipeRegistry.recipe(forBundleID: "at.obdev.littlesnitch", channel: .stable, version: "7.0"))
+    #expect(recipe.source.path.hasSuffix("/releasenotes.html"))
+    let fixture = #"""
+        <section class="changelogs">
+        <div class="changelog-entry" id="version-8100">
+        <div class="date"><span>December 7, 2026</span></div>
+        <div class="details">
+        <h3 id="first-releasenotes-headline">Little Snitch 7 <span class="buildnumber">(8100)</span></h3>
+        <div class="changes">
+        <div class="infobox">
+        <h5>This is a paid upgrade.</h5>
+        <p>If you purchased a license before April 1, 2026, upgrading to the new version is a paid option, available at a reduced upgrade price.</p>
+        </div></div></div></div>
+        </section>
+        """#
+    let entry = try #require(ChangelogExtractor.extract(from: fixture, using: recipe)?.entries.first)
+    #expect(VersionComparator.compare(entry.version, "7.0") == .orderedSame)
+    #expect(entry.date == "December 7, 2026")
+    #expect(entry.content.contains(.heading("This is a paid upgrade.")))
+    #expect(entry.items.count == 1)
 }
 
 @Test func aLittleSnitchNightlyCopyIsNotShownTheStablePage() {

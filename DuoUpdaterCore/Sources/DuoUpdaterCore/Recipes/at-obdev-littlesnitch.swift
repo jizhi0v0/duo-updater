@@ -1,6 +1,11 @@
 import Foundation
 
 enum at_obdev_littlesnitch {
+    static let bundleID = "at.obdev.littlesnitch"
+    private static let releaseNotes = URL(string: "https://obdev.at/products/littlesnitch/releasenotes.html")!
+    private static let releaseNotes6 = URL(string: "https://obdev.at/products/littlesnitch/releasenotes6.html")!
+    private static let download = URL(string: "https://obdev.at/littlesnitch/download.html")!
+
     static let set = AppRecipeSet(
         family: "at-obdev-littlesnitch",
         probes: [
@@ -51,13 +56,13 @@ enum at_obdev_littlesnitch {
         // on a real machine here — detection only until that's confirmed
         // end-to-end. Team `MLZF7K7B5R`.
         VendorProbeRecipe(
-            bundleID: "at.obdev.littlesnitch",
+            bundleID: bundleID,
             url: URL(string: "https://sw-update.obdev.at/update-feeds/littlesnitch6.plist")!,
-            mode: .responseBody,
+            mode: .hostCompatibleEntries(releasePageBase: download),
             versionPattern:
                 #"<key>ReleaseLifecycle</key>\s*<string>final</string>[\s\S]*?<key>BundleVersion</key>\s*<string>(\d+)</string>"#,
-            downloadURL: URL(string: "https://obdev.at/littlesnitch/download.html"),
-            changelogURL: URL(string: "https://obdev.at/products/littlesnitch/releasenotes6.html"),
+            downloadURL: download,
+            changelogURL: releaseNotes,
             versionIsBuild: true,
             displayVersionPattern:
                 #"<key>ReleaseLifecycle</key>\s*<string>final</string>[\s\S]*?<key>BundleShortVersionString</key>\s*<string>([^<]+)</string>"#,
@@ -112,7 +117,7 @@ enum at_obdev_littlesnitch {
         // state rather than a URL that quietly stops matching the version on
         // screen.
         VendorProbeRecipe(
-            bundleID: "at.obdev.littlesnitch",
+            bundleID: bundleID,
             url: URL(string: "https://sw-update.obdev.at/update-feeds/littlesnitch6.plist")!,
             mode: .responseBody,
             versionPattern:
@@ -142,9 +147,13 @@ enum at_obdev_littlesnitch {
             channel: .nightly),
         ],
         changelogs: [
+            changelog(source: releaseNotes),
+            changelog(source: releaseNotes6, belowAppVersion: "7"),
+        ])
+
+    private static func changelog(source: URL, belowAppVersion: String? = nil) -> ChangelogRecipe {
         // History: docs/app-audits/at-obdev-littlesnitch.md#历史与实测
-        // Little Snitch, STABLE notes — `releasenotes6.html`, the page the stable
-        // probe links. Server-rendered, newest first, one block per release:
+        // Each stable page uses the same markup, newest first, one block per release:
         //   <div class="changelog-entry" id="version-<build>">
         //     <div class="date"><span>September 8, 2026</span></div>
         //     <div class="details"><h3 …>Little Snitch 6.5 <span class="buildnumber">(7303)</span></h3>
@@ -162,9 +171,9 @@ enum at_obdev_littlesnitch {
         // preview entry. That is why a nightly copy is excluded rather than shown
         // these notes: its build is not on this page, and the nightly probe above
         // links no page for the same reason.
-        ChangelogRecipe(
-            bundleID: "at.obdev.littlesnitch",
-            source: URL(string: "https://obdev.at/products/littlesnitch/releasenotes6.html")!,
+        return ChangelogRecipe(
+            bundleID: bundleID,
+            source: source,
             entryPattern:
                 #"<div class="changelog-entry"[^>]*>\s*"#
                 + #"<div class="date">\s*<span>(?<date>[^<]*)</span>\s*</div>\s*"#
@@ -174,6 +183,7 @@ enum at_obdev_littlesnitch {
             itemPatterns: [#"<(?:li|p)(?:\s[^>]*)?>(?<item>.*?)</(?:li|p)>"#],
             channel: .stable,
             excludedChannels: [.nightly],
-            headingPattern: #"<h[45][^>]*>(?<heading>[^<]*)</h[45]>"#),
-        ])
+            headingPattern: #"<h[45][^>]*>(?<heading>[^<]*)</h[45]>"#,
+            belowAppVersion: belowAppVersion)
+    }
 }

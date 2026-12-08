@@ -178,6 +178,48 @@ import Foundation
         #expect(outcome.warnings.isEmpty)
     }
 
+    @Test(arguments: [("15.3", "6.6", "7314"), ("15.4", "7.0", "8100")])
+    func littleSnitchOffersTheLatestCompatibleStableRelease(
+        host: String, version: String, build: String
+    ) async throws {
+        let (stable, _) = try Self.littleSnitchRecipes()
+        // The current official feed publishes two final entries with different floors.
+        let body = """
+            <plist><array>
+            <dict>
+              <key>ReleaseLifecycle</key><string>final</string>
+              <key>BundleVersion</key><string>7314</string>
+              <key>BundleShortVersionString</key><string>6.6</string>
+              <key>MinimumSystemVersion</key><string>14.0</string>
+              <key>MaximumSystemVersion</key><string>27.99</string>
+            </dict>
+            <dict>
+              <key>ReleaseLifecycle</key><string>final</string>
+              <key>BundleVersion</key><string>8100</string>
+              <key>BundleShortVersionString</key><string>7.0</string>
+              <key>MinimumSystemVersion</key><string>15.4</string>
+              <key>MaximumSystemVersion</key><string>27.99</string>
+            </dict>
+            </array></plist>
+            """
+        let server = try RecipeVerificationTests.StubServer(body: body, contentType: "application/xml")
+        defer { server.stop() }
+        let outcome = await VendorProbeSource(hostOSVersion: host).probeDiagnostic(stable.with(url: server.url))
+        let remote = try #require(outcome.remote)
+        #expect(remote.version == build)
+        #expect(remote.shortVersion == version)
+        #expect(remote.pageURL == stable.downloadURL)
+        #expect(outcome.warnings.isEmpty)
+
+        let oldCopy = InstalledApp(
+            name: "Little Snitch", bundleID: stable.bundleID, shortVersion: "6.5", buildVersion: "7303",
+            path: URL(fileURLWithPath: "/Applications/ZZFixture-Snitch.app"),
+            isMASApp: false, sparkleFeedURL: nil, releaseChannel: .stable)
+        let result = UpdateResult(app: oldCopy, remote: remote, status: .updateAvailable(latest: build))
+        let notesPage = version == "6.6" ? "releasenotes6.html" : "releasenotes.html"
+        #expect(ChangelogRecipeSelection.fallbackPage(for: result).url?.lastPathComponent == notesPage)
+    }
+
     /// The bounds are read from the winning ENTRY, never from the whole body.
     /// The fixture lists `nightly` (27.99) first: a whole-body first-match would
     /// hand the stable recipe the nightly's cap and admit the 26.99 build on

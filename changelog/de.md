@@ -9,7 +9,7 @@ Dies ist eine deutsche Übersetzung von `CHANGELOG.md`. Die englische Fassung is
 - Offizielle Mac-Updates für TRAE China, CodeBuddy China und Apifox suchen und installieren. PixPin und Easydict folgen dem in der jeweiligen App gewählten Stable- oder Beta-Kanal.
 - Offizielle Mac-Updates für Tencent Video, Soda Music, iQIYI, Mango TV, Taobao Desktop und Foxmail suchen und installieren. Für Tencent Video, iQIYI und Foxmail sind auch die offiziellen Mac-Versionshinweise verfügbar.
 - Nach Updates für FinalShell auf Macs mit Apple-Chip und für 360 Extreme Browser Pro 16.x suchen. Zur manuellen Installation öffnet sich die Website des Anbieters.
-- Unterstützte Updates für SmartGit 26.2 und die zur eigenen macOS-Version passenden OnyX-Updates suchen und installieren. Die Versionshinweise für SmartGit, OnyX 5.1 und Scapple lassen sich direkt in DuoUpdater lesen.
+- Unterstützte Updates für SmartGit 26.2 und die zur eigenen macOS-Version passenden OnyX-Updates suchen und installieren. Die Versionshinweise für SmartGit, OnyX 5.1.x und Scapple lassen sich direkt in DuoUpdater lesen.
 
 ### Geändert
 
@@ -17,7 +17,7 @@ Dies ist eine deutsche Übersetzung von `CHANGELOG.md`. Die englische Fassung is
 
 ### Behoben
 
-- Updates für TaskPaper und balenaEtcher funktionieren wieder. Little Snitch zeigt jetzt die neueste mit der eigenen macOS-Version kompatible Version und die passenden Versionshinweise.
+- Updates für TaskPaper und balenaEtcher funktionieren wieder. Little Snitch zeigt jetzt die neueste stabile Version, die mit der eigenen macOS-Version kompatibel ist, sowie die passenden Versionshinweise.
 - Große Updates für WPS Office China haben mehr Zeit für den Kopiervorgang vom Disk-Image.
 - Ein Fehler bei der Signaturprüfung durch Finder-Metadaten bei App-Updates mit Administratorrechten wurde behoben.
 

@@ -9,7 +9,7 @@ Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce 
 - TRAE China, CodeBuddy China ve Apifox için resmî Mac güncellemelerini denetleyip yükleyin. PixPin ve Easydict, her uygulamada seçilen kararlı sürüm veya beta kanalını izler.
 - Tencent Video, Soda Music, iQIYI, Mango TV, Taobao Desktop ve Foxmail için resmî Mac güncellemelerini denetleyip yükleyin. Tencent Video, iQIYI ve Foxmail için resmî Mac sürüm notlarını da okuyabilirsiniz.
 - Apple Silicon için FinalShell ve 360 Extreme Browser Pro 16.x güncellemelerini denetleyin. Elle yüklemek için geliştiricinin web sitesini açın.
-- Desteklenen SmartGit 26.2 güncellemelerini ve macOS sürümünüze uygun OnyX güncellemelerini denetleyip yükleyin. SmartGit, OnyX 5.1 ve Scapple’ın sürüm notlarını doğrudan DuoUpdater’da okuyun.
+- Desteklenen SmartGit 26.2 güncellemelerini ve macOS sürümünüze uygun OnyX güncellemelerini denetleyip yükleyin. SmartGit, OnyX 5.1.x ve Scapple’ın sürüm notlarını doğrudan DuoUpdater’da okuyun.
 
 ### Değişiklikler
 
@@ -17,7 +17,7 @@ Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce 
 
 ### Düzeltmeler
 
-- TaskPaper ve balenaEtcher güncellemeleri yeniden çalışıyor. Little Snitch artık macOS sürümünüzle uyumlu en yeni sürümü ve ilgili sürüm notlarını gösteriyor.
+- TaskPaper ve balenaEtcher güncellemeleri yeniden çalışıyor. Little Snitch artık macOS sürümünüzle uyumlu en yeni kararlı sürümü ve ilgili sürüm notlarını gösteriyor.
 - Büyük WPS Office China güncellemelerine disk görüntüsünden kopyalanmaları için daha fazla süre tanınıyor.
 - Yönetici izni gerektiren uygulama güncellemelerinde Finder meta verilerinin imza doğrulamasını engelleyebilmesine yol açan sorun düzeltildi.
 

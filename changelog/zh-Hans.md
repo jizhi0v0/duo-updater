@@ -9,7 +9,7 @@
 - 可以检查并安装 TRAE 中国版、CodeBuddy 中国版和 Apifox 的 Mac 官网更新。PixPin 和 Easydict 会跟随各自 App 中选定的稳定版或 Beta 渠道。
 - 可以检查并安装腾讯视频、汽水音乐、爱奇艺、芒果 TV、淘宝桌面版和 Foxmail 的 Mac 官网更新，并查看腾讯视频、爱奇艺和 Foxmail 的 Mac 官方发布说明。
 - 可以检查 FinalShell 的 Apple 芯片版本以及 360 极速浏览器 Pro 16.x 的更新，并打开官网下载页手动安装。
-- 可以检查并安装受支持的 SmartGit 26.2 更新，以及适用于当前 macOS 版本的 OnyX 更新。可以直接在 DuoUpdater 中阅读 SmartGit、OnyX 5.1 和 Scapple 的发布说明。
+- 可以检查并安装受支持的 SmartGit 26.2 更新，以及适用于当前 macOS 版本的 OnyX 更新。可以直接在 DuoUpdater 中阅读 SmartGit、OnyX 5.1.x 和 Scapple 的发布说明。
 
 ### 变更
 
@@ -17,7 +17,7 @@
 
 ### 修复
 
-- 恢复 TaskPaper 和 balenaEtcher 的更新。Little Snitch 现在显示与当前 macOS 版本兼容的最新版本及对应的发布说明。
+- 恢复 TaskPaper 和 balenaEtcher 的更新。Little Snitch 现在显示与当前 macOS 版本兼容的最新稳定版及对应的发布说明。
 - 增加从磁盘映像复制 WPS Office 中国版大型更新的时间。
 - 修复需要管理员权限的 App 更新可能因 Finder 元数据而无法通过签名验证的问题。
 

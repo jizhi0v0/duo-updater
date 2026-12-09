@@ -16,5 +16,13 @@ enum org_hammerspoon_Hammerspoon {
                 itemPatterns: [#"<li\b[^>]*>(?<item>.*?)</li>"#],
                 headingPattern: #"<h2\s+id="[^"]+">(?<heading>.*?)</h2>"#,
                 feedPagePattern: #"^https://www\.hammerspoon\.org/releasenotes/[0-9]+(?:\.[0-9]+)+\.html$"#),
+        ],
+        githubRules: [
+            // The original Intel bundle points at a retired appcast. Its old
+            // signed identifier differs from the current v1 installer's ID.
+            GitHubReleaseRule(
+                bundleID: "net.tenshu.Hammerspoon",
+                owner: "Hammerspoon", repo: "hammerspoon",
+                versionPattern: #"^([0-9]+(?:\.[0-9]+)+)$"#),
         ])
 }

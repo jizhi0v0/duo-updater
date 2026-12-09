@@ -3597,3 +3597,42 @@ private let typelessCRLFFixture = """
     #expect(changelog.entries[0].version == "2.0.0")
     #expect(changelog.entries[0].items == ["first bullet line", "second bullet line"])
 }
+
+// Two adjacent release blocks from Hammerspoon's 1.1.1 notes, with lists trimmed.
+@Test func hammerspoonNotesSeparateVersionsAndKeepHeadings() throws {
+    let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "org.hammerspoon.Hammerspoon"))
+    let fixture = """
+    <section id="main-content">
+        <h2>1.1.1 - 26 Feb 2026</h2>
+        <p>Minimum macOS version: 13.0</p>
+        <h2 id="fixed">Fixed</h2>
+        <ul>
+            <li>Download archive of Hammerspoon should no longer contain spurious resource forks that can confuse macOS Gatekeeper</li>
+        </ul>
+        <hr />
+        <h2>1.1.0 - 24 Dec 2025</h2>
+        <p>Minimum macOS version: 13.0</p>
+        <h2 id="added">Added</h2>
+        <ul>
+            <li>hs.eventtap can now create smart magnify events. Closes #3282</li>
+        </ul>
+        <hr/>
+    </section>
+    """
+    let notes = try #require(ChangelogExtractor.extract(from: fixture, using: recipe))
+    #expect(notes.entries.map(\.version) == ["1.1.1", "1.1.0"])
+    #expect(notes.entries.map(\.date) == ["26 Feb 2026", "24 Dec 2025"])
+    #expect(notes.entries[0].content == [
+        .heading("Fixed"),
+        .note("Download archive of Hammerspoon should no longer contain spurious resource forks that can confuse macOS Gatekeeper"),
+    ])
+    #expect(notes.entries[1].content == [
+        .heading("Added"),
+        .note("hs.eventtap can now create smart magnify events. Closes #3282"),
+    ])
+
+    let notesURL = try #require(URL(string: "https://www.hammerspoon.org/releasenotes/1.1.1.html"))
+    #expect(recipe.acceptedFeedPage(notesURL) == notesURL)
+    #expect(recipe.acceptedFeedPage(URL(string: "https://www.hammerspoon.org/releasenotes/1.0.0-beta.7.html")) == nil)
+    #expect(recipe.acceptedFeedPage(URL(string: "https://example.com/releasenotes/1.1.1.html")) == nil)
+}

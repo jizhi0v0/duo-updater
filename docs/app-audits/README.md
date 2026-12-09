@@ -529,6 +529,13 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
+- [x] [**Crisp**](com-crisp-app.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**Hyperkey**](com-knollsoft-Hyperkey.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**Reminders MenuBar**](br-com-damascenorafael-reminders-menubar.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**MiaoYan**](com-tw93-miaoyan.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**Petrichor**](org-Petrichor.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**Spokenly**](app-spokenly.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+
 - [x] [**Easydict**](com-izual-Easydict.md) · 通用 Sparkle 正式版与 Beta · 2026-12-08
 - [x] [**Bob**](com-ripperhe-Bob.md) · 历史社区版 Sparkle、现行 App Store · 2026-12-08
 - [x] [**Scapple**](com-literatureandlatte-scapple.md) · `com.literatureandlatte.scapple` — S+C · 官网正式版与结构化发布记录 · 2026-12-08

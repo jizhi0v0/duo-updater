@@ -502,3 +502,19 @@ private let hbuilderXCodeSpanFixture = #"""
     #expect(log.entries[1].version.isEmpty)
     #expect(log.entries[1].title == "Nested AGENTS.md and Long-Session Efficiency")
 }
+
+@Test func keyCastrChangelogUsesOfficialStableVersionTags() throws {
+    let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "io.github.keycastr", channel: .stable))
+    let feed = #"""
+    [
+      {"tag_name":"v0.11.1","draft":false,"prerelease":false,"published_at":"2026-09-07T02:02:43Z",
+       "body":"* Adjust Minimal visualizer keystroke filtering options by @colinta in https://github.com/keycastr/keycastr/pull/354\r\n"},
+      {"tag_name":"v0.10.5","draft":false,"prerelease":false,"published_at":"2025-11-24T03:50:37Z",
+       "body":"Includes a fix for #314 , where a change in input source could be delayed."}
+    ]
+    """#
+    let notes = try #require(ChangelogService.parse(recipe, body: feed))
+    #expect(notes.entries.map(\.version) == ["0.11.1", "0.10.5"])
+    #expect(notes.entries.first?.date == "2026-09-07")
+    #expect(notes.entries.first?.items == ["Adjust Minimal visualizer keystroke filtering options"])
+}

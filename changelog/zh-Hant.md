@@ -2,6 +2,25 @@
 
 本文件是 CHANGELOG.md 的繁體中文翻譯，以英文版為準。本文件中未列出的版本會自動改以英文顯示。
 
+## 0.5.42
+
+### 新增
+
+- 可以檢查並安裝 TRAE 中國版、CodeBuddy 中國版和 Apifox 的 Mac 官網更新。PixPin 和 Easydict 會跟隨各自 App 中選定的穩定版或 Beta 頻道。
+- 可以檢查並安裝騰訊影片、汽水音樂、愛奇藝、芒果 TV、淘寶桌面版和 Foxmail 的 Mac 官網更新，並查看騰訊影片、愛奇藝和 Foxmail 的 Mac 官方發行說明。
+- 可以檢查 FinalShell 的 Apple 晶片版本及 360 極速瀏覽器 Pro 16.x 的更新，並開啟官方網站手動安裝。
+- 可以檢查並安裝支援的 SmartGit 26.2 更新，以及適用於目前 macOS 版本的 OnyX 更新。可以直接在 DuoUpdater 中閱讀 SmartGit、OnyX 5.1 和 Scapple 的發行說明。
+
+### 變更
+
+- 工作台為支援此功能的 CLI 工具顯示可複製的官方終端機指令，包括 OpenCode 和 Multica。按一下「更新」即可透過 DuoUpdater 直接安裝發行套件。
+
+### 修正
+
+- 恢復 TaskPaper 和 balenaEtcher 的更新。Little Snitch 現在會顯示與目前 macOS 版本相容的最新版本及對應的發行說明。
+- 延長從磁碟映像檔複製 WPS Office 中國版大型更新的時間。
+- 修正需要管理員權限的 App 更新可能因 Finder 中繼資料而無法通過簽章驗證的問題。
+
 ## 0.5.41
 
 ### 新增

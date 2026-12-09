@@ -25,6 +25,25 @@ commit summaries, implementation details and changes invisible to users.
 Translate those same benefits and category headings for each supported language.
 Keep already published entries in their original wording.
 
+## 0.5.42
+
+### Added
+
+- Check for and install official Mac updates for TRAE China, CodeBuddy China, and Apifox. PixPin and Easydict follow the Stable or Beta track selected in each app.
+- Check for and install official Mac updates for Tencent Video, Soda Music, iQIYI, Mango TV, Taobao Desktop, and Foxmail. Read official Mac release notes for Tencent Video, iQIYI, and Foxmail.
+- Check for updates to FinalShell on Apple Silicon and 360 Extreme Browser Pro 16.x. Open the vendor website to install them manually.
+- Check for and install supported SmartGit 26.2 updates and OnyX updates for your macOS version. Read release notes for SmartGit, OnyX 5.1, and Scapple directly in DuoUpdater.
+
+### Changed
+
+- Workbench shows copyable official terminal commands for eligible CLI tools, including OpenCode and Multica. Use the Update button to install the archive directly from DuoUpdater.
+
+### Fixed
+
+- TaskPaper and balenaEtcher updates work again. Little Snitch now shows the newest release compatible with your macOS version and the matching release notes.
+- Large WPS Office China updates have more time to finish copying from the disk image.
+- Fixed an issue where Finder metadata could make signature verification fail during app updates that require administrator permission.
+
 ## 0.5.41
 
 ### Added

@@ -531,6 +531,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 - [x] [**LinearMouse**](com-lujjjh-LinearMouse.md) · `com.lujjjh.LinearMouse` — S+B · 正式版、偏好选择 Beta 与历史 feed · 2026-12-10
 - [x] [**DockDoor**](com-ethanbills-DockDoor.md) · 官网 Sparkle 正式版与 Beta、结构化发布记录 · 2026-12-10
+- [x] [**FineTune**](com-finetuneapp-FineTune.md) · `com.finetuneapp.FineTune` — S+C · 官网正式版、早期副本与结构化版本说明 · 2026-12-10
 - [x] [**Easydict**](com-izual-Easydict.md) · 通用 Sparkle 正式版与 Beta · 2026-12-08
 - [x] [**Bob**](com-ripperhe-Bob.md) · 历史社区版 Sparkle、现行 App Store · 2026-12-08
 - [x] [**Scapple**](com-literatureandlatte-scapple.md) · `com.literatureandlatte.scapple` — S+C · 官网正式版与结构化发布记录 · 2026-12-08

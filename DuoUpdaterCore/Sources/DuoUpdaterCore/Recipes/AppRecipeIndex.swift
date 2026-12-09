@@ -130,6 +130,7 @@ public enum AppRecipeIndex {
         com_extraheadroom_headroom.set,
         com_federicoterzi_espanso.set,
         com_figma_Desktop.set,
+        com_finetuneapp_FineTune.set,
         com_FluidApp_app.set,
         com_flyingmeat_Acorn8.set,
         com_fournova_Tower3.set,

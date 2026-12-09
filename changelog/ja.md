@@ -2,6 +2,25 @@
 
 このページは `CHANGELOG.md` の日本語訳です。英語版が権威あるバージョンであり、ここに記載されていないバージョンは自動的に英語版へフォールバックします。
 
+## 0.5.42
+
+### 追加
+
+- TRAE 中国版、CodeBuddy 中国版、Apifox の公式 Mac アップデートを確認してインストールできます。PixPin と Easydict は、各アプリで選んだ安定版またはベータ版のチャンネルに従います。
+- Tencent Video、Soda Music、iQIYI、Mango TV、Taobao Desktop、Foxmail の公式 Mac アップデートを確認してインストールできます。Tencent Video、iQIYI、Foxmail の公式 Mac リリースノートも読めます。
+- Apple シリコン向け FinalShell と 360 Extreme Browser Pro 16.x のアップデートを確認できます。手動でインストールする場合は公式サイトを開けます。
+- 対応する SmartGit 26.2 のアップデートと、お使いの macOS に合った OnyX のアップデートを確認してインストールできます。SmartGit、OnyX 5.1.x、Scapple のリリースノートを DuoUpdater で直接読めます。
+
+### 変更
+
+- Workbench で、OpenCode や Multica などの対応 CLI ツールの公式ターミナルコマンドをコピーできます。「アップデート」ボタンを使うと、DuoUpdater からアーカイブを直接インストールできます。
+
+### 修正
+
+- TaskPaper と balenaEtcher を再びアップデートできるようになりました。Little Snitch では、お使いの macOS に対応する最新の安定版と、そのリリースノートが表示されます。
+- WPS Office 中国版の大きなアップデートで、ディスクイメージからのコピーに使える時間を延長しました。
+- 管理者権限が必要なアプリのアップデートで、Finder のメタデータが原因で署名の検証に失敗することがある問題を修正しました。
+
 ## 0.5.41
 
 ### 追加

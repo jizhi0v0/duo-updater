@@ -2,6 +2,25 @@
 
 Esta es la traducción al español del archivo CHANGELOG.md. La versión en inglés es la autoridad en caso de discrepancias. Los números de versión no incluidos aquí se mostrarán automáticamente en inglés en la ventana de Novedades.
 
+## 0.5.42
+
+### Añadido
+
+- Busca e instala actualizaciones oficiales para Mac de TRAE China, CodeBuddy China y Apifox. PixPin y Easydict siguen el canal estable o beta seleccionado en cada aplicación.
+- Busca e instala actualizaciones oficiales para Mac de Tencent Video, Soda Music, iQIYI, Mango TV, Taobao Desktop y Foxmail. Consulta también las notas oficiales para Mac de Tencent Video, iQIYI y Foxmail.
+- Busca actualizaciones de FinalShell para Apple Silicon y de 360 Extreme Browser Pro 16.x. Abre el sitio del proveedor para instalarlas manualmente.
+- Busca e instala las actualizaciones compatibles de SmartGit 26.2 y las de OnyX correspondientes a tu versión de macOS. Lee las notas de SmartGit, OnyX 5.1.x y Scapple directamente en DuoUpdater.
+
+### Cambiado
+
+- Workbench muestra comandos oficiales de terminal que puedes copiar para herramientas compatibles, como OpenCode y Multica. Usa el botón «Actualizar» para instalar el archivo directamente desde DuoUpdater.
+
+### Corregido
+
+- Las actualizaciones de TaskPaper y balenaEtcher vuelven a funcionar. Little Snitch muestra ahora la versión estable más reciente compatible con tu versión de macOS y sus notas.
+- Las actualizaciones grandes de WPS Office China tienen más tiempo para terminar de copiarse desde la imagen de disco.
+- Se corrigió un fallo en la verificación de firmas causado por los metadatos del Finder durante actualizaciones que requieren permisos de administrador.
+
 ## 0.5.41
 
 ### Añadido

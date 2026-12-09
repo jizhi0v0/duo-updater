@@ -2080,6 +2080,7 @@ private struct WorkbenchAppRow: View, @MainActor Equatable {
             checkAgain: { Task { await model.retry(result) } },
             isChecking: model.installing[result.id] != nil,
             isRunning: model.isRunning(result),
+            isWatched: model.prefs.isWatched(result.app),
             versionLineState: model.versionLineState(for: result),
             runningSide: model.restartFromSide(result.id),
             showsRuntime: model.prefs.showRuntimeTags,
@@ -2182,6 +2183,7 @@ private struct WorkbenchSidebarRow: View {
     let isChecking: Bool
     /// Whether the app currently has a running process — shows the green live dot.
     let isRunning: Bool
+    let isWatched: Bool
     /// The one version-line fact this row should explain, in the same priority
     /// order the popover reads (`AppListModel.versionLineState(for:)` /
     /// `RowVersionLine`): a staged self-update relaunch, a pending restart (either
@@ -2235,6 +2237,7 @@ private struct WorkbenchSidebarRow: View {
             string: result.app.name,
             attributes: [.font: NSFont.preferredFont(forTextStyle: .body)]
         ).size().width
+        if isWatched { used += 10 + 6 }
         if isRunning { used += 5 + 6 }
         let channel = ChannelTag.measuredWidth(for: result.effectiveReleaseChannel)
         if channel > 0 { used += channel + 6 }
@@ -2255,6 +2258,7 @@ private struct WorkbenchSidebarRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(result.app.name).font(.body).lineLimit(1)
+                    if isWatched { WatchedAppMark() }
                     if isRunning {
                         RunningIndicator(size: 5).offset(y: RunningIndicator.opticalNudge)
                     }
@@ -2423,7 +2427,7 @@ private struct WorkbenchSidebarRow: View {
 extension WorkbenchSidebarRow: @MainActor Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.result == rhs.result && lhs.matchedBundleID == rhs.matchedBundleID
-            && lhs.isChecking == rhs.isChecking && lhs.isRunning == rhs.isRunning
+            && lhs.isChecking == rhs.isChecking && lhs.isRunning == rhs.isRunning && lhs.isWatched == rhs.isWatched
             && lhs.versionLineState == rhs.versionLineState && lhs.runningSide == rhs.runningSide
             && lhs.showsRuntime == rhs.showsRuntime
             && lhs.showsBrewFallback == rhs.showsBrewFallback && lhs.brewFallbackChoice == rhs.brewFallbackChoice
@@ -3692,6 +3696,17 @@ private struct DetailHeader: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
                         Text(result.app.name).font(.title2).bold()
+                        let watched = model.prefs.isWatched(result.app)
+                        let watchTitle = watched ? String(localized: "Unwatch app") : String(localized: "Watch app")
+                        Button {
+                            model.prefs.toggleWatch(result.app)
+                        } label: {
+                            Image(systemName: watched ? "star.fill" : "star")
+                                .foregroundStyle(watched ? Color.accentColor : .secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(watchTitle)
+                        .help(watchTitle)
                         if model.isRunning(result) { RunningIndicator(size: 7) }
                         ChannelTag(channel: result.effectiveReleaseChannel)
                         FullDiskAccessMark(

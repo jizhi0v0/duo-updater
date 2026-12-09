@@ -733,6 +733,54 @@ struct MenuContentView: View {
         .background(Color.orange.opacity(0.08))
     }
 
+    @ViewBuilder
+    private var watchedUpdatesMenu: some View {
+        if !model.isRefreshing, !model.prefs.watchedAppKeys.isEmpty {
+            let updates = model.results.filter { model.prefs.isWatched($0.app) && model.needsAction($0) }
+            if !updates.isEmpty {
+                Menu {
+                    let copiesByName = Dictionary(grouping: updates, by: { $0.app.name })
+                    ForEach(updates) { result in
+                        Button {
+                            model.requestedWorkbenchAppID = result.id
+                            openWindow(id: WorkbenchWindowView.windowID)
+                            model.surfaceWindow(sceneID: WorkbenchWindowView.windowID)
+                        } label: {
+                            let title = watchedUpdateTitle(result)
+                            if copiesByName[result.app.name, default: []].count > 1 {
+                                Text(verbatim: "\(title) · \(result.app.path.path)")
+                            } else {
+                                Text(verbatim: title)
+                            }
+                        }
+                    }
+                } label: {
+                    Label("\(updates.count) watched", systemImage: "star.fill")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .font(.caption)
+                .padding(.bottom, 5)
+            }
+        }
+    }
+
+    private func watchedUpdateTitle(_ result: UpdateResult) -> String {
+        let version: String
+        switch model.versionLineState(for: result) {
+        case .stagedRelaunch(let staged):
+            version = result.stagedRelaunchLine(staged).to
+        case .restart(let from):
+            version = UpdateResult.relaunchLine(from: from, to: result.relaunchTargetSide).to
+        case .status:
+            guard case .updateAvailable(let latest) = result.status else { return result.app.name }
+            version = result.updateLineText(latest: latest).offered
+        case .interrupted, .stagedRelaunchVersionUnknown, .downgrade:
+            return result.app.name
+        }
+        return "\(result.app.name) · \(version)"
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 8) {
@@ -892,6 +940,10 @@ struct MenuContentView: View {
             }
             .padding(.top, 8)
             .padding(.bottom, 5)
+            watchedUpdatesMenu
+                .opacity(toolsPageOpen ? 0 : 1)
+                .allowsHitTesting(!toolsPageOpen)
+                .accessibilityHidden(toolsPageOpen)
             if !toolsPageOpen, let message = model.installSpace.message {
                 InstallSpaceNotice(message: message)
                     .padding(.bottom, 8)
@@ -1922,6 +1974,7 @@ private struct AppRow: View {
             string: result.app.name,
             attributes: [.font: NSFont.preferredFont(forTextStyle: .body)]
         ).size().width
+        if model.prefs.isWatched(result.app) { width += 10 + 6 }
         if model.isRunning(result) { width += 6 + 6 }   // dot + HStack spacing
         let tag = ChannelTag.measuredWidth(for: result.effectiveReleaseChannel)
         if tag > 0 { width += tag + 6 }
@@ -1961,6 +2014,7 @@ private struct AppRow: View {
             Button(action: openInWorkbench) { Text(result.app.name).font(.body) }
                 .buttonStyle(.plain)
                 .help(String(localized: "Show in Window"))
+            if model.prefs.isWatched(result.app) { WatchedAppMark() }
             if model.isRunning(result) {
                 RunningIndicator(size: 6).offset(y: RunningIndicator.opticalNudge)
             }
@@ -2575,5 +2629,15 @@ struct BrewFallbackMenu: View {
                 Text("Kept on Homebrew: another source’s build is signed differently. A newer release is tried again; choose an option to check now.")
             }
         }
+    }
+}
+
+struct WatchedAppMark: View {
+    var body: some View {
+        Image(systemName: "star.fill")
+            .font(.system(size: 9))
+            .frame(width: 10)
+            .foregroundStyle(Color.accentColor)
+            .accessibilityLabel(Text("Watched"))
     }
 }

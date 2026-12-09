@@ -51,6 +51,7 @@ struct WorkbenchWindowView: View {
     /// everything; otherwise rows whose name (or bundle id) contains the query,
     /// case/diacritic-insensitively.
     @State private var searchText = ""
+    @State private var remoteAPTExpanded = true
     /// Which list the sidebar shows. Not persisted: the window always opens on Apps.
     @State private var sidebarTab: SidebarTab = .apps
     /// The tabs whose list has been on screen this visit. The Apps and Rollback
@@ -386,15 +387,17 @@ struct WorkbenchWindowView: View {
 
     var body: some View {
         let lists = sidebarLists
+        let remotePackages = sidebarTab == .remote ? model.remoteLinux.visiblePackages : []
         return NavigationSplitView {
-            sidebar(lists)
+            sidebar(lists, remotePackages: remotePackages)
                 .navigationSplitViewColumnWidth(min: 260, ideal: 280, max: 340)
         } detail: {
             let currentTool = selectedCLITool
             let keptTool = sidebarTab == .cli ? nil : lastCLITool.flatMap(model.cliTools.status)
             ZStack {
                 if sidebarTab == .remote {
-                    RemoteLinuxDetail(model: model.remoteLinux)
+                    RemoteLinuxDetail(model: model.remoteLinux,
+                                      package: remotePackages.first { $0.id == detailSelection })
                 } else if let selected {
                     detail(for: selected)
                         .id(selected.id)
@@ -491,7 +494,9 @@ struct WorkbenchWindowView: View {
             applyRequestedHomebrewCask()
             // The sidebar exists while the refresh runs. Claim focus now so a
             // refresh that finishes during typing leaves the field's editor alone.
-            if searchText.isEmpty { listFocus = shownTab(sidebarLists) }
+            if (sidebarTab == .remote ? model.remoteLinux.searchText : searchText).isEmpty {
+                listFocus = shownTab(sidebarLists)
+            }
             // Every lane decides what an open calls for (`AppListModel.refreshes`):
             // the apps a full check with no data or while TestFlight is still
             // owed a read, otherwise a network-free rescan (`AppsRefreshPolicy`);
@@ -517,7 +522,9 @@ struct WorkbenchWindowView: View {
             // view — so ↑/↓ went dead again after any trip away from the window
             // (measured: AXFocusedUIElement back on the search text field).
             // Skipped mid-search, where the caret is where the user wants it.
-            if searchText.isEmpty { listFocus = shownTab(sidebarLists) }
+            if (sidebarTab == .remote ? model.remoteLinux.searchText : searchText).isEmpty {
+                listFocus = shownTab(sidebarLists)
+            }
             // The lock and the TestFlight tip offer "Grant…" from a mirror of the
             // permission that only the menu's open and the Welcome/Settings polling
             // refresh. Coming back from System Settings is exactly this moment.
@@ -565,10 +572,14 @@ struct WorkbenchWindowView: View {
                !Self.hasSearchEditor(in: window) {
                 listFocus = shownTab(lists)
             }
-            let name = newValue.flatMap { id in
-                id.hasPrefix("/") ? model.results.first { $0.id == id }?.app.name : nil
+            if newValue?.hasPrefix("remote:") == true {
+                Log.changelog.info("perf selection → Remote")
+            } else {
+                let name = newValue.flatMap { id in
+                    id.hasPrefix("/") ? model.results.first { $0.id == id }?.app.name : nil
+                }
+                Log.changelog.info("perf selection → \(name ?? newValue ?? "nil", privacy: .public)")
             }
-            Log.changelog.info("perf selection → \(name ?? newValue ?? "nil", privacy: .public)")
             // Adaptive settle. A fixed 160 ms was shorter than a key REPEAT (~240 ms
             // measured from the perf log while scrubbing), so every press still paid
             // a full detail build — the debounce only ever helped for bursts faster
@@ -804,8 +815,11 @@ struct WorkbenchWindowView: View {
     }
 
     @ViewBuilder
-    private func sidebar(_ lists: SidebarLists) -> some View {
+    private func sidebar(
+        _ lists: SidebarLists, remotePackages: [RemoteLinuxWorkbenchModel.Package]
+    ) -> some View {
         let tab = shownTab(lists)
+        @Bindable var remote = model.remoteLinux
         let showsCategoryBar = tab == .cli || (tab == .apps && appGrouping == .source)
         VStack(spacing: 0) {
             // The whole row picks one layout: one line per tab while every tab fits,
@@ -840,12 +854,11 @@ struct WorkbenchWindowView: View {
             .padding(.horizontal, 10)
             .padding(.top, 8)
 
-            if tab != .remote {
-                AppSearchField(text: $searchText)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 10)
-                    .padding(.bottom, showsCategoryBar ? 4 : 10)
-            }
+            AppSearchField(text: tab == .remote ? $remote.searchText : $searchText,
+                           prompt: tab == .remote ? String(localized: "Search remote packages") : String(localized: "Search apps"))
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, showsCategoryBar ? 4 : 10)
 
             // Every list built so far, the one on screen above the others
             // (`builtTabs`). Each is its own branch, so showing one leaves the
@@ -865,7 +878,9 @@ struct WorkbenchWindowView: View {
                         cliListView(lists)
                     }
                     if tab == .remote {
-                        RemoteLinuxSidebar(model: model.remoteLinux)
+                        RemoteLinuxSidebar(model: model.remoteLinux, packages: remotePackages,
+                                           searchText: remote.searchText, expanded: $remoteAPTExpanded,
+                                           selection: $selection, focus: $listFocus)
                     }
                     if tab == .rollback || builtTabs.contains(.rollback) {
                         VStack(spacing: 0) {
@@ -1095,7 +1110,9 @@ struct WorkbenchWindowView: View {
                     (managerLevelExpanded($0, lists), visibleCLI($0.statuses, in: lists).map(\.toolID.tag))
                 })
         case .remote:
-            return []
+            let remote = model.remoteLinux
+            return remoteAPTExpanded || !SearchMatch.trimmed(remote.searchText).isEmpty
+                ? remote.visiblePackages.map(\.id) : []
         case .rollback:
             return lists.rollbackable.map(\.id)
         }

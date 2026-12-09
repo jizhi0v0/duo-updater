@@ -97,8 +97,7 @@ public struct RemoteLinuxClient: Sendable {
                 executable = SSHSession.quote(path)
                 expected = nil
             case .managed(let manifest):
-                let build = try await selectedBuild(manifest, on: session)
-                try await verifyRemote(build, on: session)
+                let build = try await verifiedBuild(manifest, on: session)
                 executable = build.managedExecutable
                 expected = build
             }
@@ -110,7 +109,8 @@ public struct RemoteLinuxClient: Sendable {
 
     private func read(
         _ operation: LinuxPackageOperation, executable: String, identity: Negotiation,
-        managed: Bool = false, captureWireOutput: Bool = false, on session: SSHSession
+        managed: Bool = false, captureWireOutput: Bool = false, reportChannelRefusal: Bool = false,
+        on session: SSHSession
     ) async throws -> LinuxPackageSnapshot {
         let schema = try identity.capabilities?.schema(for: operation) ?? 1
         let response = LinuxPackageResponse(operation, schema: schema)
@@ -120,12 +120,14 @@ public struct RemoteLinuxClient: Sendable {
             "exec \(executable) \(operation.rawValue) --json\(selector)\(cache)",
             stage: operation.rawValue, output: captureWireOutput ? .capture : .discard,
             stdoutLimit: LinuxPackageResponse.maximumBytes, onOutput: { response.receive($0) })
+        if reportChannelRefusal, SSHSession.ChannelRefused.matches(result) {
+            throw SSHSession.ChannelRefused()
+        }
         try session.requireSuccess(result, stage: operation.rawValue)
         return try response.finish(cli: identity.cli, peer: session.peer, wireOutput: captureWireOutput ? result.standardOutput : nil)
     }
 
-    /// The only entry point that publishes remote bytes. Call it after the user
-    /// has selected Sync for this host and build.
+    /// Publishes remote bytes after the user has selected Sync for this host and build.
     public func sync(_ manifest: LinuxCLIManifest) async throws -> LinuxCLIManifest.Build {
         try await withSession { session in
             let (build, identity) = try await synchronize(manifest, on: session, approval: nil)
@@ -136,13 +138,67 @@ public struct RemoteLinuxClient: Sendable {
         }
     }
 
-    public func syncAndQuery(
-        _ operation: LinuxPackageOperation, manifest: LinuxCLIManifest, approval: LinuxCLISyncRequest
-    ) async throws -> LinuxPackageSnapshot {
+    public func queryManaged(
+        _ operations: [LinuxPackageOperation], manifest: LinuxCLIManifest, approval: LinuxCLISyncRequest?,
+        receive: @escaping @Sendable (LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>) async -> Void
+    ) async throws {
         try await withSession { session in
-            let (build, identity) = try await synchronize(manifest, on: session, approval: approval)
-            return try await read(operation, executable: build.managedExecutable, identity: identity, managed: true, on: session)
+            let build: LinuxCLIManifest.Build
+            let identity: Negotiation
+            if let approval {
+                (build, identity) = try await synchronize(manifest, on: session, approval: approval)
+            } else {
+                build = try await verifiedBuild(manifest, on: session)
+                identity = try await identify(build.managedExecutable, expected: build, on: session)
+            }
+            @Sendable func run(
+                _ operation: LinuxPackageOperation, reportChannelRefusal: Bool
+            ) async -> Result<LinuxPackageSnapshot, any Error> {
+                do {
+                    let snapshot = try await read(operation, executable: build.managedExecutable,
+                                                  identity: identity, managed: true,
+                                                  reportChannelRefusal: reportChannelRefusal, on: session)
+                    return .success(snapshot)
+                } catch {
+                    return .failure(error)
+                }
+            }
+
+            let refused = await withTaskGroup(of: (LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>).self) { group in
+                for operation in operations {
+                    group.addTask { (operation, await run(operation, reportChannelRefusal: operations.count > 1)) }
+                }
+                var refused: [LinuxPackageOperation] = []
+                for await (operation, outcome) in group {
+                    if case .failure(let error) = outcome, error is SSHSession.ChannelRefused {
+                        refused.append(operation)
+                    } else {
+                        await receive(operation, outcome)
+                    }
+                }
+                return refused
+            }
+            // MaxSessions=1 refuses a channel before starting its command. The
+            // server may still be processing the first channel's close when its
+            // mux client exits, so give that exchange time on the same connection.
+            let delays: [Duration] = [.milliseconds(150), .milliseconds(350), .seconds(1)]
+            for operation in refused {
+                for (index, delay) in delays.enumerated() {
+                    try await Task.sleep(for: delay)
+                    let outcome = await run(operation, reportChannelRefusal: index < delays.count - 1)
+                    if case .failure(let error) = outcome, error is SSHSession.ChannelRefused { continue }
+                    await receive(operation, outcome)
+                    break
+                }
+            }
+            try Task.checkCancellation()
         }
+    }
+
+    private func verifiedBuild(_ manifest: LinuxCLIManifest, on session: SSHSession) async throws -> LinuxCLIManifest.Build {
+        let build = try await selectedBuild(manifest, on: session)
+        try await verifyRemote(build, on: session)
+        return build
     }
 
     private func synchronize(
@@ -356,6 +412,15 @@ private extension LinuxSSHIdentity {
 }
 
 private struct SSHSession: Sendable {
+    struct ChannelRefused: Error {
+        static func matches(_ result: ChildProcess.Outcome) -> Bool {
+            result.terminationStatus == 255
+                && String(decoding: result.standardError, as: UTF8.self).hasPrefix(
+                    "mux_client_request_session: session request failed: Session open refused by peer"
+                )
+        }
+    }
+
     let socket: String
     let peer: LinuxSSHIdentity
 

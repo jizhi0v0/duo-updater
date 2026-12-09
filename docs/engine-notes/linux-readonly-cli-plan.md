@@ -156,13 +156,14 @@ E 的系统包写权限和提权代理需另行评审。授予读取权限的旧
 
 ### 接手基线
 
-`121dab278` 已交付顶层 Remote 页签、逐主机查询、显式同步托管 ELF 和 APT 快照缓存。另有一次手动刷新并行查询 Installed 和 Updates 的本地试用改动，已经在两台 Mac 安装，并通过隔离 SSH 验证。该改动仍在本地工作树，本分支上的 D 方案提交只包含计划。接手时先核对工作树中的 [`RemoteLinuxWorkbenchModel.refresh`](../../App/Sources/RemoteLinuxWorkbench.swift) 和 [`RemoteLinuxClient.queryManaged`](../../DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/RemoteLinuxClient.swift)，有原型时沿用其一次认证和握手、各操作完成即发布的流程。后台继续只做 `check`。
+`121dab278` 已交付顶层 Remote 页签、逐主机查询、显式同步托管 ELF 和 APT 快照缓存。D1 已在此基础上交付。后台继续只执行 `check`。
 
-### D1 · 用现有 APT 数据交付分组
+### D1 · 用现有 APT 数据交付分组（已完成）
 
-- 保留 **Remote** 与本机 **CLI** 同级。Remote 默认按软件来源汇总，提供「全部主机」和单主机筛选。每行标明主机，同名条目各自保留。已安装项和更新候选合并在同一列表，候选显示在对应条目上，并沿用 CLI 的更新优先排序、搜索和详情交互。合并时采用来源定义的条目 ID，`check` 返回而当前 `list` 快照尚未包含的候选也可显示。
-- 对照 [`WorkbenchWindowView.cliEntries` 和 `cliListView`](../../App/Sources/WorkbenchWindowView.swift)，复用 [`SidebarList`](../../App/Sources/SidebarList.swift) 和 [`HomebrewGroupHeader`](../../App/Sources/HomebrewGroupHeader.swift) 的折叠、选择和滚动行为。现有 APT 返回已足够交付这一阶段。主机添加、SSH 别名、身份文件、主机身份验证和显式同步放在主机配置，沿用现有设备记录。
-- 刷新所选主机范围，每台主机独立执行和报错。读失败时保留最近成功结果及时间。「未发现更新」要求当前范围内支持检查的来源都已成功完成，且候选总数为零。权限问题、缺索引和暂不支持检查的来源有各自的状态。
+- 工作台的 **Remote** 页签默认显示全部主机的 **APT** 分组，也可筛选单台主机。已安装版本和可用更新同列显示，行标明主机，跨主机同名包各自保留。列表支持搜索，并将可更新条目排在前面。同一轮或较新的 `check` 快照可补充清单中尚未出现的候选。
+- 主机添加、SSH 配置、主机身份验证和显式同步集中在主机配置。手动刷新对范围内的每台主机复用一次 SSH 认证和握手，并行查询 `list` 与 `check`，每项完成后独立发布。
+- 查询失败或取消时保留对应操作最近一次成功的结果。只有当前范围内各主机最近的有效检查结果均完整、候选总数为零时，才显示「未发现更新」。操作步骤见 [Linux CLI 说明](../../LinuxCLI/README.md)。
+- 2026-12-08 的本机与 Mac mini 工作台验收覆盖双 SSH 主机、同名包独立显示、更新优先、搜索、主机筛选和按范围刷新。专项探针验证单主机失败时另一台仍能完成、取消后保留快照，以及 `MaxSessions=1` 下连续 12 次刷新均返回两项结果。
 
 ### D2 · 由远端报告查询来源
 

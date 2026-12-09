@@ -134,10 +134,14 @@ SSH account under `~/.local/share/duo/builds/<ELF SHA-256>/duo`. A different
 build can remain in its own directory for another client. Package commands
 read the device's existing APT data.
 
-In the Mac workbench, open **Remote**, add a device, select **Installed** or
-**Updates**, then click **Refresh**. Confirm **Sync Remote CLI** when the bundled
-build needs to be uploaded. Failed and canceled queries retain the last
-successful result for the device and operation during the app session.
+In the Mac workbench, open **Remote** and add a device in **Configure Hosts**.
+Verify its SSH host key in Terminal, then confirm **Sync Remote CLI** in the
+host configuration if the bundled build needs to be uploaded. The **APT**
+group shows installed versions and available updates together. Choose **All
+Hosts** or an individual host, then click **Refresh** to read the installed
+packages and updates for that scope over one SSH connection per host. Each
+query publishes when it completes. Failed and canceled queries retain their
+last successful result during the app session.
 The app's **Check frequency** also schedules remote **Updates** checks while the
 workbench is closed. **Only when I check** leaves Remote refreshes manual.
 

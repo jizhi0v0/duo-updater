@@ -591,7 +591,8 @@ public enum ChannelBinding {
         case EasydictChannel.bundleID.lowercased():
             return { _, _ in EasydictChannel.resolveCurrent() }
         case com_ethanbills_DockDoor.bundleID.lowercased():
-            return { _, _ in com_ethanbills_DockDoor.resolveCurrent() }
+            return { _, strings in com_ethanbills_DockDoor.resolveCurrent(
+                installedVersion: strings["CFBundleShortVersionString"]) }
         case KuvoCodeChannel.bundleID.lowercased():
             return { _, strings in KuvoCodeChannel.resolveCurrent(bundleStrings: strings) }
         case ForkChannel.bundleID.lowercased():     return { _, _ in ForkChannel.resolveCurrent() }
@@ -731,8 +732,8 @@ public enum ChannelBinding {
         (IINAChannel.bundleID, IINAChannel.resolve(receiveBeta: true)),
         (EasydictChannel.bundleID, EasydictChannel.resolve(includeBeta: false)),
         (EasydictChannel.bundleID, EasydictChannel.resolve(includeBeta: true)),
-        (com_ethanbills_DockDoor.bundleID, com_ethanbills_DockDoor.resolve(preference: "stable")),
-        (com_ethanbills_DockDoor.bundleID, com_ethanbills_DockDoor.resolve(preference: "beta")),
+        (com_ethanbills_DockDoor.bundleID, com_ethanbills_DockDoor.resolve { "stable" }),
+        (com_ethanbills_DockDoor.bundleID, com_ethanbills_DockDoor.resolve { "beta" }),
         (MacMouseFixChannel.bundleID, MacMouseFixChannel.resolve(checkForPrereleases: false)),
         (MacMouseFixChannel.bundleID, MacMouseFixChannel.resolve(checkForPrereleases: true)),
         (VimRChannel.bundleID, VimRChannel.resolve(useSnapshot: false)),

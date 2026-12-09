@@ -137,7 +137,7 @@ enum AuditedUpdateFeeds {
                 feed: dockDoorFeed, publicKey: dockDoorPublicKey,
                 audit: "docs/app-audits/com-ethanbills-DockDoor.md"),
         sparkle("DockDoor Beta", "com.ethanbills.DockDoor", .beta,
-                feed: dockDoorFeed, publicKey: dockDoorPublicKey, channelNames: ["beta"],
+                feed: dockDoorFeed, channelNames: ["beta"], publicKey: dockDoorPublicKey,
                 audit: "docs/app-audits/com-ethanbills-DockDoor.md"),
         sparkle("Scapple", "com.literatureandlatte.scapple", .stable,
                 feed: "https://www.literatureandlatte.com/updates/mac-scapple/scapple.xml",

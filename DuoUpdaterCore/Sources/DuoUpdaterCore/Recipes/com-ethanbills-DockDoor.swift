@@ -25,28 +25,28 @@ enum com_ethanbills_DockDoor {
         ],
         changelogPages: [bundleID: releasePage])
 
-    /// DockDoor defaults to untagged releases and allows the shared feed's
-    /// beta tag after an explicit opt-in in Settings.
-    static func resolve(preference: String?) -> ResolvedChannel {
-        ResolvedChannel(channel: preference == "beta" ? .beta : .stable)
+    /// The setting first shipped in 1.18.4.6-pre1_19. Older copies continue
+    /// to use the untagged feed even if a newer copy saved the Beta preference.
+    static func resolve(
+        installedVersion: String? = nil, preference: () throws -> String?
+    ) rethrows -> ResolvedChannel {
+        if let installedVersion, VersionComparator.isNewer("1.18.4.6-pre1_19", than: installedVersion) {
+            return ResolvedChannel(channel: .stable)
+        }
+        return ResolvedChannel(channel: try preference() == "beta" ? .beta : .stable)
     }
 
-    static func resolveCurrent() -> ResolvedChannel {
-        let preferenceFile = FileManager.default.homeDirectoryForCurrentUser
-            .appending(path: "Library/Preferences/\(bundleID).plist")
+    static func resolveCurrent(installedVersion: String?) -> ResolvedChannel {
         do {
-            if let data = try ChannelBinding.readSmallPreferenceFile(at: preferenceFile, limit: 262_144),
-               try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] == nil {
-                return ResolvedChannel(channel: .undetermined)
+            return try resolve(installedVersion: installedVersion) {
+                let domain = bundleID as CFString
+                guard CFPreferencesAppSynchronize(domain) else {
+                    throw CocoaError(.fileReadUnknown)
+                }
+                return CFPreferencesCopyAppValue(channelKey as CFString, domain) as? String
             }
         } catch {
             return ResolvedChannel(channel: .undetermined)
         }
-
-        let domain = bundleID as CFString
-        guard CFPreferencesAppSynchronize(domain) else {
-            return ResolvedChannel(channel: .undetermined)
-        }
-        return resolve(preference: CFPreferencesCopyAppValue(channelKey as CFString, domain) as? String)
     }
 }

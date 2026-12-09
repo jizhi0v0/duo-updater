@@ -27,10 +27,10 @@ import Testing
         """
         let items = SparkleAppcastParser.parse(Data(appcast.utf8))
 
-        func versions(for preference: String?) -> [String] {
-            let resolved = com_ethanbills_DockDoor.resolve(preference: preference)
+        func versions(for preference: String?, installedVersion: String = "1.42.1") -> [String] {
+            let resolved = com_ethanbills_DockDoor.resolve(installedVersion: installedVersion) { preference }
             let app = InstalledApp(
-                name: "DockDoor", bundleID: bundleID, shortVersion: "1.42.1", buildVersion: "1.42.1",
+                name: "DockDoor", bundleID: bundleID, shortVersion: installedVersion, buildVersion: installedVersion,
                 path: URL(fileURLWithPath: "/Applications/DockDoor.app"), isMASApp: false,
                 sparkleFeedURL: URL(string: "https://dockdoor.kepler.cafe/appcast.xml"),
                 sparkleChannelNames: resolved.sparkleChannelNames,
@@ -43,6 +43,9 @@ import Testing
         #expect(versions(for: "stable") == ["1.42.2"])
         #expect(versions(for: "Beta") == ["1.42.2"])
         #expect(versions(for: "beta") == ["1.42.3b1", "1.42.2"])
+        #expect(versions(for: "beta", installedVersion: "1.18.4") == ["1.42.2"])
+        #expect(versions(for: "beta", installedVersion: "1.18.4.6-pre1_19") == ["1.42.3b1", "1.42.2"])
+        #expect(versions(for: "beta", installedVersion: "1.18.5") == ["1.42.3b1", "1.42.2"])
     }
 
     @Test func notesKeepTheObservedReleaseHeadingsAndTracks() throws {

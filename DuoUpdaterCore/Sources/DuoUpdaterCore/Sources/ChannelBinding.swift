@@ -657,6 +657,9 @@ public enum ChannelBinding {
             return { _, _ in OpenScreenSharingChannel.resolveCurrent() }
         case AirBuildChannel.bundleID.lowercased():
             return { _, _ in AirBuildChannel.resolveCurrent() }
+        case LinearMouseChannel.bundleID.lowercased():
+            return { _, strings in LinearMouseChannel.resolveCurrent(
+                installedVersion: strings["CFBundleShortVersionString"]) }
         case RuntimeViewerChannel.bundleID.lowercased():
             return { feeds, _ in RuntimeViewerChannel.resolveCurrent(bundleFeeds: feeds) }
         case VimRChannel.bundleID.lowercased():    return { _, _ in VimRChannel.resolveCurrent() }

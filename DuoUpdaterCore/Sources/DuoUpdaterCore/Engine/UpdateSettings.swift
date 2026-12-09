@@ -310,6 +310,7 @@ public struct BrewFallbackPolicy: Sendable, Equatable {
         return (cask == "athas" && bundleID == AthasChannel.bundleID)
             || (cask == "pixpin" && bundleID == com_depthpicture_PixPin.bundleID.lowercased())
             || (cask == "easydict" && bundleID == EasydictChannel.bundleID.lowercased())
+            || (cask == "linearmouse" && bundleID == LinearMouseChannel.bundleID.lowercased())
     }
 
     /// The default for an official `auto_updates` cask or a copy that explicitly

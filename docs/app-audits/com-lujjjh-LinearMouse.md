@@ -15,7 +15,7 @@
 
 ## 更新检测与更新日志
 
-feed 的 `sparkle:version` 与样本的 `CFBundleVersion`、`CFBundleShortVersionString` 一致，Beta 带完整的 `-beta.N` 后缀。正常分发的 0.12.0 与 0.13.0，以及 0.13.0-beta.7 与 0.14.0-beta.1 均已用 `channel-verify` 检查。正式轨旧包发现 0.13.0，测试轨旧包发现 0.14.0-beta.1，两轨当前包分别显示最新。以上基础路径在新增偏好绑定前验证。新增绑定令 DuoUpdater 读取用户显式选择的轨道。
+feed 的 `sparkle:version` 与样本的 `CFBundleVersion`、`CFBundleShortVersionString` 一致，Beta 带完整的 `-beta.N` 后缀。正常分发的 0.12.0 与 0.13.0，以及 0.13.0-beta.7 与 0.14.0-beta.1 均已用 `channel-verify` 检查。正式轨旧包发现 0.13.0，测试轨旧包发现 0.14.0-beta.1，两轨当前包分别显示最新。以上基础路径在新增偏好绑定前验证。新增绑定令 DuoUpdater 读取用户显式选择的轨道。 通过 Homebrew 装入的同份官网包也跟随显式启用的 Beta，除非该副本被明确设定只用 Homebrew。
 
 通用 Sparkle 路径解析 feed 自带的分版本 HTML。2026-12-10 实测正式轨 4 个版本条目、Beta 轨 30 个版本条目，首条均保留 New features、Bug fixes、Other changes 等标题。feed 提供整包 DMG，未声明 Sparkle 增量包。
 

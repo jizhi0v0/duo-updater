@@ -19,8 +19,10 @@
 
 Apple Silicon Mac 上，生产 `channel-verify` 检出 0.0.1、0.0.10、2.1.0-beta1 和 2.1.0 可更新到 2.1.1，2.1.1 显示已是最新。正式源显示 36 版结构化日志。用同一验证器的进程内测试输入代替偏好读值，通过官方实包核对两条路径，测试输入仅存在于验证进程。打开测试偏好后，0.0.7 仍走正式源，0.0.8-beta1、0.0.10、2.1.0-beta1 和 2.1.1 走 Beta 源。2.1.0-beta1 关闭测试偏好后回到正式源。Beta 日志显示最近 40 版，两条路径均保留 2.1.1 的 `Updates and bug fixes` 标题。
 
-接入偏好绑定前，签名 CLI 在 Apple Silicon macOS VM 把官网 2.1.0 原地更新到 2.1.1。变更后的原地安装及定向夜扫待验。
+接入偏好绑定前，签名 CLI 在 Apple Silicon macOS VM 把官网 2.1.0 原地更新到 2.1.1。变更后的原地安装待验。
 
 ## 夜扫覆盖
 
 正式与 Beta 的公开目标分别是 `sparkle:com.superhighfives.Pika:stable`、`sparkle:com.superhighfives.Pika:beta`。早期与当前官网副本共享这两个地址、公钥和完整 DMG。偏好绑定目标为 `feed:com.superhighfives.Pika:stable` 和 `feed:com.superhighfives.Pika:beta`，版本说明目标为 `changelog:com.superhighfives.Pika:stable` 和 `changelog:com.superhighfives.Pika:beta`。公开 Beta feed 当前最新是 2.1.1 正式包，目标检查它目前提供的完整包，实际 Beta 样本为 2.1.0-beta1。
+
+基于本接入构建的本地 CLI 实跑两条 feed 和两条日志检查，4 项全部通过。两条安装包监控均实际下载了 2.1.1 DMG，并通过签名和应用身份检查，结果无警告和跳过。

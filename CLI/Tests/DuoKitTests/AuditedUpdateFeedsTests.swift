@@ -242,6 +242,26 @@ import Testing
         #expect(stable.channelNames.isEmpty && beta.channelNames == ["beta"])
     }
 
+    @Test func transmissionMonitorsTheSignedAndLegacyTrustGroups() throws {
+        let bundleID = "org.m0k.transmission"
+        let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == bundleID }
+        #expect(Set(InstallVerify.auditedTargets(only: [bundleID]).map(\.recipeID)) == [
+            "sparkle:org.m0k.transmission:stable",
+            "sparkle:org.m0k.transmission:stable:legacy-dsa",
+            "sparkle:org.m0k.transmission:stable:legacy-http-dsa",
+            "sparkle:org.m0k.transmission:beta:legacy-dsa",
+        ])
+        #expect(Set(entries.map(\.channel)) == [.stable])
+        #expect(Set(entries.compactMap { sparkleDetails($0)?.feed.absoluteString }) == [
+            "https://update.transmissionbt.com/appcast.xml",
+        ])
+        let keyed = try #require(entries.first { $0.usesRecordedSparkleKey })
+        #expect(sparkleDetails(keyed)?.publicKey == "7z50Cf3+j+rhWuwFKn6C5T+SEeZoqoQ3E02Xkj+cyN8=")
+        let legacy = entries.filter { !$0.usesRecordedSparkleKey }
+        #expect(legacy.count == 3)
+        #expect(legacy.allSatisfy { sparkleDetails($0)?.publicKey == nil })
+    }
+
     @Test func scappleInventoryKeepsStableFeedsAndTrustGroupsSeparate() throws {
         let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == "com.literatureandlatte.scapple" }
         #expect(Set(entries.map(\.recipeID)) == [

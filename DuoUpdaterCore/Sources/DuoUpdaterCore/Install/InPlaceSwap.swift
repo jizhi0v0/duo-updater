@@ -923,7 +923,20 @@ public enum InPlaceSwap {
             "{ /bin/test \"$(/usr/bin/codesign -d --verbose=3 \(quotedPath) 2>&1 | /usr/bin/sed -n 's/^CDHash=//p')\" = \(shellQuote($0)) "
                 + "|| { echo \"the staged copy is not the build that was checked\" >&2; false; }; } && "
         } ?? ""
-        return "/usr/bin/codesign --verify --deep --strict --all-architectures \(req)\(quotedPath) && " + pin
+        // Some archives carry FinderInfo that strict codesign rejects. Only
+        // repair that failure, since other FinderInfo can pass the check.
+        // Both paths require strict verification and then the same cdhash pin.
+        let verify = "/usr/bin/codesign --verify --deep --strict --all-architectures \(req)\(quotedPath)"
+        return """
+        { if diagnostic=$(LC_ALL=C \(verify) 2>&1); then :; else
+            case "$diagnostic" in
+                *'resource fork, Finder information, or similar detritus not allowed'*)
+                    /usr/bin/xattr -drs com.apple.FinderInfo \(quotedPath) 2>/dev/null
+                    \(verify) ;;
+                *) /usr/bin/printf '%s\\n' "$diagnostic" >&2; false ;;
+            esac
+        fi; } && \(pin)
+        """
     }
 
     /// The unprivileged whole-bundle exchange — `replace`'s non-elevated route,

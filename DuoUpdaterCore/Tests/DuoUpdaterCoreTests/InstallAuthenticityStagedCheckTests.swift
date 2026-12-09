@@ -15,6 +15,49 @@ import Testing
 ///   not — however late the shell is built.
 @Suite struct InstallAuthenticityStagedCheckTests {
 
+    @Test(arguments: [true, false])
+    func elevatedInstallRemovesFinderInfoOnlyWhenStrictVerificationFails(rejected: Bool) async throws {
+        let dir = try DigestOnlyInstallTests.scratch("gate-finder-info")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let target = try await DigestOnlyInstallTests.makeApp(
+            at: dir.appendingPathComponent("ZZFixture.app"), version: "1.0.0", build: "1",
+            signing: .sealed(identifier: nil))
+        let source = try await DigestOnlyInstallTests.makeApp(
+            at: dir.appendingPathComponent("src/ZZFixture.app"), build: "2",
+            signing: .sealed(identifier: nil))
+        let resource = rejected ? "Contents/Resources/r.txt" : "Contents/Resources"
+        let sourceResource = source.appendingPathComponent(resource)
+        try await SelfSignedCodeSigner.run([
+            "/usr/bin/xattr", "-wx", "com.apple.FinderInfo",
+            "00000000000000000000FFFFFFFF000000000000000000000000000000000000",
+            sourceResource.path,
+        ])
+        try await SelfSignedCodeSigner.run([
+            "/usr/bin/xattr", "-w", "com.duoupdater.fixture", "preserve", sourceResource.path,
+        ])
+        let codesign = try await ChildProcess.run(
+            "/usr/bin/codesign", ["--verify", "--deep", "--strict", source.path],
+            onCancel: .runToCompletion)
+        try #require((codesign.terminationStatus != 0) == rejected)
+        let check = try #require(
+            await InstallAuthenticityDRTests.digestGate(source, over: target, in: dir))
+
+        let shell = InPlaceSwap.privilegedReplacementShell(newApp: source, target: target, requirement: check)
+        let swap = try await ChildProcess.run("/bin/sh", ["-c", shell], onCancel: .runToCompletion)
+        try #require(swap.terminationStatus == 0, "\(String(decoding: swap.standardError, as: UTF8.self))")
+
+        #expect(SignatureVerifier.infoPlist(of: target)["CFBundleVersion"] as? String == "2")
+        let original = try await ChildProcess.run(
+            "/usr/bin/xattr", ["-p", "com.apple.FinderInfo", sourceResource.path], onCancel: .runToCompletion)
+        #expect(original.terminationStatus == 0)
+        let attrs = try await ChildProcess.run(
+            "/usr/bin/xattr", [target.appendingPathComponent(resource).path], onCancel: .runToCompletion)
+        #expect(attrs.terminationStatus == 0)
+        let names = String(decoding: attrs.standardOutput, as: UTF8.self).split(separator: "\n")
+        #expect(names.contains("com.duoupdater.fixture"))
+        #expect(names.contains("com.apple.FinderInfo") == !rejected)
+    }
+
     /// Mutation: have `replace`/`placeBack` derive a requirement when given none
     /// (what 228699a6 did) → no codesign-free shell, and the restore fails.
     @Test func aSignatureInvalidBackupIsRestoredByThePrivilegedShells() async throws {

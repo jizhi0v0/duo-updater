@@ -12,7 +12,7 @@
 ## 更新与日志
 
 - 厂商从 `UserDefaults` 读取字符串 `updateChannel`，默认 Stable，选择 Beta 时允许 `beta` 标签。Duo 读取同一设置。两档均允许无标签的正式发布。[DockDoor 更新器实现](https://github.com/ejbills/DockDoor/blob/1.42.5/DockDoor/Utilities/UpdaterState.swift)
-- 1.18.4 的厂商更新器只接受无标签的正式版。首个带渠道设置的实包为 1.18.4.6-pre1_19，随后 1.18.5 正式版也包含该设置。三组实包的版本字段均与发布标签一致。Duo 按已安装版本应用设置，避免旧副本沿用较新版保存的 Beta 偏好。[1.18.4 更新器](https://github.com/ejbills/DockDoor/blob/1.18.4/DockDoor/Utilities/UpdaterState.swift) · [首个支持偏好的发布](https://github.com/ejbills/DockDoor/releases/tag/1.18.4.6-pre1_19)
+- 1.18.4 的厂商更新器只接受无标签的正式版。首个带渠道设置的实包为 1.18.4.6-pre1_19，随后 1.18.5 正式版也包含该设置。三组实包的版本字段均与发布标签一致。Duo 根据包内版本应用设置，避免旧副本沿用较新版保存的 Beta 偏好。[1.18.4 更新器](https://github.com/ejbills/DockDoor/blob/1.18.4/DockDoor/Utilities/UpdaterState.swift) · [首个支持偏好的发布](https://github.com/ejbills/DockDoor/releases/tag/1.18.4.6-pre1_19)
 - 厂商历史 appcast 同时包含 Beta 1.42.3b1 和正式版 1.42.2。回归用例将其交给生产 Sparkle 选择逻辑，验证只有 Beta 偏好会选中 1.42.3b1。[厂商历史 appcast](https://github.com/ejbills/DockDoor/blob/c58cf6c0ca0d0e35388ac8aa4790c80c5fbccfb8/appcast.xml)
 - 正式版 appcast 指向滚动网页。原生日志读取 GitHub 发布正文，保留厂商分类标题及条目。正式档只显示正式版，Beta 档同时可见两档的历史记录。
 - 抽查的安装包仅包含主 App 与 Sparkle 更新组件。1.42.5 appcast 只有完整 DMG，未提供 delta。

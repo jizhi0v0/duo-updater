@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.5.42] - 2026-12-09
+
+### Aggiunto
+
+- Cerca e installa gli aggiornamenti ufficiali per Mac di TRAE China, CodeBuddy China e Apifox. PixPin ed Easydict seguono il canale stabile o beta selezionato in ciascuna app.
+- Cerca e installa gli aggiornamenti ufficiali per Mac di Tencent Video, Soda Music, iQIYI, Mango TV, Taobao Desktop e Foxmail. Consulta anche le note di rilascio ufficiali per Mac di Tencent Video, iQIYI e Foxmail.
+- Cerca gli aggiornamenti di FinalShell per Apple Silicon e di 360 Extreme Browser Pro 16.x. Apri il sito del produttore per installarli manualmente.
+- Cerca e installa gli aggiornamenti supportati per SmartGit 26.2 e quelli di OnyX per la tua versione di macOS. Leggi le note di rilascio di SmartGit, OnyX 5.1.x e Scapple direttamente in DuoUpdater.
+
+### Modificato
+
+- Workbench mostra i comandi ufficiali da copiare nel Terminale per gli strumenti CLI compatibili, tra cui OpenCode e Multica. Usa il pulsante «Aggiorna» per installare l’archivio direttamente da DuoUpdater.
+
+### Corretto
+
+- Gli aggiornamenti di TaskPaper e balenaEtcher funzionano di nuovo. Little Snitch ora mostra l’ultima versione stabile compatibile con la tua versione di macOS e le relative note di rilascio.
+- Gli aggiornamenti di grandi dimensioni di WPS Office China hanno più tempo per completare la copia dall’immagine disco.
+- Risolto un problema per cui i metadati del Finder potevano causare un errore nella verifica della firma durante gli aggiornamenti che richiedono privilegi di amministratore.
+
 ## [0.5.41] - 2026-12-07
 
 ### Aggiunto

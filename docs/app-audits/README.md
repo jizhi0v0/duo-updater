@@ -544,6 +544,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**KeyCastr**](io-github-keycastr.md) · S+C · 官网正式版与夜间安装包监控 · 2026-12-10
 - [x] [**QLMarkdown**](org-sbarex-QLMarkdown.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
 - [x] [**Syntax Highlight**](org-sbarex-SourceCodeSyntaxHighlight.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**Pika**](com-superhighfives-Pika.md) · `com.superhighfives.Pika` — S+B+C · 官网正式版、Beta 开关与结构化版本说明 · 2026-12-10
 - [x] [**Easydict**](com-izual-Easydict.md) · 通用 Sparkle 正式版与 Beta · 2026-12-08
 - [x] [**Bob**](com-ripperhe-Bob.md) · 历史社区版 Sparkle、现行 App Store · 2026-12-08
 - [x] [**Scapple**](com-literatureandlatte-scapple.md) · `com.literatureandlatte.scapple` — S+C · 官网正式版与结构化发布记录 · 2026-12-08

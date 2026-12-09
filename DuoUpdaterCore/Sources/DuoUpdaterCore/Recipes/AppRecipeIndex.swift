@@ -291,6 +291,7 @@ public enum AppRecipeIndex {
         com_sublimetext_4.set,
         com_super_productivity_app.set,
         com_supercmd_app.set,
+        com_superhighfives_Pika.set,
         com_superlogical_rex.set,
         com_superultra_kiln.set,
         com_surteesstudios_Bartender.set,

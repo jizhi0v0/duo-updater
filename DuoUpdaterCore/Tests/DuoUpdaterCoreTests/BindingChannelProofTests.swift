@@ -33,6 +33,7 @@ import Foundation
             ChannelProofKey("com.nuebling.mac-mouse-fix", .beta),
             ChannelProofKey("com.googlecode.iterm2", .beta),
             ChannelProofKey("com.qvacua.VimR", .preview),
+            ChannelProofKey("com.superhighfives.Pika", .beta),
             ChannelProofKey("com.superlogical.rex", .preview),
             ChannelProofKey("com.superlogical.rex", .nightly),
             ChannelProofKey("pro.betterdisplay.BetterDisplay", .beta),

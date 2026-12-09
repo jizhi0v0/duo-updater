@@ -124,6 +124,7 @@ import Testing
         ("easydict", EasydictChannel.bundleID, "Sparkle"),
         ("linearmouse", LinearMouseChannel.bundleID, "Sparkle"),
         ("dockdoor", com_ethanbills_DockDoor.bundleID, "Sparkle"),
+        ("pika", com_superhighfives_Pika.bundleID, "Sparkle"),
     ])
     func followsTheSelectedBetaUnlessTheUserKeepsHomebrewOnly(
         cask: String, bundleID: String, sourceName: String

@@ -77,6 +77,23 @@ import Testing
         ])
     }
 
+    @Test func linearMouseCatalogPreservesBothTracksAndDeclaredFeedAddresses() {
+        let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == "com.lujjjh.LinearMouse" }
+        #expect(Set(entries.map(\.recipeID)) == [
+            "sparkle:com.lujjjh.LinearMouse:stable",
+            "sparkle:com.lujjjh.LinearMouse:beta",
+            "sparkle:com.lujjjh.LinearMouse:stable:legacy-feed",
+            "sparkle:com.lujjjh.LinearMouse:beta:legacy-feed",
+        ])
+        for entry in entries {
+            let details = sparkleDetails(entry)
+            let host = entry.copyGroup == "legacy-feed" ? "app.linearmouse.org" : "linearmouse.app"
+            #expect(details?.feed == URL(string: "https://\(host)/appcast.xml"))
+            #expect(details?.channelNames == (entry.trackID == "beta" ? ["beta"] : []))
+            #expect(details?.publicKey == nil)
+        }
+    }
+
     @Test func allCatalogURLsArePublicHTTPSWithoutCredentials() {
         for entry in AuditedUpdateFeeds.entries {
             let url: URL?

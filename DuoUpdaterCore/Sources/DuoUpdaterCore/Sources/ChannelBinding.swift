@@ -217,6 +217,7 @@ public enum ChannelBinding {
         OpenScreenSharingChannel.bundleID.lowercased(),
         RuntimeViewerChannel.bundleID.lowercased(),
         AirBuildChannel.bundleID.lowercased(),
+        LinearMouseChannel.bundleID.lowercased(),
         VimRChannel.bundleID.lowercased(),
         TextMateChannel.bundleID.lowercased(),
         MaestroChannel.bundleID.lowercased(),
@@ -734,6 +735,8 @@ public enum ChannelBinding {
         // that do not are handed the same address (see the type).
         (AirBuildChannel.bundleID, AirBuildChannel.resolve(receiveBetaVersions: false)),
         (AirBuildChannel.bundleID, AirBuildChannel.resolve(receiveBetaVersions: true)),
+        (LinearMouseChannel.bundleID, LinearMouseChannel.resolve(betaEnabled: false)),
+        (LinearMouseChannel.bundleID, LinearMouseChannel.resolve(betaEnabled: true)),
         (RuntimeViewerChannel.bundleID, RuntimeViewerChannel.resolve(
             includePrereleases: false, bundleFeeds: RuntimeViewerChannel.declaringBundleFeeds)),
         (RuntimeViewerChannel.bundleID, RuntimeViewerChannel.resolve(

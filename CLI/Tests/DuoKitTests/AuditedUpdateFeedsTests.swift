@@ -213,6 +213,21 @@ import Testing
         #expect(trackGapIDs.count == Set(trackGapIDs).count)
     }
 
+    @Test func dockDoorUsesTheSameSignedFeedForBothPreferences() throws {
+        let bundleID = "com.ethanbills.DockDoor"
+        let targets = InstallVerify.auditedTargets(only: [bundleID])
+        #expect(Set(targets.map(\.recipeID)) == [
+            "sparkle:com.ethanbills.DockDoor:stable",
+            "sparkle:com.ethanbills.DockDoor:beta",
+        ])
+        let stable = try #require(entry(bundleID, trackID: "stable").flatMap(sparkleDetails))
+        let beta = try #require(entry(bundleID, trackID: "beta").flatMap(sparkleDetails))
+        #expect(stable.feed == beta.feed)
+        #expect(stable.publicKey == "ANSWtGdda5j5Jgr53GvK7uE4KLaVs2cNFD8nKWXWrlI=")
+        #expect(stable.publicKey == beta.publicKey)
+        #expect(stable.channelNames.isEmpty && beta.channelNames == ["beta"])
+    }
+
     @Test func scappleInventoryKeepsStableFeedsAndTrustGroupsSeparate() throws {
         let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == "com.literatureandlatte.scapple" }
         #expect(Set(entries.map(\.recipeID)) == [

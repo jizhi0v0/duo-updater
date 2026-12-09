@@ -123,6 +123,7 @@ public enum AppRecipeIndex {
         com_electron_ollama.set,
         com_electron_open_lens.set,
         com_electron_wispr_flow.set,
+        com_ethanbills_DockDoor.set,
         com_etiennelescot_openscreen.set,
         com_eusoft_eudic.set,
         com_exafunction_windsurf.set,

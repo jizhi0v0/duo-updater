@@ -85,6 +85,8 @@ enum AuditedUpdateFeeds {
     }
 
     private static let rogueAmoebaAudit = "docs/app-audits/com-rogueamoeba-airfoil.md"
+    private static let dockDoorFeed = "https://dockdoor.kepler.cafe/appcast.xml"
+    private static let dockDoorPublicKey = "ANSWtGdda5j5Jgr53GvK7uE4KLaVs2cNFD8nKWXWrlI="
     private static let scapplePublicKey = "fJxgXpvu34WTpz58HKEicfnPZdHnGLSX641pr+Jyp3g="
     private static let oneSwitchPublicKey = "z2lwSPpfFZuIZGl/+GHlMOyf7SmeKV0IbVvvs6rF4Xg="
     private static let rogueAmoebaStable: [(name: String, id: String)] = [
@@ -131,6 +133,12 @@ enum AuditedUpdateFeeds {
         sparkle("LinearMouse Beta (legacy feed)", "com.lujjjh.LinearMouse", .beta,
                 feed: "https://app.linearmouse.org/appcast.xml", channelNames: ["beta"],
                 copyGroup: "legacy-feed", audit: "docs/app-audits/com-lujjjh-LinearMouse.md"),
+        sparkle("DockDoor", "com.ethanbills.DockDoor", .stable,
+                feed: dockDoorFeed, publicKey: dockDoorPublicKey,
+                audit: "docs/app-audits/com-ethanbills-DockDoor.md"),
+        sparkle("DockDoor Beta", "com.ethanbills.DockDoor", .beta,
+                feed: dockDoorFeed, publicKey: dockDoorPublicKey, channelNames: ["beta"],
+                audit: "docs/app-audits/com-ethanbills-DockDoor.md"),
         sparkle("Scapple", "com.literatureandlatte.scapple", .stable,
                 feed: "https://www.literatureandlatte.com/updates/mac-scapple/scapple.xml",
                 publicKey: scapplePublicKey,

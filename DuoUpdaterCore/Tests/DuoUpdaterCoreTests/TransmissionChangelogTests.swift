@@ -12,6 +12,40 @@ import Testing
         #expect(SparkleFeedCatalog.replacement(forBundleID: "com.example.other", declaredFeed: declared) == nil)
     }
 
+    @Test func historicallyUntaggedBetasRequireOptIn() {
+        // Enclosures from appcast.xml at website commit 8ae03f96.
+        let feed = URL(string: "https://update.transmissionbt.com/appcast.xml")!
+        let xml = """
+        <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
+            <item><enclosure url="https://github.com/transmission/transmission/releases/download/4.1.0-beta.5/Transmission-4.1.0-beta.5.dmg" sparkle:version="14718.1.5" sparkle:shortVersionString="4.1.0-beta.5"/></item>
+            <item><enclosure url="https://github.com/transmission/transmission/releases/download/4.0.6/Transmission-4.0.6.dmg" sparkle:version="14718.0.699" sparkle:shortVersionString="4.0.6"/></item>
+            <item><enclosure url="https://github.com/transmission/transmission-releases/raw/master/Transmission-3.00.dmg" sparkle:version="14714.3.0" sparkle:shortVersionString="3.00"/></item>
+        </channel></rss>
+        """
+        let items = SparkleAppcastSource.parsedItems(Data(xml.utf8), feedURL: feed,
+                                                       bundleID: org_m0k_transmission.bundleID)
+        #expect(items.map(\.channel) == ["beta", nil, nil])
+
+        func selectableVersions(installedVersion: String, optIn: Bool) -> [String] {
+            let channel = org_m0k_transmission.resolve(installedVersion: installedVersion) { optIn }.channel
+            let app = InstalledApp(
+                name: "Transmission", bundleID: org_m0k_transmission.bundleID,
+                shortVersion: installedVersion, buildVersion: nil,
+                path: URL(fileURLWithPath: "/Applications/Transmission.app"), isMASApp: false,
+                sparkleFeedURL: feed, releaseChannel: channel, channelIsAuthoritative: true)
+            return SparkleAppcastSource.usableItems(
+                for: app, from: items, osVersion: "15.7", hostArch: .arm64).map(\.comparisonKey)
+        }
+
+        #expect(selectableVersions(installedVersion: "4.0.6", optIn: false) == ["14718.0.699", "14714.3.0"])
+        #expect(selectableVersions(installedVersion: "4.0.6", optIn: true) == [
+            "14718.1.5", "14718.0.699", "14714.3.0",
+        ])
+        #expect(selectableVersions(installedVersion: "2.84", optIn: true).first == "14718.1.5")
+        #expect(selectableVersions(installedVersion: "3.00", optIn: true).first == "14718.0.699")
+        #expect(selectableVersions(installedVersion: "4.0.5", optIn: true).first == "14718.0.699")
+    }
+
     @Test func macOSReleaseHeadingsAndBetaHistoryArePreserved() throws {
         // Trimmed GitHub release bodies from Transmission 4.1.5 and 4.1.0-beta.5.
         let response = #"""

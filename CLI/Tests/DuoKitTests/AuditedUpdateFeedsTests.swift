@@ -249,16 +249,21 @@ import Testing
             "sparkle:org.m0k.transmission:stable",
             "sparkle:org.m0k.transmission:stable:legacy-dsa",
             "sparkle:org.m0k.transmission:stable:legacy-http-dsa",
+            "sparkle:org.m0k.transmission:beta",
             "sparkle:org.m0k.transmission:beta:legacy-dsa",
+            "sparkle:org.m0k.transmission:beta:legacy-http-dsa",
         ])
-        #expect(Set(entries.map(\.channel)) == [.stable])
+        #expect(Set(entries.map(\.channel)) == [.stable, .beta])
         #expect(Set(entries.compactMap { sparkleDetails($0)?.feed.absoluteString }) == [
             "https://update.transmissionbt.com/appcast.xml",
         ])
-        let keyed = try #require(entries.first { $0.usesRecordedSparkleKey })
-        #expect(sparkleDetails(keyed)?.publicKey == "7z50Cf3+j+rhWuwFKn6C5T+SEeZoqoQ3E02Xkj+cyN8=")
+        let keyed = entries.filter(\.usesRecordedSparkleKey)
+        #expect(Set(keyed.map(\.channel)) == [.stable, .beta])
+        #expect(Set(keyed.compactMap { sparkleDetails($0)?.publicKey }) == [
+            "7z50Cf3+j+rhWuwFKn6C5T+SEeZoqoQ3E02Xkj+cyN8=",
+        ])
         let legacy = entries.filter { !$0.usesRecordedSparkleKey }
-        #expect(legacy.count == 3)
+        #expect(legacy.count == 4)
         #expect(legacy.allSatisfy { sparkleDetails($0)?.publicKey == nil })
     }
 

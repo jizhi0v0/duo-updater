@@ -6,6 +6,8 @@
 
 - Awesome Mac 收录的原生 macOS 客户端由官网链接到 GitHub Releases。Homebrew 的 `transmission` cask 使用同一官方 DMG，并声明 `auto_updates true`。 [Awesome Mac](https://github.com/jaywcjlove/awesome-mac) · [Transmission 下载页](https://transmissionbt.com/download)
 - 正式版和公开 Beta 实包使用 `org.m0k.transmission`。4.0.0-beta.3、4.1.0-beta.2、4.1.0-beta.5 的版本字段包含 Beta 标记，清单地址与正式版相同。当前清单只有无标签的正式版本，旧 Beta 可以升级到正式版。 [包内 Sparkle 清单](https://update.transmissionbt.com/appcast.xml)
+- 厂商在 2.x 通过 `AutoUpdateBeta` 选择 Sparkle 的 Beta 标签。3.00 至 4.0.5 的选项处理为空操作，4.0.6 恢复按同一偏好筛选预发布。Duo 读取这个设置，并从清单中的新版构建号识别预发布。历史正式版的三段旧构建号保持原渠道。 [4.0.5 设置处理](https://github.com/transmission/transmission/blob/4.0.5/macosx/PrefsController.mm) · [4.0.6 版本比较器](https://github.com/transmission/transmission/blob/4.0.6/macosx/VersionComparator.mm)
+- 官网页面的历史清单曾发布没有 Sparkle 渠道标签的 4.1.0-beta.5。这份清单同时提供 4.0.6 正式版和 4.1.0-beta.5。 [历史厂商清单](https://github.com/transmission/transmission.github.io/blob/8ae03f9650e4138c962255ee172c75cccaf1aeea/appcast.xml)
 - 官网单列 Jenkins Nightlies。构建 10023 的通用 DMG 带有 `4.1.0-beta.5` 与 commit `a3202cbe47`，签名为 ad-hoc，Team 为空。它声明相同 Sparkle 清单，仅携带 DSA 公钥。生产检测返回正式版 4.1.5。基于 Jenkins 编号或 commit 的快照升级缺少独立的 Sparkle 清单与可信安装包，Duo 的无 Team 安装路径需要 EdDSA 更新公钥。 [Jenkins 构建 10023](https://build.transmissionbt.com/job/trunk-mac/10023/)
 
 ## 包签名与安装
@@ -17,11 +19,13 @@
 
 ## 发布记录
 
-- Sparkle 的正式版摘要页链接到同一版本的 GitHub 正文。Duo 读取完整发布历史，保留厂商的安全修复、各平台与 macOS 客户端等分节。正式版只显示正式发布，公开 Beta 则同时显示 Beta 和可升级到的正式发布。 [厂商摘要页](https://transmissionbt.com/appcast/releasenotes.html) · [发布记录](https://github.com/transmission/transmission/releases)
+- Sparkle 的正式版摘要页链接到同一版本的 GitHub 正文。Duo 读取完整发布历史，保留厂商的安全修复、各平台与 macOS 客户端等分节。正式偏好只显示正式发布，Beta 偏好同时显示 Beta 和可升级到的正式发布。 [厂商摘要页](https://transmissionbt.com/appcast/releasenotes.html) · [发布记录](https://github.com/transmission/transmission/releases)
 
 ## 夜扫覆盖
 
-- `sparkle:org.m0k.transmission:stable` 检查当前 EdDSA 组，`sparkle:org.m0k.transmission:stable:legacy-dsa` 检查旧 DSA 正式版组，`sparkle:org.m0k.transmission:stable:legacy-http-dsa` 检查声明旧 HTTP 清单的 DSA 组，`sparkle:org.m0k.transmission:beta:legacy-dsa` 检查旧 DSA Beta 升级到正式版的组。对应 feed sweep 的 ID 带 `install:` 前缀。
+- 当前 EdDSA 组使用 `sparkle:org.m0k.transmission:stable` 与 `sparkle:org.m0k.transmission:beta`。
+- 旧 DSA 组使用 `sparkle:org.m0k.transmission:stable:legacy-dsa` 与 `sparkle:org.m0k.transmission:beta:legacy-dsa`。
+- 旧 HTTP 与 DSA 组使用 `sparkle:org.m0k.transmission:stable:legacy-http-dsa` 与 `sparkle:org.m0k.transmission:beta:legacy-http-dsa`。对应 feed sweep 的 ID 带 `install:` 前缀。
 - 旧 DSA 组使用同一 HTTPS 清单和 Developer ID 验证方式。当前 EdDSA 组额外使用从正式包读出的公钥校验。`feed:org.m0k.transmission` 检查旧 HTTP 地址的替代清单。Jenkins 快照与 2.42 无签名身份的副本作为各自的缺口记录。
 - 结构化发布记录通过 `changelog:org.m0k.transmission:stable`、`changelog:org.m0k.transmission:beta` 检查。在线夜扫与签名 CLI 安装验收结果在接入 PR 中记录。
 
@@ -30,5 +34,6 @@
 - 接入前使用 Apple Silicon 实机上的生产 `channel-verify` 读取 4.1.3 与 4.1.5。旧版显示可更新至 4.1.5，新版显示已是最新。发布记录显示厂商网页。
 - 4.1.4、4.0.6、3.00、2.94 和三个签名 Beta 样本探测同一清单。记录按包内版本、构建号及签名组区分。
 - 现有 Sparkle 路径在 Apple Silicon macOS VM 中用签名 Release CLI 完成 4.1.3 至 4.1.5 的原地升级，安装结果为 `complete`。这个预检先于发布记录与旧 HTTP 清单改动。
-- 加入发行记录后，4.1.3 和 4.1.5 的原生面板解析出 32 个正式版本。4.1.5 保留了 `Security`、`All Platforms`、`macOS Client` 等分节。签名 4.1.0-beta.5 仍由同一清单检测到 4.1.5，Beta 面板同时解析 40 条正式与 Beta 记录。
+- 加入发行记录后，4.1.3 和 4.1.5 的原生面板解析出 32 个正式版本。4.1.5 保留了 `Security`、`All Platforms`、`macOS Client` 等分节。签名 4.1.0-beta.5 仍由同一清单检测到 4.1.5。Beta 偏好的发布记录解析出 40 个版本。
 - 接入的生产检测在 2.84 真包中将声明的 HTTP 清单替换为 HTTPS，并从 Sparkle 返回 4.1.5。
+- 历史清单在生产解析器中回放。4.0.6 关闭 Beta 时选中正式版 4.0.6，开启时选中 4.1.0-beta.5。2.84 可跟随 Beta，3.00 与 4.0.5 在同一偏好输入下仍选中正式版。

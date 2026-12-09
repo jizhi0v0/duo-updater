@@ -1726,15 +1726,17 @@
     },
     "install:sparkle:com.colliderli.iina:beta" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-09T03:52:22Z",
+      "sweepsSinceComment" : 1
     },
     "install:sparkle:com.colliderli.iina:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-09T03:52:22Z",
+      "sweepsSinceComment" : 1
     },
     "install:sparkle:com.daisydiskapp.DaisyDiskStandAlone:stable" : {
       "consecutiveActionable" : 0,
@@ -1846,21 +1848,24 @@
     },
     "install:sparkle:com.literatureandlatte.scapple:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-09T03:52:22Z",
+      "sweepsSinceComment" : 1
     },
     "install:sparkle:com.literatureandlatte.scapple:stable:legacy-dsa" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-09T03:52:22Z",
+      "sweepsSinceComment" : 1
     },
     "install:sparkle:com.literatureandlatte.scapple:stable:legacy-feed" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-09T03:52:22Z",
+      "sweepsSinceComment" : 1
     },
     "install:sparkle:com.loon.Loon:stable" : {
       "consecutiveActionable" : 0,
@@ -1894,9 +1899,10 @@
     },
     "install:sparkle:com.panic.Transmit:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-09T03:52:22Z",
+      "sweepsSinceComment" : 1
     },
     "install:sparkle:com.prakashjoshipax.VoiceInk:stable" : {
       "consecutiveActionable" : 0,
@@ -2271,14 +2277,14 @@
       "sweepsSinceComment" : 0
     },
     "install:vendor:app.getmoshi.desktop.tauri:stable" : {
-      "consecutiveActionable" : 57,
+      "consecutiveActionable" : 58,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 1167,
       "lastCommentedAt" : "2026-12-06T15:34:35Z",
       "lastSignature" : "inventoryEntryMissing: a previously trac",
       "previousSignature" : "inventoryEntryMissing: a previously trac",
-      "sweepsSinceComment" : 5
+      "sweepsSinceComment" : 6
     },
     "install:vendor:app.getmoshi.desktop:stable" : {
       "consecutiveActionable" : 0,
@@ -2354,10 +2360,9 @@
     },
     "install:vendor:com.alicloud.smartdrive:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 1,
+      "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
-      "infraSince" : "2026-12-08T06:45:22Z",
-      "sweepsSinceComment" : 1
+      "sweepsSinceComment" : 0
     },
     "install:vendor:com.aliyun.lingma.ide:stable" : {
       "consecutiveActionable" : 0,
@@ -3605,9 +3610,10 @@
     },
     "install:vendor:org.gimp.gimp:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-09T03:52:22Z",
+      "sweepsSinceComment" : 1
     },
     "install:vendor:org.gnome.Meld:stable" : {
       "consecutiveActionable" : 0,
@@ -3779,5 +3785,5 @@
     }
   },
   "schemaVersion" : 1,
-  "updatedAt" : "2026-12-08T18:12:12Z"
+  "updatedAt" : "2026-12-09T03:52:27Z"
 }

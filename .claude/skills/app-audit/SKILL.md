@@ -285,9 +285,10 @@ concrete evidence (not assumptions):
    within the 300s `ditto` unpack budget.
 9. **One-click verification on final head:** for a new or changed one-click
    route, record separate closed-app and running-app results using the
-   [VM SOP](references/vm-verification.md). Use the actual GUI Update action
-   for the running round when the changed route is offered there. For
-   packages that restart a service, include upgrade-time process evidence.
+   [VM SOP](references/vm-verification.md). For changes to a Workbench install
+   path, verify the automatic relaunch preference with Update and record who
+   reopened the app. For packages that restart a service, include upgrade-time
+   process evidence.
    Also record `duo verify` and `duo verify-install --full` results. If a
    required round is missing or fails, keep `needs-real-machine` and leave
    the PR open. Detection-only and changelog-only changes do not need an

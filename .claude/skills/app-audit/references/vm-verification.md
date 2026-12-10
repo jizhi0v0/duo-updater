@@ -69,15 +69,47 @@ Ask before entering credentials, licences, or deleting unrelated user data.
 2. Use a running fixture with no staged vendor update for the install round.
    When necessary, use the app's supported preference to pause automatic
    downloads, then restore it after the run. For a route offered in Workbench,
-   click **Update** there. Record the relaunch preference and use Workbench's
-   **Relaunch** action if the route offers it after the install. For a CLI-only
-   route, use its install and restart commands. Observe prompts, errors and
-   exit/relaunch behavior from installation through the first healthy launch.
+   click **Update** there. Check the relaunch preference against the expected
+   behavior below before clicking **Relaunch** or starting the app yourself.
+   For a CLI-only route, use its install and restart commands. Observe prompts,
+   errors and exit/relaunch behavior through the first healthy launch.
 3. If the route permits updating a running app, confirm the old process exited
    and the new PID runs the updated build. Verify the affected function or
    connection to the updated service. For a route intentionally gated on manual
    quit, verify the expected refusal and unchanged app/process state, then
    quit and finish the upgrade through the same entry point.
+
+#### Workbench Update and the automatic relaunch preference
+
+For a new or changed Workbench install path, test **Relaunch updated apps
+automatically** with a running app both enabled and disabled. Test the
+closed-app round with it enabled. Use the actual download and install path,
+including an external installer when that is what Workbench opens. Observe
+the result before any manual launch.
+
+| At Update click | Outcome | Expected action by DuoUpdater |
+| --- | --- | --- |
+| App running, preference enabled | Route completes the update and leaves the app closed | Open the verified updated app once. |
+| App running, preference enabled | Update completes with the old process still running | Request a normal quit and relaunch. If blocked, preserve the available Relaunch action. |
+| App running, preference disabled, or app already closed | Install succeeds | Leave reopening to the user or the vendor installer. |
+| Any state | Install cancelled or failed | Skip the post-success relaunch. Recovery after a quit already requested by DuoUpdater follows the route's failure handling. |
+| Any state | Vendor has already started the updated app | Leave that process running without sending another launch or quit request. |
+
+For a route that deliberately requires a separate user quit before the
+update, verify the guard and treat the subsequent Update click as a
+closed-app start. A manual **Relaunch** click is a separate action from
+automatic relaunch. A vendor installer may open the app on its own even
+when the preference is disabled or the app started closed. Record who
+initiated the launch, or report unknown if the evidence cannot establish it.
+Use updater/installer logs and app build and PID transitions to distinguish
+the cases.
+
+Record the preference, initial app state, install result, observed launcher
+and pass/fail. If Update succeeds with the app initially running and the
+preference enabled, having to open the app manually is a failed relaunch
+case. Keep `needs-real-machine` when a required case fails or cannot be
+verified. Record any intentional exception with user approval and explain
+its effect in the user-facing update flow.
 
 #### Vendor self-updater staging
 

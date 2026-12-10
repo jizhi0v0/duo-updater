@@ -7,8 +7,8 @@
 ### 新增
 
 - 可在工作台或選單列為 App 加上星號。星號標記的 App 會排在清單頂端，並優先顯示於更新通知。
-- 可檢查 Hammerspoon、KeyCastr、QLMarkdown、Syntax Highlight、Crisp、Hyperkey、妙言、Petrichor、Reminders MenuBar 和 Spokenly 的官方更新。支援的版本可直接更新，Hammerspoon 和 KeyCastr 的版本說明可在 DuoUpdater 中查看。
-- 可檢查並安裝 MangoDisk、SimpleMind Pro、LobsterAI、Evergarden、Screen Studio、OpenClip 和 Roost 的官方更新。Screen Studio 的 Electron 穩定版和 Native 測試版各自沿用原有管道。
+- 可檢查 Hammerspoon、KeyCastr、QLMarkdown、Syntax Highlight、Crisp、Petrichor 和 Reminders MenuBar 舊版的官方更新。支援的版本可直接更新，Hammerspoon 和 KeyCastr 的版本說明可在 DuoUpdater 中查看。
+- 可檢查並安裝 MangoDisk、SimpleMind Pro、LobsterAI、Evergarden 和 Screen Studio 的官方更新。Screen Studio 的 Electron 穩定版和 Native 測試版各自沿用原有管道。
 - 可檢查 Graff 和 Nano 的 Apple Silicon 獨立命令列版本更新並查看版本說明。支援的獨立安裝可直接更新。
 
 ### 變更

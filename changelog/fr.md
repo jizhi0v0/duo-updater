@@ -7,8 +7,8 @@ Ceci est la traduction de `CHANGELOG.md`. La version anglaise fait autorité. Le
 ### Ajouté
 
 - Marquez vos apps d’une étoile depuis l’espace de travail ou la barre des menus pour les garder en tête de liste et leur donner la priorité dans les notifications de mise à jour.
-- Recherchez les mises à jour officielles de Hammerspoon, KeyCastr, QLMarkdown, Syntax Highlight, Crisp, Hyperkey, MiaoYan, Petrichor, Reminders MenuBar et Spokenly. Mettez à jour directement les installations compatibles et consultez les notes de Hammerspoon et KeyCastr dans DuoUpdater.
-- Recherchez et installez les mises à jour officielles des installations compatibles de MangoDisk, SimpleMind Pro, LobsterAI, Evergarden, Screen Studio, OpenClip et Roost. Screen Studio conserve des canaux distincts pour Electron stable et Native bêta.
+- Recherchez les mises à jour officielles des anciennes versions de Hammerspoon, KeyCastr, QLMarkdown, Syntax Highlight, Crisp, Petrichor et Reminders MenuBar. Mettez à jour directement les installations compatibles et consultez les notes de Hammerspoon et KeyCastr dans DuoUpdater.
+- Recherchez et installez les mises à jour officielles des installations compatibles de MangoDisk, SimpleMind Pro, LobsterAI, Evergarden et Screen Studio. Screen Studio conserve des canaux distincts pour Electron stable et Native bêta.
 - Recherchez les mises à jour et consultez les notes des versions autonomes de Graff et Nano pour Apple Silicon. Mettez à jour directement les installations autonomes compatibles.
 
 ### Modifié

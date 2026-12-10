@@ -7,8 +7,8 @@ Esta é a tradução para o português do Brasil do arquivo CHANGELOG.md. A vers
 ### Adicionado
 
 - Marque apps com uma estrela na área de trabalho ou na barra de menus para mantê-los no topo da lista e dar prioridade a eles nos avisos de atualização.
-- Confira atualizações oficiais do Hammerspoon, KeyCastr, QLMarkdown, Syntax Highlight, Crisp, Hyperkey, MiaoYan, Petrichor, Reminders MenuBar e Spokenly. Atualize instalações compatíveis diretamente e leia as notas do Hammerspoon e do KeyCastr no DuoUpdater.
-- Confira e instale atualizações oficiais para instalações compatíveis do MangoDisk, SimpleMind Pro, LobsterAI, Evergarden, Screen Studio, OpenClip e Roost. O Screen Studio mantém separados os canais Electron estável e Native beta.
+- Confira atualizações oficiais para versões antigas do Hammerspoon, KeyCastr, QLMarkdown, Syntax Highlight, Crisp, Petrichor e Reminders MenuBar. Atualize instalações compatíveis diretamente e leia as notas do Hammerspoon e do KeyCastr no DuoUpdater.
+- Confira e instale atualizações oficiais para instalações compatíveis do MangoDisk, SimpleMind Pro, LobsterAI, Evergarden e Screen Studio. O Screen Studio mantém separados os canais Electron estável e Native beta.
 - Confira atualizações e leia as notas das versões independentes do Graff e do Nano para Apple Silicon. Atualize instalações independentes compatíveis diretamente.
 
 ### Alterado

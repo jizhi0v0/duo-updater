@@ -7,8 +7,8 @@
 ### 追加
 
 - ワークベンチやメニューバーでアプリにスターを付けると、一覧の先頭に表示され、アップデート通知でも優先されます。
-- Hammerspoon、KeyCastr、QLMarkdown、Syntax Highlight、Crisp、Hyperkey、MiaoYan、Petrichor、Reminders MenuBar、Spokenly の公式アップデートを確認できます。対応するインストールを直接更新でき、Hammerspoon と KeyCastr のリリースノートを DuoUpdater で読めます。
-- 対応する MangoDisk、SimpleMind Pro、LobsterAI、Evergarden、Screen Studio、OpenClip、Roost の公式アップデートを確認してインストールできます。Screen Studio は Electron 安定版と Native ベータ版を別々のチャンネルで更新します。
+- Hammerspoon、KeyCastr、QLMarkdown、Syntax Highlight、Crisp、Petrichor、Reminders MenuBar の旧バージョンの公式アップデートを確認できます。対応するインストールを直接更新でき、Hammerspoon と KeyCastr のリリースノートを DuoUpdater で読めます。
+- 対応する MangoDisk、SimpleMind Pro、LobsterAI、Evergarden、Screen Studio の公式アップデートを確認してインストールできます。Screen Studio は Electron 安定版と Native ベータ版を別々のチャンネルで更新します。
 - Apple Silicon 向けのスタンドアロン版 Graff と Nano のアップデートを確認し、リリースノートを読めます。対応するスタンドアロン版は直接更新できます。
 
 ### 変更

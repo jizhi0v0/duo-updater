@@ -30,8 +30,8 @@ Keep already published entries in their original wording.
 ### Added
 
 - Star apps from the Workbench or menu bar to keep them at the top and prioritize them in update notifications.
-- Check for official updates to Hammerspoon, KeyCastr, QLMarkdown, Syntax Highlight, Crisp, Hyperkey, MiaoYan, Petrichor, Reminders MenuBar, and Spokenly. Update supported copies directly, and read Hammerspoon and KeyCastr release notes in DuoUpdater.
-- Check for and install official updates for MangoDisk, SimpleMind Pro, LobsterAI, Evergarden, Screen Studio, OpenClip, and Roost on supported copies. Screen Studio keeps its Electron Stable and Native Beta tracks separate.
+- Check for official updates to older copies of Hammerspoon, KeyCastr, QLMarkdown, Syntax Highlight, Crisp, Petrichor, and Reminders MenuBar. Update supported copies directly, and read Hammerspoon and KeyCastr release notes in DuoUpdater.
+- Check for and install official updates for MangoDisk, SimpleMind Pro, LobsterAI, Evergarden, and Screen Studio on supported copies. Screen Studio keeps its Electron Stable and Native Beta tracks separate.
 - Check for updates and read release notes for standalone Apple Silicon builds of Graff and Nano. Update supported standalone installations directly.
 
 ### Changed

@@ -7,8 +7,8 @@ Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce 
 ### Eklenenler
 
 - Uygulamaları Çalışma Alanı veya menü çubuğundan yıldızlayarak listenin başında tutun ve güncelleme bildirimlerinde onlara öncelik verin.
-- Hammerspoon, KeyCastr, QLMarkdown, Syntax Highlight, Crisp, Hyperkey, MiaoYan, Petrichor, Reminders MenuBar ve Spokenly için resmî güncellemeleri denetleyin. Desteklenen kurulumları doğrudan güncelleyin ve Hammerspoon ile KeyCastr sürüm notlarını DuoUpdater’da okuyun.
-- MangoDisk, SimpleMind Pro, LobsterAI, Evergarden, Screen Studio, OpenClip ve Roost’un desteklenen kurulumları için resmî güncellemeleri denetleyip yükleyin. Screen Studio’nun Electron kararlı ve Native beta kanalları ayrı kalır.
+- Hammerspoon, KeyCastr, QLMarkdown, Syntax Highlight, Crisp, Petrichor ve Reminders MenuBar’ın eski sürümleri için resmî güncellemeleri denetleyin. Desteklenen kurulumları doğrudan güncelleyin ve Hammerspoon ile KeyCastr sürüm notlarını DuoUpdater’da okuyun.
+- MangoDisk, SimpleMind Pro, LobsterAI, Evergarden ve Screen Studio’nun desteklenen kurulumları için resmî güncellemeleri denetleyip yükleyin. Screen Studio’nun Electron kararlı ve Native beta kanalları ayrı kalır.
 - Graff ve Nano’nun bağımsız Apple Silicon sürümleri için güncellemeleri denetleyin ve sürüm notlarını okuyun. Desteklenen bağımsız kurulumları doğrudan güncelleyin.
 
 ### Değişenler

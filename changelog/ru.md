@@ -7,8 +7,8 @@
 ### Добавлено
 
 - Отмечайте приложения звёздочкой в рабочей области или строке меню, чтобы они оставались вверху списка и получали приоритет в уведомлениях об обновлениях.
-- Проверяйте официальные обновления Hammerspoon, KeyCastr, QLMarkdown, Syntax Highlight, Crisp, Hyperkey, MiaoYan, Petrichor, Reminders MenuBar и Spokenly. Поддерживаемые установки можно обновлять напрямую, а примечания к выпускам Hammerspoon и KeyCastr доступны в DuoUpdater.
-- Проверяйте и устанавливайте официальные обновления для поддерживаемых установок MangoDisk, SimpleMind Pro, LobsterAI, Evergarden, Screen Studio, OpenClip и Roost. Стабильные версии Electron и бета-версии Native у Screen Studio остаются в отдельных каналах.
+- Проверяйте официальные обновления для старых версий Hammerspoon, KeyCastr, QLMarkdown, Syntax Highlight, Crisp, Petrichor и Reminders MenuBar. Поддерживаемые установки можно обновлять напрямую, а примечания к выпускам Hammerspoon и KeyCastr доступны в DuoUpdater.
+- Проверяйте и устанавливайте официальные обновления для поддерживаемых установок MangoDisk, SimpleMind Pro, LobsterAI, Evergarden и Screen Studio. Стабильные версии Electron и бета-версии Native у Screen Studio остаются в отдельных каналах.
 - Проверяйте обновления и читайте примечания к выпускам автономных версий Graff и Nano для Apple Silicon. Поддерживаемые автономные установки можно обновлять напрямую.
 
 ### Изменено

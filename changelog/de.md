@@ -7,8 +7,8 @@ Dies ist eine deutsche Übersetzung von `CHANGELOG.md`. Die englische Fassung is
 ### Hinzugefügt
 
 - Markiere Apps in der Workbench oder Menüleiste mit einem Stern. Sie stehen oben in der Liste und erhalten Vorrang in Update-Hinweisen.
-- Suche nach offiziellen Updates für Hammerspoon, KeyCastr, QLMarkdown, Syntax Highlight, Crisp, Hyperkey, MiaoYan, Petrichor, Reminders MenuBar und Spokenly. Unterstützte Installationen lassen sich direkt aktualisieren. Die Versionshinweise für Hammerspoon und KeyCastr sind in DuoUpdater verfügbar.
-- Suche und installiere offizielle Updates für unterstützte Installationen von MangoDisk, SimpleMind Pro, LobsterAI, Evergarden, Screen Studio, OpenClip und Roost. Screen Studio verwendet weiterhin getrennte Kanäle für Electron Stable und Native Beta.
+- Suche nach offiziellen Updates für ältere Installationen von Hammerspoon, KeyCastr, QLMarkdown, Syntax Highlight, Crisp, Petrichor und Reminders MenuBar. Unterstützte Installationen lassen sich direkt aktualisieren. Die Versionshinweise für Hammerspoon und KeyCastr sind in DuoUpdater verfügbar.
+- Suche und installiere offizielle Updates für unterstützte Installationen von MangoDisk, SimpleMind Pro, LobsterAI, Evergarden und Screen Studio. Screen Studio verwendet weiterhin getrennte Kanäle für Electron Stable und Native Beta.
 - Suche nach Updates und lies die Versionshinweise für eigenständige Apple-Silicon-Versionen von Graff und Nano. Unterstützte Installationen lassen sich direkt aktualisieren.
 
 ### Geändert

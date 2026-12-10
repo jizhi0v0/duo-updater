@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.5.43] - 2026-12-10
+
+### Added
+
+- Star apps from the Workbench or menu bar to keep them at the top and prioritize them in update notifications.
+- Check for official updates to older copies of Hammerspoon, KeyCastr, QLMarkdown, Syntax Highlight, Crisp, Petrichor, and Reminders MenuBar. Update supported copies directly, and read Hammerspoon and KeyCastr release notes in DuoUpdater.
+- Check for and install official updates for MangoDisk, SimpleMind Pro, LobsterAI, Evergarden, and Screen Studio on supported copies. Screen Studio keeps its Electron Stable and Native Beta tracks separate.
+- Check for updates and read release notes for standalone Apple Silicon builds of Graff and Nano. Update supported standalone installations directly.
+
+### Changed
+
+- DuoUpdater follows the Stable or Beta preference in supported copies of DockDoor, LinearMouse, Pika, and Transmission, and shows release notes for the selected track.
+
+### Fixed
+
+- Homebrew fallback checks preserve the installed cask's channel, including unversioned Nightly casks such as kitty@nightly.
+- AgentsView updates work again across its Developer ID change. Older LinearMouse, FineTune, Pika, and Transmission copies can find official updates again.
+- PPSSPP release notes show the detailed changes again.
+
 ## [0.5.42] - 2026-12-09
 
 ### Added

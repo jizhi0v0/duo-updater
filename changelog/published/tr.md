@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.5.43] - 2026-12-10
+
+### Eklenenler
+
+- Uygulamaları Çalışma Alanı veya menü çubuğundan yıldızlayarak listenin başında tutun ve güncelleme bildirimlerinde onlara öncelik verin.
+- Hammerspoon, KeyCastr, QLMarkdown, Syntax Highlight, Crisp, Petrichor ve Reminders MenuBar’ın eski sürümleri için resmî güncellemeleri denetleyin. Desteklenen kurulumları doğrudan güncelleyin ve Hammerspoon ile KeyCastr sürüm notlarını DuoUpdater’da okuyun.
+- MangoDisk, SimpleMind Pro, LobsterAI, Evergarden ve Screen Studio’nun desteklenen kurulumları için resmî güncellemeleri denetleyip yükleyin. Screen Studio’nun Electron kararlı ve Native beta kanalları ayrı kalır.
+- Graff ve Nano’nun bağımsız Apple Silicon sürümleri için güncellemeleri denetleyin ve sürüm notlarını okuyun. Desteklenen bağımsız kurulumları doğrudan güncelleyin.
+
+### Değişenler
+
+- DuoUpdater, DockDoor, LinearMouse, Pika ve Transmission’ın desteklenen sürümlerinde kararlı veya beta kanal tercihini izler ve seçilen kanalın sürüm notlarını gösterir.
+
+### Düzeltmeler
+
+- Homebrew üzerinden yapılan alternatif denetimler, kitty@nightly gibi sürüm numarası olmayan Nightly cask’ler dahil olmak üzere kurulu cask’in kanalını korur.
+- AgentsView, Developer ID değişikliğinden sonra yeniden güncellenebiliyor. LinearMouse, FineTune, Pika ve Transmission’ın eski sürümleri resmî güncellemeleri yeniden bulabiliyor.
+- PPSSPP sürüm notları ayrıntılı değişiklikleri yeniden gösteriyor.
+
 ## [0.5.42] - 2026-12-09
 
 ### Eklenenler

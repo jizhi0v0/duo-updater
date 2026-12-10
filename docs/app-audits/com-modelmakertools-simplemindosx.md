@@ -27,12 +27,14 @@ Homebrew 的 `simplemind` cask 安装官网 DMG，登记 `auto_updates`。Duo �
 
 ## 夜扫覆盖
 
-同一注册表自动枚举 `vendor:com.modelmakertools.simplemindosx:stable` 作为版本源与完整安装包检查目标。`changelog:com.modelmakertools.simplemindosx:-` 检查 Mac 逐版日志。运行 `duo verify --only com.modelmakertools.simplemindosx` 与 `duo verify-install --only com.modelmakertools.simplemindosx`。试用版和 App Store 发行不属于这个 DMG 监控目标。
+同一注册表自动枚举 `vendor:com.modelmakertools.simplemindosx:stable` 作为版本源与完整安装包检查目标。`changelog:com.modelmakertools.simplemindosx:-` 检查 Mac 逐版日志。运行 `duo verify --only com.modelmakertools.simplemindosx` 与 `duo verify-install --only com.modelmakertools.simplemindosx`。2026-12-10 VM 的版本、日志、日志覆盖和完整安装包检查均通过。DMG 为 17,975,808 字节，通用架构和签名身份符合预期。厂商单独提供 30 天试用版，试用版有独立下载页、包名和 Bundle ID。此处的规则及夜扫目标覆盖官网完整授权版。
 
 ## 历史与实测
 
 2026-12-10 直接检查厂商的 2.7.0、2.10.2 与 2.10.3 完整版。各包的构建号分别为 `2.7.3117`、`2.10.3416` 和 `2.10.3430`，同一签名 Team，严格签名及 Gatekeeper 公证均通过。2.7.0 使用与当前版相同的 Bundle ID，兼容 macOS 10.13 起，支持 Apple Silicon。
 
 [厂商 2.0 发布公告](https://simplemind.eu/blog/6749-2/) 说明 2.0 对全部已有客户免费。[2022 年 Homebrew cask](https://github.com/Homebrew/homebrew-cask/blob/cbaad008add1880cbf0e67c6373108058d27ac80/Casks/simplemind.rb) 记录的 1.32.1 厂商包已退役，原主机跳到 HTML，原始路径返回 404。本轮取得的最早直接版实包是 2.7.0，1.x 换包实测待有可复验的合法归档。
+
+2026-12-10 在 Apple Silicon macOS 27.2 VM 使用签名 Release CLI。2.7.0 和 2.10.2 关闭时均原地升级到 2.10.3，2.10.2 运行时也成功换包。运行中的副本有活动窗口，`duo restart` 保留了旧进程，退出测试副本后可启动新版。三个结果均显示已是最新版，严格签名、Team ID 和公证检查通过。官网日志解析出 15 个版本条目，2.10.3 有一条兼容性说明。
 
 [付费版](https://apps.apple.com/us/app/simplemind-pro/id434808346) 和 [免费或内购版](https://apps.apple.com/us/app/simplemind-mind-mapping/id439654198) 的身份通过 Apple 公开产品元数据分别核对。2.10.3 试用 DMG 的独立标识从包内核对。

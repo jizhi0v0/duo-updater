@@ -28,11 +28,13 @@ GitHub 的 29 个公开发布均为正式版，每个版本都有一个桌面通
 
 ## 夜扫覆盖
 
-`duo verify --github --only app.mangodisk.desktop` 检查 `github:harry0703/MangoDisk:stable`。`duo verify-install --full --only app.mangodisk.desktop` 用同一规则解析并检查完整 DMG，告警 ID 为 `install:github:harry0703/MangoDisk:stable`。两项都由 GitHub 规则注册表枚举。内联日志随 GitHub 发布读取，可用 `channel-verify` 核对内容和标题。
+`duo verify --github --only app.mangodisk.desktop` 检查 `github:harry0703/MangoDisk:stable`。`duo verify-install --full --only app.mangodisk.desktop` 用同一规则解析并检查完整 DMG，告警 ID 为 `install:github:harry0703/MangoDisk:stable`。两项都由 GitHub 规则注册表枚举。内联日志随 GitHub 发布读取，可用 `channel-verify` 核对内容和标题。2026-12-10 VM 的版本检查与完整安装包检查通过，完整 DMG 为 38,032,447 字节，架构和签名身份符合预期。
 
 ## 历史与实测
 
 2026-12-10 只读检查官方 1.0.0、2.1.2 和 3.0.0 DMG。三个真包均为 `app.mangodisk.desktop`，Team `MDQZTEYSXR`，签名严格校验与 Gatekeeper 公证通过。3.0.0 DMG 共 38,032,447 字节，SHA-256 为 `073624faf1dd5b70f9e1627358c3ca4ca999d8bae616cc6cbda4debc773ada17`，与 GitHub 资产摘要及官方 tap 一致。 [1.0.0 发布](https://github.com/harry0703/MangoDisk/releases/tag/v1.0.0) · [2.1.2 发布](https://github.com/harry0703/MangoDisk/releases/tag/v2.1.2) · [3.0.0 发布](https://github.com/harry0703/MangoDisk/releases/tag/v3.0.0)
+
+2026-12-10 在 Apple Silicon macOS 27.2 VM 使用签名 Release CLI。1.0.0 和 2.1.2 关闭时都原地升级到 3.0.0，2.1.2 运行时也成功换包并由 `duo restart` 启动新版。三次升级后都显示已是最新版，严格签名、Team ID 和公证检查均通过。
 
 ## 如何复验
 

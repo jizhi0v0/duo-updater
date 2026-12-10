@@ -170,6 +170,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
+- [x] [**SimpleMind Pro**](com-modelmakertools-simplemindosx.md) · `com.modelmakertools.simplemindosx` — P+C · 官网正式版构建号检测、公证 DMG 与结构化日志 · 2026-12-10
+
 - [x] [**SmartGit**](com-syntevo-smartgit.md) · `com.syntevo.smartgit` — P C，26.2 同系列正式补丁，官网含 Git 的 ARM64 副本可一键。
 - [x] [**OnyX**](com-titanium-OnyX.md) · `com.titanium.OnyX` — P C，官网正式包按 macOS 大版本分流，当前系统系列有结构化日志。
 

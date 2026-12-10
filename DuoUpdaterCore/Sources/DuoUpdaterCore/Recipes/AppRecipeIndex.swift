@@ -211,6 +211,7 @@ public enum AppRecipeIndex {
         com_mikekreeki_tasks.set,
         com_mitchellh_ghostty.set,
         com_mockoon_app.set,
+        com_modelmakertools_simplemindosx.set,
         com_molunerfinn_picgo.set,
         com_mongodb_compass.set,
         com_moonlight_stream_Moonlight.set,

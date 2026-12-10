@@ -907,8 +907,8 @@ public struct SparkleAppcastSource: UpdateSource {
     ) -> Set<String?> {
         var allowed: Set<String?> = [nil]
         guard app.channelIsAuthoritative else {
-            if let inferred = channel(ofInstalled: app, in: items) {
-                allowed.insert(inferred)
+            if let installed = installedItem(for: app, in: items) {
+                allowed.insert(normalizeChannel(installed.channel))
             } else if app.bundleID == "com.lemonmojo.RoyalTSX.App",
                       app.sparkleFeedURL?.absoluteString == "https://royaltsx-v26.royalapps.com/app/updates",
                       !items.isEmpty,
@@ -916,6 +916,8 @@ public struct SparkleAppcastSource: UpdateSource {
                 // V26 beta bundles declare a separate appcast from v6. Allow its
                 // beta items even after the vendor trims the installed build.
                 allowed.insert("beta")
+            } else if let cask = app.caskReleaseChannel {
+                allowed.insert(sparkleChannelName(cask))
             }
             return allowed
         }
@@ -972,13 +974,17 @@ public struct SparkleAppcastSource: UpdateSource {
     /// prerelease short strings differ (OpenUsage's `0.7.10-beta.3`) never
     /// showed it at all.
     static func channel(ofInstalled app: InstalledApp, in items: [SparkleAppcastItem]) -> String? {
+        normalizeChannel(installedItem(for: app, in: items)?.channel)
+    }
+
+    private static func installedItem(for app: InstalledApp, in items: [SparkleAppcastItem]) -> SparkleAppcastItem? {
         if let b = app.buildVersion, !b.isEmpty,
            let match = item(matchingInstalledBuild: b, in: items) {
-            return normalizeChannel(match.channel)
+            return match
         }
         if let s = app.shortVersion, !s.isEmpty,
            let match = items.first(where: { $0.shortVersionString == s }) {
-            return normalizeChannel(match.channel)
+            return match
         }
         return nil
     }

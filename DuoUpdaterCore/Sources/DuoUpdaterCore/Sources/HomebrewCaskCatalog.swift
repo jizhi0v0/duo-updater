@@ -141,6 +141,7 @@ public struct CaskEntry: Sendable {
     public let oldTokens: [String]
     public let version: String
     public let url: URL?
+    let sha256: String?
     public let autoUpdates: Bool
     /// How an update to this cask can be applied from here (see `CaskInstallKind`).
     public let installKind: CaskInstallKind
@@ -167,12 +168,14 @@ public struct CaskEntry: Sendable {
         appFilenames: [String] = [],
         bundleIDs: [String] = [],
         oldTokens: [String] = [],
-        architectures: [HostArch]? = nil
+        architectures: [HostArch]? = nil,
+        sha256: String? = nil
     ) {
         self.token = token
         self.oldTokens = oldTokens
         self.version = version
         self.url = url
+        self.sha256 = sha256
         self.autoUpdates = autoUpdates
         self.installKind = installKind
         self.macOS = macOS
@@ -498,7 +501,8 @@ public actor HomebrewCaskCatalog {
                 oldTokens: ((cask["old_tokens"] as? [String]) ?? []).filter {
                     !canonicalTokens.contains($0.lowercased())
                 },
-                architectures: architectures(dependsOn: cask["depends_on"])
+                architectures: architectures(dependsOn: cask["depends_on"]),
+                sha256: cask["sha256"] as? String
             )
 
             byToken[token.lowercased()] = entry

@@ -509,6 +509,9 @@ public struct RemoteVersion: Sendable, Hashable {
     /// check did.
     public var homebrewRecordedVersion: String?
 
+    /// The official receipt token when it can supply installed-channel evidence.
+    var installedCaskToken: String?
+
     /// Complete Cask version identities. These are opaque Brew identifiers, not
     /// CFBundleVersion values: comma/colon suffixes can be hashes or dates.
     /// `installer manual` path. Execution resolves it again through Brew;
@@ -687,7 +690,7 @@ extension UpdateResult {
         // what keeps a row that another source answered in the brew menus and in
         // the Settings default's re-check. The signing hold is about the copy.
         if sameCopy, caskChannel != nil {
-            row.caskChannel = rescanned.followingCaskChannel(homebrewSourceIdentifier).caskReleaseChannel
+            row.caskChannel = rescanned.followingCaskChannel(channel: caskChannel).caskReleaseChannel
         }
         row.homebrewSourceIdentifier = homebrewSourceIdentifier
         row.homebrewSelfUpdating = homebrewSelfUpdating

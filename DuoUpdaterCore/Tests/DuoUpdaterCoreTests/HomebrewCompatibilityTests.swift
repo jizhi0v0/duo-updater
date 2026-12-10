@@ -96,6 +96,32 @@ struct HomebrewCompatibilityTests {
         }
     }
 
+    @Test func betaReceiptUsesTheStableArtifactOnlyWhenTheRecordedVersionMatches() async throws {
+        let (root, app) = try Self.fixture(token: "example@beta")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sha = String(repeating: "a", count: 64)
+        for version in ["1.0,101", "2.0"] {
+            let data = Data("""
+                [{"token":"example","version":"\(version)","sha256":"\(sha)","artifacts":[{"app":["Example.app"]}]},
+                 {"token":"example@beta","version":"\(version)","sha256":"\(sha)","artifacts":[{"app":["Example.app"]}]}]
+                """.utf8)
+            let source = HomebrewCaskSource(
+                catalog: HomebrewCaskCatalog(testIndex: try HomebrewCaskCatalog.index(fromCatalogJSON: data)),
+                inventory: BrewLocalInventory(caskroomPaths: [root.appendingPathComponent("Caskroom").path]))
+            let row = await UpdateChecker(sources: [source]).check(app)
+            #expect(row.homebrewSourceIdentifier == "example@beta")
+            #expect(row.effectiveReleaseChannel == (version == "2.0" ? .beta : .stable))
+        }
+    }
+
+    @Test func sparkleUsesCaskEvidenceOnlyWhenTheFeedDoesNotIdentifyTheCopy() {
+        let app = Self.app(path: URL(fileURLWithPath: "/Applications/Example.app")).followingCaskChannel("example@beta")
+        let beta = SparkleAppcastItem(shortVersionString: "2.0", version: "202", channel: "beta")
+        let stable = SparkleAppcastItem(shortVersionString: "1.0", version: "101")
+        #expect(SparkleAppcastSource.allowedChannels(for: app, in: [beta]) == [nil, "beta"])
+        #expect(SparkleAppcastSource.allowedChannels(for: app, in: [beta, stable]) == [nil])
+    }
+
     private actor StableSource: UpdateSource {
         let name = "Stable"
         var channels: [ReleaseChannel] = []

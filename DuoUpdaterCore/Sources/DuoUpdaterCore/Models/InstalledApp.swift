@@ -237,18 +237,22 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
     /// A known channel suffix on the official owner fills a gap in the scan.
     /// Qualified third-party tokens and numeric version lines supply no channel.
     func followingCaskChannel(_ token: String?, proven: ReleaseChannel? = nil) -> Self {
-        guard detectedReleaseChannel == nil, !channelIsAuthoritative,
-              let token, !token.contains("/"), let separator = token.lastIndex(of: "@"),
+        guard let token, !token.contains("/"), let separator = token.lastIndex(of: "@"),
               let channel = ReleaseChannel(rawValue: String(token[token.index(after: separator)...]))
         else { return self }
         switch channel {
         case .alpha, .beta, .canary, .dev, .nightly, .preview, .rc, .esr:
-            var copy = self
-            copy.caskReleaseChannel = proven ?? channel
-            return copy
+            return followingCaskChannel(channel: proven ?? channel)
         default:
             return self
         }
+    }
+
+    func followingCaskChannel(channel: ReleaseChannel?) -> Self {
+        guard detectedReleaseChannel == nil, !channelIsAuthoritative else { return self }
+        var copy = self
+        copy.caskReleaseChannel = channel
+        return copy
     }
 
     /// True when `releaseChannel` came from reading the app's own channel

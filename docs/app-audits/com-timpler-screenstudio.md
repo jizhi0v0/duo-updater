@@ -11,3 +11,5 @@ Bundle ID `com.timpler.screenstudio`。官网 [Electron 稳定版](https://scree
 ## 历史与实测
 
 2026-12-10 检查 Electron 4.2.1-5116、Native beta 5.0.1-310 和 5.0.1-311。两个 Native 实包的签名 Team 均为 `SXF593CX2N`，短版本包含发布构建号。
+
+Apple Silicon macOS 27.2 VM 同时扫描两份官方应用，各自收到本轨更新。Electron 4.1.0-5005 → 4.2.1-5116，Native beta 5.0.1-310 → 5.0.1-311，两份 DMG 都完成原地替换。

@@ -54,7 +54,6 @@ private let raycastChangelogFixture = #"""
         #expect(Set(all.map(\.recipeID)) == [
             "vendor:com.raycast.macos:stable:v1",
             "vendor:com.raycast.macos:stable:v2",
-            "vendor:com.timpler.screenstudio:beta",
         ])
         // Endpoints sharing a channel must agree on `versionIsBuild` — a build
         // compared against a marketing string is the phantom-update bug that flag
@@ -117,6 +116,7 @@ private let raycastChangelogFixture = #"""
         #expect(Set(restricted.map(\.recipeID)) == [
             // Raycast v2: arm64 + macOS 26, with v1 as the fallback train.
             "vendor:com.raycast.macos:stable:v2",
+            // Screen Studio Native beta uses the macOS 27 download.
             "vendor:com.timpler.screenstudio:beta",
             // Time Out: the current line requires Tahoe. The older probe serves pre-Tahoe hosts.
             "vendor:com.dejal.timeout:stable:current",

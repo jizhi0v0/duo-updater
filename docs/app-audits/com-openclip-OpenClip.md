@@ -11,3 +11,5 @@ Bundle ID `com.openclip.OpenClip`。官方 [GitHub Releases](https://github.com/
 ## 实包观察
 
 2026-12-10 检查 1.0.0、1.8.0-beta.1、1.11.0、1.12.0。四份包的 Bundle ID、feed 和公钥一致。
+
+Apple Silicon macOS 27.2 VM 中，1.11.0 和 1.8.0-beta.1 均通过 Sparkle 签名 ZIP 原地更新到 1.12.0。

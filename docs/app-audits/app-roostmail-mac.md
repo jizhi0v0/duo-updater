@@ -9,3 +9,5 @@ Bundle ID `app.roostmail.mac`，Developer ID Team `NYL8U8ZXUV`，支持 macOS 15
 ## 实包观察
 
 2026-12-10 检查 1.6.9（33）及 1.6.10（34）官网 DMG，两包的 ID、签名 Team、feed 和公钥一致。
+
+Apple Silicon macOS 27.2 VM 从 1.6.9 通过 Sparkle 签名 DMG 原地更新到 1.6.10。

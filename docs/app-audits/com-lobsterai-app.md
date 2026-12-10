@@ -9,3 +9,5 @@ Bundle ID `com.lobsterai.app`，Developer ID Team `HUW3H8NBU9`。官网 [Lobster
 ## 历史与实测
 
 2026-12-10 检查 0.1.16、2026.11.30、2026.12.3 的官方包，标识和 Team 一致。0.1.16 无 `app-update.yml`，仍可用同一 GitHub 规则。
+
+Apple Silicon macOS 27.2 VM 从 2026.11.30 通过 GitHub arm64 DMG 原地更新到 2026.12.3。

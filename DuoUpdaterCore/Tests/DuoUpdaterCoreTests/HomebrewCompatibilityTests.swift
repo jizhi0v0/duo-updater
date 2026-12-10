@@ -89,6 +89,9 @@ struct HomebrewCompatibilityTests {
             #expect(result.homebrewSourceIdentifier == "example@nightly")
             #expect(result.effectiveReleaseChannel == .nightly)
             #expect(!result.hasUpdate)
+            let replaced = result.carriedForward(onto: Self.app(path: app.path, version: "2"),
+                remote: nil, status: .unknown, proven: nil)
+            #expect(replaced.effectiveReleaseChannel == .stable)
             #expect(await downstream.channels == (allowed ? [.nightly] : []))
         }
     }

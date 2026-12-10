@@ -927,7 +927,7 @@ public struct GitHubReleasesSource: UpdateSource {
             return nil
         }
         let rule: GitHubReleaseRule
-        if detectedRule.channel == .stable, !app.channelIsAuthoritative,
+        if (detectedRule.channel == .stable || app.caskReleaseChannel != nil), !app.channelIsAuthoritative,
            candidates.contains(where: { $0.channel != .stable && $0.installedTagPrefix != nil }) {
             guard let discovered = try await ruleFromInstalledRelease(
                 for: app, candidates: candidates)
@@ -975,7 +975,7 @@ public struct GitHubReleasesSource: UpdateSource {
     ///
     /// If the exact tag disappears, is a draft, or the response no longer carries
     /// the release-state fields at all, this claims NO channel and answers on the
-    /// stable rule — losing the copy its badge, not its row (see the long note at
+    /// locally selected rule (see the note at
     /// the fallback itself for why the row matters) — and forgets any stored
     /// proof, so a channel cannot outlive the evidence for it. It never
     /// manufactures a channel from a nearby release.
@@ -995,7 +995,7 @@ public struct GitHubReleasesSource: UpdateSource {
         else {
             // Reachable only via the registry invariant being broken. Note this
             // returns the locally detected rule, which for every caller of this
-            // function is the stable one — no path out of here is nil.
+            // function normally comes from the scanner and may come from the installed cask.
             Log.source.error(
                 "GitHub \(app.bundleID ?? "?", privacy: .public): \(discoverable.count, privacy: .public) discoverable rules, expected exactly 1 — falling back to the locally detected channel")
             return candidates.first { $0.channel == app.releaseChannel }
@@ -1019,7 +1019,7 @@ public struct GitHubReleasesSource: UpdateSource {
         // direction: it can only ever be the newest stable release, so a preview
         // install newer than it resolves as lagging (`laggingRemoteVersion`),
         // never as a downgrade to install.
-        let stableFallback = candidates.first { $0.channel == .stable }
+        let fallback = candidates.first { $0.channel == app.releaseChannel }
 
         guard let installed = app.shortVersion?.trimmingCharacters(in: .whitespacesAndNewlines),
               !installed.isEmpty,
@@ -1031,7 +1031,7 @@ public struct GitHubReleasesSource: UpdateSource {
         else {
             Log.source.info(
                 "GitHub \(app.bundleID ?? "?", privacy: .public): installed version cannot form a tag for this rule — answering on the stable rule rather than dropping the row")
-            return stableFallback
+            return fallback
         }
 
         // A proof is about one copy at one version, so a stored one is as good as
@@ -1066,7 +1066,7 @@ public struct GitHubReleasesSource: UpdateSource {
             Log.source.info(
                 "GitHub \(app.bundleID ?? "?", privacy: .public): exact installed release \(tag, privacy: .public) could not prove a channel — answering on the stable rule rather than dropping the row")
             await channelStore?.forget(app)
-            return stableFallback
+            return fallback
         }
 
         let proven: ReleaseChannel = release.isPrerelease ? rule.channel : .stable

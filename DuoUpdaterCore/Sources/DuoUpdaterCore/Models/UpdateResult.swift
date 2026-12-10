@@ -640,7 +640,7 @@ extension UpdateResult {
     /// check would silently repaint a Beta row as Stable), then the bundle's own
     /// signals.
     public var effectiveReleaseChannel: ReleaseChannel {
-        remote?.releaseChannel ?? provenChannel ?? app.followingCaskChannel(homebrewSourceIdentifier).releaseChannel
+        remote?.releaseChannel ?? provenChannel ?? caskChannel ?? app.releaseChannel
     }
 
     /// Move this row onto a freshly-scanned copy at the same path.
@@ -686,6 +686,9 @@ extension UpdateResult {
         // Brew's ownership is about the install path, which a rescan keeps; it is
         // what keeps a row that another source answered in the brew menus and in
         // the Settings default's re-check. The signing hold is about the copy.
+        if sameCopy, caskChannel != nil {
+            row.caskChannel = rescanned.followingCaskChannel(homebrewSourceIdentifier).caskReleaseChannel
+        }
         row.homebrewSourceIdentifier = homebrewSourceIdentifier
         row.homebrewSelfUpdating = homebrewSelfUpdating
         row.brewFallbackWithheldForSigning = sameCopy && brewFallbackWithheldForSigning
@@ -1022,6 +1025,7 @@ public struct UpdateResult: Sendable, Identifiable, Equatable {
     /// failed check: the Beta badge would vanish and the changelog cache key
     /// would flip to `:stable`. This field is what a failed row falls back to.
     public var provenChannel: ReleaseChannel?
+    var caskChannel: ReleaseChannel?
 
     /// For an `.error` row: at least one source failed in a way a retry a moment
     /// later routinely clears (`CheckFailureRules.isTransientNetworkError`).

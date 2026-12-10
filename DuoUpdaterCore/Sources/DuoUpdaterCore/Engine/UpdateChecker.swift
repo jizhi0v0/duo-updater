@@ -197,6 +197,7 @@ public struct UpdateChecker: Sendable {
     public func check(_ app: InstalledApp) async -> UpdateResult {
         await RequestAttribution.withApp(app.id) {
             var result = await runSources(for: app)
+            result.caskChannel = app.followingCaskChannel(result.homebrewSourceIdentifier).caskReleaseChannel
             if result.remote?.releaseChannel == nil,
                let proven = await channelStore?.channel(for: app) {
                 result.provenChannel = proven

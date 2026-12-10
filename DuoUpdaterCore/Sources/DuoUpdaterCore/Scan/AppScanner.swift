@@ -380,7 +380,7 @@ public struct AppScanner: Sendable {
                 sparkleEdPublicKey: app.sparkleEdPublicKey,
                 hasSelfUpdater: app.hasSelfUpdater,
                 hasSparkleUpdater: app.hasSparkleUpdater,
-                releaseChannel: app.releaseChannel,
+                releaseChannel: app.detectedReleaseChannel,
                 channelIsAuthoritative: app.channelIsAuthoritative,
                 toolboxInstalledBuild: app.toolboxInstalledBuild,
                 // A receipt-backed app already paid this Spotlight read in the first
@@ -874,7 +874,7 @@ public struct AppScanner: Sendable {
         // declare it explicitly via `KSChannelID`; otherwise we infer it from the
         // bundle id suffix or a channel word in the display name. This gates
         // cross-channel updates downstream (see `ReleaseChannel`).
-        var releaseChannel = ReleaseChannel.detect(
+        var releaseChannel = ReleaseChannel.detectedChannel(
             // Localized display names can hide or introduce words like Beta.
             // Channel inference keeps the original metadata name.
             name: metadataName,

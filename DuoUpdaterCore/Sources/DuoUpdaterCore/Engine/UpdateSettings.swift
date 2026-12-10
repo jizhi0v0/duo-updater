@@ -311,6 +311,7 @@ public struct BrewFallbackPolicy: Sendable, Equatable {
             || (cask == "pixpin" && bundleID == com_depthpicture_PixPin.bundleID.lowercased())
             || (cask == "easydict" && bundleID == EasydictChannel.bundleID.lowercased())
             || (cask == "linearmouse" && bundleID == LinearMouseChannel.bundleID.lowercased())
+            || (cask == "transmission" && bundleID == org_m0k_transmission.bundleID)
             || (cask == "dockdoor" && bundleID == com_ethanbills_DockDoor.bundleID.lowercased())
             || (cask == "pika" && bundleID == com_superhighfives_Pika.bundleID.lowercased())
     }

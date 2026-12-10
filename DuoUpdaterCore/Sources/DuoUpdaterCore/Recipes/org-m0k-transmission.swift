@@ -50,9 +50,12 @@ enum org_m0k_transmission {
     ) rethrows -> ResolvedChannel {
         // The toggle's handler was a no-op from 3.00 through 4.0.5. The
         // 2.x updater supported the preference through Sparkle's old tags.
-        if let installedVersion, !VersionComparator.isNewer("3.00", than: installedVersion),
-           VersionComparator.isNewer("4.0.6", than: installedVersion) {
-            return ResolvedChannel(channel: .stable)
+        if let installedVersion, VersionComparator.isNewer("4.0.6", than: installedVersion) {
+            let installedChannel = ReleaseChannel.detect(
+                name: "Transmission", bundleID: bundleID, keystoneChannel: nil, version: installedVersion)
+            if installedChannel == .beta || !VersionComparator.isNewer("3.00", than: installedVersion) {
+                return ResolvedChannel(channel: installedChannel)
+            }
         }
         return ResolvedChannel(channel: try readPreference() ? .beta : .stable)
     }

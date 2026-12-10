@@ -25,6 +25,9 @@ import Testing
         let items = SparkleAppcastSource.parsedItems(Data(xml.utf8), feedURL: feed,
                                                        bundleID: org_m0k_transmission.bundleID)
         #expect(items.map(\.channel) == ["beta", nil, nil])
+        var unlabelledBeta = items[0]
+        unlabelledBeta.shortVersionString = nil
+        #expect(org_m0k_transmission.isBeta(unlabelledBeta))
 
         func selectableVersions(installedVersion: String, optIn: Bool) -> [String] {
             let channel = org_m0k_transmission.resolve(installedVersion: installedVersion) { optIn }.channel
@@ -42,6 +45,8 @@ import Testing
             "14718.1.5", "14718.0.699", "14714.3.0",
         ])
         #expect(selectableVersions(installedVersion: "2.84", optIn: true).first == "14718.1.5")
+        #expect(selectableVersions(installedVersion: "2.50b1", optIn: false).first == "14718.1.5")
+        #expect(selectableVersions(installedVersion: "4.0.0-beta.3", optIn: false).first == "14718.1.5")
         #expect(selectableVersions(installedVersion: "3.00", optIn: true).first == "14718.0.699")
         #expect(selectableVersions(installedVersion: "4.0.5", optIn: true).first == "14718.0.699")
     }

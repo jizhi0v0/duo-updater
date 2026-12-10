@@ -225,6 +225,7 @@ public actor HomebrewCaskSource: UpdateSource {
         if entry.isStandardStableCask { remote.offeredChannel = .stable }
         switch (entry.token, app.bundleID?.lowercased()) {
         case ("linearmouse@beta", LinearMouseChannel.bundleID.lowercased()),
+             ("transmission@beta", org_m0k_transmission.bundleID),
              ("pika@beta", com_superhighfives_Pika.bundleID.lowercased()):
             // This cask explicitly tracks beta even when the shared app
             // preference defaults to stable.

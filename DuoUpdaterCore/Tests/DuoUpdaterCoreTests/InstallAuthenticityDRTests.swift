@@ -67,6 +67,93 @@ import Testing
         try await SignatureVerifier.verifyInstallArtifact(downloadedApp: genuine, installedApp: installed)
     }
 
+    /// Matching the handover's product and both Team strings is insufficient
+    /// when the code is signed by certificates outside Apple's Developer ID chain.
+    @Test func agentsViewHandoverRefusesSelfSignedTeamClaims() async throws {
+        let dir = try DigestOnlyInstallTests.scratch("agentsview-forgery")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let identifier = "io.agentsview.desktop"
+        let oldTeam = "2YMZH84KR8"
+        let newTeam = "F5VF635APT"
+        let old = try await SelfSignedCodeSigner.mint(team: oldTeam, label: "old", in: dir)
+        let new = try await SelfSignedCodeSigner.mint(team: newTeam, label: "new", in: dir)
+        let installed = try await SelfSignedCodeSigner.makeSignedApp(
+            at: dir.appendingPathComponent("installed/AgentsView.app"), identifier: identifier,
+            build: "0.50.0", team: oldTeam, with: old)
+        let downloaded = try await SelfSignedCodeSigner.makeSignedApp(
+            at: dir.appendingPathComponent("download/AgentsView.app"), identifier: identifier,
+            build: "0.51.0", team: newTeam, with: new)
+
+        try await offCooperativePool {
+            try SignatureVerifier.verifyCodeSignature(appAt: installed)
+            try SignatureVerifier.verifyCodeSignature(appAt: downloaded)
+            try #require(try SignatureVerifier.teamIdentifier(at: installed) == oldTeam)
+            try #require(try SignatureVerifier.teamIdentifier(at: downloaded) == newTeam)
+            try SignatureVerifier.verifyBundleIdentifierMatch(installedApp: installed, downloadedApp: downloaded)
+        }
+
+        await #expect {
+            try await SignatureVerifier.verifyInstallArtifact(
+                downloadedApp: downloaded, installedApp: installed)
+        } throws: {
+            guard case SignatureVerifier.VerifyError.teamIdentifierMismatch(let from, let to) = $0 else {
+                return false
+            }
+            return from == oldTeam && to == newTeam
+        }
+    }
+
+    @Test func handoverVerifiesBothSignersAndKeepsTheGate2Pin() async throws {
+        let dir = try DigestOnlyInstallTests.scratch("handover-signers")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let old = try await SelfSignedCodeSigner.mint(team: "FROMTEAM01", label: "old", in: dir)
+        let new = try await SelfSignedCodeSigner.mint(team: "TOTEAM0001", label: "new", in: dir)
+        let installed = try await SelfSignedCodeSigner.makeSignedApp(
+            at: dir.appendingPathComponent("installed/App.app"),
+            identifier: "io.test.handover", team: "FROMTEAM01", with: old)
+        let downloaded = try await SelfSignedCodeSigner.makeSignedApp(
+            at: dir.appendingPathComponent("download/App.app"),
+            identifier: "io.test.handover", team: "TOTEAM0001", with: new)
+
+        try await offCooperativePool {
+            func requirement(_ identity: SelfSignedCodeSigner.Identity) throws -> String {
+                var certificate: SecCertificate?
+                try #require(SecIdentityCopyCertificate(identity.ref, &certificate) == errSecSuccess)
+                let data = SecCertificateCopyData(try #require(certificate)) as Data
+                let hash = Insecure.SHA1.hash(data: data).map { String(format: "%02x", $0) }.joined()
+                return "certificate leaf = H\"\(hash)\""
+            }
+            func staticCode(_ path: URL) throws -> SecStaticCode {
+                var code: SecStaticCode?
+                try #require(SecStaticCodeCreateWithPath(path as CFURL, [], &code) == errSecSuccess)
+                return try #require(code)
+            }
+
+            let from = try requirement(old)
+            let to = try requirement(new)
+            let installedCode = try staticCode(installed)
+            let downloadedCode = try staticCode(downloaded)
+            let cdhash = try #require(try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: downloaded))
+            let check = try SignatureVerifier.verifySignerHandover(
+                installedCode: installedCode, installedRequirement: from,
+                downloadedCode: downloadedCode, downloadedRequirement: to, gatedCdhash: cdhash)
+            #expect(check.text == to)
+            #expect(check.pinnedCdhash == cdhash)
+
+            for (installedRequirement, downloadedRequirement) in [(to, to), (from, from)] {
+                #expect {
+                    try SignatureVerifier.verifySignerHandover(
+                        installedCode: installedCode, installedRequirement: installedRequirement,
+                        downloadedCode: downloadedCode, downloadedRequirement: downloadedRequirement,
+                        gatedCdhash: cdhash)
+                } throws: {
+                    if case SignatureVerifier.VerifyError.codeSignatureInvalid(errSecCSReqFailed) = $0 { return true }
+                    return false
+                }
+            }
+        }
+    }
+
     /// The same forgery on the two ad-hoc routes. A digest-only or MyGo rule
     /// whose app is installed as a Team-signed copy takes `.teamGate`, which
     /// compared Team ID strings and identifiers only — so the self-signed copy

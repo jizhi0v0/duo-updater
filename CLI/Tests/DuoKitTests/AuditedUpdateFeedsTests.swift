@@ -324,6 +324,24 @@ import Testing
         #expect(currentSource.channelNames.isEmpty && legacySource.channelNames.isEmpty)
     }
 
+    @Test(arguments: ["com.crisp.app", "br.com.damascenorafael.reminders-menubar", "org.Petrichor"])
+    func supplementalSparkleTargetsKeepLegacyTrustSeparate(_ bundleID: String) throws {
+        let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == bundleID }
+        #expect(Set(entries.map(\.recipeID)) == [
+            "sparkle:\(bundleID):stable", "sparkle:\(bundleID):stable:legacy-no-key",
+        ])
+        let current = try #require(entries.first { $0.copyGroup == nil })
+        let legacy = try #require(entries.first { $0.copyGroup == "legacy-no-key" })
+        let currentSource = try #require(sparkleDetails(current))
+        let legacySource = try #require(sparkleDetails(legacy))
+        #expect(currentSource.feed == SparkleFeedCatalog.feed(forBundleID: bundleID))
+        #expect(legacySource.feed == currentSource.feed)
+        #expect(currentSource.publicKey != nil && current.usesRecordedSparkleKey)
+        #expect(legacySource.publicKey == nil && !legacy.usesRecordedSparkleKey)
+        #expect(current.signedFeedPublicKey == (bundleID == "com.crisp.app" ? currentSource.publicKey : nil))
+        #expect(legacy.signedFeedPublicKey == nil)
+    }
+
     @Test func royalTSXInventoryKeepsTheTwoDeclaredFeedsSeparate() throws {
         let bundleID = "com.lemonmojo.RoyalTSX.App"
         let rows = AuditedUpdateFeeds.entries.filter { $0.bundleID == bundleID }

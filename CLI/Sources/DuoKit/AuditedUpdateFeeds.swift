@@ -22,6 +22,8 @@ enum AuditedUpdateFeeds {
         let source: Source
         /// Whether an observed payload's key represents this installed group.
         let usesRecordedSparkleKey: Bool
+        /// A published key required to verify the appcast itself.
+        let signedFeedPublicKey: String?
         /// Repo-relative source of the feed and track facts.
         let auditDocument: String
 
@@ -103,6 +105,58 @@ enum AuditedUpdateFeeds {
     /// Sparkle-covered sections, represented only where an exact public feed
     /// and track are established by that row's linked audit.
     static let entries: [Entry] = ([
+        sparkle("Crisp", "com.crisp.app", .stable,
+                feed: SparkleFeedCatalog.feed(forBundleID: "com.crisp.app")!.absoluteString,
+                signedFeedPublicKey: "3UT7wZoXDzrAhwCMVS3DoPt2lcya9H/cvlyXliuPuhM=",
+                audit: "docs/app-audits/com-crisp-app.md"),
+        sparkle("Crisp (legacy)", "com.crisp.app", .stable,
+                feed: SparkleFeedCatalog.feed(forBundleID: "com.crisp.app")!.absoluteString,
+                copyGroup: "legacy-no-key", usesRecordedSparkleKey: false,
+                audit: "docs/app-audits/com-crisp-app.md"),
+        sparkle("Hyperkey", "com.knollsoft.Hyperkey", .stable,
+                feed: "https://hyperkey.app/downloads/updates.xml",
+                publicKey: "lpt9M3PhocbZ3MZiLH+crEqRfU11kfoNzGxSqiEIdvM=",
+                audit: "docs/app-audits/com-knollsoft-Hyperkey.md"),
+        sparkle("Reminders MenuBar", "br.com.damascenorafael.reminders-menubar", .stable,
+                feed: SparkleFeedCatalog.feed(forBundleID: "br.com.damascenorafael.reminders-menubar")!.absoluteString,
+                publicKey: "mlItEoQkNMuqmwMD76ZCJfJX/l24/P8YjsuLXBBLEds=",
+                audit: "docs/app-audits/br-com-damascenorafael-reminders-menubar.md"),
+        sparkle("Reminders MenuBar (legacy)", "br.com.damascenorafael.reminders-menubar", .stable,
+                feed: SparkleFeedCatalog.feed(forBundleID: "br.com.damascenorafael.reminders-menubar")!.absoluteString,
+                copyGroup: "legacy-no-key", usesRecordedSparkleKey: false,
+                audit: "docs/app-audits/br-com-damascenorafael-reminders-menubar.md"),
+        sparkle("MiaoYan", "com.tw93.miaoyan", .stable,
+                feed: "https://miaoyan.app/appcast.xml",
+                publicKey: "seQrPHFOWomxlN8ufdI3/ba1/HL1t86TkzRb53FSGys=",
+                audit: "docs/app-audits/com-tw93-miaoyan.md"),
+        sparkle("Petrichor", "org.Petrichor", .stable,
+                feed: SparkleFeedCatalog.feed(forBundleID: "org.Petrichor")!.absoluteString,
+                publicKey: "YPobXg0pi8vxrnsOk3ApMu2QF46GSFW68vwXjzuNEz4=",
+                audit: "docs/app-audits/org-Petrichor.md"),
+        sparkle("Petrichor (legacy)", "org.Petrichor", .stable,
+                feed: SparkleFeedCatalog.feed(forBundleID: "org.Petrichor")!.absoluteString,
+                copyGroup: "legacy-no-key", usesRecordedSparkleKey: false,
+                audit: "docs/app-audits/org-Petrichor.md"),
+        sparkle("Spokenly", "app.spokenly", .stable,
+                feed: "https://spokenly.app/appcast.xml",
+                publicKey: "DNwUpBjG8eHCiv1JA2iT+ko6LRl3xut6jQ8CmENJbEk=",
+                audit: "docs/app-audits/app-spokenly.md"),
+        sparkle("KeyCastr", "io.github.keycastr", .stable,
+                feed: "https://keycastr.github.io/appcast.xml",
+                publicKey: "Ddy5wePDO7kDtpd0s2Y8nGBgVR3HLs1p96Xvhg24/Vc=",
+                audit: "docs/app-audits/io-github-keycastr.md"),
+        sparkle("QLMarkdown", "org.sbarex.QLMarkdown", .stable,
+                feed: "https://sbarex.github.io/QLMarkdown/appcast.xml",
+                publicKey: "J+ikFQXeR6eaUV0jvyfZAJKeYh+9UKGJuD/kJSIXnZk=",
+                audit: "docs/app-audits/org-sbarex-QLMarkdown.md"),
+        sparkle("Syntax Highlight", "org.sbarex.SourceCodeSyntaxHighlight", .stable,
+                feed: "https://sbarex.github.io/SourceCodeSyntaxHighlight/appcast.xml",
+                publicKey: "J+ikFQXeR6eaUV0jvyfZAJKeYh+9UKGJuD/kJSIXnZk=",
+                audit: "docs/app-audits/org-sbarex-SourceCodeSyntaxHighlight.md"),
+        sparkle("Syntax Highlight (legacy)", "org.sbarex.SourceCodeSyntaxHighlight", .stable,
+                feed: "https://sbarex.github.io/SourceCodeSyntaxHighlight/appcast.xml",
+                copyGroup: "legacy-no-key", usesRecordedSparkleKey: false,
+                audit: "docs/app-audits/org-sbarex-SourceCodeSyntaxHighlight.md"),
         electron("Apifox", "cn.apifox.app", .stable,
                  url: "https://api.apifox.cn/api/v1/configs/client-updates/2.8.55/mac-arm64/",
                  channel: "latest", audit: "docs/app-audits/cn-apifox-app.md"),
@@ -117,6 +171,9 @@ enum AuditedUpdateFeeds {
                 feed: "https://raw.githubusercontent.com/ronitsingh10/FineTune/main/appcast.xml",
                 copyGroup: "legacy-no-key", usesRecordedSparkleKey: false,
                 audit: "docs/app-audits/com-finetuneapp-FineTune.md"),
+        sparkle("Hammerspoon", "org.hammerspoon.Hammerspoon", .stable,
+                feed: "https://raw.githubusercontent.com/Hammerspoon/hammerspoon/master/appcast.xml",
+                audit: "docs/app-audits/org-hammerspoon-Hammerspoon.md"),
         sparkle("Easydict", "com.izual.Easydict", .stable,
                 feed: "https://raw.githubusercontent.com/tisfeng/Easydict/main/appcast.xml",
                 publicKey: "9Ee1FtAsmJHFD79H4bToJhAOJmTtkTYIUDr23ofEWiU=",
@@ -706,6 +763,21 @@ enum AuditedUpdateFeeds {
         PublicKeyGap(bundleID: "com.finetuneapp.FineTune",
                      auditDocument: "docs/app-audits/com-finetuneapp-FineTune.md",
                      reason: "The original FineTune DMG predates Sparkle and ships no SUPublicEDKey. Current copies carry the recorded Ed25519 key."),
+        PublicKeyGap(bundleID: "org.Petrichor",
+                     auditDocument: "docs/app-audits/org-Petrichor.md",
+                     reason: "The 1.0.0-beta-2 package predates Sparkle and ships no SUPublicEDKey. The current group is verified against its audited key."),
+        PublicKeyGap(bundleID: "com.crisp.app",
+                     auditDocument: "docs/app-audits/com-crisp-app.md",
+                     reason: "The 1.4.1 package predates Sparkle and ships no SUPublicEDKey. The current group is verified against its audited key."),
+        PublicKeyGap(bundleID: "br.com.damascenorafael.reminders-menubar",
+                     auditDocument: "docs/app-audits/br-com-damascenorafael-reminders-menubar.md",
+                     reason: "The 1.25.0 package predates Sparkle and ships no SUPublicEDKey. The current group is verified against its audited key."),
+        PublicKeyGap(bundleID: "org.sbarex.SourceCodeSyntaxHighlight",
+                     auditDocument: "docs/app-audits/org-sbarex-SourceCodeSyntaxHighlight.md",
+                     reason: "The early 1.0 bundle has neither Sparkle nor an embedded key. The supplemental feed supports detection. Archive inspection observes the current Developer ID identity."),
+        PublicKeyGap(bundleID: "org.hammerspoon.Hammerspoon",
+                     auditDocument: "docs/app-audits/org-hammerspoon-Hammerspoon.md",
+                     reason: "Verified Hammerspoon v1 bundles carry no SUPublicEDKey. The Sparkle ZIP uses code-signature, Team ID and bundle ID checks."),
         PublicKeyGap(bundleID: "com.literatureandlatte.scapple",
                      auditDocument: "docs/app-audits/com-literatureandlatte-scapple.md",
                      reason: "The verified 1.4.2 bundle uses legacy DSA and carries no SUPublicEDKey."),
@@ -793,22 +865,22 @@ enum AuditedUpdateFeeds {
             source: .electron(ElectronUpdateConfig(
                 provider: "generic", url: url, owner: nil, repo: nil,
                 channel: manifestChannel)),
-            usesRecordedSparkleKey: true,
+            usesRecordedSparkleKey: true, signedFeedPublicKey: nil,
             auditDocument: audit)
     }
 
     private static func sparkle(
         _ name: String, _ bundleID: String, _ channel: ReleaseChannel,
         trackID: String? = nil, feed: String, channelNames: Set<String> = [],
-        publicKey: String? = nil, copyGroup: String? = nil,
+        publicKey: String? = nil, signedFeedPublicKey: String? = nil, copyGroup: String? = nil,
         usesRecordedSparkleKey: Bool = true, audit: String
     ) -> Entry {
         Entry(
             name: name, bundleID: bundleID, channel: channel,
             trackID: trackID ?? channel.rawValue, copyGroup: copyGroup,
             source: .sparkle(
-                feed: URL(string: feed)!, publicKey: publicKey, channelNames: channelNames),
-            usesRecordedSparkleKey: usesRecordedSparkleKey,
+                feed: URL(string: feed)!, publicKey: signedFeedPublicKey ?? publicKey, channelNames: channelNames),
+            usesRecordedSparkleKey: usesRecordedSparkleKey, signedFeedPublicKey: signedFeedPublicKey,
             auditDocument: audit)
     }
 }

@@ -138,6 +138,47 @@ import CryptoKit
         #expect(remote?.shortVersion == "2.0")
     }
 
+    @Test func auditedProbeUsesItsFeedKeyWithoutAnInstalledBundle() async throws {
+        let key = Curve25519.Signing.PrivateKey()
+        let app = try Self.app([:])
+        let feed = try #require(app.sparkleFeedURL)
+        let publicKey = key.publicKey.rawRepresentation.base64EncodedString()
+        let source = Self.source()
+
+        FeedProtocol.serve(Data(Self.feedBody.utf8), at: feed)
+        let unsigned = await source.probeDiagnostic(for: app, requiredFeedPublicKey: publicKey)
+        #expect(unsigned.remote == nil)
+        #expect(unsigned.failure != nil)
+
+        let foreignKey = Curve25519.Signing.PrivateKey()
+        FeedProtocol.serve(try Self.signed(Self.feedBody, with: foreignKey), at: feed)
+        let invalid = await source.probeDiagnostic(for: app, requiredFeedPublicKey: publicKey)
+        #expect(invalid.remote == nil)
+        #expect(invalid.failure != nil)
+
+        FeedProtocol.serve(try Self.signed(Self.feedBody, with: key), at: feed)
+        let verified = await source.probeDiagnostic(for: app, requiredFeedPublicKey: publicKey)
+        #expect(verified.remote?.version == "200")
+        #expect(verified.failure == nil)
+    }
+
+    @Test func crispIntegerBuildCounterOffersAManualMarketingVersionUpdate() async throws {
+        let feedURL = try #require(URL(string: "https://signed-feed.test/\(UUID().uuidString)/appcast.xml"))
+        let app = InstalledApp(
+            name: "Crisp", bundleID: "com.crisp.app", shortVersion: "1.0.0",
+            buildVersion: "2", path: URL(fileURLWithPath: "/nonexistent/Crisp.app"),
+            isMASApp: false, sparkleFeedURL: feedURL)
+        let appcast = Self.feedBody
+            .replacingOccurrences(of: ">200<", with: ">1.8.1<")
+            .replacingOccurrences(of: ">2.0<", with: ">1.8.1<")
+        FeedProtocol.serve(Data(appcast.utf8), at: feedURL)
+
+        let remote = try #require(await Self.source().latestVersion(for: app))
+        #expect(UpdateChecker.evaluate(installed: app, remote: remote) == .updateAvailable(latest: "1.8.1"))
+        #expect(remote.downloadURL == nil && remote.requiresManualInstaller)
+        #expect(remote.pageURL?.absoluteString == "https://github.com/didriksg/Crisp/releases")
+    }
+
     /// Only the signed bytes are handed on; the block and anything after it are not.
     @Test func onlyTheSignedBytesAreReturned() throws {
         let key = Curve25519.Signing.PrivateKey()

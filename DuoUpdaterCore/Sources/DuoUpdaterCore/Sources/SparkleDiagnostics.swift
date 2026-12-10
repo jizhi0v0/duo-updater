@@ -4,7 +4,10 @@ extension SparkleAppcastSource {
     /// Read the production feed without an installed copy's local licence
     /// window. Public unattended audits inspect what the vendor publishes;
     /// they must not inherit the runner user's subscription preferences.
-    public func probeDiagnostic(for app: InstalledApp) async -> ProbeOutcome {
+    public func probeDiagnostic(
+        for app: InstalledApp,
+        requiredFeedPublicKey: String? = nil
+    ) async -> ProbeOutcome {
         let started = Date()
         func answer(_ remote: RemoteVersion? = nil, failure: ProbeFailure? = nil,
                     status: Int? = nil) -> ProbeOutcome {
@@ -17,7 +20,7 @@ extension SparkleAppcastSource {
         let source = SparkleAppcastSource(
             session: session, loginWalls: loginWalls, subscriptionWindow: { _ in nil })
         do {
-            guard let remote = try await source.latestVersion(for: app) else {
+            guard let remote = try await source.latestVersion(for: app, requiredFeedPublicKey: requiredFeedPublicKey) else {
                 return answer(failure: .versionPatternNoMatch(sampleBytes: 0))
             }
             return answer(remote)

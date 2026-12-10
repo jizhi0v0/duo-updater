@@ -15,14 +15,41 @@ struct AdGuardInstallerRelaunch: Sendable {
     }
 
     struct BundleIdentity: Equatable, Sendable {
-        private let device: dev_t
-        private let inode: ino_t
+        private struct Entry: Equatable, Sendable {
+            let device: dev_t
+            let inode: ino_t
+            let modifiedSeconds: time_t
+            let modifiedNanoseconds: Int
+            let changedSeconds: time_t
+            let changedNanoseconds: Int
+
+            init?(_ path: URL) {
+                var info = stat()
+                guard stat(path.path, &info) == 0 else { return nil }
+                device = info.st_dev
+                inode = info.st_ino
+                modifiedSeconds = info.st_mtimespec.tv_sec
+                modifiedNanoseconds = info.st_mtimespec.tv_nsec
+                changedSeconds = info.st_ctimespec.tv_sec
+                changedNanoseconds = info.st_ctimespec.tv_nsec
+            }
+        }
+
+        private let bundle: Entry
+        private let plist: Entry
+        private let executable: Entry
 
         init?(_ path: URL) {
-            var info = stat()
-            guard lstat(path.path, &info) == 0 else { return nil }
-            device = info.st_dev
-            inode = info.st_ino
+            let contents = path.appendingPathComponent("Contents")
+            let info = contents.appendingPathComponent("Info.plist")
+            guard let bundle = Entry(path), let plist = Entry(info),
+                  let name = AdGuardInstallerRelaunch.bundleInfo(at: path)?["CFBundleExecutable"] as? String,
+                  !name.isEmpty, name != ".", name != "..", !name.contains("/"),
+                  let executable = Entry(contents.appendingPathComponent("MacOS").appendingPathComponent(name))
+            else { return nil }
+            self.bundle = bundle
+            self.plist = plist
+            self.executable = executable
         }
     }
 
@@ -55,7 +82,19 @@ struct AdGuardInstallerRelaunch: Sendable {
         return Date(timeIntervalSince1970: TimeInterval(installedAt)) > startedAt
     }
 
-    func installationFinished() async -> Bool {
+    /// The latest PackageKit transaction for this build must name the exact
+    /// staged file, so a separate install after cancelling ours cannot reopen
+    /// AdGuard. The receipt below independently confirms that it completed.
+    func matchesInstallerTransaction(_ log: String, package: URL) -> Bool {
+        let marker = "PKLeopardPackage <id=\(Self.packageID), version=\(targetBuild), url="
+        guard let transaction = log.range(of: marker, options: .backwards),
+              let end = log[transaction.upperBound...].firstIndex(of: ">"),
+              let url = URL(string: String(log[transaction.upperBound..<end])), url.isFileURL
+        else { return false }
+        return url.resolvingSymlinksInPath().path == package.resolvingSymlinksInPath().path
+    }
+
+    func installationFinished(package: URL) async -> Bool {
         guard await offCooperativePool({ currentBundleBuild() }) == targetBuild,
               let receipt = try? await ChildProcess.run(
                 "/usr/sbin/pkgutil", ["--pkg-info-plist", Self.packageID],
@@ -65,7 +104,25 @@ struct AdGuardInstallerRelaunch: Sendable {
         else { return false }
 
         return await offCooperativePool {
-            matchesInstalledPackage(diskBuild: currentBundleBuild(), receipt: receipt.standardOutput)
+            guard matchesInstalledPackage(diskBuild: currentBundleBuild(), receipt: receipt.standardOutput),
+                  let log = Self.recentInstallerLog()
+            else { return false }
+            return matchesInstallerTransaction(log, package: package)
+        }
+    }
+
+    private static func recentInstallerLog() -> String? {
+        guard let file = try? FileHandle(forReadingFrom: URL(fileURLWithPath: "/var/log/install.log"))
+        else { return nil }
+        defer { try? file.close() }
+        let limit = 512 * 1024
+        do {
+            let end = try file.seekToEnd()
+            try file.seek(toOffset: end - min(end, UInt64(limit)))
+            guard let data = try file.read(upToCount: limit) else { return nil }
+            return String(decoding: data, as: UTF8.self)
+        } catch {
+            return nil
         }
     }
 
@@ -87,11 +144,13 @@ struct AdGuardInstallerRelaunch: Sendable {
     }
 
     private func currentBundleBuild() -> String? {
-        let path = app.path.appendingPathComponent("Contents/Info.plist")
-        guard let data = try? Data(contentsOf: path),
-              let plist = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any]
+        Self.bundleInfo(at: app.path)?["CFBundleVersion"] as? String
+    }
+
+    private static func bundleInfo(at app: URL) -> [String: Any]? {
+        guard let data = try? Data(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
         else { return nil }
-        return plist["CFBundleVersion"] as? String
+        return (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any]
     }
 
     @MainActor

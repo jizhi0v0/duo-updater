@@ -6306,7 +6306,9 @@ final class AppListModel {
                     // either — the row carries no error and keeps the staged package.
                     recordStagedPackage(
                         result, packageURL: packageURL, fingerprint: outcome.stagedPackageFingerprint)
-                    if let handoff = installerRelaunch?.handoff { watchAdGuardInstaller(handoff, rowID: id) }
+                    if let handoff = installerRelaunch?.handoff {
+                        watchAdGuardInstaller(handoff, rowID: id, package: packageURL)
+                    }
                     installing[id] = nil
                     return .handedOffToSystemInstaller
                 }
@@ -7386,7 +7388,7 @@ final class AppListModel {
 
     /// Keep this in memory. An installer left open across a DuoUpdater restart
     /// does not carry a request to open an app in the next session.
-    private func watchAdGuardInstaller(_ handoff: AdGuardInstallerRelaunch, rowID: String) {
+    private func watchAdGuardInstaller(_ handoff: AdGuardInstallerRelaunch, rowID: String, package: URL) {
         let app = handoff.app
         let watchID = UUID()
         adGuardInstallerWatches.removeValue(forKey: rowID)?.task.cancel()
@@ -7400,7 +7402,7 @@ final class AppListModel {
             await handoff.run(
                 enabled: { self?.prefs.autoRestartAfterUpdate == true },
                 runningPIDs: { Set(AppRestarter.runningInstances(of: app).map(\.processIdentifier)) },
-                installed: { await handoff.installationFinished() },
+                installed: { await handoff.installationFinished(package: package) },
                 pause: {
                     do { try await Task.sleep(for: .seconds(1)) }
                     catch { return false }
@@ -7695,7 +7697,9 @@ final class AppListModel {
                         await self.captureAdGuardInstallerRelaunch(
                             result, targetBuild: staged.versionSide.build, into: capture)
                     })
-                if let handoff = capture.handoff { watchAdGuardInstaller(handoff, rowID: result.id) }
+                if let handoff = capture.handoff {
+                    watchAdGuardInstaller(handoff, rowID: result.id, package: staged.url)
+                }
             }
             let note = String(localized: "Opened the installer for \(result.app.name) \(staged.version) — finish it there.")
             installNotes[result.id] = note

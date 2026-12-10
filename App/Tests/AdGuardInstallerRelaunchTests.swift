@@ -76,6 +76,16 @@ struct AdGuardInstallerRelaunchTests {
             app: app, targetBuild: "2641", originalPIDs: [20], startedAt: Self.startedAt) == nil)
     }
 
+    @Test func aDifferentInstallerTransactionCannotClaimTheHandoff() throws {
+        let handoff = try handoff()
+        let package = URL(fileURLWithPath: "/private/tmp/DuoUpdater attempt/AdGuard.pkg")
+        let ourTransaction = #"    "PKLeopardPackage <id=com.adguard.mac.adguard-pkg, version=2645, url=file://localhost/tmp/DuoUpdater%20attempt/AdGuard.pkg#app.pkg>""#
+        let unrelated = #"    "PKLeopardPackage <id=com.adguard.mac.adguard-pkg, version=2645, url=file://localhost/tmp/Downloads/AdGuard.pkg#app.pkg>""#
+        #expect(handoff.matchesInstallerTransaction(ourTransaction, package: package))
+        #expect(!handoff.matchesInstallerTransaction(unrelated, package: package))
+        #expect(!handoff.matchesInstallerTransaction(ourTransaction + "\n" + unrelated, package: package))
+    }
+
     @Test(arguments: [
         ("2645", "2645", 101, true),
         ("2645", "2645", 99, false),

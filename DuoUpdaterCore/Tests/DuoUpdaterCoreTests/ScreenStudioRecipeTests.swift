@@ -20,6 +20,8 @@ struct ScreenStudioRecipeTests {
         #expect(ReleaseChannel.detect(name: "Screen Studio", bundleID: stable.bundleID,
                                       keystoneChannel: nil, version: "4.2.1-5116") == .stable)
         #expect(VersionComparator.isNewer("5.0.1-311", than: "5.0.1-310"))
+        #expect(!beta.runs(onOS: "26.0", arch: .arm64))
+        #expect(beta.runs(onOS: "27.0", arch: .arm64))
         #expect(ChangelogRecipeRegistry.recipe(forBundleID: beta.bundleID, channel: .beta) == nil)
     }
 

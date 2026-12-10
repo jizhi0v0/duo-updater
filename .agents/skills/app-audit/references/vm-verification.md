@@ -63,7 +63,7 @@ Ask before entering credentials, licences, or deleting unrelated user data.
 
 ### Round 2 — Running app, restart tracking & self-updater stash
 
-1. Reinstall the previous release, record `T0=$(date +%s)`, and launch it.
+1. Reinstall the previous release and launch it.
    Confirm it is operational. Record the old PID, build and any active
    service the package replaces immediately before starting the update.
 2. Use a running fixture with no staged vendor update for the install round.
@@ -73,22 +73,28 @@ Ask before entering credentials, licences, or deleting unrelated user data.
    **Relaunch** action if the route offers it after the install. For a CLI-only
    route, use its install and restart commands. Observe prompts, errors and
    exit/relaunch behavior from installation through the first healthy launch.
-3. Confirm the old process exited and the new PID runs the updated build.
-   Verify the app's affected function or its connection to the updated service.
+3. If the route permits updating a running app, confirm the old process exited
+   and the new PID runs the updated build. Verify the affected function or
+   connection to the updated service. For a route intentionally gated on manual
+   quit, verify the expected refusal and unchanged app/process state, then
+   quit and finish the upgrade through the same entry point.
 
 #### Vendor self-updater staging
 
-For apps that stage updates, repeat with a separate running fixture. Let the
-app's updater check and download, then inspect new files to fill column 2 of
-the **已停放整包** table:
+For apps that stage updates, repeat with a separate fixture. Create a timestamp
+marker immediately before launching the old release, let its updater check and
+download, then inspect the files created or changed since the marker to fill
+column 2 of the **已停放整包** table:
 
 ```bash
-find ~/Library/Caches ~/Library/"Application Support" ~/Library/Containers \
-  -type f -size +8M -newermt "@$T0" 2>/dev/null
-ls -la "<dir of each hit>"
+stash_marker=$(mktemp)
+# Launch the old release and let the update download finish.
+find "$HOME/Library/Caches" "$HOME/Library/Application Support" "$HOME/Library/Containers" \
+  -type f -size +8M -newer "$stash_marker"
+rm -f "$stash_marker"
 ```
 
-Ignore databases and logs. Record the staged archive's path and size, the
+Check scan errors before recording that no archive was found. Ignore databases and logs. Record the staged archive's path and size, the
 completion record and its fields, and the version inside the archive. If it
 is consumed immediately, check the app's own log for a completed download.
 

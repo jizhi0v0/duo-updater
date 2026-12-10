@@ -24,7 +24,8 @@ supersededFeeds = Dictionary(count: 0)
 
 loginWalls = Dictionary(count: 0)
 
-changelogPages = Dictionary(count: 0)
+changelogPages = Dictionary(count: 1)
+changelogPages["com.crisp.app"] = URL("https://github.com/didriksg/Crisp/releases")
 
 oneClickGates = Array(count: 0)
 

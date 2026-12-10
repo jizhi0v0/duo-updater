@@ -24,7 +24,8 @@ supersededFeeds = Dictionary(count: 0)
 
 loginWalls = Dictionary(count: 0)
 
-changelogPages = Dictionary(count: 0)
+changelogPages = Dictionary(count: 1)
+changelogPages["br.com.damascenorafael.reminders-menubar"] = URL("https://github.com/DamascenoRafael/reminders-menubar/releases")
 
 oneClickGates = Array(count: 0)
 

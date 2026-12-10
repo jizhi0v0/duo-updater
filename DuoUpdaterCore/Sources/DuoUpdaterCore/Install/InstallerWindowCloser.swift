@@ -170,7 +170,7 @@ public enum InstallerWindowCloser {
     /// with, while our stored path comes from `FileManager.temporaryDirectory` — the
     /// two differ by symlinks (`/tmp` → `/private/tmp`, `/var` → `/private/var`) and
     /// by percent-encoding, so both sides are normalised before comparing.
-    static func isSamePackage(document: String?, as package: URL) -> Bool {
+    public static func isSamePackage(document: String?, as package: URL) -> Bool {
         guard let document, !document.isEmpty else { return false }
         let documentURL = URL(string: document) ?? URL(fileURLWithPath: document)
         guard documentURL.isFileURL else { return false }

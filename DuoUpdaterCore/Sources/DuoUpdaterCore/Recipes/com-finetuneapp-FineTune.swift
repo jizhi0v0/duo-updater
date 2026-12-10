@@ -20,8 +20,7 @@ enum com_finetuneapp_FineTune {
                     + #"(?:(?!</section>|>Pre-release<).)*?<div\b[^>]*class="markdown-body[^"]*"[^>]*>(?<body>(?:(?!</section>).)*?)"#
                     + #"(?=<h2>\s*(?:What's Changed|New Contributors)\s*</h2>|</div>\s*</div>)"#,
                 itemPatterns: [
-                    #"<li\b[^>]*>(?<item>.*?)</li>"#,
-                    #"<p>(?!\#(sectionTitle)</p>|<strong>Full Changelog</strong>)(?<item>.*?)</p>"#,
+                    #"(?<item><li\b[^>]*>.*?</li>|<p>(?!\#(sectionTitle)</p>|<strong>Full Changelog</strong>).*?</p>)"#,
                 ],
                 headingPattern: #"<p>(?<heading>\#(sectionTitle))</p>"#),
         ],
@@ -30,5 +29,5 @@ enum com_finetuneapp_FineTune {
             // declaration continue to use that declaration and its bundled key.
             bundleID.lowercased(): appcast,
         ],
-        changelogPages: [bundleID: releases])
+        changelogPages: [bundleID.lowercased(): releases])
 }

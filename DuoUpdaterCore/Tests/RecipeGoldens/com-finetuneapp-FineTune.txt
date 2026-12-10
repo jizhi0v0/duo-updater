@@ -13,9 +13,8 @@ changelogs[0].sourceTemplate = nil
 changelogs[0].versionFromTemplate = false
 changelogs[0].mode = .html
 changelogs[0].entryPattern = "<section\\b[^>]*\\bid=\"release-v(?<version>[0-9]+(?:\\.[0-9]+)+)\"[^>]*>(?:(?!</section>|>Pre-release<).)*?<relative-time\\b[^>]*datetime=\"(?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})T[^\"]*\"[^>]*>(?:(?!</section>|>Pre-release<).)*?<div\\b[^>]*class=\"markdown-body[^\"]*\"[^>]*>(?<body>(?:(?!</section>).)*?)(?=<h2>\\s*(?:What's Changed|New Contributors)\\s*</h2>|</div>\\s*</div>)"
-changelogs[0].itemPatterns = Array(count: 2)
-changelogs[0].itemPatterns[0] = "<li\\b[^>]*>(?<item>.*?)</li>"
-changelogs[0].itemPatterns[1] = "<p>(?!\\p{So}[\\p{So}\\uFE0F\\u200D]*\\s+(?:<strong>[^<]+</strong>|[^<]+)</p>|<strong>Full Changelog</strong>)(?<item>.*?)</p>"
+changelogs[0].itemPatterns = Array(count: 1)
+changelogs[0].itemPatterns[0] = "(?<item><li\\b[^>]*>.*?</li>|<p>(?!\\p{So}[\\p{So}\\uFE0F\\u200D]*\\s+(?:<strong>[^<]+</strong>|[^<]+)</p>|<strong>Full Changelog</strong>).*?</p>)"
 changelogs[0].stripTags = true
 changelogs[0].decodeEntities = true
 changelogs[0].escapedMarkup = false
@@ -60,7 +59,7 @@ supersededFeeds = Dictionary(count: 0)
 loginWalls = Dictionary(count: 0)
 
 changelogPages = Dictionary(count: 1)
-changelogPages["com.finetuneapp.FineTune"] = URL("https://github.com/ronitsingh10/FineTune/releases")
+changelogPages["com.finetuneapp.finetune"] = URL("https://github.com/ronitsingh10/FineTune/releases")
 
 oneClickGates = Array(count: 0)
 

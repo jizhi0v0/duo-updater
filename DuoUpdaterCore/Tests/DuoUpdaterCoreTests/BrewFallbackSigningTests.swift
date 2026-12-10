@@ -101,6 +101,7 @@ import Testing
         ("pixpin", com_depthpicture_PixPin.bundleID, "Vendor"),
         ("easydict", EasydictChannel.bundleID, "Sparkle"),
         ("linearmouse", LinearMouseChannel.bundleID, "Sparkle"),
+        ("dockdoor", com_ethanbills_DockDoor.bundleID, "Sparkle"),
     ])
     func followsTheSelectedBetaUnlessTheUserKeepsHomebrewOnly(
         cask: String, bundleID: String, sourceName: String

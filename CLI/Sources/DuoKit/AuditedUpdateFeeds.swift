@@ -680,14 +680,6 @@ enum AuditedUpdateFeeds {
     /// entries because the public feed or the track itself is not established.
     static let uncoveredTracks: [Gap] = [
         Gap(
-            bundleID: "plus.programming.LinearMouse", trackID: "legacy-pre-sparkle",
-            auditDocument: "docs/app-audits/com-lujjjh-LinearMouse.md",
-            reason: "The observed 0.2 bundle predates the Sparkle updater and ships with a different bundle ID and no Team ID."),
-        Gap(
-            bundleID: "com.lujjjh.LinearMouse", trackID: "legacy-pre-sparkle",
-            auditDocument: "docs/app-audits/com-lujjjh-LinearMouse.md",
-            reason: "The 0.3.x bundles predate the Sparkle updater and report build 1, which is not comparable to the current appcast build strings."),
-        Gap(
             bundleID: "com.panic.Transmit", trackID: "legacy-4",
             auditDocument: "docs/app-audits/com-panic-Transmit.md",
             reason: "Panic discontinued Transmit 4. Its separate public feed is frozen at 4.4.13."),

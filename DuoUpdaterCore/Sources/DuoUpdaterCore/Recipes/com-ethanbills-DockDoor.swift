@@ -23,7 +23,7 @@ enum com_ethanbills_DockDoor {
                 includesPromotedStable: true, structuredFormat: .gitHubReleases,
                 tagPattern: #"^v?([0-9]+(?:\.[0-9]+)+(?:b[0-9]+|[-_]pre_?[0-9]+(?:_[0-9]+)*)?)$"#),
         ],
-        changelogPages: [bundleID: releasePage])
+        changelogPages: [bundleID.lowercased(): releasePage])
 
     /// The setting first shipped in 1.18.4.6-pre1_19. Older copies continue
     /// to use the untagged feed even if a newer copy saved the Beta preference.

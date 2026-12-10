@@ -3622,6 +3622,8 @@ private let typelessCRLFFixture = """
     <section id="release-v1.4.1">
         <relative-time datetime="2026-03-20T07:24:36Z"></relative-time>
         <div class="markdown-body tmp-my-3">
+          <blockquote><p>⚠️ <strong>Auto-update is broken in this version.</strong>
+          Please <a href="/releases/tag/v1.4.2">download the fix manually</a>.</p></blockquote>
           <p>🐛 Bug Fixes &amp; Performance</p>
           <ul><li>Earlier fix.</li></ul>
           <p><strong>Full Changelog</strong>: <a href="/compare/v1.4.0...v1.4.1">v1.4.0...v1.4.1</a></p>
@@ -3637,6 +3639,7 @@ private let typelessCRLFFixture = """
         .note("External-monitor volume changes stick."),
     ])
     #expect(notes.entries[1].content == [
+        .note("⚠️ Auto-update is broken in this version. Please download the fix manually."),
         .heading("🐛 Bug Fixes & Performance"),
         .note("Earlier fix."),
     ])

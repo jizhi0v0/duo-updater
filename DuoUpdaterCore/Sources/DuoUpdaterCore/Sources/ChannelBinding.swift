@@ -476,7 +476,8 @@ public enum ChannelBinding {
                 || id == com_github_wox.bundleID || id == dev_recordly_app.bundleID
                 || id == com_depthpicture_PixPin.bundleID.lowercased()
                 || id == EasydictChannel.bundleID.lowercased()
-                || id == com_ethanbills_DockDoor.bundleID.lowercased() {
+                || id == com_ethanbills_DockDoor.bundleID.lowercased()
+                || id == LinearMouseChannel.bundleID.lowercased() {
             return ResolvedChannel(channel: .undetermined)
         }
         return resolved

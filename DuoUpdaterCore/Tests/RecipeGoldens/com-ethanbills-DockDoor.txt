@@ -90,7 +90,7 @@ supersededFeeds = Dictionary(count: 0)
 loginWalls = Dictionary(count: 0)
 
 changelogPages = Dictionary(count: 1)
-changelogPages["com.ethanbills.DockDoor"] = URL("https://github.com/ejbills/DockDoor/releases")
+changelogPages["com.ethanbills.dockdoor"] = URL("https://github.com/ejbills/DockDoor/releases")
 
 oneClickGates = Array(count: 0)
 

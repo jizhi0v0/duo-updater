@@ -10,8 +10,8 @@
 
 ## 实测
 
-Apple Silicon macOS 27.3 的生产来源链通过 Sparkle 将 1.56（56）检测为可升级到 1.58（58），并判定当前版已是最新。原生更新日志1.58 的一条稳定性说明按正文呈现。
+Apple Silicon macOS 27.3 的生产来源链通过 Sparkle 将 1.56（56）检测为可升级到 1.58（58），并判定当前版已是最新。原生更新日志的 1.58 条目显示一条稳定性说明。
 
 ## 夜扫覆盖
 
-`sparkle:com.knollsoft.Hyperkey:stable` 登记从官网实包读取的正式版 feed 和 EdDSA 公钥。
+`sparkle:com.knollsoft.Hyperkey:stable` 登记从官网实包读取的正式版 feed 和 EdDSA 公钥。 `duo verify-install --full --only com.knollsoft.Hyperkey` 已验证正式版完整归档的 EdDSA 签名、应用标识及 Team。

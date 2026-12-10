@@ -10,10 +10,10 @@
 
 ## 实测
 
-Apple Silicon macOS 27.3 的生产来源链通过 Sparkle 将 2.36.7（11044）检测为可升级到 2.36.8（11048），并判定当前版已是最新。原生更新日志2.36.8 显示三个条目。
+Apple Silicon macOS 27.3 的生产来源链通过 Sparkle 将 2.36.7（11044）检测为可升级到 2.36.8（11048），并判定当前版已是最新。原生更新日志的 2.36.8 条目含三项。
 
 厂商同时提供 [Mac App Store 版](https://apps.apple.com/app/id6740315592)。商店副本走商店更新，夜扫覆盖 [官网 macOS 发行版](https://spokenly.app/releases/macos)。
 
 ## 夜扫覆盖
 
-`sparkle:app.spokenly:stable` 登记从官网实包读取的正式版 feed 和 EdDSA 公钥。
+`sparkle:app.spokenly:stable` 登记从官网实包读取的正式版 feed 和 EdDSA 公钥。 `duo verify-install --full --only app.spokenly` 已验证正式版完整归档的 EdDSA 签名、应用标识及 Team。

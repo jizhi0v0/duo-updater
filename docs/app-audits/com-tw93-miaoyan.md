@@ -10,12 +10,14 @@
 
 ## 实测
 
-Apple Silicon macOS 27.3 的生产来源链通过 Sparkle 将 4.13.0（4.13.0）检测为可升级到 4.14.0（4.14.0），并判定当前版已是最新。原生更新日志4.14.0 显示六条分版本内容。
+Apple Silicon macOS 27.3 的生产来源链通过 Sparkle 将 4.13.0（4.13.0）检测为可升级到 4.14.0（4.14.0），并判定当前版已是最新。原生更新日志的 4.14.0 条目含六项。
 
 ## 早期直装副本
 
-[2.4.5 ZIP](https://github.com/tw93/MiaoYan/releases/tag/V2.4.5)的标识为 `com.tw93.MiaoYan`，Team 与现版一致。包仍可从自身声明的 feed 检测到 4.14.0。紧接其后的 [V2.5.0 发行 DMG](https://github.com/tw93/MiaoYan/releases/tag/V2.5.0)内实际为 2.5.2，已改为现行的小写标识，采用 ad-hoc 签名。这个过渡同时涉及签名和偏好域，保留手动更换路径。夜扫目标检查当前签名的官包。
+[V2.4.5 发行 DMG](https://github.com/tw93/MiaoYan/releases/tag/V2.4.5)实际包含 2.4.6，已使用 `com.tw93.miaoyan`，Team 与现版一致，但内置的 Sparkle 公钥早于本次登记的公钥。[V2.5.0 发行 DMG](https://github.com/tw93/MiaoYan/releases/tag/V2.5.0)实际包含 2.5.2，使用现行标识和公钥，采用 ad-hoc 签名。两个实包均从自身声明的 feed 检测到 4.14.0。2.4.6 通过 `codesign --verify --deep --strict`，Gatekeeper 返回 `CSSMERR_TP_CERT_REVOKED`。这组用户应安装厂商当前签名的官网包。2.5.2 在 VM 中确认跨大版本后，被签名类型检查拒绝，旧包的版本、签名与 inode 均保留。正式版夜扫使用现行公钥，只涵盖当前发行路径。
+
+[0.2.0](https://github.com/tw93/MiaoYan/releases/tag/V0.2.0)为 64 位 Intel 包，标识为 `com.tw93.MiaoYan`。它声明的 Vercel feed 已返回 404，Gatekeeper 也报告证书吊销。这组需从官网手动换包。
 
 ## 夜扫覆盖
 
-`sparkle:com.tw93.miaoyan:stable` 登记从官网实包读取的正式版 feed 和 EdDSA 公钥。
+`sparkle:com.tw93.miaoyan:stable` 登记从官网实包读取的正式版 feed 和 EdDSA 公钥。 `duo verify-install --full --only com.tw93.miaoyan` 已验证正式版完整归档的 EdDSA 签名、应用标识及 Team。

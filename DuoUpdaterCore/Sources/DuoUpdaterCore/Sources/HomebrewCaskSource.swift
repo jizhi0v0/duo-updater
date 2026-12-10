@@ -223,12 +223,15 @@ public actor HomebrewCaskSource: UpdateSource {
             remote.installedCaskToken = nil
         }
         if entry.isStandardStableCask { remote.offeredChannel = .stable }
-        if entry.token == "linearmouse@beta",
-           app.bundleID?.caseInsensitiveCompare(LinearMouseChannel.bundleID) == .orderedSame {
+        switch (entry.token, app.bundleID?.lowercased()) {
+        case ("linearmouse@beta", LinearMouseChannel.bundleID.lowercased()),
+             ("pika@beta", com_superhighfives_Pika.bundleID.lowercased()):
             // This cask explicitly tracks beta even when the shared app
             // preference defaults to stable.
             remote.releaseChannel = .beta
             remote.offeredChannel = .beta
+        default:
+            break
         }
         remote.homebrewSelfUpdating = entry.autoUpdates
         // Marketing baseline for downstream sources allowed by Brew fallback.

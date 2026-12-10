@@ -165,6 +165,20 @@ import Testing
         #expect(stable.channelNames.isEmpty && beta.channelNames.isEmpty)
     }
 
+    @Test func pikaNightlyUsesBothPreferenceResolvedFeeds() throws {
+        let bundleID = "com.superhighfives.Pika"
+        let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == bundleID }
+        #expect(Set(entries.map(\.recipeID)) == [
+            "sparkle:com.superhighfives.Pika:stable", "sparkle:com.superhighfives.Pika:beta",
+        ])
+        let bindings = ChannelBinding.feedVerificationCases.filter { $0.bundleID == bundleID }
+        for entry in entries {
+            let feed = try #require(sparkleDetails(entry))
+            #expect(feed.publicKey == "+hHTCW8zfGxSQeowmFxlZzE4N/fxolLQRpA7zLlzBvk=")
+            #expect(bindings.contains { $0.resolution?.channel == entry.channel && $0.feed == feed.feed })
+        }
+    }
+
     @Test func cnP2MonitorsEachObservedGenericTrack() throws {
         let expected: Set<String> = [
             "electron:cn.apifox.app:stable", "electron:cn.apifox.app:alpha",

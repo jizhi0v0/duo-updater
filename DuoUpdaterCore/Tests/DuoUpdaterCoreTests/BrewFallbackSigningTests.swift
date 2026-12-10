@@ -34,19 +34,27 @@ import Testing
         }
     }
 
-    @Test(arguments: ["0.13.0-beta.7", "0.14.0-beta.1"])
-    func linearmouseBetaCaskKeepsItsTrackWhenTheAppDefaultsToStable(installedVersion: String) async {
+    @Test(arguments: [
+        ("linearmouse@beta", LinearMouseChannel.bundleID, "LinearMouse", "0.13.0-beta.7", "0.14.0-beta.1"),
+        ("linearmouse@beta", LinearMouseChannel.bundleID, "LinearMouse", "0.14.0-beta.1", "0.14.0-beta.1"),
+        ("pika@beta", com_superhighfives_Pika.bundleID, "Pika", "2.1.0-beta1", "2.1.1"),
+        ("pika@beta", com_superhighfives_Pika.bundleID, "Pika", "2.1.1", "2.1.1"),
+    ])
+    func betaCaskKeepsItsTrackWhenTheAppDefaultsToStable(
+        token: String, bundleID: String, name: String, installedVersion: String, latest: String
+    ) async {
+        let filename = "\(name).app"
         let cask = CaskEntry(
-            token: "linearmouse@beta", version: "0.14.0-beta.1", url: nil, autoUpdates: true,
-            installKind: .brew, appFilenames: ["LinearMouse.app"], bundleIDs: [LinearMouseChannel.bundleID])
-        let index = CaskIndex(allByAppFilename: ["linearmouse.app": [cask]],
+            token: token, version: latest, url: nil, autoUpdates: true,
+            installKind: .brew, appFilenames: [filename], bundleIDs: [bundleID])
+        let index = CaskIndex(allByAppFilename: [filename.lowercased(): [cask]],
                               allByBundleID: [:], byToken: [cask.token: cask])
         let owner = HomebrewCaskSource(
             catalog: HomebrewCaskCatalog(testIndex: index),
             inventory: BrewLocalInventory(installedTokens: [cask.token]))
         let app = InstalledApp(
-            name: "LinearMouse", bundleID: LinearMouseChannel.bundleID, shortVersion: installedVersion,
-            buildVersion: installedVersion, path: URL(fileURLWithPath: "/Applications/LinearMouse.app"),
+            name: name, bundleID: bundleID, shortVersion: installedVersion,
+            buildVersion: installedVersion, path: URL(fileURLWithPath: "/Applications/\(filename)"),
             isMASApp: false, sparkleFeedURL: nil, releaseChannel: .stable, channelIsAuthoritative: true)
         let sparkle = Downstream(name: "Sparkle", version: "0.15.0")
         let row = await UpdateChecker(sources: [owner, sparkle]).check(app)
@@ -124,6 +132,7 @@ import Testing
         ("easydict", EasydictChannel.bundleID, "Sparkle"),
         ("linearmouse", LinearMouseChannel.bundleID, "Sparkle"),
         ("dockdoor", com_ethanbills_DockDoor.bundleID, "Sparkle"),
+        ("pika", com_superhighfives_Pika.bundleID, "Sparkle"),
     ])
     func followsTheSelectedBetaUnlessTheUserKeepsHomebrewOnly(
         cask: String, bundleID: String, sourceName: String

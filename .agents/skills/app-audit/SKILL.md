@@ -247,7 +247,7 @@ Before wiring one-click, read:
   `>500 MB` unpack timeout, nested helpers, and available recipe fields.
 - [references/vm-verification.md](references/vm-verification.md) — Apple Silicon
   VM two-round end-to-end verification SOP, proxy/network hygiene, clean-state
-  downgrades, and signed Release CLI rules.
+  downgrades, and signed Release build rules.
 
 Record `channel-verify`'s verbatim `changelog pane` line in the audit's
 **Changelog** section (distinguishing kept `headings [...]` from flattened
@@ -283,10 +283,15 @@ concrete evidence (not assumptions):
 8. **PKG scripts & archive size audited:** `.pkg` `preinstall`/`postinstall`
    scripts checked (no unsafe TCC/global edits); `>500 MB` archives verified
    within the 300s `ditto` unpack budget.
-9. **Running-app & VM checks on final head:** signed Release CLI from the final
-   head passed closed-app upgrade, running-app restart (mandatory if build
-   version is static or helpers exist), `duo verify`, and
-   `duo verify-install --full`.
+9. **One-click verification on final head:** for a new or changed one-click
+   route, record separate closed-app and running-app results using the
+   [VM SOP](references/vm-verification.md). Use the actual GUI Update action
+   for the running round when the changed route is offered there. For
+   packages that restart a service, include upgrade-time process evidence.
+   Also record `duo verify` and `duo verify-install --full` results. If a
+   required round is missing or fails, keep `needs-real-machine` and leave
+   the PR open. Detection-only and changelog-only changes do not need an
+   install round when they leave the install route unchanged.
 10. **Docs & goldens clean:** `make test` green, no `TODO(audit)` / `待主会话` /
     machine-state wording, and nightly monitoring registered in the same PR.
 
@@ -369,7 +374,8 @@ machine-inventory wording.
 
 ## 一键安装
 - 状态: 支持 / 仅检测 / 需要验证
-- 端到端: `duo install` 从上一版装到最新版的结果；没跑就写「未跑」及原因
+- 端到端: 分别记录退出状态与运行中的旧版 → 新版、入口、结果和证据链接；未跑注明原因
+- 运行中行为: 记录旧进程退出、新进程启动及功能恢复；会重启服务的 PKG 同时记录安装与服务切换时序
 - 格式: dmg/zip/pkg
 - 校验: 摘要字段与格式、真实下载的哈希是否相等；是否启用签名包版本一致校验；不接就写原因
 - **读的是**: 轨道最新 / 本机被分配 / 人人可手动下载的 GA  ← 必填

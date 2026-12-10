@@ -178,11 +178,12 @@ inventory tests. The parent completes and records delegated nightly checks.
 The Team-ID gate, the archive extraction and the swap only run on a real
 install. `duo verify` and `channel-verify` never download an installer.
 
-Prefer an isolated **Apple Silicon VM** using the signed Release CLI built from
-the **final head commit** — follow
-[vm-verification.md](../app-audit/references/vm-verification.md) for the full
-two-round SOP (pre-flight proxy/network check, clean-state downgrades,
-closed-app upgrade, running-app restart + stash diff, and live nightly sweeps).
+Prefer an isolated **Apple Silicon VM** using Release builds from the
+**final head commit**. Follow the
+[two-round VM SOP](../app-audit/references/vm-verification.md) for new or
+changed one-click install routes, including running-app verification through
+Workbench Update when the route is offered there and process ordering when a
+package replaces a service.
 
 **Host fallback & runtime permissions.** When running directly on a host Mac
 instead of a VM: if the agent runtime blocks copying apps into `/Applications`
@@ -233,10 +234,11 @@ osascript -e 'tell application "Finder" to delete POSIX file "/Applications/<App
 Then tell the user what is left for them: the Trash, the rollback copies
 `duo install` made (listed by `duo backups`), and the permission rule.
 
-Record the result in each audit doc's 一键安装 section **and** its README row,
-replacing the agent's placeholder (「待主会话」, 「端到端未做」) rather than
-leaving it beside the result. `scripts/check_app_audits.py` fails on 「待主会话」
-left in the README.
+Record both rounds in each audit doc's 一键安装 section and the PR's
+`Real-machine result`. In the audit README row, state which rounds passed
+and which are missing or failed. Replace the agent's placeholder with the
+actual status. When a required round is missing or failed, keep
+`needs-real-machine` and leave the PR open.
 
 ## Phase 6: Report
 

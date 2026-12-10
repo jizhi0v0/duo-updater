@@ -269,7 +269,9 @@ struct UTMGitHubChannelTests {
     @Test func exactStableBuildOutranksTheBetaCask() async throws {
         let installed = app(version: "4.7.4").followingCaskChannel("utm@beta")
         #expect(installed.releaseChannel == .beta)
-        let remote = try #require(try await source().latestVersion(for: installed))
+        let store = tempStore()
+        let remote = try #require(try await source(channelStore: store).latestVersion(for: installed))
+        #expect(await store.channel(for: installed) == .stable)
         #expect(remote.displayVersion == "4.7.5")
     }
 

@@ -36,7 +36,7 @@ public enum CLIToolWording {
         case .mise: return "Jeffrey Dickey"
         case .nospeaker: return "Spoken Systems"
         case .bub, .rust, .npm, .boat, .vitePlus, .herdr, .luvus, .lorca, .zoxide, .nvm, .atuin, .ghcup, .flyctl, .helm, .starship,
-             .obelus, .biome, .terminalMac, .leaf, .fixStorage, .multica, .kido, .nui, .geminiAPI, .lore, .douyinOpenCLI, .imgCLI, .pnpm, .yarn: return nil
+             .obelus, .biome, .terminalMac, .leaf, .fixStorage, .multica, .kido, .nui, .graff, .nano, .geminiAPI, .lore, .douyinOpenCLI, .imgCLI, .pnpm, .yarn: return nil
         // A managed row's signer is its manager's (`ManagerDescriptor.signer`),
         // read from the status in `reason(_:of status:)`.
         case .managed: return nil
@@ -130,6 +130,10 @@ public enum CLIToolWording {
         }
     }
 
+    static var graffCompanionUpdate: String {
+        String(localized: "Use CodeGraff’s updater to update graff and nanocua together.")
+    }
+
     /// Why `status` has no one-click, with what its own tool's payload adds: the
     /// version Junie staged, the Node a newer npm release needs, which row of the
     /// Rust group, where an npm package came from. Every other case is the
@@ -137,6 +141,8 @@ public enum CLIToolWording {
     public static func reason(_ withheld: CLIToolWithheld, of status: CLIToolStatus) -> String {
         let quarantined = String(localized: "Quarantined, so not run")
         switch (withheld, status.detail) {
+        case (.unsupportedInstaller, .zigRelease(let install)) where install.hasCompanion:
+            return graffCompanionUpdate
         case (.staged, .junie(let junie)):
             if let pending = junie.pendingUpdate {
                 return String(localized: "Junie installs the downloaded \(pending) at its next launch")

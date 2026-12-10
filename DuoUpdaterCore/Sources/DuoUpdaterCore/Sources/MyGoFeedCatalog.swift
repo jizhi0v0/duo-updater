@@ -37,6 +37,11 @@ public enum MyGoFeedCatalog {
     }
 
     public static let entries: [Entry] = [
+        // docs/app-audits/app-evergarden-desktop.md — Evergarden arm64 binaries.
+        Entry(
+            bundleID: "app.evergarden.desktop",
+            feed: "https://assets.evergarden.day/updates/update-darwin-arm64.json",
+            publicKey: "d7BgxIj8dw9y5EYGRkPcAb8YIWR8DX9T5r0vAOXKjH8="),
         // docs/app-audits/com-egoist-pulse.md — Pulse 0.1.11 and 0.1.12 binaries.
         Entry(
             bundleID: "com.egoist.pulse",

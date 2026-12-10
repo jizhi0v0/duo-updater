@@ -96,6 +96,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Command-line tools
 
+- [x] [**CodeGraff CLI**](graff.md) · Apple Silicon `graff` · GitHub Stable / Beta、发布说明、校验后原位更新 · 2026-12-10
+- [x] [**nanoattention**](nanoattention.md) · Apple Silicon `nano` · GitHub、发布说明、校验后原位更新 · 2026-12-10
 - [x] [**Antigravity CLI**](antigravity-cli.md) · 独立版 `agy` · 官方 manifest、内置一键更新、结构化日志、品牌图标 · 2026-11-21
 - [x] [**fix-storage**](fix-storage.md) · 官方脚本默认安装 · GitHub 稳定版检测、结构化日志、手动更新 · 2026-11-21
 - [x] [**nospeaker**](nospeaker.md) · 官方脚本默认安装 · GitHub 稳定版检测、结构化发布说明、签名校验后原位更新 · 2026-11-23
@@ -108,6 +110,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Multi-channel families (audit covers all channels)
 
+- [x] [**Screen Studio**](com-timpler-screenstudio.md) · `com.timpler.screenstudio` — P+C · Electron stable 与 Native beta 同 ID、分轨更新 · 2026-12-10
 - [x] [**Recordly**](dev-recordly-app.md) · G(stable/beta) · 官网 ARM64 DMG、更新检测与结构化日志 · 2026-12-05
 - [x] [**Wox**](com-github-wox.md) · P(stable/beta) C · 官方 ARM64 DMG、结构化日志，便携数据换包受保护 · 2026-12-05
 
@@ -318,6 +321,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — GitHub Releases
 
+- [x] [**LobsterAI**](com-lobsterai-app.md) · `com.lobsterai.app` — G · 官方 arm64 DMG、发布说明 · 2026-12-10
 - [x] [**Nagram for macOS**](xyz-nextalone-nagram.md) · Swift 直装测试版及旧 ID — G（按构建号检测、结构化日志、手动更新）· 2026-12-05
 - [x] [**Nagram Desktop**](xyz-nextalone-nagram-desktop.md) · Qt Stable / Beta — G（结构化发布说明、允许摘要更新后可原位安装）· 2026-12-05
 - [x] [**Changes 与 Tempo**](dev-aoyama-changes.md) · `dev.aoyama.changes` / `dev.aoyama.tempo` — G（各自正式版，通用 ZIP，结构化日志）· 2026-12-05
@@ -525,6 +529,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## MyGo-covered (auto-detected via the feed and key linked into the binary, no version recipe)
 
+- [x] [**Evergarden**](app-evergarden-desktop.md) · `app.evergarden.desktop` — MyGo 稳定轨与验签一键更新、GitHub 结构化发布说明 · 2026-12-10
 - [x] [**Pulse**](com-egoist-pulse.md) · `com.egoist.pulse` — C（历史走 GitHub release 列表）· 检测与 tar.gz 一键走 MyGoUpdateSource · MyGo delta ✓（0.1.30 的 dmg / tar.gz 副本均仅下载 241,362 字节更新至 0.1.31）· 厂商 Ed25519 签名 + Team ID · 真包 0.1.11/0.1.12 ✓ · 一键端到端 ✓（dmg 布局 / tar.gz 布局 / 运行中）· `install.sh` 只装 Linux，无 macOS CLI · 2026-10-13
 - [x] [**Downbit**](dev-egoist-downbit.md) · `dev.egoist.downbit` · arm64 稳定版的 MyGo 清单与公钥已纳入夜扫，0.2.9 → 0.2.10 补丁验签通过 · 2026-12-01
 - [x] [**Leafmark**](dev-leafmark-app.md) · `dev.leafmark.app` — 检测与 tar.gz 一键走 MyGoUpdateSource（无 recipe）· ad-hoc 签名，一键要打开「无开发者签名」设置 · MyGo delta ✓（未公证，dmg 副本也能吃）· changelog 结构化 ✓（manifest notes 按版本拆）· 一键端到端 ✓（设置开 / 运行中 / 设置关→拒绝）· 2026-10-13
@@ -532,6 +537,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
+- [x] [**OpenClip**](com-openclip-OpenClip.md) · `com.openclip.OpenClip` — S · 官方 appcast 和签名 ZIP · 2026-12-10
+- [x] [**Roost**](app-roostmail-mac.md) · `app.roostmail.mac` — S · 官方 appcast 和签名 DMG · 2026-12-10
 - [x] [**LinearMouse**](com-lujjjh-LinearMouse.md) · `com.lujjjh.LinearMouse` — S+B · 正式版与 Beta 原地升级、历史 feed 及旧版检测经 VM 验证 · 2026-12-10
 - [x] [**DockDoor**](com-ethanbills-DockDoor.md) · 官网正式版、Beta 与旧版换包及结构化日志经 VM 验证 · 2026-12-10
 - [x] [**FineTune**](com-finetuneapp-FineTune.md) · `com.finetuneapp.FineTune` — S+C · 官网正式版与早期副本换包及结构化日志经 VM 验证 · 2026-12-10

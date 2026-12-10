@@ -80,6 +80,8 @@ NON_APP = {
     "kido.md",
     # nui is a standalone CLI distributed without an app bundle.
     "nui.md",
+    "graff.md",
+    "nanoattention.md",
     # Gemini API CLI is a standalone executable distributed without an app bundle.
     "gemini-api.md",
     "lore-cli.md",

@@ -58,6 +58,8 @@
   DMG。Nightly 保留完整日期/序号；Preview / desktop-preview 仍未覆盖。
   本次 Beta 的真实副本与 VM 结果见 [审计](docs/app-audits/com-t3tools-t3code.md)。
 
+- **Screen Studio** `com.timpler.screenstudio`：Electron Stable 和 Native Beta 共用 ID，包内名称分别为 `Screen Studio` 和 `Screen Studio Beta`。两条官网规则分别解析各自的 Apple Silicon DMG。当前 Native 下载要求 macOS 27。见 [审计](docs/app-audits/com-timpler-screenstudio.md)。
+
 ### Pattern A\* — 共享 bundle id，但 Mozilla `RemotingName` 可检测
 
 Firefox/Thunderbird 的 beta/esr 与 stable **共用 bundle id**，靠 `Contents/Resources/

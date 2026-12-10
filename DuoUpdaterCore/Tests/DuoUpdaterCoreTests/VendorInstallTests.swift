@@ -84,7 +84,8 @@ import CryptoKit
             .map { (ChannelProofKey($0.bundleID, $0.channel), $0) },
         uniquingKeysWith: { a, _ in a })
 
-    let source = VendorProbeSource()
+    let hostOSVersion = HostOS.numericVersion()
+    let source = VendorProbeSource(hostOSVersion: hostOSVersion)
     // `probeDiagnostic`, not `latestVersion`: the latter returns a bare remote and
     // drops the probe's warnings, so a detection-only fallback (its install URL
     // 429'd, 404'd, or stopped matching) arrived here indistinguishable from an
@@ -104,6 +105,13 @@ import CryptoKit
             path: URL(fileURLWithPath: "/Applications/\(key.bundleID).app"),
             isMASApp: false, sparkleFeedURL: nil,
             releaseChannel: key.channel)
+        // This sweep verifies real installer URLs, including plans for a
+        // supported OS newer than the runner. Each recipe keeps its host gate
+        // in production, exercised independently from this network check.
+        if let minimum = byKey[key]?.hostRequirement?.minimumSystemVersion,
+           VersionComparator.isNewer(minimum, than: hostOSVersion) {
+            return await VendorProbeSource(hostOSVersion: minimum).probeDiagnostic(for: app)
+        }
         return await source.probeDiagnostic(for: app)
     }
 

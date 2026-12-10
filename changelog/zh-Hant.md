@@ -2,6 +2,25 @@
 
 本文件是 CHANGELOG.md 的繁體中文翻譯，以英文版為準。本文件中未列出的版本會自動改以英文顯示。
 
+## 0.5.43
+
+### 新增
+
+- 可在工作台或選單列為 App 加上星號。星號標記的 App 會排在清單頂端，並優先顯示於更新通知。
+- 可檢查 Hammerspoon、KeyCastr、QLMarkdown、Syntax Highlight、Crisp、Hyperkey、妙言、Petrichor、Reminders MenuBar 和 Spokenly 的官方更新。支援的版本可直接更新，Hammerspoon 和 KeyCastr 的版本說明可在 DuoUpdater 中查看。
+- 可檢查並安裝 MangoDisk、SimpleMind Pro、LobsterAI、Evergarden、Screen Studio、OpenClip 和 Roost 的官方更新。Screen Studio 的 Electron 穩定版和 Native 測試版各自沿用原有管道。
+- 可檢查 Graff 和 Nano 的 Apple Silicon 獨立命令列版本更新並查看版本說明。支援的獨立安裝可直接更新。
+
+### 變更
+
+- DuoUpdater 會依照支援的 DockDoor、LinearMouse、Pika 和 Transmission 所選的穩定版或測試版偏好，顯示對應管道的版本說明。
+
+### 修正
+
+- 透過 Homebrew 備援來源檢查更新時，會保留已安裝 cask 的管道，包括 kitty@nightly 這類沒有版本號的 Nightly cask。
+- AgentsView 更換 Developer ID 後可以正常更新。舊版 LinearMouse、FineTune、Pika 和 Transmission 也可以重新找到官方更新。
+- PPSSPP 恢復顯示詳細版本說明。
+
 ## 0.5.42
 
 ### 新增

@@ -86,9 +86,8 @@ Ask before entering credentials, licences, or deleting unrelated user data.
 For a new or changed Workbench install path, test **Relaunch updated apps
 automatically** with a running app both enabled and disabled. Test the
 closed-app round with it enabled, also through Workbench **Update**. Use the
-actual download and install path,
-including an external installer when that is what Workbench opens. Observe
-the result before any manual launch.
+actual download and install path, including an external installer when that
+is what Workbench opens. Observe the result before any manual launch.
 
 | At Update click | Outcome | Expected action by DuoUpdater |
 | --- | --- | --- |
@@ -103,19 +102,19 @@ update, verify the guard and treat the subsequent Update click as a
 closed-app start. Check explicit **Relaunch** actions and App Store quit
 recovery against their own promises. The App Store recovery can restore an
 app closed during its update independently of this preference. A vendor
-installer may open the app on its own even
-when the preference is disabled or the app started closed. Record who
-initiated the launch, or report unknown if the evidence cannot establish it.
-Use updater/installer logs and app build and PID transitions to distinguish
-the cases.
+installer may open the app on its own even when the preference is disabled
+or the app started closed. Use updater and installer logs and the app's
+build and PID transitions to identify the launcher. Report unknown when the
+available evidence cannot establish it.
 
 Record the preference, initial app state, install result, observed launcher
-and pass/fail. If Update succeeds with the app initially running and the
-preference enabled, leaving it closed without attempting to reopen is a
-failed case. A blocked normal quit after install is a pass if DuoUpdater
-tried to quit the old process and still offers **Relaunch**. Keep
-`needs-real-machine` when a required case fails or cannot be verified. Record any intentional exception with user approval and explain
-its effect in the user-facing update flow.
+and pass/fail. If the app was running and the preference was enabled, verify
+the updated app is running after success without a manual open. An app left
+closed fails that case. A blocked normal quit after install passes if
+DuoUpdater tried to quit the old process and still offers **Relaunch**.
+Keep `needs-real-machine` when a required case fails or cannot be verified.
+Record any intentional exception with user approval and explain its
+effect in the user-facing update flow.
 
 #### Vendor self-updater staging
 

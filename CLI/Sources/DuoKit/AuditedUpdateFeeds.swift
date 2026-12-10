@@ -90,9 +90,6 @@ enum AuditedUpdateFeeds {
     private static let dockDoorFeed = "https://dockdoor.kepler.cafe/appcast.xml"
     private static let dockDoorPublicKey = "ANSWtGdda5j5Jgr53GvK7uE4KLaVs2cNFD8nKWXWrlI="
     private static let transmissionFeed = "https://update.transmissionbt.com/appcast.xml"
-    private static let transmissionLegacyFeed = SparkleFeedCatalog.replacement(
-        forBundleID: "org.m0k.transmission",
-        declaredFeed: URL(string: "http://update.transmissionbt.com/appcast.xml"))!.absoluteString
     private static let transmissionPublicKey = "7z50Cf3+j+rhWuwFKn6C5T+SEeZoqoQ3E02Xkj+cyN8="
     private static let transmissionAudit = "docs/app-audits/org-m0k-transmission.md"
     private static let scapplePublicKey = "fJxgXpvu34WTpz58HKEicfnPZdHnGLSX641pr+Jyp3g="
@@ -229,10 +226,10 @@ enum AuditedUpdateFeeds {
                 feed: transmissionFeed, copyGroup: "legacy-dsa",
                 usesRecordedSparkleKey: false, audit: transmissionAudit),
         sparkle("Transmission (legacy HTTP and DSA)", "org.m0k.transmission", .stable,
-                feed: transmissionLegacyFeed, copyGroup: "legacy-http-dsa",
+                feed: transmissionFeed, copyGroup: "legacy-http-dsa",
                 usesRecordedSparkleKey: false, audit: transmissionAudit),
         sparkle("Transmission Beta (legacy HTTP and DSA)", "org.m0k.transmission", .beta,
-                feed: transmissionLegacyFeed, copyGroup: "legacy-http-dsa",
+                feed: transmissionFeed, copyGroup: "legacy-http-dsa",
                 usesRecordedSparkleKey: false, audit: transmissionAudit),
         sparkle("Scapple", "com.literatureandlatte.scapple", .stable,
                 feed: "https://www.literatureandlatte.com/updates/mac-scapple/scapple.xml",

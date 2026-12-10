@@ -2,6 +2,7 @@ import Foundation
 
 enum org_m0k_transmission {
     static let bundleID = "org.m0k.transmission"
+    static let legacyFeed = URL(string: "http://update.transmissionbt.com/appcast.xml")!
     private static let httpsFeed = URL(string: "https://update.transmissionbt.com/appcast.xml")!
     private static let canonicalFeed = URL(string: "https://transmissionbt.com/appcast.xml")!
     private static let releaseAPI = URL(
@@ -15,20 +16,17 @@ enum org_m0k_transmission {
             // The original notes group changes by affected platform and client.
             ChangelogRecipe(
                 bundleID: bundleID, source: releaseAPI, mode: .json, channel: .stable,
-                structuredFormat: .gitHubReleases,
+                excludedChannels: [.nightly, .undetermined], structuredFormat: .gitHubReleases,
                 tagPattern: #"^([0-9]+(?:\.[0-9]+)+)$"#),
             // Published beta bundles use the same appcast and can graduate
             // to stable. Keep both histories for those installed copies.
             ChangelogRecipe(
                 bundleID: bundleID, source: releaseAPI, mode: .json, channel: .beta,
-                includesPromotedStable: true, structuredFormat: .gitHubReleases,
+                includesPromotedStable: true, excludedChannels: [.nightly, .undetermined], structuredFormat: .gitHubReleases,
                 tagPattern: #"^([0-9]+(?:\.[0-9]+)+(?:-beta\.[0-9]+)?)$"#),
         ],
-        supersededFeeds: [
-            bundleID: SparkleFeedCatalog.SupersededFeed(
-                declared: URL(string: "http://update.transmissionbt.com/appcast.xml")!,
-                live: httpsFeed,
-                justification: .declaredFeedUsesHTTP),
+        bindingProofs: [
+            ChannelProofKey(bundleID, .beta): .recipeAnchor(#"^beta$"#, in: ["sparkleChannelNames"]),
         ])
 
     static func matchesFeed(bundleID: String?, feed: URL) -> Bool {
@@ -46,23 +44,33 @@ enum org_m0k_transmission {
     }
 
     static func resolve(
-        installedVersion: String? = nil, readPreference: () throws -> Bool
+        installedVersion: String? = nil, declaredFeed: URL? = nil, signingIdentifier: String? = nil,
+        readPreference: () throws -> Bool
     ) rethrows -> ResolvedChannel {
+        func resolution(_ channel: ReleaseChannel) -> ResolvedChannel {
+            ResolvedChannel(channel: channel, feedOverride: declaredFeed == legacyFeed ? httpsFeed : nil,
+                            sparkleChannelNames: channel == .beta ? ["beta"] : [])
+        }
+        // Jenkins links the executable with its ad-hoc identifier. Its marketing
+        // and build versions can both match an official, Developer ID-signed beta.
+        if signingIdentifier == "Transmission" { return ResolvedChannel(channel: .nightly) }
         // The toggle's handler was a no-op from 3.00 through 4.0.5. The
         // 2.x updater supported the preference through Sparkle's old tags.
         if let installedVersion, VersionComparator.isNewer("4.0.6", than: installedVersion) {
             let installedChannel = ReleaseChannel.detect(
                 name: "Transmission", bundleID: bundleID, keystoneChannel: nil, version: installedVersion)
             if installedChannel == .beta || !VersionComparator.isNewer("3.00", than: installedVersion) {
-                return ResolvedChannel(channel: installedChannel)
+                return resolution(installedChannel)
             }
         }
-        return ResolvedChannel(channel: try readPreference() ? .beta : .stable)
+        return resolution(try readPreference() ? .beta : .stable)
     }
 
-    static func resolveCurrent(installedVersion: String?) -> ResolvedChannel {
+    static func resolveCurrent(installedVersion: String?, declaredFeed: URL?, bundleURL: URL?) -> ResolvedChannel {
         do {
-            return try resolve(installedVersion: installedVersion) {
+            let identifier = try bundleURL.flatMap { try SignatureVerifier.signingIdentifier(at: $0) }
+            return try resolve(installedVersion: installedVersion, declaredFeed: declaredFeed,
+                               signingIdentifier: identifier) {
                 let domain = bundleID as CFString
                 guard CFPreferencesAppSynchronize(domain) else {
                     throw CocoaError(.fileReadUnknown)

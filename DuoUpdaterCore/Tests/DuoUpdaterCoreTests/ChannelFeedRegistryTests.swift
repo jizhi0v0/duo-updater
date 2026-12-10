@@ -50,6 +50,8 @@ import Foundation
             "feed:com.nuebling.mac-mouse-fix:stable",
             "feed:com.qvacua.VimR:preview",
             "feed:com.qvacua.VimR:stable",
+            "feed:org.m0k.transmission:stable",
+            "feed:org.m0k.transmission:beta",
             "feed:com.superhighfives.Pika:beta",
             "feed:com.superhighfives.Pika:stable",
             "feed:com.superlogical.rex:nightly",

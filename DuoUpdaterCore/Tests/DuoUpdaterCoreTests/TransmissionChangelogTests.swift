@@ -4,12 +4,13 @@ import Testing
 
 @Suite struct TransmissionChangelogTests {
     @Test func onlyTheObservedHTTPFeedIsReplaced() {
-        let bundleID = "org.m0k.transmission"
         let declared = URL(string: "http://update.transmissionbt.com/appcast.xml")!
         let live = URL(string: "https://update.transmissionbt.com/appcast.xml")!
-        #expect(SparkleFeedCatalog.replacement(forBundleID: bundleID, declaredFeed: declared) == live)
-        #expect(SparkleFeedCatalog.replacement(forBundleID: bundleID, declaredFeed: live) == nil)
-        #expect(SparkleFeedCatalog.replacement(forBundleID: "com.example.other", declaredFeed: declared) == nil)
+        #expect(org_m0k_transmission.resolve(declaredFeed: declared) { false }.feedOverride == live)
+        #expect(org_m0k_transmission.resolve(declaredFeed: live) { true }.feedOverride == nil)
+        #expect(org_m0k_transmission.resolve(declaredFeed: URL(string: "http://example.com/appcast.xml")) {
+            false
+        }.feedOverride == nil)
     }
 
     @Test func historicallyUntaggedBetasRequireOptIn() {
@@ -29,8 +30,9 @@ import Testing
         unlabelledBeta.shortVersionString = nil
         #expect(org_m0k_transmission.isBeta(unlabelledBeta))
 
-        func selectableVersions(installedVersion: String, optIn: Bool) -> [String] {
-            let channel = org_m0k_transmission.resolve(installedVersion: installedVersion) { optIn }.channel
+        func selectableVersions(installedVersion: String, optIn: Bool, signingID: String = "org.m0k.transmission") -> [String] {
+            let channel = org_m0k_transmission.resolve(
+                installedVersion: installedVersion, signingIdentifier: signingID) { optIn }.channel
             let app = InstalledApp(
                 name: "Transmission", bundleID: org_m0k_transmission.bundleID,
                 shortVersion: installedVersion, buildVersion: nil,
@@ -47,6 +49,10 @@ import Testing
         #expect(selectableVersions(installedVersion: "2.84", optIn: true).first == "14718.1.5")
         #expect(selectableVersions(installedVersion: "2.50b1", optIn: false).first == "14718.1.5")
         #expect(selectableVersions(installedVersion: "4.0.0-beta.3", optIn: false).first == "14718.1.5")
+        for optIn in [false, true] {
+            #expect(selectableVersions(installedVersion: "4.1.0-beta.5", optIn: optIn, signingID: "Transmission").isEmpty)
+        }
+        #expect(ChangelogRecipeRegistry.recipe(forBundleID: org_m0k_transmission.bundleID, channel: .nightly) == nil)
         #expect(selectableVersions(installedVersion: "3.00", optIn: true).first == "14718.0.699")
         #expect(selectableVersions(installedVersion: "4.0.5", optIn: true).first == "14718.0.699")
     }

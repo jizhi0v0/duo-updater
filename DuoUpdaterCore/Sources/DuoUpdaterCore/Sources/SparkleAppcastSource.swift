@@ -906,6 +906,11 @@ public struct SparkleAppcastSource: UpdateSource {
     static func allowedChannels(
         for app: InstalledApp, in items: [SparkleAppcastItem]
     ) -> Set<String?> {
+        // Transmission's Jenkins snapshots declare its public appcast, where
+        // untagged builds are signed releases from a different track.
+        if app.releaseChannel == .nightly, app.bundleID?.lowercased() == org_m0k_transmission.bundleID {
+            return [ReleaseChannel.nightly.rawValue]
+        }
         var allowed: Set<String?> = [nil]
         guard app.channelIsAuthoritative else {
             if let installed = installedItem(for: app, in: items) {

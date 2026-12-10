@@ -26,7 +26,9 @@ changelogs[0].feedPagePattern = nil
 changelogs[0].channel? = .stable
 changelogs[0].includesPromotedStable = false
 changelogs[0].ordersByPublishedDate = false
-changelogs[0].excludedChannels = Array(count: 0)
+changelogs[0].excludedChannels = Array(count: 2)
+changelogs[0].excludedChannels[0] = .nightly
+changelogs[0].excludedChannels[1] = .undetermined
 changelogs[0].imagePattern = nil
 changelogs[0].headingPattern = nil
 changelogs[0].minimumAppVersion = nil
@@ -59,7 +61,9 @@ changelogs[1].feedPagePattern = nil
 changelogs[1].channel? = .beta
 changelogs[1].includesPromotedStable = true
 changelogs[1].ordersByPublishedDate = false
-changelogs[1].excludedChannels = Array(count: 0)
+changelogs[1].excludedChannels = Array(count: 2)
+changelogs[1].excludedChannels[0] = .nightly
+changelogs[1].excludedChannels[1] = .undetermined
 changelogs[1].imagePattern = nil
 changelogs[1].headingPattern = nil
 changelogs[1].minimumAppVersion = nil
@@ -81,15 +85,15 @@ channelProofs = Dictionary(count: 0)
 
 githubChannelProofs = Dictionary(count: 0)
 
-bindingProofs = Dictionary(count: 0)
+bindingProofs = Dictionary(count: 1)
+bindingProofs[ChannelProofKey(bundleID: "org.m0k.transmission", channel: .beta)] = .recipeAnchor(_:in:)
+bindingProofs[ChannelProofKey(bundleID: "org.m0k.transmission", channel: .beta)].0 = "^beta$"
+bindingProofs[ChannelProofKey(bundleID: "org.m0k.transmission", channel: .beta)].in = Set(count: 1)
+bindingProofs[ChannelProofKey(bundleID: "org.m0k.transmission", channel: .beta)].in{0} = "sparkleChannelNames"
 
 sparkleFeeds = Dictionary(count: 0)
 
-supersededFeeds = Dictionary(count: 1)
-supersededFeeds["org.m0k.transmission"] = struct SparkleFeedCatalog.SupersededFeed
-supersededFeeds["org.m0k.transmission"].declared = URL("http://update.transmissionbt.com/appcast.xml")
-supersededFeeds["org.m0k.transmission"].live = URL("https://update.transmissionbt.com/appcast.xml")
-supersededFeeds["org.m0k.transmission"].justification = .declaredFeedUsesHTTP
+supersededFeeds = Dictionary(count: 0)
 
 loginWalls = Dictionary(count: 0)
 

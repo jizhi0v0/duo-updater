@@ -21,12 +21,13 @@
 
 - 正式版使用 `install:sparkle:com.ethanbills.DockDoor:stable`，Beta 偏好使用 `install:sparkle:com.ethanbills.DockDoor:beta`。两档使用同一 feed 和公钥，并由夜扫按偏好过滤。`duo verify-install` 以 `sparkle:com.ethanbills.DockDoor:stable` 和 `sparkle:com.ethanbills.DockDoor:beta` 标识这两个目标。
 - `changelog:com.ethanbills.DockDoor:stable`、`changelog:com.ethanbills.DockDoor:beta` 分别检查两档结构化日志。
-- 现行 appcast 只有无标签的 1.42.5。以实包公钥校验了 1.42.5 和历史 Beta 1.42.3b1 下载的 EdDSA 签名。Beta 夜扫此时选中同一正式包，等待厂商再次发布带标签的 Beta 包才能核验该档的当前下载。
+- 现行 appcast 只有无标签的 1.42.5。以实包公钥校验了 1.42.5 和历史 Beta 1.42.3b1 下载的 EdDSA 签名。2026-12-10 定向的两档日志和完整包检查全部通过。Beta 夜扫此时选中同一正式包，带标签的历史 Beta 选择另做了回放。
 
 ## 历史与实测
 
 - 更新接入前，在 Apple Silicon macOS 27.3 使用 `channel-verify` 检测官方 1.42.4、1.42.5 与 1.0.1 实包。旧版报告 `UPDATE → 1.42.5`，新版报告 `up to date`。日志窗显示厂商网页。
-- 同一检测也在 1.41.1b1、1.42.3b1 的官方实包上返回 1.42.5。待用本次接入的签名 Release CLI 完成换包验收。
-
+- 同一检测也在 1.41.1b1、1.42.3b1 的官方实包上返回 1.42.5。
 - 接入后在相同实包上，生产来源链仍由 Sparkle 回答。1.42.4、1.0.1 和旧 Beta 1.42.3b1 在默认设置下检测到 1.42.5。1.42.5 为最新版本。正式档的原生面板返回 25 个版本，1.42.5 的 6 条说明保留了两个分节。
 - 以厂商历史 appcast 复验 Beta 选包，Stable 只允许 1.42.2，Beta 同时允许 1.42.3b1 和 1.42.2。Beta 的在线日志返回 40 个版本，历史 1.42.3b1 的两个分节保留。历史 appcast 回放和在线日志读取均未执行安装。
+
+- 2026-12-10 在 Apple Silicon macOS 27.2 VM，官网正式版 1.42.4、历史 Beta 1.42.3b1 和旧版 1.0.1 均原地升级到 1.42.5。正式版 1.42.4 运行中升级后经 Duo 重启，PID 改变，十秒后包版本仍为 1.42.5。更新后报告已是最新，严格签名、公证和 Team ID 复验通过。

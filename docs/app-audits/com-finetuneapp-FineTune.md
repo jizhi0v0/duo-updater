@@ -16,8 +16,8 @@
 
 2026-12-10 抽查官网 1.0/1、1.1.0/21、1.2.0/23、1.4.1/33、1.7.0/36、1.8.0/37、1.9.0/38。七个 DMG 内的 app 都含 arm64 和 x86_64，bundle ID 及 Team `MA94NC8B2C` 一致，严格签名和 Gatekeeper 公证检查通过。1.0 未声明更新 feed 或公钥。后续样本使用同一 appcast 和公钥。
 
-Apple Silicon macOS 上，接入后的 `channel-verify` 将挂载的五份官方 DMG 判为 stable。1.0 经补全 feed，1.1.0、1.7.0 和 1.8.0 经包内 feed，均检测到 1.9.0。1.9.0 已是最新。五份实包均显示十版结构化日志，1.9.0 包含七项说明，保留功能、设备图标和修复标题。日志也保留 1.3.0 发布记录中关于自更新器的手动下载提示。另用包内公钥验证了 1.7.0、1.8.0、1.9.0 完整 DMG 的 Ed25519 签名。原地升级待验。
+Apple Silicon macOS 上，接入后的 `channel-verify` 将挂载的五份官方 DMG 判为 stable。1.0 经补全 feed，1.1.0、1.7.0 和 1.8.0 经包内 feed，均检测到 1.9.0。1.9.0 已是最新。五份实包均显示十版结构化日志，1.9.0 包含七项说明，保留功能、设备图标和修复标题。日志也保留 1.3.0 发布记录中关于自更新器的手动下载提示。另用包内公钥验证了 1.7.0、1.8.0、1.9.0 完整 DMG 的 Ed25519 签名。2026-12-10 在 Apple Silicon macOS 27.2 VM，官网 1.8.0、1.3.0 和缺少 feed 的 1.0 均原地升级到 1.9.0。1.8.0 运行中升级后经 Duo 重启，PID 改变，十秒后包版本仍为 1.9.0。更新后报告已是最新，严格签名、公证和 Team ID 复验通过。
 
 ## 夜扫覆盖
 
-`sparkle:com.finetuneapp.FineTune:stable` 检查官网正式版 appcast 和签名 DMG。`sparkle:com.finetuneapp.FineTune:stable:legacy-no-key` 检查旧副本的补全路径和 DMG 身份。通过 `feed:com.finetuneapp.finetune` 监控补全地址，并通过 `changelog:com.finetuneapp.FineTune:-` 检查发布页。定向实跑待验。
+`sparkle:com.finetuneapp.FineTune:stable` 检查官网正式版 appcast 和签名 DMG。`sparkle:com.finetuneapp.FineTune:stable:legacy-no-key` 检查旧副本的补全路径和 DMG 身份。通过 `feed:com.finetuneapp.finetune` 监控补全地址，并通过 `changelog:com.finetuneapp.FineTune:-` 检查发布页。2026-12-10 定向实跑，两条完整安装包检查、补全 feed 和结构化日志检查均通过。

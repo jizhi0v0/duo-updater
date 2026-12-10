@@ -93,6 +93,8 @@ struct AdGuardInstallerRelaunchTests {
         #expect(!handoff.matchesInstallerTransaction(ourSuccess + "\n" + unrelatedSuccess, package: package))
         #expect(!handoff.matchesInstallerTransaction(unrelatedSuccess + "\n" + ourFailure, package: package))
         #expect(!handoff.matchesInstallerTransaction(ourFailure + "\n" + unrelatedSuccess, package: package))
+        #expect(!handoff.matchesInstallerTransaction(
+            [ourTransaction, receipt, commit, end].joined(separator: "\n"), package: package))
     }
 
     @Test(arguments: [

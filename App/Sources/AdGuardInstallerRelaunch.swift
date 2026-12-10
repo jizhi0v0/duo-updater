@@ -126,6 +126,8 @@ struct AdGuardInstallerRelaunch: Sendable {
         let end = "PackageKit: ----- End install -----"
         let receipt = "PackageKit: Writing receipt for \(Self.packageID) to /"
         guard let transaction = log.range(of: marker, options: .backwards),
+              let start = log[..<transaction.lowerBound].range(of: begin, options: .backwards),
+              log[start.upperBound..<transaction.lowerBound].range(of: end) == nil,
               let urlEnd = log[transaction.upperBound...].firstIndex(of: ">"),
               let write = log[urlEnd...].range(of: receipt),
               let commit = log[write.upperBound...].range(of: "Successfully wrote install history"),
@@ -137,20 +139,21 @@ struct AdGuardInstallerRelaunch: Sendable {
             document: String(log[transaction.upperBound..<urlEnd]), as: package)
     }
 
-    func installationFinished(package: URL, log: InstallerLog) async -> Bool {
+    func installedBundleIdentity(package: URL, log: InstallerLog) async -> BundleIdentity? {
         guard await offCooperativePool({ currentBundleBuild() }) == targetBuild,
               let receipt = try? await ChildProcess.run(
                 "/usr/sbin/pkgutil", ["--pkg-info-plist", Self.packageID],
                 standardError: .discard, deadline: .init(terminateAfter: .seconds(3), killAfter: .seconds(4)),
                 onCancel: .terminateChild),
               receipt.succeeded
-        else { return false }
+        else { return nil }
 
         return await offCooperativePool {
-            guard matchesInstalledPackage(diskBuild: currentBundleBuild(), receipt: receipt.standardOutput),
-                  let log = log.read()
-            else { return false }
-            return matchesInstallerTransaction(log, package: package)
+            guard let log = log.read(), matchesInstallerTransaction(log, package: package),
+                  let identity = BundleIdentity(app.path),
+                  matchesInstalledPackage(diskBuild: currentBundleBuild(), receipt: receipt.standardOutput)
+            else { return nil }
+            return identity
         }
     }
 

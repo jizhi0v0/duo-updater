@@ -7413,6 +7413,7 @@ final class AppListModel {
         let app = handoff.app
         let task = Task { @MainActor [weak self] in
             var installerClosedAt: ContinuousClock.Instant?
+            var installedIdentity: AdGuardInstallerRelaunch.BundleIdentity?
             defer {
                 if self?.adGuardInstallerWatches[rowID]?.id == watchID {
                     self?.adGuardInstallerWatches[rowID] = nil
@@ -7421,7 +7422,10 @@ final class AppListModel {
             await handoff.run(
                 enabled: { self?.prefs.autoRestartAfterUpdate == true },
                 runningPIDs: { Set(AppRestarter.runningInstances(of: app).map(\.processIdentifier)) },
-                installed: { await handoff.installationFinished(package: package, log: log) },
+                installed: {
+                    installedIdentity = await handoff.installedBundleIdentity(package: package, log: log)
+                    return installedIdentity != nil
+                },
                 pause: {
                     do { try await Task.sleep(for: .seconds(1)) }
                     catch { return false }
@@ -7439,6 +7443,7 @@ final class AppListModel {
                 },
                 reopen: {
                     guard let identity = await handoff.verifiedBundleIdentity(),
+                          identity == installedIdentity,
                           !Task.isCancelled, self?.prefs.autoRestartAfterUpdate == true,
                           self?.adGuardInstallerWatches[rowID]?.id == watchID,
                           AppRestarter.runningInstances(of: app).isEmpty,

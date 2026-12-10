@@ -35,6 +35,21 @@ struct GraffNanoReleaseTests {
         #expect(try await release.latest(channel: .beta).version == "0.302.74.100-beta.267.1")
     }
 
+    @Test func graffStableFallsBackWithinTheVendorHead() async throws {
+        let release = ZigRelease(tool: .graff, fetch: { url, _, _, _ in
+            if url.lastPathComponent == "latest" {
+                return Data(#"{"tag_name":"v0.302.74.99","draft":false,"prerelease":false,"assets":[]}"#.utf8)
+            }
+            return Data(#"""
+            [
+              {"tag_name":"v0.302.74.101","draft":false,"prerelease":false,"assets":[{"name":"graff-aarch64-macos.tar.gz"}]},
+              {"tag_name":"v0.302.74.98","draft":false,"prerelease":false,"assets":[{"name":"graff-aarch64-macos.tar.gz"}]}
+            ]
+            """#.utf8)
+        })
+        #expect(try await release.latest().version == "0.302.74.98")
+    }
+
     @Test func comparesBetaPagesAndFetchesNotesForTheSelectedTag() async throws {
         let beta = #"{"tag_name":"v0.302.74.90-beta.265.1","draft":false,"prerelease":true,"body":"- First page","assets":[{"name":"graff-aarch64-macos.tar.gz"}]}"#
         let latest = #"{"tag_name":"v0.302.74.100-beta.267.1","draft":false,"prerelease":true,"body":"- Later beta","assets":[{"name":"graff-aarch64-macos.tar.gz"}]}"#

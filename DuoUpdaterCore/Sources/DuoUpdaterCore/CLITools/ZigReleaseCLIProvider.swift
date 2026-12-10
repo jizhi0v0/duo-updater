@@ -418,14 +418,19 @@ struct ZigRelease: Sendable {
     }
 
     func latest(channel: ReleaseChannel = .stable) async throws -> Published {
+        let stableCeiling: String?
         if channel == .stable, tool != .nano {
             // Graff and nui publish the stable CLI through GitHub's latest endpoint.
             let data = try await fetch(api.appendingPathComponent("latest"), .versionCheck, false, 2 * 1024 * 1024)
             guard let release = try? JSONDecoder().decode(GitHubRelease.self, from: data),
-                  accepts(release, channel: channel),
-                  tool == .nui || asset(in: release) != nil
+                  accepts(release, channel: channel)
             else { throw Failure.invalidRelease }
-            return published(release)
+            if tool == .nui || asset(in: release) != nil { return published(release) }
+            // Publishing the tag can precede its macOS archive. The fallback
+            // still respects the publisher's selected stable head.
+            stableCeiling = release.version
+        } else {
+            stableCeiling = nil
         }
         // Nano's repository also publishes Flint and iOS SDKs. Select the
         // highest eligible version of the Nano artifact across the releases.
@@ -438,6 +443,9 @@ struct ZigRelease: Sendable {
             let data = try await fetch(url, .versionCheck, false, 8 * 1024 * 1024)
             let releases = try JSONDecoder().decode([GitHubRelease].self, from: data)
             for release in releases where accepts(release, channel: channel) && asset(in: release) != nil {
+                if let stableCeiling, VersionComparator.isNewer(release.version, than: stableCeiling) {
+                    continue
+                }
                 if best.map({ VersionComparator.isNewer(release.version, than: $0.version) }) ?? true {
                     best = release
                 }

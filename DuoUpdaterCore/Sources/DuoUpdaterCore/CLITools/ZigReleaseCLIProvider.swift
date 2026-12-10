@@ -80,6 +80,7 @@ public struct ZigReleaseCLIInstall: Sendable, Equatable {
     fileprivate let file: StandaloneCLIFileStamp
     fileprivate let directory: CLIToolProcesses.FileID
     fileprivate let replaceable: Bool
+    let hasCompanion: Bool
     fileprivate var target: String?
 }
 
@@ -184,7 +185,7 @@ public struct ZigReleaseCLIProvider: CLIToolProvider {
             && access(path, W_OK) == 0 && access(parent, W_OK | X_OK) == 0
             && StandaloneCLIReplacement.canReplaceMetadata(at: executable)
         return ZigReleaseCLIInstall(path: path, version: version, executable: executable, file: file, directory: directory,
-                                    replaceable: replaceable)
+                                    replaceable: replaceable, hasCompanion: graffHasCompanion)
     }
 
     // The default ref in `nui start` is "v" ++ build_options.version. The
@@ -229,9 +230,9 @@ public struct ZigReleaseCLIProvider: CLIToolProvider {
         guard install.replaceable else {
             return verdict(install, latest: latest.version, state: .updateAvailable, withheld: .unsupportedInstaller)
         }
-        if graffHasCompanion {
+        if install.hasCompanion {
             return verdict(install, latest: latest.version, state: .updateAvailable, withheld: .unsupportedInstaller,
-                           note: "Use CodeGraff’s updater to update graff and nanocua together.")
+                           note: CLIToolWording.graffCompanionUpdate)
         }
         guard latest.hasArchive else {
             return verdict(install, latest: latest.version, state: .updateAvailable, withheld: .unverified)
@@ -264,7 +265,6 @@ public struct ZigReleaseCLIProvider: CLIToolProvider {
         let install = checked
         let recheck: @Sendable () throws -> Void = {
             guard installed(at: install.path) == install else { throw StandaloneCLIReplacement.Failure.changed }
-            guard !graffHasCompanion else { throw StandaloneCLIReplacement.Failure.changed }
             guard !isRunning(install) else { throw InUse.running }
         }
         do {
@@ -321,7 +321,7 @@ public struct ZigReleaseCLIProvider: CLIToolProvider {
 
     private func sighting(_ install: ZigReleaseCLIInstall) -> CLIToolSighting {
         CLIToolSighting(kind: kind, path: install.path, version: install.version,
-                        state: "\(install.file.identity.inode)|\(install.file.changedSeconds)|\(install.file.changedNanoseconds)|\(install.replaceable)")
+                        state: "\(install.file.identity.inode)|\(install.file.changedSeconds)|\(install.file.changedNanoseconds)|\(install.replaceable)|\(install.hasCompanion)")
     }
 
     private func verdict(
@@ -423,14 +423,21 @@ struct ZigRelease: Sendable {
                   accepts(release, channel: channel) else { throw Failure.invalidRelease }
             return published(release)
         }
-        let url = URL(string: api.absoluteString + "?per_page=30")!
-        let data = try await fetch(url, .versionCheck, false, 8 * 1024 * 1024)
-        let releases = try JSONDecoder().decode([GitHubRelease].self, from: data)
-        // A draft or a published tag without this platform's artifact cannot be installed.
-        guard let release = releases.filter({ accepts($0, channel: channel) && asset(in: $0) != nil })
-            .max(by: { VersionComparator.isNewer($1.version, than: $0.version) })
-        else { throw Failure.invalidRelease }
-        return published(release)
+        let pageSize = 30
+        var page = 1
+        while true {
+            try Task.checkCancellation()
+            let url = URL(string: api.absoluteString + "?per_page=\(pageSize)&page=\(page)")!
+            let data = try await fetch(url, .versionCheck, false, 8 * 1024 * 1024)
+            let releases = try JSONDecoder().decode([GitHubRelease].self, from: data)
+            // A draft or a published tag without this platform's artifact cannot be installed.
+            if let release = releases.filter({ accepts($0, channel: channel) && asset(in: $0) != nil })
+                .max(by: { VersionComparator.isNewer($1.version, than: $0.version) }) {
+                return published(release)
+            }
+            guard releases.count == pageSize else { throw Failure.invalidRelease }
+            page += 1
+        }
     }
 
     func notes(channel: ReleaseChannel = .stable, force: Bool) async throws -> Changelog {
@@ -510,6 +517,7 @@ struct ZigRelease: Sendable {
         }
         return try await use(binary, executable)
     }
+
     private func executable(in archive: URL) async throws -> Data {
         let name = tool.kind.rawValue
         var members = [tool.archiveDirectory + "/" + name]
@@ -525,5 +533,4 @@ struct ZigRelease: Sendable {
         }
         throw Failure.wrongExecutable
     }
-
 }

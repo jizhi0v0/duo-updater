@@ -32,6 +32,18 @@ struct GraffNanoReleaseTests {
         #expect(try await release.latest(channel: .beta).version == "0.302.74.100-beta.267.1")
     }
 
+    @Test func continuesAfterAFullPageWithoutTheRequestedTrack() async throws {
+        let beta = #"{"tag_name":"v0.302.74.100-beta.267.1","draft":false,"prerelease":true,"assets":[]}"#
+        let release = ZigRelease(tool: .graff, fetch: { url, _, _, _ in
+            if url.query?.hasSuffix("&page=1") == true {
+                return Data(("[" + Array(repeating: beta, count: 30).joined(separator: ",") + "]").utf8)
+            }
+            #expect(url.query?.hasSuffix("&page=2") == true)
+            return Data(#"[{"tag_name":"v0.302.74.99","draft":false,"prerelease":false,"assets":[{"name":"graff-aarch64-macos.tar.gz"}]}]"#.utf8)
+        })
+        #expect(try await release.latest().version == "0.302.74.99")
+    }
+
     @Test func nanoRequiresTheMacArtifact() async throws {
         let release = ZigRelease(tool: .nano, fetch: { _, _, _, _ in
             Data(#"""

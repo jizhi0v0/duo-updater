@@ -134,9 +134,15 @@ public enum CLIToolWording {
     /// version Junie staged, the Node a newer npm release needs, which row of the
     /// Rust group, where an npm package came from. Every other case is the
     /// tool-wide wording above.
+    static var graffCompanionUpdate: String {
+        String(localized: "Use CodeGraff’s updater to update graff and nanocua together.")
+    }
+
     public static func reason(_ withheld: CLIToolWithheld, of status: CLIToolStatus) -> String {
         let quarantined = String(localized: "Quarantined, so not run")
         switch (withheld, status.detail) {
+        case (.unsupportedInstaller, .zigRelease(let install)) where install.hasCompanion:
+            return graffCompanionUpdate
         case (.staged, .junie(let junie)):
             if let pending = junie.pendingUpdate {
                 return String(localized: "Junie installs the downloaded \(pending) at its next launch")

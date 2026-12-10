@@ -184,6 +184,7 @@ public enum ChannelBinding {
         com_jinghaoshe_qspace_pro.bundleID,
         com_depthpicture_PixPin.bundleID.lowercased(),
         EasydictChannel.bundleID.lowercased(),
+        com_ethanbills_DockDoor.bundleID.lowercased(),
         com_omnigroup_OmniDiskSweeper.bundleID.lowercased(),
         KuvoCodeChannel.bundleID.lowercased(),
         ForkChannel.bundleID.lowercased(),
@@ -217,6 +218,7 @@ public enum ChannelBinding {
         OpenScreenSharingChannel.bundleID.lowercased(),
         RuntimeViewerChannel.bundleID.lowercased(),
         AirBuildChannel.bundleID.lowercased(),
+        LinearMouseChannel.bundleID.lowercased(),
         VimRChannel.bundleID.lowercased(),
         TextMateChannel.bundleID.lowercased(),
         MaestroChannel.bundleID.lowercased(),
@@ -473,7 +475,9 @@ public enum ChannelBinding {
                 || id == com_omnigroup_OmniDiskSweeper.bundleID.lowercased()
                 || id == com_github_wox.bundleID || id == dev_recordly_app.bundleID
                 || id == com_depthpicture_PixPin.bundleID.lowercased()
-                || id == EasydictChannel.bundleID.lowercased() {
+                || id == EasydictChannel.bundleID.lowercased()
+                || id == com_ethanbills_DockDoor.bundleID.lowercased()
+                || id == LinearMouseChannel.bundleID.lowercased() {
             return ResolvedChannel(channel: .undetermined)
         }
         return resolved
@@ -587,6 +591,9 @@ public enum ChannelBinding {
             return { _, _ in com_depthpicture_PixPin.resolveCurrent() }
         case EasydictChannel.bundleID.lowercased():
             return { _, _ in EasydictChannel.resolveCurrent() }
+        case com_ethanbills_DockDoor.bundleID.lowercased():
+            return { _, strings in com_ethanbills_DockDoor.resolveCurrent(
+                installedVersion: strings["CFBundleShortVersionString"]) }
         case KuvoCodeChannel.bundleID.lowercased():
             return { _, strings in KuvoCodeChannel.resolveCurrent(bundleStrings: strings) }
         case ForkChannel.bundleID.lowercased():     return { _, _ in ForkChannel.resolveCurrent() }
@@ -656,6 +663,9 @@ public enum ChannelBinding {
             return { _, _ in OpenScreenSharingChannel.resolveCurrent() }
         case AirBuildChannel.bundleID.lowercased():
             return { _, _ in AirBuildChannel.resolveCurrent() }
+        case LinearMouseChannel.bundleID.lowercased():
+            return { _, strings in LinearMouseChannel.resolveCurrent(
+                installedVersion: strings["CFBundleShortVersionString"]) }
         case RuntimeViewerChannel.bundleID.lowercased():
             return { feeds, _ in RuntimeViewerChannel.resolveCurrent(bundleFeeds: feeds) }
         case VimRChannel.bundleID.lowercased():    return { _, _ in VimRChannel.resolveCurrent() }
@@ -723,6 +733,8 @@ public enum ChannelBinding {
         (IINAChannel.bundleID, IINAChannel.resolve(receiveBeta: true)),
         (EasydictChannel.bundleID, EasydictChannel.resolve(includeBeta: false)),
         (EasydictChannel.bundleID, EasydictChannel.resolve(includeBeta: true)),
+        (com_ethanbills_DockDoor.bundleID, com_ethanbills_DockDoor.resolve { "stable" }),
+        (com_ethanbills_DockDoor.bundleID, com_ethanbills_DockDoor.resolve { "beta" }),
         (MacMouseFixChannel.bundleID, MacMouseFixChannel.resolve(checkForPrereleases: false)),
         (MacMouseFixChannel.bundleID, MacMouseFixChannel.resolve(checkForPrereleases: true)),
         (VimRChannel.bundleID, VimRChannel.resolve(useSnapshot: false)),
@@ -734,6 +746,8 @@ public enum ChannelBinding {
         // that do not are handed the same address (see the type).
         (AirBuildChannel.bundleID, AirBuildChannel.resolve(receiveBetaVersions: false)),
         (AirBuildChannel.bundleID, AirBuildChannel.resolve(receiveBetaVersions: true)),
+        (LinearMouseChannel.bundleID, LinearMouseChannel.resolve(betaEnabled: false)),
+        (LinearMouseChannel.bundleID, LinearMouseChannel.resolve(betaEnabled: true)),
         (RuntimeViewerChannel.bundleID, RuntimeViewerChannel.resolve(
             includePrereleases: false, bundleFeeds: RuntimeViewerChannel.declaringBundleFeeds)),
         (RuntimeViewerChannel.bundleID, RuntimeViewerChannel.resolve(

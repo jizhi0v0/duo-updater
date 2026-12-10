@@ -87,6 +87,8 @@ enum AuditedUpdateFeeds {
     }
 
     private static let rogueAmoebaAudit = "docs/app-audits/com-rogueamoeba-airfoil.md"
+    private static let dockDoorFeed = "https://dockdoor.kepler.cafe/appcast.xml"
+    private static let dockDoorPublicKey = "ANSWtGdda5j5Jgr53GvK7uE4KLaVs2cNFD8nKWXWrlI="
     private static let scapplePublicKey = "fJxgXpvu34WTpz58HKEicfnPZdHnGLSX641pr+Jyp3g="
     private static let oneSwitchPublicKey = "z2lwSPpfFZuIZGl/+GHlMOyf7SmeKV0IbVvvs6rF4Xg="
     private static let rogueAmoebaStable: [(name: String, id: String)] = [
@@ -161,6 +163,14 @@ enum AuditedUpdateFeeds {
         electron("Apifox Alpha", "cn.apifox.app", .alpha,
                  url: "https://api.apifox.cn/api/v1/configs/client-updates/2.8.57-alpha.1/mac-arm64/",
                  channel: "alpha", audit: "docs/app-audits/cn-apifox-app.md"),
+        sparkle("FineTune", "com.finetuneapp.FineTune", .stable,
+                feed: "https://raw.githubusercontent.com/ronitsingh10/FineTune/main/appcast.xml",
+                publicKey: "xExSoQmCLDCez0KyhZ9EM9PdOZFZgyX/+VF+OVrpIlo=",
+                audit: "docs/app-audits/com-finetuneapp-FineTune.md"),
+        sparkle("FineTune (legacy without Sparkle)", "com.finetuneapp.FineTune", .stable,
+                feed: "https://raw.githubusercontent.com/ronitsingh10/FineTune/main/appcast.xml",
+                copyGroup: "legacy-no-key", usesRecordedSparkleKey: false,
+                audit: "docs/app-audits/com-finetuneapp-FineTune.md"),
         sparkle("Hammerspoon", "org.hammerspoon.Hammerspoon", .stable,
                 feed: "https://raw.githubusercontent.com/Hammerspoon/hammerspoon/master/appcast.xml",
                 audit: "docs/app-audits/org-hammerspoon-Hammerspoon.md"),
@@ -176,6 +186,24 @@ enum AuditedUpdateFeeds {
                 feed: "https://gitee.com/ripperhe/Bob/raw/master/appcast.xml",
                 publicKey: "9A+xsrQOIlVVWM8Ck/XH0AoTCqHf7S7S1SKTNP62LJE=",
                 audit: "docs/app-audits/com-ripperhe-Bob.md"),
+        sparkle("LinearMouse", "com.lujjjh.LinearMouse", .stable,
+                feed: "https://linearmouse.app/appcast.xml",
+                audit: "docs/app-audits/com-lujjjh-LinearMouse.md"),
+        sparkle("LinearMouse Beta", "com.lujjjh.LinearMouse", .beta,
+                feed: "https://linearmouse.app/appcast.xml", channelNames: ["beta"],
+                audit: "docs/app-audits/com-lujjjh-LinearMouse.md"),
+        sparkle("LinearMouse (legacy feed)", "com.lujjjh.LinearMouse", .stable,
+                feed: "https://app.linearmouse.org/appcast.xml", copyGroup: "legacy-feed",
+                audit: "docs/app-audits/com-lujjjh-LinearMouse.md"),
+        sparkle("LinearMouse Beta (legacy feed)", "com.lujjjh.LinearMouse", .beta,
+                feed: "https://app.linearmouse.org/appcast.xml", channelNames: ["beta"],
+                copyGroup: "legacy-feed", audit: "docs/app-audits/com-lujjjh-LinearMouse.md"),
+        sparkle("DockDoor", "com.ethanbills.DockDoor", .stable,
+                feed: dockDoorFeed, publicKey: dockDoorPublicKey,
+                audit: "docs/app-audits/com-ethanbills-DockDoor.md"),
+        sparkle("DockDoor Beta", "com.ethanbills.DockDoor", .beta,
+                feed: dockDoorFeed, channelNames: ["beta"], publicKey: dockDoorPublicKey,
+                audit: "docs/app-audits/com-ethanbills-DockDoor.md"),
         sparkle("Scapple", "com.literatureandlatte.scapple", .stable,
                 feed: "https://www.literatureandlatte.com/updates/mac-scapple/scapple.xml",
                 publicKey: scapplePublicKey,
@@ -721,6 +749,12 @@ enum AuditedUpdateFeeds {
     /// value stays nil in `Source.sparkle`; these records make that limitation
     /// explicit for archive-verification consumers.
     static let unavailablePublicKeys: [PublicKeyGap] = [
+        PublicKeyGap(bundleID: "com.lujjjh.LinearMouse",
+                     auditDocument: "docs/app-audits/com-lujjjh-LinearMouse.md",
+                     reason: "The verified stable and beta bundles have no SUPublicEDKey. Installation checks the code signature, Team ID and bundle ID."),
+        PublicKeyGap(bundleID: "com.finetuneapp.FineTune",
+                     auditDocument: "docs/app-audits/com-finetuneapp-FineTune.md",
+                     reason: "The original FineTune DMG predates Sparkle and ships no SUPublicEDKey. Current copies carry the recorded Ed25519 key."),
         PublicKeyGap(bundleID: "org.Petrichor",
                      auditDocument: "docs/app-audits/org-Petrichor.md",
                      reason: "The 1.0.0-beta-2 package predates Sparkle and ships no SUPublicEDKey. The current group is verified against its audited key."),

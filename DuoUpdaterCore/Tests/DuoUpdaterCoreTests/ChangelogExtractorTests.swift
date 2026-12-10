@@ -3598,6 +3598,53 @@ private let typelessCRLFFixture = """
     #expect(changelog.entries[0].items == ["first bullet line", "second bullet line"])
 }
 
+// The release body uses paragraphs for headings, including the unbolded
+// categories in earlier releases. A numeric tag can still be a prerelease.
+@Test func fineTuneNotesKeepHeadingsAndExcludePrereleaseAndContributorRows() throws {
+    let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "com.finetuneapp.FineTune"))
+    let fixture = """
+    <section id="release-v2.0.0">
+        <span class="Label Label--warning">Pre-release</span>
+        <relative-time datetime="2026-07-10T00:00:00Z"></relative-time>
+        <div class="markdown-body tmp-my-3"><ul><li>Preview only</li></ul></div>
+      </div>
+    </section>
+    <section id="release-v1.9.0">
+        <relative-time datetime="2026-07-09T07:54:57Z"></relative-time>
+        <div class="markdown-body tmp-my-3">
+          <p>🐛 <strong>Bug Fixes</strong></p>
+          <ul><li><strong>External-monitor volume changes stick.</strong></li></ul>
+          <h2>New Contributors</h2>
+          <ul><li>@maleadt made their first contribution.</li></ul>
+        </div>
+      </div>
+    </section>
+    <section id="release-v1.4.1">
+        <relative-time datetime="2026-03-20T07:24:36Z"></relative-time>
+        <div class="markdown-body tmp-my-3">
+          <blockquote><p>⚠️ <strong>Auto-update is broken in this version.</strong>
+          Please <a href="/releases/tag/v1.4.2">download the fix manually</a>.</p></blockquote>
+          <p>🐛 Bug Fixes &amp; Performance</p>
+          <ul><li>Earlier fix.</li></ul>
+          <p><strong>Full Changelog</strong>: <a href="/compare/v1.4.0...v1.4.1">v1.4.0...v1.4.1</a></p>
+        </div>
+      </div>
+    </section>
+    """
+    let notes = try #require(ChangelogExtractor.extract(from: fixture, using: recipe))
+    #expect(notes.entries.map(\.version) == ["1.9.0", "1.4.1"])
+    #expect(notes.entries.map(\.date) == ["2026-07-09", "2026-03-20"])
+    #expect(notes.entries[0].content == [
+        .heading("🐛 Bug Fixes"),
+        .note("External-monitor volume changes stick."),
+    ])
+    #expect(notes.entries[1].content == [
+        .note("⚠️ Auto-update is broken in this version. Please download the fix manually."),
+        .heading("🐛 Bug Fixes & Performance"),
+        .note("Earlier fix."),
+    ])
+}
+
 // Two adjacent release blocks from Hammerspoon's 1.1.1 notes, with lists trimmed.
 @Test func hammerspoonNotesSeparateVersionsAndKeepHeadings() throws {
     let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "org.hammerspoon.Hammerspoon"))

@@ -34,6 +34,28 @@ import Testing
         }
     }
 
+    @Test(arguments: ["0.13.0-beta.7", "0.14.0-beta.1"])
+    func linearmouseBetaCaskKeepsItsTrackWhenTheAppDefaultsToStable(installedVersion: String) async {
+        let cask = CaskEntry(
+            token: "linearmouse@beta", version: "0.14.0-beta.1", url: nil, autoUpdates: true,
+            installKind: .brew, appFilenames: ["LinearMouse.app"], bundleIDs: [LinearMouseChannel.bundleID])
+        let index = CaskIndex(allByAppFilename: ["linearmouse.app": [cask]],
+                              allByBundleID: [:], byToken: [cask.token: cask])
+        let owner = HomebrewCaskSource(
+            catalog: HomebrewCaskCatalog(testIndex: index),
+            inventory: BrewLocalInventory(installedTokens: [cask.token]))
+        let app = InstalledApp(
+            name: "LinearMouse", bundleID: LinearMouseChannel.bundleID, shortVersion: installedVersion,
+            buildVersion: installedVersion, path: URL(fileURLWithPath: "/Applications/LinearMouse.app"),
+            isMASApp: false, sparkleFeedURL: nil, releaseChannel: .stable, channelIsAuthoritative: true)
+        let sparkle = Downstream(name: "Sparkle", version: "0.15.0")
+        let row = await UpdateChecker(sources: [owner, sparkle]).check(app)
+        #expect(row.homebrewSourceIdentifier == cask.token)
+        #expect(row.effectiveReleaseChannel == .beta)
+        #expect(row.hasUpdate == (installedVersion != cask.version))
+        #expect(await sparkle.calls == 0)
+    }
+
     @Test func claudeLatestChecksVendorEvenWhenTheStableCaskHasAnUpdate() async {
         let claude = InstalledApp(
             name: "Claude", bundleID: ClaudeDesktopChannel.bundleID, shortVersion: "5.11492.5",
@@ -100,6 +122,8 @@ import Testing
         ("athas", AthasChannel.bundleID, "Vendor"),
         ("pixpin", com_depthpicture_PixPin.bundleID, "Vendor"),
         ("easydict", EasydictChannel.bundleID, "Sparkle"),
+        ("linearmouse", LinearMouseChannel.bundleID, "Sparkle"),
+        ("dockdoor", com_ethanbills_DockDoor.bundleID, "Sparkle"),
     ])
     func followsTheSelectedBetaUnlessTheUserKeepsHomebrewOnly(
         cask: String, bundleID: String, sourceName: String

@@ -77,6 +77,23 @@ import Testing
         ])
     }
 
+    @Test func linearMouseCatalogPreservesBothTracksAndDeclaredFeedAddresses() {
+        let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == "com.lujjjh.LinearMouse" }
+        #expect(Set(entries.map(\.recipeID)) == [
+            "sparkle:com.lujjjh.LinearMouse:stable",
+            "sparkle:com.lujjjh.LinearMouse:beta",
+            "sparkle:com.lujjjh.LinearMouse:stable:legacy-feed",
+            "sparkle:com.lujjjh.LinearMouse:beta:legacy-feed",
+        ])
+        for entry in entries {
+            let details = sparkleDetails(entry)
+            let host = entry.copyGroup == "legacy-feed" ? "app.linearmouse.org" : "linearmouse.app"
+            #expect(details?.feed == URL(string: "https://\(host)/appcast.xml"))
+            #expect(details?.channelNames == (entry.trackID == "beta" ? ["beta"] : []))
+            #expect(details?.publicKey == nil)
+        }
+    }
+
     @Test func allCatalogURLsArePublicHTTPSWithoutCredentials() {
         for entry in AuditedUpdateFeeds.entries {
             let url: URL?
@@ -194,6 +211,21 @@ import Testing
         })
         let trackGapIDs = AuditedUpdateFeeds.uncoveredTracks.map(\.id)
         #expect(trackGapIDs.count == Set(trackGapIDs).count)
+    }
+
+    @Test func dockDoorUsesTheSameSignedFeedForBothPreferences() throws {
+        let bundleID = "com.ethanbills.DockDoor"
+        let targets = InstallVerify.auditedTargets(only: [bundleID])
+        #expect(Set(targets.map(\.recipeID)) == [
+            "sparkle:com.ethanbills.DockDoor:stable",
+            "sparkle:com.ethanbills.DockDoor:beta",
+        ])
+        let stable = try #require(entry(bundleID, trackID: "stable").flatMap(sparkleDetails))
+        let beta = try #require(entry(bundleID, trackID: "beta").flatMap(sparkleDetails))
+        #expect(stable.feed == beta.feed)
+        #expect(stable.publicKey == "ANSWtGdda5j5Jgr53GvK7uE4KLaVs2cNFD8nKWXWrlI=")
+        #expect(stable.publicKey == beta.publicKey)
+        #expect(stable.channelNames.isEmpty && beta.channelNames == ["beta"])
     }
 
     @Test func scappleInventoryKeepsStableFeedsAndTrustGroupsSeparate() throws {

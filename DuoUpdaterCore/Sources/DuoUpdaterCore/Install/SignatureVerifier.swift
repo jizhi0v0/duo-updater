@@ -234,7 +234,8 @@ public enum SignatureVerifier {
         return try await offCooperativePool {
             // Gates 2–4 pin a valid signature to this vendor AND this exact app.
             // Gate 2 is the same on both routes: an ad-hoc seal must still verify.
-            let gatedCdhash = try verifyCodeSignatureCapturingCdhash(appAt: downloadedApp)
+            let downloadedCode = try staticCode(at: downloadedApp)
+            let gatedCdhash = try verifyCodeSignatureCapturingCdhash(of: downloadedCode)
             var handover: InPlaceSwap.StagedCopyRequirement?
             switch trust {
             case .developerID:
@@ -243,8 +244,9 @@ public enum SignatureVerifier {
                         installedApp: installedApp, downloadedApp: downloadedApp)
                 } catch VerifyError.teamIdentifierMismatch(let installedTeam, let downloadedTeam) {
                     handover = try verifyAgentsViewHandover(
-                        installedApp: installedApp, downloadedApp: downloadedApp,
-                        installedTeam: installedTeam, downloadedTeam: downloadedTeam)
+                        installedApp: installedApp, downloadedCode: downloadedCode,
+                        installedTeam: installedTeam, downloadedTeam: downloadedTeam,
+                        gatedCdhash: gatedCdhash)
                 }
                 if handover == nil {
                     try verifyBundleIdentifierMatch(
@@ -722,11 +724,12 @@ public enum SignatureVerifier {
     /// validated, not off a second open of the path: the bundle sits in a
     /// user-writable directory, and a path read later could describe a
     /// substitute. Nil only if the validated signature reports no cdhash.
-    static func verifyCodeSignatureCapturingCdhash(
-        appAt url: URL, requirement: SecRequirement? = nil
-    ) throws -> String? {
-        let code = try staticCode(at: url)
-        try verifyCodeSignature(of: code, requirement: requirement)
+    static func verifyCodeSignatureCapturingCdhash(appAt url: URL) throws -> String? {
+        try verifyCodeSignatureCapturingCdhash(of: try staticCode(at: url))
+    }
+
+    private static func verifyCodeSignatureCapturingCdhash(of code: SecStaticCode) throws -> String? {
+        try verifyCodeSignature(of: code)
         var info: CFDictionary?
         guard SecCodeCopySigningInformation(code, [], &info) == errSecSuccess,
               let unique = (info as? [String: Any])?[kSecCodeInfoUnique as String] as? Data,
@@ -773,11 +776,12 @@ public enum SignatureVerifier {
     /// only the personal Team, so pin both Apple Developer ID identities here.
     /// Evidence: docs/app-audits/io-agentsview-desktop.md.
     private static func verifyAgentsViewHandover(
-        installedApp: URL, downloadedApp: URL, installedTeam: String, downloadedTeam: String
+        installedApp: URL, downloadedCode: SecStaticCode,
+        installedTeam: String, downloadedTeam: String, gatedCdhash: String?
     ) throws -> InPlaceSwap.StagedCopyRequirement {
         let refusal = VerifyError.teamIdentifierMismatch(
             installed: installedTeam, downloaded: downloadedTeam)
-        guard installedTeam == "2YMZH84KR8", downloadedTeam == "F5VF635APT" else {
+        guard installedTeam == "2YMZH84KR8", downloadedTeam == "F5VF635APT", let gatedCdhash else {
             throw refusal
         }
 
@@ -789,20 +793,31 @@ public enum SignatureVerifier {
             and certificate leaf[field.1.2.840.113635.100.6.1.13] exists \
             and certificate leaf[subject.OU] =
             """
-        let newRequirement = identity + " \"F5VF635APT\""
         do {
-            try verifyCodeSignature(
-                of: try staticCode(at: installedApp),
-                requirement: try compileRequirement(identity + " \"2YMZH84KR8\""))
+            return try verifySignerHandover(
+                installedCode: try staticCode(at: installedApp),
+                installedRequirement: identity + " \"2YMZH84KR8\"",
+                downloadedCode: downloadedCode,
+                downloadedRequirement: identity + " \"F5VF635APT\"",
+                gatedCdhash: gatedCdhash)
         } catch VerifyError.codeSignatureInvalid {
             throw refusal
         }
-        guard let cdhash = try verifyCodeSignatureCapturingCdhash(
-            appAt: downloadedApp, requirement: try compileRequirement(newRequirement)
-        ) else {
-            throw refusal
-        }
-        return InPlaceSwap.StagedCopyRequirement(text: newRequirement, pinnedCdhash: cdhash)
+    }
+
+    /// Verify each side against the supplied pinned identity. The download is
+    /// the same static-code object whose seal and CDHash Gate 2 verified.
+    static func verifySignerHandover(
+        installedCode: SecStaticCode, installedRequirement: String,
+        downloadedCode: SecStaticCode, downloadedRequirement: String,
+        gatedCdhash: String
+    ) throws -> InPlaceSwap.StagedCopyRequirement {
+        try verifyCodeSignature(of: installedCode,
+                                requirement: try compileRequirement(installedRequirement))
+        try verifyCodeSignature(of: downloadedCode,
+                                requirement: try compileRequirement(downloadedRequirement))
+        return InPlaceSwap.StagedCopyRequirement(
+            text: downloadedRequirement, pinnedCdhash: gatedCdhash)
     }
 
     public static func teamIdentifier(at url: URL) throws -> String? {

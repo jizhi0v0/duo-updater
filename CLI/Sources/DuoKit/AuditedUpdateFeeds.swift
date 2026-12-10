@@ -89,6 +89,9 @@ enum AuditedUpdateFeeds {
     private static let rogueAmoebaAudit = "docs/app-audits/com-rogueamoeba-airfoil.md"
     private static let dockDoorFeed = "https://dockdoor.kepler.cafe/appcast.xml"
     private static let dockDoorPublicKey = "ANSWtGdda5j5Jgr53GvK7uE4KLaVs2cNFD8nKWXWrlI="
+    private static let transmissionFeed = "https://update.transmissionbt.com/appcast.xml"
+    private static let transmissionPublicKey = "7z50Cf3+j+rhWuwFKn6C5T+SEeZoqoQ3E02Xkj+cyN8="
+    private static let transmissionAudit = "docs/app-audits/org-m0k-transmission.md"
     private static let scapplePublicKey = "fJxgXpvu34WTpz58HKEicfnPZdHnGLSX641pr+Jyp3g="
     private static let oneSwitchPublicKey = "z2lwSPpfFZuIZGl/+GHlMOyf7SmeKV0IbVvvs6rF4Xg="
     private static let rogueAmoebaStable: [(name: String, id: String)] = [
@@ -212,6 +215,22 @@ enum AuditedUpdateFeeds {
         sparkle("DockDoor Beta", "com.ethanbills.DockDoor", .beta,
                 feed: dockDoorFeed, channelNames: ["beta"], publicKey: dockDoorPublicKey,
                 audit: "docs/app-audits/com-ethanbills-DockDoor.md"),
+        sparkle("Transmission", "org.m0k.transmission", .stable,
+                feed: transmissionFeed, publicKey: transmissionPublicKey, audit: transmissionAudit),
+        sparkle("Transmission Beta", "org.m0k.transmission", .beta,
+                feed: transmissionFeed, publicKey: transmissionPublicKey, audit: transmissionAudit),
+        sparkle("Transmission (legacy DSA)", "org.m0k.transmission", .stable,
+                feed: transmissionFeed, copyGroup: "legacy-dsa",
+                usesRecordedSparkleKey: false, audit: transmissionAudit),
+        sparkle("Transmission Beta (legacy DSA)", "org.m0k.transmission", .beta,
+                feed: transmissionFeed, copyGroup: "legacy-dsa",
+                usesRecordedSparkleKey: false, audit: transmissionAudit),
+        sparkle("Transmission (legacy HTTP and DSA)", "org.m0k.transmission", .stable,
+                feed: transmissionFeed, copyGroup: "legacy-http-dsa",
+                usesRecordedSparkleKey: false, audit: transmissionAudit),
+        sparkle("Transmission Beta (legacy HTTP and DSA)", "org.m0k.transmission", .beta,
+                feed: transmissionFeed, copyGroup: "legacy-http-dsa",
+                usesRecordedSparkleKey: false, audit: transmissionAudit),
         sparkle("Scapple", "com.literatureandlatte.scapple", .stable,
                 feed: "https://www.literatureandlatte.com/updates/mac-scapple/scapple.xml",
                 publicKey: scapplePublicKey,
@@ -688,6 +707,14 @@ enum AuditedUpdateFeeds {
     /// entries because the public feed or the track itself is not established.
     static let uncoveredTracks: [Gap] = [
         Gap(
+            bundleID: "org.m0k.transmission", trackID: "nightly",
+            auditDocument: transmissionAudit,
+            reason: "Jenkins publishes ad-hoc macOS snapshots with a commit hash, no Developer ID, and a DSA-only key. The shared Sparkle appcast lists stable releases only."),
+        Gap(
+            bundleID: "org.m0k.transmission", trackID: "legacy-unsigned",
+            auditDocument: transmissionAudit,
+            reason: "The Intel 2.42 package lacks a signing Team and an EdDSA anchor. Detection uses the current HTTPS feed; this copy cannot authenticate an automatic install."),
+        Gap(
             bundleID: "com.panic.Transmit", trackID: "legacy-4",
             auditDocument: "docs/app-audits/com-panic-Transmit.md",
             reason: "Panic discontinued Transmit 4. Its separate public feed is frozen at 4.4.13."),
@@ -778,6 +805,8 @@ enum AuditedUpdateFeeds {
         PublicKeyGap(bundleID: "org.hammerspoon.Hammerspoon",
                      auditDocument: "docs/app-audits/org-hammerspoon-Hammerspoon.md",
                      reason: "Verified Hammerspoon v1 bundles carry no SUPublicEDKey. The Sparkle ZIP uses code-signature, Team ID and bundle ID checks."),
+        PublicKeyGap(bundleID: "org.m0k.transmission", auditDocument: transmissionAudit,
+                     reason: "The legacy stable and published beta copies use DSA and carry no SUPublicEDKey. Developer ID and Team identity verification still apply."),
         PublicKeyGap(bundleID: "com.literatureandlatte.scapple",
                      auditDocument: "docs/app-audits/com-literatureandlatte-scapple.md",
                      reason: "The verified 1.4.2 bundle uses legacy DSA and carries no SUPublicEDKey."),

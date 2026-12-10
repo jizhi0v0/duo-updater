@@ -73,6 +73,7 @@ these shapes before asking the user:
 | iTerm2 `com.googlecode.iterm2` | CFPrefs | `CheckTestRelease` true → bundle's `SUFeedURLForTesting` (nil on nightly) | feed swap from Info.plist (`bundleFeeds`) |
 | MonitorControl `app.monitorcontrol.MonitorControl` | CFPrefs (no UI yet) | `isBetaChannel` true → beta; else nil | Sparkle channel tag |
 | DockDoor `com.ethanbills.DockDoor` | CFPrefs | `updateChannel` string `beta` → beta | Shared Sparkle appcast, untagged releases allowed in both modes |
+| Transmission `org.m0k.transmission` | CFPrefs | `AutoUpdateBeta` true → beta | Shared appcast with prereleases identified by the vendor build version |
 | SwiftVM `com.swiftvm.app` | bundle `SUFeedURL` (`bundleFeeds`) | `SUFeedURL` = `…/beta-channel/appcast-beta.xml` → beta; else nil | Sparkle channel tag |
 | AdGuard `com.adguard.mac.adguard` | bundle Info.plist (`bundleStrings`) | `AGChannel` = `beta` / `nightly` / `release` | label only (each build declares its own feed) |
 | VimR `com.qvacua.VimR` | CFPrefs nested dict under key `"168"` | `use-snapshot-update-channel` true → `.preview` | feed swap (both feeds from binding) |

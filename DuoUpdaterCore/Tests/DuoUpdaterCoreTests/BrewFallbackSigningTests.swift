@@ -37,6 +37,7 @@ import Testing
     @Test(arguments: [
         ("linearmouse@beta", LinearMouseChannel.bundleID, "LinearMouse", "0.13.0-beta.7", "0.14.0-beta.1"),
         ("linearmouse@beta", LinearMouseChannel.bundleID, "LinearMouse", "0.14.0-beta.1", "0.14.0-beta.1"),
+        ("transmission@beta", org_m0k_transmission.bundleID, "Transmission", "4.1.4", "4.1.5"),
         ("pika@beta", com_superhighfives_Pika.bundleID, "Pika", "2.1.0-beta1", "2.1.1"),
         ("pika@beta", com_superhighfives_Pika.bundleID, "Pika", "2.1.1", "2.1.1"),
     ])
@@ -131,6 +132,7 @@ import Testing
         ("pixpin", com_depthpicture_PixPin.bundleID, "Vendor"),
         ("easydict", EasydictChannel.bundleID, "Sparkle"),
         ("linearmouse", LinearMouseChannel.bundleID, "Sparkle"),
+        ("transmission", org_m0k_transmission.bundleID, "Sparkle"),
         ("dockdoor", com_ethanbills_DockDoor.bundleID, "Sparkle"),
         ("pika", com_superhighfives_Pika.bundleID, "Sparkle"),
     ])

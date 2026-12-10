@@ -185,6 +185,7 @@ public enum ChannelBinding {
         com_depthpicture_PixPin.bundleID.lowercased(),
         EasydictChannel.bundleID.lowercased(),
         com_ethanbills_DockDoor.bundleID.lowercased(),
+        org_m0k_transmission.bundleID,
         com_omnigroup_OmniDiskSweeper.bundleID.lowercased(),
         KuvoCodeChannel.bundleID.lowercased(),
         ForkChannel.bundleID.lowercased(),
@@ -482,7 +483,8 @@ public enum ChannelBinding {
                 || id == com_depthpicture_PixPin.bundleID.lowercased()
                 || id == EasydictChannel.bundleID.lowercased()
                 || id == com_ethanbills_DockDoor.bundleID.lowercased()
-                || id == LinearMouseChannel.bundleID.lowercased() {
+                || id == LinearMouseChannel.bundleID.lowercased()
+                || id == org_m0k_transmission.bundleID {
             return ResolvedChannel(channel: .undetermined)
         }
         return resolved
@@ -599,6 +601,10 @@ public enum ChannelBinding {
         case com_ethanbills_DockDoor.bundleID.lowercased():
             return { _, strings in com_ethanbills_DockDoor.resolveCurrent(
                 installedVersion: strings["CFBundleShortVersionString"]) }
+        case org_m0k_transmission.bundleID:
+            return { feeds, strings in org_m0k_transmission.resolveCurrent(
+                installedVersion: strings["CFBundleShortVersionString"], declaredFeed: feeds["SUFeedURL"],
+                bundleURL: bundleURL) }
         case KuvoCodeChannel.bundleID.lowercased():
             return { _, strings in KuvoCodeChannel.resolveCurrent(bundleStrings: strings) }
         case ForkChannel.bundleID.lowercased():     return { _, _ in ForkChannel.resolveCurrent() }
@@ -746,6 +752,8 @@ public enum ChannelBinding {
         (EasydictChannel.bundleID, EasydictChannel.resolve(includeBeta: true)),
         (com_ethanbills_DockDoor.bundleID, com_ethanbills_DockDoor.resolve { "stable" }),
         (com_ethanbills_DockDoor.bundleID, com_ethanbills_DockDoor.resolve { "beta" }),
+        (org_m0k_transmission.bundleID, org_m0k_transmission.resolve(declaredFeed: org_m0k_transmission.legacyFeed) { false }),
+        (org_m0k_transmission.bundleID, org_m0k_transmission.resolve(declaredFeed: org_m0k_transmission.legacyFeed) { true }),
         (MacMouseFixChannel.bundleID, MacMouseFixChannel.resolve(checkForPrereleases: false)),
         (MacMouseFixChannel.bundleID, MacMouseFixChannel.resolve(checkForPrereleases: true)),
         (VimRChannel.bundleID, VimRChannel.resolve(useSnapshot: false)),

@@ -399,6 +399,7 @@ public struct SparkleAppcastSource: UpdateSource {
         let isRogueAmoebaFeed = offeredMajor != nil
             || com_rogueamoeba_audiohijack.matchesFeed(bundleID: bundleID, feedURL: feedURL)
         let isUkeleleFeed = org_sil_ukelele.matchesFeed(bundleID: bundleID, feedURL: feedURL)
+        let isTransmissionFeed = org_m0k_transmission.matchesFeed(bundleID: bundleID, feed: feedURL)
         let isGifox2 = com_gifox_gifox2.matchesBundleID(bundleID)
         let isTransmit5Feed = com_panic_Transmit.matchesFeed(bundleID: bundleID, feedURL: feedURL)
         return SparkleAppcastParser.parse(content, relativeTo: feedURL).compactMap { parsed in
@@ -418,10 +419,10 @@ public struct SparkleAppcastSource: UpdateSource {
                 item.shortVersionString = item.shortVersionString ?? item.version
                 item.descriptionHTML = item.descriptionHTML.map(RogueAmoebaAppcast.releaseNotesBody)
             }
-            // SIL mixes stable and beta history in one feed without tags. Give
-            // untagged betas the same marker the installed-build filter expects.
-            if isUkeleleFeed, normalizeChannel(item.channel) == nil,
-               org_sil_ukelele.betaVersion(item.shortVersionString) {
+            // These appcasts can mix stable and beta items without Sparkle tags.
+            if normalizeChannel(item.channel) == nil,
+               (isUkeleleFeed && org_sil_ukelele.betaVersion(item.shortVersionString))
+                || (isTransmissionFeed && org_m0k_transmission.isBeta(item)) {
                 item.channel = ReleaseChannel.beta.rawValue
             }
             func relocated(_ url: URL) -> URL {
@@ -905,6 +906,11 @@ public struct SparkleAppcastSource: UpdateSource {
     static func allowedChannels(
         for app: InstalledApp, in items: [SparkleAppcastItem]
     ) -> Set<String?> {
+        // Transmission's Jenkins snapshots declare its public appcast, where
+        // untagged builds are signed releases from a different track.
+        if app.releaseChannel == .nightly, app.bundleID?.lowercased() == org_m0k_transmission.bundleID {
+            return [ReleaseChannel.nightly.rawValue]
+        }
         var allowed: Set<String?> = [nil]
         guard app.channelIsAuthoritative else {
             if let installed = installedItem(for: app, in: items) {

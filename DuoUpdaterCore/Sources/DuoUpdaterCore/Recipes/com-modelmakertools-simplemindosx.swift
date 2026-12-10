@@ -50,8 +50,6 @@ enum com_modelmakertools_simplemindosx {
                 source: notes,
                 entryPattern: releaseHeading + #"(?<version>\#(version))\s+(?:&#8211;|–)\s+Released "#
                     + #"(?<date>[^<]+)</h[234]>(?<body>.*?)(?=\#(releaseHeading)|</div>|\z)"#,
-                itemPatterns: [#"<li\b[^>]*>(?<item>.*?)(?=<ul\b|</li>)"#],
-                minimumAppVersion: "1",
-                belowAppVersion: "3"),
+                itemPatterns: [#"<li\b[^>]*>(?<item>.*?)(?=<ul\b|</li>)"#]),
         ])
 }

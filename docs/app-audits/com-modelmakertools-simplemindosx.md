@@ -27,7 +27,7 @@ Homebrew 的 `simplemind` cask 安装官网 DMG，登记 `auto_updates`。Duo �
 
 ## 夜扫覆盖
 
-同一注册表自动枚举 `vendor:com.modelmakertools.simplemindosx:stable` 作为版本源与完整安装包检查目标。`changelog:com.modelmakertools.simplemindosx:-:1-3` 检查 Mac 逐版日志。运行 `duo verify --only com.modelmakertools.simplemindosx` 与 `duo verify-install --only com.modelmakertools.simplemindosx`。试用版和 App Store 发行不属于这个 DMG 监控目标。
+同一注册表自动枚举 `vendor:com.modelmakertools.simplemindosx:stable` 作为版本源与完整安装包检查目标。`changelog:com.modelmakertools.simplemindosx:-` 检查 Mac 逐版日志。运行 `duo verify --only com.modelmakertools.simplemindosx` 与 `duo verify-install --only com.modelmakertools.simplemindosx`。试用版和 App Store 发行不属于这个 DMG 监控目标。
 
 ## 历史与实测
 

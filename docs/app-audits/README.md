@@ -529,6 +529,13 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
+- [x] [**Crisp**](com-crisp-app.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**Hyperkey**](com-knollsoft-Hyperkey.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**Reminders MenuBar**](br-com-damascenorafael-reminders-menubar.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**MiaoYan**](com-tw93-miaoyan.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**Petrichor**](org-Petrichor.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**Spokenly**](app-spokenly.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+
 - [x] [**Hammerspoon**](org-hammerspoon-Hammerspoon.md) · S+C · 官网 v1 正式版、结构化日志与夜间安装包监控 · 2026-12-10
 - [x] [**KeyCastr**](io-github-keycastr.md) · S+C · 官网正式版与夜间安装包监控 · 2026-12-10
 - [x] [**QLMarkdown**](org-sbarex-QLMarkdown.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10

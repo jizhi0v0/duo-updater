@@ -37,6 +37,10 @@ public struct SparkleAppcastSource: UpdateSource {
     }
 
     public func latestVersion(for app: InstalledApp) async throws -> RemoteVersion? {
+        try await latestVersion(for: app, requiredFeedPublicKey: nil)
+    }
+
+    func latestVersion(for app: InstalledApp, requiredFeedPublicKey: String?) async throws -> RemoteVersion? {
         // Tunnelblick uses its own appcast signature and a privileged updater.
         guard app.bundleID?.lowercased() != net_tunnelblick_tunnelblick.bundleID,
               let feedURL = app.sparkleFeedURL,
@@ -75,7 +79,11 @@ public struct SparkleAppcastSource: UpdateSource {
         // and no offer at all when they do not verify (`verifiedFeedContent`).
         let content: Data
         do {
-            content = try Self.verifiedFeedContent(data, for: app)
+            if let requiredFeedPublicKey {
+                content = try Self.verifiedFeedContent(data, publicKey: requiredFeedPublicKey)
+            } else {
+                content = try Self.verifiedFeedContent(data, for: app)
+            }
         } catch {
             Log.source.error(
                 "sparkle: \(app.bundleID ?? "?", privacy: .public) — feed refused, \(error.localizedDescription, privacy: .public)")
@@ -94,6 +102,7 @@ public struct SparkleAppcastSource: UpdateSource {
         if items.isEmpty, Self.isHTML(response) {
             throw SparkleError.notAFeed(response.url)
         }
+        let legacyCrisp = com_crisp_app.usesLegacyBuildCounter(app)
         let osVersion = Self.numericSystemVersion()
         let usable = Self.usableItems(for: app, from: items, osVersion: osVersion)
         // Surge and TablePlus offer only what the subscription covers
@@ -131,7 +140,7 @@ public struct SparkleAppcastSource: UpdateSource {
                 // can ask whether it was an update at all (`OSWindowRefused`).
                 throw OSWindowRefused(refusal, release: RemoteVersion(
                     shortVersion: missed.shortVersionString,
-                    version: missed.version,
+                    version: legacyCrisp ? nil : missed.version,
                     marketingMatchesBundle: true,
                     downloadURL: missed.enclosureURL,
                     sourceName: name))
@@ -170,18 +179,20 @@ public struct SparkleAppcastSource: UpdateSource {
         let isTransmit5Feed = com_panic_Transmit.matchesFeed(bundleID: app.bundleID, feedURL: feedURL)
         return RemoteVersion(
             shortVersion: best.shortVersionString,
-            version: best.version,
+            version: legacyCrisp ? nil : best.version,
             // `sparkle:shortVersionString` IS the bundle's own
             // `CFBundleShortVersionString` — it is the string the vendor's own
             // Sparkle compares — so `evaluate` may weigh it against the installed
             // one and refuse a build that walks it backwards. See #368.
             marketingMatchesBundle: true,
-            downloadURL: best.enclosureURL,
-            downloadSize: best.enclosureLength,
+            downloadURL: legacyCrisp ? nil : best.enclosureURL,
+            pageURL: legacyCrisp ? com_crisp_app.releases : nil,
+            downloadSize: legacyCrisp ? nil : best.enclosureLength,
             edSignature: best.edSignature,
             minimumSystemVersion: best.minimumSystemVersion,
             sourceName: name,
             minimumAutoupdateVersion: best.minimumAutoupdateVersion,
+            requiresManualInstaller: legacyCrisp,
             requiresExactPackageVersion: isTransmit5Feed,
             sparklePackageEnclosure: best.installationType == "package",
             requiresMatchingSparkleBuild: isRogueAmoebaFeed || isAcornFeed || isGifox2 || isTransmit5Feed
@@ -193,7 +204,7 @@ public struct SparkleAppcastSource: UpdateSource {
             publishedAt: bestFields.publishedAt,
             vendorDay: bestFields.vendorDay,
             releaseHistory: history,
-            deltas: best.deltas,
+            deltas: legacyCrisp ? [] : best.deltas,
             subscriptionHold: subscriptionHold
         )
     }
@@ -260,12 +271,16 @@ public struct SparkleAppcastSource: UpdateSource {
               !key.isEmpty,
               !predatesSignedFeeds(AppScanner.sparkleFrameworks(in: app.path))
         else { return data }
+        return try verifiedFeedContent(data, publicKey: key)
+    }
+
+    static func verifiedFeedContent(_ data: Data, publicKey: String) throws -> Data {
         guard let (content, signature) = signedFeedParts(data), signature != nil else {
             throw SparkleError.feedSignatureMissing
         }
         do {
             try SignatureVerifier.verifyEdSignature(
-                fileData: content, signatureBase64: signature, publicKeyBase64: key)
+                fileData: content, signatureBase64: signature, publicKeyBase64: publicKey)
         } catch {
             throw SparkleError.feedSignatureInvalid
         }

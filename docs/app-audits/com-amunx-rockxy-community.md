@@ -11,24 +11,23 @@
 - 自更新机制: **Sparkle 2.9.1**（`SUFeedURL` + `SUPublicEDKey` 都在 Info.plist 里，
   `SUEnableAutomaticChecks` / `SUAllowsAutomaticUpdates` 均为 true）
 
+发布和安装测量来自上游仍可访问时的审计。当前各来源的状态见文末复查记录。
+
 ## 覆盖矩阵
 
 > ✓ = 已接入  ○ = 可接入(未实现)  ✗ = 已调查不可行  — = 不适用
 
 |              | Sparkle | Homebrew | MAS | GitHub | VendorProbe |
 |--------------|---------|----------|-----|--------|-------------|
-| **stable**   | ✓       | ✗        | —   | ○      | —           |
+| **stable**   | ✗       | ✗        | —   | ✗      | —           |
 
-当前生效源（`UpdateChecker` 优先链中第一个应答的）: **Sparkle**。
-Homebrew cask `rockxy` 存在但是 `auto_updates: true`，`HomebrewCaskSource` 因此返回 nil、
-落到下一级；GitHub Releases 也带完整的 macOS 资产，但排在 Sparkle 之后、不会被问到，
-所以标 ○ 而不是 ✓ —— 它是「能用但用不上」，不是「已接入」。
+已安装副本仍声明 Sparkle 更新源，目前该地址无法提供更新。Homebrew 和 GitHub 也无法提供安装包。
 
 ## Channel 详情
 
 | Channel | Bundle ID | 独立/共享 | 检测信号 | 门控方式 | 状态 |
 |---------|-----------|----------|---------|---------|------|
-| stable  | `com.amunx.rockxy.community` | — | `SUFeedURL` | Sparkle appcast（无 channel 标签） | ✓ |
+| stable  | `com.amunx.rockxy.community` | — | `SUFeedURL` | Sparkle appcast（无 channel 标签） | 源返回 404 |
 
 **只有一条轨道，这一点是从构建配置读出来的、不是从 feed 推的。**
 仓库里 `Configuration/CommunityProduction.xcconfig`（`community-prod`）和
@@ -64,12 +63,12 @@ Homebrew cask `rockxy` 存在但是 `auto_updates: true`，`HomebrewCaskSource` 
 - 阻塞项: 无 —— 是厂商不发，不是我们读不了。
 
 ## Changelog
-- 来源: `ChangelogRecipe`（`.gitHubReleases`），
+- 历史来源: `ChangelogRecipe`（`.gitHubReleases`），
   `https://api.github.com/repos/RockxyApp/Rockxy/releases?per_page=40`
 - 跟随 channel: 否（只有一条轨）
-- Recipe 状态: 已有
+- Recipe 状态: 已撤下。GitHub API 返回 404，暂无验证可用的官方替代源。
 
-**为什么明明有 inline notes 还要 recipe。** appcast 那一条 `<item>` 的
+**加入配方时的取舍。** appcast 那一条 `<item>` 的
 `<description>` 是真的内联 HTML（1005 字符），面板本来就能渲染 —— 但只有**一条**。
 那个文件是原地重写的，历史不在里面，于是版本轨无论用户跳过了多少个构建都只有一格。
 GitHub releases 有同一份正文加上完整历史，tag 就是 marketing 版本本身
@@ -99,10 +98,10 @@ live 页面 40 条全量实测：40/40 有条目、0 prerelease、0 draft、0 �
 - **读的是**: 轨道最新 —— 但这里不构成 Phase 3⅞ 说的那种风险：appcast 只有一条
   item，它既是「轨道最新」也是「人人可从厂商 GitHub Release 页手动下载的 GA」，
   厂商没有做灰度分配（无 device id、无 rollout 参数，feed 是一个静态文件）。
-- 阻塞: 无。
+- 当前阻塞: appcast 及其发布源不可访问。
 
 ## 已知问题
-- 无。
+- GitHub 项目和 Sparkle 地址当前不可访问。
 
 ## 如何复验
 
@@ -127,18 +126,16 @@ swift run --package-path application-test channel-verify <Rockxy-<版本>.dmg> -
 | 签名 | `Developer ID Application: Loc Nguyen (9YNS969KZE)`，`spctl` = `Notarized Developer ID` |
 | DMG SHA256 | `95c38a821d161a6f747970ea0f16d645757b3c48428a8872920c8655f18818b9`，与厂商同发的 `.dmg.sha256` 及 `releases/latest.json` 的 `checksumSha256` 三方吻合 |
 
-changelog 那半边的回归证据在 `RockxyChangelogRecipeTests`（fixture 是 2026-09-09
+changelog 那半边的回归证据在 `RockxyReleaseDecoderTests`（fixture 是 2026-09-09
 的两条真实 release 正文，含那段 Distribution notice 引用块）。
 
-## 建议下一步
-1. 检测: 无需改动，`SparkleAppcastSource` 已覆盖。
-2. Changelog: 已加 recipe，见上。
-3. 顺带记一笔厂商还发了 `releases/latest.json` 和 `releases/catalog.json`
-   （schema 化的全量发布目录，带 sha256、EdDSA 签名、`minimum_system_version`）。
-   今天用不到 —— Sparkle 已经答了检测、GitHub API 已经答了 changelog ——
-   但如果哪天 appcast 挪走了，那两个文件是最省事的替代端点。
+## 2026-12-10 复查
 
-## 历史与实测
+2026-12-10，公开 Releases API、单版发布页和 bundle 中的原 Sparkle appcast 均返回 HTTP 404。Homebrew 记录自 2026-12-07 起停用，原因是 `no_longer_available`。当日复测官网及其日志页均无法建立 TLS 连接。
+
+[GitHub Releases API](https://api.github.com/repos/RockxyApp/Rockxy/releases?per_page=40) · [Homebrew cask 状态](https://formulae.brew.sh/api/cask/rockxy.json)
+
+## 已撤下配方的实测记录
 
 从 recipe 注释迁出（2026-09-14）。正文逐字，只去掉了行首 `// `；每组标明出处。
 

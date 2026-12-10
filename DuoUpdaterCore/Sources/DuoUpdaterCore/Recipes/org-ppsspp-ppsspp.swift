@@ -11,6 +11,15 @@ enum org_ppsspp_ppsspp {
     private static let assetBase = #"https://www\.ppsspp\.org/files/"#
     private static let assetName = #"/PPSSPP_macOS\.dmg"#
 
+    private static let patchHeading =
+        #"<h3\b[^>]*\bid="what-s-new-in-[0-9-]+"[^>]*>\s*What's new in "#
+    private static let releaseTitle =
+        #"<h1\b[^>]*\bid="release-[0-9.]+"[^>]*>\s*PPSSPP "#
+    private static let singleReleaseNotes =
+        #"(?=[\s<])[^<]*</h1>(?:(?!</article>).)*?"#
+        + #"<h2\b[^>]*\bid="detailed-changelog"[^>]*>\s*Detailed changelog\s*</h2>\s*"#
+        + #"(?:<p\b[^>]*>(?:(?!</p>).)*</p>\s*)*(?=<ul\b)"#
+
     static let set = AppRecipeSet(
         family: "org-ppsspp-ppsspp",
         probes: [
@@ -29,13 +38,17 @@ enum org_ppsspp_ppsspp {
                 installedVersionPattern: #"\A[0-9]+\.[0-9]+(?:\.[0-9]+)?\z"#),
         ],
         changelogs: [
-            // Follow the article title link, since one article can carry several
-            // patches. Its detailed sections label the actual release versions.
+            // Patch articles label each version with its own heading. Single-release
+            // articles take the version from the title and put the list under
+            // Detailed changelog. Requiring a list there preserves patch headings.
+            // History: docs/app-audits/org-ppsspp-ppsspp.md#历史与实测
             ChangelogRecipe(
                 bundleID: bundleID,
                 source: releaseNews,
                 entryPattern:
-                    #"<h3\b[^>]*\bid="what-s-new-in-[0-9-]+"[^>]*>\s*What's new in (?<version>[0-9]+(?:\.[0-9]+)+)\s*</h3>"#
+                    "(?:" + patchHeading + "|" + releaseTitle + ")"
+                    + #"(?<version>[0-9]+(?:\.[0-9]+)+)"#
+                    + #"(?:\s*</h3>|"# + singleReleaseNotes + ")"
                     + #"(?<body>.*?)(?=<h3\b[^>]*\bid="what-s-new-in-|</article>)"#,
                 itemPatterns: [
                     #"<li\b[^>]*>(?!\s*<p\b[^>]*>[^<]+</p>\s*<ul\b)(?<item>.*?)</li>"#,

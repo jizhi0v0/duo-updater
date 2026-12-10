@@ -62,10 +62,40 @@ struct PPSSPPRecipeTests {
             .absoluteString == "https://www.ppsspp.org/news/release-1.20/")
     }
 
+    @Test func detailedNotesUseTheReleaseTitleWithoutPatchHeadings() throws {
+        let recipe = try #require(org_ppsspp_ppsspp.set.changelogs.first)
+        let detail = #"""
+            <article class="article" aria-labelledby="release-2.0">
+            <h1 id="release-2.0">
+                PPSSPP 2.0 - XMB, LLE and so much more!
+            </h1>
+            <nav class="toc" aria-labelledby="toc">
+            <ul><li><a href="#detailed-changelog">Detailed changelog</a></li></ul>
+            </nav>
+            <h2 id="major-changes" class="center-vertical">Major changes</h2>
+            <ul><li>Firmware installation is now supported.</li></ul>
+            <h2 id="detailed-changelog" class="center-vertical">Detailed changelog</h2>
+            <p>There's a lot more, see below.</p>
+            <p>Enjoy!</p>
+            <ul><li><p>Newly fully playable games</p>
+            <ul><li>NFL Street 3: no longer hangs at the first autosave screen (<a href="https://github.com/hrydgard/ppsspp/issues/22339">#22339</a>)</li></ul>
+            </li></ul>
+            </article>
+            <footer><ul><li>Community</li></ul></footer>
+            """#
+        let changelog = try #require(ChangelogExtractor.extract(from: detail, using: recipe))
+        #expect(changelog.entries.map(\.version) == ["2.0"])
+        #expect(changelog.entries.first?.content == [
+            .heading("Newly fully playable games"),
+            .note("NFL Street 3: no longer hangs at the first autosave screen (#22339)"),
+        ])
+    }
+
     @Test func detailedNotesPreserveCategoriesAndPatchVersions() throws {
         let recipe = try #require(org_ppsspp_ppsspp.set.changelogs.first)
         let detail = #"""
             <article class="article" aria-labelledby="release-1.20">
+            <h1 id="release-1.20">PPSSPP 1.20.3 - all sorts of improvements!</h1>
             <h2 id="detailed-changelog" class="center-vertical">Detailed changelog</h2>
             <h3 id="what-s-new-in-1-20-3" class="center-vertical">What's new in 1.20.3</h3>
             <ul><li>A patch fix without a category.</li></ul>

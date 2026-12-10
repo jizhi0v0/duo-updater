@@ -66,7 +66,6 @@ public enum AppRecipeIndex {
         com_alienator88_Sentinel.set,
         com_aliyun_lingma_ide.set,
         com_ameba_SwiftBar.set,
-        com_amunx_rockxy_community.set,
         com_anthropic_claudefordesktop.set,
         com_antiless_cleanclip_mac.set,
         com_antonycourtney_tad.set,

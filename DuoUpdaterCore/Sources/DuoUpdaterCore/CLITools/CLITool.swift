@@ -85,6 +85,8 @@ public enum CLIToolKind: String, Sendable, Codable, CaseIterable {
     case kido
     /// NanoUI’s standalone Apple Silicon CLI, usually ~/.local/bin/nui.
     case nui
+    case graff
+    case nano
     case geminiAPI = "gemini-api"
     case lore
     case douyinOpenCLI = "douyin-open-cli"
@@ -137,6 +139,8 @@ public enum CLIToolKind: String, Sendable, Codable, CaseIterable {
         case .nospeaker: return "nospeaker"
         case .kido: return "kido"
         case .nui: return "nui"
+        case .graff: return "graff"
+        case .nano: return "nano"
         case .geminiAPI: return "Gemini API CLI"
         case .lore: return "Lore CLI"
         case .douyinOpenCLI: return "Douyin Open CLI"
@@ -344,7 +348,7 @@ public struct CLIToolStatus: Sendable, Equatable {
         case multica(MulticaInstall)
         case nospeaker(NospeakerInstall)
         case kido(KidoInstall)
-        case nui(NuiInstall)
+        case zigRelease(ZigReleaseCLIInstall)
         case geminiAPI(GeminiAPIInstall)
         case lore(LoreInstall)
         case douyinOpenCLI(DouyinOpenCLIInstall)
@@ -460,6 +464,8 @@ public struct CLIToolReport: Sendable, Equatable {
         case nospeaker
         case kido
         case nui
+        case graff
+        case nano
         case geminiAPI
         case lore
         case douyinOpenCLI

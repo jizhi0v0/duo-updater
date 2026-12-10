@@ -108,6 +108,14 @@ enum AuditedUpdateFeeds {
     /// Sparkle-covered sections, represented only where an exact public feed
     /// and track are established by that row's linked audit.
     static let entries: [Entry] = ([
+        sparkle("OpenClip", "com.openclip.OpenClip", .stable,
+                feed: "https://github.com/ganeshmshetty/openclip/releases/latest/download/appcast.xml",
+                publicKey: "JbyKx5LUkYkM+ovsJ1NPDR2W+1ptfdsu6b51KBsKhWo=",
+                audit: "docs/app-audits/com-openclip-OpenClip.md"),
+        sparkle("Roost", "app.roostmail.mac", .stable,
+                feed: "https://roostmail.app/appcast.xml",
+                publicKey: "UWgx5FUCcjmUOX4fN5lG+VM8HIGTrWqll7fbZAS4TfE=",
+                audit: "docs/app-audits/app-roostmail-mac.md"),
         sparkle("Crisp", "com.crisp.app", .stable,
                 feed: SparkleFeedCatalog.feed(forBundleID: "com.crisp.app")!.absoluteString,
                 signedFeedPublicKey: "3UT7wZoXDzrAhwCMVS3DoPt2lcya9H/cvlyXliuPuhM=",

@@ -4,24 +4,24 @@ import Foundation
 import Testing
 @testable import DuoUpdaterCore
 
-struct NuiProviderTests {
+struct ZigReleaseCLIProviderTests {
     @Test func architectureAndStaticVersion() {
         let binary = Self.binary("0.14.12")
-        #expect(NuiProvider.version(in: binary) == "0.14.12")
+        #expect(ZigReleaseCLIProvider.version(in: binary) == "0.14.12")
         var foreign = binary
         foreign[4] = 0x07
-        #expect(NuiProvider.version(in: foreign) == nil)
-        #expect(NuiProvider.version(in: Data()) == nil)
-        #expect(NuiProvider.version(in: binary + NuiProvider.versionMarker + Data("0.14.13\0".utf8)) == nil)
-        #expect(NuiProvider.version(in: Self.binary("0.14.12-rc.1")) == nil)
+        #expect(ZigReleaseCLIProvider.version(in: foreign) == nil)
+        #expect(ZigReleaseCLIProvider.version(in: Data()) == nil)
+        #expect(ZigReleaseCLIProvider.version(in: binary + ZigReleaseCLIProvider.versionMarker + Data("0.14.13\0".utf8)) == nil)
+        #expect(ZigReleaseCLIProvider.version(in: Self.binary("0.14.12-rc.1")) == nil)
     }
 
     @Test func sumsRequireTheExactAssetAndOneDigest() {
         let hash = String(repeating: "a", count: 64)
-        let asset = NuiRelease.archiveName
-        #expect(NuiRelease.digest(in: Data("\(hash)  \(asset)\n".utf8)) == hash)
-        #expect(NuiRelease.digest(in: Data("\(hash)  \(asset).other\n".utf8)) == nil)
-        #expect(NuiRelease.digest(in: Data("\(hash)  \(asset)\n\(hash) *\(asset)\n".utf8)) == nil)
+        let asset = ZigRelease.archiveName
+        #expect(ZigRelease.digest(in: Data("\(hash)  \(asset)\n".utf8)) == hash)
+        #expect(ZigRelease.digest(in: Data("\(hash)  \(asset).other\n".utf8)) == nil)
+        #expect(ZigRelease.digest(in: Data("\(hash)  \(asset)\n\(hash) *\(asset)\n".utf8)) == nil)
     }
 
     @Test func verifiesOldBytesAndReplacesWithThePinnedRelease() async throws {
@@ -95,7 +95,7 @@ struct NuiProviderTests {
     }
 
     private static func binary(_ version: String) -> Data {
-        Data([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]) + NuiProvider.versionMarker + Data((version + "\0").utf8)
+        Data([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]) + ZigReleaseCLIProvider.versionMarker + Data((version + "\0").utf8)
     }
 
     private struct Fixture {
@@ -109,7 +109,7 @@ struct NuiProviderTests {
             path = root.appendingPathComponent(".local/bin/nui")
             try fm.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
             do {
-                try Self.write(NuiProviderTests.binary("0.14.12"), to: path)
+                try Self.write(ZigReleaseCLIProviderTests.binary("0.14.12"), to: path)
                 archives = try await [
                     "v0.14.12": Self.archive(version: "0.14.12", in: root),
                     "v0.14.13": Self.archive(version: "0.14.13", in: root),
@@ -122,21 +122,21 @@ struct NuiProviderTests {
 
         func cleanup() { try? FileManager.default.removeItem(at: root) }
 
-        func provider(badTargetChecksum: Bool = false) -> NuiProvider {
-            NuiProvider(home: root, release: NuiRelease(fetch: { url, _, _, _ in
+        func provider(badTargetChecksum: Bool = false) -> ZigReleaseCLIProvider {
+            ZigReleaseCLIProvider(home: root, release: ZigRelease(fetch: { url, _, _, _ in
                 if url.lastPathComponent == "latest" {
                     return Data("""
                     {"tag_name":"v0.14.13","draft":false,"prerelease":false,"assets":[
-                      {"name":"\(NuiRelease.archiveName)"},{"name":"SHA256SUMS"}]}
+                      {"name":"\(ZigRelease.archiveName)"},{"name":"SHA256SUMS"}]}
                     """.utf8)
                 }
                 let tag = url.deletingLastPathComponent().lastPathComponent
                 let archive = try #require(archives[tag])
-                if url.lastPathComponent == NuiRelease.archiveName { return archive }
+                if url.lastPathComponent == ZigRelease.archiveName { return archive }
                 #expect(url.lastPathComponent == "SHA256SUMS")
                 let digest = badTargetChecksum && tag == "v0.14.13" ? String(repeating: "0", count: 64)
                     : SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
-                return Data("\(digest)  \(NuiRelease.archiveName)\n".utf8)
+                return Data("\(digest)  \(ZigRelease.archiveName)\n".utf8)
             }))
         }
 
@@ -146,12 +146,12 @@ struct NuiProviderTests {
         }
 
         private static func archive(version: String, in root: URL) async throws -> Data {
-            let directory = root.appendingPathComponent(NuiRelease.archiveDirectory)
+            let directory = root.appendingPathComponent(ZigRelease.archiveDirectory)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try write(NuiProviderTests.binary(version), to: directory.appendingPathComponent("nui"))
+            try write(ZigReleaseCLIProviderTests.binary(version), to: directory.appendingPathComponent("nui"))
             let archive = root.appendingPathComponent("\(version).tar.gz")
             let tar = try await ChildProcess.run(
-                "/usr/bin/tar", ["-czf", archive.path, "-C", root.path, NuiRelease.archiveDirectory],
+                "/usr/bin/tar", ["-czf", archive.path, "-C", root.path, ZigRelease.archiveDirectory],
                 environment: ["PATH": "/usr/bin:/bin"],
                 standardOutput: .discard, standardError: .discard,
                 deadline: .init(terminateAfter: .seconds(10), killAfter: .seconds(12)),

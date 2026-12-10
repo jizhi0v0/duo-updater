@@ -164,6 +164,12 @@ public enum ReleaseChannel: String, Codable, Sendable, Hashable, CaseIterable {
             return channel
         }
 
+        // Screen Studio's Native beta uses the Electron app's bundle ID.
+        // Match its signed bundle name so a Finder rename cannot change tracks.
+        if bundleID == com_timpler_screenstudio.bundleID, name == "Screen Studio Beta" {
+            return .beta
+        }
+
         // 0.5 Android Studio — Stable, Canary, and Beta ALL ship one bundle id
         //     (`com.google.android.studio`) with the same `CFBundleName`
         //     ("Android Studio") and a marketing version truncated to "2026.1"

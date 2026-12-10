@@ -283,7 +283,8 @@ final class AppListModel {
     private struct AdGuardInstallerWatch {
         let id: UUID
         let handoff: AdGuardInstallerRelaunch
-        let task: Task<Void, Never>
+        let log: AdGuardInstallerRelaunch.InstallerLog
+        var task: Task<Void, Never>?
     }
     @ObservationIgnored private var adGuardInstallerWatches: [String: AdGuardInstallerWatch] = [:]
     /// Rows whose handed-off installer package has LANDED on disk while a copy that
@@ -755,7 +756,7 @@ final class AppListModel {
     }
 
     private func beginBundleChange(_ id: String, _ kind: BundleChange) -> Int {
-        adGuardInstallerWatches.removeValue(forKey: id)?.task.cancel()
+        adGuardInstallerWatches.removeValue(forKey: id)?.task?.cancel()
         relaunchRechecks.removeValue(forKey: id)?.cancel()
         quitHandoffs[id]?.recheckFrom = nil
         bundleChangeTokens += 1
@@ -6242,6 +6243,7 @@ final class AppListModel {
                 if AutomaticInstall.active && !automaticUpdatesAllowed { throw AutomaticInstall.Deferred("Automatic updates are paused.") }
                 let installerRelaunch = result.app.bundleID == AdGuardInstallerRelaunch.bundleID
                     ? AdGuardInstallerRelaunch.Capture() : nil
+                defer { forgetAdGuardCapture(installerRelaunch, rowID: id) }
                 let outcome = try await AutomaticUpdateFailurePolicy.capturing {
                     try await Self.installCoordinator.perform(
                         result, route: route,
@@ -6306,9 +6308,7 @@ final class AppListModel {
                     // either — the row carries no error and keeps the staged package.
                     recordStagedPackage(
                         result, packageURL: packageURL, fingerprint: outcome.stagedPackageFingerprint)
-                    if let handoff = installerRelaunch?.handoff {
-                        watchAdGuardInstaller(handoff, rowID: id, package: packageURL)
-                    }
+                    watchAdGuardInstaller(installerRelaunch, rowID: id, package: packageURL)
                     installing[id] = nil
                     return .handedOffToSystemInstaller
                 }
@@ -7380,18 +7380,37 @@ final class AppListModel {
     ) {
         guard prefs.autoRestartAfterUpdate, result.app.bundleID == AdGuardInstallerRelaunch.bundleID
         else { return }
-        capture.handoff = AdGuardInstallerRelaunch(
+        guard let handoff = AdGuardInstallerRelaunch(
             app: result.app, targetBuild: targetBuild,
             originalPIDs: Set(AppRestarter.runningInstances(of: result.app).map(\.processIdentifier)),
-            startedAt: Date())
+            startedAt: Date()), let log = AdGuardInstallerRelaunch.InstallerLog()
+        else { return }
+
+        // Publish before the open yields so a vendor launch during handoff can
+        // invalidate this capture even if that process has already exited.
+        let id = UUID()
+        capture.id = id
+        adGuardInstallerWatches.removeValue(forKey: result.id)?.task?.cancel()
+        adGuardInstallerWatches[result.id] = AdGuardInstallerWatch(id: id, handoff: handoff, log: log)
+    }
+
+    private func forgetAdGuardCapture(_ capture: AdGuardInstallerRelaunch.Capture?, rowID: String) {
+        guard let id = capture?.id, let watch = adGuardInstallerWatches[rowID],
+              watch.id == id, watch.task == nil
+        else { return }
+        adGuardInstallerWatches[rowID] = nil
     }
 
     /// Keep this in memory. An installer left open across a DuoUpdater restart
     /// does not carry a request to open an app in the next session.
-    private func watchAdGuardInstaller(_ handoff: AdGuardInstallerRelaunch, rowID: String, package: URL) {
+    private func watchAdGuardInstaller(
+        _ capture: AdGuardInstallerRelaunch.Capture?, rowID: String, package: URL
+    ) {
+        guard let watchID = capture?.id, let watch = adGuardInstallerWatches[rowID],
+              watch.id == watchID else { return }
+        let handoff = watch.handoff
+        let log = watch.log
         let app = handoff.app
-        let watchID = UUID()
-        adGuardInstallerWatches.removeValue(forKey: rowID)?.task.cancel()
         let task = Task { @MainActor [weak self] in
             var installerClosedAt: ContinuousClock.Instant?
             defer {
@@ -7402,7 +7421,7 @@ final class AppListModel {
             await handoff.run(
                 enabled: { self?.prefs.autoRestartAfterUpdate == true },
                 runningPIDs: { Set(AppRestarter.runningInstances(of: app).map(\.processIdentifier)) },
-                installed: { await handoff.installationFinished(package: package) },
+                installed: { await handoff.installationFinished(package: package, log: log) },
                 pause: {
                     do { try await Task.sleep(for: .seconds(1)) }
                     catch { return false }
@@ -7430,8 +7449,7 @@ final class AppListModel {
                     await AppRestarter.launchApp(app.path, activates: false)
                 })
         }
-        adGuardInstallerWatches[rowID] = AdGuardInstallerWatch(
-            id: watchID, handoff: handoff, task: task)
+        adGuardInstallerWatches[rowID]?.task = task
     }
 
     private func stopWatchingAdGuardInstallerIfLaunched(path: URL, pid: pid_t) {
@@ -7441,7 +7459,7 @@ final class AppListModel {
                     == UpdatePolicy.runtimeBundlePath(path)
         }
         for id in matched.keys {
-            adGuardInstallerWatches.removeValue(forKey: id)?.task.cancel()
+            adGuardInstallerWatches.removeValue(forKey: id)?.task?.cancel()
         }
     }
 
@@ -7492,7 +7510,7 @@ final class AppListModel {
     /// caller gates on `canDiscardStagedPackage`.
     func discardStagedPackage(_ result: UpdateResult) async {
         guard let staged = stagedPackages[result.id] else { return }
-        adGuardInstallerWatches.removeValue(forKey: result.id)?.task.cancel()
+        adGuardInstallerWatches.removeValue(forKey: result.id)?.task?.cancel()
         // Reclaiming the disk is conditional on the window actually closing, and
         // that is not belt-and-braces: `discardWorkDirectory` is a recursive
         // delete whose own contract says the caller MUST have confirmed the
@@ -7691,15 +7709,14 @@ final class AppListModel {
                 try await installer.open(staged.url, result: result, expectedProof: fingerprint)
             } else {
                 let capture = AdGuardInstallerRelaunch.Capture()
+                defer { forgetAdGuardCapture(capture, rowID: result.id) }
                 try await packageInstaller.reopen(
                     package: staged.url, installedApp: result.app.path, expectedFingerprint: staged.fingerprint,
                     beforeOpen: {
                         await self.captureAdGuardInstallerRelaunch(
                             result, targetBuild: staged.versionSide.build, into: capture)
                     })
-                if let handoff = capture.handoff {
-                    watchAdGuardInstaller(handoff, rowID: result.id, package: staged.url)
-                }
+                watchAdGuardInstaller(capture, rowID: result.id, package: staged.url)
             }
             let note = String(localized: "Opened the installer for \(result.app.name) \(staged.version) — finish it there.")
             installNotes[result.id] = note

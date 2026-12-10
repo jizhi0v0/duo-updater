@@ -11,7 +11,41 @@ struct AdGuardInstallerRelaunch: Sendable {
     /// `beforeInstallerOpen` runs in the coordinator's sendable callback.
     /// Keep its snapshot isolated on the main actor until open succeeds.
     @MainActor final class Capture {
-        var handoff: AdGuardInstallerRelaunch?
+        var id: UUID?
+    }
+
+    struct InstallerLog: Sendable {
+        private static let path = "/var/log/install.log"
+        private let file: FileHandle
+        private let offset: UInt64
+
+        init?() {
+            guard let file = FileHandle(forReadingAtPath: Self.path),
+                  let offset = try? file.seekToEnd()
+            else { return nil }
+            self.file = file
+            self.offset = offset
+        }
+
+        func read() -> String? {
+            // The open handle also keeps the start of an install available if
+            // macOS rotates install.log between opening Installer and success.
+            do {
+                var original = stat()
+                var current = stat()
+                try file.seek(toOffset: offset)
+                var data = try file.readToEnd() ?? Data()
+                if fstat(file.fileDescriptor, &original) == 0, stat(Self.path, &current) == 0,
+                   (original.st_ino != current.st_ino || original.st_dev != current.st_dev),
+                   let next = FileHandle(forReadingAtPath: Self.path) {
+                    defer { try? next.close() }
+                    data.append(try next.readToEnd() ?? Data())
+                }
+                return String(decoding: data, as: UTF8.self)
+            } catch {
+                return nil
+            }
+        }
     }
 
     struct BundleIdentity: Equatable, Sendable {
@@ -82,19 +116,28 @@ struct AdGuardInstallerRelaunch: Sendable {
         return Date(timeIntervalSince1970: TimeInterval(installedAt)) > startedAt
     }
 
-    /// The latest PackageKit transaction for this build must name the exact
-    /// staged file, so a separate install after cancelling ours cannot reopen
-    /// AdGuard. The receipt below independently confirms that it completed.
+    /// A receipt identifies a build, whereas the PackageKit log identifies
+    /// the file that delivered it. Check the receipt write in the same
+    /// transaction as our staged file, rather than accepting a matching start
+    /// followed by a receipt from a separate successful install.
     func matchesInstallerTransaction(_ log: String, package: URL) -> Bool {
         let marker = "PKLeopardPackage <id=\(Self.packageID), version=\(targetBuild), url="
+        let begin = "PackageKit: ----- Begin install -----"
+        let end = "PackageKit: ----- End install -----"
+        let receipt = "PackageKit: Writing receipt for \(Self.packageID) to /"
         guard let transaction = log.range(of: marker, options: .backwards),
-              let end = log[transaction.upperBound...].firstIndex(of: ">"),
-              let url = URL(string: String(log[transaction.upperBound..<end])), url.isFileURL
+              let urlEnd = log[transaction.upperBound...].firstIndex(of: ">"),
+              let write = log[urlEnd...].range(of: receipt),
+              let commit = log[write.upperBound...].range(of: "Successfully wrote install history"),
+              let finish = log[urlEnd...].range(of: end),
+              commit.lowerBound < finish.lowerBound,
+              log[urlEnd..<finish.lowerBound].range(of: begin) == nil
         else { return false }
-        return url.resolvingSymlinksInPath().path == package.resolvingSymlinksInPath().path
+        return InstallerWindowCloser.isSamePackage(
+            document: String(log[transaction.upperBound..<urlEnd]), as: package)
     }
 
-    func installationFinished(package: URL) async -> Bool {
+    func installationFinished(package: URL, log: InstallerLog) async -> Bool {
         guard await offCooperativePool({ currentBundleBuild() }) == targetBuild,
               let receipt = try? await ChildProcess.run(
                 "/usr/sbin/pkgutil", ["--pkg-info-plist", Self.packageID],
@@ -105,24 +148,9 @@ struct AdGuardInstallerRelaunch: Sendable {
 
         return await offCooperativePool {
             guard matchesInstalledPackage(diskBuild: currentBundleBuild(), receipt: receipt.standardOutput),
-                  let log = Self.recentInstallerLog()
+                  let log = log.read()
             else { return false }
             return matchesInstallerTransaction(log, package: package)
-        }
-    }
-
-    private static func recentInstallerLog() -> String? {
-        guard let file = try? FileHandle(forReadingFrom: URL(fileURLWithPath: "/var/log/install.log"))
-        else { return nil }
-        defer { try? file.close() }
-        let limit = 512 * 1024
-        do {
-            let end = try file.seekToEnd()
-            try file.seek(toOffset: end - min(end, UInt64(limit)))
-            guard let data = try file.read(upToCount: limit) else { return nil }
-            return String(decoding: data, as: UTF8.self)
-        } catch {
-            return nil
         }
     }
 

@@ -81,9 +81,18 @@ struct AdGuardInstallerRelaunchTests {
         let package = URL(fileURLWithPath: "/private/tmp/DuoUpdater attempt/AdGuard.pkg")
         let ourTransaction = #"    "PKLeopardPackage <id=com.adguard.mac.adguard-pkg, version=2645, url=file://localhost/tmp/DuoUpdater%20attempt/AdGuard.pkg#app.pkg>""#
         let unrelated = #"    "PKLeopardPackage <id=com.adguard.mac.adguard-pkg, version=2645, url=file://localhost/tmp/Downloads/AdGuard.pkg#app.pkg>""#
-        #expect(handoff.matchesInstallerTransaction(ourTransaction, package: package))
-        #expect(!handoff.matchesInstallerTransaction(unrelated, package: package))
-        #expect(!handoff.matchesInstallerTransaction(ourTransaction + "\n" + unrelated, package: package))
+        let begin = "PackageKit: ----- Begin install -----"
+        let end = "PackageKit: ----- End install -----"
+        let receipt = "PackageKit: Writing receipt for com.adguard.mac.adguard-pkg to /"
+        let commit = "Successfully wrote install history to /Library/Receipts/InstallHistory.plist"
+        let ourSuccess = [begin, ourTransaction, receipt, commit, end].joined(separator: "\n")
+        let unrelatedSuccess = [begin, unrelated, receipt, commit, end].joined(separator: "\n")
+        let ourFailure = [begin, ourTransaction, "Install failed", end].joined(separator: "\n")
+        #expect(handoff.matchesInstallerTransaction(ourSuccess, package: package))
+        #expect(!handoff.matchesInstallerTransaction(unrelatedSuccess, package: package))
+        #expect(!handoff.matchesInstallerTransaction(ourSuccess + "\n" + unrelatedSuccess, package: package))
+        #expect(!handoff.matchesInstallerTransaction(unrelatedSuccess + "\n" + ourFailure, package: package))
+        #expect(!handoff.matchesInstallerTransaction(ourFailure + "\n" + unrelatedSuccess, package: package))
     }
 
     @Test(arguments: [

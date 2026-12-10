@@ -86,6 +86,8 @@ enum AuditedUpdateFeeds {
         let reason: String
     }
 
+    private static let adGuardAudit = "docs/app-audits/com-adguard-mac-adguard.md"
+    private static let adGuardKey = "QJHVOSnToy0+O6rVFJ8wRrmsHVHY0M8y6OXPG6FmGkM="
     private static let rogueAmoebaAudit = "docs/app-audits/com-rogueamoeba-airfoil.md"
     private static let dockDoorFeed = "https://dockdoor.kepler.cafe/appcast.xml"
     private static let dockDoorPublicKey = "ANSWtGdda5j5Jgr53GvK7uE4KLaVs2cNFD8nKWXWrlI="
@@ -449,6 +451,24 @@ enum AuditedUpdateFeeds {
                 channelNames: ["beta"],
                 publicKey: "xPc2c4nfaYOLmG2PTK3uDRxSaMsTgeq1qvZ/pFjFk7I=",
                 audit: "docs/app-audits/plus-yellow-AirBuild.md"),
+        sparkle("AdGuard", "com.adguard.mac.adguard", .stable,
+                feed: "https://static.adtidy.org/mac/release/adguard-release-appcast.xml",
+                publicKey: adGuardKey, audit: adGuardAudit),
+        sparkle("AdGuard", "com.adguard.mac.adguard", .beta,
+                feed: "https://static.adtidy.org/mac/beta/adguard-beta-appcast.xml",
+                publicKey: adGuardKey, audit: adGuardAudit),
+        sparkle("AdGuard", "com.adguard.mac.adguard", .nightly,
+                feed: "https://static.adtidy.org/mac/nightly/adguard-nightly-appcast.xml",
+                publicKey: adGuardKey, audit: adGuardAudit),
+        sparkle("AdGuard", "com.adguard.mac.adguard", .stable,
+                feed: "https://static.adtidy.org/mac/adguard-release-appcast.xml",
+                publicKey: adGuardKey, copyGroup: "legacy-feed", audit: adGuardAudit),
+        sparkle("AdGuard", "com.adguard.mac.adguard", .beta,
+                feed: "https://static.adtidy.org/mac/adguard-beta-appcast.xml",
+                publicKey: adGuardKey, copyGroup: "legacy-feed", audit: adGuardAudit),
+        sparkle("AdGuard", "com.adguard.mac.adguard", .stable,
+                feed: "https://static.adguard.com/mac/adguard-release-appcast.xml",
+                publicKey: adGuardKey, copyGroup: "legacy-adguard-cdn", audit: adGuardAudit),
         // Audit: docs/app-audits/com-superlogical-rex.md
         sparkle("Rex", "com.superlogical.rex", .stable,
                 feed: "https://blob.superlogical.com/public/rex-app/stable-arm64/appcast.xml",

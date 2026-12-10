@@ -306,6 +306,8 @@ import Testing
         #expect(legacySource.feed == currentSource.feed)
         #expect(currentSource.publicKey != nil && current.usesRecordedSparkleKey)
         #expect(legacySource.publicKey == nil && !legacy.usesRecordedSparkleKey)
+        #expect(current.signedFeedPublicKey == (bundleID == "com.crisp.app" ? currentSource.publicKey : nil))
+        #expect(legacy.signedFeedPublicKey == nil)
     }
 
     @Test func royalTSXInventoryKeepsTheTwoDeclaredFeedsSeparate() throws {

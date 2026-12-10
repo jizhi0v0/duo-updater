@@ -22,6 +22,8 @@ enum AuditedUpdateFeeds {
         let source: Source
         /// Whether an observed payload's key represents this installed group.
         let usesRecordedSparkleKey: Bool
+        /// A published key required to verify the appcast itself.
+        let signedFeedPublicKey: String?
         /// Repo-relative source of the feed and track facts.
         let auditDocument: String
 
@@ -103,7 +105,7 @@ enum AuditedUpdateFeeds {
     static let entries: [Entry] = ([
         sparkle("Crisp", "com.crisp.app", .stable,
                 feed: SparkleFeedCatalog.feed(forBundleID: "com.crisp.app")!.absoluteString,
-                publicKey: "3UT7wZoXDzrAhwCMVS3DoPt2lcya9H/cvlyXliuPuhM=",
+                signedFeedPublicKey: "3UT7wZoXDzrAhwCMVS3DoPt2lcya9H/cvlyXliuPuhM=",
                 audit: "docs/app-audits/com-crisp-app.md"),
         sparkle("Crisp (legacy)", "com.crisp.app", .stable,
                 feed: SparkleFeedCatalog.feed(forBundleID: "com.crisp.app")!.absoluteString,
@@ -821,22 +823,22 @@ enum AuditedUpdateFeeds {
             source: .electron(ElectronUpdateConfig(
                 provider: "generic", url: url, owner: nil, repo: nil,
                 channel: manifestChannel)),
-            usesRecordedSparkleKey: true,
+            usesRecordedSparkleKey: true, signedFeedPublicKey: nil,
             auditDocument: audit)
     }
 
     private static func sparkle(
         _ name: String, _ bundleID: String, _ channel: ReleaseChannel,
         trackID: String? = nil, feed: String, channelNames: Set<String> = [],
-        publicKey: String? = nil, copyGroup: String? = nil,
+        publicKey: String? = nil, signedFeedPublicKey: String? = nil, copyGroup: String? = nil,
         usesRecordedSparkleKey: Bool = true, audit: String
     ) -> Entry {
         Entry(
             name: name, bundleID: bundleID, channel: channel,
             trackID: trackID ?? channel.rawValue, copyGroup: copyGroup,
             source: .sparkle(
-                feed: URL(string: feed)!, publicKey: publicKey, channelNames: channelNames),
-            usesRecordedSparkleKey: usesRecordedSparkleKey,
+                feed: URL(string: feed)!, publicKey: signedFeedPublicKey ?? publicKey, channelNames: channelNames),
+            usesRecordedSparkleKey: usesRecordedSparkleKey, signedFeedPublicKey: signedFeedPublicKey,
             auditDocument: audit)
     }
 }

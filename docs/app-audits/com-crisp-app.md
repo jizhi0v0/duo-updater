@@ -16,8 +16,10 @@ Apple Silicon macOS 27.3 的生产来源链通过 Sparkle 将 1.8.0（1.8.0）�
 
 [1.4.1 DMG](https://github.com/didriksg/Crisp/releases/tag/v1.4.1)的应用 ID 和 Team 与现版一致，包内没有 Sparkle feed 或 EdDSA 公钥。Duo 为这类旧包补用厂商正式版 feed，安装仍通过 Developer ID、Team 和应用标识核验。
 
+[1.0.0](https://github.com/didriksg/Crisp/releases/tag/v1.0.0) 使用独立的整数构建号 `2`，后期的 `1.8.1` 使用版本号作为构建号。早期整数构建号副本按版本号检测到更新，用户从厂商发布页手动更换。
+
 ## 夜扫覆盖
 
-`sparkle:com.crisp.app:stable` 登记从官网实包读取的正式版 feed 和 EdDSA 公钥。 `duo verify-install --full --only com.crisp.app` 已验证正式版完整归档的 EdDSA 签名、应用标识及 Team。
+`sparkle:com.crisp.app:stable` 登记从官网实包读取的正式版 feed 和 EdDSA 公钥。新版要求签名 appcast。`duo verify-install --full --only com.crisp.app` 用该公钥检查 appcast 和完整安装归档，并核验应用标识及 Team。
 
 `feed:com.crisp.app` 检查用于旧包的同一公开 feed。`sparkle:com.crisp.app:stable:legacy-no-key` 核验该路径提供的安装包身份。

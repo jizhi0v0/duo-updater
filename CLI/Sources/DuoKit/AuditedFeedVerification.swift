@@ -39,7 +39,8 @@ extension InstallVerify {
                     case .electron:
                         return await ElectronManifestSource().probeDiagnostic(for: entry.app)
                     case .sparkle:
-                        return await SparkleAppcastSource().probeDiagnostic(for: entry.app)
+                        return await SparkleAppcastSource().probeDiagnostic(
+                            for: entry.app, requiredFeedPublicKey: entry.signedFeedPublicKey)
                     }
                 }, previous: previous(entry.recipeID), recordedSparkleKey: key,
                 ownsResolutionFinding: true)

@@ -322,6 +322,7 @@ public enum AppRecipeIndex {
         com_trae_app.set,
         com_treesoop_mycel.set,
         com_trycua_driver.set,
+        com_tw93_miaoyan.set,
         com_typewhisper_mac.set,
         com_unity3d_unityhub.set,
         com_usebruno_app.set,

@@ -10,14 +10,19 @@ enum com_modelmakertools_simplemindosx {
     private static let versionLabel = #""[^>]*><img\b[^>]*></a></p>\s*<p><b>Version: "#
     private static let version = #"2\.[0-9]+(?:\.[0-9]+)?"#
     private static let dmgFilename = dmgPrefix + #"2[0-9]+b[0-9]+\.dmg"#
-    private static let releaseLabel = currentDownload + dmgFilename + versionLabel
+    private static let linkedVersionLabel = dmgFilename + versionLabel
+    private static let releaseLabel = currentDownload + linkedVersionLabel
+    private static let mismatchedDownload =
+        #"(?=[^"]+\#(versionLabel)(?<major>2)\.(?<minor>[0-9]+)\.(?<patch>[0-9]+) b(?<build>[0-9]+)</b>)"#
+        + #"(?!\#(dmgPrefix)\k<major>\k<minor>\k<patch>b\k<build>\.dmg")"#
     private static let releaseHeading = #"<h[234]>Version "#
 
     // History: docs/app-audits/com-modelmakertools-simplemindosx.md#历史与实测
     // The full-edition page publishes the marketing version and build beside
     // the current DMG. Compare the dotted bundle build so a repack at the
     // same marketing version still qualifies. Require the link and label
-    // to agree on the build before considering the release.
+    // to agree on the full marketing version and build. The negative assertion
+    // keeps those validation captures out of the extracted bundle version.
     static let set = AppRecipeSet(
         family: "com-modelmakertools-simplemindosx",
         probes: [
@@ -26,8 +31,8 @@ enum com_modelmakertools_simplemindosx {
                 url: downloads,
                 mode: .responseBody,
                 versionPattern: currentDownload
-                    + #"(?=[^"]+\#(versionLabel)(2)\.([0-9]+)(?:\.[0-9]+)? b([0-9]+)</b>)"#
-                    + dmgPrefix + #"\1\2[0-9]*b\3\.dmg""#,
+                    + "(?!\(mismatchedDownload))"
+                    + linkedVersionLabel + #"(2\.[0-9]+)\.[0-9]+ b([0-9]+)</b>"#,
                 downloadURL: downloads,
                 changelogURL: notes,
                 versionIsBuild: true,

@@ -39,6 +39,9 @@ import Testing
         #expect(UpdateChecker.evaluate(installed: earlierBuild, remote: remote) == .updateAvailable(latest: "2.10.3"))
         #expect(remote.downloadURL?.lastPathComponent == "SimpleMindMacOS2103b3430.dmg")
         #expect(VendorProbeRecipe.extractVersion(
+            from: downloadPage.replacingOccurrences(of: "Version: 2.10.3 b3430", with: "Version: 2.10.4 b3430"),
+            pattern: recipe.versionPattern) == nil)
+        #expect(VendorProbeRecipe.extractVersion(
             from: downloadPage.replacingOccurrences(of: "Version: 2.10.3 b3430", with: "Version: 2.10.3 b3431"),
             pattern: recipe.versionPattern) == nil)
         #expect(VendorProbeRecipe.extractVersion(

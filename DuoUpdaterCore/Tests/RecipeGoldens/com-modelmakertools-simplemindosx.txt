@@ -16,7 +16,7 @@ probes[0].url = URL("https://simplemind.eu/download/full-edition/simplemind-pro-
 probes[0].identities = Array(count: 0)
 probes[0].track = nil
 probes[0].mode = .responseBody
-probes[0].versionPattern = "<h3>Download</h3>\\s*<p>SimpleMind Pro for Mac, latest version, full edition for registered customers\\.</p>\\s*<p><a href=\"(?=[^\"]+\"[^>]*><img\\b[^>]*></a></p>\\s*<p><b>Version: (2)\\.([0-9]+)(?:\\.[0-9]+)? b([0-9]+)</b>)https://modelmakertools\\.com/simplemind/SM2Mac_[A-Za-z0-9]+/SimpleMindMacOS\\1\\2[0-9]*b\\3\\.dmg\""
+probes[0].versionPattern = "<h3>Download</h3>\\s*<p>SimpleMind Pro for Mac, latest version, full edition for registered customers\\.</p>\\s*<p><a href=\"(?!(?=[^\"]+\"[^>]*><img\\b[^>]*></a></p>\\s*<p><b>Version: (?<major>2)\\.(?<minor>[0-9]+)\\.(?<patch>[0-9]+) b(?<build>[0-9]+)</b>)(?!https://modelmakertools\\.com/simplemind/SM2Mac_[A-Za-z0-9]+/SimpleMindMacOS\\k<major>\\k<minor>\\k<patch>b\\k<build>\\.dmg\"))https://modelmakertools\\.com/simplemind/SM2Mac_[A-Za-z0-9]+/SimpleMindMacOS2[0-9]+b[0-9]+\\.dmg\"[^>]*><img\\b[^>]*></a></p>\\s*<p><b>Version: (2\\.[0-9]+)\\.[0-9]+ b([0-9]+)</b>"
 probes[0].transientBodyPattern = nil
 probes[0].trackClosedPattern = nil
 probes[0].downloadURL? = URL("https://simplemind.eu/download/full-edition/simplemind-pro-mac/")

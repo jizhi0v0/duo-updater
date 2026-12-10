@@ -10,14 +10,14 @@
 |---|---|---|---|
 | 官网正式版 2.x | 官网完整版本下载页，按包内构建号对比 | 官方公证通用 DMG | 厂商 Mac 逐版日志 |
 | 官网 1.x | 1.x 适用同一官网规则。厂商说明 2.0 是旧客户的免费更新 | 同一 Bundle ID、Team ID、严格签名及平台兼容检查 | 2.x 更新说明 |
-| 官网试用版 `com.modelmakertools.simplemind-osx-trial` | 厂商试用下载页 | 厂商独立试用 DMG | 官网 Mac 说明 |
+| 官网试用版 `com.modelmakertools.simplemind-osx-trial` | DuoUpdater 显示未知 | 由厂商试用页提供独立 DMG，手动下载 | DuoUpdater 无结构化日志 |
 | App Store 付费 `com.modelmakertools.simplemindmacpro`、免费或内购 `com.modelmakertools.simplemindmacstd` | App Store | App Store | App Store 发布说明 |
 
 Homebrew 的 `simplemind` cask 安装官网 DMG，登记 `auto_updates`。Duo 按现有 cask 所有权逻辑处理 cask 管理的副本。厂商公开站点只列完整正式包及旧版归档，试用版使用另一套包和 ID。未观察到独立公开预发行轨。
 
 ## 更新检测与安装
 
-[官网下载页](https://simplemind.eu/download/full-edition/simplemind-pro-mac/) 的当前完整版本块给出版本、构建号、最低 macOS 和完整 DMG。配方要求下载文件名的构建号与相邻标签一致。短版本采用标签中的三段版本，比较值由前两段和构建号构成，对应签名包的 `CFBundleVersion`。这能发现短版本未变的重打包。旧系统归档与注释中的链接不参与当前包选择。[厂商发行需知](https://simplemind.eu/support/installing-simplemind-for-mac/) 描述的安装操作是退出并替换 `.app`。
+[官网下载页](https://simplemind.eu/download/full-edition/simplemind-pro-mac/) 的当前完整版本块给出版本、构建号、最低 macOS 和完整 DMG。配方要求下载文件名的完整版本和构建号均与相邻标签一致。短版本采用标签中的三段版本，比较值由前两段和构建号构成，对应签名包的 `CFBundleVersion`。这能发现短版本未变的重打包。旧系统归档与注释中的链接不参与当前包选择。[厂商发行需知](https://simplemind.eu/support/installing-simplemind-for-mac/) 描述的安装操作是退出并替换 `.app`。
 
 真实 2.x 包的原生检查从 [厂商 XML](https://modelmakertools.com/simplemind/appdata/smpmac1-versions.xml) 读取最新构建。XML 缺少短版本的补丁段和安装地址。实查包包含 Quick Look 扩展，应用内未见独立更新安装程序或驻留下载更新的 helper。
 

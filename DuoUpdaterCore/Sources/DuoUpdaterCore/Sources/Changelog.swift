@@ -174,7 +174,8 @@ public struct Changelog: Codable, Sendable, Hashable {
     ///   Markdown notes previously cached under 2.0 target versions.
     /// - 28: TaskPaper reads the new Hog Bay release list and Little Snitch 7
     ///   uses its own official notes instead of any cached 6.x entries.
-    public static let parserGeneration = 28
+    /// - 29: PPSSPP reads single-release articles from their detailed list.
+    public static let parserGeneration = 29
 
     public let entries: [Entry]
 

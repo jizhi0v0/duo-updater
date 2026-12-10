@@ -484,19 +484,6 @@
       "lastGoodVersion" : "1.43.0",
       "sweepsSinceComment" : 0
     },
-    "changelog:com.amunx.rockxy.community:-" : {
-      "consecutiveActionable" : 19,
-      "consecutiveInfra" : 0,
-      "consecutiveInstallTransient" : 0,
-      "issueNumber" : 2362,
-      "lastCommentedAt" : "2026-12-05T20:40:38Z",
-      "lastGoodAt" : "2026-12-05T08:39:56Z",
-      "lastGoodEntryCount" : 20,
-      "lastGoodVersion" : "0.42.1",
-      "lastSignature" : "httpStatus404",
-      "previousSignature" : "httpStatus404",
-      "sweepsSinceComment" : 17
-    },
     "changelog:com.anthropic.claudefordesktop:-" : {
       "closedAt" : "2026-11-21T02:38:37Z",
       "consecutiveActionable" : 0,

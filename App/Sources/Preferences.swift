@@ -95,6 +95,7 @@ final class Preferences {
         static let allowsDigestOnlyInstalls = UpdateSettings.allowsDigestOnlyInstallsKey
         static let testFlightDetection = UpdateSettings.testFlightDetectionKey
         static let customScanPaths = "CustomScanPaths"
+        static let watchedAppKeys = "watchedAppKeys"
         static let ignoredKeys = UpdateSettings.ignoredKeysKey
         static let declinedElevationKeys = UpdateSettings.declinedElevationKeysKey
         static let skippedVersions = UpdateSettings.skippedVersionsKey
@@ -573,6 +574,10 @@ final class Preferences {
         if brewFallbackSigningRefusals != policy.signingRefusals { brewFallbackSigningRefusals = policy.signingRefusals }
     }
 
+    private(set) var watchedAppKeys: Set<String> {
+        didSet { defaults.set(Array(watchedAppKeys), forKey: Key.watchedAppKeys) }
+    }
+
     /// Apps the user has chosen to hide from update checks entirely, keyed by
     /// `key(for:)`.
     private(set) var ignoredKeys: Set<String> {
@@ -852,6 +857,7 @@ final class Preferences {
         self.brewFallbackByDefault = brewFallback.checksOtherSourcesByDefault
         self.brewFallbackKeys = brewFallback.allowedKeys
         self.brewFallbackBlockedKeys = brewFallback.blockedKeys
+        self.watchedAppKeys = Set(defaults.stringArray(forKey: Key.watchedAppKeys) ?? [])
         self.ignoredKeys = Set(defaults.stringArray(forKey: Key.ignoredKeys) ?? [])
         self.declinedElevationKeys = Set(defaults.stringArray(forKey: Key.declinedElevationKeys) ?? [])
         self.skippedVersions = defaults.dictionary(forKey: Key.skippedVersions) as? [String: String] ?? [:]
@@ -1026,6 +1032,18 @@ final class Preferences {
         InstallPreferenceKey.key(for: app)
     }
 
+    func isWatched(_ app: InstalledApp) -> Bool {
+        watchedAppKeys.contains(app.id)
+    }
+
+    func toggleWatch(_ app: InstalledApp) {
+        if isWatched(app) {
+            watchedAppKeys.remove(app.id)
+        } else {
+            watchedAppKeys.insert(app.id)
+        }
+    }
+
     /// The previous bundle-id-preferred identity. Entries written before the
     /// switch to per-path keys live under this; we still honour them on read so
     /// an existing ignore/skip never silently resurfaces, and migrate them to the
@@ -1092,6 +1110,7 @@ final class Preferences {
     /// whether a banner was already posted, and a duplicate banner for a rename
     /// is harmless, where a half-migrated set of keys is not.
     func migrateInstallPreferences(fromPath old: String, toPath new: String) {
+        if old != new, watchedAppKeys.remove(old) != nil { watchedAppKeys.insert(new) }
         let oldKey = InstallPreferenceKey.preferenceKey(old)
         let newKey = InstallPreferenceKey.preferenceKey(new)
         guard oldKey != newKey else { return }

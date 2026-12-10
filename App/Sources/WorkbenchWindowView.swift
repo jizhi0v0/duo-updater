@@ -119,9 +119,9 @@ struct WorkbenchWindowView: View {
     /// The managers' levels (`managerLevels`) the user closed in this window;
     /// every one is open otherwise.
     @State private var collapsedManagerLevels: Set<String> = []
-    /// The update-source sections the user closed in this window's Apps list.
-    /// Not remembered, like `collapsedManagerLevels`.
-    @State private var collapsedSourceGroups: Set<UpdateSourceGroup> = []
+    /// The sections (Starred, Other Apps, or update-source groups) the user closed
+    /// in this window's Apps list. Not remembered, like `collapsedManagerLevels`.
+    @State private var collapsedAppSections: Set<AppListSection.Kind> = []
     /// The CLI tab's order — formula and tool rows' tags — as it stood when updates
     /// started running; nil while none runs. `CLIToolPresentation.holding`.
     @State private var heldCLIOrder: [String]?
@@ -219,9 +219,8 @@ struct WorkbenchWindowView: View {
         /// apps are managed in Settings, so browsing leaves them out; a search is
         /// a question about a specific app, so it may answer with one.
         let filteredApps: [UpdateResult]
-        /// `filteredApps` as the Apps list draws them: one headerless section,
-        /// or one per update source (`AppListSection.sections`). Each section's
-        /// `expanded` is not yet decided here; `appSections(_:)` does that.
+        /// `filteredApps` in display order, including the Starred section.
+        /// `appSections(_:)` applies the window's expansion state.
         let appSections: [AppListSection]
         /// How many installed apps are ignored, which is what the Apps list says
         /// when a search finds nothing: they are somewhere, just not here.
@@ -292,10 +291,13 @@ struct WorkbenchWindowView: View {
         let appMatches = SearchMatch.rankedApps(query, in: searchableApps, name: \.app.name, bundleID: \.app.bundleID)
         let rollbackMatches = SearchMatch.rankedApps(query, in: allRollbackable, name: \.app.name, bundleID: \.app.bundleID)
         let standInIDs = Set(model.interruptedStandIns.map(\.id))
+        let pinnedWatchedIDs: Set<String> = query.isEmpty ? model.prefs.watchedAppKeys : []
         return SidebarLists(
             filteredApps: appMatches.apps,
             appSections: AppListSection.sections(
-                appMatches.apps, standIns: standInIDs, grouping: appGrouping,
+                appMatches.apps, standIns: standInIDs,
+                watchedIDs: pinnedWatchedIDs, updatesOnly: false,
+                grouping: appGrouping,
                 group: model.sourceGroup(for:)),
             ignoredAppCount: ignoredCount,
             cliTools: visibleTools, cliManagers: organization.managers, cliOtherTools: organization.other,
@@ -497,8 +499,8 @@ struct WorkbenchWindowView: View {
             // beside them. Waits for the apps only, so the first row is picked
             // without waiting on brew's read.
             await model.refreshes.handle(.workbenchOpen, waitingFor: model.appsLane)
-            if !hadRequest && selection == nil {
-                selection = apps.first?.id
+            if !hadRequest && selection == nil && selectionTab == .apps {
+                selection = selectableIDs(.apps, sidebarLists).first
                 detailSelection = selection   // first show is immediate, no debounce
             }
         }
@@ -606,7 +608,7 @@ struct WorkbenchWindowView: View {
         // selected app takes it out (Settings manages it now), and a search can stop
         // matching it. Move to the first row still drawn, or the detail pane would
         // keep describing an app the list does not show.
-        .onChange(of: shownTab(lists) == .apps ? lists.filteredApps.map(\.id) : []) { _, ids in
+        .onChange(of: shownTab(lists) == .apps ? selectableIDs(.apps, lists) : []) { _, ids in
             guard selectionTab == .apps, shownTab(lists) == .apps, let current = selection,
                   !ids.contains(current) else { return }
             selection = ids.first
@@ -804,7 +806,8 @@ struct WorkbenchWindowView: View {
     @ViewBuilder
     private func sidebar(_ lists: SidebarLists) -> some View {
         let tab = shownTab(lists)
-        let showsCategoryBar = tab == .cli || (tab == .apps && appGrouping == .source)
+        let showsCategoryBar = tab == .cli
+            || (tab == .apps && lists.appSections.first?.kind.scrollID != nil)
         VStack(spacing: 0) {
             // The whole row picks one layout: one line per tab while every tab fits,
             // two lines for all of them otherwise. Deciding per tab would stack
@@ -1574,22 +1577,22 @@ struct WorkbenchWindowView: View {
     private func appsListView(_ lists: SidebarLists, isShown: Bool) -> some View {
         WorkbenchAppsList(
             apps: lists.filteredApps, sections: appSections(lists), bundleIDOnly: lists.bundleIDOnly,
-            toggleSection: { group in inOneFrame { toggleSourceGroup(group) } },
+            toggleSection: { kind in inOneFrame { toggleAppSection(kind) } },
             ignoredAppCount: lists.ignoredAppCount,
             searchText: searchText, isShown: isShown,
             model: model, selection: $selection, focus: $listFocus)
             .equatable()
     }
 
-    // MARK: - Update-source sections
+    // MARK: - Apps-list sections
 
     /// The Apps list's sections with whether each is drawn open: open unless the
     /// user closed it in this window, or one of its rows is selected.
     private func appSections(_ lists: SidebarLists) -> [AppListSection] {
         lists.appSections.map { section in
             var section = section
-            if let group = section.group {
-                section.expanded = !collapsedSourceGroups.contains(group) || section.rows.contains { $0.id == selection }
+            if section.kind != .plain {
+                section.expanded = !collapsedAppSections.contains(section.kind) || section.rows.contains { $0.id == selection }
             }
             return section
         }
@@ -1599,14 +1602,14 @@ struct WorkbenchWindowView: View {
     /// of its rows off it, since that row is going. Reads the lists as they are
     /// at the click: the Apps list keeps its closure from the last pass that
     /// redrew it (`WorkbenchAppsList` is equatable).
-    private func toggleSourceGroup(_ group: UpdateSourceGroup) {
-        let holdsSelection = sidebarLists.appSections.first(where: { $0.group == group })?
+    private func toggleAppSection(_ kind: AppListSection.Kind) {
+        let holdsSelection = sidebarLists.appSections.first(where: { $0.kind == kind })?
             .rows.contains(where: { $0.id == selection }) == true
-        if collapsedSourceGroups.contains(group), !holdsSelection {
-            collapsedSourceGroups.remove(group)
+        if collapsedAppSections.contains(kind), !holdsSelection {
+            collapsedAppSections.remove(kind)
             return
         }
-        collapsedSourceGroups.insert(group)
+        collapsedAppSections.insert(kind)
         if holdsSelection {
             selection = nil
             detailSelection = nil
@@ -1944,7 +1947,7 @@ private struct WorkbenchAppsList: View, @MainActor Equatable {
     let bundleIDOnly: Set<String>
     /// A click on a section's header. Not compared: the window builds it anew
     /// each pass, and what it does follows from `sections`.
-    let toggleSection: (UpdateSourceGroup) -> Void
+    let toggleSection: (AppListSection.Kind) -> Void
     /// How many installed apps are ignored. Only read when the list is empty, to
     /// say where they went — an app that vanishes without a word reads as a bug.
     let ignoredAppCount: Int
@@ -1966,19 +1969,19 @@ private struct WorkbenchAppsList: View, @MainActor Equatable {
     }
 
     private enum Entry: Identifiable {
-        case header(UpdateSourceGroup, AppListSection)
+        case header(AppListSection.Kind, AppListSection)
         case app(UpdateResult, headerID: String?)
 
         var headerID: String? {
             switch self {
-            case .header(let group, _): AppSourceGroupHeader.scrollID(group)
+            case .header(let kind, _): kind.scrollID
             case .app(_, let headerID): headerID
             }
         }
 
         var id: String {
             switch self {
-            case .header(let group, _): AppSourceGroupHeader.scrollID(group)
+            case .header(let kind, _): kind.scrollID ?? kind.id
             case .app(let result, _): result.id
             }
         }
@@ -1987,26 +1990,29 @@ private struct WorkbenchAppsList: View, @MainActor Equatable {
     var body: some View {
         let entries: [Entry] = sections.flatMap { section in
             var entries: [Entry] = []
-            let headerID = section.group.map(AppSourceGroupHeader.scrollID)
-            if let group = section.group { entries.append(.header(group, section)) }
+            let headerID = section.kind.scrollID
+            if section.kind != .plain { entries.append(.header(section.kind, section)) }
             if section.expanded {
                 entries += section.rows.map { .app($0, headerID: headerID) }
             }
             return entries
         }
+        let isSearching = !SearchMatch.trimmed(searchText).isEmpty
+        let showsWatchedMark = isSearching
         SidebarList(selection: $selection,
                     order: sections.filter(\.expanded).flatMap { $0.rows.map(\.id) },
                     label: String(localized: "Apps"), focus: focus, focusValue: .apps,
-                    isShown: isShown, isSearching: !SearchMatch.trimmed(searchText).isEmpty,
+                    isShown: isShown, isSearching: isSearching,
                     fixedHeaders: fixedHeaders(for: entries)) {
             ForEach(entries) { entry in
                 switch entry {
-                case .header(let group, let section):
-                    groupHeader(group, section: section, isFixed: false)
+                case .header(let kind, let section):
+                    groupHeader(kind, section: section, isFixed: false)
                         .id(entry.id)
                 case .app(let result, _):
                     WorkbenchAppRow(result: result, model: model,
-                                    matchedBundleID: bundleIDOnly.contains(result.id) ? result.app.bundleID : nil)
+                                    matchedBundleID: bundleIDOnly.contains(result.id) ? result.app.bundleID : nil,
+                                    showsWatchedMark: showsWatchedMark)
                         .equatable()
                         .sidebarRow(result.id, selection: $selection)
                 }
@@ -2035,28 +2041,28 @@ private struct WorkbenchAppsList: View, @MainActor Equatable {
     }
 
     private func fixedHeaders(for entries: [Entry]) -> SidebarFixedGroupHeaders {
-        guard sections.contains(where: { $0.group != nil }) else { return .ungrouped }
+        guard sections.contains(where: { $0.kind != .plain }) else { return .ungrouped }
         let targets = Dictionary(entries.enumerated().map { position, entry in
             (entry.id, SidebarFixedGroupHeaders.Target(position: position, headerID: entry.headerID))
         }, uniquingKeysWith: { first, _ in first })
         return SidebarFixedGroupHeaders(
             targets: targets, initialHeaderID: entries.first?.headerID
         ) { id in
-            guard let section = sections.first(where: { $0.group.map(AppSourceGroupHeader.scrollID) == id }),
-                  let group = section.group else { return nil }
-            return AnyView(groupHeader(group, section: section, isFixed: true))
+            guard let section = sections.first(where: { $0.kind.scrollID == id }),
+                  section.kind != .plain else { return nil }
+            return AnyView(groupHeader(section.kind, section: section, isFixed: true))
         }
     }
 
     private func groupHeader(
-        _ group: UpdateSourceGroup, section: AppListSection, isFixed: Bool
+        _ kind: AppListSection.Kind, section: AppListSection, isFixed: Bool
     ) -> some View {
         AppSourceGroupHeader(
-            group: group, count: section.rows.count, updates: section.updateCount,
-            expanded: section.expanded, isFixed: isFixed, toggle: { toggleSection(group) })
+            kind: kind, count: section.rows.count, updates: section.rows.lazy.filter(model.isActionableUpdate).count,
+            expanded: section.expanded, isFixed: isFixed, toggle: { toggleSection(kind) })
             // `WorkbenchWindowView.sectionHeaderTrailingInset`.
             .padding(.trailing, 14)
-            .sidebarFixedHeader(inlineID: isFixed ? nil : AppSourceGroupHeader.scrollID(group))
+            .sidebarFixedHeader(inlineID: isFixed ? nil : kind.scrollID)
     }
 }
 
@@ -2068,9 +2074,12 @@ private struct WorkbenchAppRow: View, @MainActor Equatable {
     let result: UpdateResult
     let model: AppListModel
     let matchedBundleID: String?
+    var showsWatchedMark: Bool = false
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.result == rhs.result && lhs.model === rhs.model && lhs.matchedBundleID == rhs.matchedBundleID
+        lhs.result == rhs.result && lhs.model === rhs.model
+            && lhs.matchedBundleID == rhs.matchedBundleID
+            && lhs.showsWatchedMark == rhs.showsWatchedMark
     }
 
     var body: some View {
@@ -2080,6 +2089,9 @@ private struct WorkbenchAppRow: View, @MainActor Equatable {
             checkAgain: { Task { await model.retry(result) } },
             isChecking: model.installing[result.id] != nil,
             isRunning: model.isRunning(result),
+            isWatched: model.prefs.isWatched(result.app),
+            showsWatchedMark: showsWatchedMark,
+            toggleWatch: { model.prefs.toggleWatch(result.app) },
             versionLineState: model.versionLineState(for: result),
             runningSide: model.restartFromSide(result.id),
             showsRuntime: model.prefs.showRuntimeTags,
@@ -2182,6 +2194,9 @@ private struct WorkbenchSidebarRow: View {
     let isChecking: Bool
     /// Whether the app currently has a running process — shows the green live dot.
     let isRunning: Bool
+    let isWatched: Bool
+    var showsWatchedMark: Bool = false
+    var toggleWatch: () -> Void = {}
     /// The one version-line fact this row should explain, in the same priority
     /// order the popover reads (`AppListModel.versionLineState(for:)` /
     /// `RowVersionLine`): a staged self-update relaunch, a pending restart (either
@@ -2235,6 +2250,7 @@ private struct WorkbenchSidebarRow: View {
             string: result.app.name,
             attributes: [.font: NSFont.preferredFont(forTextStyle: .body)]
         ).size().width
+        if isWatched && showsWatchedMark { used += 10 + 6 }
         if isRunning { used += 5 + 6 }
         let channel = ChannelTag.measuredWidth(for: result.effectiveReleaseChannel)
         if channel > 0 { used += channel + 6 }
@@ -2255,6 +2271,7 @@ private struct WorkbenchSidebarRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(result.app.name).font(.body).lineLimit(1)
+                    if isWatched && showsWatchedMark { WatchedAppMark() }
                     if isRunning {
                         RunningIndicator(size: 5).offset(y: RunningIndicator.opticalNudge)
                     }
@@ -2319,6 +2336,10 @@ private struct WorkbenchSidebarRow: View {
                     Button("Skip \(offered)", action: skipVersion)
                 }
             }
+            Button(isWatched
+                   ? String(localized: "Unstar \(result.app.name)")
+                   : String(localized: "Star \(result.app.name)"),
+                   action: toggleWatch)
             Button(isIgnored
                    ? String(localized: "Stop ignoring \(result.app.name)")
                    : String(localized: "Ignore \(result.app.name)"),
@@ -2424,6 +2445,7 @@ extension WorkbenchSidebarRow: @MainActor Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.result == rhs.result && lhs.matchedBundleID == rhs.matchedBundleID
             && lhs.isChecking == rhs.isChecking && lhs.isRunning == rhs.isRunning
+            && lhs.isWatched == rhs.isWatched && lhs.showsWatchedMark == rhs.showsWatchedMark
             && lhs.versionLineState == rhs.versionLineState && lhs.runningSide == rhs.runningSide
             && lhs.showsRuntime == rhs.showsRuntime
             && lhs.showsBrewFallback == rhs.showsBrewFallback && lhs.brewFallbackChoice == rhs.brewFallbackChoice
@@ -3710,6 +3732,18 @@ private struct DetailHeader: View {
                     versionLine
                 }
                 Spacer()
+                let watched = model.prefs.isWatched(result.app)
+                let watchTitle = watched ? String(localized: "Unstar App") : String(localized: "Star App")
+                Button {
+                    model.prefs.toggleWatch(result.app)
+                } label: {
+                    Image(systemName: watched ? "star.fill" : "star")
+                        .foregroundStyle(watched ? Color.orange : Color.secondary)
+                }
+                .buttonStyle(.bordered)
+                .tint(watched ? .orange : nil)
+                .accessibilityLabel(watchTitle)
+                .help(watchTitle)
                 // The contextual primary action (Update / Relaunch / Get),
                 // so an update can be acted on right here while its notes are open —
                 // no trip back to the menu-bar popover.

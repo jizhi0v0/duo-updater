@@ -11852,7 +11852,9 @@ final class AppListModel {
 
         guard !newly.isEmpty else { return }
         Log.app.info("notify: \(newly.count, privacy: .public) new updates")
-        announce(.apps, newly.map(\.app.name))
+        let starred = newly.filter { prefs.isWatched($0.app) }.map(\.app.name)
+        let other = newly.filter { !prefs.isWatched($0.app) }.map(\.app.name)
+        announce(.apps, other, prioritized: starred)
     }
 
     /// `notifyNewUpdates` for command-line tools: the installs a click updates
@@ -11922,9 +11924,16 @@ final class AppListModel {
         announce(.homebrew, newly)
     }
 
+    private struct PendingAnnouncementNames {
+        var prioritized: [String] = []
+        var other: [String] = []
+
+        var ordered: [String] { prioritized + other }
+    }
+
     /// What has newly appeared since the last banner, per category, until the
     /// round settles (`announce`).
-    @ObservationIgnored private var pendingAnnouncements: [UpdateBanner.Category: [String]] = [:]
+    @ObservationIgnored private var pendingAnnouncements: [UpdateBanner.Category: PendingAnnouncementNames] = [:]
     @ObservationIgnored private var announcementFlush: Task<Void, Never>?
     /// `readBrewFormulae` reads and background `brew update`s under way, so a
     /// banner waits for Homebrew's part of the round.
@@ -11935,9 +11944,10 @@ final class AppListModel {
     /// and on an open of the popover alike — and a banner each would be three
     /// banners for one round. So the banner goes out once none of the three is
     /// still checking, or after five minutes whatever is still running.
-    private func announce(_ category: UpdateBanner.Category, _ names: [String]) {
-        guard !names.isEmpty else { return }
-        pendingAnnouncements[category, default: []] += names
+    private func announce(_ category: UpdateBanner.Category, _ names: [String], prioritized: [String] = []) {
+        guard !names.isEmpty || !prioritized.isEmpty else { return }
+        pendingAnnouncements[category, default: PendingAnnouncementNames()].prioritized += prioritized
+        pendingAnnouncements[category, default: PendingAnnouncementNames()].other += names
         guard announcementFlush == nil else { return }
         announcementFlush = Task { @MainActor [weak self] in
             for _ in 0..<300 {
@@ -11962,11 +11972,11 @@ final class AppListModel {
         // in between keeps its category out of this banner too.
         let parts = [
             UpdateBanner.Part(category: .apps, enabled: prefs.notifyOnUpdates,
-                              newly: pending[.apps] ?? [], pending: results.filter(isActionableUpdate).count),
+                              newly: pending[.apps]?.ordered ?? [], pending: results.filter(isActionableUpdate).count),
             UpdateBanner.Part(category: .commandLineTools, enabled: prefs.notifyOnCLIToolUpdates,
-                              newly: pending[.commandLineTools] ?? [], pending: cliTools.offered.count),
+                              newly: pending[.commandLineTools]?.ordered ?? [], pending: cliTools.offered.count),
             UpdateBanner.Part(category: .homebrew, enabled: prefs.notifyOnHomebrewUpdates,
-                              newly: pending[.homebrew] ?? [], pending: brewOutdatedFormulae.count),
+                              newly: pending[.homebrew]?.ordered ?? [], pending: brewOutdatedFormulae.count),
         ]
         guard let banner = UpdateBanner.compose(parts) else { return }
         Log.app.info("notify: banner for \(banner.names.count, privacy: .public) new of \(banner.total, privacy: .public) pending")

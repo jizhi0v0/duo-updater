@@ -294,7 +294,8 @@ public struct ZigReleaseCLIProvider: CLIToolProvider {
     }
 
     public func releaseNotes(for status: CLIToolStatus, force: Bool) async throws -> Changelog {
-        try await release.notes(channel: status.channel == ReleaseChannel.beta.rawValue ? .beta : .stable, force: force)
+        try await release.notes(channel: status.channel == ReleaseChannel.beta.rawValue ? .beta : .stable,
+                                version: status.latestVersion, force: force)
     }
 
     private func verifyInstalled(_ install: ZigReleaseCLIInstall) async throws {
@@ -417,41 +418,59 @@ struct ZigRelease: Sendable {
     }
 
     func latest(channel: ReleaseChannel = .stable) async throws -> Published {
-        if tool == .nui {
+        if channel == .stable {
+            // These publishers select their stable version through GitHub's latest endpoint.
             let data = try await fetch(api.appendingPathComponent("latest"), .versionCheck, false, 2 * 1024 * 1024)
             guard let release = try? JSONDecoder().decode(GitHubRelease.self, from: data),
                   accepts(release, channel: channel) else { throw Failure.invalidRelease }
-            return published(release)
+            if tool == .nui || asset(in: release) != nil { return published(release) }
         }
-        let pageSize = 30
+        let pageSize = 100
         var page = 1
-        while true {
+        var best: GitHubRelease?
+        repeat {
             try Task.checkCancellation()
             let url = URL(string: api.absoluteString + "?per_page=\(pageSize)&page=\(page)")!
             let data = try await fetch(url, .versionCheck, false, 8 * 1024 * 1024)
             let releases = try JSONDecoder().decode([GitHubRelease].self, from: data)
-            // A draft or a published tag without this platform's artifact cannot be installed.
-            if let release = releases.filter({ accepts($0, channel: channel) && asset(in: $0) != nil })
-                .max(by: { VersionComparator.isNewer($1.version, than: $0.version) }) {
-                return published(release)
+            for release in releases where accepts(release, channel: channel) && asset(in: release) != nil {
+                if best.map({ VersionComparator.isNewer(release.version, than: $0.version) }) ?? true {
+                    best = release
+                }
             }
-            guard releases.count == pageSize else { throw Failure.invalidRelease }
+            if releases.count < pageSize { break }
             page += 1
-        }
+        } while true
+        guard let best else { throw Failure.invalidRelease }
+        return published(best)
     }
 
-    func notes(channel: ReleaseChannel = .stable, force: Bool) async throws -> Changelog {
+    func notes(channel: ReleaseChannel = .stable, version: String? = nil, force: Bool) async throws -> Changelog {
         let url = URL(string: api.absoluteString + "?per_page=30")!
         let data = try await fetch(url, .changelog, force, 8 * 1024 * 1024)
-        let notes = try await offCooperativePool {
-            let payload: Data
-            if tool == .nano {
-                let releases = try JSONDecoder().decode([GitHubRelease].self, from: data)
-                payload = try JSONEncoder().encode(releases.filter { asset(in: $0) != nil })
-            } else {
-                payload = data
+        let payload: Data
+        if tool == .nui {
+            payload = data
+        } else {
+            var releases = try await offCooperativePool {
+                try JSONDecoder().decode([GitHubRelease].self, from: data)
+                    .filter { accepts($0, channel: channel) && asset(in: $0) != nil }
             }
-            return StructuredChangelogDecoder.decodeGitHubReleases(
+            if let version, tool.accepts(version, channel: channel),
+               !releases.contains(where: { $0.version == version }) {
+                let tag = "v" + version
+                let data = try await fetch(api.appendingPathComponent("tags").appendingPathComponent(tag),
+                                           .changelog, force, 2 * 1024 * 1024)
+                let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
+                if release.tag_name == tag, accepts(release, channel: channel), asset(in: release) != nil {
+                    releases.insert(release, at: 0)
+                }
+            }
+            let selected = releases
+            payload = try await offCooperativePool { try JSONEncoder().encode(selected) }
+        }
+        let notes = await offCooperativePool {
+            StructuredChangelogDecoder.decodeGitHubReleases(
                 String(decoding: payload, as: UTF8.self), channel: channel, maxEntries: nil,
                 tagPattern: tool.tagPattern(channel: channel))
         }

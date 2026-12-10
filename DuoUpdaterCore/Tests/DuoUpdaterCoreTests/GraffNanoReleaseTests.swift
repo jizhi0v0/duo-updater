@@ -18,8 +18,11 @@ struct GraffNanoReleaseTests {
     }
 
     @Test func graffKeepsStableAndBetaSeparate() async throws {
-        let release = ZigRelease(tool: .graff, fetch: { _, _, _, _ in
-            Data(#"""
+        let release = ZigRelease(tool: .graff, fetch: { url, _, _, _ in
+            if url.lastPathComponent == "latest" {
+                return Data(#"{"tag_name":"v0.302.74.99","draft":false,"prerelease":false,"assets":[{"name":"graff-aarch64-macos.tar.gz"}]}"#.utf8)
+            }
+            return Data(#"""
             [
               {"tag_name":"v0.302.74.98","draft":false,"prerelease":false,"assets":[{"name":"graff-aarch64-macos.tar.gz"}]},
               {"tag_name":"v0.302.74.100-beta.267.1","draft":false,"prerelease":true,"assets":[{"name":"graff-aarch64-macos.tar.gz"}]},
@@ -32,21 +35,34 @@ struct GraffNanoReleaseTests {
         #expect(try await release.latest(channel: .beta).version == "0.302.74.100-beta.267.1")
     }
 
-    @Test func continuesAfterAFullPageWithoutTheRequestedTrack() async throws {
-        let beta = #"{"tag_name":"v0.302.74.100-beta.267.1","draft":false,"prerelease":true,"assets":[]}"#
+    @Test func comparesBetaPagesAndFetchesNotesForTheSelectedTag() async throws {
+        let beta = #"{"tag_name":"v0.302.74.90-beta.265.1","draft":false,"prerelease":true,"body":"- First page","assets":[{"name":"graff-aarch64-macos.tar.gz"}]}"#
+        let latest = #"{"tag_name":"v0.302.74.100-beta.267.1","draft":false,"prerelease":true,"body":"- Later beta","assets":[{"name":"graff-aarch64-macos.tar.gz"}]}"#
         let release = ZigRelease(tool: .graff, fetch: { url, _, _, _ in
-            if url.query?.hasSuffix("&page=1") == true {
-                return Data(("[" + Array(repeating: beta, count: 30).joined(separator: ",") + "]").utf8)
+            switch url.query {
+            case "per_page=100&page=1":
+                return Data(("[" + Array(repeating: beta, count: 100).joined(separator: ",") + "]").utf8)
+            case "per_page=100&page=2":
+                return Data(("[" + latest + "]").utf8)
+            case "per_page=30":
+                return Data(("[" + beta + "]").utf8)
+            default:
+                #expect(url.path.hasSuffix("/tags/v0.302.74.100-beta.267.1"))
+                return Data(latest.utf8)
             }
-            #expect(url.query?.hasSuffix("&page=2") == true)
-            return Data(#"[{"tag_name":"v0.302.74.99","draft":false,"prerelease":false,"assets":[{"name":"graff-aarch64-macos.tar.gz"}]}]"#.utf8)
         })
-        #expect(try await release.latest().version == "0.302.74.99")
+        let update = try await release.latest(channel: .beta)
+        #expect(update.version == "0.302.74.100-beta.267.1")
+        let notes = try await release.notes(channel: .beta, version: update.version, force: false)
+        #expect(notes.entries.first?.version == update.version)
     }
 
     @Test func nanoRequiresTheMacArtifact() async throws {
-        let release = ZigRelease(tool: .nano, fetch: { _, _, _, _ in
-            Data(#"""
+        let release = ZigRelease(tool: .nano, fetch: { url, _, _, _ in
+            if url.lastPathComponent == "latest" {
+                return Data(#"{"tag_name":"v0.3.83","draft":false,"prerelease":false,"assets":[]}"#.utf8)
+            }
+            return Data(#"""
             [
               {"tag_name":"v0.3.83","draft":false,"prerelease":false,"body":"- iOS SDK updates","assets":[]},
               {"tag_name":"v0.3.82","draft":false,"prerelease":false,"body":"- Word timestamps","assets":[{"name":"nano-aarch64-macos.tar.gz","digest":"sha256:538f432e99fbd6326f91dc5385e8c423892168e7ce7e716f96c726875fe3d4a8"}]},

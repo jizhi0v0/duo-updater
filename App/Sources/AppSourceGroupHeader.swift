@@ -49,7 +49,6 @@ struct AppListSection: Equatable, Identifiable {
     var expanded = true
 
     var id: String { kind.id }
-    var updateCount: Int { rows.filter(\.hasUpdate).count }
 
     /// `rows` as the list draws them: interrupted stand-ins first (headerless),
     /// then any pinned watched rows, then the remaining rows either as one

@@ -219,9 +219,8 @@ struct WorkbenchWindowView: View {
         /// apps are managed in Settings, so browsing leaves them out; a search is
         /// a question about a specific app, so it may answer with one.
         let filteredApps: [UpdateResult]
-        /// `filteredApps` as the Apps list draws them: one headerless section,
-        /// or one per update source (`AppListSection.sections`). Each section's
-        /// `expanded` is not yet decided here; `appSections(_:)` does that.
+        /// `filteredApps` in display order, including the Starred section.
+        /// `appSections(_:)` applies the window's expansion state.
         let appSections: [AppListSection]
         /// How many installed apps are ignored, which is what the Apps list says
         /// when a search finds nothing: they are somewhere, just not here.
@@ -500,8 +499,8 @@ struct WorkbenchWindowView: View {
             // beside them. Waits for the apps only, so the first row is picked
             // without waiting on brew's read.
             await model.refreshes.handle(.workbenchOpen, waitingFor: model.appsLane)
-            if !hadRequest && selection == nil {
-                selection = apps.first?.id
+            if !hadRequest && selection == nil && selectionTab == .apps {
+                selection = selectableIDs(.apps, sidebarLists).first
                 detailSelection = selection   // first show is immediate, no debounce
             }
         }
@@ -609,7 +608,7 @@ struct WorkbenchWindowView: View {
         // selected app takes it out (Settings manages it now), and a search can stop
         // matching it. Move to the first row still drawn, or the detail pane would
         // keep describing an app the list does not show.
-        .onChange(of: shownTab(lists) == .apps ? lists.filteredApps.map(\.id) : []) { _, ids in
+        .onChange(of: shownTab(lists) == .apps ? selectableIDs(.apps, lists) : []) { _, ids in
             guard selectionTab == .apps, shownTab(lists) == .apps, let current = selection,
                   !ids.contains(current) else { return }
             selection = ids.first
@@ -2059,7 +2058,7 @@ private struct WorkbenchAppsList: View, @MainActor Equatable {
         _ kind: AppListSection.Kind, section: AppListSection, isFixed: Bool
     ) -> some View {
         AppSourceGroupHeader(
-            kind: kind, count: section.rows.count, updates: section.updateCount,
+            kind: kind, count: section.rows.count, updates: section.rows.lazy.filter(model.isActionableUpdate).count,
             expanded: section.expanded, isFixed: isFixed, toggle: { toggleSection(kind) })
             // `WorkbenchWindowView.sectionHeaderTrailingInset`.
             .padding(.trailing, 14)

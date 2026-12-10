@@ -10,7 +10,7 @@
 | Homebrew Beta cask | 安装凭据属于 [`linearmouse@beta`](https://formulae.brew.sh/cask/linearmouse@beta) | Homebrew Beta 轨道，cask 来源的结果显示为 Beta |
 | 官网 Beta 或已启用 Beta 的正式版 | `betaChannelOn=true` | 同一个 feed，接受无标签与 `beta` 条目 |
 | 旧域名官网副本 | 0.4.0、0.6.0、0.7.0 与 0.7.3 样本声明旧域名 | [历史 feed](https://app.linearmouse.org/appcast.xml) 返回 HTTP 308，最终读取现行 feed |
-| Sparkle 之前的旧版 | 0.2 的 bundle ID 为 `plus.programming.LinearMouse`，0.2.8、0.3.0 和 0.3.4 为现用 ID。四份样本均无 feed，build 均为 1 | 首次引入自动更新的版本为 [0.4.0](https://github.com/linearmouse/linearmouse/releases/tag/v0.4.0)。通过官方 GitHub 正式发布比较营销版本。原始 ID 仅提示手动安装 |
+| Sparkle 之前的旧版 | 0.2 的 bundle ID 为 `plus.programming.LinearMouse`，0.2.8、0.3.0 和 0.3.4 为现用 ID。四份样本均无 feed，build 均为 1 | 首次引入自动更新的版本为 [0.4.0](https://github.com/linearmouse/linearmouse/releases/tag/v0.4.0)。通过官方 GitHub 正式发布比较营销版本。检测到新版后提供厂商下载页 |
 
 `betaChannelOn` 为 app 偏好中的布尔值，默认关闭，Sparkle 通过渠道标签据此筛选。0.5.3-beta.2 开始读取这个开关，0.5.3-beta.1 与更早的更新器只读取无标签条目。当前 Beta 包仍使用同一 bundle ID 与选项。关掉开关后，仍可在正式版真正更新时回到正式版轨道。 [厂商渠道逻辑](https://github.com/linearmouse/linearmouse/blob/v0.14.0-beta.1/LinearMouse/AutoUpdateManager.swift) [开关引入记录](https://github.com/linearmouse/linearmouse/pull/98)
 
@@ -24,11 +24,11 @@ feed 的 `sparkle:version` 与样本的 `CFBundleVersion`、`CFBundleShortVersio
 
 两条轨道的旧版与新版样本均通过严格代码签名、公证检查，Team ID 与 bundle ID 一致。实包没有 `SUPublicEDKey`，feed 没有 EdDSA 或 DSA 签名。通用 Sparkle 安装路径用包的代码签名、Team ID 与 bundle ID 校验。包内后台登录 helper 的 `LSBackgroundOnly` 为真。原地安装实测待集成验证。
 
-0.4.0 与 0.6.0 的历史样本已通过严格代码签名，但 Gatekeeper 拒绝了旧 Apple Development 签名。0.7.0 与 0.7.3 的旧域名样本带 Developer ID 且公证通过。0.2、0.2.8 和 0.3.0 样本无 Team ID。0.3.4 由 Apple Development 签名，包内 Team ID 与当前版一致。早期副本的 GitHub 路径按营销版本检测，并沿用现有安装器的签名与 bundle ID 校验。
+0.4.0 与 0.6.0 的历史样本已通过严格代码签名，但 Gatekeeper 拒绝了旧 Apple Development 签名。0.7.0 与 0.7.3 的旧域名样本带 Developer ID 且公证通过。0.2、0.2.8、0.3.0 和 0.3.1 样本无 Team ID。0.3.2 至 0.3.4 由 Apple Development 签名，包内 Team ID 与当前版一致。VM 中试装 0.3.4 → 0.13.0 时签名要求拒绝证书转换，原版本、签名和 inode 均保留。因此 Sparkle 之前的副本使用 GitHub 按营销版本检测并走手动替换。
 
 ## 夜扫覆盖
 
 - 现行 URL 对应 `install:sparkle:com.lujjjh.LinearMouse:stable` 与 `install:sparkle:com.lujjjh.LinearMouse:beta`。
 - 旧域名保留独立的 `:stable:legacy-feed` 与 `:beta:legacy-feed` 记录，验证旧入口仍可使用。
 - 当前与历史 Sparkle 入口均缺少 EdDSA 公钥，夜扫检查完整包身份。
-- Sparkle 之前的旧版由 `github:linearmouse/linearmouse:stable` 和 `github:linearmouse/linearmouse:stable:original-id` 提供版本检测，现用 ID 的规则同时进入安装包核验。
+- Sparkle 之前的旧版由 `github:linearmouse/linearmouse:stable` 和 `github:linearmouse/linearmouse:stable:original-id` 提供版本检测。这些规则只监控正式发布版本，完整安装包由现行与历史 Sparkle 路径核验。

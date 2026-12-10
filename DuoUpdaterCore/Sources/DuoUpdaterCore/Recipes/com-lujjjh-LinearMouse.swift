@@ -6,12 +6,12 @@ enum com_lujjjh_LinearMouse {
         githubRules: [
             // History: docs/app-audits/com-lujjjh-LinearMouse.md#一键安装
             // Before Sparkle, build 1 was reused across releases. GitHub
-            // compares marketing versions and the installer checks the signer.
+            // compares marketing versions. The early ad-hoc and Apple
+            // Development signatures require a manual transition.
             GitHubReleaseRule(
                 bundleID: LinearMouseChannel.bundleID,
                 owner: "linearmouse", repo: "linearmouse",
-                versionPattern: stableTag, installAssetPattern: #"^LinearMouse\.dmg$"#,
-                installerKind: .dmg),
+                versionPattern: stableTag),
             // The original 0.2 bundle identifier cannot be replaced in place.
             GitHubReleaseRule(
                 bundleID: "plus.programming.LinearMouse",

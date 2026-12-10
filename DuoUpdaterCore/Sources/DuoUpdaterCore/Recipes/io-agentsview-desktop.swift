@@ -11,8 +11,8 @@ enum io_agentsview_desktop {
         // — the release walk skips them and one-click lands on the newest
         // dmg-bearing release, same semantics the cask livecheck encodes. The
         // aarch64 dmg is arm64-only (AgentsView_{v}_x64.dmg is the Intel twin);
-        // Team 2YMZH84KR8, notarized. Mounted v0.41.1: io.agentsview.desktop,
-        // short == build.
+        // The notarized app kept its signed identifier when it changed
+        // Developer ID teams in v0.51.0 (see the audit).
         GitHubReleaseRule(
             bundleID: "io.agentsview.desktop",
             owner: "kenn-io", repo: "agentsview",

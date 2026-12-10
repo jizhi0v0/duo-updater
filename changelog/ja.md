@@ -2,6 +2,25 @@
 
 このページは `CHANGELOG.md` の日本語訳です。英語版が権威あるバージョンであり、ここに記載されていないバージョンは自動的に英語版へフォールバックします。
 
+## 0.5.43
+
+### 追加
+
+- ワークベンチやメニューバーでアプリにスターを付けると、一覧の先頭に表示され、アップデート通知でも優先されます。
+- Hammerspoon、KeyCastr、QLMarkdown、Syntax Highlight、Crisp、Petrichor、Reminders MenuBar の旧バージョンの公式アップデートを確認できます。対応するインストールを直接更新でき、Hammerspoon と KeyCastr のリリースノートを DuoUpdater で読めます。
+- 対応する MangoDisk、SimpleMind Pro、LobsterAI、Evergarden、Screen Studio の公式アップデートを確認してインストールできます。Screen Studio は Electron 安定版と Native ベータ版を別々のチャンネルで更新します。
+- Apple Silicon 向けのスタンドアロン版 Graff と Nano のアップデートを確認し、リリースノートを読めます。対応するスタンドアロン版は直接更新できます。
+
+### 変更
+
+- 対応する DockDoor、LinearMouse、Pika、Transmission では、アプリで選んだ安定版またはベータ版の設定に従い、そのチャンネルのリリースノートを表示します。
+
+### 修正
+
+- Homebrew を予備の更新元として使う場合も、インストール済みの cask のチャンネルを維持します。kitty@nightly のようなバージョン番号のない Nightly cask にも対応します。
+- Developer ID の変更後も AgentsView を更新できるようになりました。LinearMouse、FineTune、Pika、Transmission の旧バージョンでも公式アップデートを再び確認できます。
+- PPSSPP のリリースノートに詳細な変更内容が再び表示されます。
+
 ## 0.5.42
 
 ### 追加

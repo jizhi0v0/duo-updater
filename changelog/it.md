@@ -2,6 +2,25 @@
 
 Questa è la traduzione di `CHANGELOG.md`. In caso di differenze fa fede la versione inglese. Le versioni non elencate qui vengono mostrate automaticamente in inglese.
 
+## 0.5.43
+
+### Aggiunto
+
+- Contrassegna le app con una stella dall’area di lavoro o dalla barra dei menu per tenerle in cima all’elenco e dare loro priorità nelle notifiche di aggiornamento.
+- Cerca gli aggiornamenti ufficiali delle versioni precedenti di Hammerspoon, KeyCastr, QLMarkdown, Syntax Highlight, Crisp, Petrichor e Reminders MenuBar. Aggiorna direttamente le installazioni supportate e leggi le note di Hammerspoon e KeyCastr in DuoUpdater.
+- Cerca e installa gli aggiornamenti ufficiali delle installazioni supportate di MangoDisk, SimpleMind Pro, LobsterAI, Evergarden e Screen Studio. Screen Studio mantiene separati i canali Electron stabile e Native beta.
+- Cerca gli aggiornamenti e leggi le note delle versioni autonome di Graff e Nano per Apple Silicon. Aggiorna direttamente le installazioni autonome supportate.
+
+### Modificato
+
+- DuoUpdater rispetta la scelta del canale stabile o beta nelle versioni supportate di DockDoor, LinearMouse, Pika e Transmission e mostra le note del canale scelto.
+
+### Corretto
+
+- Le verifiche di riserva tramite Homebrew mantengono il canale del cask installato, anche per i cask Nightly senza numero di versione come kitty@nightly.
+- AgentsView si aggiorna di nuovo dopo il cambio di Developer ID. Le versioni precedenti di LinearMouse, FineTune, Pika e Transmission trovano di nuovo gli aggiornamenti ufficiali.
+- Le note di PPSSPP mostrano di nuovo il dettaglio delle modifiche.
+
 ## 0.5.42
 
 ### Aggiunto

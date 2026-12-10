@@ -212,6 +212,13 @@ public actor HomebrewCaskSource: UpdateSource {
         // source still answers for a nightly copy, on purpose: the user chose a
         // reminder over a gate, and the cask is what brew updates either way.
         if entry.isStandardStableCask { remote.offeredChannel = .stable }
+        if entry.token == "linearmouse@beta",
+           app.bundleID?.caseInsensitiveCompare(LinearMouseChannel.bundleID) == .orderedSame {
+            // This cask explicitly tracks beta even when the shared app
+            // preference defaults to stable.
+            remote.releaseChannel = .beta
+            remote.offeredChannel = .beta
+        }
         remote.homebrewSelfUpdating = entry.autoUpdates
         // Marketing baseline for downstream sources allowed by Brew fallback.
         // Brew itself compares the complete identities stored separately below.

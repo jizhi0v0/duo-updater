@@ -7,6 +7,7 @@
 | 副本 | 版本或区分方式 | 跟随的源 |
 |---|---|---|
 | 官网与 cask 正式版 | 默认关闭 Beta | 包内 [Sparkle feed](https://linearmouse.app/appcast.xml) 的无标签条目 |
+| Homebrew Beta cask | 安装凭据属于 [`linearmouse@beta`](https://formulae.brew.sh/cask/linearmouse@beta) | Homebrew Beta 轨道，cask 来源的结果显示为 Beta |
 | 官网 Beta 或已启用 Beta 的正式版 | `betaChannelOn=true` | 同一个 feed，接受无标签与 `beta` 条目 |
 | 旧域名官网副本 | 0.4.0、0.6.0、0.7.0 与 0.7.3 样本声明旧域名 | [历史 feed](https://app.linearmouse.org/appcast.xml) 返回 HTTP 308，最终读取现行 feed |
 | Sparkle 之前的旧版 | 0.2 的 bundle ID 为 `plus.programming.LinearMouse`，0.2.8、0.3.0 和 0.3.4 为现用 ID。四份样本均无 feed，build 均为 1 | 首次引入自动更新的版本为 [0.4.0](https://github.com/linearmouse/linearmouse/releases/tag/v0.4.0)。通过官方 GitHub 正式发布比较营销版本。原始 ID 仅提示手动安装 |

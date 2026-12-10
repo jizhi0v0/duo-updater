@@ -559,7 +559,10 @@ public struct UpdateChecker: Sendable {
                     let offersManualMigration = remote.homebrewSelfUpdating && result.manualMajorUpgradePage != nil
                     let allowsOtherSources = brewFallback.checksOtherSources(
                         key, selfUpdating: remote.homebrewSelfUpdating, followsAppChannel: followsSelectedBeta)
-                    let checksOtherSources = allowsOtherSources
+                    // A source that proves the cask's own track can only fall
+                    // through to vendor sources that would check the same track.
+                    let matchesCaskChannel = remote.releaseChannel.map { $0 == app.releaseChannel } ?? true
+                    let checksOtherSources = allowsOtherSources && matchesCaskChannel
                         && (status == .upToDate || followsVendorChannel || offersManualMigration)
                     if checksOtherSources && followsVendorChannel {
                         result = UpdateResult(app: app, remote: nil, status: .unknown)

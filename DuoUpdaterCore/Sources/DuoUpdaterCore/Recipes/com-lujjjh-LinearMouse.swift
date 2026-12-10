@@ -10,7 +10,8 @@ enum com_lujjjh_LinearMouse {
             GitHubReleaseRule(
                 bundleID: LinearMouseChannel.bundleID,
                 owner: "linearmouse", repo: "linearmouse",
-                versionPattern: stableTag, installAssetPattern: #"^LinearMouse\.dmg$"#),
+                versionPattern: stableTag, installAssetPattern: #"^LinearMouse\.dmg$"#,
+                installerKind: .dmg),
             // The original 0.2 bundle identifier cannot be replaced in place.
             GitHubReleaseRule(
                 bundleID: "plus.programming.LinearMouse",

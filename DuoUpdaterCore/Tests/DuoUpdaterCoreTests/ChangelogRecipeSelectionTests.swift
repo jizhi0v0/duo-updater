@@ -160,7 +160,8 @@ struct ChangelogRecipeSelectionTests {
 
     /// When a catalog page and recipe overlap, recheck the vendor page's
     /// distribution in `fallbackPage`. SwiftVM's page covers the Developer ID
-    /// distributions that use its Stable and Beta Sparkle feeds.
+    /// distributions that use its Stable and Beta Sparkle feeds. DockDoor and
+    /// FineTune link to notes for their direct-download bundles.
     ///
     /// The assertion is on the SET, not a count — a count stays green when one id
     /// leaves and another arrives, which is exactly the edit worth catching.
@@ -168,7 +169,8 @@ struct ChangelogRecipeSelectionTests {
         let catalog = Set(ChangelogCatalog.pages.keys)
         let recipes = Set(ChangelogRecipeRegistry.recipes.map { $0.bundleID.lowercased() })
         #expect(catalog.intersection(recipes) == [
-            "app.chatwise", "com.electron.ollama", "com.longbridge.app.desktop",
+            "app.chatwise", "com.electron.ollama", "com.ethanbills.dockdoor",
+            "com.finetuneapp.finetune", "com.longbridge.app.desktop",
             "com.mitchellh.ghostty", "com.privateinternetaccess.vpn", "com.robinebers.openusage",
             "com.swiftvm.app", "com.yourcompany.amneziavpn", "net.imput.helium", "org.pqrs.karabiner-elements.settings",
         ], "The catalog/recipe overlap moved. Re-read ChangelogRecipeSelection.fallbackPage: a new entry here is a vendor page that a store copy could reach through the web view.")

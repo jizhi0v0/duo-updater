@@ -92,9 +92,14 @@ import Testing
             try SignatureVerifier.verifyBundleIdentifierMatch(installedApp: installed, downloadedApp: downloaded)
         }
 
-        await #expect(throws: SignatureVerifier.VerifyError.self) {
+        await #expect {
             try await SignatureVerifier.verifyInstallArtifact(
                 downloadedApp: downloaded, installedApp: installed)
+        } throws: {
+            guard case SignatureVerifier.VerifyError.teamIdentifierMismatch(let from, let to) = $0 else {
+                return false
+            }
+            return from == oldTeam && to == newTeam
         }
     }
 

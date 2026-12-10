@@ -50,6 +50,11 @@ CI and the real-machine and local adversarial-review records remain required.
   Evidence for an older head never approves a newer one.
 - Require `test`, `real-machine` and `adversarial-review` to pass. Respect
   drafts, explicit author holds and confirmed unresolved defects.
+- During a release, use `gh event listen` on the version-preparation or
+  Sparkle appcast PR when its required checks are pending. Subscribe to
+  `com.github.pull_request.check_suite.status.changed.v1`. After the listener
+  attaches and after each event, read the current PR head SHA and required
+  check status. Fall back to polling when the event stream is unavailable.
 - Do not automatically request official Codex reviews or wait for a clean
   cloud receipt. Cloud review quota exhaustion does not block merging.
 - For the pure nightly scan-state exception above, `test` uses the Linux

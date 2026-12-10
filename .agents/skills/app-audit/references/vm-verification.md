@@ -51,7 +51,9 @@ Ask before entering credentials, licences, or deleting unrelated user data.
    copying the bundle alone does not recreate that installed state.
 3. Run `duo check <bundleID>` (by bundle ID, since display names can differ)
    and confirm the expected source and target version.
-4. Run the changed install route. Use `duo install <bundleID> --yes --json`
+4. Run the changed install route. For the Workbench preference cases below,
+   click **Update** in Workbench, including with the app initially closed.
+   Use `duo install <bundleID> --yes --json` for installer-only verification
    when the CLI exercises the same route. Record outcome, duration,
    `CFBundleShortVersionString` & `CFBundleVersion` before/after, inode change,
    `codesign --verify --deep --strict`, `spctl -a -vv -t exec`, Team ID, and
@@ -83,7 +85,8 @@ Ask before entering credentials, licences, or deleting unrelated user data.
 
 For a new or changed Workbench install path, test **Relaunch updated apps
 automatically** with a running app both enabled and disabled. Test the
-closed-app round with it enabled. Use the actual download and install path,
+closed-app round with it enabled, also through Workbench **Update**. Use the
+actual download and install path,
 including an external installer when that is what Workbench opens. Observe
 the result before any manual launch.
 
@@ -97,8 +100,10 @@ the result before any manual launch.
 
 For a route that deliberately requires a separate user quit before the
 update, verify the guard and treat the subsequent Update click as a
-closed-app start. A manual **Relaunch** click is a separate action from
-automatic relaunch. A vendor installer may open the app on its own even
+closed-app start. Check explicit **Relaunch** actions and App Store quit
+recovery against their own promises. The App Store recovery can restore an
+app closed during its update independently of this preference. A vendor
+installer may open the app on its own even
 when the preference is disabled or the app started closed. Record who
 initiated the launch, or report unknown if the evidence cannot establish it.
 Use updater/installer logs and app build and PID transitions to distinguish
@@ -106,9 +111,10 @@ the cases.
 
 Record the preference, initial app state, install result, observed launcher
 and pass/fail. If Update succeeds with the app initially running and the
-preference enabled, having to open the app manually is a failed relaunch
-case. Keep `needs-real-machine` when a required case fails or cannot be
-verified. Record any intentional exception with user approval and explain
+preference enabled, leaving it closed without attempting to reopen is a
+failed case. A blocked normal quit after install is a pass if DuoUpdater
+tried to quit the old process and still offers **Relaunch**. Keep
+`needs-real-machine` when a required case fails or cannot be verified. Record any intentional exception with user approval and explain
 its effect in the user-facing update flow.
 
 #### Vendor self-updater staging

@@ -66,38 +66,50 @@ Ask before entering credentials, licences, or deleting unrelated user data.
 1. Reinstall the previous release, record `T0=$(date +%s)`, and launch it.
    Confirm it is operational. Record the old PID, build and any active
    service the package replaces immediately before starting the update.
-2. Let its own updater check/stage if applicable, then diff new large files to
-   fill column 2 of the **已停放整包** table:
-   ```bash
-   find ~/Library/Caches ~/Library/"Application Support" ~/Library/Containers \
-     -type f -size +8M -newermt "@$T0" 2>/dev/null
-   ls -la "<dir of each hit>"
-   ```
-   Ignore databases/logs. Note the path, size vs vendor package, completion
-   record file/fields, and version inside the archive. If the updater applies
-   immediately on relaunch, check the app's own log before writing 无.
-3. For a route offered in Workbench, click **Update** there while the old app
-   is running. Record the relaunch preference and use Workbench's **Relaunch**
-   action if the route offers it. For a CLI-only route, use its install and
-   restart commands. Observe prompts, errors and exit/relaunch behavior from
-   the start of installation through the first healthy launch.
-4. If `SelfUpdaterStash` supports the layout and the staged version matches
-   the target, check for `local stash hit` and zero download bytes from that
-   update. Running an install first would consume the test fixture.
-5. Confirm the old process exited and the new PID runs the updated build.
+2. Use a running fixture with no staged vendor update for the install round.
+   When necessary, use the app's supported preference to pause automatic
+   downloads, then restore it after the run. For a route offered in Workbench,
+   click **Update** there. Record the relaunch preference and use Workbench's
+   **Relaunch** action if the route offers it after the install. For a CLI-only
+   route, use its install and restart commands. Observe prompts, errors and
+   exit/relaunch behavior from installation through the first healthy launch.
+3. Confirm the old process exited and the new PID runs the updated build.
    Verify the app's affected function or its connection to the updated service.
-   Poll the on-disk version for ~10 s to catch a rollback by the app's updater.
-   To test contention, stage an *older* build than DuoUpdater installs when
-   the vendor exposes a usable test hook.
+
+#### Vendor self-updater staging
+
+For apps that stage updates, repeat with a separate running fixture. Let the
+app's updater check and download, then inspect new files to fill column 2 of
+the **已停放整包** table:
+
+```bash
+find ~/Library/Caches ~/Library/"Application Support" ~/Library/Containers \
+  -type f -size +8M -newermt "@$T0" 2>/dev/null
+ls -la "<dir of each hit>"
+```
+
+Ignore databases and logs. Record the staged archive's path and size, the
+completion record and its fields, and the version inside the archive. If it
+is consumed immediately, check the app's own log for a completed download.
+
+Verify the behavior the product offers when an update is staged. It may hand
+off to the vendor updater with **Relaunch**, or consume the staged package
+through **Update**. If the route consumes a supported stash, verify the
+`local stash hit` and zero download bytes from that action. To test contention,
+stage a build older than DuoUpdater's target when the vendor exposes a usable
+test hook, and poll the on-disk version for ~10 s after relaunch. A staged
+**Relaunch** run cannot substitute for the unstaged **Update** run.
 
 #### Packages that stop or replace a background service
 
 Record timestamped events for old PID exit, package execution, service stop
 and restart, and healthy new PID. When the package requires the app to exit
-first, confirm that the old process is gone before the installer starts its
-first mutating action. Exercise a refused or cancelled quit and confirm the
-package does not start. An installer success receipt and a valid on-disk
-signature prove the package landed.
+first, confirm that the old process is gone before the installer stops the
+service or replaces files. Exercise a refused or cancelled quit. If DuoUpdater
+requests the quit, installation must not start. If the package requests the
+quit, verify that refusal aborts before service shutdown or payload changes.
+An installer success receipt and a valid on-disk signature prove the package
+landed.
 
 AdGuard is an example. Its PKG stops the live Helper during `preinstall`. A
 running old AdGuard may lose its connection and show a Reset prompt before

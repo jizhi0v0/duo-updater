@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.5.43] - 2026-12-10
+
+### 新增
+
+- 可在工作台或菜单栏为应用加星。星标应用排在列表顶部，并在更新通知中优先显示。
+- 可检查 Hammerspoon、KeyCastr、QLMarkdown、Syntax Highlight、Crisp、Petrichor 和 Reminders MenuBar 旧版的官方更新。支持的版本可以直接更新，Hammerspoon 和 KeyCastr 的发布说明可以在 DuoUpdater 中查看。
+- 可检查并安装 MangoDisk、SimpleMind Pro、LobsterAI、Evergarden 和 Screen Studio 的官方更新。Screen Studio 的 Electron 稳定版和 Native 测试版各自沿用原有渠道。
+- 可检查 Graff 和 Nano 的 Apple Silicon 独立命令行版本更新并查看发布说明。支持的独立安装可直接更新。
+
+### 变更
+
+- DuoUpdater 会跟随受支持的 DockDoor、LinearMouse、Pika 和 Transmission 的稳定版或测试版偏好，并显示对应渠道的发布说明。
+
+### 修复
+
+- 通过 Homebrew 备用来源检查更新时，会保留已安装 cask 的渠道，包括 kitty@nightly 这类没有版本号的 Nightly cask。
+- AgentsView 更换 Developer ID 后可以正常更新。旧版 LinearMouse、FineTune、Pika 和 Transmission 也可以重新找到官方更新。
+- PPSSPP 恢复显示详细发布说明。
+
 ## [0.5.42] - 2026-12-09
 
 ### 新增

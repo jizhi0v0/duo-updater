@@ -67,6 +67,37 @@ import Testing
         try await SignatureVerifier.verifyInstallArtifact(downloadedApp: genuine, installedApp: installed)
     }
 
+    /// Matching the handover's product and both Team strings is insufficient
+    /// when the code is signed by certificates outside Apple's Developer ID chain.
+    @Test func agentsViewHandoverRefusesSelfSignedTeamClaims() async throws {
+        let dir = try DigestOnlyInstallTests.scratch("agentsview-forgery")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let identifier = "io.agentsview.desktop"
+        let oldTeam = "2YMZH84KR8"
+        let newTeam = "F5VF635APT"
+        let old = try await SelfSignedCodeSigner.mint(team: oldTeam, label: "old", in: dir)
+        let new = try await SelfSignedCodeSigner.mint(team: newTeam, label: "new", in: dir)
+        let installed = try await SelfSignedCodeSigner.makeSignedApp(
+            at: dir.appendingPathComponent("installed/AgentsView.app"), identifier: identifier,
+            build: "0.50.0", team: oldTeam, with: old)
+        let downloaded = try await SelfSignedCodeSigner.makeSignedApp(
+            at: dir.appendingPathComponent("download/AgentsView.app"), identifier: identifier,
+            build: "0.51.0", team: newTeam, with: new)
+
+        try await offCooperativePool {
+            try SignatureVerifier.verifyCodeSignature(appAt: installed)
+            try SignatureVerifier.verifyCodeSignature(appAt: downloaded)
+            try #require(try SignatureVerifier.teamIdentifier(at: installed) == oldTeam)
+            try #require(try SignatureVerifier.teamIdentifier(at: downloaded) == newTeam)
+            try SignatureVerifier.verifyBundleIdentifierMatch(installedApp: installed, downloadedApp: downloaded)
+        }
+
+        await #expect(throws: SignatureVerifier.VerifyError.self) {
+            try await SignatureVerifier.verifyInstallArtifact(
+                downloadedApp: downloaded, installedApp: installed)
+        }
+    }
+
     /// The same forgery on the two ad-hoc routes. A digest-only or MyGo rule
     /// whose app is installed as a Team-signed copy takes `.teamGate`, which
     /// compared Team ID strings and identifiers only — so the self-signed copy

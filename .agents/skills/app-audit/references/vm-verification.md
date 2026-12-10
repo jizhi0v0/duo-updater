@@ -7,9 +7,10 @@ over modifying the host's `/Applications`.
 ## Pre-flight checks
 
 1. **Build from the final head commit.**
-   - Run `make cli` (or build the Developer ID-signed Release CLI / harness)
-     from the **exact commit** being shipped. Record the commit SHA or source
-     digest in the PR description.
+   - Build from the **exact commit** being shipped. For CLI verification, use
+     `make cli` or an equivalent Developer ID-signed Release CLI at the path
+     granted App Management. For Workbench, use the signed Release app and
+     matching helper. Record the commit SHA or source digest in the PR.
    - If you fix code after review, **re-build and re-verify** the affected apps
      on the new head — evidence from an older head does not cover a newer one.
 2. **Verify VM network & proxy health first.**
@@ -33,20 +34,25 @@ over modifying the host's `/Applications`.
 
 ## Two-round end-to-end verification
 
-Installing an older release of the audited app in the VM (or disposable test
-path), launching it, running `duo install` / `duo restart`, and quitting it are
-pre-authorized. Still ask before entering credentials, licences, or deleting
-unrelated user data.
+Run both rounds for a newly enabled or materially changed one-click install
+route. This applies to the app and install route in the current change.
+Installing the older release in an isolated VM, launching it, testing the
+update and quitting it are part of the audit. A disposable host path only
+isolates bundle replacement. Use a VM for packages that modify host-wide
+services or extensions, unless the user authorized those changes on the host.
+Ask before entering credentials, licences, or deleting unrelated user data.
 
 ### Round 1 — Closed-app in-place upgrade
 
 1. Confirm no unintended production copy is overwritten
    (`mdfind "kMDItemCFBundleIdentifier == '<bundleID>'"`).
-2. Copy the previous official release into `/Applications/<App>.app` (`ditto`
-   from mounted read-only DMG or extracted ZIP — do not launch it).
+2. Install the previous official release in the VM and leave it closed. Use
+   its official installer when the old release needs services or registration;
+   copying the bundle alone does not recreate that installed state.
 3. Run `duo check <bundleID>` (by bundle ID, since display names can differ)
    and confirm the expected source and target version.
-4. Run `duo install <bundleID> --yes --json`. Record `outcome`, duration,
+4. Run the changed install route. Use `duo install <bundleID> --yes --json`
+   when the CLI exercises the same route. Record outcome, duration,
    `CFBundleShortVersionString` & `CFBundleVersion` before/after, inode change,
    `codesign --verify --deep --strict`, `spctl -a -vv -t exec`, Team ID, and
    `duo backups`.
@@ -57,30 +63,71 @@ unrelated user data.
 
 ### Round 2 — Running app, restart tracking & self-updater stash
 
-Run this round whenever the app has a self-updater, background helpers, or
-**identical `CFBundleVersion` across releases** (e.g. Feishu, PixPin):
+1. Reinstall the previous release and launch it.
+   Confirm it is operational. Record the old PID, build and any active
+   service the package replaces immediately before starting the update.
+2. Use a running fixture with no staged vendor update for the install round.
+   When necessary, use the app's supported preference to pause automatic
+   downloads, then restore it after the run. For a route offered in Workbench,
+   click **Update** there. Record the relaunch preference and use Workbench's
+   **Relaunch** action if the route offers it after the install. For a CLI-only
+   route, use its install and restart commands. Observe prompts, errors and
+   exit/relaunch behavior from installation through the first healthy launch.
+3. If the route permits updating a running app, confirm the old process exited
+   and the new PID runs the updated build. Verify the affected function or
+   connection to the updated service. For a route intentionally gated on manual
+   quit, verify the expected refusal and unchanged app/process state, then
+   quit and finish the upgrade through the same entry point.
 
-1. Reinstall the previous release, record `T0=$(date +%s)`, and launch it.
-2. Let its own updater check/stage if applicable, then diff new large files to
-   fill column 2 of the **已停放整包** table:
-   ```bash
-   find ~/Library/Caches ~/Library/"Application Support" ~/Library/Containers \
-     -type f -size +8M -newermt "@$T0" 2>/dev/null
-   ls -la "<dir of each hit>"
-   ```
-   Ignore databases/logs. Note the path, size vs vendor package, completion
-   record file/fields, and version inside the archive. If the updater applies
-   immediately on relaunch, check the app's own log before writing 无.
-3. If `SelfUpdaterStash` supports that layout and the staged version matches
-   the target release, confirm `duo install` logs `local stash hit`
-   (`bytesDownloaded: 0`).
-4. Run `duo install <bundleID> --yes` while the app is running, then test
-   `duo restart <bundleID>` (or Workbench manual/auto relaunch). Poll the
-   on-disk version for ~10 s afterward to verify:
-   - The old process exits and the new process runs the updated version
-     (especially critical when `CFBundleVersion` did not change);
-   - The app's own updater did not revert the bundle (to test collision, stage
-     an *older* build than duo installs when a test hook is available).
+#### Vendor self-updater staging
+
+For apps that stage updates, repeat with a separate fixture. Create a timestamp
+marker immediately before launching the old release, let its updater check and
+download, then inspect the files created or changed since the marker to fill
+column 2 of the **已停放整包** table:
+
+```bash
+stash_marker=$(mktemp)
+# Launch the old release and let the update download finish.
+find "$HOME/Library/Caches" "$HOME/Library/Application Support" "$HOME/Library/Containers" \
+  -type f -size +8M -newer "$stash_marker"
+rm -f "$stash_marker"
+```
+
+Check scan errors before recording that no archive was found. Ignore databases and logs. Record the staged archive's path and size, the
+completion record and its fields, and the version inside the archive. If it
+is consumed immediately, check the app's own log for a completed download.
+
+Verify the behavior the product offers when an update is staged. It may hand
+off to the vendor updater with **Relaunch**, or consume the staged package
+through **Update**. If the route consumes a supported stash, verify the
+`local stash hit` and zero download bytes from that action. To test contention,
+stage a build older than DuoUpdater's target when the vendor exposes a usable
+test hook, and poll the on-disk version for ~10 s after relaunch. A staged
+**Relaunch** run cannot substitute for the unstaged **Update** run.
+
+#### Packages that stop or replace a background service
+
+Record timestamped events for old PID exit, package execution, service stop
+and restart, and healthy new PID. When the package requires the app to exit
+first, confirm that the old process is gone before the installer stops the
+service or replaces files. Exercise a refused or cancelled quit. If DuoUpdater
+requests the quit, installation must not start. If the package requests the
+quit, verify that refusal aborts before service shutdown or payload changes.
+An installer success receipt and a valid on-disk signature prove the package
+landed.
+
+AdGuard is an example. Its PKG stops the live Helper during `preinstall`. A
+running old AdGuard may lose its connection and show a Reset prompt before
+the package has finished, even if the final version and signature are correct.
+
+#### Record the evidence
+
+Put one result per round in the app audit and the PR's `Real-machine result`
+section. Include entry point, initial running state, from/to build, result,
+and a reproducible log or receipt. Describe any inapplicable optional
+scenario with its reason. If an applicable required round is missing or
+fails, record it as such, apply `needs-real-machine`, and leave the PR open.
 
 ## Live nightly & cleanup checks
 

@@ -389,7 +389,7 @@ tag 与资产名，互不相收。与 WhatCable 的区别是 **Yaak 的 beta rul
 
 ---
 
-- [x] **AdGuard** · `com.adguard.mac.adguard` — 正式版、Beta、Nightly 共用 Bundle ID。真包的 `AGChannel` 标注轨道，各自声明签名 appcast。当前与旧 feed、对应版本历史见 [AdGuard 审计](docs/app-audits/com-adguard-mac-adguard.md)。应用内切轨的偏好行为待实测。
+- [x] **AdGuard** · `com.adguard.mac.adguard` — 正式版、Beta、Nightly 共用 Bundle ID。真包的 `AGChannel` 标注轨道，各自声明提供签名下载的 appcast。当前与旧 feed、对应版本历史见 [AdGuard 审计](docs/app-audits/com-adguard-mac-adguard.md)。应用内切轨的偏好行为待实测。
 
 ## §2c 扫描 2026-08-27（CapCut 落地后复扫）
 

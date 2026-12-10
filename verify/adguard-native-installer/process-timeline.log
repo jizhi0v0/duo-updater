@@ -1,0 +1,158 @@
+[Closed update process monitor]
+1796906139.7829020023 2026-12-10T12:35:39Z build=2641
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+28148     1 /Library/Application Support/AdGuard Software/com.adguard.mac.adguard/kext/com.adguard.mac.adguard.helper
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+1796906166.8148078918 2026-12-10T12:36:06Z build=2641
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+28148     1 /Library/Application Support/AdGuard Software/com.adguard.mac.adguard/kext/com.adguard.mac.adguard.helper
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+36884     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+1796906191.0203239918 2026-12-10T12:36:31Z build=
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+36884     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+1796906191.2741959095 2026-12-10T12:36:31Z build=2645
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+36884     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+1796906192.0050880909 2026-12-10T12:36:32Z build=2645
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+36884     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+37488     1 /Library/Application Support/AdGuard Software/com.adguard.mac.adguard/kext/com.adguard.mac.adguard.helper
+1796906256.0492100716 2026-12-10T12:37:36Z build=
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+36884     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+1796906256.2732961178 2026-12-10T12:37:36Z build=2641
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+36884     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+1796906257.0348091125 2026-12-10T12:37:37Z build=2641
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+36884     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+38938     1 /Library/Application Support/AdGuard Software/com.adguard.mac.adguard/kext/com.adguard.mac.adguard.helper
+1796906266.8369870186 2026-12-10T12:37:46Z build=2641
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+36884     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+38938     1 /Library/Application Support/AdGuard Software/com.adguard.mac.adguard/kext/com.adguard.mac.adguard.helper
+39186     1 /Applications/Adguard.app/Contents/MacOS/Adguard
+
+[Closed update PackageKit transcript]
+2026-12-10 04:36:30-08 package_script_service[28128]: ./preinstall: Bootout the helper service system/com.adguard.mac.adguard.helper
+2026-12-10 04:36:31-08 package_script_service[28128]: ./postinstall: 2026-12-10 04:36:31.759 install_adguard[37473:639994] I: (Process) Running /bin/launchctl bootstrap system /Library/LaunchDaemons/com.adguard.mac.adguard.helper.plist
+2026-12-10 04:36:32-08 installd[578]: PackageKit: Writing receipt for com.adguard.mac.adguard-pkg to /
+
+[Running update cancellation readback]
+2026-12-10T12:39:13Z
+package-id: com.adguard.mac.adguard-pkg
+version: 2641
+volume: /
+location: Applications
+install-time: 1796906257
+inode 465167
+39186 /Applications/Adguard.app/Contents/MacOS/Adguard
+	state = running
+	pid = 38938
+		state = active
+		state = active
+
+[Running update process monitor]
+1796906283.1630740166 2026-12-10T12:38:03Z build=2641
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+36884     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+38938     1 /Library/Application Support/AdGuard Software/com.adguard.mac.adguard/kext/com.adguard.mac.adguard.helper
+39186     1 /Applications/Adguard.app/Contents/MacOS/Adguard
+1796906299.8224599361 2026-12-10T12:38:19Z build=2641
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+38938     1 /Library/Application Support/AdGuard Software/com.adguard.mac.adguard/kext/com.adguard.mac.adguard.helper
+39186     1 /Applications/Adguard.app/Contents/MacOS/Adguard
+1796906324.8716919422 2026-12-10T12:38:44Z build=2641
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+38938     1 /Library/Application Support/AdGuard Software/com.adguard.mac.adguard/kext/com.adguard.mac.adguard.helper
+39186     1 /Applications/Adguard.app/Contents/MacOS/Adguard
+40834     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+1796906359.8555140495 2026-12-10T12:39:19Z build=2641
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+38938     1 /Library/Application Support/AdGuard Software/com.adguard.mac.adguard/kext/com.adguard.mac.adguard.helper
+40834     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+1796906402.9700651169 2026-12-10T12:40:02Z build=
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+40834     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+1796906403.1920509338 2026-12-10T12:40:03Z build=2645
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+40834     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+1796906404.0149950981 2026-12-10T12:40:04Z build=2645
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+40834     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+42567     1 /Library/Application Support/AdGuard Software/com.adguard.mac.adguard/kext/com.adguard.mac.adguard.helper
+1796906413.8152740002 2026-12-10T12:40:13Z build=2645
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+32441     1 /Library/SystemExtensions/DB631E8F-5DA6-448C-8AAE-CEE90128CF4A/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+40834     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+42567     1 /Library/Application Support/AdGuard Software/com.adguard.mac.adguard/kext/com.adguard.mac.adguard.helper
+42821     1 /Applications/Adguard.app/Contents/MacOS/Adguard
+1796906421.1269409657 2026-12-10T12:40:21Z build=2645
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+40834     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+42567     1 /Library/Application Support/AdGuard Software/com.adguard.mac.adguard/kext/com.adguard.mac.adguard.helper
+42821     1 /Applications/Adguard.app/Contents/MacOS/Adguard
+1796906433.5158491135 2026-12-10T12:40:33Z build=2645
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+40834     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+42567     1 /Library/Application Support/AdGuard Software/com.adguard.mac.adguard/kext/com.adguard.mac.adguard.helper
+42821     1 /Applications/Adguard.app/Contents/MacOS/Adguard
+43254     1 /Library/SystemExtensions/72D11E09-2157-4D9F-B5FE-1CA6753638FE/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+1796906485.2259020805 2026-12-10T12:41:25Z build=2645
+  578     1 /System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd
+40834     1 /System/Library/CoreServices/Installer.app/Contents/MacOS/Installer
+42567     1 /Library/Application Support/AdGuard Software/com.adguard.mac.adguard/kext/com.adguard.mac.adguard.helper
+43254     1 /Library/SystemExtensions/72D11E09-2157-4D9F-B5FE-1CA6753638FE/com.adguard.mac.adguard.network-extension.systemextension/Contents/MacOS/com.adguard.mac.adguard.network-extension
+
+[Running update PackageKit transcript]
+2026-12-10 04:40:02-08 package_script_service[28128]: ./preinstall: Bootout the helper service system/com.adguard.mac.adguard.helper
+2026-12-10 04:40:03-08 package_script_service[28128]: ./postinstall: 2026-12-10 04:40:03.920 install_adguard[42552:652767] I: (Process) Running /bin/launchctl bootstrap system /Library/LaunchDaemons/com.adguard.mac.adguard.helper.plist
+2026-12-10 04:40:05-08 installd[578]: PackageKit: Writing receipt for com.adguard.mac.adguard-pkg to /
+
+[Updated app service readback]
+*	*	TC3Q7MAJXF	com.adguard.mac.adguard.network-extension (2.20.5/2645)	AdGuard Network Extension	[activated enabled]
+2026-12-10 04:40:33.267 Df Adguard[42821:9fa07] [com.adguard.mac.adguard:main] I: (CL) ANServiceManager: Start: Service type is 0
+2026-12-10 04:40:33.267 Df Adguard[42821:9fa07] [com.adguard.mac.adguard:main] I: (CL) ANServiceManager: Bootstrap service name: com.adguard.mac.adguard.helper.xpcgate, privileged: 1
+2026-12-10 04:40:33.306 Df Adguard[42821:9f9a4] [com.adguard.mac.adguard:main] I: (CL) ANServiceManager: Start: +++Started VPN service
+
+[Ten second build readback]
+2026-12-10T12:40:57Z build=2645
+2026-12-10T12:40:58Z build=2645
+2026-12-10T12:40:59Z build=2645
+2026-12-10T12:41:00Z build=2645
+2026-12-10T12:41:01Z build=2645
+2026-12-10T12:41:02Z build=2645
+2026-12-10T12:41:03Z build=2645
+2026-12-10T12:41:04Z build=2645
+2026-12-10T12:41:06Z build=2645
+2026-12-10T12:41:07Z build=2645
+
+[Guest CA trust rollback readback]
+2026-12-10T12:45:16Z
+system-trust matched baseline
+user-trust matched baseline
+adguard-system-certs matched baseline
+adguard-user-certs matched baseline
+SecTrustSettingsCopyCertificates: No Trust Settings were found.
+SecTrustSettingsCopyCertificates: No Trust Settings were found.
+
+[Guest Terminal signed CLI readback]
+2026-12-10T12:48:25Z
+{"bundleID":"com.adguard.mac.adguard","hasUpdate":false,"hidden":false,"installedBuild":"2645","installedVersion":"2.20.5","latestBuild":"2645","latestVersion":"2.20.5","name":"AdGuard","path":"/Applications/Adguard.app","source":"Sparkle","status":"up-to-date"}
+signed duo check --all exit=0
+{"app":"AdGuard","bundleID":"com.adguard.mac.adguard","bytes":260922579,"held":false,"key":"com.adguard.mac.adguard-af852f613ae03dcb","path":"/Applications/Adguard.app","savedAt":"2026-12-10T12:38:29Z","version":"2.20.4"}

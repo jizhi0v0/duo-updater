@@ -11852,7 +11852,9 @@ final class AppListModel {
 
         guard !newly.isEmpty else { return }
         Log.app.info("notify: \(newly.count, privacy: .public) new updates")
-        announce(.apps, newly.map(\.app.name))
+        // Give starred apps priority in the banner’s limited list of names.
+        let ordered = newly.filter { prefs.isWatched($0.app) } + newly.filter { !prefs.isWatched($0.app) }
+        announce(.apps, ordered.map(\.app.name))
     }
 
     /// `notifyNewUpdates` for command-line tools: the installs a click updates

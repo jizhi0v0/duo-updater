@@ -433,12 +433,12 @@ struct MenuContentView: View {
     }
 
     private enum ListEntry: Identifiable {
-        case header(UpdateSourceGroup, count: Int)
+        case header(AppListSection.Kind, count: Int)
         case app(UpdateResult, showsDivider: Bool)
 
         var id: String {
             switch self {
-            case .header(let group, _): "popover-source:\(group.id)"
+            case .header(let kind, _): "popover-section:\(kind.id)"
             case .app(let result, _): result.id
             }
         }
@@ -446,8 +446,10 @@ struct MenuContentView: View {
 
     private func rows(_ matches: SearchMatch.AppMatches<UpdateResult>) -> some View {
         let grouping = isSearching ? .none : model.prefs.appGrouping
-        let standIns = grouping == .source ? Set(model.interruptedStandIns.map(\.id)) : []
+        let watchedIDs = isSearching ? [] : model.prefs.watchedAppKeys
+        let standIns = (grouping == .source || !watchedIDs.isEmpty) ? Set(model.interruptedStandIns.map(\.id)) : []
         let sections = AppListSection.sections(matches.apps, standIns: standIns,
+                                               watchedIDs: watchedIDs, updatesOnly: !showAll,
                                                grouping: grouping, group: model.sourceGroup(for:))
         // Give the lazy stack one item per title or app. Nested groups with
         // different row counts made its estimated scroll height jump across groups.
@@ -455,21 +457,22 @@ struct MenuContentView: View {
             let rows: [ListEntry] = section.rows.enumerated().map { index, result in
                 .app(result, showsDivider: index > 0)
             }
-            guard let group = section.group else { return rows }
-            return [.header(group, count: section.rows.count)] + rows
+            guard section.kind != .plain else { return rows }
+            return [.header(section.kind, count: section.rows.count)] + rows
         }
         let bundleIDOnly = Set(matches.bundleIDOnly.map(\.id))
 
         return ForEach(entries) { entry in
             switch entry {
-            case .header(let group, let count):
-                PopoverSourceGroupHeader(group: group, count: count)
+            case .header(let kind, let count):
+                PopoverSourceGroupHeader(kind: kind, count: count)
             case .app(let result, let showsDivider):
                 // Keep the divider with its app so each entry measures as one item.
                 VStack(spacing: 0) {
                     if showsDivider { Divider() }
                     AppRow(result: result, model: model,
-                           matchedBundleID: bundleIDOnly.contains(result.id) ? result.app.bundleID : nil)
+                           matchedBundleID: bundleIDOnly.contains(result.id) ? result.app.bundleID : nil,
+                           showsWatchedMark: isSearching)
                 }
             }
         }
@@ -733,54 +736,6 @@ struct MenuContentView: View {
         .background(Color.orange.opacity(0.08))
     }
 
-    @ViewBuilder
-    private var watchedUpdatesMenu: some View {
-        if !model.isRefreshing, !model.prefs.watchedAppKeys.isEmpty {
-            let updates = model.results.filter { model.prefs.isWatched($0.app) && model.needsAction($0) }
-            if !updates.isEmpty {
-                Menu {
-                    let copiesByName = Dictionary(grouping: updates, by: { $0.app.name })
-                    ForEach(updates) { result in
-                        Button {
-                            model.requestedWorkbenchAppID = result.id
-                            openWindow(id: WorkbenchWindowView.windowID)
-                            model.surfaceWindow(sceneID: WorkbenchWindowView.windowID)
-                        } label: {
-                            let title = watchedUpdateTitle(result)
-                            if copiesByName[result.app.name, default: []].count > 1 {
-                                Text(verbatim: "\(title) · \(result.app.path.path)")
-                            } else {
-                                Text(verbatim: title)
-                            }
-                        }
-                    }
-                } label: {
-                    Label("\(updates.count) watched", systemImage: "star.fill")
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .font(.caption)
-                .padding(.bottom, 5)
-            }
-        }
-    }
-
-    private func watchedUpdateTitle(_ result: UpdateResult) -> String {
-        let version: String
-        switch model.versionLineState(for: result) {
-        case .stagedRelaunch(let staged):
-            version = result.stagedRelaunchLine(staged).to
-        case .restart(let from):
-            version = UpdateResult.relaunchLine(from: from, to: result.relaunchTargetSide).to
-        case .status:
-            guard case .updateAvailable(let latest) = result.status else { return result.app.name }
-            version = result.updateLineText(latest: latest).offered
-        case .interrupted, .stagedRelaunchVersionUnknown, .downgrade:
-            return result.app.name
-        }
-        return "\(result.app.name) · \(version)"
-    }
-
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 8) {
@@ -940,10 +895,6 @@ struct MenuContentView: View {
             }
             .padding(.top, 8)
             .padding(.bottom, 5)
-            watchedUpdatesMenu
-                .opacity(toolsPageOpen ? 0 : 1)
-                .allowsHitTesting(!toolsPageOpen)
-                .accessibilityHidden(toolsPageOpen)
             if !toolsPageOpen, let message = model.installSpace.message {
                 InstallSpaceNotice(message: message)
                     .padding(.bottom, 8)
@@ -1927,6 +1878,8 @@ private struct AppRow: View {
     let result: UpdateResult
     @Bindable var model: AppListModel
     let matchedBundleID: String?
+    /// Search results mark starred apps inline while section headers are hidden.
+    var showsWatchedMark: Bool = false
     @Environment(\.openWindow) private var openWindow
 
     /// Opens the workbench on this app, selected and scrolled to — the row's
@@ -1974,7 +1927,7 @@ private struct AppRow: View {
             string: result.app.name,
             attributes: [.font: NSFont.preferredFont(forTextStyle: .body)]
         ).size().width
-        if model.prefs.isWatched(result.app) { width += 10 + 6 }
+        if showsWatchedMark, model.prefs.isWatched(result.app) { width += 10 + 6 }
         if model.isRunning(result) { width += 6 + 6 }   // dot + HStack spacing
         let tag = ChannelTag.measuredWidth(for: result.effectiveReleaseChannel)
         if tag > 0 { width += tag + 6 }
@@ -2014,7 +1967,7 @@ private struct AppRow: View {
             Button(action: openInWorkbench) { Text(result.app.name).font(.body) }
                 .buttonStyle(.plain)
                 .help(String(localized: "Show in Window"))
-            if model.prefs.isWatched(result.app) { WatchedAppMark() }
+            if showsWatchedMark, model.prefs.isWatched(result.app) { WatchedAppMark() }
             if model.isRunning(result) {
                 RunningIndicator(size: 6).offset(y: RunningIndicator.opticalNudge)
             }
@@ -2355,6 +2308,12 @@ private struct AppRow: View {
         if model.installsAutomatically(result) != false {
             AutomaticUpdateModeMenu(prefs: model.prefs, app: result.app)
         }
+        let watchLabel = model.prefs.isWatched(result.app)
+            ? String(localized: "Unstar \(result.app.name)")
+            : String(localized: "Star \(result.app.name)")
+        Button(watchLabel) {
+            model.prefs.toggleWatch(result.app)
+        }
         let ignoreLabel = model.prefs.isIgnored(result.app)
             ? String(localized: "Stop ignoring \(result.app.name)")
             : String(localized: "Ignore \(result.app.name)")
@@ -2637,7 +2596,7 @@ struct WatchedAppMark: View {
         Image(systemName: "star.fill")
             .font(.system(size: 9))
             .frame(width: 10)
-            .foregroundStyle(Color.accentColor)
-            .accessibilityLabel(Text("Watched"))
+            .foregroundStyle(.orange)
+            .accessibilityLabel(Text("Starred"))
     }
 }

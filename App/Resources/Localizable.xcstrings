@@ -1,258 +1,450 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Watch app": {
+    "Other Apps": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "App beobachten"
+            "value": "Weitere Apps"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seguir app"
+            "value": "Otras apps"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suivre l’app"
+            "value": "Autres apps"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Segui app"
+            "value": "Altre app"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "アプリをウォッチ"
+            "value": "その他のアプリ"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Acompanhar app"
+            "value": "Outros apps"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Следить за приложением"
+            "value": "Другие приложения"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uygulamayı takip et"
+            "value": "Diğer Uygulamalar"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "关注 App"
+            "value": "其他 App"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "關注 App"
+            "value": "其他 App"
           }
         }
       }
     },
-    "Unwatch app": {
+    "Other Updates": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "App nicht mehr beobachten"
+            "value": "Weitere Updates"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dejar de seguir la app"
+            "value": "Otras actualizaciones"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ne plus suivre l’app"
+            "value": "Autres mises à jour"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Smetti di seguire l’app"
+            "value": "Altri aggiornamenti"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ウォッチを解除"
+            "value": "その他のアップデート"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deixar de acompanhar o app"
+            "value": "Outras atualizações"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Перестать следить за приложением"
+            "value": "Другие обновления"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uygulamayı takipten çıkar"
+            "value": "Diğer Güncellemeler"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "取消关注 App"
+            "value": "其他更新"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "取消關注 App"
+            "value": "其他更新"
           }
         }
       }
     },
-    "Watched": {
+    "Star %@": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beobachtet"
+            "value": "%@ mit Stern markieren"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "En seguimiento"
+            "value": "Destacar %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suivie"
+            "value": "Ajouter %@ aux favoris"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seguita"
+            "value": "Aggiungi %@ ai preferiti"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ウォッチ中"
+            "value": "%@ にスターを付ける"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Em acompanhamento"
+            "value": "Adicionar %@ aos favoritos"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Отслеживается"
+            "value": "Добавить %@ в избранное"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Takip ediliyor"
+            "value": "%@ uygulamasını yıldızla"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已关注"
+            "value": "为 %@ 添加星标"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已關注"
+            "value": "為 %@ 加上星標"
           }
         }
       }
     },
-    "%lld watched": {
+    "Star App": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beobachtet: %lld"
+            "value": "App mit Stern markieren"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "En seguimiento: %lld"
+            "value": "Destacar app"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suivies : %lld"
+            "value": "Ajouter l’app aux favoris"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seguite: %lld"
+            "value": "Aggiungi l’app ai preferiti"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ウォッチ中：%lld 件"
+            "value": "アプリにスターを付ける"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Em acompanhamento: %lld"
+            "value": "Adicionar app aos favoritos"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Отслеживается: %lld"
+            "value": "Добавить приложение в избранное"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Takip edilen: %lld"
+            "value": "Uygulamayı yıldızla"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "其中 %lld 个已关注"
+            "value": "添加星标"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "其中 %lld 個已關注"
+            "value": "加上星標"
+          }
+        }
+      }
+    },
+    "Starred": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit Stern markiert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destacadas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favoris"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preferiti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スター付き"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favoritos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Избранное"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yıldızlı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "星标应用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "星標應用"
+          }
+        }
+      }
+    },
+    "Unstar %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stern von %@ entfernen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar %@ de destacadas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer %@ des favoris"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi %@ dai preferiti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ のスターを外す"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover %@ dos favoritos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить %@ из избранного"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ uygulamasının yıldızını kaldır"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消 %@ 的星标"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消 %@ 的星標"
+          }
+        }
+      }
+    },
+    "Unstar App": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stern von App entfernen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar app de destacadas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer l’app des favoris"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi l’app dai preferiti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリのスターを外す"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover app dos favoritos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить приложение из избранного"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uygulamanın yıldızını kaldır"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消星标"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消星標"
           }
         }
       }

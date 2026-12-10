@@ -90717,6 +90717,71 @@
         }
       }
     },
+    "Use CodeGraff’s updater to update graff and nanocua together.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwende die Update-Funktion von CodeGraff, um graff und nanocua gemeinsam zu aktualisieren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa el actualizador de CodeGraff para actualizar graff y nanocua juntos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisez l’outil de mise à jour de CodeGraff pour mettre à jour graff et nanocua ensemble."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa lo strumento di aggiornamento di CodeGraff per aggiornare insieme graff e nanocua."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CodeGraff のアップデーターで graff と nanocua を一緒に更新してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use o atualizador do CodeGraff para atualizar graff e nanocua juntos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Используйте средство обновления CodeGraff, чтобы обновить graff и nanocua вместе."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "graff ve nanocua’yı birlikte güncellemek için CodeGraff’ın güncelleyicisini kullanın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请使用 CodeGraff 的更新器一起更新 graff 和 nanocua。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請使用 CodeGraff 的更新程式一起更新 graff 和 nanocua。"
+          }
+        }
+      }
+    },
     "Use This Folder": {
       "extractionState": "manual",
       "localizations": {

@@ -488,6 +488,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Maestro**](com-maestro-app.md) · `com.maestro.app` — G (one-click arm64 zip) · electron-updater（provider github，点了才下载、退出即装） · 真包 1.0.1/1.0.2 channel-verify ✓（1.0.1 → 1.0.2） · 0.8.0 及更早 ad-hoc，一键被拒 · **RC 同 id**：RC 轨 ✓（`MaestroChannel` 读 `enableBetaUpdates`，真机两态实测；取版本号最高的 release，与 app 自己一致） · 一键端到端 ✓（2026-11-11，本机 1.0.1→1.0.2；RC 轨 1.0.2→1.1.0-RC；未运行一轮；运行中一轮未做） · changelog 结构化 ✓（专用 `.maestroReleases`，Highlights 段落成条目，小标题保留） · 2026-11-11
 - [x] [**Shotcut**](com-Meltytech-Shotcut.md) · `com.Meltytech.Shotcut` — G (one-click universal dmg) · 自带更新检查只读 `check.shotcut.org/version.json` 并打开网页（只通知） · **重打包换版本号**：tag `v26.9.27` 下另有 `shotcut-macos-26.9.28.dmg`（包内 26.9.28），报出版本读资产名（新字段 `assetVersionPattern`），26.9.27 → 26.9.28、26.9.28 up to date · 真包 24.04/25.08/26.8.1/26.9.27/26.9.28/26.10.30 同 id 同 Team Notarized · prerelease 同 id 无本地标记，beta rule 按精确 tag 的 `prerelease` 位证出（26.10.30 实测） · changelog 结构化 ✓（GitHub 正文 36 条，厂商没分节，`headings []`） · 一键端到端 ✓（2026-11-11，本机 26.9.27→26.9.28；beta 26.9.6→26.10.30；未运行一轮） · 2026-11-11
 - [x] [**electerm**](org-electerm-electerm.md) · `org.electerm.electerm` — G · 5.10.0→5.11.8 一键 DMG ✓（停用/运行中）· 结构化日志（双语分节）✓ · 2026-11-16
+- [x] [**MangoDisk**](app-mangodisk-desktop.md) · `app.mangodisk.desktop` — G（正式版，通用 DMG，结构化日志）· 2026-12-10
 
 ## Changelog-only (detection via Sparkle or Homebrew)
 

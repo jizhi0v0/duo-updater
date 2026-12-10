@@ -31,6 +31,7 @@ public enum AppRecipeIndex {
         app_getmoshi_desktop.set,
         app_lorca.set,
         app_macdown_macdown3000.set,
+        app_mangodisk_desktop.set,
         app_monitorcontrol_MonitorControl.set,
         app_openmouse_desktop.set,
         app_responsively.set,

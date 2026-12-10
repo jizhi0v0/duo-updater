@@ -145,6 +145,9 @@ public actor HomebrewCaskSource: UpdateSource {
         let installedToken = owner?.token
             ?? ([entry.token] + entry.oldTokens).first { inventory.isOfficialCandidate(caskToken: $0) }
             ?? entry.token
+        if entry.version == "latest" {
+            throw ThirdPartyCaskSource.Unversioned(cask: entry.token, selfUpdating: entry.autoUpdates, installedToken: installedToken)
+        }
         let recorded = inventory.installedVersion(caskToken: installedToken, brewPrefix: owner?.brewPrefix)
         // A receipt lists every app a package wrote, helpers included, and a
         // helper's version need not follow the cask's: one below the version
@@ -211,6 +214,14 @@ public actor HomebrewCaskSource: UpdateSource {
         // copy's own channel (`UpdateResult.replacesChannelWithStable`). This
         // source still answers for a nightly copy, on purpose: the user chose a
         // reminder over a gate, and the cask is what brew updates either way.
+        remote.installedCaskToken = installedToken
+        if entry.token == installedToken, let separator = installedToken.firstIndex(of: "@"), recorded == entry.version,
+           let digest = entry.sha256, digest.count == 64,
+           let standard = try await catalog.entry(forToken: String(installedToken[..<separator])),
+           standard.isStandardStableCask, standard.sha256 == digest, standard.version == entry.version {
+            // Some alternate casks currently distribute the exact stable artifact.
+            remote.installedCaskToken = nil
+        }
         if entry.isStandardStableCask { remote.offeredChannel = .stable }
         if entry.token == "linearmouse@beta",
            app.bundleID?.caseInsensitiveCompare(LinearMouseChannel.bundleID) == .orderedSame {

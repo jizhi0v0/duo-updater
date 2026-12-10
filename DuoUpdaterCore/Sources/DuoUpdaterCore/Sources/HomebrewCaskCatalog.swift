@@ -141,6 +141,7 @@ public struct CaskEntry: Sendable {
     public let oldTokens: [String]
     public let version: String
     public let url: URL?
+    let sha256: String?
     public let autoUpdates: Bool
     /// How an update to this cask can be applied from here (see `CaskInstallKind`).
     public let installKind: CaskInstallKind
@@ -167,12 +168,14 @@ public struct CaskEntry: Sendable {
         appFilenames: [String] = [],
         bundleIDs: [String] = [],
         oldTokens: [String] = [],
-        architectures: [HostArch]? = nil
+        architectures: [HostArch]? = nil,
+        sha256: String? = nil
     ) {
         self.token = token
         self.oldTokens = oldTokens
         self.version = version
         self.url = url
+        self.sha256 = sha256
         self.autoUpdates = autoUpdates
         self.installKind = installKind
         self.macOS = macOS
@@ -361,8 +364,7 @@ public actor HomebrewCaskCatalog {
         try await loadedIndex().allByBundleID[bundleID.lowercased()] ?? []
     }
 
-    /// The cask with this token, if the catalog lists it (a disabled cask or one
-    /// versioned `latest` is left out, as from the other two keys).
+    /// Includes unversioned casks for exact installed-owner lookups.
     public func entry(forToken token: String) async throws -> CaskEntry? {
         try await loadedIndex().byToken[token.lowercased()]
     }
@@ -474,7 +476,6 @@ public actor HomebrewCaskCatalog {
             guard
                 let token = cask["token"] as? String,
                 let version = cask["version"] as? String,
-                version != "latest",
                 // A disabled cask is one brew will not update: `brew upgrade`
                 // skips every one, and `brew install --cask --force` (our
                 // one-click) raises on it — unless the cask is also deprecated,
@@ -500,8 +501,12 @@ public actor HomebrewCaskCatalog {
                 oldTokens: ((cask["old_tokens"] as? [String]) ?? []).filter {
                     !canonicalTokens.contains($0.lowercased())
                 },
-                architectures: architectures(dependsOn: cask["depends_on"])
+                architectures: architectures(dependsOn: cask["depends_on"]),
+                sha256: cask["sha256"] as? String
             )
+
+            byToken[token.lowercased()] = entry
+            guard version != "latest" else { continue }
 
             // Both keys keep every declaring cask, in catalog order. Keeping the
             // alternatives instead of dropping all but the first is what lets
@@ -515,7 +520,6 @@ public actor HomebrewCaskCatalog {
             for bundleID in ids {
                 allByBundle[bundleID.lowercased(), default: []].append(entry)
             }
-            byToken[token.lowercased()] = entry
         }
         // Canonical tokens win over historical aliases if the API ever contains
         // both; never let catalog order reassign an active token to another cask.

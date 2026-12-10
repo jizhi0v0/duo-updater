@@ -230,7 +230,30 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
     /// recipe that targets the SAME channel — so a stable-channel recipe can
     /// never overwrite a Canary/Beta install that happens to share a bundle id.
     /// Defaults to `.stable`, the channel every current recipe targets.
-    public let releaseChannel: ReleaseChannel
+    public var releaseChannel: ReleaseChannel { detectedReleaseChannel ?? caskReleaseChannel ?? .stable }
+    let detectedReleaseChannel: ReleaseChannel?
+    private(set) var caskReleaseChannel: ReleaseChannel?
+
+    /// A known channel suffix on the official owner fills a gap in the scan.
+    /// Qualified third-party tokens and numeric version lines supply no channel.
+    func followingCaskChannel(_ token: String?, proven: ReleaseChannel? = nil) -> Self {
+        guard let token, !token.contains("/"), let separator = token.lastIndex(of: "@"),
+              let channel = ReleaseChannel(rawValue: String(token[token.index(after: separator)...]))
+        else { return self }
+        switch channel {
+        case .alpha, .beta, .canary, .dev, .nightly, .preview, .rc, .esr:
+            return followingCaskChannel(channel: proven ?? channel)
+        default:
+            return self
+        }
+    }
+
+    func followingCaskChannel(channel: ReleaseChannel?) -> Self {
+        guard detectedReleaseChannel == nil, !channelIsAuthoritative else { return self }
+        var copy = self
+        copy.caskReleaseChannel = channel
+        return copy
+    }
 
     /// True when `releaseChannel` came from reading the app's own channel
     /// preference (see `ChannelBinding`) rather than being inferred. When set,
@@ -324,7 +347,7 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
         sparkleEdPublicKey: String? = nil,
         hasSelfUpdater: Bool = false,
         hasSparkleUpdater: Bool = false,
-        releaseChannel: ReleaseChannel = .stable,
+        releaseChannel: ReleaseChannel? = nil,
         channelIsAuthoritative: Bool = false,
         toolboxInstalledBuild: String? = nil,
         appStoreAdamID: Int? = nil,
@@ -353,7 +376,7 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
         self.sparkleEdPublicKey = sparkleEdPublicKey
         self.hasSelfUpdater = hasSelfUpdater
         self.hasSparkleUpdater = hasSparkleUpdater
-        self.releaseChannel = releaseChannel
+        self.detectedReleaseChannel = releaseChannel
         self.channelIsAuthoritative = channelIsAuthoritative
         self.toolboxInstalledBuild = toolboxInstalledBuild
         self.appStoreAdamID = appStoreAdamID

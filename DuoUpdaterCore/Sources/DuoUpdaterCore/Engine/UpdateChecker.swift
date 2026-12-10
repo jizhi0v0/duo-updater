@@ -196,7 +196,9 @@ public struct UpdateChecker: Sendable {
     /// would mean threading an id through every update source.
     public func check(_ app: InstalledApp) async -> UpdateResult {
         await RequestAttribution.withApp(app.id) {
-            var result = await runSources(for: app)
+            var installedCaskToken: String?
+            var result = await runSources(for: app, installedCaskToken: &installedCaskToken)
+            result.caskChannel = app.followingCaskChannel(installedCaskToken).caskReleaseChannel
             if result.remote?.releaseChannel == nil,
                let proven = await channelStore?.channel(for: app) {
                 result.provenChannel = proven
@@ -213,7 +215,7 @@ public struct UpdateChecker: Sendable {
         }
     }
 
-    private func runSources(for app: InstalledApp) async -> UpdateResult {
+    private func runSources(for app: InstalledApp, installedCaskToken: inout String?) async -> UpdateResult {
         // JetBrains Toolbox owns its apps' updates end to end (some even ship a
         // Sparkle feed of their own, e.g. Air/Fleet). We never consult another
         // source for these — that would risk a cross-channel install. Instead we
@@ -469,6 +471,7 @@ public struct UpdateChecker: Sendable {
         }
 
         var brewAnswer: UpdateResult?
+        var sourceApp = app
         // A refusal recorded against this same copy: what it covers is skipped.
         var heldRefusal: BrewFallbackPolicy.SigningRefusal?
         // Read once, and only for a brew copy that may check other sources.
@@ -500,7 +503,7 @@ public struct UpdateChecker: Sendable {
                 continue
             }
             do {
-                guard var remote = try await source.latestVersion(for: app) else {
+                guard var remote = try await source.latestVersion(for: sourceApp) else {
                     Log.check.debug("\(label, privacy: .public): \(source.name, privacy: .public) miss")
                     continue  // source doesn't apply; try the next one
                 }
@@ -536,6 +539,7 @@ public struct UpdateChecker: Sendable {
                 result.homebrewSourceIdentifier = brewAnswer?.homebrewSourceIdentifier
                 result.homebrewSelfUpdating = brewAnswer?.homebrewSelfUpdating ?? false
                 if source.name == "Homebrew" {
+                    installedCaskToken = remote.installedCaskToken
                     let key = InstallPreferenceKey.key(for: app)
                     // A copy that opts into a vendor track can use that feed
                     // even when the stable cask has an update of its own.
@@ -574,6 +578,7 @@ public struct UpdateChecker: Sendable {
                            refusal.team == BrewFallbackPolicy.signingStamp(team: await installedTeamOnce()) {
                             heldRefusal = refusal
                         }
+                        sourceApp = app.followingCaskChannel(installedCaskToken, proven: await channelStore?.channel(for: app))
                         brewAnswer = result
                         continue
                     }
@@ -587,6 +592,7 @@ public struct UpdateChecker: Sendable {
                 // this copy is current. Keep its owner and the normal fallback
                 // signing checks while respecting the copy's source choice.
                 var result = UpdateResult(app: app, remote: nil, status: .error(unversioned.localizedDescription))
+                installedCaskToken = unversioned.installedToken
                 result.homebrewSourceIdentifier = unversioned.cask
                 result.homebrewSelfUpdating = unversioned.selfUpdating
                 let key = InstallPreferenceKey.key(for: app)
@@ -595,6 +601,7 @@ public struct UpdateChecker: Sendable {
                    refusal.team == BrewFallbackPolicy.signingStamp(team: await installedTeamOnce()) {
                     heldRefusal = refusal
                 }
+                sourceApp = app.followingCaskChannel(installedCaskToken, proven: await channelStore?.channel(for: app))
                 brewAnswer = result
                 continue
             } catch let unsupported as HomebrewInstaller.UnsupportedPrefix {

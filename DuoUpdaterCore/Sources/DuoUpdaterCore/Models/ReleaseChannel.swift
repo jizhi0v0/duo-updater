@@ -138,6 +138,24 @@ public enum ReleaseChannel: String, Codable, Sendable, Hashable, CaseIterable {
         sparkleFeedURL: String? = nil,
         bundleBuildVersion: String? = nil
     ) -> ReleaseChannel {
+        detectedChannel(name: name, bundleID: bundleID, keystoneChannel: keystoneChannel,
+                        version: version, mozillaRemotingName: mozillaRemotingName, bundleFileName: bundleFileName,
+                        browserCompanyReleaseType: browserCompanyReleaseType, sparkleFeedURL: sparkleFeedURL,
+                        bundleBuildVersion: bundleBuildVersion) ?? .stable
+    }
+
+    /// Keep an explicit Stable signal distinct from the default for an unidentified copy.
+    static func detectedChannel(
+        name: String,
+        bundleID: String?,
+        keystoneChannel: String?,
+        version: String? = nil,
+        mozillaRemotingName: String? = nil,
+        bundleFileName: String? = nil,
+        browserCompanyReleaseType: String? = nil,
+        sparkleFeedURL: String? = nil,
+        bundleBuildVersion: String? = nil
+    ) -> ReleaseChannel? {
         // 0. Mozilla `RemotingName` — authoritative for Firefox/Thunderbird.
         if let remoting = mozillaRemotingName?
             .trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
@@ -622,7 +640,7 @@ public enum ReleaseChannel: String, Codable, Sendable, Hashable, CaseIterable {
             }
         }
 
-        return .stable
+        return nil
     }
 
     /// Map a Mozilla `RemotingName` (from `application.ini`) to its channel.

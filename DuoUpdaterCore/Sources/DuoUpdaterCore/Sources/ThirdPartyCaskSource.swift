@@ -29,6 +29,7 @@ public actor ThirdPartyCaskSource: UpdateSource {
     struct Unversioned: LocalizedError {
         let cask: String
         let selfUpdating: Bool
+        var installedToken: String? = nil
         var errorDescription: String? {
             "Homebrew does not provide a version for \(cask) (version :latest), so whether this copy is current cannot be determined."
         }

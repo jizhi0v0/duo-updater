@@ -5834,11 +5834,10 @@ final class AppListModel {
         // offering a version it already has, on every click, until the next full
         // refresh rebuilt it.
         if decision == .answerRegressed, let offeredRemote = offered.remote {
-            var row = UpdateResult(
-                app: result.app,
-                remote: offeredRemote,
+            var row = result.carriedForward(
+                onto: result.app, remote: offeredRemote,
                 status: UpdateChecker.evaluate(installed: result.app, remote: offeredRemote),
-                provenChannel: result.provenChannel)
+                proven: result.provenChannel)
             // The re-check read the Team ID only if it found an update; the
             // offered row's reading holds while the copy is the same one.
             row.installedLacksTeamIdentifier = result.installedLacksTeamIdentifier

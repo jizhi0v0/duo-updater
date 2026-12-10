@@ -19,7 +19,7 @@
 
 ## 发布记录
 
-- Sparkle 的正式版摘要页链接到同一版本的 GitHub 正文。Duo 读取完整发布历史，保留厂商的安全修复、各平台与 macOS 客户端等分节。正式偏好只显示正式发布，Beta 偏好同时显示 Beta 和可升级到的正式发布。 [厂商摘要页](https://transmissionbt.com/appcast/releasenotes.html) · [发布记录](https://github.com/transmission/transmission/releases)
+- Sparkle 的正式版摘要页链接到同一版本的 GitHub 正文。Duo 从 GitHub 返回的最近 40 条发布记录读取正文，保留厂商的安全修复、各平台与 macOS 客户端等分节。正式偏好只显示正式发布，Beta 偏好同时显示 Beta 和可升级到的正式发布。 [厂商摘要页](https://transmissionbt.com/appcast/releasenotes.html) · [发布记录](https://github.com/transmission/transmission/releases)
 
 ## 夜扫覆盖
 
@@ -27,7 +27,7 @@
 - 旧 DSA 组使用 `sparkle:org.m0k.transmission:stable:legacy-dsa` 与 `sparkle:org.m0k.transmission:beta:legacy-dsa`。
 - 旧 HTTP 与 DSA 组使用 `sparkle:org.m0k.transmission:stable:legacy-http-dsa` 与 `sparkle:org.m0k.transmission:beta:legacy-http-dsa`。这六项由 `duo verify-install --full` 核验，写入基线时 finding ID 带 `install:` 前缀。
 - 旧 DSA 组使用同一 HTTPS 清单和 Developer ID 验证方式。当前 EdDSA 组额外使用从正式包读出的公钥校验。`feed:org.m0k.transmission:stable` 与 `feed:org.m0k.transmission:beta` 检查旧 HTTP 地址经绑定修正后的正式与 Beta 清单。Jenkins 快照与 2.42 无签名身份的副本作为各自的缺口记录。
-- 结构化发布记录通过 `changelog:org.m0k.transmission:stable`、`changelog:org.m0k.transmission:beta` 检查。在线夜扫与签名 CLI 安装验收结果在接入 PR 中记录。
+- 结构化发布记录通过 `changelog:org.m0k.transmission:stable`、`changelog:org.m0k.transmission:beta` 检查。在下述 VM 中，两个 feed、两个 changelog 及六项完整安装包检查全部通过。安装包核验无警告、无未解析目标、无跳过。
 
 ## 历史与实测
 
@@ -37,3 +37,17 @@
 - 加入发行记录后，4.1.3 和 4.1.5 的原生面板解析出 32 个正式版本。4.1.5 保留了 `Security`、`All Platforms`、`macOS Client` 等分节。签名 4.1.0-beta.5 仍由同一清单检测到 4.1.5。Beta 偏好的发布记录解析出 40 个版本。
 - 接入的生产检测在 2.84 真包中将声明的 HTTP 清单替换为 HTTPS，并从 Sparkle 返回 4.1.5。
 - 历史清单在生产解析器中回放。4.0.6 关闭 Beta 时选中正式版 4.0.6，开启时选中 4.1.0-beta.5。2.84 可跟随 Beta，3.00 与 4.0.5 在同一偏好输入下仍选中正式版。
+
+### macOS 27.2 Apple Silicon VM 验收（2026-12-10）
+
+使用 `8161ebf06` 构建的 Developer ID 签名 Release CLI，更新目标为 4.1.5（14718.1.599）。
+
+| 官网副本 | 检测与安装结果 |
+|---|---|
+| 4.1.4 正式版 | 关闭时与运行中分别完成原地升级。已完成首次设置且没有传输任务的实例通过 `duo restart` 切到新进程（23385 → 23423）。 |
+| 4.1.0-beta.5、4.0.0-beta.3 | 两份公开 Beta 分别在开启 Beta 偏好和旧版按包内版本选轨时识别为 Beta，均升级至正式版 4.1.5。 |
+| 2.84，Intel、旧 HTTP feed | 识别到正式版。无人值守模式保留旧版本，显式确认跨大版本后完成原地升级。 |
+| 2.42，无签名 Team | 显示更新并给出手动路径。尝试安装时因缺少可比对的 Team 而跳过，原副本仍为 2.42。 |
+| Jenkins 10023 | 与公开 Beta 共享版本和构建号。实际扫描识别为 nightly，未提供正式版更新，日志面板为空，安装命令没有替换副本。 |
+
+五次成功安装均下载 11,516,315 字节的完整 DMG。升级后均显示最新，严格签名验证通过，Team 为 `5DPYRBHEAR`，Gatekeeper 确认为公证 Developer ID。对同一份 4.1.4 切换偏好，日志面板分别显示 32 条正式发布和 40 条含 Beta 的发布。4.1.5 正文有 34 条内容，保留 `Security`、`All Platforms` 和 `macOS Client` 等标题。Homebrew 渠道归属由 Core 测试覆盖。

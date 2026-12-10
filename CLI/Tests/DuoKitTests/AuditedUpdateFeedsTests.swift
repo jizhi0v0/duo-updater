@@ -490,6 +490,24 @@ import Testing
         }
     }
 
+    @Test func adGuardMonitorsCurrentTracksAndHistoricalSignedFeeds() throws {
+        let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == "com.adguard.mac.adguard" }
+        let expected = [
+            "sparkle:com.adguard.mac.adguard:stable": "https://static.adtidy.org/mac/release/adguard-release-appcast.xml",
+            "sparkle:com.adguard.mac.adguard:beta": "https://static.adtidy.org/mac/beta/adguard-beta-appcast.xml",
+            "sparkle:com.adguard.mac.adguard:nightly": "https://static.adtidy.org/mac/nightly/adguard-nightly-appcast.xml",
+            "sparkle:com.adguard.mac.adguard:stable:legacy-feed": "https://static.adtidy.org/mac/adguard-release-appcast.xml",
+            "sparkle:com.adguard.mac.adguard:beta:legacy-feed": "https://static.adtidy.org/mac/adguard-beta-appcast.xml",
+            "sparkle:com.adguard.mac.adguard:stable:legacy-adguard-cdn": "https://static.adguard.com/mac/adguard-release-appcast.xml",
+        ]
+        #expect(Set(entries.map(\.recipeID)) == Set(expected.keys))
+        for entry in entries {
+            let feed = try #require(entry.app.sparkleFeedURL)
+            #expect(feed.absoluteString == expected[entry.recipeID])
+            #expect(entry.usesRecordedSparkleKey && entry.app.sparkleEdPublicKey != nil)
+        }
+    }
+
     @Test func onlyofficeUsesSeparateSparkleTargetsForAllThreeInstalledFeedGroups() {
         let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == "asc.onlyoffice.ONLYOFFICE" }
         let expectedFeeds = [

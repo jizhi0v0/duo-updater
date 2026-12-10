@@ -92,12 +92,6 @@ import Foundation
             let remote = try? await github.latestVersion(for: app)
             rows.append(row(id, channel: "stable", remote: remote))
         }
-        let adguard = InstalledApp(name: "Adguard", bundleID: "com.adguard.mac.adguard",
-            shortVersion: "0", buildVersion: "0",
-            path: URL(fileURLWithPath: "/Applications/Adguard.app"), isMASApp: false,
-            sparkleFeedURL: URL(string: "https://static.adtidy.org/mac/release/adguard-release-appcast.xml"))
-        let remote = try? await SparkleAppcastSource().latestVersion(for: adguard)
-        rows.append(row("com.adguard.mac.adguard", channel: "stable", remote: remote))
         emit(["date": ISO8601DateFormatter().string(from: Date()), "packages": rows], to: output)
     }
 

@@ -465,6 +465,10 @@ public enum ChannelBinding {
             return resolver(bundleFeeds, bundleStrings)
         }
         let resolution = bounded.run(key: id, timeout: resolveTimeout) { resolver(bundleFeeds, bundleStrings) }
+        if resolution == nil, bundleURL != nil, id == com_superhighfives_Pika.bundleID.lowercased() {
+            return com_superhighfives_Pika.resolveBundle(
+                feeds: bundleFeeds, strings: bundleStrings, bundleURL: bundleURL, betaUpdates: nil)
+        }
         if resolution == nil, bundleURL != nil, id == xyz_nextalone_nagram_desktop.bundleID {
             // A missing preference permits release discovery. An unread preference
             // could belong to a user following CI, so refuse a public offer.
@@ -630,11 +634,9 @@ public enum ChannelBinding {
             return { feeds, _ in studio_fireball_OneSwitch.resolveCurrent(declaredFeed: feeds["SUFeedURL"]) }
         case com_superhighfives_Pika.bundleID.lowercased():
             return { feeds, strings in
-                let hasBundle = bundleURL != nil || !strings.isEmpty
-                return com_superhighfives_Pika.resolveCurrent(
-                    declaredFeed: feeds["SUFeedURL"],
-                    hasSparklePublicKey: !hasBundle || strings["SUPublicEDKey"]?.isEmpty == false,
-                    installedVersion: strings["CFBundleShortVersionString"])
+                com_superhighfives_Pika.resolveBundle(
+                    feeds: feeds, strings: strings, bundleURL: bundleURL,
+                    betaUpdates: com_superhighfives_Pika.betaPreference())
             }
         case com_fournova_Tower3.bundleID.lowercased():
             return { _, strings in

@@ -6,7 +6,7 @@ enum com_superhighfives_Pika {
     static let betaFeed = URL(string: "https://superhighfives.com/releases/pika/betas")!
 
     static func resolve(
-        betaUpdates: Any?, declaredFeed: URL? = nil, hasSparklePublicKey: Bool = true,
+        betaUpdates: Bool?, declaredFeed: URL? = nil, hasSparklePublicKey: Bool = true,
         installedVersion: String? = nil
     ) -> ResolvedChannel? {
         // The App Store target shares the bundle ID and ships without this key.
@@ -18,18 +18,24 @@ enum com_superhighfives_Pika {
            VersionComparator.compare(installedVersion, "0.0.8-beta1") == .orderedAscending {
             return stable
         }
-        guard let value = betaUpdates as? NSNumber,
-              CFGetTypeID(value) == CFBooleanGetTypeID(), value.boolValue else { return stable }
-        return ResolvedChannel(channel: .beta, feedOverride: betaFeed)
+        guard let betaUpdates else { return ResolvedChannel(channel: .undetermined) }
+        return betaUpdates ? ResolvedChannel(channel: .beta, feedOverride: betaFeed) : stable
     }
 
-    static func resolveCurrent(
-        declaredFeed: URL?, hasSparklePublicKey: Bool, installedVersion: String?
+    static func resolveBundle(
+        feeds: [String: URL], strings: [String: String], bundleURL: URL?, betaUpdates: Bool?
     ) -> ResolvedChannel? {
-        CFPreferencesAppSynchronize(bundleID as CFString)
-        let preference = CFPreferencesCopyAppValue("betaUpdates" as CFString, bundleID as CFString)
-        return resolve(betaUpdates: preference, declaredFeed: declaredFeed,
-                       hasSparklePublicKey: hasSparklePublicKey, installedVersion: installedVersion)
+        let hasBundle = bundleURL != nil || !strings.isEmpty
+        return resolve(betaUpdates: betaUpdates, declaredFeed: feeds["SUFeedURL"],
+                       hasSparklePublicKey: !hasBundle || strings["SUPublicEDKey"]?.isEmpty == false,
+                       installedVersion: strings["CFBundleShortVersionString"])
+    }
+
+    static func betaPreference() -> Bool? {
+        let domain = bundleID as CFString
+        guard CFPreferencesAppSynchronize(domain) else { return nil }
+        // Defaults 4.2.2 reads object(forKey:) as? Bool and defaults to false.
+        return CFPreferencesCopyAppValue("betaUpdates" as CFString, domain) as? Bool ?? false
     }
 
     // History: docs/app-audits/com-superhighfives-Pika.md#历史与实测

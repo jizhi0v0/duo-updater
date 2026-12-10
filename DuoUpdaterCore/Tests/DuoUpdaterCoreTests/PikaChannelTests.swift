@@ -7,13 +7,10 @@ import Testing
         let stable = com_superhighfives_Pika.stableFeed
         let beta = com_superhighfives_Pika.betaFeed
 
-        let offValues: [Any?] = [nil, false, "true", 1]
-        for value in offValues {
-            let resolution = com_superhighfives_Pika.resolve(
-                betaUpdates: value, declaredFeed: stable, installedVersion: "2.1.0-beta1")
-            #expect(resolution?.channel == .stable)
-            #expect(resolution?.feedOverride == stable)
-        }
+        let disabled = com_superhighfives_Pika.resolve(
+            betaUpdates: false, declaredFeed: stable, installedVersion: "2.1.0-beta1")
+        #expect(disabled?.channel == .stable)
+        #expect(disabled?.feedOverride == stable)
 
         let enabled = com_superhighfives_Pika.resolve(
             betaUpdates: true, declaredFeed: stable, installedVersion: "2.1.1")
@@ -42,6 +39,22 @@ import Testing
         let otherFeed = com_superhighfives_Pika.resolve(
             betaUpdates: true, declaredFeed: URL(string: "https://example.com/feed.xml"))
         #expect(otherFeed == nil)
+    }
+
+    @Test func preferenceTimeoutDistinguishesBetaCapableLegacyAndStoreCopies() {
+        let id = com_superhighfives_Pika.bundleID
+        let bounded = BoundedBlockingWork(label: "pika-timeout")
+        bounded.mark(id.lowercased(), stuck: true)
+        func timedOut(_ version: String, hasKey: Bool) -> ResolvedChannel? {
+            var strings = ["CFBundleShortVersionString": version]
+            if hasKey { strings["SUPublicEDKey"] = "key" }
+            return ChannelBinding.resolve(bundleID: id, bundleStrings: strings,
+                                          bundleURL: URL(fileURLWithPath: "/Applications/Pika.app"),
+                                          bounded: bounded)
+        }
+        #expect(timedOut("0.0.8-beta1", hasKey: true)?.channel == .undetermined)
+        #expect(timedOut("0.0.7", hasKey: true)?.channel == .stable)
+        #expect(timedOut("2.1.1", hasKey: false) == nil)
     }
 
     @Test func changelogFiltersPrereleasesOnStableAndRetainsTheirHeadingsOnBeta() throws {

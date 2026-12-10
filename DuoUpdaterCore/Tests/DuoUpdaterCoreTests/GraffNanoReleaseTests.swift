@@ -26,7 +26,7 @@ struct GraffNanoReleaseTests {
             [
               {"tag_name":"v0.302.74.98","draft":false,"prerelease":false,"assets":[{"name":"graff-aarch64-macos.tar.gz"}]},
               {"tag_name":"v0.302.74.100-beta.267.1","draft":false,"prerelease":true,"assets":[{"name":"graff-aarch64-macos.tar.gz"}]},
-              {"tag_name":"v0.302.74.99","draft":false,"prerelease":false,"assets":[{"name":"graff-aarch64-macos.tar.gz"}]},
+              {"tag_name":"v0.302.74.101","draft":false,"prerelease":false,"assets":[{"name":"graff-aarch64-macos.tar.gz"}]},
               {"tag_name":"v0.302.74.101-beta.268.1","draft":false,"prerelease":false,"assets":[{"name":"graff-aarch64-macos.tar.gz"}]}
             ]
             """#.utf8)
@@ -59,9 +59,7 @@ struct GraffNanoReleaseTests {
 
     @Test func nanoRequiresTheMacArtifact() async throws {
         let release = ZigRelease(tool: .nano, fetch: { url, _, _, _ in
-            if url.lastPathComponent == "latest" {
-                return Data(#"{"tag_name":"v0.3.83","draft":false,"prerelease":false,"assets":[]}"#.utf8)
-            }
+            #expect(url.lastPathComponent == "releases")
             return Data(#"""
             [
               {"tag_name":"v0.3.83","draft":false,"prerelease":false,"body":"- iOS SDK updates","assets":[]},

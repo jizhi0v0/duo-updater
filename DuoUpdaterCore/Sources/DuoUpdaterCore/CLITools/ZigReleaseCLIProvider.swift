@@ -418,13 +418,17 @@ struct ZigRelease: Sendable {
     }
 
     func latest(channel: ReleaseChannel = .stable) async throws -> Published {
-        if channel == .stable {
-            // These publishers select their stable version through GitHub's latest endpoint.
+        if channel == .stable, tool != .nano {
+            // Graff and nui publish the stable CLI through GitHub's latest endpoint.
             let data = try await fetch(api.appendingPathComponent("latest"), .versionCheck, false, 2 * 1024 * 1024)
             guard let release = try? JSONDecoder().decode(GitHubRelease.self, from: data),
-                  accepts(release, channel: channel) else { throw Failure.invalidRelease }
-            if tool == .nui || asset(in: release) != nil { return published(release) }
+                  accepts(release, channel: channel),
+                  tool == .nui || asset(in: release) != nil
+            else { throw Failure.invalidRelease }
+            return published(release)
         }
+        // Nano's repository also publishes Flint and iOS SDKs. Select the
+        // highest eligible version of the Nano artifact across the releases.
         let pageSize = 100
         var page = 1
         var best: GitHubRelease?

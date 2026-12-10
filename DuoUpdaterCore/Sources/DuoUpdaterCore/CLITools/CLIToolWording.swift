@@ -130,14 +130,14 @@ public enum CLIToolWording {
         }
     }
 
-    /// Why `status` has no one-click, with what its own tool's payload adds: the
-    /// version Junie staged, the Node a newer npm release needs, which row of the
-    /// Rust group, where an npm package came from. Every other case is the
-    /// tool-wide wording above.
     static var graffCompanionUpdate: String {
         String(localized: "Use CodeGraff’s updater to update graff and nanocua together.")
     }
 
+    /// Why `status` has no one-click, with what its own tool's payload adds: the
+    /// version Junie staged, the Node a newer npm release needs, which row of the
+    /// Rust group, where an npm package came from. Every other case is the
+    /// tool-wide wording above.
     public static func reason(_ withheld: CLIToolWithheld, of status: CLIToolStatus) -> String {
         let quarantined = String(localized: "Quarantined, so not run")
         switch (withheld, status.detail) {

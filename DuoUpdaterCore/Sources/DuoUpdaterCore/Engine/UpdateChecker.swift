@@ -469,6 +469,7 @@ public struct UpdateChecker: Sendable {
         }
 
         var brewAnswer: UpdateResult?
+        var sourceApp = app
         // A refusal recorded against this same copy: what it covers is skipped.
         var heldRefusal: BrewFallbackPolicy.SigningRefusal?
         // Read once, and only for a brew copy that may check other sources.
@@ -500,7 +501,7 @@ public struct UpdateChecker: Sendable {
                 continue
             }
             do {
-                guard var remote = try await source.latestVersion(for: app) else {
+                guard var remote = try await source.latestVersion(for: sourceApp) else {
                     Log.check.debug("\(label, privacy: .public): \(source.name, privacy: .public) miss")
                     continue  // source doesn't apply; try the next one
                 }
@@ -571,6 +572,7 @@ public struct UpdateChecker: Sendable {
                            refusal.team == BrewFallbackPolicy.signingStamp(team: await installedTeamOnce()) {
                             heldRefusal = refusal
                         }
+                        sourceApp = app.followingCaskChannel(result.homebrewSourceIdentifier, proven: await channelStore?.channel(for: app))
                         brewAnswer = result
                         continue
                     }
@@ -592,6 +594,7 @@ public struct UpdateChecker: Sendable {
                    refusal.team == BrewFallbackPolicy.signingStamp(team: await installedTeamOnce()) {
                     heldRefusal = refusal
                 }
+                sourceApp = app.followingCaskChannel(unversioned.cask, proven: await channelStore?.channel(for: app))
                 brewAnswer = result
                 continue
             } catch let unsupported as HomebrewInstaller.UnsupportedPrefix {

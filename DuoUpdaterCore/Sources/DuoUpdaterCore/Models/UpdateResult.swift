@@ -640,7 +640,7 @@ extension UpdateResult {
     /// check would silently repaint a Beta row as Stable), then the bundle's own
     /// signals.
     public var effectiveReleaseChannel: ReleaseChannel {
-        remote?.releaseChannel ?? provenChannel ?? app.releaseChannel
+        remote?.releaseChannel ?? provenChannel ?? app.followingCaskChannel(homebrewSourceIdentifier).releaseChannel
     }
 
     /// Move this row onto a freshly-scanned copy at the same path.

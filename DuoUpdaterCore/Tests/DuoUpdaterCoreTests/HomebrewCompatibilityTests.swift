@@ -74,6 +74,47 @@ struct HomebrewCompatibilityTests {
         return HomebrewCaskCatalog(testIndex: try HomebrewCaskCatalog.index(fromCatalogJSON: data))
     }
 
+    @Test func officialUnversionedChannelUsesTheInstalledOwnerForFallback() async throws {
+        let (root, app) = try Self.fixture(token: "example@nightly")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let json = #"[{"token":"example@nightly","version":"latest","artifacts":[{"app":["Example.app"]}]}]"#
+        let source = HomebrewCaskSource(
+            catalog: HomebrewCaskCatalog(testIndex: try HomebrewCaskCatalog.index(fromCatalogJSON: Data(json.utf8))),
+            inventory: BrewLocalInventory(caskroomPaths: [root.appendingPathComponent("Caskroom").path]))
+        let downstream = StableSource()
+        for allowed in [false, true] {
+            let result = await UpdateChecker(
+                sources: [source, downstream], brewFallback: BrewFallbackPolicy(checksOtherSourcesByDefault: allowed)
+            ).check(app)
+            #expect(result.homebrewSourceIdentifier == "example@nightly")
+            #expect(result.effectiveReleaseChannel == .nightly)
+            #expect(!result.hasUpdate)
+            #expect(await downstream.channels == (allowed ? [.nightly] : []))
+        }
+    }
+
+    private actor StableSource: UpdateSource {
+        let name = "Stable"
+        var channels: [ReleaseChannel] = []
+        func latestVersion(for app: InstalledApp) async throws -> RemoteVersion? {
+            channels.append(app.releaseChannel)
+            guard app.releaseChannel == .stable else { return nil }
+            return RemoteVersion(shortVersion: "2.0", version: nil, downloadURL: nil, sourceName: name)
+        }
+    }
+
+    @Test func caskSuffixOnlyFillsAnUnidentifiedChannel() {
+        let path = URL(fileURLWithPath: "/Applications/Example.app")
+        let plain = Self.app(path: path)
+        #expect(plain.followingCaskChannel("example@11").releaseChannel == .stable)
+        #expect(plain.followingCaskChannel("third/party/example@nightly").releaseChannel == .stable)
+        for channel in [ReleaseChannel.stable, .beta] {
+            let selected = InstalledApp(name: "Example", bundleID: nil, shortVersion: "1", buildVersion: nil,
+                path: path, isMASApp: false, sparkleFeedURL: nil, releaseChannel: channel, channelIsAuthoritative: true)
+            #expect(selected.followingCaskChannel("example@nightly").releaseChannel == channel)
+        }
+    }
+
     @Test func oldTokenMatchesOnlyTheExactOfficialCopy() async throws {
         let (root, app) = try Self.fixture(token: "old-example")
         defer { try? FileManager.default.removeItem(at: root) }

@@ -361,8 +361,7 @@ public actor HomebrewCaskCatalog {
         try await loadedIndex().allByBundleID[bundleID.lowercased()] ?? []
     }
 
-    /// The cask with this token, if the catalog lists it (a disabled cask or one
-    /// versioned `latest` is left out, as from the other two keys).
+    /// Includes unversioned casks for exact installed-owner lookups.
     public func entry(forToken token: String) async throws -> CaskEntry? {
         try await loadedIndex().byToken[token.lowercased()]
     }
@@ -474,7 +473,6 @@ public actor HomebrewCaskCatalog {
             guard
                 let token = cask["token"] as? String,
                 let version = cask["version"] as? String,
-                version != "latest",
                 // A disabled cask is one brew will not update: `brew upgrade`
                 // skips every one, and `brew install --cask --force` (our
                 // one-click) raises on it — unless the cask is also deprecated,
@@ -503,6 +501,9 @@ public actor HomebrewCaskCatalog {
                 architectures: architectures(dependsOn: cask["depends_on"])
             )
 
+            byToken[token.lowercased()] = entry
+            guard version != "latest" else { continue }
+
             // Both keys keep every declaring cask, in catalog order. Keeping the
             // alternatives instead of dropping all but the first is what lets
             // `HomebrewCaskSource` resolve the cask that is actually *installed*,
@@ -515,7 +516,6 @@ public actor HomebrewCaskCatalog {
             for bundleID in ids {
                 allByBundle[bundleID.lowercased(), default: []].append(entry)
             }
-            byToken[token.lowercased()] = entry
         }
         // Canonical tokens win over historical aliases if the API ever contains
         // both; never let catalog order reassign an active token to another cask.

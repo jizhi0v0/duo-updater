@@ -230,7 +230,24 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
     /// recipe that targets the SAME channel — so a stable-channel recipe can
     /// never overwrite a Canary/Beta install that happens to share a bundle id.
     /// Defaults to `.stable`, the channel every current recipe targets.
-    public let releaseChannel: ReleaseChannel
+    public private(set) var releaseChannel: ReleaseChannel
+
+    /// A known channel suffix on the official owner fills a gap in the scan.
+    /// Qualified third-party tokens and numeric version lines supply no channel.
+    func followingCaskChannel(_ token: String?, proven: ReleaseChannel? = nil) -> Self {
+        guard releaseChannel == .stable, !channelIsAuthoritative,
+              let token, !token.contains("/"), let separator = token.lastIndex(of: "@"),
+              let channel = ReleaseChannel(rawValue: String(token[token.index(after: separator)...]))
+        else { return self }
+        switch channel {
+        case .alpha, .beta, .canary, .dev, .nightly, .preview, .rc, .esr:
+            var copy = self
+            copy.releaseChannel = proven ?? channel
+            return copy
+        default:
+            return self
+        }
+    }
 
     /// True when `releaseChannel` came from reading the app's own channel
     /// preference (see `ChannelBinding`) rather than being inferred. When set,

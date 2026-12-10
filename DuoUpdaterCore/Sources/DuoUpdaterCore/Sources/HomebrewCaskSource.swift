@@ -145,6 +145,9 @@ public actor HomebrewCaskSource: UpdateSource {
         let installedToken = owner?.token
             ?? ([entry.token] + entry.oldTokens).first { inventory.isOfficialCandidate(caskToken: $0) }
             ?? entry.token
+        if entry.version == "latest" {
+            throw ThirdPartyCaskSource.Unversioned(cask: entry.token, selfUpdating: entry.autoUpdates)
+        }
         let recorded = inventory.installedVersion(caskToken: installedToken, brewPrefix: owner?.brewPrefix)
         // A receipt lists every app a package wrote, helpers included, and a
         // helper's version need not follow the cask's: one below the version

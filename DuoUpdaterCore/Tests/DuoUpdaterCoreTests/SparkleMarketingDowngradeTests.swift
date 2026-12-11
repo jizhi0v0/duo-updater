@@ -45,6 +45,13 @@ struct SparkleMarketingDowngradeTests {
                                                   remote: offer) == nil)
     }
 
+    @Test func installReadbackRecognizesANewerNumberedNightly() {
+        let offer = RemoteVersion(shortVersion: "2.20 Nightly 9", version: "2625",
+                                  marketingMatchesBundle: true, downloadURL: nil, sourceName: "Sparkle")
+        #expect(UpdateChecker.reachedInstallTarget(installed: cotEditor(short: "2.20 Nightly 10", build: "2626"),
+                                                  remote: offer) == true)
+    }
+
     /// CotEditor's own items, verbatim in every field the selection reads.
     fileprivate static let cotEditorFeed = """
     <?xml version="1.0" encoding="utf-8"?>

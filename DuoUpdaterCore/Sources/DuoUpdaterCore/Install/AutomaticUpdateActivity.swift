@@ -35,7 +35,8 @@ public struct AutomaticUpdateActivity: Identifiable, Sendable {
         var passOf: [String: String] = [:]
 
         for event in events.sorted(by: { $0.date < $1.date }) {
-            guard let row = AutomaticUpdateDiagnostics.fields(event) else { continue }
+            guard var row = AutomaticUpdateDiagnostics.fields(event) else { continue }
+            if row["status"] == "offerConfirmed" { row["status"] = "started" }
             let passID = row["passID"] ?? ""
             if row["status"] == "diagnostics" {
                 let raw = row["diagnostics"] ?? "[]"

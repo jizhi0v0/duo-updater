@@ -5890,6 +5890,7 @@ final class AppListModel {
             automaticInstallVersions[id] = (
                 from: result.app.versionSide.text(withBuild: true),
                 to: Self.automaticOfferVersion(result.remote) ?? "", attemptedOffer: result.remote)
+            await Self.recordConfirmedAutomaticOffer?(result)
             guard automaticUpdatesAllowed, canAutoInstall(result),
                   UpdatePolicy.installConfirmation(for: result) == nil,
                   AutomaticInstall.supports(InstallCoordinator.route(for: result, requiresInstaller: requiresInstaller(result)),
@@ -10888,13 +10889,15 @@ final class AppListModel {
     // Attempt-local versions, refreshed by the pre-install recheck and the
     // successful disk readback. Only the automatic caller owns these entries.
     private var automaticInstallVersions: [String: (from: String, to: String, attemptedOffer: RemoteVersion?)] = [:]
+    @TaskLocal private static var recordConfirmedAutomaticOffer: (@MainActor @Sendable (UpdateResult) async -> Void)?
 
     private static func automaticOfferVersion(_ remote: RemoteVersion?) -> String? {
-        guard let remote, !remote.versionSide.isEmpty else { return nil }
+        guard let remote else { return nil }
+        guard let build = remote.version else { return remote.displayVersion }
         let marketing = remote.shortVersion.map {
-            UpdateResult.droppingTrailingBuild($0, build: remote.version, allowUnspaced: true)
+            UpdateResult.droppingTrailingBuild($0, build: build, allowUnspaced: true)
         }
-        return VersionSide(marketing: marketing, build: remote.version).text(withBuild: true)
+        return VersionSide(marketing: marketing, build: build).text(withBuild: true)
     }
 
     private func recordAutomaticInstallFailure(
@@ -11039,6 +11042,7 @@ final class AppListModel {
                 }
             }
             let failureAttempt = AutomaticUpdateFailurePolicy.Attempt()
+            let selectedCorrelation = correlation
             let outcome = await AutomaticUpdateFailurePolicy.$attempt.withValue(failureAttempt) {
                 await AutomaticInstall.$diagnostic.withValue(capture) {
                     await AutomaticInstall.$active.withValue(true) {
@@ -11058,7 +11062,19 @@ final class AppListModel {
                                 }) {
                                     // Follow KeepBackups; the one-off override is only for
                                     // an explicit “Back Up & Update” action.
-                                    await install(result, notify: false)
+                                    await Self.$recordConfirmedAutomaticOffer.withValue({ @MainActor [weak self] confirmed in
+                                        guard let attempted = Self.automaticOfferVersion(confirmed.remote),
+                                              attempted != offered else { return }
+                                        let prior = history.predecessor(appID: confirmed.id, version: attempted)
+                                        var confirmation = selectedCorrelation
+                                        confirmation["offeredVersion"] = attempted
+                                        confirmation["chainID"] = prior?["chainID"] ?? attemptID
+                                        confirmation["retryOf"] = prior?["attemptID"] ?? ""
+                                        await self?.recordAutomaticUpdate(confirmed, status: "offerConfirmed",
+                                                                          correlation: confirmation)
+                                    }) {
+                                        await install(result, notify: false)
+                                    }
                                 }
                             }
                         }

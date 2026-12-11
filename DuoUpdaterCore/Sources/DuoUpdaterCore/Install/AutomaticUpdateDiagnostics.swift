@@ -137,9 +137,9 @@ public final class AutomaticUpdateDiagnostics: @unchecked Sendable {
 
         public init(_ events: [DuoEvent]) {
             var open: [String: Set<String>] = [:]
-            // The start names the selected offer. The outcome can name the
-            // observed disk version and separately report a changed offer from
-            // the preflight. Index the attempt by the offer it actually tried.
+            // The start names the selected offer. A preflight confirmation or
+            // the final outcome can identify the offer the installer actually
+            // tried. The outcome can separately report the disk version.
             let rows = events.sorted(by: { $0.date < $1.date }).compactMap(AutomaticUpdateDiagnostics.fields)
             var offerKeys: [String: String] = [:]
             for row in rows {
@@ -155,7 +155,7 @@ public final class AutomaticUpdateDiagnostics: @unchecked Sendable {
                 latest[key] = row
                 latestByApp[appID] = row
                 switch row["status"] {
-                case "started": open[key, default: []].insert(attemptID)
+                case "started", "offerConfirmed": open[key, default: []].insert(attemptID)
                 case "installed":
                     open[key] = nil
                     troubled.remove(key)

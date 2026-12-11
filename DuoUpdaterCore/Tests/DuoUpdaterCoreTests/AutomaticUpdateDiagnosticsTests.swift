@@ -143,9 +143,14 @@ struct AutomaticUpdateDiagnosticsTests {
     @Test func aRecheckedOfferRecordsTheFailureAgainstTheAttemptedBuild() throws {
         let started = try event(["appID": "a", "toVersion": "2.8.0 (63)", "status": "started",
             "attemptID": "1"], at: Date(timeIntervalSince1970: 10))
+        let confirmed = try event(["appID": "a", "toVersion": "2.8.0 (64)", "offeredVersion": "2.8.0 (64)",
+            "status": "offerConfirmed", "attemptID": "1"], at: Date(timeIntervalSince1970: 11))
+        let interrupted = AutomaticUpdateDiagnostics.History([started, confirmed])
+        #expect(!interrupted.recovers(appID: "a", version: "2.8.0 (63)"))
+        #expect(interrupted.recovers(appID: "a", version: "2.8.0 (64)"))
         let failed = try event(["appID": "a", "toVersion": "2.8.0 (64)", "offeredVersion": "2.8.0 (64)",
-            "status": "notInstalled", "attemptID": "1"], at: Date(timeIntervalSince1970: 11))
-        let history = AutomaticUpdateDiagnostics.History([started, failed])
+            "status": "notInstalled", "attemptID": "1"], at: Date(timeIntervalSince1970: 12))
+        let history = AutomaticUpdateDiagnostics.History([started, confirmed, failed])
         #expect(history.predecessor(appID: "a", version: "2.8.0 (63)") == nil)
         #expect(!history.recovers(appID: "a", version: "2.8.0 (63)"))
         #expect(history.recovers(appID: "a", version: "2.8.0 (64)"))

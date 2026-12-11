@@ -1125,7 +1125,7 @@ public struct UpdateChecker: Sendable {
         if actual == expected { return .orderedSame }
         // Space-separated release qualifiers are ordered by the tokenizer.
         // Other spaced labels can contain dates or hashes with no version order.
-        let spacedVersion = #/[vV]?[0-9]+(?:\.[0-9]+)* +(alpha|beta|rc|release)(?:[ .-]?[0-9]+)?/#.ignoresCase()
+        let spacedVersion = #/[vV]?[0-9]+(?:\.[0-9]+)* +(alpha|beta|rc|release|nightly)(?:[ .-]?[0-9]+)?/#.ignoresCase()
         guard VersionComparator.comparableMarketingVersion(actual) != nil || actual.wholeMatch(of: spacedVersion) != nil,
               VersionComparator.comparableMarketingVersion(expected) != nil || expected.wholeMatch(of: spacedVersion) != nil
         else { return nil }

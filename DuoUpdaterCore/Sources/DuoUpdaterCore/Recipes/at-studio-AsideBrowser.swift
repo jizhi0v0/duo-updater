@@ -61,7 +61,8 @@ enum at_studio_AsideBrowser {
             headingPattern: #"<h[23]\b[^>]*>(?<heading>.*?)(?=<a\b|</h[23]>)"#,
             minimumAppVersion: "2"),
 
-        // The Mintlify archive covers 1.x and serves the page as Markdown.
+        // The Mintlify Markdown archive mixes 1.x and 2.x entries. Match only
+        // 1.x headings here; the changelog index above serves 2.x.
         //
         // ONE page for every platform, and entries are not marked with one. An entry
         // can therefore be newer than anything the Mac has been offered: when checked
@@ -86,7 +87,7 @@ enum at_studio_AsideBrowser {
             bundleID: "at.studio.AsideBrowser",
             source: URL(string: "https://docs.aside.com/changelog/native.md")!,
             entryPattern:
-                #"(?m)^## v?(?<version>[0-9]+(?:\.[0-9]+){3})[ \t]*\n\s*"#
+                #"(?m)^## v?(?<version>1(?:\.[0-9]+){3})[ \t]*\n\s*"#
                 + #"(?:(?<date>(?:January|February|March|April|May|June|July|August|September|October|November|December) [0-9]{1,2}, [0-9]{4})[ \t]*\n)?"#
                 + #"(?<body>.*?)(?=\n## |\z)"#,
             itemPatterns: [

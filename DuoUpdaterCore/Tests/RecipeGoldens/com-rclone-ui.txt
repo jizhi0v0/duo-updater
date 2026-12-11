@@ -7,14 +7,14 @@ probes = Array(count: 0)
 
 changelogs = Array(count: 0)
 
-githubRules = Array(count: 1)
+githubRules = Array(count: 2)
 githubRules[0] = struct GitHubReleaseRule
 githubRules[0].bundleID = "com.rclone.ui"
 githubRules[0].owner = "rclone"
 githubRules[0].repo = "rclone-ui"
 githubRules[0].usePrereleases = false
 githubRules[0].listPageSize = 20
-githubRules[0].versionPattern = "^v([0-9]+(?:\\.[0-9]+)+)$"
+githubRules[0].versionPattern = "^v(3(?:\\.[0-9]+)+)$"
 githubRules[0].candidateScope = .newest
 githubRules[0].probesNewestFirst = true
 githubRules[0].installedTagPrefix = nil
@@ -24,9 +24,28 @@ githubRules[0].installerKind? = .dmg
 githubRules[0].installTrust = .developerID
 githubRules[0].variant = nil
 githubRules[0].architectureRequirement = nil
-githubRules[0].tagRefPrefix = nil
+githubRules[0].tagRefPrefix? = "v3."
 githubRules[0].installedExecutableMarker = nil
 githubRules[0].assetVersionPattern = nil
+githubRules[1] = struct GitHubReleaseRule
+githubRules[1].bundleID = "org.rclone.ui"
+githubRules[1].owner = "rclone"
+githubRules[1].repo = "rclone-ui"
+githubRules[1].usePrereleases = false
+githubRules[1].listPageSize = 20
+githubRules[1].versionPattern = "^v((?:[4-9]|[1-9][0-9]+)(?:\\.[0-9]+)+)$"
+githubRules[1].candidateScope = .newest
+githubRules[1].probesNewestFirst = true
+githubRules[1].installedTagPrefix = nil
+githubRules[1].channel = .stable
+githubRules[1].installAssetPattern? = "^Rclone-UI-macos-arm64\\.dmg$"
+githubRules[1].installerKind? = .dmg
+githubRules[1].installTrust = .developerID
+githubRules[1].variant? = "v4"
+githubRules[1].architectureRequirement = nil
+githubRules[1].tagRefPrefix = nil
+githubRules[1].installedExecutableMarker = nil
+githubRules[1].assetVersionPattern = nil
 
 appStoreCases = Array(count: 0)
 

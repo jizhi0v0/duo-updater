@@ -298,6 +298,9 @@ struct GitHubAssetSelectionTests {
          ["Flycut.1.9.6.zip", "Flycut.dmg"],
          "zip-era releases (1.8 ... 1.9.6, one zip each) and the release.yml era (one Flycut.dmg); "
              + "one asset per release, so the branches select between tags and never within one"),
+        (#"^Godot_v[0-9.]+-stable_macos\.(?:universal|arm64)\.zip$"#,
+         ["Godot_v4.7.2-stable_macos.universal.zip", "Godot_v4.8-stable_macos.arm64.zip"],
+         "Godot 4.8 splits the macOS archives by architecture. Each release has one matching standard editor ZIP"),
         (#"^(?:Etcher|balenaEtcher)-[0-9.]+-arm64\.dmg$"#,
          ["balenaEtcher-2.1.9-arm64.dmg", "Etcher-2.1.12-arm64.dmg"],
          "2.1.12 renamed the arm64 DMG. Each tag has only one arm64 DMG"),

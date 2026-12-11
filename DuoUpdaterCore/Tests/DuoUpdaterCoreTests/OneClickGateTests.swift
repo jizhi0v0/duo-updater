@@ -69,6 +69,29 @@ struct OneClickGateTests {
             isMASApp: false, sparkleFeedURL: nil, releaseChannel: .stable)
     }
 
+    @Test func godotStandardUpdateWithholdsTheDotNetEdition() throws {
+        let bundleID = "org.godotengine.godot"
+        let standard = app(bundleID, "4.7.2", at: try bundle(nil))
+        let dotNet = app(bundleID, "4.7.2", at: try bundle(nil))
+        let resource = dotNet.path.appendingPathComponent("Contents/Resources/GodotSharp")
+        try FileManager.default.createDirectory(at: resource, withIntermediateDirectories: false)
+        let github = remote(package: "Godot_v4.8-stable_macos.arm64.zip")
+
+        #expect(OneClickGateRegistry.withholding(standard, offering: github) == nil)
+        #expect(OneClickGateRegistry.withholding(dotNet, offering: github) != nil)
+        #expect(OneClickGateRegistry.mutablePathRefusal(for: dotNet, offering: github) != nil)
+
+        let brew = remote(source: "Homebrew", package: "godot")
+        let brewDotNet = remote(source: "Homebrew", package: "godot-mono")
+        let brew3 = remote(source: "Homebrew", package: "godot@3")
+        #expect(OneClickGateRegistry.withholding(standard, offering: brew) == nil)
+        #expect(OneClickGateRegistry.withholding(standard, offering: brew3) == nil)
+        #expect(OneClickGateRegistry.withholding(dotNet, offering: brew3) != nil)
+        #expect(OneClickGateRegistry.withholding(dotNet, offering: brewDotNet) == nil)
+        #expect(OneClickGateRegistry.withholding(dotNet, offering: brew) != nil)
+        #expect(OneClickGateRegistry.withholding(standard, offering: brewDotNet) != nil)
+    }
+
     @Test func dingTalkPackageOnlyUpdatesItsCanonicalDestination() {
         let canonical = app("com.alibaba.DingTalkMac", "9.0.5",
                             at: URL(fileURLWithPath: "/Applications/DingTalk.app"))
@@ -115,7 +138,7 @@ struct OneClickGateTests {
                 "co.zeit.hyper", "com.bilingify.readest", "io.masscode.app", "netdcy.FlowVision", "org.ferdium.ferdium-app", "io.museeks.app", "com.rambox",
                 "com.mucommander.muCommander", "com.bitwarden.desktop", "net.xmind.vana.app", "studio.fireball.OneSwitch",
                 "com.panic.Transmit", "com.jinghaoshe.qspace.pro", "com.github.wox", "com.alibaba.DingTalkMac",
-                "com.syntevo.smartgit"])
+                "com.syntevo.smartgit", "org.godotengine.godot"])
     }
 
     @Test func woxPortableDataKeepsOneClickOffEvenWhenItAppearsDuringDownload() throws {
@@ -459,7 +482,7 @@ struct OneClickGateTests {
         let vendorSources = ["GitHub", "Vendor", ElectronManifestSource.sourceName, MyGoUpdateSource.sourceName]
         let sources = vendorSources + ["Homebrew", "App Store", XcodeReleasesSource.sourceName, "Sparkle", "Unknown"]
         let exceptions = Self.offeringsWithoutAPackageCheck.union(
-            ["Homebrew:alfred", "Homebrew:alfred@prerelease"])
+            ["Homebrew:alfred", "Homebrew:alfred@prerelease", "Homebrew:godot", "Homebrew:godot-mono", "Homebrew:godot@3"])
         var named: Set<String> = []
         for gate in OneClickGateRegistry.gates {
             guard let offering = gate.offering else { continue }

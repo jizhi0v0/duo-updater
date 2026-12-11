@@ -93,6 +93,24 @@ June 24, 2026
         return try #require(ChangelogExtractor.extract(from: asideChangelogFixture, using: recipe))
     }
 
+    @Test func aside1ArchiveSkipsTheAside2Heading() throws {
+        let recipe = try #require(ChangelogRecipeRegistry.recipe(
+            forBundleID: "at.studio.AsideBrowser", version: "1.0.1125.1"))
+        // The current archive starts with these notes before the retained 1.x entries.
+        let aside2Entry = """
+        ## v2.0.2650.118
+
+        ### Performance and memory
+
+        - Reduced extra work when starting Aside, switching tabs, and opening or closing the sidebar.
+        """
+        let archive = aside2Entry + "\n\n" + asideChangelogFixture
+        let changelog = try #require(ChangelogExtractor.extract(from: archive, using: recipe))
+        #expect(changelog.entries.map(\.version) == [
+            "1.0.914.1", "1.0.910.1", "1.0.713.3", "1.0.626.1", "1.0.624.1",
+        ])
+    }
+
     @Test func anOfferedAside2UsesTheOfficialReleaseArticle() throws {
         let bundleID = "at.studio.AsideBrowser"
         let installed = InstalledApp(

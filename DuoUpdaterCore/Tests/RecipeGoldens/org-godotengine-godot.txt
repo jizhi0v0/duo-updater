@@ -19,7 +19,7 @@ githubRules[0].candidateScope = .newest
 githubRules[0].probesNewestFirst = true
 githubRules[0].installedTagPrefix = nil
 githubRules[0].channel = .stable
-githubRules[0].installAssetPattern? = "^Godot_v[0-9.]+-stable_macos\\.universal\\.zip$"
+githubRules[0].installAssetPattern? = "^Godot_v[0-9.]+-stable_macos\\.(?:universal|arm64)\\.zip$"
 githubRules[0].installerKind? = .zip
 githubRules[0].installTrust = .developerID
 githubRules[0].variant = nil
@@ -44,7 +44,21 @@ loginWalls = Dictionary(count: 0)
 
 changelogPages = Dictionary(count: 0)
 
-oneClickGates = Array(count: 0)
+oneClickGates = Array(count: 2)
+oneClickGates[0] = struct OneClickGate
+oneClickGates[0].bundleID = "org.godotengine.godot"
+oneClickGates[0].requirement = .bundleResource(path:present:)
+oneClickGates[0].requirement.path = "Contents/Resources/GodotSharp"
+oneClickGates[0].requirement.present = false
+oneClickGates[0].reason = "this update is for the standard Godot editor; download the .NET editor from the release page"
+oneClickGates[0].offering? = "^(?:GitHub:Godot_v[0-9.]+-stable_macos\\.(?:universal|arm64)\\.zip|Homebrew:(?:godot|godot@3))$"
+oneClickGates[1] = struct OneClickGate
+oneClickGates[1].bundleID = "org.godotengine.godot"
+oneClickGates[1].requirement = .bundleResource(path:present:)
+oneClickGates[1].requirement.path = "Contents/Resources/GodotSharp"
+oneClickGates[1].requirement.present = true
+oneClickGates[1].reason = "this update is for the Godot .NET editor; download the standard editor from the release page"
+oneClickGates[1].offering? = "^Homebrew:godot-mono$"
 
 loginItemAgentRestarts = Dictionary(count: 0)
 

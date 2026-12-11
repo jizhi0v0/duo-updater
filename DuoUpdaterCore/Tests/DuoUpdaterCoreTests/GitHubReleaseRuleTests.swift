@@ -738,10 +738,25 @@ private func matches(
     // A .0 release tags as `4.7-stable`; two components is still a valid version.
     #expect(extract("4.7-stable", "org.godotengine.godot") == "4.7")
     #expect(matches("Godot_v4.7.1-stable_macos.universal.zip", "org.godotengine.godot"))
+    #expect(matches("Godot_v4.8-stable_macos.arm64.zip", "org.godotengine.godot"))
+    #expect(!matches("Godot_v4.8-stable_macos.x86_64.zip", "org.godotengine.godot"))
+    #expect(!matches("Godot_v4.8-stable_mono_macos.arm64.zip", "org.godotengine.godot"))
     // The Mono/.NET build shares the bundle id — installing it over a plain install
     // would switch the user's editor flavour.
     #expect(!matches("Godot_v4.7.1-stable_mono_macos.universal.zip", "org.godotengine.godot"))
     #expect(!matches("Godot_v4.7.1-stable_linux.arm64.zip", "org.godotengine.godot"))
+}
+
+@Test func rcloneUIRulesKeepTheTwoBundleIDsOnSeparateReleases() {
+    #expect(rule("com.rclone.ui").tagRefPrefix == "v3.")
+    #expect(extract("v3.7.7", "com.rclone.ui") == "3.7.7")
+    #expect(extract("v4.0.0", "com.rclone.ui") == nil)
+    #expect(extract("v3.7.7", "org.rclone.ui") == nil)
+    #expect(extract("v4.0.0", "org.rclone.ui") == "4.0.0")
+    #expect(matches("Rclone.UI_aarch64.dmg", "com.rclone.ui"))
+    #expect(matches("Rclone-UI-macos-arm64.dmg", "org.rclone.ui"))
+    #expect(!matches("Rclone-UI-macos-x64.dmg", "org.rclone.ui"))
+    #expect(!matches("Rclone-UI-macos-arm64.app.tar.gz", "org.rclone.ui"))
 }
 
 /// A respun KeePassXC release keeps both the original and the respun dmg, so the

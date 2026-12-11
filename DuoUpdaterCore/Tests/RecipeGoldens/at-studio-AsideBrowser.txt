@@ -76,7 +76,7 @@ changelogs[1].source = URL("https://docs.aside.com/changelog/native.md")
 changelogs[1].sourceTemplate = nil
 changelogs[1].versionFromTemplate = false
 changelogs[1].mode = .html
-changelogs[1].entryPattern = "(?m)^## v?(?<version>[0-9]+(?:\\.[0-9]+){3})[ \\t]*\\n\\s*(?:(?<date>(?:January|February|March|April|May|June|July|August|September|October|November|December) [0-9]{1,2}, [0-9]{4})[ \\t]*\\n)?(?<body>.*?)(?=\\n## |\\z)"
+changelogs[1].entryPattern = "(?m)^## v?(?<version>1(?:\\.[0-9]+){3})[ \\t]*\\n\\s*(?:(?<date>(?:January|February|March|April|May|June|July|August|September|October|November|December) [0-9]{1,2}, [0-9]{4})[ \\t]*\\n)?(?<body>.*?)(?=\\n## |\\z)"
 changelogs[1].itemPatterns = Array(count: 1)
 changelogs[1].itemPatterns[0] = "(?m)^[ \\t]*(?:[*-][ \\t]+)?(?<item>[^\\s#`>][^\\n]*?)[ \\t]*$"
 changelogs[1].stripTags = false

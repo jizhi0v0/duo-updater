@@ -171,6 +171,8 @@ struct RecipeCodableTests {
                     (.woxDataOutsideBundle, #"{"kind":"woxDataOutsideBundle"}"#),
                     (.vendorBundleExecutable(path: "Contents/bin/git"),
                      #"{"kind":"vendorBundleExecutable","path":"Contents\/bin\/git"}"#),
+                    (.bundleResource(path: "Contents/Resources/GodotSharp", present: false),
+                     #"{"kind":"bundleResource","path":"Contents\/Resources\/GodotSharp","present":false}"#),
                 ]),
 
             // Each sample beside the exact JSON it must encode to. These literals are

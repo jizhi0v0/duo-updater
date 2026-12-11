@@ -71,6 +71,8 @@ public struct OneClickGate: Sendable {
         /// An executable bundled at this app-relative path identifies the
         /// edition of the copy eligible for a direct vendor bundle swap.
         case vendorBundleExecutable(path: String)
+        /// An app-relative resource distinguishes an edition that must use a different archive.
+        case bundleResource(path: String, present: Bool)
         /// An SMJobBless tool must be absent. A bundle swap cannot update a
         /// separately installed tool or its launch daemon.
         case privilegedHelperAbsent(label: String)
@@ -134,6 +136,9 @@ public struct OneClickGate: Sendable {
         case .vendorBundleExecutable(let path):
             guard remote?.sourceName == VendorProbeSource.sourceName else { return true }
             return Self.hasExecutable(path, in: app.path)
+        case .bundleResource(let path, let present):
+            let resource = app.path.appendingPathComponent(path)
+            return present ? FileManager.default.fileExists(atPath: resource.path) : Self.pathIsAbsent(resource)
         case .privilegedHelperAbsent(let label):
             return Self.privilegedHelperIsAbsent(label: label)
         case .woxDataOutsideBundle:
@@ -330,7 +335,7 @@ public enum OneClickGateRegistry {
         let identity = offerIdentity(remote)
         for gate in candidates where gate.applies(toOffer: identity) {
             switch gate.requirement {
-            case .installedAt, .privilegedHelperAbsent, .woxDataOutsideBundle, .vendorBundleExecutable:
+            case .installedAt, .privilegedHelperAbsent, .woxDataOutsideBundle, .vendorBundleExecutable, .bundleResource:
                 if !gate.admits(app, offering: remote) {
                     return Withheld(appName: app.name, reason: gate.reason)
                 }
@@ -381,7 +386,8 @@ public enum OneClickGateRegistry {
             case .executableContains(let marker): return PackageMarker(marker: marker, present: true)
             case .executableLacks(let marker): return PackageMarker(marker: marker, present: false)
             case .installedVersion, .installedAt, .migratedMajor, .asarEntry,
-                 .privilegedHelperAbsent, .woxDataOutsideBundle, .vendorBundleExecutable: return nil
+                 .privilegedHelperAbsent, .woxDataOutsideBundle, .vendorBundleExecutable,
+                 .bundleResource: return nil
             }
         }
     }

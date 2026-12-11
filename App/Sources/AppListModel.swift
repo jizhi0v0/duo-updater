@@ -2740,17 +2740,21 @@ final class AppListModel {
         case .updateAvailable:
             return false
         case .upToDate:
-            if offer.version != nil, result.app.buildVersion(in: offer.buildNamespace) != nil,
-               installed.buildVersion(in: offer.buildNamespace) == nil {
+            let installedBuild = installed.buildVersion(in: offer.buildNamespace)
+            if offer.version != nil, installedBuild == nil {
                 return nil
             }
             // Update detection can settle on a matching build alone. A source
             // that also reports the bundle's marketing version must match that
             // evidence when confirming an install.
-            guard offer.marketingMatchesBundle,
-                  let target = VersionComparator.comparableMarketingVersion(offer.shortVersion)
+            // Some appcasts append the same build to the marketing string.
+            guard offer.marketingMatchesBundle, let shortVersion = offer.shortVersion,
+                  let target = VersionComparator.comparableMarketingVersion(
+                    UpdateResult.droppingTrailingBuild(shortVersion, build: offer.version, allowUnspaced: true))
             else { return true }
-            guard let actual = VersionComparator.comparableMarketingVersion(installed.shortVersion)
+            guard let installedVersion = installed.shortVersion,
+                  let actual = VersionComparator.comparableMarketingVersion(
+                    UpdateResult.droppingTrailingBuild(installedVersion, build: installedBuild, allowUnspaced: true))
             else { return nil }
             return VersionComparator.compare(actual, target) != .orderedAscending
         default:
@@ -6251,6 +6255,9 @@ final class AppListModel {
                     }
                     beforeInstall = VersionSide(marketing: app?.shortVersion,
                                                 build: app?.buildVersion(in: namespace))
+                    if AutomaticInstall.active {
+                        automaticInstallVersions[id]?.from = beforeInstall.text(withBuild: true)
+                    }
                 } else {
                     beforeInstall = VersionSide(marketing: result.app.shortVersion,
                         build: InstalledBuild.read(at: result.app.path) ?? result.app.buildVersion)
@@ -6648,8 +6655,7 @@ final class AppListModel {
                     return .notInstalled
                 }
                 if AutomaticInstall.active {
-                    automaticInstallVersions[id] = (from: beforeInstall.text(withBuild: true),
-                                                    to: observedVersion.text(withBuild: true))
+                    automaticInstallVersions[id]?.to = observedVersion.text(withBuild: true)
                 }
             }
             if route == .homebrew,

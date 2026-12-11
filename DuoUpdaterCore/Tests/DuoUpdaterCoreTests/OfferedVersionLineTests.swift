@@ -79,6 +79,9 @@ import Testing
         #expect(UpdateResult.droppingTrailingBuild("2.0 (200)", build: "") == "2.0 (200)")
         #expect(UpdateResult.droppingTrailingBuild(" (200)", build: "200") == " (200)")
         #expect(UpdateResult.droppingTrailingBuild("2.0(200)", build: "200") == "2.0(200)")
+        #expect(UpdateResult.droppingTrailingBuild("2.0(200)", build: "200", allowUnspaced: true) == "2.0")
+        #expect(UpdateResult.droppingTrailingBuild("2.0 (200)", build: "200", allowUnspaced: true) == "2.0")
+        #expect(UpdateResult.droppingTrailingBuild("2.0(199)", build: "200", allowUnspaced: true) == "2.0(199)")
         let sides = UpdateResult.updateLineSides(
             installed: "1.0", installedBuild: "10", offered: "2.0 (beta)", offeredBuild: "20")
         #expect(sides == (installed: "1.0", offered: "2.0 (beta)"))

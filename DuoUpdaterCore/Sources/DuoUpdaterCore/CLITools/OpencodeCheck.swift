@@ -86,7 +86,8 @@ public struct OpencodeCheck: Sendable {
             if customLocation && state == .updateAvailable {
                 return CLIToolStatus(kind: .opencode, path: install.path, installedVersion: install.version,
                                      latestVersion: latest, channel: nil, state: state, oneClick: nil,
-                                     withheld: .unsupportedInstaller, note: "Updates at this location are managed manually.",
+                                     withheld: withheld == .ownUpgrade ? .ownUpgrade : .unsupportedInstaller,
+                                     note: note ?? "Updates at this location are managed manually.",
                                      detail: .opencode(install))
             }
             return CLIToolStatus(

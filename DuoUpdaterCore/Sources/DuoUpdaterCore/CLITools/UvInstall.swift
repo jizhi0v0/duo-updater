@@ -218,7 +218,7 @@ public struct UvScanner: Sendable {
     public init(
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         checkSignature: @escaping SignatureCheck = { CLIToolTrust.signature(of: $0, teamIdentifier: UvScanner.teamIdentifier) },
-        readVersion: @escaping VersionReader = UvScanner.runVersion,
+        readVersion: @escaping VersionReader = { await UvScanner.runVersion($0, expectedCommand: "uv") },
         isQuarantined: @escaping QuarantineCheck = CLIToolTrust.hasQuarantine,
         verified: UvVerifiedFiles = .shared
     ) {
@@ -240,7 +240,10 @@ public struct UvScanner: Sendable {
         let found = await offCooperativePool { self.locate() }
         var installs: [UvInstall] = []
         for install in found {
-            installs.append(await withVersion(install))
+            let checked = await withVersion(install)
+            if candidates.contains(where: { $0.path == checked.path }) || checked.layout == .standalone || checked.version != nil {
+                installs.append(checked)
+            }
         }
         return installs
     }
@@ -260,7 +263,7 @@ public struct UvScanner: Sendable {
         let extra = CLIScanFolders.candidates("uv", excluding: candidates.map(\.path)).compactMap {
             install(at: URL(fileURLWithPath: $0), receipt: receipt)
         }
-        return defaults + extra.filter { $0.layout == .standalone && $0.receiptVersion != nil }
+        return defaults + extra.filter { $0.isVendorSigned || ($0.layout == .standalone && $0.receiptVersion != nil) }
     }
 
     func install(at url: URL, receipt: UvReceipt?) -> UvInstall? {
@@ -322,14 +325,16 @@ public struct UvScanner: Sendable {
     /// `uv 0.12.21 (7af826859 2026-09-29 aarch64-apple-darwin)`, exit 0, 0.7 s
     /// wall (first launch of a notarized file), nothing created. With no
     /// environment at all it printed the same. So the child gets only a `PATH`.
-    public static func runVersion(_ executable: URL) async -> String? {
+    public static func runVersion(_ executable: URL, expectedCommand: String? = nil) async -> String? {
         guard let outcome = try? await ChildProcess.run(
             executable.path, ["--version"], environment: ["PATH": CLIToolCommandRunner.systemPath],
             standardOutput: .capture, standardError: .discard,
             deadline: versionDeadline, onCancel: .terminateChild),
               outcome.succeeded, !outcome.timedOut
         else { return nil }
-        return parseVersion(String(decoding: outcome.standardOutput, as: UTF8.self))
+        let output = String(decoding: outcome.standardOutput, as: UTF8.self)
+        if let expectedCommand, output.split(whereSeparator: \.isWhitespace).first.map(String.init) != expectedCommand { return nil }
+        return parseVersion(output)
     }
 
     static let versionDeadline = ChildProcess.Deadline(terminateAfter: .seconds(10), killAfter: .seconds(11))

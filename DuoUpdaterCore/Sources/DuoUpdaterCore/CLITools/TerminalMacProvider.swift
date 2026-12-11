@@ -36,21 +36,16 @@ public struct TerminalMacProvider: CLIToolProvider {
     }
 
     public func check() async -> CLIToolReport {
-        let (installs, busy) = await offCooperativePool { () -> ([TerminalMacInstall], TerminalMacActivity.Busy?) in
+        let (installs, busy) = await offCooperativePool {
             let installs = TerminalMacScanner().scan()
-            return (installs,
-                    installs.isEmpty ? nil : TerminalMacActivity.busy(
-                        prefix: installs.first?.prefix, processes: ClaudeCodeActivity.runningProcesses()))
+            let processes = installs.isEmpty ? [] : ClaudeCodeActivity.runningProcesses()
+            return (installs, installs.map { TerminalMacActivity.busy(prefix: $0.prefix, processes: processes) })
         }
-        return await Self.report(installs: installs, busy: busy, check: TerminalMacCheck())
-    }
-
-    static func report(installs: [TerminalMacInstall], busy: TerminalMacActivity.Busy?,
-                       check: TerminalMacCheck) async -> CLIToolReport {
+        let check = TerminalMacCheck()
         var statuses: [CLIToolStatus] = []
         if !installs.isEmpty {
             let published = await check.published()
-            statuses = installs.map { check.status(of: $0, busy: busy, published: published) }
+            statuses = zip(installs, busy).map { check.status(of: $0.0, busy: $0.1, published: published) }
         }
         return CLIToolReport(kind: .terminalMac, statuses: statuses, context: .terminalMac,
                              sightings: installs.map(sighting))

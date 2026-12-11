@@ -64,17 +64,16 @@ public struct AtuinCheck: Sendable {
         switch install.problem {
         case .executableMissing:
             return verdict(.unknown, note: "the path points at a missing or empty file", withheld: .broken)
-        case .noReceipt:
+        case .noReceipt where install.binaryVersion == nil:
             return verdict(.unknown, note: "no install receipt from Atuin's installer: atuin update refuses it",
                            withheld: .unsupportedInstaller)
-        case .receiptElsewhere:
+        case .receiptElsewhere where install.binaryVersion == nil:
             return verdict(.unknown, note: "Atuin's install receipt names another copy: atuin update refuses this one",
                            withheld: .unsupportedInstaller)
-        case nil:
+        case .noReceipt, .receiptElsewhere, nil:
             break
         }
-        guard let installed = install.comparisonVersion, let binary = install.binary,
-              let directory = install.installDirectory else {
+        guard let installed = install.comparisonVersion, let binary = install.binary else {
             return verdict(.unknown, note: "no version to read", withheld: .versionUnreadable)
         }
         guard install.settings.channelIsKnown else {
@@ -110,6 +109,10 @@ public struct AtuinCheck: Sendable {
             return verdict(state, latest: newest)
         }
 
+        guard install.problem == nil, let directory = install.installDirectory else {
+            return verdict(state, latest: newest, note: "No matching Atuin installer receipt for this copy.",
+                           withheld: .unsupportedInstaller)
+        }
         guard install.target != nil else {
             return verdict(state, latest: newest, note: "not an arm64 or x86_64 atuin", withheld: .unverified)
         }

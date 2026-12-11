@@ -64,7 +64,7 @@ public struct AntigravityCLIProvider: CLIToolProvider {
 
     private func installations() async -> [AntigravityCLIInstall] {
         var found = await installed().map { [$0] } ?? []
-        for candidate in CLIScanFolders.candidates("agy", excluding: [path.path]) {
+        for candidate in CLIScanFolders.candidates("agy", excluding: found.map(\.path)) {
             if let install = await installed(at: URL(fileURLWithPath: candidate)), install.signature == .vendor {
                 found.append(install)
             }

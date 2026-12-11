@@ -136,6 +136,33 @@ import Testing
 
     // MARK: - Round trip
 
+    @Test func aSelectedRestoreKeepsTheStagedDictionaryWhenTheOutboxChanges() async throws {
+        try await withInputMethodStores { fixture in
+            try fixture.writeApp(marker: "selected")
+            try fixture.writeDictionary("selected words")
+            try await fixture.backUp(version: "1")
+            let selected = try #require(BackupStore.backup(forKey: fixture.key))
+            let supportDirectory = fixture.dictionary.deletingLastPathComponent()
+            let location = try #require(InputMethodDataBackup.locations(
+                bundleName: Fixture.bundleName, bundleID: Fixture.bundleID).first { $0.original == supportDirectory })
+            let source = InputMethodDataBackup.snapshotDirectory(forKey: fixture.key)
+                .appendingPathComponent(location.storedName)
+                .appendingPathComponent(fixture.dictionary.lastPathComponent)
+            try fixture.writeApp(marker: "current")
+            try fixture.writeDictionary("current words")
+
+            try await InPlaceSwap.$preExchangeCheck.withValue({
+                try Data("replacement words".utf8).write(to: source)
+            }) {
+                try await BackupStore.restoreReportingUserData(
+                    forKey: fixture.key, over: fixture.app, matching: selected)
+            }
+            #expect(fixture.appMarker() == "selected")
+            #expect(fixture.readDictionary() == "selected words")
+            #expect(try String(contentsOf: source, encoding: .utf8) == "replacement words")
+        }
+    }
+
     @Test(arguments: [false, true])
     func missingInputMethodSettingsAreReported(captureFails: Bool) async throws {
         try await withInputMethodStores { fixture in

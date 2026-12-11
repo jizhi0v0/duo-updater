@@ -32,6 +32,7 @@ private enum MenuLayoutMetrics {
 struct MenuContentView: View {
     @Bindable var model: AppListModel
     @State private var showAll = false
+    @State private var appMenu: AppMenuTracking?
     /// A row the list should scroll to once it is drawn — the failed-check
     /// banner's click (`showFailedRows`). Cleared when the scroll is done.
     @State private var scrollTarget: String?
@@ -113,6 +114,9 @@ struct MenuContentView: View {
                     // Hold a just-completed row for its brief "Updated ✓" beat, even
                     // though it's no longer an actionable update, before it drops out.
                     || model.justUpdated.contains($0.id)
+                    // Keep the menu's row in the list if its Updated beat ends
+                    // while the user is still choosing a menu item.
+                    || appMenu?.rowID == $0.id
                     // Work still in flight on this row. Without these it drops out the
                     // instant `recheck` publishes the new, now up-to-date version —
                     // which lands *before* `computeRestartInfo`'s lsappinfo sweep has
@@ -338,8 +342,9 @@ struct MenuContentView: View {
         ScrollViewReader { proxy in
             scrollingRows(matches, proxy: proxy)
         }
-        // Search results start at the top whenever the ranked rows change.
-        .id(isSearching ? matches.apps.map(\.id) : nil)
+        // Search results normally start at the top when their order changes.
+        // Keep the anchor alive while a menu is tracking.
+        .id(appMenu?.searchResultIDs ?? (isSearching ? matches.apps.map(\.id) : nil))
         // Each filter mode owns its scroll position and lazy row layout. Reusing
         // them after a scrolled Show-all list shrinks can leave every pending
         // row outside the realized viewport, even after scrolling back to the top.
@@ -364,7 +369,9 @@ struct MenuContentView: View {
 
     @ViewBuilder
     private func scrollingRows(_ matches: SearchMatch.AppMatches<UpdateResult>, proxy: ScrollViewProxy) -> some View {
-        if listOverflows(matches.apps.count) {
+        // Keep the same stack while its menu is tracking. A batch can finish
+        // enough other rows to cross the threshold and replace the anchor view.
+        if appMenu?.listOverflows ?? listOverflows(matches.apps.count) {
             // Long enough that it scrolls no matter how the rows measure, so there
             // is nothing left for the measurement below to decide: pin the frame and
             // let a LazyVStack realize only the rows actually on screen.
@@ -444,13 +451,33 @@ struct MenuContentView: View {
         }
     }
 
+    private struct AppMenuTracking {
+        let rowID: String
+        let listOverflows: Bool
+        let searchResultIDs: [String]?
+        let rowOrder: [String: Int]
+        let sourceGroup: UpdateSourceGroup
+    }
+
     private func rows(_ matches: SearchMatch.AppMatches<UpdateResult>) -> some View {
         let grouping = isSearching ? .none : model.prefs.appGrouping
         let watchedIDs = isSearching ? [] : model.prefs.watchedAppKeys
         let standIns = (grouping == .source || !watchedIDs.isEmpty) ? Set(model.interruptedStandIns.map(\.id)) : []
-        let sections = AppListSection.sections(matches.apps, standIns: standIns,
+        // An up-to-date app can change rank or source section after Updated.
+        // Keep the visible order and the menu's section until tracking ends.
+        let apps = appMenu.map { tracking in
+            matches.apps.sorted {
+                tracking.rowOrder[$0.id, default: .max] < tracking.rowOrder[$1.id, default: .max]
+            }
+        } ?? matches.apps
+        let sections = AppListSection.sections(apps, standIns: standIns,
                                                watchedIDs: watchedIDs, updatesOnly: !showAll,
-                                               grouping: grouping, group: model.sourceGroup(for:))
+                                               grouping: grouping, group: { row in
+                                                   if let appMenu, appMenu.rowID == row.id {
+                                                       return appMenu.sourceGroup
+                                                   }
+                                                   return model.sourceGroup(for: row)
+                                               })
         // Give the lazy stack one item per title or app. Nested groups with
         // different row counts made its estimated scroll height jump across groups.
         let entries: [ListEntry] = sections.flatMap { section in
@@ -472,7 +499,20 @@ struct MenuContentView: View {
                     if showsDivider { Divider() }
                     AppRow(result: result, model: model,
                            matchedBundleID: bundleIDOnly.contains(result.id) ? result.app.bundleID : nil,
-                           showsWatchedMark: isSearching)
+                           showsWatchedMark: isSearching,
+                           onMenuTrackingChange: { tracking in
+                               if tracking {
+                                   let ids = matches.apps.map(\.id)
+                                   appMenu = AppMenuTracking(
+                                       rowID: result.id,
+                                       listOverflows: listOverflows(matches.apps.count),
+                                       searchResultIDs: isSearching ? ids : nil,
+                                       rowOrder: Dictionary(zip(ids, ids.indices), uniquingKeysWith: { first, _ in first }),
+                                       sourceGroup: model.sourceGroup(for: result))
+                               } else if appMenu?.rowID == result.id {
+                                   appMenu = nil
+                               }
+                           })
                 }
             }
         }
@@ -1880,6 +1920,8 @@ private struct AppRow: View {
     let matchedBundleID: String?
     /// Search results mark starred apps inline while section headers are hidden.
     var showsWatchedMark: Bool = false
+    let onMenuTrackingChange: (Bool) -> Void
+    @State private var menuAnchor = PopoverAppMenu.Anchor()
     @Environment(\.openWindow) private var openWindow
 
     /// Opens the workbench on this app, selected and scrolled to — the row's
@@ -2267,7 +2309,18 @@ private struct AppRow: View {
         // still pass. Re-measure the row rather than assume, if one is added.
         .frame(height: installError == nil && note == nil && matchedBundleID == nil ? Self.plainRowHeight : nil)
         .contentShape(Rectangle())
-        .contextMenu { rowMenu }
+        .overlay {
+            PopoverAppMenu(anchor: menuAnchor,
+                           makeMenu: { NSHostingMenu(rootView: rowMenu) },
+                           onTrackingChange: onMenuTrackingChange)
+        }
+        .accessibilityAction(.showMenu) { menuAnchor.showMenu() }
+        .onDisappear { menuAnchor.dismissMenu() }
+    }
+
+    private var currentResult: UpdateResult? {
+        model.results.first { $0.id == result.id }
+            ?? model.interruptedStandIns.first { $0.id == result.id }
     }
 
     /// Right-click actions: launch the app, jump to its changelog in the workbench,
@@ -2283,7 +2336,9 @@ private struct AppRow: View {
         // one question, one answer — and the cheap way to correct a row whose
         // running dot has gone stale (issue #247). Disabled while the row is busy,
         // which is also what `retry` itself refuses on.
-        Button("Check Again") { Task { await model.retry(result) } }
+        Button("Check Again") {
+            Task { if let currentResult { await model.retry(currentResult) } }
+        }
             .disabled(stage != nil)
         if model.offersBrewFallbackChoice(result) {
             BrewFallbackMenu(
@@ -2291,16 +2346,29 @@ private struct AppRow: View {
                 checksByDefault: model.brewFallbackChecksByDefault(for: result),
                 followsAppChannel: BrewFallbackPolicy.followsSelectedBeta(result.app, cask: result.homebrewSourceIdentifier),
                 withheldForSigning: result.brewFallbackWithheldForSigning,
-                set: { model.setBrewFallbackOverride($0, for: result) })
+                set: { choice in
+                    if let currentResult, stage == nil, model.offersBrewFallbackChoice(currentResult) {
+                        model.setBrewFallbackOverride(choice, for: currentResult)
+                    }
+                })
                 .disabled(stage != nil)
         }
         Divider()
         if result.hasUpdate {
             let offered = result.offeredDisplay ?? String(localized: "this version")
-            if model.prefs.isVersionSkipped(result.app, version: result.remote?.versionSide) {
-                Button("Don’t skip \(offered)") { model.prefs.clearSkip(result.app) }
+            let version = result.remote?.versionSide
+            if model.prefs.isVersionSkipped(result.app, version: version) {
+                Button("Don’t skip \(offered)") {
+                    if let currentResult, model.prefs.isVersionSkipped(currentResult.app, version: version) {
+                        model.prefs.clearSkip(currentResult.app)
+                    }
+                }
             } else {
-                Button("Skip \(offered)") { model.skipThisVersion(result) }
+                Button("Skip \(offered)") {
+                    if let currentResult, currentResult.hasUpdate, currentResult.remote?.versionSide == version {
+                        model.skipThisVersion(currentResult)
+                    }
+                }
             }
         }
         // Not for an app automatic updates never install (Homebrew, the App
@@ -2308,40 +2376,59 @@ private struct AppRow: View {
         if model.installsAutomatically(result) != false {
             AutomaticUpdateModeMenu(prefs: model.prefs, app: result.app)
         }
-        let watchLabel = model.prefs.isWatched(result.app)
+        let isWatched = model.prefs.isWatched(result.app)
+        let watchLabel = isWatched
             ? String(localized: "Unstar \(result.app.name)")
             : String(localized: "Star \(result.app.name)")
         Button(watchLabel) {
-            model.prefs.toggleWatch(result.app)
+            if let currentResult, model.prefs.isWatched(currentResult.app) == isWatched {
+                model.prefs.toggleWatch(currentResult.app)
+            }
         }
-        let ignoreLabel = model.prefs.isIgnored(result.app)
+        let isIgnored = model.prefs.isIgnored(result.app)
+        let ignoreLabel = isIgnored
             ? String(localized: "Stop ignoring \(result.app.name)")
             : String(localized: "Ignore \(result.app.name)")
         Button(ignoreLabel) {
-            model.toggleIgnore(result)
+            if let currentResult, model.prefs.isIgnored(currentResult.app) == isIgnored {
+                model.toggleIgnore(currentResult)
+            }
         }
         // The way back out of a download the user has decided against. Without
         // it a staged package can only be applied or superseded — someone who
         // changes their mind has no way to say so, and the row goes on offering
         // Install (clearing it by hand meant quitting the app and deleting a
         // defaults key).
-        if model.canDiscardStagedPackage(result) {
+        if let package = model.stagedPackages[result.id], model.canDiscardStagedPackage(result) {
             Button("Discard Downloaded Installer") {
-                Task { await model.discardStagedPackage(result) }
+                Task {
+                    guard let currentResult, model.canDiscardStagedPackage(currentResult),
+                          model.stagedPackages[result.id] == package else { return }
+                    await model.discardStagedPackage(currentResult)
+                }
             }
         }
         // The way back out of a dismissed administrator prompt. Shown only while
         // that is actually why the row reads "Open", so it never appears as a
         // mysterious no-op on an app that was never asked about.
         if model.isElevationDeclined(result) {
-            Button("Ask for administrator access again") { model.allowElevatedInstall(result) }
+            Button("Ask for administrator access again") {
+                if let currentResult, model.isElevationDeclined(currentResult) {
+                    model.allowElevatedInstall(currentResult)
+                }
+            }
         }
-        if let version = model.backupVersion(result.id) {
+        if let backup = model.rollbackBackups[result.id] {
             Divider()
+            let version = backup.version ?? "previous"
             // Disabled on the same rule `rollback` refuses on (`canRollback`: busy
             // installing, relaunching or replacing the bundle), so the entry never
             // looks live and does nothing.
-            Button("Restore \(version)") { Task { await model.rollback(result) } }
+            Button("Restore \(version)") {
+                Task {
+                    if let currentResult { await model.rollback(currentResult, matching: backup) }
+                }
+            }
                 .disabled(!model.canRollback(result.id))
         }
         // Store-managed apps update through Apple's own apps — give a direct way

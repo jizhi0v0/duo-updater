@@ -164,13 +164,13 @@ struct WorkbenchWindowView: View {
     }
 
     /// Apps that have a restorable backup on disk — the ones the user can roll back
-    /// to a prior version. Drawn from `model.backupVersions` (the on-disk backup index)
+    /// to a prior version. Drawn from `model.rollbackBackups` (the on-disk backup index)
     /// rather than the install pipeline, so a just-updated app shows up here even
     /// though it no longer has a *pending* update. A no-op rollback is filtered out:
     /// once the on-disk version already matches the backup (e.g. right after a
     /// rollback), there's nothing left to undo, so the row drops away on its own.
     private var rollbackableApps: [UpdateResult] {
-        guard !model.backupVersions.isEmpty else { return [] }
+        guard !model.rollbackBackups.isEmpty else { return [] }
         return model.results
             .filter { result in
                 guard model.backupVersion(result.id) != nil else { return false }

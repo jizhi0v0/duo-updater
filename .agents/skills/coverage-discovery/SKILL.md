@@ -181,9 +181,9 @@ install. `duo verify` and `channel-verify` never download an installer.
 Prefer an isolated **Apple Silicon VM** using Release builds from the
 **final head commit**. Follow the
 [two-round VM SOP](../app-audit/references/vm-verification.md) for new or
-changed one-click install routes, including running-app verification through
-Workbench Update when the route is offered there and process ordering when a
-package replaces a service.
+changed one-click install routes, including the Workbench relaunch preference
+[acceptance cases](../app-audit/references/vm-verification.md#workbench-update-and-the-automatic-relaunch-preference)
+and process ordering when a package replaces a service.
 
 **Host fallback & runtime permissions.** When running directly on a host Mac
 instead of a VM: if the agent runtime blocks copying apps into `/Applications`

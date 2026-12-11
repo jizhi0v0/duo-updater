@@ -24,4 +24,6 @@ GitHub 公开的六个桌面 tag 为 `v0.1.0` 到 `v0.1.5`，均为 Preview。Ap
 
 在 Apple Silicon macOS 27.2（26B123）VM 内打开了六个官方 DMG。0.1.5 DMG 的 SHA-256 与 GitHub 的资产摘要一致。官方脚本安装的独立 CLI 报告 `freehand 0.1.5`，uv 回执指向未指定版本的 Git URL。用官方 0.1.4 tag 安装旧版本并恢复这份默认回执后，厂商命令将 CLI 更新到 0.1.5。
 
+同样准备的 CLI 旧副本经 `duo install freehand-ai --yes` 原位升级到 0.1.5。Duo 从 uv 回执识别了安装方式，安装结果为 `applied: true`，重查显示为最新。
+
 签名 Release CLI 在 VM 检测到桌面 0.1.4 → 0.1.5。关闭发布摘要选项时保持 0.1.4，开启后原位替换，并通过严格签名校验。另一次从运行中的 0.1.0 升级也完成了文件替换。`duo restart` 保留了仍有窗口的旧进程，需要退出窗口并重新打开。Gatekeeper 独立评估拒绝供应商的未公证包。

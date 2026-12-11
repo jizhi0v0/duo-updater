@@ -7,6 +7,7 @@ enum com_microsoft_freehand {
 
     static let set = AppRecipeSet(
         family: "com-microsoft-freehand",
+        // History: docs/app-audits/com-microsoft-freehand.md#历史与实测
         changelogs: [
             ChangelogRecipe(
                 bundleID: bundleID,

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.44] - 2026-12-11
+
+### Adicionado
+
+- Encontre ferramentas de linha de comando compatíveis nas pastas de busca que você configurou.
+- Confira as atualizações e leia as notas de versão do Microsoft Freehand Preview para desktop e da sua CLI independente. Instale as atualizações compatíveis da CLI via uv. Para atualizar o app de desktop, ative a opção existente que permite apps sem assinatura de desenvolvedor.
+
+### Corrigido
+
+- As atualizações do AdGuard abrem o Instalador do macOS para você autorizar o encerramento do app e a instalação. Se o AdGuard estava aberto e a reabertura automática está ativada, o DuoUpdater o reabre após a atualização.
+- Os menus de contexto dos apps na barra de menus mantêm o item selecionado e continuam funcionando quando uma atualização termina.
+- A edição padrão do Godot pode ser atualizada para o Godot 4.8 para Apple Silicon. O Godot .NET continua com seu próprio processo de atualização.
+- O Rclone UI 4.x é detectado separadamente. Instalações existentes do Rclone UI 3.x continuam recebendo atualizações da série 3.x.
+- O Aside 1.x voltou a mostrar seu histórico de versões. O Aside 2.x continua mostrando os artigos oficiais sobre suas versões.
+
 ## [0.5.43] - 2026-12-10
 
 ### Adicionado

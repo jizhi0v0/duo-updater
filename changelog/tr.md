@@ -2,6 +2,21 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## 0.5.44
+
+### Eklenenler
+
+- Yapılandırdığınız tarama klasörlerinde desteklenen komut satırı araçlarını bulun.
+- Microsoft Freehand masaüstü Preview sürümünün ve bağımsız komut satırı aracının güncellemelerini denetleyin ve sürüm notlarını okuyun. Desteklenen komut satırı aracı güncellemelerini uv ile yükleyin. Masaüstü güncellemeleri için geliştirici imzası olmayan uygulamalara izin veren mevcut ayarı açın.
+
+### Düzeltilenler
+
+- AdGuard güncellemeleri macOS Yükleyici’yi açar. Bu ekranda uygulamayı kapatmayı ve yüklemeyi onaylayabilirsiniz. AdGuard açıksa ve otomatik yeniden açma etkinse DuoUpdater, güncelleme tamamlandıktan sonra uygulamayı yeniden açar.
+- Menü çubuğundaki uygulamaların bağlam menüleri güncelleme bittiğinde seçili öğeyi korur ve kullanılabilir durumda kalır.
+- Standart Godot sürümü Apple Silicon için Godot 4.8’e güncellenebilir. Godot .NET kendi güncelleme yolunu kullanmaya devam eder.
+- Rclone UI 4.x ayrı izlenir. Mevcut Rclone UI 3.x kurulumları 3.x güncellemelerini almaya devam eder.
+- Aside 1.x sürümlerinin geçmişi yeniden görüntülenir. Aside 2.x için resmî sürüm yazıları gösterilmeye devam eder.
+
 ## 0.5.43
 
 ### Eklenenler

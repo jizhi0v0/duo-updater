@@ -2,6 +2,21 @@
 
 Dies ist eine deutsche Übersetzung von `CHANGELOG.md`. Die englische Fassung ist maßgeblich; frühere Versionen, die hier nicht aufgeführt sind, fallen automatisch auf Englisch zurück.
 
+## 0.5.44
+
+### Hinzugefügt
+
+- Finde unterstützte Kommandozeilenwerkzeuge in den Ordnern, die du zur Suche hinzugefügt hast.
+- Suche nach Updates für Microsoft Freehand Desktop Preview und die eigenständige CLI und lies ihre Versionshinweise. Unterstützte CLI-Updates lassen sich über uv installieren. Desktop-Updates setzen voraus, dass du Apps ohne Entwicklersignatur in den Einstellungen zulässt.
+
+### Behoben
+
+- AdGuard-Updates öffnen das macOS-Installationsprogramm, in dem du das Beenden der App und die Installation bestätigen kannst. Wenn AdGuard geöffnet war und der automatische Neustart aktiviert ist, öffnet DuoUpdater die App nach dem erfolgreichen Update erneut.
+- Die Kontextmenüs von Apps in der Menüleiste behalten den ausgewählten Eintrag und bleiben bedienbar, wenn ein Update abgeschlossen ist.
+- Die Standardausgabe von Godot lässt sich auf Godot 4.8 für Apple Silicon aktualisieren. Godot .NET behält seinen eigenen Updatepfad.
+- Rclone UI 4.x wird separat erfasst. Bestehende Rclone UI 3.x-Installationen erhalten weiterhin Updates für 3.x.
+- Aside 1.x zeigt wieder seine Versionshistorie. Aside 2.x zeigt weiterhin die offiziellen Versionsartikel.
+
 ## 0.5.43
 
 ### Hinzugefügt

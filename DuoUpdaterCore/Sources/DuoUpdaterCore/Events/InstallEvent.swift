@@ -47,10 +47,8 @@ public struct InstallEvent: Codable, Sendable, Hashable {
     public let downloadKind: TrafficDownloadKind?
     /// Whether the new build was on disk when this was recorded.
     ///
-    /// **Nil for every event migrated from `traffic.json`**, which never stored
-    /// it — and nil is the honest answer there rather than a guess, because the
-    /// alternative is a field that silently means "false" for a decade of history
-    /// that was mostly successful.
+    /// Nil when the installed bundle could not be read back or when a record
+    /// migrated from `traffic.json` has no recorded outcome.
     public let applied: Bool?
     public let automatic: Bool?
 

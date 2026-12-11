@@ -2,6 +2,12 @@
 
 Ceci est la traduction de `CHANGELOG.md`. La version anglaise fait autorité. Les versions non énumérées ici reviennent automatiquement à l’anglais.
 
+## [Unreleased]
+
+### Modifié
+
+- Les mises à jour automatiques sortent de la bêta. Vous pouvez les activer dans Réglages → Mises à jour automatiques.
+
 ## 0.5.44
 
 ### Ajouté

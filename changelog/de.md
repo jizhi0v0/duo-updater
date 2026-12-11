@@ -2,6 +2,12 @@
 
 Dies ist eine deutsche Übersetzung von `CHANGELOG.md`. Die englische Fassung ist maßgeblich; frühere Versionen, die hier nicht aufgeführt sind, fallen automatisch auf Englisch zurück.
 
+## [Unreleased]
+
+### Geändert
+
+- Automatische Updates sind aus der Betaphase. Du kannst sie unter Einstellungen → Automatische Updates aktivieren.
+
 ## 0.5.44
 
 ### Hinzugefügt

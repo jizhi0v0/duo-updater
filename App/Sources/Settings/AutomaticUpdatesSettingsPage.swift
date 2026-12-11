@@ -1,8 +1,8 @@
 import SwiftUI
 import DuoUpdaterCore
 
-/// What automatic updates do, and the choice for each app. A Beta feature in
-/// every build (its switches carry the Beta tag); off until the user turns it on.
+/// What automatic updates do and the choice for each app. They stay off until
+/// the user turns them on.
 ///
 /// Every installed app is listed with its own choice, rather than only the ones
 /// already changed: a switch that names "apps you allow" has to show where they
@@ -43,7 +43,6 @@ struct AutomaticUpdatesSettingsPage: View {
                 "Automatically update apps",
                 detail: "Installs eligible updates after each scheduled check. With backups on, each app is backed up first, and its update waits if that fails. App data is not backed up.",
                 info: "Runs only after scheduled checks, on a network that is not restricted. By default, an app is skipped while its main app is running; apps you allow below may be quit and reopened, and updates that need an installer or an authorization prompt are left for you. Low storage pauses updates until a later check finds enough free space. Each attempt, and why one was deferred, is listed in the Network window under Events.",
-                channel: .beta,
                 isOn: Binding(
                     get: { prefs.automaticUpdates },
                     set: { enabled in
@@ -65,7 +64,6 @@ struct AutomaticUpdatesSettingsPage: View {
                     "Also update running apps you allow",
                     detail: "Keeps allowed apps up to date, even while you use them. Downloads and verifies each update before quitting and reopening the app.",
                     info: "Apps you allow may restart while in front, playing media or doing work. There is no idle-time or update delay. If normal quit is refused, that version waits. Installer prompts and safety checks can still defer an update.",
-                    channel: .beta,
                     isOn: $prefs.automaticUpdatesRunningApps)
             }
         } footer: {

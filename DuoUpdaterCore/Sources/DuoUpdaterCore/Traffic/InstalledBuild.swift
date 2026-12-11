@@ -34,8 +34,8 @@ public enum InstalledBuild {
     /// The build to record as the one an install landed on.
     ///
     /// - Parameters:
-    ///   - applied: whether the new version is on disk *now* — the install
-    ///     coordinator's own `Outcome.applied`, not a proxy for it. False for a
+    ///   - applied: whether the caller established that the new version is on
+    ///     disk. False for a
     ///     staged `.pkg`, where macOS's installer still has a window open and the
     ///     bundle on disk is still the old build; reading it there would record the
     ///     version being replaced as the version installed, which is worse than

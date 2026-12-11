@@ -2,6 +2,12 @@
 
 Questa è la traduzione di `CHANGELOG.md`. In caso di differenze fa fede la versione inglese. Le versioni non elencate qui vengono mostrate automaticamente in inglese.
 
+## [Unreleased]
+
+### Modificato
+
+- Gli aggiornamenti automatici escono dalla fase beta. Puoi attivarli in Impostazioni → Aggiornamenti automatici.
+
 ## 0.5.44
 
 ### Aggiunto

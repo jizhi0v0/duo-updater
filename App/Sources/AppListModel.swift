@@ -2711,8 +2711,7 @@ final class AppListModel {
     ///   install started. Passed in rather than read here because by now the swap
     ///   has already happened and the bundle carries the new build.
     private func recordTraffic(
-        _ result: UpdateResult, bytes: Int64, applied: Bool, fromBuild: String?,
-        usedDelta: Bool
+        _ result: UpdateResult, outcome: InstallCoordinator.Outcome, applied: Bool?, fromBuild: String?
     ) async {
         // The build actually landed on beats the one the source advertised: feeds
         // do misreport (a static appcast overridden by a backend list, a lagging
@@ -2728,7 +2727,7 @@ final class AppListModel {
             $0.buildNamespace == .bundle ? $0.version : nil
         }
         let toBuild = InstalledBuild.recorded(
-            applied: applied,
+            applied: applied == true,
             onDisk: { InstalledBuild.read(at: result.app.path) },
             declared: declaredBuild)
 
@@ -2750,8 +2749,8 @@ final class AppListModel {
             fromBuild: fromBuild,
             toBuild: toBuild,
             sourceName: result.remote?.sourceName,
-            bytes: bytes,
-            downloadKind: usedDelta ? .delta : .full,
+            bytes: outcome.bytesDownloaded,
+            downloadKind: outcome.usedDelta ? .delta : .full,
             applied: applied, automatic: AutomaticInstall.active ? true : nil))))
         await eventStore.flush()
         await refreshTrafficStats()
@@ -6228,6 +6227,7 @@ final class AppListModel {
             // Login-item agents the recipe restarts after the swap that did not
             // come back (`LoginItemAgentRestart`); said once the swap is read back.
             var agentsNotRestarted: [String] = []
+            let download: InstallCoordinator.Outcome?
 
             switch route {
             case .installer, .homebrew, .vendor, .sparkle, .xcode:
@@ -6289,10 +6289,8 @@ final class AppListModel {
                 applied = outcome.applied
                 agentsNotRestarted = outcome.agentsNotRestarted
                 recordEffectiveHost(result, finalHost: outcome.finalHost)
-                await recordTraffic(
-                    result, bytes: outcome.bytesDownloaded, applied: outcome.applied,
-                    fromBuild: fromBuild, usedDelta: outcome.usedDelta)
                 if let packageURL = outcome.stagedPackageURL {
+                    await recordTraffic(result, outcome: outcome, applied: false, fromBuild: fromBuild)
                     // pkg casks: the actual install happens in macOS's installer
                     // under the user's control, so we don't mark it up to date —
                     // a later rescan will. Remember what we handed over so the row
@@ -6311,7 +6309,9 @@ final class AppListModel {
                     installing[id] = nil
                     return .handedOffToSystemInstaller
                 }
+                download = outcome
             case .appStore:
+                download = nil
                 // On the mas route a wrapped iPhone/iPad app can only be updated by
                 // the App Store app itself: mas has no Mac-store entry for it and
                 // errors "No apps found for ADAM ID". `canAutoInstall` already keeps
@@ -6556,6 +6556,9 @@ final class AppListModel {
                 // So this skips that check, the icon/changelog invalidation, and
                 // every success disposition below, and reports only what was
                 // observed.
+                if let download {
+                    await recordTraffic(result, outcome: download, applied: nil, fromBuild: fromBuild)
+                }
                 Log.install.error(
                     "install done, but could not read back: \(result.app.name, privacy: .public) at \(result.app.path.path, privacy: .public)")
                 installErrors[id] = String(
@@ -6614,6 +6617,12 @@ final class AppListModel {
                 && updated.app.shortVersion == result.app.shortVersion
                 && updated.app.buildVersion == result.app.buildVersion
                 && isActionableUpdate(updated)
+            // The coordinator confirms the installer ran. The readback decides
+            // whether that download actually advanced the installed version.
+            if let download {
+                await recordTraffic(result, outcome: download, applied: download.applied && !appliedNothing,
+                                    fromBuild: fromBuild)
+            }
             if appliedNothing {
                 let onDisk = updated.app.shortVersion ?? updated.app.buildVersion ?? "?"
                 let target = result.remote?.displayVersion ?? result.remote?.shortVersion ?? "?"

@@ -1842,11 +1842,11 @@
       "bundleIdentifier" : "io.agentsview.desktop",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "0.44.0",
-      "lastSeenAt" : "2026-12-05T05:17:55Z",
-      "lastSeenURLSHA256" : "eb4151425eb6f2db978dd6a9134ea732e2d0ea275670b189966f0cef35ee6fb2",
-      "lastSeenVersion" : "0.50.0",
+      "lastSeenAt" : "2026-12-11T08:33:19Z",
+      "lastSeenURLSHA256" : "2327ca7e89ba11b532dc06b109ac25117ffd9766bbdd3bc80f4cc023408dcd80",
+      "lastSeenVersion" : "0.51.0",
       "signedIdentifier" : "io.agentsview.desktop",
-      "teamIdentifier" : "2YMZH84KR8"
+      "teamIdentifier" : "F5VF635APT"
     },
     "github:kohii\/smoothcsv3:stable" : {
       "architectures" : [

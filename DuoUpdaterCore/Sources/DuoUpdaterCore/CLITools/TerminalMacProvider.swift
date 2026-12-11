@@ -48,7 +48,7 @@ public struct TerminalMacProvider: CLIToolProvider {
             statuses = zip(installs, busy).map { check.status(of: $0.0, busy: $0.1, published: published) }
         }
         return CLIToolReport(kind: .terminalMac, statuses: statuses, context: .terminalMac,
-                             sightings: installs.map(sighting))
+                             sightings: installs.map(Self.sighting))
     }
 
     public func update(

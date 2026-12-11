@@ -110,6 +110,9 @@ enum AuditedUpdateFeeds {
     /// Sparkle-covered sections, represented only where an exact public feed
     /// and track are established by that row's linked audit.
     static let entries: [Entry] = ([
+        sparkle("Claude Duet", "com.anthropic.aibo.macOS", .stable,
+                feed: "https://downloads.claude.ai/claude-duet/mac/appcast.xml",
+                audit: "docs/app-audits/com-anthropic-aibo-macOS.md"),
         sparkle("OpenClip", "com.openclip.OpenClip", .stable,
                 feed: "https://github.com/ganeshmshetty/openclip/releases/latest/download/appcast.xml",
                 publicKey: "JbyKx5LUkYkM+ovsJ1NPDR2W+1ptfdsu6b51KBsKhWo=",
@@ -812,6 +815,9 @@ enum AuditedUpdateFeeds {
     /// value stays nil in `Source.sparkle`; these records make that limitation
     /// explicit for archive-verification consumers.
     static let unavailablePublicKeys: [PublicKeyGap] = [
+        PublicKeyGap(bundleID: "com.anthropic.aibo.macOS",
+                     auditDocument: "docs/app-audits/com-anthropic-aibo-macOS.md",
+                     reason: "The 1.261210 bundle has no SUPublicEDKey and the ZIP enclosure has no EdDSA signature. The app is Developer ID signed."),
         PublicKeyGap(bundleID: "com.lujjjh.LinearMouse",
                      auditDocument: "docs/app-audits/com-lujjjh-LinearMouse.md",
                      reason: "The verified stable and beta bundles have no SUPublicEDKey. Installation checks the code signature, Team ID and bundle ID."),

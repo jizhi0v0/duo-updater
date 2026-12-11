@@ -1,7 +1,7 @@
 # Rclone UI
 
 ## 基本信息
-- Bundle ID: `com.rclone.ui`（1.x 为 `com.stray.app`，见「旧 bundle id」）
+- Bundle ID: `com.rclone.ui`（1.x 为 `com.stray.app`，4.x 为 `org.rclone.ui`）
 - 仓库: `rclone/rclone-ui`（原 `rclone-ui/rclone-ui`，旧地址重定向过来）；Apache-2.0
 - Team ID: `8FT82R3S6A`（FF Vision SRL）；`codesign --verify --deep --strict` 通过；spctl: Notarized Developer ID
 - 观测版本: 3.7.5（tag `v3.7.5`，资产 `Rclone.UI_aarch64.dmg`）；观测日期: 2026-10-28
@@ -43,10 +43,15 @@
 - 版本方案: tag `v3.7.5` → `CFBundleShortVersionString` `3.7.5`、`CFBundleVersion` `3.7.5`
 - `versionPattern` `^v([0-9]+(?:\.[0-9]+)+)$`，能读 91 个稳定 tag 里的 89 个，读不出的两个就是 `cloud-…`
 - install pattern `^Rclone\.UI_aarch64\.dmg$`；同一发布里还有 `Rclone.UI_x64.dmg`（Intel）和给 Tauri 更新器用的 `Rclone.UI_aarch64.app.tar.gz`，都不选
-- 1.9.1 及更早的 dmg 名带版本号（`Rclone.UI_1.9.0_aarch64.dmg`），1.9.2 起是固定名；规则只读 `/releases/latest`，不需要匹配旧名
+- 1.9.1 及更早的 dmg 名带版本号（`Rclone.UI_1.9.0_aarch64.dmg`），1.9.2 起是固定名；3.x 轨道从同仓库的发布列表读取相应标签，无需匹配早期带版本号的旧名
 - channel-verify（2026-10-28）:
   - 3.7.4 dmg: `detected channel → stable`，`winning source GitHub`，`latest 3.7.5`，`status UPDATE → 3.7.5`
   - 3.7.5 dmg: 同上，`status up to date`
+
+## 4.x 独立轨道
+
+- [v4.0.0 发布说明](https://github.com/rclone/rclone-ui/releases/tag/v4.0.0)要求 3.x 用户手动安装 4.x。4.x 的 bundle ID 是 `org.rclone.ui`，有独立的 GitHub 规则和 arm64 DMG。2.x/3.x 的 `com.rclone.ui` 继续跟随旧轨道，`com.stray.app` 原有迁移仍指向旧轨道。
+- 夜扫分别枚举 `github:rclone/rclone-ui:stable` 和 `github:rclone/rclone-ui:stable:v4`，安装监控使用加上 `install:` 前缀的同一组 ID。
 
 ## 按架构 / 按 OS 分轨
 - 架构: arm64 资产单独发；`LSMinimumSystemVersion`: 10.13；发布正文和 `latest.json` 都没写 OS 上限
@@ -101,3 +106,11 @@ gh release download v1.9.3 --repo rclone/rclone-ui --pattern 'Rclone.UI_aarch64.
 # 守护进程变孤儿：先启动应用，等 rclone rcd 起来，再执行
 osascript -e 'tell application id "com.rclone.ui" to quit'; sleep 5; ps -axo pid,ppid,command | grep 'rclone rcd'
 ```
+
+
+## 历史与实测
+
+2026-12-11 核对官方 3.7.7 和 4.0.0 Apple Silicon DMG。应用 plist 和签名标识分别为
+`com.rclone.ui` 和 `org.rclone.ui`。两包严格验签通过，Gatekeeper 均接受为
+Notarized Developer ID，Team 同为 `8FT82R3S6A`。4.0.0 的资产名为
+`Rclone-UI-macos-arm64.dmg`。

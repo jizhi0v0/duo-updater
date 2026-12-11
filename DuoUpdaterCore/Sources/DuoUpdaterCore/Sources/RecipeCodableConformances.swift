@@ -990,7 +990,7 @@ extension OneClickGate: Codable {
 extension OneClickGate.Requirement: Codable {
     enum CodingKind: String, CaseIterable {
         case installedVersion, installedAt, migratedMajor, asarEntry, executableContains, executableLacks
-        case privilegedHelperAbsent, woxDataOutsideBundle, vendorBundleExecutable
+        case privilegedHelperAbsent, woxDataOutsideBundle, vendorBundleExecutable, bundleResource
     }
 
     public init(from decoder: Decoder) throws {
@@ -998,6 +998,7 @@ extension OneClickGate.Requirement: Codable {
             switch $0 {
             case .installedVersion: return ["pattern"]
             case .installedAt, .vendorBundleExecutable: return ["path"]
+            case .bundleResource: return ["path", "present"]
             case .migratedMajor: return ["source", "firstMajor"]
             case .asarEntry: return ["path", "pattern"]
             case .executableContains, .executableLacks: return ["marker"]
@@ -1010,6 +1011,10 @@ extension OneClickGate.Requirement: Codable {
             self = .installedVersion(pattern: try c.decode(String.self, forKey: .init("pattern")))
         case .installedAt:
             self = .installedAt(path: try c.decode(String.self, forKey: .init("path")))
+        case .bundleResource:
+            self = .bundleResource(
+                path: try c.decode(String.self, forKey: .init("path")),
+                present: try c.decode(Bool.self, forKey: .init("present")))
         case .vendorBundleExecutable:
             self = .vendorBundleExecutable(path: try c.decode(String.self, forKey: .init("path")))
         case .migratedMajor:
@@ -1041,6 +1046,10 @@ extension OneClickGate.Requirement: Codable {
         case .installedAt(let path):
             kind = .installedAt
             try c.encode(path, forKey: .init("path"))
+        case .bundleResource(let path, let present):
+            kind = .bundleResource
+            try c.encode(path, forKey: .init("path"))
+            try c.encode(present, forKey: .init("present"))
         case .vendorBundleExecutable(let path):
             kind = .vendorBundleExecutable
             try c.encode(path, forKey: .init("path"))

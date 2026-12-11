@@ -1597,15 +1597,14 @@
     },
     "github:godotengine\/godot:stable" : {
       "architectures" : [
-        "arm64",
-        "x86_64"
+        "arm64"
       ],
       "bundleIdentifier" : "org.godotengine.godot",
       "firstSeenAt" : "2026-10-09T05:20:43Z",
       "firstSeenVersion" : "4.7.2",
-      "lastSeenAt" : "2026-10-11T17:17:49Z",
-      "lastSeenURLSHA256" : "8dfebbde32c213172f431d9251f85d1a43b7efa22a5e4f91b9f2142c6321cb3e",
-      "lastSeenVersion" : "4.7.2",
+      "lastSeenAt" : "2026-12-11T08:37:07Z",
+      "lastSeenURLSHA256" : "fc9f6e20caae75f3f3dcc4f6ac9c5070ba6b5f5598b57bd806737f1d58693bcc",
+      "lastSeenVersion" : "4.8",
       "signedIdentifier" : "org.godotengine.godot",
       "teamIdentifier" : "6K46PWY5DM"
     },

@@ -92,6 +92,8 @@ struct GitHubNextMajorTests {
     /// its own app under its own bundle id, so a pinned major is what keeps the
     /// two apart. Bundle id → why.
     static let majorIsTheProduct: [String: String] = [
+        "com.rclone.ui":
+            "Rclone UI 3; 4.x is a rewrite with a new bundle ID, org.rclone.ui (docs/app-audits/com-rclone-ui.md)",
         "org.audacityteam.audacity":
             "Audacity 3; 4.x ships as Audacity 4.app, org.audacityteam.audacity4 (docs/app-audits/org-audacityteam-audacity.md)",
         "org.audacityteam.audacity4":

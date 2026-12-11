@@ -340,6 +340,46 @@ import Testing
         }
     }
 
+    @Test func restoreRefusesAReplacementWithTheSameVersionAndBuild() async throws {
+        try await withStore { apps, _, _ in
+            let app = try await appAtNWithBackupOfNMinus1(in: apps)
+            let backupKey = key(app)
+            let selected = try #require(BackupStore.backup(forKey: backupKey))
+
+            try install(in: apps, version: "1.0", marker: "replacement")
+            try await BackupStore.save(appPath: app, key: backupKey, version: "1.0",
+                                       buildVersion: "1", bundleID: Self.bundleID)
+            let replacement = try #require(BackupStore.backup(forKey: backupKey))
+            #expect(replacement.versionSide == selected.versionSide)
+            #expect(replacement.fingerprint != selected.fingerprint)
+            try install(in: apps, version: "2.0")
+
+            let error = await #expect(throws: BackupStore.BackupError.self) {
+                try await BackupStore.restoreReportingUserData(forKey: backupKey, over: app, matching: selected)
+            }
+            guard case .backupChanged? = error else {
+                Issue.record("Expected the replacement backup to be rejected")
+                return
+            }
+            #expect(marker(of: app) == "2.0")
+        }
+    }
+
+    @Test func restoreAcceptsASelectedBackupAfterItTransfers() async throws {
+        try await withStore(disk: true) { apps, _, _ in
+            let app = try await appAtNWithBackupOfNMinus1(in: apps)
+            let backupKey = key(app)
+            let selected = try #require(BackupStore.backup(forKey: backupKey))
+            let moved = try await BackupStore.transferToDestination(forKey: backupKey)
+            #expect(moved.location == .destination)
+
+            let outcome = try await BackupStore.restoreReportingUserData(
+                forKey: backupKey, over: app, matching: selected)
+            #expect(outcome.version == "1.0")
+            #expect(marker(of: app) == "1.0")
+        }
+    }
+
     private func sign(_ app: URL) async throws {
         let result = try await ChildProcess.run(
             "/usr/bin/codesign", ["--force", "--sign", "-", app.path], onCancel: .runToCompletion)

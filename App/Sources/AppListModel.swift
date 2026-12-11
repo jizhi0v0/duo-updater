@@ -599,12 +599,11 @@ final class AppListModel {
     /// restored from the last session. Until it is true the rows hold no answer
     /// from this launch, and the popover says it is checking (`PopoverListContent`).
     private(set) var answeredThisLaunch = false
-    /// result.id → the version we have a rollback backup for, refreshed from the
+    /// result.id → the rollback backup we can offer, refreshed from the
     /// on-disk backup store whenever the list changes.
-    private(set) var backupVersions: [String: String] = [:]
-    /// The same backups as comparable pairs. Kept beside `backupVersions` rather
-    /// than replacing it: that one is a DISPLAY string (it falls back to
-    /// "previous"), and comparing against it is what hid the Rollback row.
+    private(set) var rollbackBackups: [String: BackupStore.Backup] = [:]
+    /// The same backups as comparable pairs. A display version can omit the build
+    /// or fall back to "previous", which would hide the Rollback row.
     private(set) var backupSides: [String: VersionSide] = [:]
     private var backupsWithDifferentBuilds: Set<String> = []
     /// The name of the backup disk we are configured for but cannot see right now,
@@ -637,7 +636,7 @@ final class AppListModel {
         UpdatePolicy.isRunning(result, environment: policyEnvironment)
     }
 
-    func backupVersion(_ id: String) -> String? { backupVersions[id] }
+    func backupVersion(_ id: String) -> String? { rollbackBackups[id].map { $0.version ?? "previous" } }
 
     /// Whether a rollback may start on this row now — what `rollback` checks, and
     /// what both windows disable their Roll back entry on, so the click is never a
@@ -9812,21 +9811,21 @@ final class AppListModel {
         }.value
         let map = scan.map
         offlineBackupDisk = scan.state.unreachableDiskName
-        var byID: [String: String] = [:]
+        var byID: [String: BackupStore.Backup] = [:]
         var sides: [String: VersionSide] = [:]
         var changedBuilds: Set<String> = []
         for result in results {
             let source = BackupKeySource(bundleID: result.app.bundleID, path: result.app.path)
             if scan.changedBuilds.contains(source) { changedBuilds.insert(result.id) }
             for key in scan.keys[source]
-                ?? BackupStore.keyCandidates(bundleID: source.bundleID, path: source.path)
-            where map[key] != nil {
-                byID[result.id] = map[key]?.version ?? "previous"
-                sides[result.id] = map[key]?.versionSide ?? VersionSide()
+                ?? BackupStore.keyCandidates(bundleID: source.bundleID, path: source.path) {
+                guard let backup = map[key] else { continue }
+                byID[result.id] = backup
+                sides[result.id] = backup.versionSide
                 break
             }
         }
-        backupVersions = byID
+        rollbackBackups = byID
         backupSides = sides
         backupsWithDifferentBuilds = changedBuilds
     }
@@ -9841,7 +9840,7 @@ final class AppListModel {
     /// installed bundle. Mirrors `install`'s shape: a per-row spinner, an error
     /// surfaced on the row, and a restart prompt if the running process is now
     /// ahead of what's on disk.
-    func rollback(_ result: UpdateResult) async {
+    func rollback(_ result: UpdateResult, matching selectedBackup: BackupStore.Backup? = nil) async {
         let id = result.id
         guard canRollback(id) else {
             Log.install.notice("rollback: \(result.app.name, privacy: .public) is busy (installing=\(self.installing[id] != nil, privacy: .public), relaunching=\(self.relaunching.contains(id), privacy: .public), bundleChange=\(self.bundleChanges[id] != nil, privacy: .public)) — ignoring")
@@ -9853,11 +9852,12 @@ final class AppListModel {
         // A restore clears an interrupted install of the app (`BackupStore`).
         defer { refreshInterruptedInstalls() }
         let target = result.app.path
-        let key = BackupStore.keyCandidates(bundleID: result.app.bundleID, path: target)
-            .first { BackupStore.backup(forKey: $0) != nil }
+        let key = selectedBackup?.key
+            ?? BackupStore.keyCandidates(bundleID: result.app.bundleID, path: target)
+                .first { BackupStore.backup(forKey: $0) != nil }
             ?? BackupStore.key(bundleID: result.app.bundleID, path: target)
         // Read while the backup is still addressable by key, for the note below.
-        let wasFromAppStore = BackupStore.backup(forKey: key)?.fromAppStore == true
+        let wasFromAppStore = (selectedBackup ?? BackupStore.backup(forKey: key))?.fromAppStore == true
         installErrors[id] = nil
         installing[id] = .installing
         // Same reason as an install: this row's rank is about to change (it stops
@@ -9891,7 +9891,7 @@ final class AppListModel {
             // version wrote. That used to be a log line. See
             // `BackupStore.UserDataOutcome`.
             let outcome = try await BackupStore.restoreReportingUserData(
-                forKey: key, over: target)
+                forKey: key, over: target, matching: selectedBackup)
             let restored = outcome.version
             // The swap has landed; everything below is bookkeeping and needs no
             // exclusion, so hand the claim back rather than holding it through a
@@ -9946,6 +9946,7 @@ final class AppListModel {
             }
         } catch {
             await ProcessInstallLock.shared.release()
+            if selectedBackup != nil { await refreshBackupIndex() }
             Log.install.error("rollback failed: \(result.app.name, privacy: .public): \(error.localizedDescription, privacy: .public)")
             installErrors[id] = error.localizedDescription
             failedRestores[id] = .init(message: error.localizedDescription, failedOn: result.app.versionSide)

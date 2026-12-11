@@ -459,7 +459,8 @@ public enum BackupStore {
         /// bundle held a file we could not read: `BackupManifest.compute` answers
         /// nil for the whole copy in that case, and a copy we never fingerprinted
         /// is one nothing may be cached against. See ``BackupFactsLibrary``.
-        public let fingerprint: String?
+        public var fingerprint: String? { manifest?.digest }
+        fileprivate let manifest: BackupManifest?
         /// Build identity recorded before archiving the bundle to another disk.
         var archivedBuildIdentity: String? = nil
         /// Whether this is the user's backup or an install rollback point. See
@@ -1084,7 +1085,7 @@ public enum BackupStore {
             key: key, version: version, buildVersion: buildVersion,
             bundlePath: dest, store: store, savedAt: savedAt,
             fromPackageInstall: fromPackageInstall, fromAppStore: fromAppStore,
-            omittedFiles: unreadable.unsealed, fingerprint: manifest?.digest,
+            omittedFiles: unreadable.unsealed, manifest: manifest,
             purpose: purpose)
     }
 
@@ -1910,7 +1911,7 @@ public enum BackupStore {
             key: key, version: meta.version, buildVersion: meta.buildVersion,
             bundlePath: payload, store: store, savedAt: meta.savedAt,
             fromPackageInstall: meta.fromPackageInstall, fromAppStore: meta.fromAppStore,
-            omittedFiles: meta.omittedFiles ?? [], fingerprint: meta.manifest?.digest,
+            omittedFiles: meta.omittedFiles ?? [], manifest: meta.manifest,
             archivedBuildIdentity: meta.archivedBuildIdentity,
             purpose: meta.purpose ?? .userBackup)
     }
@@ -2090,11 +2091,20 @@ public enum BackupStore {
     /// now holds exactly what it holds. A user backup stays, as it always has.
     @discardableResult
     public static func restoreReportingUserData(
-        forKey key: String, over target: URL, from purpose: Purpose = .userBackup
+        forKey key: String, over target: URL, from purpose: Purpose = .userBackup,
+        matching selectedBackup: Backup? = nil
     ) async throws -> RestoreOutcome {
         let stored = purpose == .userBackup ? backup(forKey: key) : rollbackPoint(forKey: key)
         guard let backup = stored else {
             throw BackupError.noBackup(key)
+        }
+        // A menu can outlive the backup it offered. Compare the generation at
+        // the point of use so a re-read cannot select a replacement under the
+        // same key. A transfer to another store preserves these fields.
+        if let selectedBackup,
+           backup.key != selectedBackup.key || backup.savedAt != selectedBackup.savedAt
+               || backup.fingerprint != selectedBackup.fingerprint {
+            throw BackupError.backupChanged(target.deletingPathExtension().lastPathComponent)
         }
         let fm = FileManager.default
         // Per attempt, not per key. Keyed on the app alone, two restores of the
@@ -2118,14 +2128,16 @@ public enum BackupStore {
         // Deleting a whole bundle copy, so it goes to Dispatch; flags cleared
         // because the copy carries whatever the backed-up app set on its files.
         defer { await removeClearingImmutableFlagsOffPool(at: scratch) }
-        let outcome = try await restore(backup, key: key, stagingIn: scratch, over: target)
+        let outcome = try await restore(
+            backup, key: key, stagingIn: scratch, over: target, requireSameGeneration: selectedBackup != nil)
         if purpose == .installRollbackPoint { await removeRollbackPoint(forKey: key) }
         return outcome
     }
 
     /// `restore(forKey:over:)` from the point its scratch directory exists.
     private static func restore(
-        _ backup: Backup, key: String, stagingIn scratch: URL, over target: URL
+        _ backup: Backup, key: String, stagingIn scratch: URL, over target: URL,
+        requireSameGeneration: Bool
     ) async throws -> RestoreOutcome {
         // A destination copy is a single archive, not a directory, so it is
         // unpacked rather than copied — and unpacking is what puts the bundle's
@@ -2180,7 +2192,23 @@ public enum BackupStore {
         // a tampered copy (`tamperingWithTheStoredCopyIsRefused` went red).
         // Whichever store this backup came out of: a disk copy's sidecar sits
         // beside its archive, not in the outbox.
-        let recorded = recordedManifest(for: key, in: backup.store.root)
+        let recorded: BackupManifest?
+        if requireSameGeneration {
+            // A transfer can remove the outbox sidecar after staging. Use the
+            // manifest read with the selected backup, even if its store moved.
+            recorded = backup.manifest
+            if recorded == nil {
+                // A legacy backup has no manifest to bind to the staged bytes.
+                // Its generation must still be discoverable after staging.
+                let current = backup.purpose == .userBackup ? Self.backup(forKey: key) : rollbackPoint(forKey: key)
+                guard current?.savedAt == backup.savedAt, current?.manifest == nil else {
+                    throw BackupError.backupChanged(target.deletingPathExtension().lastPathComponent)
+                }
+            }
+        } else {
+            let directory = backup.store.root.appendingPathComponent(key, isDirectory: true)
+            recorded = readMeta(in: directory)?.manifest
+        }
         guard await offCooperativePool(qos: .userInitiated, {
             integrityHolds(for: key, recorded: recorded, staged: staged)
         }) else {
@@ -2857,11 +2885,6 @@ public enum BackupStore {
         return true
     }
 
-    /// The manifest `save` recorded for `key`, if its sidecar has one.
-    private static func recordedManifest(for key: String, in root: URL) -> BackupManifest? {
-        readMeta(in: root.appendingPathComponent(key, isDirectory: true))?.manifest
-    }
-
     /// True if the staged backup either validates cleanly or is simply unsigned;
     /// false only when a present signature fails to validate (corruption/tampering).
     private static func backupSignatureLooksValid(_ bundle: URL) -> Bool {
@@ -3250,6 +3273,7 @@ public enum BackupStore {
     public enum BackupError: LocalizedError {
         case copyFailed(String)
         case noBackup(String)
+        case backupChanged(String)
         case backupCorrupted(String)
         case payloadUnreadable(String)
         case destinationUnavailable(String)
@@ -3286,6 +3310,8 @@ public enum BackupStore {
                 return "Could not copy the app bundle at “\(path)”."
             case .noBackup(let key):
                 return "There is no backup to roll back to for “\(key)”."
+            case .backupChanged(let name):
+                return "The backup for “\(name)” changed after it was selected."
             case .payloadUnreadable(let path):
                 return "“\(path)” is part of the app's signed payload and is not readable "
                     + "by you, so no rollback point could be stored."

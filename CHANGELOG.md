@@ -25,6 +25,21 @@ commit summaries, implementation details and changes invisible to users.
 Translate those same benefits and category headings for each supported language.
 Keep already published entries in their original wording.
 
+## 0.5.44
+
+### Added
+
+- Discover supported command-line tools in your configured scan folders.
+- Check for updates and read release notes for Microsoft Freehand desktop Preview and its standalone CLI. Install supported CLI updates through uv. Desktop updates require the existing opt-in for apps without a developer signature.
+
+### Fixed
+
+- AdGuard updates open in macOS Installer so you can approve quitting and installing. If AdGuard was running and automatic relaunch is enabled, DuoUpdater reopens it after a successful update.
+- App context menus in the menu bar keep the selected item and stay usable when an update finishes.
+- Standard Godot can update to the Apple Silicon build of Godot 4.8. Godot .NET keeps its own update path.
+- Rclone UI 4.x is tracked separately, while existing Rclone UI 3.x installations continue to receive 3.x updates.
+- Aside 1.x installations show their release history again. Aside 2.x continues to show the official release articles.
+
 ## 0.5.43
 
 ### Added

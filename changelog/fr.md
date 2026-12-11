@@ -2,6 +2,21 @@
 
 Ceci est la traduction de `CHANGELOG.md`. La version anglaise fait autorité. Les versions non énumérées ici reviennent automatiquement à l’anglais.
 
+## 0.5.44
+
+### Ajouté
+
+- Retrouvez les outils en ligne de commande pris en charge dans vos dossiers de recherche.
+- Recherchez les mises à jour de Microsoft Freehand Preview pour ordinateur et de son outil en ligne de commande autonome, et consultez leurs notes de version. Installez les mises à jour prises en charge de cet outil via uv. Les mises à jour de l’app nécessitent d’activer l’option existante qui autorise les apps sans signature de développeur.
+
+### Corrigé
+
+- Les mises à jour d’AdGuard ouvrent le programme d’installation de macOS, où vous pouvez autoriser la fermeture de l’app et son installation. Si AdGuard était ouvert et que la réouverture automatique est activée, DuoUpdater le rouvre après la mise à jour.
+- Les menus contextuels des apps dans la barre des menus conservent l’élément sélectionné et restent utilisables à la fin d’une mise à jour.
+- L’édition standard de Godot peut être mise à jour vers Godot 4.8 pour Apple Silicon. Godot .NET conserve son propre mode de mise à jour.
+- Rclone UI 4.x est suivi séparément. Les installations existantes de Rclone UI 3.x continuent de recevoir des mises à jour de la branche 3.x.
+- Aside 1.x affiche de nouveau son historique des versions. Aside 2.x continue d’afficher les articles officiels.
+
 ## 0.5.43
 
 ### Ajouté

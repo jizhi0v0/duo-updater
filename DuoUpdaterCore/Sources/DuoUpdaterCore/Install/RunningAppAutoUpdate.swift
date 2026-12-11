@@ -102,12 +102,15 @@ public enum RunningAppAutoUpdate {
 
         /// A still-applicable hold on the offered version, for the Events pane.
         /// Read-only: viewing Events does not observe an offer or clear a failure.
-        public func holdReason(for key: String, version: String, now: Date, freeBytes: Int64?) -> Reason? {
+        public func holdReason(
+            for key: String, version: String, legacyVersion: String? = nil, now: Date, freeBytes: Int64?
+        ) -> Reason? {
             guard let stored = entries[key] else { return nil }
             // A newer offer clears version-specific pauses but can inherit a
             // refused-quit cooldown. Apply that same transition to a local copy.
             var snapshot = Ledger(entries: [key: stored])
-            let entry = snapshot.observe(key, version: version, now: now, freeBytes: freeBytes)
+            let entry = snapshot.observe(key, version: version, legacyVersion: legacyVersion,
+                                         now: now, freeBytes: freeBytes)
             guard case .wait(let reason) = RunningAppAutoUpdate.decide(entry: entry, now: now, freeBytes: freeBytes)
             else { return nil }
             return reason
@@ -118,21 +121,23 @@ public enum RunningAppAutoUpdate {
         /// recovery is also offer-specific. Legacy and refused-quit cooldowns
         /// remain about the install and survive a changed version.
         public mutating func observe(
-            _ key: String, version: String, now: Date, freeBytes: Int64? = nil
+            _ key: String, version: String, legacyVersion: String? = nil, now: Date, freeBytes: Int64? = nil
         ) -> Entry {
             guard var entry = entries[key] else {
                 let entry = Entry(version: version, behindSince: now)
                 entries[key] = entry
                 return entry
             }
-            if entry.version != version {
+            // Older entries used the display label. Carry a matching hold to
+            // the first observed build and track that build going forward.
+            if entry.version != version, entry.version != legacyVersion {
                 if entry.automaticFailure != nil { entry.retryAfter = nil }
-                entry.version = version
                 entry.failures = 0
                 entry.gaveUp = false
                 entry.automaticFailure = nil
                 entry.acquisitionFailures = nil
             }
+            entry.version = version
             // A recovered requirement described the room needed before this
             // attempt. Once admitted, its own download may consume that room;
             // the live reservation and pre-swap checks then protect the install.

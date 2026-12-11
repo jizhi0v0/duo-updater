@@ -121,6 +121,19 @@ struct RunningAppAutoUpdateTests {
         #expect(ledger.holdReason(for: "other", version: "0.0.423", now: now, freeBytes: nil) == nil)
     }
 
+    @Test func aLegacyHoldCarriesForwardOnceAndClearsForAnotherBuild() {
+        var ledger = Policy.Ledger()
+        let key = "app"
+        _ = ledger.observe(key, version: "6.9.0", now: now)
+        ledger.recordFailure(key, failure: .init(disposition: .pauseVersion, reason: "Install failed"), now: now)
+
+        let first = ledger.observe(key, version: "6.9.0 (2)", legacyVersion: "6.9.0", now: now)
+        #expect(first.version == "6.9.0 (2)")
+        #expect(Policy.decide(entry: first, now: now) == .wait(.gaveUp))
+        let next = ledger.observe(key, version: "6.9.0 (3)", legacyVersion: "6.9.0", now: now)
+        #expect(Policy.decide(entry: next, now: now) == .quitAndUpdate)
+    }
+
     @Test func legacyDiskSpacePauseAdmitsTheSameOfferForAFreshMeasurement() throws {
         let json = #"""
             {"entries":{"_Applications_Discord.app":{"version":"0.0.423","firstSeen":816545450.055032,

@@ -2736,29 +2736,42 @@ final class AppListModel {
     /// be unavailable or already pointing to the next release.
     private static func reachedInstallTarget(_ result: UpdateResult, installed: InstalledApp) -> Bool? {
         guard let offer = result.remote else { return nil }
-        switch UpdateChecker.evaluate(installed: installed, remote: offer) {
-        case .updateAvailable:
-            return false
-        case .upToDate:
-            let installedBuild = installed.buildVersion(in: offer.buildNamespace)
-            if offer.version != nil, installedBuild == nil {
-                return nil
+        let installedBuild = installed.buildVersion(in: offer.buildNamespace)
+        if let targetBuild = offer.version, offer.buildLineage == nil {
+            guard let installedBuild else { return nil }
+            if VersionComparator.compare(UpdateResult.strippingBuildPrefix(installedBuild),
+                                         UpdateResult.strippingBuildPrefix(targetBuild)) == .orderedAscending {
+                return false
             }
-            // Update detection can settle on a matching build alone. A source
-            // that also reports the bundle's marketing version must match that
-            // evidence when confirming an install.
-            // Some appcasts append the same build to the marketing string.
-            guard offer.marketingMatchesBundle, let shortVersion = offer.shortVersion,
-                  let target = VersionComparator.comparableMarketingVersion(
-                    UpdateResult.droppingTrailingBuild(shortVersion, build: offer.version, allowUnspaced: true))
-            else { return true }
-            guard let installedVersion = installed.shortVersion,
-                  let actual = VersionComparator.comparableMarketingVersion(
-                    UpdateResult.droppingTrailingBuild(installedVersion, build: installedBuild, allowUnspaced: true))
-            else { return nil }
-            return VersionComparator.compare(actual, target) != .orderedAscending
-        default:
-            return nil
+        } else {
+            // Opaque build IDs use the source's lineage. Marketing-only
+            // offers use the same normalization as the original check.
+            switch UpdateChecker.evaluate(installed: installed, remote: offer) {
+            case .updateAvailable: return false
+            case .upToDate: break
+            default: return nil
+            }
+        }
+
+        guard offer.marketingMatchesBundle, let shortVersion = offer.shortVersion else { return true }
+        guard let installedVersion = installed.shortVersion else { return nil }
+        // Some appcasts append the build to the bundle's marketing version.
+        let target = UpdateResult.droppingTrailingBuild(shortVersion, build: offer.version, allowUnspaced: true)
+        let actual = UpdateResult.droppingTrailingBuild(installedVersion, build: installedBuild, allowUnspaced: true)
+        if actual == target { return true }
+        // The tokenizer already handles spaces in version qualifiers. Validate
+        // the labels without spaces, but compare the original token boundaries.
+        guard VersionComparator.comparableMarketingVersion(target.filter { !$0.isWhitespace }) != nil,
+              VersionComparator.comparableMarketingVersion(actual.filter { !$0.isWhitespace }) != nil
+        else { return nil }
+        return VersionComparator.compare(actual, target) != .orderedAscending
+    }
+
+    private static func readInstallBundle(_ app: InstalledApp) async -> InstalledApp? {
+        await offCooperativePool {
+            AppScanner(toolbox: ToolboxInventory(managedPaths: []),
+                       testflight: TestFlightInventory(macRows: [], accessible: false))
+                .scan(bundlesAt: [app.path]).first { $0.id == app.id }
         }
     }
 
@@ -5911,7 +5924,7 @@ final class AppListModel {
         if AutomaticInstall.active {
             automaticInstallVersions[id] = (
                 from: result.app.versionSide.text(withBuild: true),
-                to: result.remote?.displayVersion ?? "")
+                to: Self.automaticOfferVersion(result.remote) ?? "")
             guard automaticUpdatesAllowed, canAutoInstall(result),
                   UpdatePolicy.installConfirmation(for: result) == nil,
                   AutomaticInstall.supports(InstallCoordinator.route(for: result, requiresInstaller: requiresInstaller(result)),
@@ -6227,7 +6240,7 @@ final class AppListModel {
             // Login-item agents the recipe restarts after the swap that did not
             // come back (`LoginItemAgentRestart`); said once the swap is read back.
             var agentsNotRestarted: [String] = []
-            let download: InstallCoordinator.Outcome?
+            let verifiedInstall: (applied: Bool?, version: VersionSide?, app: InstalledApp?)?
             let beforeInstall: VersionSide
 
             switch route {
@@ -6245,14 +6258,9 @@ final class AppListModel {
                     ? AdGuardInstallerRelaunch.Capture() : nil
                 defer { forgetAdGuardCapture(installerRelaunch, rowID: id) }
                 if verifiesTarget {
-                    let path = result.app.path
                     // The bundle can self-update during the preflight or backup.
                     // Read both version fields using the scanner used after install.
-                    let app = await offCooperativePool {
-                        AppScanner(toolbox: ToolboxInventory(managedPaths: []),
-                                   testflight: TestFlightInventory(macRows: [], accessible: false))
-                            .scan(bundlesAt: [path]).first
-                    }
+                    let app = await Self.readInstallBundle(result.app)
                     beforeInstall = VersionSide(marketing: app?.shortVersion,
                                                 build: app?.buildVersion(in: namespace))
                     if AutomaticInstall.active {
@@ -6340,9 +6348,25 @@ final class AppListModel {
                     installing[id] = nil
                     return .handedOffToSystemInstaller
                 }
-                download = verifiesTarget ? outcome : nil
+                if verifiesTarget {
+                    // Read and persist the actual result before another network check.
+                    let installed = await Self.readInstallBundle(result.app)
+                    let version = installed.map {
+                        VersionSide(marketing: $0.shortVersion, build: $0.buildVersion(in: namespace))
+                    }
+                    let applied = outcome.applied
+                        ? installed.flatMap { Self.reachedInstallTarget(result, installed: $0) }
+                        : false
+                    verifiedInstall = (applied, version, installed)
+                    await recordTraffic(result, outcome: outcome, applied: applied,
+                                        from: beforeInstall,
+                                        toVersion: version == nil ? advertisedLabel : version?.marketing,
+                                        toBuild: version == nil ? advertisedVersion.build : version?.build)
+                } else {
+                    verifiedInstall = nil
+                }
             case .appStore:
-                download = nil
+                verifiedInstall = nil
                 beforeInstall = VersionSide()
                 // On the mas route a wrapped iPhone/iPad app can only be updated by
                 // the App Store app itself: mas has no Mac-store entry for it and
@@ -6576,23 +6600,14 @@ final class AppListModel {
             // Restart flag by comparing each running instance's launch version
             // to what's now on disk. In-place installs (Homebrew) leave the old
             // process running stale code; Sparkle relaunches, so it won't show.
-            guard let updated = await recheck(result) else {
+            let installScan = verifiedInstall.map { $0.app.map { [$0] } ?? [] }
+            guard let updated = await recheck(result, scanned: installScan) else {
                 // No readable bundle at this path right after we just installed
                 // into it — gone, unparseable, or resolved to a different
                 // identity (`PreInstallDecision.unreadable`). Unlike the
-                // display-only sites (`refreshRow` and friends), falling back to
-                // the pre-install `result` here would be actively wrong: the
-                // `appliedNothing` check just below would then compare that
-                // stale row against itself and report "X on disk is still
-                // 4.86.0" — a claim about a bundle nothing could actually read.
-                // So this skips that check, the icon/changelog invalidation, and
-                // every success disposition below, and reports only what was
-                // observed.
-                if let download {
-                    await recordTraffic(result, outcome: download, applied: nil,
-                                        from: beforeInstall, toVersion: advertisedLabel,
-                                        toBuild: advertisedVersion.build)
-                }
+                // display-only sites (`refreshRow` and friends), keep the old
+                // result out of this decision. A stale row cannot tell us what
+                // is on disk, so skip the success dispositions below.
                 Log.install.error(
                     "install done, but could not read back: \(result.app.name, privacy: .public) at \(result.app.path.path, privacy: .public)")
                 installErrors[id] = String(
@@ -6632,16 +6647,11 @@ final class AppListModel {
                 await refreshBackupIndex()
             }
 
-            if let download {
-                let observedVersion = VersionSide(marketing: updated.app.shortVersion,
-                    build: updated.app.buildVersion(in: namespace))
-                let verified = Self.reachedInstallTarget(result, installed: updated.app)
-                let applied = download.applied ? verified : false
-                await recordTraffic(result, outcome: download, applied: applied,
-                                    from: beforeInstall, toVersion: observedVersion.marketing,
-                                    toBuild: observedVersion.build)
+            if let verifiedInstall {
+                let applied = verifiedInstall.applied
+                let observedVersion = verifiedInstall.version?.text(withBuild: true) ?? "?"
                 if applied != true {
-                    let onDisk = observedVersion.text(withBuild: true)
+                    let onDisk = observedVersion
                     let target = advertisedVersion.text(withBuild: true)
                     Log.install.error("install could not confirm target: \(updated.app.name, privacy: .public) reads \(onDisk, privacy: .public) after installing \(target, privacy: .public)")
                     if applied == false {
@@ -6655,7 +6665,7 @@ final class AppListModel {
                     return .notInstalled
                 }
                 if AutomaticInstall.active {
-                    automaticInstallVersions[id]?.to = observedVersion.text(withBuild: true)
+                    automaticInstallVersions[id]?.to = observedVersion
                 }
             }
             if route == .homebrew,
@@ -10896,8 +10906,9 @@ final class AppListModel {
         let ledger = prefs.runningAppUpdateLedger
         let freeBytes = installSpace.capacity.freeBytes
         return results.compactMap { result in
-            guard let version = result.remote?.displayVersion, !version.isEmpty,
+            guard let version = Self.automaticOfferVersion(result.remote),
                   let reason = ledger.holdReason(for: prefs.key(for: result.app), version: version,
+                                                 legacyVersion: result.remote?.displayVersion,
                                                  now: now, freeBytes: freeBytes),
                   isInstallAllTarget(result), prefs.automaticUpdateMode(result.app) != .never,
                   installsAutomatically(result) == true else { return nil }
@@ -10913,6 +10924,11 @@ final class AppListModel {
     // successful disk readback. Only the automatic caller owns these entries.
     private var automaticInstallVersions: [String: (from: String, to: String)] = [:]
 
+    private static func automaticOfferVersion(_ remote: RemoteVersion?) -> String? {
+        guard let remote, !remote.versionSide.isEmpty else { return nil }
+        return remote.versionSide.text(withBuild: true)
+    }
+
     private func recordAutomaticInstallFailure(
         _ result: UpdateResult, failure: AutomaticUpdateFailurePolicy.Failure
     ) {
@@ -10923,7 +10939,7 @@ final class AppListModel {
         // no attempted version stays attached to the originally selected offer;
         // it is not evidence that a newer version was attempted.
         let attempted = automaticInstallVersions[result.id]?.to
-        let version = attempted.flatMap { $0.isEmpty ? nil : $0 } ?? result.remote?.displayVersion ?? ""
+        let version = attempted.flatMap { $0.isEmpty ? nil : $0 } ?? Self.automaticOfferVersion(result.remote) ?? ""
         _ = prefs.runningAppUpdateLedger.observe(key, version: version, now: now)
         prefs.runningAppUpdateLedger.recordFailure(key, failure: failure, now: now)
     }
@@ -11260,11 +11276,12 @@ final class AppListModel {
     /// Why a closed app's update waits after earlier failed attempts, if it does:
     /// the same back-off and give-up as a running app's (`RunningAppAutoUpdate`).
     private func closedAppBackoff(_ result: UpdateResult) -> String? {
-        let version = result.remote?.displayVersion ?? ""
+        let version = Self.automaticOfferVersion(result.remote) ?? ""
         let now = Date()
         let freeBytes = installSpace.capacity.freeBytes
         let entry = prefs.runningAppUpdateLedger.observe(
-            prefs.key(for: result.app), version: version, now: now, freeBytes: freeBytes)
+            prefs.key(for: result.app), version: version, legacyVersion: result.remote?.displayVersion,
+            now: now, freeBytes: freeBytes)
         if case .wait(let reason) = RunningAppAutoUpdate.decide(
             entry: entry, now: now, freeBytes: freeBytes) {
             return reason.message
@@ -11303,13 +11320,13 @@ final class AppListModel {
         guard prefs.automaticUpdatesRunningApps,
               prefs.automaticUpdateMode(result.app) == .alsoWhenRunning,
               let bundleID = result.app.bundleID, bundleID != Bundle.main.bundleIdentifier,
-              let version = offeredVersion ?? result.remote?.displayVersion, !version.isEmpty
+              let version = offeredVersion ?? Self.automaticOfferVersion(result.remote), !version.isEmpty
         else { return .wait(running) }
         let key = prefs.key(for: result.app)
         let now = Date()
         let freeBytes = installSpace.capacity.freeBytes
         let entry = prefs.runningAppUpdateLedger.observe(
-            key, version: version, now: now, freeBytes: freeBytes)
+            key, version: version, legacyVersion: result.remote?.displayVersion, now: now, freeBytes: freeBytes)
         if case .wait(let why) = RunningAppAutoUpdate.decide(
             entry: entry, now: now, freeBytes: freeBytes) {
             return .wait(why.message)
@@ -12164,8 +12181,8 @@ final class AppListModel {
     /// for its own ending; this used to paper over it with `?? result`, which
     /// silently reused the stale offer and cancelled out the identity guard
     /// `recheckMany` stands behind it for (#440).
-    private func recheck(_ result: UpdateResult) async -> UpdateResult? {
-        await recheckMany([result]).first
+    private func recheck(_ result: UpdateResult, scanned: [InstalledApp]? = nil) async -> UpdateResult? {
+        await recheckMany([result], scanned: scanned).first
     }
 
     /// The batch form: one disk read and one `UpdateChecker` for the whole set,
@@ -12184,7 +12201,7 @@ final class AppListModel {
     ///
     /// Rows that no longer scan (uninstalled between the failure and the retry)
     /// simply come back missing, which is why callers keep their own copy.
-    private func recheckMany(_ targets: [UpdateResult]) async -> [UpdateResult] {
+    private func recheckMany(_ targets: [UpdateResult], scanned readback: [InstalledApp]? = nil) async -> [UpdateResult] {
         let ids = Set(targets.map(\.id))
         guard !ids.isEmpty else { return [] }
         let toolbox = await Task.detached(priority: .userInitiated) { Self.toolboxInventory() }.value
@@ -12194,10 +12211,15 @@ final class AppListModel {
         // Scanned without TestFlight's store, which `ScanRowAssembly.recheck` reads
         // afterwards and only for a TestFlight row — so a post-install recheck
         // still never waits on that container's gate.
-        let scanned = await Task.detached(priority: .userInitiated) {
-            AppScanner(toolbox: toolbox, testflight: TestFlightInventory(macRows: [], accessible: false))
-                .scan(bundlesAt: bundles)
-        }.value
+        let scanned: [InstalledApp]
+        if let readback {
+            scanned = readback
+        } else {
+            scanned = await Task.detached(priority: .userInitiated) {
+                AppScanner(toolbox: toolbox, testflight: TestFlightInventory(macRows: [], accessible: false))
+                    .scan(bundlesAt: bundles)
+            }.value
+        }
         // Identity is the resolved path, which is what a row already carries, so
         // this normally admits everything. Kept as the guard it always was: a bundle
         // that now resolves elsewhere reads as gone, not as a row under another id.

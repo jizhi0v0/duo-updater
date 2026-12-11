@@ -2709,7 +2709,7 @@ final class AppListModel {
     /// missed.
     private func recordTraffic(
         _ result: UpdateResult, outcome: InstallCoordinator.Outcome, applied: Bool?,
-        from: VersionSide, to: VersionSide
+        from: VersionSide, toVersion: String?, toBuild: String?
     ) async {
         // Into the event store, not `traffic.json`. One writer: the legacy file is
         // left exactly as it was, as the user's own copy of a history this build
@@ -2721,9 +2721,9 @@ final class AppListModel {
             appName: result.app.name,
             bundleID: result.app.bundleID,
             fromVersion: from.marketing,
-            toVersion: to.marketing,
+            toVersion: toVersion,
             fromBuild: from.build,
-            toBuild: to.build,
+            toBuild: toBuild,
             sourceName: result.remote?.sourceName,
             bytes: outcome.bytesDownloaded,
             downloadKind: outcome.usedDelta ? .delta : .full,
@@ -6218,8 +6218,8 @@ final class AppListModel {
                 for: result, requiresInstaller: requiresInstaller(result))
             let verifiesTarget = [.vendor, .sparkle, .installer].contains(route)
             let namespace = result.remote?.buildNamespace ?? .bundle
-            let advertisedVersion = VersionSide(marketing: result.remote?.displayVersion,
-                                                build: result.remote?.version)
+            let advertisedVersion = result.remote?.versionSide ?? VersionSide()
+            let advertisedLabel = result.remote?.displayVersion
             // Login-item agents the recipe restarts after the swap that did not
             // come back (`LoginItemAgentRestart`); said once the swap is read back.
             var agentsNotRestarted: [String] = []
@@ -6307,13 +6307,13 @@ final class AppListModel {
                         onDisk: { InstalledBuild.read(at: result.app.path) },
                         declared: namespace == .bundle ? advertisedVersion.build : nil)
                     await recordTraffic(result, outcome: outcome, applied: outcome.applied,
-                                        from: beforeInstall,
-                                        to: VersionSide(marketing: advertisedVersion.marketing, build: toBuild))
+                                        from: beforeInstall, toVersion: advertisedLabel, toBuild: toBuild)
                 }
                 if let packageURL = outcome.stagedPackageURL {
                     if verifiesTarget {
                         await recordTraffic(result, outcome: outcome, applied: false,
-                                            from: beforeInstall, to: advertisedVersion)
+                                            from: beforeInstall, toVersion: advertisedLabel,
+                                            toBuild: advertisedVersion.build)
                     }
                     // pkg casks: the actual install happens in macOS's installer
                     // under the user's control, so we don't mark it up to date —
@@ -6583,7 +6583,8 @@ final class AppListModel {
                 // observed.
                 if let download {
                     await recordTraffic(result, outcome: download, applied: nil,
-                                        from: beforeInstall, to: advertisedVersion)
+                                        from: beforeInstall, toVersion: advertisedLabel,
+                                        toBuild: advertisedVersion.build)
                 }
                 Log.install.error(
                     "install done, but could not read back: \(result.app.name, privacy: .public) at \(result.app.path.path, privacy: .public)")
@@ -6630,7 +6631,8 @@ final class AppListModel {
                 let verified = Self.reachedInstallTarget(result, installed: updated.app)
                 let applied = download.applied ? verified : false
                 await recordTraffic(result, outcome: download, applied: applied,
-                                    from: beforeInstall, to: observedVersion)
+                                    from: beforeInstall, toVersion: observedVersion.marketing,
+                                    toBuild: observedVersion.build)
                 if applied != true {
                     let onDisk = observedVersion.text(withBuild: true)
                     let target = advertisedVersion.text(withBuild: true)

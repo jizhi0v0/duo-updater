@@ -237,7 +237,7 @@ public struct UvScanner: Sendable {
     /// work runs off the cooperative pool; each vendor-signed copy is then run
     /// once for its version.
     public func scan() async -> [UvInstall] {
-        let found = await offCooperativePool { self.locate() }
+        let found = await offCooperativePool { self.locate(includeScanFolders: true) }
         var installs: [UvInstall] = []
         for install in found {
             let checked = await withVersion(install)
@@ -252,14 +252,15 @@ public struct UvScanner: Sendable {
     /// before an update runs, and after it.
     public func reread(_ install: UvInstall) async -> UvInstall? {
         let path = install.path
-        guard let located = await offCooperativePool({ self.locate().first { $0.path == path } }) else { return nil }
+        guard let located = await offCooperativePool({ self.locate(includeScanFolders: true).first { $0.path == path } }) else { return nil }
         return await withVersion(located)
     }
 
     /// Everything but a run version: blocking.
-    func locate() -> [UvInstall] {
+    func locate(includeScanFolders: Bool = false) -> [UvInstall] {
         let receipt = UvReceipt.read(home: home)
         let defaults = candidates.compactMap { install(at: $0, receipt: receipt) }
+        guard includeScanFolders else { return defaults }
         let extra = CLIScanFolders.candidates("uv", excluding: candidates.map(\.path)).compactMap {
             install(at: URL(fileURLWithPath: $0), receipt: receipt)
         }

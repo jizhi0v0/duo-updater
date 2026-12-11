@@ -8,7 +8,10 @@ public struct AmpProvider: CLIToolProvider {
     public init() {}
 
     public func scan() async -> [CLIToolSighting] {
-        await offCooperativePool { AmpScanner().scan() }.map { [Self.sighting($0)] } ?? []
+        await offCooperativePool {
+            let scanner = AmpScanner()
+            return ((scanner.scan().map { [$0] } ?? []) + scanner.extraInstalls()).map(Self.sighting)
+        }
     }
 
     static func sighting(_ install: AmpInstall) -> CLIToolSighting {
@@ -22,7 +25,14 @@ public struct AmpProvider: CLIToolProvider {
             return (install, AmpSettings.read(home: scanner.home),
                     AmpActivity.busy(root: scanner.root, processes: NpmActivity.runningProcesses()))
         }
-        return await Self.report(install: install, settings: settings, busy: busy, check: AmpCheck())
+        let report = await Self.report(install: install, settings: settings, busy: busy, check: AmpCheck())
+        let extra = await offCooperativePool { scanner.extraInstalls() }
+        var statuses = report.statuses
+        for install in extra {
+            statuses.append(await AmpCheck().status(of: install, settings: settings, busy: nil, customLocation: true))
+        }
+        return CLIToolReport(kind: kind, statuses: statuses, context: report.context,
+                             sightings: report.sightings + extra.map(Self.sighting))
     }
 
     static func report(install: AmpInstall?, settings: AmpSettings, busy: AmpActivity.Busy?, check: AmpCheck) async -> CLIToolReport {

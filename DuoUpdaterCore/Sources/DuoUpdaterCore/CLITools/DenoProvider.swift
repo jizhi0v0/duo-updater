@@ -13,7 +13,7 @@ public struct DenoProvider: CLIToolProvider {
 
     public func scan() async -> [CLIToolSighting] {
         let home = self.home
-        return await offCooperativePool { DenoScanner(home: home).scan().map { [Self.sighting($0)] } ?? [] }
+        return await offCooperativePool { DenoScanner(home: home).scanAll().map(Self.sighting) }
     }
 
     /// What the verdict rests on besides the version: the revision, the folder,
@@ -28,15 +28,16 @@ public struct DenoProvider: CLIToolProvider {
 
     public func check() async -> CLIToolReport {
         let scanner = DenoScanner(home: home)
-        guard let found = await offCooperativePool({ scanner.scan() }) else {
-            return CLIToolReport(kind: .deno, statuses: [], context: .deno, sightings: [])
+        let installs = await offCooperativePool { scanner.scanAll() }
+        var statuses: [CLIToolStatus] = []
+        for found in installs {
+            let install = await scanner.checked(found)
+            let busy = await offCooperativePool {
+                DenoActivity.upgrading(deno: install.path, processes: NpmActivity.runningProcesses())
+            }
+            statuses.append(await DenoCheck().status(of: install, busy: busy))
         }
-        let install = await scanner.checked(found)
-        let busy = await offCooperativePool {
-            DenoActivity.upgrading(deno: install.path, processes: NpmActivity.runningProcesses())
-        }
-        let status = await DenoCheck().status(of: install, busy: busy)
-        return CLIToolReport(kind: .deno, statuses: [status], context: .deno, sightings: [Self.sighting(install)])
+        return CLIToolReport(kind: .deno, statuses: statuses, context: .deno, sightings: installs.map(Self.sighting))
     }
 
     public func update(

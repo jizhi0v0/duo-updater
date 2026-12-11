@@ -38588,67 +38588,67 @@
         }
       }
     },
-    "Choose a folder that contains apps to check for updates.": {
+    "Choose a folder containing apps or command-line tools.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wähle einen Ordner mit Apps aus, die auf Updates geprüft werden sollen."
+            "value": "Wähle einen Ordner mit Apps oder Befehlszeilenwerkzeugen."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Elige una carpeta que contenga apps para buscar actualizaciones."
+            "value": "Elige una carpeta con apps o herramientas de línea de comandos."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisissez un dossier contenant des applications à vérifier."
+            "value": "Choisissez un dossier contenant des apps ou des outils en ligne de commande."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegli una cartella che contiene app di cui controllare gli aggiornamenti."
+            "value": "Scegli una cartella con app o strumenti da riga di comando."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "更新を確認したいアプリが含まれるフォルダを選択してください。"
+            "value": "アプリやコマンドラインツールを含むフォルダを選んでください。"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escolha uma pasta que contenha apps para buscar atualizações."
+            "value": "Escolha uma pasta com apps ou ferramentas de linha de comando."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Выберите папку с приложениями, которые нужно проверять на обновления."
+            "value": "Выберите папку с приложениями или утилитами командной строки."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Güncellemeleri denetlenecek uygulamaları içeren bir klasör seçin."
+            "value": "Uygulama veya komut satırı aracı içeren bir klasör seçin."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选择一个包含应用的文件夹以检查更新。"
+            "value": "请选择包含应用或命令行工具的文件夹。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "選擇包含 App 的資料夾以檢查更新。"
+            "value": "請選擇包含 App 或命令列工具的檔案夾。"
           }
         }
       }
@@ -68395,67 +68395,67 @@
         }
       }
     },
-    "Pick a folder that contains apps (or pick an app — its folder is added). Apps there are checked for updates just like the ones in your Applications folder.": {
+    "Choose a folder containing apps or supported command-line tools. Tools are checked under their published names directly inside the folder. Choosing an app adds its folder.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wähle einen Ordner mit Apps aus (oder eine App – dann wird ihr Ordner hinzugefügt). Apps dort werden genauso auf Updates geprüft wie die im Programme-Ordner."
+            "value": "Wähle einen Ordner mit Apps oder unterstützten Befehlszeilenwerkzeugen. Werkzeuge werden direkt im Ordner unter ihrem veröffentlichten Namen gesucht. Wenn du eine App auswählst, wird ihr Ordner hinzugefügt."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Elige una carpeta que contenga apps (o una app; se añadirá su carpeta). Las apps allí se comprueban igual que las de tu carpeta Aplicaciones."
+            "value": "Elige una carpeta con apps o herramientas de línea de comandos compatibles. Se buscan las herramientas por su nombre oficial directamente en la carpeta. Si eliges una app, se añade su carpeta."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisissez un dossier contenant des applications (ou une application — son dossier sera ajouté). Les applications qui s'y trouvent sont vérifiées comme celles de votre dossier Applications."
+            "value": "Choisissez un dossier contenant des apps ou des outils en ligne de commande pris en charge. Les outils sont recherchés directement dans ce dossier sous leur nom officiel. Sélectionner une app ajoute son dossier."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegli una cartella che contiene app (o scegli un’app: verrà aggiunta la sua cartella). Le app lì presenti vengono controllate come quelle nella cartella Applicazioni."
+            "value": "Scegli una cartella con app o strumenti da riga di comando supportati. Gli strumenti vengono cercati direttamente nella cartella con il loro nome ufficiale. Selezionando un’app si aggiunge la sua cartella."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "アプリが含まれるフォルダを選択してください（またはアプリ自体を選択すると、そのフォルダが追加されます）。そこにあるアプリは、Applicationsフォルダのアプリと同様に更新が確認されます。"
+            "value": "アプリや対応するコマンドラインツールを含むフォルダを選んでください。ツールはフォルダ直下で配布時の名前を使って検索されます。アプリを選ぶと、そのフォルダが追加されます。"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escolha uma pasta que contenha apps (ou escolha um app — a pasta dele é adicionada). Os apps de lá são verificados como os da sua pasta Aplicativos."
+            "value": "Escolha uma pasta com apps ou ferramentas de linha de comando compatíveis. As ferramentas são procuradas diretamente na pasta pelo nome oficial. Selecionar um app adiciona a pasta dele."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Выберите папку с приложениями (или само приложение — будет добавлена его папка). Приложения там проверяются так же, как в папке «Программы»."
+            "value": "Выберите папку с приложениями или поддерживаемыми утилитами командной строки. Утилиты ищутся непосредственно в папке по имени, указанному разработчиком. При выборе приложения добавляется его папка."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uygulama içeren bir klasör seçin (veya bir uygulama seçin — klasörü eklenir). Oradaki uygulamalar, Uygulamalar klasörünüzdekiler gibi güncellemeler için denetlenir."
+            "value": "Uygulama veya desteklenen komut satırı araçlarını içeren bir klasör seçin. Araçlar yayımlandıkları adla doğrudan klasör içinde aranır. Bir uygulama seçerseniz klasörü eklenir."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选择一个包含应用的文件夹（或选择某个应用 — 会添加其所在文件夹）。其中的应用会像“应用程序”文件夹里的应用一样被检查更新。"
+            "value": "选择包含应用或受支持命令行工具的文件夹。DuoUpdater 会按发布时的文件名查找直接放在此文件夹中的工具。选择应用会添加其所在文件夹。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "選擇包含 App 的資料夾（或選擇一個 App——會加入它所在的資料夾）。其中的 App 會像「應用程式」資料夾中的 App 一樣檢查更新。"
+            "value": "選擇包含 App 或支援的命令列工具的檔案夾。DuoUpdater 會依發行時的檔名尋找直接放在此檔案夾中的工具。選擇 App 會加入其所在檔案夾。"
           }
         }
       }
@@ -92732,67 +92732,67 @@
         }
       }
     },
-    "Where DuoUpdater looks for installed apps.": {
+    "Where DuoUpdater looks for apps and command-line tools.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wo DuoUpdater nach installierten Apps sucht."
+            "value": "Wo DuoUpdater nach Apps und Befehlszeilenwerkzeugen sucht."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dónde busca DuoUpdater las apps instaladas."
+            "value": "Dónde busca DuoUpdater apps y herramientas de línea de comandos."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Où DuoUpdater recherche les applications installées."
+            "value": "Où DuoUpdater recherche les apps et les outils en ligne de commande."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dove DuoUpdater cerca le app installate."
+            "value": "Dove DuoUpdater cerca app e strumenti da riga di comando."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "DuoUpdaterがインストール済みアプリを探す場所。"
+            "value": "DuoUpdater がアプリやコマンドラインツールを探す場所。"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Onde o DuoUpdater procura apps instalados."
+            "value": "Onde o DuoUpdater procura apps e ferramentas de linha de comando."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Где DuoUpdater ищет установленные приложения."
+            "value": "Где DuoUpdater ищет приложения и утилиты командной строки."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "DuoUpdater’ın yüklü uygulamaları aradığı yerler."
+            "value": "DuoUpdater’ın uygulamaları ve komut satırı araçlarını aradığı yerler."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "DuoUpdater 在哪里查找已安装的应用。"
+            "value": "DuoUpdater 查找应用和命令行工具的位置。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "DuoUpdater 在哪裡尋找已安裝的 App。"
+            "value": "DuoUpdater 尋找 App 和命令列工具的位置。"
           }
         }
       }

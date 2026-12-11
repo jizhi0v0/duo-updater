@@ -96,14 +96,20 @@ public struct TerminalMacScanner: Sendable {
 
     var location: String { home.path + "/.local/bin/terminal-mac" }
 
+    private var customPaths: [String] {
+        CLIScanFolders.candidates("terminal-mac", excluding: [location], allowAppTarget: true)
+    }
+
     /// Blocking: the launcher is stat'd and the bundle's `Info.plist` read.
     public func scan() -> [TerminalMacInstall] {
-        read(location).map { [$0] } ?? []
+        let defaults = read(location).map { [$0] } ?? []
+        let extra = customPaths.compactMap { read($0, requireMatchingLabel: true) }
+        return defaults + extra.filter { $0.problem == nil }
     }
 
     /// The install at `path` as it is now, or nil when it is gone. Blocking.
     func reread(_ path: String, requireMatchingLabel: Bool = false) -> TerminalMacInstall? {
-        guard path == location else { return nil }
+        guard path == location || customPaths.contains(path) else { return nil }
         return read(path, requireMatchingLabel: requireMatchingLabel)
     }
 

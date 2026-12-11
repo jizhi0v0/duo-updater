@@ -72,7 +72,7 @@ public struct DenoUpdater: Sendable {
             return .busy(running.description)
         }
         let scanner = self.scanner
-        guard let found = await offCooperativePool({ scanner.scan() }) else {
+        guard let found = await offCooperativePool({ scanner.scanAll().first(where: { $0.path == install.path }) }) else {
             return .failed(message: "not run: \(install.path) is no longer the Deno that was checked", output: "")
         }
         let current = await scanner.checked(found)
@@ -133,7 +133,7 @@ public struct DenoUpdater: Sendable {
         }
 
         let after: DenoInstall?
-        if let rescanned = await offCooperativePool({ scanner.scan() }) {
+        if let rescanned = await offCooperativePool({ scanner.scanAll().first(where: { $0.path == install.path }) }) {
             after = await scanner.checked(rescanned)
         } else {
             after = nil

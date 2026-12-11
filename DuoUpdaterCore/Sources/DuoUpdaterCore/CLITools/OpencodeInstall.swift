@@ -145,7 +145,15 @@ public struct OpencodeScanner: Sendable {
 
     /// OpenCode, or nothing. Blocking: the file is read and searched.
     public func scan() -> OpencodeInstall? {
-        let url = location
+        read(location)
+    }
+
+    func extraInstalls() -> [OpencodeInstall] {
+        CLIScanFolders.candidates("opencode", excluding: [location.path]).compactMap { read(URL(fileURLWithPath: $0)) }
+            .filter { $0.version != nil }.map(withSignature).filter { $0.signature == .vendor }
+    }
+
+    private func read(_ url: URL) -> OpencodeInstall? {
         guard (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil else { return nil }
         let resolved = url.resolvingSymlinksInPath()
         // Read, never mapped: every OpenCode before 1.18.34 has a signature that

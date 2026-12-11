@@ -188,7 +188,18 @@ public struct CodexScanner: Sendable {
 
     /// The install, or nothing. Blocking.
     public func scan() -> [CodexInstall] {
-        install().map { [$0] } ?? []
+        (install().map { [$0] } ?? []) + customCopies()
+    }
+
+    func customCopies() -> [CodexInstall] {
+        CLIScanFolders.candidates("codex", excluding: [launcher.path]).compactMap { path in
+            let binary = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+            guard let target = LuvusScanner.target(of: binary),
+                  checkRecoverySignature(binary) == .vendor, let version = Self.embeddedVersion(in: binary)
+            else { return nil }
+            return CodexInstall(path: path, root: root.path, version: version, target: target,
+                                binary: binary.path, signature: .vendor, quarantined: isQuarantined(binary))
+        }
     }
 
     /// The install with its signature read: blocking, ~1.3 s (the whole binary

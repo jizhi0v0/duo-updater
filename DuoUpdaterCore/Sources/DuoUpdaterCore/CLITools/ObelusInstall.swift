@@ -99,7 +99,12 @@ public struct ObelusScanner: Sendable {
 
     /// Blocking: each file is stat'd and read (`obg` is 167–198 MB, 0.9.0 to 0.16.0).
     public func scan() -> [ObelusInstall] {
-        ObelusInstall.Binary.allCases.compactMap { read(directory + "/" + $0.rawValue, as: $0) }
+        ObelusInstall.Binary.allCases.flatMap { name -> [ObelusInstall] in
+            let path = directory + "/" + name.rawValue
+            let defaults = read(path, as: name).map { [$0] } ?? []
+            let extra = CLIScanFolders.candidates(name.rawValue, excluding: [path]).compactMap { read($0, as: name) }
+            return defaults + extra.filter { $0.version != nil }
+        }
     }
 
     /// The install at `path` as it is now, or nil when it is gone. Blocking.

@@ -92,7 +92,8 @@ public struct ZigReleaseCLIProvider: CLIToolProvider {
     public var kind: CLIToolKind { release.tool.kind }
     public let readsGitHubAPI = true
 
-    private let paths: [String]
+    private let defaultPaths: [String]
+    private var paths: [String] { CLIScanFolders.paths(for: release.tool.kind.rawValue, including: defaultPaths) }
     private let home: URL
     private let release: ZigRelease
 
@@ -114,7 +115,7 @@ public struct ZigReleaseCLIProvider: CLIToolProvider {
         if let installDirectory, installDirectory.hasPrefix("/") {
             directories.append(URL(fileURLWithPath: installDirectory))
         }
-        paths = directories.map { $0.appendingPathComponent(tool.kind.rawValue).standardizedFileURL.path }
+        defaultPaths = directories.map { $0.appendingPathComponent(tool.kind.rawValue).standardizedFileURL.path }
         self.home = home
         self.release = release
     }

@@ -271,7 +271,7 @@ import CryptoKit
         let status = try await box.status()
         #expect(status.withheld == .unsupportedInstaller)
         #expect(status.oneClick == nil)
-        #expect(status.manualCommand?.display == "curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash")
+        #expect(status.manualCommand?.display == "curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | HELM_INSTALL_DIR=\(box.bin.path) bash")
         // And the updater, asked anyway, runs nothing.
         let ran = await box.updater(script: try box.script(to: "3.22.0")).update(status)
         #expect(ran == .notOffered)

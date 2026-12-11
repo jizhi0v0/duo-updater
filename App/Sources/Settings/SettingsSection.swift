@@ -101,7 +101,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .notifications: return String(localized: "What DuoUpdater tells you about, and what its icon counts.")
         case .backups:     return String(localized: "Keep a copy of the previous version so an update can be undone — here or on another disk.")
         case .storage:     return String(localized: "Where DuoUpdater keeps its data on this Mac, and how much space each part takes.")
-        case .folders:     return String(localized: "Where DuoUpdater looks for installed apps.")
+        case .folders:     return String(localized: "Where DuoUpdater looks for apps and command-line tools.")
         case .updates:     return String(localized: "DuoUpdater's own version.")
         case .github:      return String(localized: "Raise GitHub's rate limit for apps tracked through Releases.")
         case .alcove:      return String(localized: "Alcove keeps release notes and installable builds behind its license.")

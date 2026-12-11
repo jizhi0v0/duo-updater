@@ -118,8 +118,9 @@ public struct LuvusScanner: Sendable {
     /// Blocking: files are stat'd and read.
     public func scan() -> [LuvusInstall] {
         var installs: [LuvusInstall] = []
-        for path in [systemLocation, userLocation] {
-            guard let install = read(path) else { continue }
+        let defaults = [systemLocation, userLocation]
+        for path in defaults + CLIScanFolders.candidates("luvus", excluding: defaults) {
+            guard let install = read(path), defaults.contains(path) || install.version != nil else { continue }
             if let index = installs.firstIndex(where: { $0.binary != nil && $0.binary == install.binary }) {
                 // Keep the path that is the file itself.
                 if install.path == install.binary { installs[index] = install }

@@ -88,7 +88,9 @@ public struct ZoxideScanner: Sendable {
 
     /// Blocking: the file is stat'd and read.
     public func scan() -> [ZoxideInstall] {
-        read(location).map { [$0] } ?? []
+        let defaults = read(location).map { [$0] } ?? []
+        let extra = CLIScanFolders.candidates("zoxide", excluding: [location]).compactMap(read)
+        return defaults + extra.filter { $0.version != nil }
     }
 
     /// The install at `path` as it is now, or nil when it is gone. Blocking.

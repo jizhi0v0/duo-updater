@@ -33,7 +33,7 @@ public struct GhcupProvider: CLIToolProvider {
     static func report(installs: [GhcupInstall], busy: GhcupActivity.Busy?, check: GhcupCheck) async -> CLIToolReport {
         var statuses: [CLIToolStatus] = []
         for install in installs {
-            statuses.append(await check.status(of: install, busy: busy))
+            statuses.append(await check.status(of: install, busy: busy, customLocation: install.path != GhcupScanner().location))
         }
         return CLIToolReport(kind: .ghcup, statuses: statuses, context: .ghcup, sightings: installs.map(sighting))
     }

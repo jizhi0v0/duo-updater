@@ -46,8 +46,9 @@ public struct LeafScanner: Sendable {
 
     public func scan() -> [LeafInstall] {
         var found: [LeafInstall] = []
-        for directory in directories {
-            guard let install = read(directory.appendingPathComponent("leaf").path) else { continue }
+        let defaults = directories.map { $0.appendingPathComponent("leaf").path }
+        for path in defaults + CLIScanFolders.candidates("leaf", excluding: defaults) {
+            guard let install = read(path), defaults.contains(path) || install.version != nil else { continue }
             if let index = found.firstIndex(where: { $0.binary != nil && $0.binary == install.binary }) {
                 if install.path == install.binary { found[index] = install }
             } else if !found.contains(where: { $0.path == install.path }) {

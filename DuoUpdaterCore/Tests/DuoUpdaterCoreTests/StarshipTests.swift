@@ -311,7 +311,7 @@ import CryptoKit
         let readOnly = try await box.status()
         #expect(readOnly.withheld == .unsupportedInstaller)
         #expect(readOnly.oneClick == nil)
-        #expect(readOnly.manualCommand?.display == "curl -sS https://starship.rs/install.sh | sh")
+        #expect(readOnly.manualCommand?.display == "curl -sS https://starship.rs/install.sh | sh -s -- -b \(box.bin.path)")
         #expect(await box.updater(script: try box.script(to: "1.26.0")).update(readOnly) == .notOffered)
         #expect(box.read("ARGS") == nil)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: box.bin.path)

@@ -77,13 +77,20 @@ public struct OpencodeCheck: Sendable {
         OpencodeRelease.major(of: version) >= 2
     }
 
-    public func status(of install: OpencodeInstall, settings: OpencodeSettings, busy: OpencodeActivity.Busy?) async -> CLIToolStatus {
+    public func status(of install: OpencodeInstall, settings: OpencodeSettings, busy: OpencodeActivity.Busy?, customLocation: Bool = false) async -> CLIToolStatus {
         func verdict(
             _ state: CLIToolState, latest: String? = nil, oneClick: CLIToolCommand? = nil,
             note: String? = nil, withheld: CLIToolWithheld? = nil, manualCommand: CLIToolCommand? = nil,
             updatesFromReleaseArchive: Bool = false
         ) -> CLIToolStatus {
-            CLIToolStatus(
+            if customLocation && state == .updateAvailable {
+                return CLIToolStatus(kind: .opencode, path: install.path, installedVersion: install.version,
+                                     latestVersion: latest, channel: nil, state: state, oneClick: nil,
+                                     withheld: withheld == .ownUpgrade ? .ownUpgrade : .unsupportedInstaller,
+                                     note: note ?? "Updates at this location are managed manually.",
+                                     detail: .opencode(install))
+            }
+            return CLIToolStatus(
                 kind: .opencode, path: install.path, installedVersion: install.version, latestVersion: latest,
                 channel: "latest", state: state, oneClick: oneClick, withheld: withheld, note: note,
                 manualCommand: manualCommand, detail: .opencode(install),

@@ -73,7 +73,8 @@ struct MulticaScanner: Sendable {
     }
 
     private var paths: [String] {
-        directories.map { $0.appendingPathComponent("multica").path }
+        let defaults = directories.map { $0.appendingPathComponent("multica").path }
+        return CLIScanFolders.paths(for: "multica", including: defaults)
     }
 
     func scan() -> [MulticaInstall] {

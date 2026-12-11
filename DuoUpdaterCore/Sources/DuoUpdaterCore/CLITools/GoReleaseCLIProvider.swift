@@ -63,7 +63,8 @@ public struct GoReleaseCLIProvider: CLIToolProvider {
     public var kind: CLIToolKind { release.tool.kind }
     public let readsGitHubAPI = true
 
-    private let paths: [String]
+    private let defaultPaths: [String]
+    private var paths: [String] { CLIScanFolders.paths(for: release.tool.executable, including: defaultPaths) }
     private let release: GoReleaseCLI
 
     public init() { self.init(.geminiAPI) }
@@ -81,7 +82,7 @@ public struct GoReleaseCLIProvider: CLIToolProvider {
         if let customDirectory, customDirectory.hasPrefix("/") {
             directories.append(URL(fileURLWithPath: customDirectory))
         }
-        paths = directories.map { $0.appendingPathComponent(release.tool.executable).standardizedFileURL.path }
+        defaultPaths = directories.map { $0.appendingPathComponent(release.tool.executable).standardizedFileURL.path }
         self.release = release
     }
 

@@ -52,8 +52,8 @@ public struct DouyinOpenCLIProvider: CLIToolProvider {
 
     private func installations() -> [DouyinOpenCLIInstall] {
         var seen: Set<String> = []
-        return directories.compactMap { directory in
-            let candidate = (directory as NSString).appendingPathComponent("douyin-open-cli")
+        let defaults = directories.map { ($0 as NSString).appendingPathComponent("douyin-open-cli") }
+        return CLIScanFolders.paths(for: "douyin-open-cli", including: defaults).compactMap { candidate in
             guard let path = CLIToolProcesses.realpath(candidate),
                   !FlyctlScanner.isOtherOwner(path), seen.insert(path).inserted,
                   let main = Self.readModule(at: path)

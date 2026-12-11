@@ -108,7 +108,18 @@ public struct BunScanner: Sendable {
 
     /// bun, or nothing. Blocking: the file is read (~61 MB searched).
     public func scan() -> BunInstall? {
-        let url = location
+        read(location)
+    }
+
+    func extraInstalls() -> [BunInstall] {
+        CLIScanFolders.candidates("bun", excluding: [location.path])
+            .compactMap { read(URL(fileURLWithPath: $0)) }
+            .filter { $0.version != nil }
+            .map(withSignature)
+            .filter { $0.signature == .vendor }
+    }
+
+    private func read(_ url: URL) -> BunInstall? {
         guard (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil else { return nil }
         let resolved = url.resolvingSymlinksInPath()
         // Read, never mapped (`ExecutableBytes`).

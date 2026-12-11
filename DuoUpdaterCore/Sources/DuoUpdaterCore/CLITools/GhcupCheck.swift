@@ -40,7 +40,7 @@ public struct GhcupCheck: Sendable {
         self.verify = verify
     }
 
-    public func status(of install: GhcupInstall, busy: GhcupActivity.Busy?) async -> CLIToolStatus {
+    public func status(of install: GhcupInstall, busy: GhcupActivity.Busy?, customLocation: Bool = false) async -> CLIToolStatus {
         func verdict(
             _ state: CLIToolState, latest: String? = nil, oneClick: CLIToolCommand? = nil,
             note: String? = nil, withheld: CLIToolWithheld? = nil
@@ -78,6 +78,10 @@ public struct GhcupCheck: Sendable {
         case .orderedDescending: state = .ahead
         }
         guard state == .updateAvailable else { return verdict(state, latest: newest) }
+        if customLocation {
+            return verdict(state, latest: newest, note: "Updates at this location are managed manually.",
+                           withheld: .unsupportedInstaller)
+        }
 
         guard let target = install.target else {
             return verdict(state, latest: newest, note: "not an arm64 or x86_64 ghcup", withheld: .unverified)

@@ -99,7 +99,7 @@ public struct StarshipCheck: Sendable {
         if !install.writable, !asRoot {
             return verdict(state, latest: newest,
                            note: "the script would need sudo to replace \(install.path)",
-                           withheld: .unsupportedInstaller, manualCommand: Self.documentedCommand)
+                           withheld: .unsupportedInstaller, manualCommand: Self.manualInstall(in: install.directory))
         }
         guard let target = install.target else {
             return verdict(state, latest: newest, note: "not an arm64 or x86_64 starship", withheld: .unverified)
@@ -136,6 +136,11 @@ public struct StarshipCheck: Sendable {
     /// the script's `sudo` can ask.
     static let documentedCommand = CLIToolCommand(
         executable: "curl", arguments: ["-sS", installer.absoluteString, "|", "sh"], pathPrefix: nil)
+
+    static func manualInstall(in directory: String) -> CLIToolCommand {
+        guard directory != "/usr/local/bin" else { return documentedCommand }
+        return CLIToolCommand(executable: "curl", arguments: ["-sS", installer.absoluteString, "|", "sh", "-s", "--", "-b", directory], pathPrefix: nil)
+    }
 
     /// What runs as root in root's `/usr/local/bin`: the documented command with
     /// the script's `-y`, pinned to `version` (the script would otherwise choose

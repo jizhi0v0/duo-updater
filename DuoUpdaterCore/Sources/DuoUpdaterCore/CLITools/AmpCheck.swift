@@ -37,7 +37,7 @@ public struct AmpCheck: Sendable {
             pathPrefix: nil)
     }
 
-    public func status(of install: AmpInstall, settings: AmpSettings, busy: AmpActivity.Busy?) async -> CLIToolStatus {
+    public func status(of install: AmpInstall, settings: AmpSettings, busy: AmpActivity.Busy?, customLocation: Bool = false) async -> CLIToolStatus {
         func verdict(
             _ state: CLIToolState, latest: String? = nil, oneClick: CLIToolCommand? = nil,
             note: String? = nil, withheld: CLIToolWithheld? = nil, manualCommand: CLIToolCommand? = nil
@@ -72,6 +72,10 @@ public struct AmpCheck: Sendable {
         case .orderedDescending: state = .ahead
         }
         guard state == .updateAvailable else { return verdict(state, latest: newest) }
+        if customLocation {
+            return verdict(state, latest: newest, note: "Updates at this location are managed manually.",
+                           withheld: .unsupportedInstaller)
+        }
         let command = Self.command(version: newest)
         if !settings.autoUpdate {
             return verdict(state, latest: newest, note: "amp.updates.mode is disabled: reported only",

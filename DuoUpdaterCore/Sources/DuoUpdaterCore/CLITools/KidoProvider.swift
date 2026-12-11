@@ -33,7 +33,9 @@ public struct KidoProvider: CLIToolProvider {
 
     private func installations() -> [KidoInstall] {
         var seen: Set<String> = []
-        return prefixes.compactMap { candidate in
+        let extra = CLIScanFolders.candidates("kido").map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
+            .filter { $0.lastPathComponent == "bin" }.map { $0.deletingLastPathComponent() }
+        return (prefixes + extra).compactMap { candidate in
             guard let prefix = CLIToolProcesses.realpath(candidate.path), !FlyctlScanner.isOtherOwner(prefix),
                   seen.insert(prefix).inserted
             else { return nil }

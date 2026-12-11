@@ -79,7 +79,7 @@ public struct MiseUpdater: Sendable {
         if let running = await offCooperativePool({ busy(install) }) {
             return .busy(running.description)
         }
-        guard let current = await scanner.scan(), current.path == command.executable, current.problem == nil,
+        guard let current = await scanner.scanAll().first(where: { $0.path == install.path }), current.path == command.executable, current.problem == nil,
               !current.quarantined, current.signature == .vendor,
               let before = current.version, before == install.version
         else {
@@ -157,7 +157,7 @@ public struct MiseUpdater: Sendable {
         guard outcome.succeeded else {
             return .failed(message: Self.failureMessage(run.lines, outcome, deadline: deadline), output: run.text)
         }
-        return Self.verdict(after: await scanner.scan(), before: before, lines: run.lines, output: run.text)
+        return Self.verdict(after: await scanner.scanAll().first(where: { $0.path == install.path }), before: before, lines: run.lines, output: run.text)
     }
 
     /// What `mise self-update` left, judged: a newer mise, signed by its Team.

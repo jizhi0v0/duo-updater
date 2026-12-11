@@ -258,8 +258,9 @@ public struct AtuinScanner: Sendable {
         var paths = [defaultLocation]
         if let named = receipt?.binaryPath, named != defaultLocation { paths.append(named) }
         var installs: [AtuinInstall] = []
-        for path in paths {
-            guard let install = read(path, receipt: receipt, settings: settings) else { continue }
+        for path in paths + CLIScanFolders.candidates("atuin", excluding: paths) {
+            guard let install = read(path, receipt: receipt, settings: settings),
+                  paths.contains(path) || install.binaryVersion != nil else { continue }
             if install.binary != nil, installs.contains(where: { $0.binary == install.binary }) { continue }
             installs.append(install)
         }
@@ -299,7 +300,7 @@ public struct AtuinScanner: Sendable {
         let named = problem == nil ? receipt : nil
         return AtuinInstall(
             path: path, binary: binary, version: named?.version,
-            binaryVersion: named == nil ? nil : Self.compiledVersion(at: url), target: readTarget(url),
+            binaryVersion: Self.compiledVersion(at: url), target: readTarget(url),
             installDirectory: named.map { ($0.binaryPath as NSString).deletingLastPathComponent },
             quarantined: isQuarantined(url), writable: access(directory, W_OK) == 0, settings: settings,
             problem: problem)

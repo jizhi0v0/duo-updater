@@ -103,7 +103,18 @@ public struct AmpScanner: Sendable {
 
     /// Amp, or nothing. Blocking: the file is read (never mapped, `ExecutableBytes`).
     public func scan() -> AmpInstall? {
-        let url = location
+        read(location)
+    }
+
+    func extraInstalls() -> [AmpInstall] {
+        CLIScanFolders.candidates("amp", excluding: [location.path])
+            .compactMap { read(URL(fileURLWithPath: $0)) }
+            .filter { $0.version != nil }
+            .map(withSignature)
+            .filter { $0.signature == .vendor }
+    }
+
+    private func read(_ url: URL) -> AmpInstall? {
         guard (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil else { return nil }
         let resolved = url.resolvingSymlinksInPath()
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: resolved.path),

@@ -59,7 +59,20 @@ public struct AntigravityCLIProvider: CLIToolProvider {
     var path: URL { home.resolvingSymlinksInPath().appendingPathComponent(".local/bin/agy") }
 
     func installed() async -> AntigravityCLIInstall? {
-        let executable = path
+        await installed(at: path)
+    }
+
+    private func installations() async -> [AntigravityCLIInstall] {
+        var found = await installed().map { [$0] } ?? []
+        for candidate in CLIScanFolders.candidates("agy", excluding: [path.path]) {
+            if let install = await installed(at: URL(fileURLWithPath: candidate)), install.signature == .vendor {
+                found.append(install)
+            }
+        }
+        return found
+    }
+
+    private func installed(at executable: URL) async -> AntigravityCLIInstall? {
         guard let (signature, quarantined, writable) = await offCooperativePool({
             () -> (CLIToolTrust.Signature, Bool, Bool)? in
             let files = FileManager.default
@@ -100,15 +113,16 @@ public struct AntigravityCLIProvider: CLIToolProvider {
     }
 
     public func scan() async -> [CLIToolSighting] {
-        await installed().map { [sighting($0)] } ?? []
+        await installations().map(sighting)
     }
 
     public func check() async -> CLIToolReport {
-        guard let install = await installed() else {
-            return CLIToolReport(kind: kind, statuses: [], context: .antigravityCLI, sightings: [])
+        let installs = await installations()
+        var statuses: [CLIToolStatus] = []
+        for install in installs {
+            statuses.append(await status(of: install, autoUpdateOff: Self.autoUpdateOff) { try await latest() })
         }
-        let status = await status(of: install, autoUpdateOff: Self.autoUpdateOff) { try await latest() }
-        return CLIToolReport(kind: kind, statuses: [status], context: .antigravityCLI, sightings: [sighting(install)])
+        return CLIToolReport(kind: kind, statuses: statuses, context: .antigravityCLI, sightings: installs.map(sighting))
     }
 
     func status(
@@ -152,7 +166,7 @@ public struct AntigravityCLIProvider: CLIToolProvider {
     ) async -> CLIToolUpdateOutcome {
         guard case .antigravityCLI(let previous) = status.detail, status.oneClick == previous.command,
               let before = previous.version.flatMap(Self.stableVersion), !Self.autoUpdateOff else { return .notOffered }
-        guard let current = await installed(), current.path == previous.path, current.version == previous.version,
+        guard let current = await installations().first(where: { $0.path == previous.path }), current.version == previous.version,
               current.writableDirectory else {
             return .failed(message: "The Antigravity CLI install changed since the check", output: "")
         }
@@ -185,7 +199,7 @@ public struct AntigravityCLIProvider: CLIToolProvider {
                         return .failed(message: CLIToolCommandRunner.failureMessage(run.lines, outcome, deadline: deadline),
                                        output: run.text)
                     }
-                    return Self.updated(before: before, after: await installed()?.version, output: run.text)
+                    return Self.updated(before: before, after: await installed(at: URL(fileURLWithPath: current.path))?.version, output: run.text)
                 }
             }
         } catch {

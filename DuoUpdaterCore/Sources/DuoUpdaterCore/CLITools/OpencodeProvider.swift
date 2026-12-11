@@ -11,7 +11,10 @@ public struct OpencodeProvider: CLIToolProvider {
 
     /// The file read for its version, not run, and not hashed.
     public func scan() async -> [CLIToolSighting] {
-        await offCooperativePool { OpencodeScanner().scan() }.map { [Self.sighting($0)] } ?? []
+        await offCooperativePool {
+            let scanner = OpencodeScanner()
+            return ((scanner.scan().map { [$0] } ?? []) + scanner.extraInstalls()).map(Self.sighting)
+        }
     }
 
     static func sighting(_ install: OpencodeInstall) -> CLIToolSighting {
@@ -28,7 +31,14 @@ public struct OpencodeProvider: CLIToolProvider {
                 processes: NpmActivity.runningProcesses(), temporaryDirectories: OpencodeActivity.temporaryDirectories)
             return (install, OpencodeSettings.read(home: scanner.home), busy)
         }
-        return await Self.report(install: install, settings: settings, busy: busy, check: OpencodeCheck())
+        let report = await Self.report(install: install, settings: settings, busy: busy, check: OpencodeCheck())
+        let extra = await offCooperativePool { scanner.extraInstalls() }
+        var statuses = report.statuses
+        for install in extra {
+            statuses.append(await OpencodeCheck().status(of: install, settings: settings, busy: nil, customLocation: true))
+        }
+        return CLIToolReport(kind: kind, statuses: statuses, context: report.context,
+                             sightings: report.sightings + extra.map(Self.sighting))
     }
 
     static func report(

@@ -218,7 +218,8 @@ public struct FxScanner: Sendable {
         var found: [FxInstall] = []
         if let conventional = conventionalInstall() { found.append(conventional) }
         var seen = Set(found.map(\.path))
-        for raw in userPaths {
+        let knownPaths = found.map(\.path) + found.compactMap(\.executable) + userPaths
+        for raw in userPaths + CLIScanFolders.candidates("fx", excluding: knownPaths) {
             guard let install = userInstall(at: raw), seen.insert(install.path).inserted else { continue }
             found.append(install)
         }

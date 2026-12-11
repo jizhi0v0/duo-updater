@@ -256,7 +256,11 @@ public struct UvScanner: Sendable {
     /// Everything but a run version: blocking.
     func locate() -> [UvInstall] {
         let receipt = UvReceipt.read(home: home)
-        return candidates.compactMap { install(at: $0, receipt: receipt) }
+        let defaults = candidates.compactMap { install(at: $0, receipt: receipt) }
+        let extra = CLIScanFolders.candidates("uv", excluding: candidates.map(\.path)).compactMap {
+            install(at: URL(fileURLWithPath: $0), receipt: receipt)
+        }
+        return defaults + extra.filter { $0.layout == .standalone && $0.receiptVersion != nil }
     }
 
     func install(at url: URL, receipt: UvReceipt?) -> UvInstall? {

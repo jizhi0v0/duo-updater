@@ -111,7 +111,7 @@ public struct HelmCheck: Sendable {
         if !install.writable, !asRoot {
             return verdict(state, latest: newest,
                            note: "the script would need sudo to replace \(install.path)",
-                           withheld: .unsupportedInstaller, manualCommand: Self.documentedCommand(installer: installer))
+                           withheld: .unsupportedInstaller, manualCommand: Self.documentedCommand(installer: installer, directory: install.directory))
         }
         guard let target = install.target else {
             return verdict(state, latest: newest, note: "not an arm64 or amd64 helm", withheld: .unverified)
@@ -147,8 +147,9 @@ public struct HelmCheck: Sendable {
 
     /// The command Helm's install docs give, for the user to run in a terminal,
     /// where the script's `sudo` can ask for a password.
-    static func documentedCommand(installer: URL) -> CLIToolCommand {
-        CLIToolCommand(executable: "curl", arguments: ["-fsSL", installer.absoluteString, "|", "bash"], pathPrefix: nil)
+    static func documentedCommand(installer: URL, directory: String = "/usr/local/bin") -> CLIToolCommand {
+        let shell = directory == "/usr/local/bin" ? ["bash"] : ["HELM_INSTALL_DIR=" + directory, "bash"]
+        return CLIToolCommand(executable: "curl", arguments: ["-fsSL", installer.absoluteString, "|"] + shell, pathPrefix: nil)
     }
 
     /// What runs as root in root's `/usr/local/bin`: the documented command,

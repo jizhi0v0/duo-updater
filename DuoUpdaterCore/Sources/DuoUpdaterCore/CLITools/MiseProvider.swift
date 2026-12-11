@@ -13,7 +13,7 @@ public struct MiseProvider: CLIToolProvider {
 
     /// Runs a copy signed by mise's Team for `--version` (`MiseScanner`).
     public func scan() async -> [CLIToolSighting] {
-        await MiseScanner(home: home).scan().map { [Self.sighting($0)] } ?? []
+        await MiseScanner(home: home).scanAll().map(Self.sighting)
     }
 
     /// What the verdict rests on besides the version: signature, quarantine,
@@ -27,14 +27,15 @@ public struct MiseProvider: CLIToolProvider {
     }
 
     public func check() async -> CLIToolReport {
-        guard let install = await MiseScanner(home: home).scan() else {
-            return CLIToolReport(kind: .mise, statuses: [], context: .mise, sightings: [])
+        let installs = await MiseScanner(home: home).scanAll()
+        var statuses: [CLIToolStatus] = []
+        for install in installs {
+            let busy = await offCooperativePool {
+                MiseActivity.selfUpdating(mise: install.path, processes: NpmActivity.runningProcesses())
+            }
+            statuses.append(await MiseCheck().status(of: install, busy: busy))
         }
-        let busy = await offCooperativePool {
-            MiseActivity.selfUpdating(mise: install.path, processes: NpmActivity.runningProcesses())
-        }
-        let status = await MiseCheck().status(of: install, busy: busy)
-        return CLIToolReport(kind: .mise, statuses: [status], context: .mise, sightings: [Self.sighting(install)])
+        return CLIToolReport(kind: .mise, statuses: statuses, context: .mise, sightings: installs.map(Self.sighting))
     }
 
     public func update(

@@ -174,7 +174,22 @@ public struct CLIToolCommand: Sendable, Equatable, Codable {
         self.shellLine = shellLine
     }
 
-    public var display: String { shellLine ?? ([executable] + arguments).joined(separator: " ") }
+    public var display: String {
+        shellLine ?? ([executable] + arguments).map { word in
+            if word.hasPrefix("/") { return Self.shellPath(word) }
+            if let separator = word.firstIndex(of: "="), word[word.index(after: separator)...].hasPrefix("/") {
+                return String(word[...separator]) + Self.shellPath(String(word[word.index(after: separator)...]))
+            }
+            return word
+        }.joined(separator: " ")
+    }
+
+    private static func shellPath(_ path: String) -> String {
+        path.utf8.allSatisfy { byte in
+            (65...90).contains(byte) || (97...122).contains(byte) || (48...57).contains(byte)
+                || [45, 46, 47, 95].contains(byte)
+        } ? path : NvmCheck.shellQuoted(path)
+    }
 }
 
 public enum CLIToolState: String, Sendable, Codable {

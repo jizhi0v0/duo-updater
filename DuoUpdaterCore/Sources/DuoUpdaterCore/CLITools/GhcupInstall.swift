@@ -109,12 +109,17 @@ public struct GhcupScanner: Sendable {
 
     /// Blocking.
     public func scan() -> [GhcupInstall] {
-        read().map { [$0] } ?? []
+        let defaults = read().map { [$0] } ?? []
+        let extra = CLIScanFolders.candidates("ghcup", excluding: [location]).compactMap { read(at: $0) }
+        return defaults + extra.filter { $0.version != nil && $0.target != nil }
     }
 
     /// Blocking.
     func read() -> GhcupInstall? {
-        let path = location
+        read(at: location)
+    }
+
+    private func read(at path: String) -> GhcupInstall? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
         if attributes[.type] as? FileAttributeType == .typeSymbolicLink {
             guard let resolved = LuvusScanner.canonicalPath(path) else {

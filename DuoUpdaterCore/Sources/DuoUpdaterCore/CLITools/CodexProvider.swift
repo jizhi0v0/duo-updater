@@ -29,20 +29,24 @@ public struct CodexProvider: CLIToolProvider {
 
     public func check() async -> CLIToolReport {
         let scanner = CodexScanner()
-        let installs = await scanner.checkedInstall().map { [$0] } ?? []
+        let standard = await scanner.checkedInstall().map { [$0] } ?? []
+        let installs = standard + (await offCooperativePool { scanner.customCopies() })
         let (settings, busy) = await offCooperativePool {
             return (CodexSettings.read(home: scanner.home),
                     installs.isEmpty ? nil : CodexActivity.busy(root: scanner.root))
         }
-        return await Self.report(installs: installs, settings: settings, busy: busy, check: CodexCheck())
+        return await Self.report(installs: installs, settings: settings, busy: busy, check: CodexCheck(),
+                                 customPaths: Set(installs.dropFirst(standard.count).map(\.path)))
     }
 
     static func report(
-        installs: [CodexInstall], settings: CodexSettings, busy: CodexActivity.Busy?, check: CodexCheck
+        installs: [CodexInstall], settings: CodexSettings, busy: CodexActivity.Busy?, check: CodexCheck,
+        customPaths: Set<String> = []
     ) async -> CLIToolReport {
         var statuses: [CLIToolStatus] = []
         for install in installs {
-            statuses.append(await check.status(of: install, settings: settings, busy: busy))
+            statuses.append(await check.status(of: install, settings: settings, busy: busy,
+                                               customLocation: customPaths.contains(install.path)))
         }
         return CLIToolReport(kind: .codex, statuses: statuses, context: .codex(settings), sightings: installs.map(sighting))
     }

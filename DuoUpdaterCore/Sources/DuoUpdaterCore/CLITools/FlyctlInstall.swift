@@ -107,7 +107,15 @@ public struct FlyctlScanner: Sendable {
 
     /// Blocking.
     public func scan() -> [FlyctlInstall] {
-        read(location).map { [$0] } ?? []
+        let defaults = read(location).map { [$0] } ?? []
+        let extra = CLIScanFolders.candidates("flyctl", excluding: [location]).compactMap { path -> FlyctlInstall? in
+            guard let info = GoBuildInfo.read(at: URL(fileURLWithPath: path)),
+                  let module = info.packagePath,
+                  module == "github.com/superfly/flyctl" || module.hasPrefix("github.com/superfly/flyctl/"),
+                  let install = read(path), install.version != nil else { return nil }
+            return install
+        }
+        return defaults + extra
     }
 
     /// Blocking.
@@ -134,7 +142,7 @@ public struct FlyctlScanner: Sendable {
         let problem: FlyctlInstall.Problem?
         if version == nil {
             problem = .versionUnreadable
-        } else if !binary.hasPrefix(root + "/") {
+        } else if path != location || !binary.hasPrefix(root + "/") {
             problem = .unknownLocation
         } else {
             problem = nil

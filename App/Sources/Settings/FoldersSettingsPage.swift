@@ -45,7 +45,7 @@ struct FoldersSettingsPage: View {
             if lastAddWasDuplicate {
                 Label("That folder is already covered.", systemImage: "info.circle")
             } else {
-                Text("Pick a folder that contains apps (or pick an app — its folder is added). Apps there are checked for updates just like the ones in your Applications folder.")
+                Text("Choose a folder containing apps or supported command-line tools. Tools are checked under their published names directly inside the folder. Choosing an app adds its folder.")
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -101,16 +101,24 @@ struct FoldersSettingsPage: View {
             Button("Remove") {
                 prefs.removeScanPath(path)
                 lastAddWasDuplicate = false
-                Task { await model.appsLane.handle(.afterAction("scan folders changed")) }
+                refreshFolders()
             }
             .controlSize(.small)
         }
         .settingsRow()
     }
 
-    /// Open a directory picker; on a real pick, add it and kick a rescan so the
-    /// new apps surface immediately (the panel also accepts an `.app`, which the
-    /// preference resolves to its parent folder).
+    private func refreshFolders() {
+        Task { await model.appsLane.handle(.afterAction("scan folders changed")) }
+        Task {
+            if model.cliTools.checked {
+                await model.cliTools.lane.handle(.afterAction("scan folders changed"))
+            } else {
+                await model.cliTools.scanInstalls()
+            }
+        }
+    }
+
     private func addFolder() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -118,12 +126,12 @@ struct FoldersSettingsPage: View {
         panel.allowedContentTypes = [.application]
         panel.allowsMultipleSelection = true
         panel.prompt = String(localized: "Add")
-        panel.message = String(localized: "Choose a folder that contains apps to check for updates.")
+        panel.message = String(localized: "Choose a folder containing apps or command-line tools.")
 
         guard panel.runModal() == .OK else { return }
         var added = false
         for url in panel.urls where prefs.addScanPath(url) { added = true }
         lastAddWasDuplicate = !added
-        if added { Task { await model.appsLane.handle(.afterAction("scan folders changed")) } }
+        if added { refreshFolders() }
     }
 }

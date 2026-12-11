@@ -20,8 +20,10 @@ public struct BunProvider: CLIToolProvider {
     public func scan() async -> [CLIToolSighting] {
         let home = self.home
         return await offCooperativePool {
-            guard let bun = BunScanner(home: home).scan() else { return [] }
-            return [Self.sighting(bun)] + BunPackages(home: home).scan(bun: bun).map(Self.sighting)
+            let scanner = BunScanner(home: home)
+            let extra = scanner.extraInstalls().map(Self.sighting)
+            guard let bun = scanner.scan() else { return extra }
+            return [Self.sighting(bun)] + BunPackages(home: home).scan(bun: bun).map(Self.sighting) + extra
         }
     }
 
@@ -48,7 +50,14 @@ public struct BunProvider: CLIToolProvider {
         }
         // A node from the nodejs.org installer names no version in its layout.
         let versioned = await NpmProvider.withNodeVersions(packages)
-        return await Self.report(bun: bun, packages: versioned, processes: processes, check: BunCheck(), npm: NpmCheck())
+        let report = await Self.report(bun: bun, packages: versioned, processes: processes, check: BunCheck(), npm: NpmCheck())
+        let extra = await offCooperativePool { BunScanner(home: home).extraInstalls() }
+        var statuses = report.statuses
+        for install in extra {
+            statuses.append(await BunCheck().status(of: install, busy: nil, customLocation: true))
+        }
+        return CLIToolReport(kind: kind, statuses: statuses, context: report.context,
+                             sightings: report.sightings + extra.map(Self.sighting))
     }
 
     static func report(

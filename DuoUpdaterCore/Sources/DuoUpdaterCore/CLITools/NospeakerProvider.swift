@@ -17,7 +17,8 @@ public struct NospeakerProvider: CLIToolProvider {
     public let kind: CLIToolKind = .nospeaker
     public let readsGitHubAPI = true
 
-    private let paths: [String]
+    private let defaultPaths: [String]
+    private var paths: [String] { CLIScanFolders.paths(for: "nospeaker", including: defaultPaths) }
     private let fingerprints: URL
     private let release: NospeakerRelease
     private let lookupBudget: Duration
@@ -32,7 +33,7 @@ public struct NospeakerProvider: CLIToolProvider {
     init(home: URL, fingerprints: URL, release: NospeakerRelease, manualBin: URL? = nil,
          lookupBudget: Duration = .seconds(12)) {
         let vendorBin = home.appendingPathComponent(".local/bin")
-        paths = ([vendorBin] + (manualBin.map { [$0] } ?? [])).map { $0.appendingPathComponent("nospeaker").path }
+        defaultPaths = ([vendorBin] + (manualBin.map { [$0] } ?? [])).map { $0.appendingPathComponent("nospeaker").path }
         self.fingerprints = fingerprints
         self.release = release
         self.lookupBudget = lookupBudget

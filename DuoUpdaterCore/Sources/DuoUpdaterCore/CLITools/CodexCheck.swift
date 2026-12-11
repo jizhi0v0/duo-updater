@@ -44,7 +44,7 @@ public struct CodexCheck: Sendable {
             pathPrefix: (launcher as NSString).deletingLastPathComponent)
     }
 
-    public func status(of install: CodexInstall, settings: CodexSettings, busy: CodexActivity.Busy?) async -> CLIToolStatus {
+    public func status(of install: CodexInstall, settings: CodexSettings, busy: CodexActivity.Busy?, customLocation: Bool = false) async -> CLIToolStatus {
         let alpha = CodexRelease.isAlpha(install.version)
         let channel = alpha ? "alpha" : "latest"
         func verdict(
@@ -83,6 +83,10 @@ public struct CodexCheck: Sendable {
         case .orderedDescending: state = .ahead
         }
         guard state == .updateAvailable else { return verdict(state, latest: newest) }
+        if customLocation {
+            return verdict(state, latest: newest, note: "Updates at this location are managed manually.",
+                           withheld: .unsupportedInstaller)
+        }
 
         if install.problem == .launcherElsewhere {
             return verdict(state, latest: newest, note: Self.describe(.launcherElsewhere, install: install),

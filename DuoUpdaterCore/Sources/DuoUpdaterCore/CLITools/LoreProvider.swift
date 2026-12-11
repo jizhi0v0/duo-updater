@@ -18,7 +18,8 @@ public struct LoreProvider: CLIToolProvider {
     public let kind: CLIToolKind = .lore
     public let readsGitHubAPI = true
 
-    private let paths: [String]
+    private let defaultPaths: [String]
+    private var paths: [String] { CLIScanFolders.paths(for: "lore", including: defaultPaths) }
     private let release: LoreRelease
 
     public init() {
@@ -32,7 +33,7 @@ public struct LoreProvider: CLIToolProvider {
         if let customDirectory, customDirectory.hasPrefix("/") {
             directories.append(URL(fileURLWithPath: customDirectory, isDirectory: true))
         }
-        paths = directories.map { $0.appendingPathComponent("lore").standardizedFileURL.path }
+        defaultPaths = directories.map { $0.appendingPathComponent("lore").standardizedFileURL.path }
         self.release = release
     }
 

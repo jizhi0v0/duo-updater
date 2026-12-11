@@ -95,7 +95,7 @@ public struct StarshipUpdater: Sendable {
             return .busy(running.description)
         }
         let scanner = self.scanner
-        guard let now = await offCooperativePool({ scanner.scan().first }), now.path == install.path,
+        guard let now = await offCooperativePool({ scanner.scan().first(where: { $0.path == install.path }) }), now.path == install.path,
               now.problem == nil, now.version == before, let binary = now.binary, let target = now.target,
               !now.quarantined
         else {
@@ -215,7 +215,7 @@ public struct StarshipUpdater: Sendable {
     /// What the script left: a newer version, byte for byte its published build.
     private func settle(_ install: StarshipInstall, before: String, output: String) async -> CLIToolUpdateOutcome {
         let scanner = self.scanner
-        guard let after = await offCooperativePool({ scanner.scan().first }), after.problem == nil,
+        guard let after = await offCooperativePool({ scanner.scan().first(where: { $0.path == install.path }) }), after.problem == nil,
               let version = after.version, let newBinary = after.binary, let newTarget = after.target
         else {
             return .failed(message: "the script finished, but \(install.path) no longer reads as starship", output: output)

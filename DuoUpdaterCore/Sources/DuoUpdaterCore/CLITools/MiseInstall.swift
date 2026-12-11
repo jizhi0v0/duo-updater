@@ -107,7 +107,20 @@ public struct MiseScanner: Sendable {
 
     /// mise, or nothing. Blocking work runs off the cooperative pool.
     public func scan() async -> MiseInstall? {
-        let path = location
+        return await read(location)
+    }
+
+    func scanAll() async -> [MiseInstall] {
+        var found = await scan().map { [$0] } ?? []
+        for path in CLIScanFolders.candidates("mise", excluding: [location]) {
+            if let install = await read(path), install.version != nil {
+                found.append(install)
+            }
+        }
+        return found
+    }
+
+    private func read(_ path: String) async -> MiseInstall? {
         let checkSignature = self.checkSignature
         let isQuarantined = self.isQuarantined
         let found: MiseInstall? = await offCooperativePool {

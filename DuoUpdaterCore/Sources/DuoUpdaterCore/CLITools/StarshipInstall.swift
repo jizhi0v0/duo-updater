@@ -83,7 +83,15 @@ public struct StarshipScanner: Sendable {
 
     /// Blocking.
     public func scan() -> [StarshipInstall] {
-        read(location).map { [$0] } ?? []
+        let defaults = read(location).map { [$0] } ?? []
+        let linked = defaults.first?.problem == .linked
+        let extra = CLIScanFolders.candidates("starship", excluding: linked ? [] : [location])
+            .filter { $0 != location }.compactMap(read)
+            .filter { $0.version != nil && $0.target != nil }
+        let retained = defaults.filter { original in
+            !extra.contains { $0.binary == original.binary && $0.problem == nil }
+        }
+        return retained + extra.filter { copy in !retained.contains { $0.binary == copy.binary } }
     }
 
     /// Blocking.

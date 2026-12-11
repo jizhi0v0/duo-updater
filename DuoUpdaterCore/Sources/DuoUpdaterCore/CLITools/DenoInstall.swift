@@ -145,7 +145,20 @@ public struct DenoScanner: Sendable {
 
     /// Deno, or nothing. Blocking: the file is read (~80 MB searched).
     public func scan() -> DenoInstall? {
-        let path = location.path
+        return read(location.path)
+    }
+
+    func scanAll() -> [DenoInstall] {
+        var found = scan().map { [$0] } ?? []
+        for path in CLIScanFolders.candidates("deno", excluding: [location.path]) {
+            if let install = read(path), install.version != nil {
+                found.append(install)
+            }
+        }
+        return found
+    }
+
+    private func read(_ path: String) -> DenoInstall? {
         // `lstat`: a dangling link is still an install, a broken one.
         guard (try? FileManager.default.attributesOfItem(atPath: path)) != nil else { return nil }
         guard let binary = LuvusScanner.canonicalPath(path) else {

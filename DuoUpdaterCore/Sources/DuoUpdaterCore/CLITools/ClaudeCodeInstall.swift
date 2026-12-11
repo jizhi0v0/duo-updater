@@ -149,7 +149,8 @@ public struct ClaudeCodeScanner: Sendable {
             found.append(bun)
         }
         var seen = Set(found.map(\.path))
-        for raw in userPaths {
+        let knownPaths = found.map(\.path) + found.compactMap(\.executable) + userPaths
+        for raw in userPaths + CLIScanFolders.candidates("claude", excluding: knownPaths) {
             guard let install = userInstall(at: raw), seen.insert(install.path).inserted else { continue }
             found.append(install)
         }

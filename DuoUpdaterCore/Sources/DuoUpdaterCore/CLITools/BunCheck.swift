@@ -31,7 +31,7 @@ public struct BunCheck: Sendable {
         self.latest = latest
     }
 
-    public func status(of install: BunInstall, busy: BunActivity.Busy?) async -> CLIToolStatus {
+    public func status(of install: BunInstall, busy: BunActivity.Busy?, customLocation: Bool = false) async -> CLIToolStatus {
         let channel = install.isCanary ? "canary" : "stable"
         func verdict(
             _ state: CLIToolState, latest: String? = nil, oneClick: CLIToolCommand? = nil,
@@ -73,6 +73,10 @@ public struct BunCheck: Sendable {
         case .orderedDescending: state = .ahead
         }
         guard state == .updateAvailable else { return verdict(state, latest: newest) }
+        if customLocation {
+            return verdict(state, latest: newest, note: "Updates at this location are managed manually.",
+                           withheld: .unsupportedInstaller)
+        }
 
         if install.quarantined {
             return verdict(state, latest: newest, note: "quarantined, so not run", withheld: .unverified)

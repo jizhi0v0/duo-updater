@@ -110,7 +110,9 @@ public struct BiomeScanner: Sendable {
 
     /// Blocking: the file is stat'd and hashed (~74 MB for 2.6.2 arm64).
     public func scan() -> [BiomeInstall] {
-        read(location).map { [$0] } ?? []
+        let defaults = read(location).map { [$0] } ?? []
+        let extra = CLIScanFolders.candidates("biome", excluding: [location]).compactMap(read)
+        return defaults + extra.filter { $0.version != nil }
     }
 
     /// The install at `path` as it is now, or nil when it is gone. Blocking.

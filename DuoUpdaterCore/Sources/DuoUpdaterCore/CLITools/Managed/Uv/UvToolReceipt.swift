@@ -28,6 +28,8 @@ struct UvToolReceipt: Sendable, Equatable {
     /// (uv 0.13.4 wrote `{ name = "cowsay", path = "….whl" }` for a wheel).
     var source: String? = nil
     var gitURL: String? = nil
+    /// uv keeps explicit overrides alongside the primary requirement.
+    var hasOverride: Bool = false
     /// `constraints`/`overrides` naming the tool (`uv tool install -c`):
     /// `uv tool upgrade` resolves inside them (`upgrade.rs`), so they narrow
     /// the request like a specifier does.
@@ -36,7 +38,7 @@ struct UvToolReceipt: Sendable, Equatable {
     static func == (a: UvToolReceipt, b: UvToolReceipt) -> Bool {
         a.requirement.name == b.requirement.name && a.requirement.specifier == b.requirement.specifier
             && a.excludeNewer == b.excludeNewer && a.python == b.python && a.source == b.source
-            && a.narrowedBy == b.narrowedBy && a.gitURL == b.gitURL
+            && a.narrowedBy == b.narrowedBy && a.gitURL == b.gitURL && a.hasOverride == b.hasOverride
     }
 
     /// The receipt of the tool in directory `tool` (its name); nil when it
@@ -67,8 +69,13 @@ struct UvToolReceipt: Sendable, Equatable {
         }
         guard let requirement = tables.first(where: { PythonDistribution.normalize($0.name) == wanted }) ?? tables.first
         else { return nil }
-        let narrowing = (inlineTables(after: "constraints", in: text) + inlineTables(after: "overrides", in: text))
-            .filter { value("name", in: $0).map(PythonDistribution.normalize) == PythonDistribution.normalize(requirement.name) }
+        let requirementName = PythonDistribution.normalize(requirement.name)
+        func appliesToTool(_ table: String) -> Bool {
+            value("name", in: table).map(PythonDistribution.normalize) == requirementName
+        }
+        let overrides = inlineTables(after: "overrides", in: text).filter(appliesToTool)
+        let constraints = inlineTables(after: "constraints", in: text).filter(appliesToTool)
+        let narrowing = (constraints + overrides)
             .compactMap { value("specifier", in: $0) }
         var section = ""
         var excludeNewer: String?
@@ -82,6 +89,7 @@ struct UvToolReceipt: Sendable, Equatable {
         return UvToolReceipt(
             requirement: (requirement.name, requirement.specifier.flatMap { $0.isEmpty ? nil : $0 }),
             excludeNewer: excludeNewer, python: python, source: requirement.source, gitURL: requirement.gitURL,
+            hasOverride: !overrides.isEmpty,
             narrowedBy: narrowing.isEmpty ? nil : narrowing.joined(separator: ","))
     }
 

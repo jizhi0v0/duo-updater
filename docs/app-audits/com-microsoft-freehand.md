@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 桌面版 Preview，Apple Silicon | GitHub Releases，选择有 arm64 DMG 的最高版本 | 用户开启发布摘要验证选项后可用 | GitHub Releases |
 | 独立 CLI，官方脚本默认安装 | `uv` 回执识别官方 Git 默认分支，读取该分支的 Python 包版本 | 由 `uv` 按原回执升级 | GitHub Releases 的已发布版本 |
-| 独立 CLI，PyPI 的 `freehand-ai` | 现有 uv / pipx 托管检查 | 现有 uv / pipx 升级 | uv 版可按官方 GitHub 项目链接读 Preview 日志 |
+| 独立 CLI，PyPI 的 `freehand-ai` | 现有 uv / pipx 托管检查 | 现有 uv / pipx 升级 | 现有通用逻辑未关联 Preview 日志 |
 
 GitHub 公开的六个桌面 tag 为 `v0.1.0` 到 `v0.1.5`，均为 Preview。Apple Silicon DMG 的应用标识为 `com.microsoft.freehand`，短版本和构建版本均等于 tag 去掉 `v`，最低系统版本为 macOS 13.0。0.1.2 起，`app.asar` 的 `package.json` 声明 `freehandUpdateChannel: "preview"`。0.1.0 和 0.1.1 早于该字段，也是公开 Preview。上游构建脚本定义了 Stable，当前未发布 Stable 桌面包。[官方发布](https://github.com/microsoft/FreeHand/releases) · [桌面更新选择](https://github.com/microsoft/FreeHand/blob/v0.1.5/desktop/updates.js) · [发布构建规则](https://github.com/microsoft/FreeHand/blob/v0.1.5/desktop/scripts/release-updates.js)
 

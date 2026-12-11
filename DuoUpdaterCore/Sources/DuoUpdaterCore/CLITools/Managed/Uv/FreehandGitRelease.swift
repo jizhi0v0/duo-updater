@@ -9,8 +9,9 @@ enum FreehandGitRelease {
     static let notes = ManagedItem.NotesSource.gitHubReleases(owner: "microsoft", repo: "FreeHand", tagPrefix: "")
 
     static func followsDefaultBranch(_ receipt: UvToolReceipt?, tool: String) -> Bool {
-        tool == package && receipt?.requirement.name == package
-            && receipt?.gitURL == origin && receipt?.request == nil
+        guard tool == package, let receipt else { return false }
+        return receipt.requirement.name == package && receipt.gitURL == origin
+            && receipt.request == nil && !receipt.hasOverride
     }
 
     static func latest() async -> String? {

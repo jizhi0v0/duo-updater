@@ -103,7 +103,7 @@ struct GitHubListProbeTests {
         let stale = Self.release("v0.1.6", assets: ["Freehand-0.1.5-arm64.dmg"], downloadBase: "\(releases)/download/v0.1.6")
         let matching = Self.release("v0.1.5", assets: ["Freehand-0.1.5-arm64.dmg"], downloadBase: "\(releases)/download/v0.1.5")
         ByURLProtocol.script.load([endpoint: .init(body: Self.page([stale, matching]), etag: nil)])
-        let source = GitHubReleasesSource(rules: [rule], session: Self.session(), conditionalCache: Self.tempCache())
+        let source = GitHubReleasesSource(rules: [rule], session: Self.session())
         let app = InstalledApp(
             name: "Freehand", bundleID: rule.bundleID, shortVersion: "0.1.4", buildVersion: "0.1.4",
             path: URL(fileURLWithPath: "/Applications/ZZFixture-Freehand.app"), isMASApp: false,

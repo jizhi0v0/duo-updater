@@ -236,11 +236,13 @@ public struct UvToolAdapter: ManagerAdapter {
         guard let root = scan.roots.first else { return [] }
         let freehand = scan.items.first { $0.backend == FreehandGitRelease.origin }
         let offline = Self.configuredOffline(host.contents(home.path + "/.config/uv/uv.toml"))
+            ?? Self.configuredOffline(host.contents("/etc/uv/uv.toml"))
+            ?? false
         async let freehandVersion = freehand?.installed == nil || offline ? nil : host.freehandLatest()
         var latest = await indexAnswers(scan.items.filter { $0.identity != freehand?.identity }, root: root, offline: offline)
         if let freehand, freehand.installed != nil {
             latest[freehand.identity] = offline
-                ? .blocked(.channelUnreadable("uv is set to offline in ~/.config/uv/uv.toml"))
+                ? .blocked(.channelUnreadable("uv is configured to work offline"))
                 : await freehandVersion.map(Answer.latest)
                     ?? .blocked(.channelUnreadable("Freehand's Git branch version could not be read"))
         }
@@ -292,7 +294,7 @@ public struct UvToolAdapter: ManagerAdapter {
                 } else if PythonVersion(installed)?.isPrerelease == true {
                     latest[item.identity] = .blocked(.notRequested("uv tool list --outdated does not look at pre-releases"))
                 } else if offline {
-                    latest[item.identity] = .blocked(.channelUnreadable("uv is set to offline in ~/.config/uv/uv.toml"))
+                    latest[item.identity] = .blocked(.channelUnreadable("uv is configured to work offline"))
                 } else {
                     latest[item.identity] = .latest(installed)
                 }
@@ -433,16 +435,20 @@ public struct UvToolAdapter: ManagerAdapter {
         return nil
     }
 
-    /// `offline = true` at the top of uv's user config.
-    static func configuredOffline(_ data: Data?) -> Bool {
-        guard let data else { return false }
+    /// A top-level value; an omitted user setting inherits the system setting.
+    static func configuredOffline(_ data: Data?) -> Bool? {
+        guard let data else { return nil }
         for raw in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline) {
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("[") { return false }
+            if line.hasPrefix("[") { return nil }
             let parts = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            if parts.count == 2, parts[0] == "offline" { return parts[1].hasPrefix("true") }
+            if parts.count == 2, parts[0] == "offline" {
+                let value = parts[1].split(separator: "#", maxSplits: 1).first?.trimmingCharacters(in: .whitespaces)
+                if value == "true" { return true }
+                if value == "false" { return false }
+            }
         }
-        return false
+        return nil
     }
 
     /// Built from scratch, never inherited: uv reads `UV_*` from its environment.

@@ -125,12 +125,16 @@ struct UvToolAdapterTests {
     }
 
     @Test(arguments: [
-        ("https://github.com/microsoft/FreeHand", false),
-        ("https://github.com/microsoft/FreeHand", true),
-        ("https://github.com/microsoft/FreeHand?rev=v0.1.4", false),
-        ("https://github.com/example/FreeHand", false),
+        ("https://github.com/microsoft/FreeHand", nil, nil, true),
+        ("https://github.com/microsoft/FreeHand", "offline = true", nil, false),
+        ("https://github.com/microsoft/FreeHand", nil, "offline = true", false),
+        ("https://github.com/microsoft/FreeHand", "offline = false # override system", "offline = true", true),
+        ("https://github.com/microsoft/FreeHand?rev=v0.1.4", nil, nil, false),
+        ("https://github.com/example/FreeHand", nil, nil, false),
     ])
-    func onlyTheOfficialUnpinnedGitInstallFollowsFreehandHEAD(gitURL: String, offline: Bool) async throws {
+    func onlyTheOfficialUnpinnedGitInstallFollowsFreehandHEAD(
+        gitURL: String, userConfig: String?, systemConfig: String?, followsBranch: Bool
+    ) async throws {
         let fixture = try FakeHost()
         let tool = "freehand-ai"
         let directory = Self.tools + "/" + tool
@@ -143,10 +147,12 @@ struct UvToolAdapterTests {
             requirements = [{ name = "freehand-ai", git = "\(gitURL)" }]
             python = "3.12"
             """.utf8)
-        if offline {
-            fixture.files[Self.home.path + "/.config/uv/uv.toml"] = Data("offline = true".utf8)
+        if let userConfig {
+            fixture.files[Self.home.path + "/.config/uv/uv.toml"] = Data(userConfig.utf8)
         }
-        let followsBranch = gitURL == "https://github.com/microsoft/FreeHand" && !offline
+        if let systemConfig {
+            fixture.files["/etc/uv/uv.toml"] = Data(systemConfig.utf8)
+        }
         var host = fixture.host
         host.freehandLatest = {
             #expect(followsBranch)
@@ -168,7 +174,8 @@ struct UvToolAdapterTests {
             #expect(fixture.runs.isEmpty)
             fixture.files[receiptPath] = Data("""
                 [tool]
-                requirements = [{ name = "freehand-ai", git = "https://github.com/microsoft/FreeHand?rev=v0.1.4" }]
+                requirements = [{ name = "freehand-ai", git = "https://github.com/microsoft/FreeHand" }]
+                overrides = [{ name = "freehand-ai", git = "https://github.com/microsoft/FreeHand?rev=v0.1.4" }]
                 """.utf8)
             #expect(await provider.update(status) { _ in } == .failed(
                 message: "not run: freehand-ai's update source changed after the check", output: ""))

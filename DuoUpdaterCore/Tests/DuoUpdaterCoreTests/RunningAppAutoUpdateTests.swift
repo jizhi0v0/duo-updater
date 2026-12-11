@@ -129,7 +129,7 @@ struct RunningAppAutoUpdateTests {
 
         let first = ledger.observe(key, version: "6.9.0 (2)", legacyVersion: "6.9.0", now: now)
         #expect(first.version == "6.9.0 (2)")
-        #expect(Policy.decide(entry: first, now: now) == .wait(.gaveUp))
+        #expect(Policy.decide(entry: first, now: now) == .wait(.pausedFailure("Install failed")))
         let next = ledger.observe(key, version: "6.9.0 (3)", legacyVersion: "6.9.0", now: now)
         #expect(Policy.decide(entry: next, now: now) == .quitAndUpdate)
     }

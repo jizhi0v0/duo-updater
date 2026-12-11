@@ -128,7 +128,7 @@ struct UvToolAdapterTests {
         ("https://github.com/microsoft/FreeHand", nil, nil, true),
         ("https://github.com/microsoft/FreeHand", "offline = true", nil, false),
         ("https://github.com/microsoft/FreeHand", nil, "offline = true", false),
-        ("https://github.com/microsoft/FreeHand", "offline = false # override system", "offline = true", true),
+        ("https://github.com/microsoft/FreeHand", #""offline" = false # override system"#, "offline = true", true),
         ("https://github.com/microsoft/FreeHand?rev=v0.1.4", nil, nil, false),
         ("https://github.com/example/FreeHand", nil, nil, false),
     ])

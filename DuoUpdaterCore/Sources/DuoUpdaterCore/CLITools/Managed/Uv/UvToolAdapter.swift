@@ -442,7 +442,7 @@ public struct UvToolAdapter: ManagerAdapter {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("[") { return nil }
             let parts = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            if parts.count == 2, parts[0] == "offline" {
+            if parts.count == 2, ["offline", #""offline""#, "'offline'"].contains(parts[0]) {
                 let value = parts[1].split(separator: "#", maxSplits: 1).first?.trimmingCharacters(in: .whitespaces)
                 if value == "true" { return true }
                 if value == "false" { return false }

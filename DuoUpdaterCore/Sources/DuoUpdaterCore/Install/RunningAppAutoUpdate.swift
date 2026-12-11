@@ -128,7 +128,7 @@ public enum RunningAppAutoUpdate {
         ) -> Entry {
             guard var entry = entries[key] else {
                 var entry = Entry(version: version, behindSince: now)
-                entry.tracksOfferedBuild = true
+                if legacyVersion != nil { entry.tracksOfferedBuild = true }
                 entries[key] = entry
                 return entry
             }
@@ -143,7 +143,7 @@ public enum RunningAppAutoUpdate {
                 entry.acquisitionFailures = nil
             }
             entry.version = version
-            entry.tracksOfferedBuild = true
+            if legacyVersion != nil { entry.tracksOfferedBuild = true }
             // A recovered requirement described the room needed before this
             // attempt. Once admitted, its own download may consume that room;
             // the live reservation and pre-swap checks then protect the install.

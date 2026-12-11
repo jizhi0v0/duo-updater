@@ -46,6 +46,22 @@ struct OneClickGateTests {
         return app
     }
 
+    @Test(arguments: [
+        ("{}", "0.1.0", ReleaseChannel.preview),
+        ("{}", "0.1.1", ReleaseChannel.preview),
+        (#"{"freehandUpdateChannel":"preview"}"#, "0.1.5", ReleaseChannel.preview),
+        (#"{"freehandUpdateChannel":"stable"}"#, "1.0.0", ReleaseChannel.stable),
+        ("{}", "1.0.0", ReleaseChannel.undetermined),
+    ])
+    func freehandReadsItsPackagedUpdateChannel(metadata: String, version: String, expected: ReleaseChannel) throws {
+        let app = try bundle(["package.json": metadata])
+        let binding = ChannelBinding.resolve(
+            bundleID: "com.microsoft.freehand",
+            bundleStrings: ["CFBundleShortVersionString": version],
+            bundleURL: app)
+        #expect(binding?.channel == expected)
+    }
+
     private func app(_ bundleID: String, _ version: String?, at path: URL? = nil) -> InstalledApp {
         InstalledApp(
             name: "Fixture", bundleID: bundleID, shortVersion: version, buildVersion: nil,

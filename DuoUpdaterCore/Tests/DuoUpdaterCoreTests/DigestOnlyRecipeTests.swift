@@ -115,10 +115,11 @@ import Testing
         #expect(stable.allSatisfy { !$0.usePrereleases })
 
         let additionalChannels = digestOnly.filter { $0.channel != .stable }
-        #expect(additionalChannels.count == 1)
-        let beta = try #require(additionalChannels.first)
-        #expect(beta.bundleID == "xyz.nextalone.nagram.desktop")
-        #expect(beta.channel == .beta && beta.usePrereleases)
+        #expect(Set(additionalChannels.map { ChannelProofKey($0.bundleID, $0.channel) }) == [
+            ChannelProofKey("xyz.nextalone.nagram.desktop", .beta),
+            ChannelProofKey("com.microsoft.freehand", .preview),
+        ])
+        #expect(additionalChannels.allSatisfy { $0.usePrereleases })
 
         for rule in digestOnly {
             #expect(rule.installAssetPattern != nil, "\(rule.bundleID)")

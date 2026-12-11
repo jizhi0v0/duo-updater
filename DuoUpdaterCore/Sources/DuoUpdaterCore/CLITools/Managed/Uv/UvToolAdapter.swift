@@ -66,6 +66,7 @@ public struct UvToolAdapter: ManagerAdapter {
         public var run: @Sendable (_ executable: String, _ arguments: [String], _ environment: [String: String]) async -> Output?
         /// PyPI's JSON document for a project; throws when it did not answer.
         public var pypi: @Sendable (String) async throws -> Data
+        var freehandLatest: @Sendable () async -> String? = { await FreehandGitRelease.latest() }
         public var proxyEnvironment: @Sendable () -> [String: String]
         public var processes: @Sendable () -> [NpmActivity.Process]
 
@@ -195,10 +196,13 @@ public struct UvToolAdapter: ManagerAdapter {
                 if let python { facts.append(.python(python)) }
                 if let excludeNewer = receipt?.excludeNewer { facts.append(.note("exclude-newer \(excludeNewer)")) }
                 if let source = receipt?.source ?? distribution?.directSource { facts.append(.note("installed from \(source)")) }
+                let followsFreehand = FreehandGitRelease.followsDefaultBranch(receipt, tool: name)
                 let item = ManagedItem(
                     descriptor: descriptor, root: root, key: name, name: name, installPath: directory,
                     shape: .package, request: receipt?.request, installed: distribution?.version,
-                    notes: distribution.flatMap { Self.notes($0.projectURLs, project: package) },
+                    backend: followsFreehand ? FreehandGitRelease.origin : nil,
+                    notes: followsFreehand ? FreehandGitRelease.notes
+                        : distribution.flatMap { Self.notes($0.projectURLs, project: package) },
                     effects: [.oldRemoved], facts: facts)
                 items.append(item)
                 let stamp = host.modified(receiptPath).map { String(Int($0.timeIntervalSince1970)) } ?? "-"
@@ -230,21 +234,50 @@ public struct UvToolAdapter: ManagerAdapter {
 
     public func check(_ scan: ManagedScan) async -> [ManagedVerdict] {
         guard let root = scan.roots.first else { return [] }
+        let freehand = scan.items.first { $0.backend == FreehandGitRelease.origin }
+        let offline = Self.configuredOffline(host.contents(home.path + "/.config/uv/uv.toml"))
+        async let freehandVersion = freehand?.installed == nil || offline ? nil : host.freehandLatest()
+        var latest = await indexAnswers(scan.items.filter { $0.identity != freehand?.identity }, root: root, offline: offline)
+        if let freehand, freehand.installed != nil {
+            latest[freehand.identity] = offline
+                ? .blocked(.channelUnreadable("uv is set to offline in ~/.config/uv/uv.toml"))
+                : await freehandVersion.map(Answer.latest)
+                    ?? .blocked(.channelUnreadable("Freehand's Git branch version could not be read"))
+        }
+        let processes = host.processes
+        let binaryPath = root.binary?.path
+        let answers = latest
+        return await offCooperativePool {
+            let busy = binaryPath.flatMap { Self.busy(binary: $0, processes: processes()) }
+            return scan.items.map { item in
+                switch answers[item.identity] {
+                case .blocked(let blocker)?:
+                    return ManagedVerdict(item: item, vendorWouldUpgrade: nil, blocker: blocker, busy: busy)
+                case .latest(let newest)?:
+                    let answered = item.with(latestOverall: newest)
+                    return ManagedVerdict(item: answered, vendorWouldUpgrade: Self.wouldUpgrade(answered), busy: busy)
+                case nil:
+                    return ManagedVerdict(item: item, vendorWouldUpgrade: nil, busy: busy)
+                }
+            }
+        }
+    }
+
+    private func indexAnswers(_ items: [ManagedItem], root: ManagedRoot, offline: Bool) async -> [String: Answer] {
+        guard !items.isEmpty else { return [:] }
         var latest: [String: Answer] = [:]
         if let binary = root.binary, root.runnable, let version = binary.version,
            !VersionComparator.isNewer(Self.outdatedSince, than: version) {
             guard let output = await host.run(binary.path, ["tool", "list", "--outdated"], commandEnvironment(binary: binary.path)),
                   output.exitStatus == 0
             else {
-                return scan.items.map {
-                    ManagedVerdict(item: $0, vendorWouldUpgrade: nil,
-                                   blocker: .channelUnreadable("uv tool list --outdated did not answer"))
-                }
+                return Dictionary(uniqueKeysWithValues: items.map {
+                    ($0.identity, .blocked(.channelUnreadable("uv tool list --outdated did not answer")))
+                })
             }
             let outdated = UvToolOutdated.parse(output.stdout)
             let warnings = String(decoding: output.stderr, as: UTF8.self).split(whereSeparator: \.isNewline).map(String.init)
-            let offline = Self.configuredOffline(host.contents(home.path + "/.config/uv/uv.toml"))
-            for item in scan.items {
+            for item in items {
                 guard let installed = item.installed else { continue }
                 if let entry = outdated[PythonDistribution.normalize(item.name)] {
                     latest[item.identity] = .latest(entry.latest)
@@ -265,32 +298,15 @@ public struct UvToolAdapter: ManagerAdapter {
                 }
             }
         } else {
-            latest = await pypiLatest(scan.items)
+            latest = await pypiLatest(items)
         }
 
-        // From a path, a URL, git or an editable checkout: no index names its
-        // releases, and `uv tool upgrade` rebuilds it from where it came
-        // ("Nothing to upgrade") whatever `--outdated` printed.
-        for item in scan.items {
+        // An index cannot report versions for a local, direct URL or Git
+        // requirement. Only the known default-branch install above has a feed.
+        for item in items {
             if let reason = Self.notIndexed(item) { latest[item.identity] = .blocked(.notIndexed(reason)) }
         }
-        let processes = host.processes
-        let binaryPath = root.binary?.path
-        let answers = latest
-        return await offCooperativePool {
-            let busy = binaryPath.flatMap { Self.busy(binary: $0, processes: processes()) }
-            return scan.items.map { item in
-                switch answers[item.identity] {
-                case .blocked(let blocker)?:
-                    return ManagedVerdict(item: item, vendorWouldUpgrade: nil, blocker: blocker, busy: busy)
-                case .latest(let newest)?:
-                    let answered = item.with(latestOverall: newest)
-                    return ManagedVerdict(item: answered, vendorWouldUpgrade: Self.wouldUpgrade(answered), busy: busy)
-                case nil:
-                    return ManagedVerdict(item: item, vendorWouldUpgrade: nil, busy: busy)
-                }
-            }
-        }
+        return latest
     }
 
     /// `~/.local/bin/uv tool upgrade <name>`, no flags (they persist into the
@@ -336,7 +352,11 @@ public struct UvToolAdapter: ManagerAdapter {
     }
 
     public func releaseNotes(for item: ManagedItem, force: Bool) async throws -> Changelog {
-        try await ManagedNotes.fetch(item.notes, force: force)
+        if item.notes == FreehandGitRelease.notes {
+            return try await ManagedNotes.gitHubReleases(
+                owner: "microsoft", repo: "FreeHand", tagPrefix: "", force: force, includePrereleases: true)
+        }
+        return try await ManagedNotes.fetch(item.notes, force: force)
     }
 
     // MARK: - The parts

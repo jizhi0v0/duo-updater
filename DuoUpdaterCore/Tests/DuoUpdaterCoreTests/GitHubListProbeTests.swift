@@ -58,9 +58,12 @@ struct GitHubListProbeTests {
         return URLSession(configuration: configuration)
     }
 
-    private static func release(_ tag: String, assets: [String] = ["App-arm64.zip"], prerelease: Bool = true) -> String {
+    private static func release(
+        _ tag: String, assets: [String] = ["App-arm64.zip"], prerelease: Bool = true,
+        downloadBase: String = "https://example.com"
+    ) -> String {
         let assetJSON = assets.map {
-            #"{"name": "\#($0)", "browser_download_url": "https://example.com/\#($0)", "size": 10}"#
+            #"{"name": "\#($0)", "browser_download_url": "\#(downloadBase)/\#($0)", "size": 10}"#
         }.joined(separator: ",")
         return """
         {"tag_name": "\(tag)", "assets": [\(assetJSON)], "prerelease": \(prerelease), "draft": false,
@@ -91,6 +94,23 @@ struct GitHubListProbeTests {
         let dir = DuoStateDirectory.testProcessScratchRoot
             .appendingPathComponent("duo-list-probe-tests-\(UUID().uuidString)")
         return GitHubConditionalCache(fileURL: dir.appendingPathComponent("cache.json"))
+    }
+
+    @Test func freehandIgnoresAnArm64DMGNamedForAnotherTag() async throws {
+        let rule = try #require(com_microsoft_freehand.set.githubRules.first)
+        let endpoint = GitHubReleasesSource.listEndpoint(rule, pageSize: rule.listPageSize)
+        let releases = "https://github.com/microsoft/FreeHand/releases"
+        let stale = Self.release("v0.1.6", assets: ["Freehand-0.1.5-arm64.dmg"], downloadBase: "\(releases)/download/v0.1.6")
+        let matching = Self.release("v0.1.5", assets: ["Freehand-0.1.5-arm64.dmg"], downloadBase: "\(releases)/download/v0.1.5")
+        ByURLProtocol.script.load([endpoint: .init(body: Self.page([stale, matching]), etag: nil)])
+        let source = GitHubReleasesSource(rules: [rule], session: Self.session(), conditionalCache: Self.tempCache())
+        let app = InstalledApp(
+            name: "Freehand", bundleID: rule.bundleID, shortVersion: "0.1.4", buildVersion: "0.1.4",
+            path: URL(fileURLWithPath: "/Applications/ZZFixture-Freehand.app"), isMASApp: false,
+            sparkleFeedURL: nil, releaseChannel: .preview)
+        let update = try #require(try await source.latestVersion(for: app))
+        #expect(update.shortVersion == "0.1.5")
+        #expect(update.downloadURL?.absoluteString == "\(releases)/download/v0.1.5/Freehand-0.1.5-arm64.dmg")
     }
 
     @Test(arguments: [false, true])

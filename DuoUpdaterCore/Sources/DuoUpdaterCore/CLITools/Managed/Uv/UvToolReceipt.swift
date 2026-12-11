@@ -27,6 +27,7 @@ struct UvToolReceipt: Sendable, Equatable {
     /// URL" — a requirement table with `path`, `directory`, `git` or `url`
     /// (uv 0.13.4 wrote `{ name = "cowsay", path = "….whl" }` for a wheel).
     var source: String? = nil
+    var gitURL: String? = nil
     /// `constraints`/`overrides` naming the tool (`uv tool install -c`):
     /// `uv tool upgrade` resolves inside them (`upgrade.rs`), so they narrow
     /// the request like a specifier does.
@@ -35,7 +36,7 @@ struct UvToolReceipt: Sendable, Equatable {
     static func == (a: UvToolReceipt, b: UvToolReceipt) -> Bool {
         a.requirement.name == b.requirement.name && a.requirement.specifier == b.requirement.specifier
             && a.excludeNewer == b.excludeNewer && a.python == b.python && a.source == b.source
-            && a.narrowedBy == b.narrowedBy
+            && a.narrowedBy == b.narrowedBy && a.gitURL == b.gitURL
     }
 
     /// The receipt of the tool in directory `tool` (its name); nil when it
@@ -44,29 +45,30 @@ struct UvToolReceipt: Sendable, Equatable {
         let text = String(decoding: data, as: UTF8.self)
         let requirements = inlineTables(after: "requirements", in: text)
         let wanted = PythonDistribution.normalize(tool)
-        var tables = requirements.compactMap { table -> (String, String?, String?)? in
+        var tables = requirements.compactMap { table -> (name: String, specifier: String?, source: String?, gitURL: String?)? in
             guard let name = value("name", in: table) else { return nil }
+            let gitURL = value("git", in: table)
             let source: String?
-            if value("git", in: table) != nil { source = "git" }
+            if gitURL != nil { source = "git" }
             else if value("url", in: table) != nil { source = "a URL" }
             else if value("path", in: table) != nil || value("directory", in: table) != nil { source = "a local path" }
             else { source = nil }
-            return (name, value("specifier", in: table), source)
+            return (name, value("specifier", in: table), source, gitURL)
         }
         // uv 0.2.20–0.2.31 wrote PEP 508 strings (`["cowsay==5.0"]`), which
         // 0.13.4 still reads.
         if tables.isEmpty {
             tables = quotedStrings(after: "requirements", in: text).compactMap { requirement in
                 guard let name = PipxMetadata.requirementName(requirement) else { return nil }
-                if requirement.contains("@") || requirement.contains("://") { return (name, nil, "a URL") }
+                if requirement.contains("@") || requirement.contains("://") { return (name, nil, "a URL", nil) }
                 let specifier = requirement.dropFirst(name.count).trimmingCharacters(in: .whitespaces)
-                return (name, specifier.isEmpty ? nil : specifier, nil)
+                return (name, specifier.isEmpty ? nil : specifier, nil, nil)
             }
         }
-        guard let requirement = tables.first(where: { PythonDistribution.normalize($0.0) == wanted }) ?? tables.first
+        guard let requirement = tables.first(where: { PythonDistribution.normalize($0.name) == wanted }) ?? tables.first
         else { return nil }
         let narrowing = (inlineTables(after: "constraints", in: text) + inlineTables(after: "overrides", in: text))
-            .filter { value("name", in: $0).map(PythonDistribution.normalize) == PythonDistribution.normalize(requirement.0) }
+            .filter { value("name", in: $0).map(PythonDistribution.normalize) == PythonDistribution.normalize(requirement.name) }
             .compactMap { value("specifier", in: $0) }
         var section = ""
         var excludeNewer: String?
@@ -78,8 +80,8 @@ struct UvToolReceipt: Sendable, Equatable {
             if section == "[tool]", let v = value("python", in: line, anchored: true) { python = v }
         }
         return UvToolReceipt(
-            requirement: (requirement.0, requirement.1.flatMap { $0.isEmpty ? nil : $0 }),
-            excludeNewer: excludeNewer, python: python, source: requirement.2,
+            requirement: (requirement.name, requirement.specifier.flatMap { $0.isEmpty ? nil : $0 }),
+            excludeNewer: excludeNewer, python: python, source: requirement.source, gitURL: requirement.gitURL,
             narrowedBy: narrowing.isEmpty ? nil : narrowing.joined(separator: ","))
     }
 

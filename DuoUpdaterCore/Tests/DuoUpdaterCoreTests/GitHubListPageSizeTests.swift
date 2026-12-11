@@ -67,6 +67,7 @@ struct GitHubListPageSizeTests {
         // and the arithmetic was wrong besides (5 skips need ~`1 + 5 × gap`
         // entries, not `gap + 5`). See `listPageSize`'s doc comment.
         "dev.zed.Zed-Preview/preview": 4,     // gap 3 (v1.5.1-pre→v1.5.0-pre), +1
+        "com.microsoft.freehand/preview": 1, // All six public releases carry the arm64 DMG.
         "com.insomnia.app/stable": 10,        // gap 9 (core@11.0.0→core@10.3.1), +1
         "com.github.GitHubClient/beta": 5,    // gap 4 (release-3.4.16-beta1→…3.4.13-beta2), +1
         // Vorssaint: five stable releases pushed v3.4.2-beta.2 to row six (#2368).

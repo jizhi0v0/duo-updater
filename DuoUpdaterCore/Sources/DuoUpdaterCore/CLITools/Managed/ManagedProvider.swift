@@ -222,6 +222,9 @@ public struct ManagedProvider: CLIToolProvider {
                 message: "not run: \(item.name) is \(item.installed ?? "unreadable") now, not the \(checked.installed ?? "unreadable") that was checked",
                 output: "")
         }
+        guard item.backend == checked.backend else {
+            return .failed(message: "not run: \(item.name)'s update source changed after the check", output: "")
+        }
         guard let root = scan.root(of: item), root.runnable else {
             return .failed(message: "not run: \(adapter.descriptor.displayName)'s program under \(item.root) may no longer be run", output: "")
         }

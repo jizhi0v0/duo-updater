@@ -1796,6 +1796,7 @@ public struct GitHubReleasesSource: UpdateSource {
 
         let isZeaburDesktop = rule.bundleID == com_zeabur_oss_desktop.bundleID
         let isCleanClip = rule.bundleID == com_antiless_cleanclip_mac.bundleID
+        let isFreehand = rule.bundleID == com_microsoft_freehand.bundleID
         let isRune = rule.bundleID == ci_not_rune.bundleID
         let isCutter = rule.bundleID == re_rizin_cutter.bundleID
         let isNagram = xyz_nextalone_nagram.matchesBundleID(rule.bundleID)
@@ -1813,7 +1814,7 @@ public struct GitHubReleasesSource: UpdateSource {
             || rule.bundleID == dev_aoyama_changes.changesBundleID
             || rule.bundleID == dev_aoyama_changes.tempoBundleID
             || rule.bundleID == io_github_nuttyartist_notes.bundleID
-        let pinsDMGToTag = isZeaburDesktop || isCleanClip || isRune
+        let pinsDMGToTag = isZeaburDesktop || isCleanClip || isRune || isFreehand
             || rule.bundleID == com_burakgon_openscreens.bundleID
 
         // These publishers generate exactly one Mac DMG named from the tag.
@@ -1839,6 +1840,11 @@ public struct GitHubReleasesSource: UpdateSource {
                 return release.assets.filter { $0.name == file && $0.url == url }
             }
             guard release.tag.hasPrefix("v") else { return [] }
+            if isFreehand {
+                let file = "Freehand-\(release.tag.dropFirst())-arm64.dmg"
+                let url = URL(string: "https://github.com/\(rule.slug)/releases/download/\(release.tag)/\(file)")
+                return release.assets.filter { $0.name == file && $0.url == url }
+            }
             let name = isZeaburDesktop
                 ? "zeabur-desktop-\(release.tag)-darwin-arm64.dmg"
                 : "OpenScreens-\(release.tag.dropFirst()).dmg"

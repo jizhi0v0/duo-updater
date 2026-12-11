@@ -2181,7 +2181,8 @@ public enum BackupStore {
             // which is after the bundle swap. Keep this copy with the staged bundle.
             let stagedSnapshot = scratch.appendingPathComponent(snapshot.lastPathComponent)
             let copied = await runDitto(from: snapshot, to: stagedSnapshot)
-            snapshotDirectory = copied.ok ? stagedSnapshot : nil
+            guard copied.ok else { throw BackupError.copyFailed(snapshot.path) }
+            snapshotDirectory = stagedSnapshot
         }
         // Integrity gate before swapping a backup over the live app: a stored copy
         // that has changed since we wrote it has been corrupted or tampered with,

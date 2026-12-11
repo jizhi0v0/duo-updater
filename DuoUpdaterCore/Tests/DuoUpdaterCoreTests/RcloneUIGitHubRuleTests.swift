@@ -28,7 +28,7 @@ import Testing
     /// first expectation fails.
     @Test func aPreRenameCopyIsOfferedTheCurrentRelease() async throws {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [StubLatest.self]
+        config.protocolClasses = [StubLegacyTags.self]
         let source = GitHubReleasesSource(
             rules: [try rule()], session: URLSession(configuration: config))
 
@@ -59,8 +59,9 @@ import Testing
             isMASApp: false, sparkleFeedURL: nil, releaseChannel: .stable)
     }
 
-    /// `/releases/latest` answering v3.7.5 with both macOS dmgs and its updater manifest.
-    final class StubLatest: URLProtocol, @unchecked Sendable {
+    /// A legacy tag ref and its published release. The general releases
+    /// endpoints cannot be used to find this old release.
+    final class StubLegacyTags: URLProtocol, @unchecked Sendable {
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func startLoading() {
@@ -74,10 +75,21 @@ import Testing
             "html_url":"https://github.com/rclone/rclone-ui/releases/tag/v3.7.5",\
             "body":"notes","assets":[\(assets.joined(separator: ","))]}
             """
-            let body = request.url?.absoluteString.contains("/releases/latest") == true
-                ? release : "[\(release)]"
+            let body: String
+            let status: Int
+            switch request.url?.path {
+            case "/repos/rclone/rclone-ui/git/matching-refs/tags/v3.":
+                body = #"[{"ref":"refs/tags/v3.7.5"}]"#
+                status = 200
+            case "/repos/rclone/rclone-ui/releases/tags/v3.7.5":
+                body = release
+                status = 200
+            default:
+                body = "{}"
+                status = 404
+            }
             let response = HTTPURLResponse(
-                url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+                url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
                 headerFields: ["Content-Type": "application/json"])!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data(body.utf8))

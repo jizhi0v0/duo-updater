@@ -2709,7 +2709,7 @@ final class AppListModel {
     ///   open — and the bundle there is still the build being replaced.
     private func recordTraffic(
         _ result: UpdateResult, outcome: InstallCoordinator.Outcome, applied: Bool?,
-        readback: InstalledApp? = nil
+        beforeInstall: InstalledApp?, readback: InstalledApp? = nil
     ) async {
         // Both snapshots use the offer's build namespace. A handoff or an
         // unreadable bundle can only record what the source advertised.
@@ -2733,9 +2733,9 @@ final class AppListModel {
             appID: result.app.id,
             appName: result.app.name,
             bundleID: result.app.bundleID,
-            fromVersion: result.app.shortVersion,
+            fromVersion: beforeInstall?.shortVersion,
             toVersion: toVersion,
-            fromBuild: result.app.buildVersion(in: namespace),
+            fromBuild: beforeInstall?.buildVersion(in: namespace),
             toBuild: toBuild,
             sourceName: result.remote?.sourceName,
             bytes: outcome.bytesDownloaded,
@@ -6207,6 +6207,7 @@ final class AppListModel {
             // come back (`LoginItemAgentRestart`); said once the swap is read back.
             var agentsNotRestarted: [String] = []
             let download: InstallCoordinator.Outcome?
+            let beforeInstall: InstalledApp?
 
             switch route {
             case .installer, .homebrew, .vendor, .sparkle, .xcode:
@@ -6222,6 +6223,14 @@ final class AppListModel {
                 let installerRelaunch = result.app.bundleID == AdGuardInstallerRelaunch.bundleID
                     ? AdGuardInstallerRelaunch.Capture() : nil
                 defer { forgetAdGuardCapture(installerRelaunch, rowID: id) }
+                let path = result.app.path
+                // The bundle can self-update during the preflight or backup.
+                // Take the ledger baseline here, using the same scanner as readback.
+                beforeInstall = await offCooperativePool {
+                    AppScanner(toolbox: ToolboxInventory(managedPaths: []),
+                               testflight: TestFlightInventory(macRows: [], accessible: false))
+                        .scan(bundlesAt: [path]).first
+                }
                 let outcome = try await AutomaticUpdateFailurePolicy.capturing {
                     try await Self.installCoordinator.perform(
                         result, route: route,
@@ -6269,7 +6278,7 @@ final class AppListModel {
                 agentsNotRestarted = outcome.agentsNotRestarted
                 recordEffectiveHost(result, finalHost: outcome.finalHost)
                 if let packageURL = outcome.stagedPackageURL {
-                    await recordTraffic(result, outcome: outcome, applied: false)
+                    await recordTraffic(result, outcome: outcome, applied: false, beforeInstall: beforeInstall)
                     // pkg casks: the actual install happens in macOS's installer
                     // under the user's control, so we don't mark it up to date —
                     // a later rescan will. Remember what we handed over so the row
@@ -6291,6 +6300,7 @@ final class AppListModel {
                 download = outcome
             case .appStore:
                 download = nil
+                beforeInstall = nil
                 // On the mas route a wrapped iPhone/iPad app can only be updated by
                 // the App Store app itself: mas has no Mac-store entry for it and
                 // errors "No apps found for ADAM ID". `canAutoInstall` already keeps
@@ -6536,7 +6546,7 @@ final class AppListModel {
                 // every success disposition below, and reports only what was
                 // observed.
                 if let download {
-                    await recordTraffic(result, outcome: download, applied: nil)
+                    await recordTraffic(result, outcome: download, applied: nil, beforeInstall: beforeInstall)
                 }
                 Log.install.error(
                     "install done, but could not read back: \(result.app.name, privacy: .public) at \(result.app.path.path, privacy: .public)")
@@ -6577,41 +6587,52 @@ final class AppListModel {
                 await refreshBackupIndex()
             }
 
-            // Judge the offer we installed. The recheck can fail to reach the
-            // feed or already return a newer offer. Homebrew's own record comes
-            // from the fresh check because Brew updates it as part of the install.
-            let attemptedStatus = result.remote.map {
-                UpdateChecker.evaluate(installed: updated.app, remote: $0)
-            }
-            let targetStillNewer: Bool
-            if case .updateAvailable? = attemptedStatus {
-                targetStillNewer = true
-            } else {
-                targetStillNewer = false
-            }
-            // App Store and interactive installers can finish asynchronously.
-            let appliedNothing = [.vendor, .sparkle, .homebrew, .installer].contains(route)
-                && updated.app.versionSide == result.app.versionSide
-                && updated.app.vendorBuildVersion == result.app.vendorBuildVersion
-                && (route == .homebrew ? isActionableUpdate(updated) : targetStillNewer)
             if let download {
-                let applied: Bool?
-                switch attemptedStatus {
-                case .upToDate?: applied = download.applied
-                case .updateAvailable?: applied = false
-                default: applied = download.applied ? nil : false
+                let verified: Bool?
+                switch route {
+                case .vendor, .sparkle, .installer:
+                    // Judge the attempted offer. The fresh feed can be down
+                    // or already offering a later release.
+                    if let offer = result.remote {
+                        let requiresBuild = offer.version != nil
+                            && result.app.buildVersion(in: offer.buildNamespace) != nil
+                        switch UpdateChecker.evaluate(installed: updated.app, remote: offer) {
+                        case .updateAvailable: verified = false
+                        case .upToDate where !requiresBuild
+                            || updated.app.buildVersion(in: offer.buildNamespace) != nil:
+                            verified = true
+                        default: verified = nil
+                        }
+                    } else {
+                        verified = nil
+                    }
+                case .homebrew:
+                    // The fresh check carries Homebrew's updated cask record.
+                    verified = updated.app.versionSide != result.app.versionSide || !isActionableUpdate(updated)
+                case .xcode:
+                    verified = true
+                case .appStore:
+                    verified = nil
                 }
-                await recordTraffic(result, outcome: download, applied: applied, readback: updated.app)
-            }
-            if appliedNothing {
-                let onDisk = updated.app.shortVersion ?? updated.app.buildVersion ?? "?"
-                let target = result.remote?.displayVersion ?? result.remote?.shortVersion ?? "?"
-                Log.install.error("install applied nothing: \(updated.app.name, privacy: .public) still \(onDisk, privacy: .public) on disk after installing \(target, privacy: .public)")
-                installErrors[id] = String(localized: "The install finished without an error, but \(updated.app.name) on disk is still \(onDisk) — what was downloaded wasn't \(target).")
-                reopenIfQuitForUpdate(result, installSucceeded: false)
-                installing[id] = nil
-                relaunching.remove(id)
-                return .notInstalled
+                let applied = download.applied ? verified : false
+                await recordTraffic(result, outcome: download, applied: applied, beforeInstall: beforeInstall,
+                                    readback: updated.app)
+                if applied != true {
+                    let namespace = result.remote?.buildNamespace ?? .bundle
+                    let onDisk = VersionSide(marketing: updated.app.shortVersion,
+                        build: updated.app.buildVersion(in: namespace)).text(withBuild: true)
+                    let target = result.remote?.versionSide.text(withBuild: true) ?? "?"
+                    Log.install.error("install could not confirm target: \(updated.app.name, privacy: .public) reads \(onDisk, privacy: .public) after installing \(target, privacy: .public)")
+                    if applied == false {
+                        installErrors[id] = String(localized: "The update for \(updated.app.name) did not reach \(target). The installed version is \(onDisk).")
+                    } else {
+                        installErrors[id] = String(localized: "Could not verify the installed version of \(updated.app.name) after the update.")
+                    }
+                    reopenIfQuitForUpdate(result, installSucceeded: false)
+                    installing[id] = nil
+                    relaunching.remove(id)
+                    return .notInstalled
+                }
             }
             // The App Store half of the check above, which cannot use it: this
             // route may land late, so an unchanged row alone proves nothing. A

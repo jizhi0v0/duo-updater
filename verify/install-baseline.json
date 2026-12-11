@@ -837,11 +837,14 @@
       "sweepsSinceComment" : 0
     },
     "install:github:kenn-io\/agentsview:stable" : {
-      "consecutiveActionable" : 1,
+      "consecutiveActionable" : 2,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
+      "issueNumber" : 2456,
+      "lastCommentedAt" : "2026-12-11T05:42:49Z",
       "lastSignature" : "identityChanged: Team 2YMZH84KR8 → F5VF6",
-      "sweepsSinceComment" : 1
+      "previousSignature" : "identityChanged: Team 2YMZH84KR8 → F5VF6",
+      "sweepsSinceComment" : 0
     },
     "install:github:kohii\/smoothcsv3:stable" : {
       "consecutiveActionable" : 0,
@@ -1741,6 +1744,42 @@
       "consecutiveInstallTransient" : 0,
       "sweepsSinceComment" : 0
     },
+    "install:sparkle:com.adguard.mac.adguard:beta" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
+    "install:sparkle:com.adguard.mac.adguard:beta:legacy-feed" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
+    "install:sparkle:com.adguard.mac.adguard:nightly" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
+    "install:sparkle:com.adguard.mac.adguard:stable" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
+    "install:sparkle:com.adguard.mac.adguard:stable:legacy-adguard-cdn" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
+    "install:sparkle:com.adguard.mac.adguard:stable:legacy-feed" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
     "install:sparkle:com.aone.keka:stable" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
@@ -1763,17 +1802,17 @@
     },
     "install:sparkle:com.colliderli.iina:beta" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 1,
+      "consecutiveInfra" : 2,
       "consecutiveInstallTransient" : 0,
       "infraSince" : "2026-12-10T12:32:45Z",
-      "sweepsSinceComment" : 1
+      "sweepsSinceComment" : 2
     },
     "install:sparkle:com.colliderli.iina:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 1,
+      "consecutiveInfra" : 2,
       "consecutiveInstallTransient" : 0,
       "infraSince" : "2026-12-10T12:32:45Z",
-      "sweepsSinceComment" : 1
+      "sweepsSinceComment" : 2
     },
     "install:sparkle:com.crisp.app:stable" : {
       "consecutiveActionable" : 0,
@@ -1927,24 +1966,24 @@
     },
     "install:sparkle:com.literatureandlatte.scapple:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 1,
+      "consecutiveInfra" : 2,
       "consecutiveInstallTransient" : 0,
       "infraSince" : "2026-12-10T12:32:45Z",
-      "sweepsSinceComment" : 1
+      "sweepsSinceComment" : 2
     },
     "install:sparkle:com.literatureandlatte.scapple:stable:legacy-dsa" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 1,
+      "consecutiveInfra" : 2,
       "consecutiveInstallTransient" : 0,
       "infraSince" : "2026-12-10T12:32:45Z",
-      "sweepsSinceComment" : 1
+      "sweepsSinceComment" : 2
     },
     "install:sparkle:com.literatureandlatte.scapple:stable:legacy-feed" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 1,
+      "consecutiveInfra" : 2,
       "consecutiveInstallTransient" : 0,
       "infraSince" : "2026-12-10T12:32:45Z",
-      "sweepsSinceComment" : 1
+      "sweepsSinceComment" : 2
     },
     "install:sparkle:com.loon.Loon:stable" : {
       "consecutiveActionable" : 0,
@@ -2008,10 +2047,10 @@
     },
     "install:sparkle:com.panic.Transmit:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 1,
+      "consecutiveInfra" : 2,
       "consecutiveInstallTransient" : 0,
       "infraSince" : "2026-12-10T12:32:45Z",
-      "sweepsSinceComment" : 1
+      "sweepsSinceComment" : 2
     },
     "install:sparkle:com.prakashjoshipax.VoiceInk:stable" : {
       "consecutiveActionable" : 0,
@@ -2104,11 +2143,14 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:com.supercmd.SuperCmd.beta:beta" : {
-      "consecutiveActionable" : 1,
+      "consecutiveActionable" : 2,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
+      "issueNumber" : 2457,
+      "lastCommentedAt" : "2026-12-11T05:42:51Z",
       "lastSignature" : "install.download",
-      "sweepsSinceComment" : 1
+      "previousSignature" : "install.download",
+      "sweepsSinceComment" : 0
     },
     "install:sparkle:com.supercmd.SuperCmd:stable" : {
       "consecutiveActionable" : 0,
@@ -2483,14 +2525,14 @@
       "sweepsSinceComment" : 0
     },
     "install:vendor:app.getmoshi.desktop.tauri:stable" : {
-      "consecutiveActionable" : 60,
+      "consecutiveActionable" : 61,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 1167,
       "lastCommentedAt" : "2026-12-06T15:34:35Z",
       "lastSignature" : "inventoryEntryMissing: a previously trac",
       "previousSignature" : "inventoryEntryMissing: a previously trac",
-      "sweepsSinceComment" : 8
+      "sweepsSinceComment" : 9
     },
     "install:vendor:app.getmoshi.desktop:stable" : {
       "consecutiveActionable" : 0,
@@ -2566,9 +2608,10 @@
     },
     "install:vendor:com.alicloud.smartdrive:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-11T05:42:46Z",
+      "sweepsSinceComment" : 1
     },
     "install:vendor:com.aliyun.lingma.ide:stable" : {
       "consecutiveActionable" : 0,
@@ -2758,10 +2801,9 @@
     },
     "install:vendor:com.electron.lark:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 1,
+      "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
-      "infraSince" : "2026-12-10T12:32:45Z",
-      "sweepsSinceComment" : 1
+      "sweepsSinceComment" : 0
     },
     "install:vendor:com.electron.ollama:preview" : {
       "consecutiveActionable" : 0,
@@ -3363,10 +3405,9 @@
     },
     "install:vendor:com.tencent.Foxmail:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 1,
+      "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
-      "infraSince" : "2026-12-10T12:32:45Z",
-      "sweepsSinceComment" : 1
+      "sweepsSinceComment" : 0
     },
     "install:vendor:com.tencent.QQMusicMac:stable" : {
       "consecutiveActionable" : 0,
@@ -3376,10 +3417,9 @@
     },
     "install:vendor:com.tencent.WeWorkMac:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 1,
+      "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
-      "infraSince" : "2026-12-10T12:32:45Z",
-      "sweepsSinceComment" : 1
+      "sweepsSinceComment" : 0
     },
     "install:vendor:com.tencent.codebuddycn:stable" : {
       "consecutiveActionable" : 0,
@@ -4011,5 +4051,5 @@
     }
   },
   "schemaVersion" : 1,
-  "updatedAt" : "2026-12-10T12:32:51Z"
+  "updatedAt" : "2026-12-11T05:42:51Z"
 }

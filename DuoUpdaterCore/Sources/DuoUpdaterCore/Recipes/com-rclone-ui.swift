@@ -21,14 +21,17 @@ enum com_rclone_ui {
         // `Rclone.UI_<version>_aarch64.dmg`; 0.9.x and 1.x are `com.stray.app`
         // (see `BundleIDMigration`). The Tauri line ends at 3.x; the vendor
         // directs existing users to install the rewritten 4.x app manually.
+        // Read 3.x tags directly so 4.x releases cannot push this line off
+        // the first releases page.
         // One-click: com.rclone.ui, Team 8FT82R3S6A, notarized, on every
         // release read (2.0.0, 2.2.0, 3.7.4, 3.7.5).
         GitHubReleaseRule(
             bundleID: "com.rclone.ui",
             owner: "rclone", repo: "rclone-ui",
-            versionPattern: #"^v([0-3](?:\.[0-9]+)+)$"#,
+            versionPattern: #"^v(3(?:\.[0-9]+)+)$"#,
             installAssetPattern: #"^Rclone\.UI_aarch64\.dmg$"#,
-            installerKind: .dmg),
+            installerKind: .dmg,
+            tagRefPrefix: "v3."),
         // History: docs/app-audits/com-rclone-ui.md#历史与实测
         // The new bundle ID follows its own stable releases and arm64 DMG.
         GitHubReleaseRule(

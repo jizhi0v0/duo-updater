@@ -83,7 +83,10 @@ struct OneClickGateTests {
 
         let brew = remote(source: "Homebrew", package: "godot")
         let brewDotNet = remote(source: "Homebrew", package: "godot-mono")
+        let brew3 = remote(source: "Homebrew", package: "godot@3")
         #expect(OneClickGateRegistry.withholding(standard, offering: brew) == nil)
+        #expect(OneClickGateRegistry.withholding(standard, offering: brew3) == nil)
+        #expect(OneClickGateRegistry.withholding(dotNet, offering: brew3) != nil)
         #expect(OneClickGateRegistry.withholding(dotNet, offering: brewDotNet) == nil)
         #expect(OneClickGateRegistry.withholding(dotNet, offering: brew) != nil)
         #expect(OneClickGateRegistry.withholding(standard, offering: brewDotNet) != nil)
@@ -479,7 +482,7 @@ struct OneClickGateTests {
         let vendorSources = ["GitHub", "Vendor", ElectronManifestSource.sourceName, MyGoUpdateSource.sourceName]
         let sources = vendorSources + ["Homebrew", "App Store", XcodeReleasesSource.sourceName, "Sparkle", "Unknown"]
         let exceptions = Self.offeringsWithoutAPackageCheck.union(
-            ["Homebrew:alfred", "Homebrew:alfred@prerelease", "Homebrew:godot", "Homebrew:godot-mono"])
+            ["Homebrew:alfred", "Homebrew:alfred@prerelease", "Homebrew:godot", "Homebrew:godot-mono", "Homebrew:godot@3"])
         var named: Set<String> = []
         for gate in OneClickGateRegistry.gates {
             guard let offering = gate.offering else { continue }

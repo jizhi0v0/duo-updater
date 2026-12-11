@@ -31,7 +31,7 @@ enum org_godotengine_godot {
                 bundleID: "org.godotengine.godot",
                 requirement: .bundleResource(path: dotNetResource, present: false),
                 reason: "this update is for the standard Godot editor; download the .NET editor from the release page",
-                offering: #"^(?:GitHub:\#(standardAsset)|Homebrew:godot)$"#),
+                offering: #"^(?:GitHub:\#(standardAsset)|Homebrew:(?:godot|godot@3))$"#),
             OneClickGate(
                 bundleID: "org.godotengine.godot",
                 requirement: .bundleResource(path: dotNetResource, present: true),

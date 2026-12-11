@@ -748,6 +748,7 @@ private func matches(
 }
 
 @Test func rcloneUIRulesKeepTheTwoBundleIDsOnSeparateReleases() {
+    #expect(rule("com.rclone.ui").tagRefPrefix == "v3.")
     #expect(extract("v3.7.7", "com.rclone.ui") == "3.7.7")
     #expect(extract("v4.0.0", "com.rclone.ui") == nil)
     #expect(extract("v3.7.7", "org.rclone.ui") == nil)

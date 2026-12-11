@@ -43,7 +43,7 @@
 - 版本方案: tag `v3.7.5` → `CFBundleShortVersionString` `3.7.5`、`CFBundleVersion` `3.7.5`
 - `versionPattern` `^v([0-9]+(?:\.[0-9]+)+)$`，能读 91 个稳定 tag 里的 89 个，读不出的两个就是 `cloud-…`
 - install pattern `^Rclone\.UI_aarch64\.dmg$`；同一发布里还有 `Rclone.UI_x64.dmg`（Intel）和给 Tauri 更新器用的 `Rclone.UI_aarch64.app.tar.gz`，都不选
-- 1.9.1 及更早的 dmg 名带版本号（`Rclone.UI_1.9.0_aarch64.dmg`），1.9.2 起是固定名；3.x 轨道从同仓库的发布列表读取相应标签，无需匹配早期带版本号的旧名
+- 1.9.1 及更早的 dmg 名带版本号（`Rclone.UI_1.9.0_aarch64.dmg`），1.9.2 起是固定名；旧轨直接查询仓库的 `v3.` 标签，4.x 发布增多后仍能找到 3.x，也无需匹配早期带版本号的旧包名
 - channel-verify（2026-10-28）:
   - 3.7.4 dmg: `detected channel → stable`，`winning source GitHub`，`latest 3.7.5`，`status UPDATE → 3.7.5`
   - 3.7.5 dmg: 同上，`status up to date`

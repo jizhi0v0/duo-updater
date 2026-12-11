@@ -152,6 +152,10 @@ make cli && duo verify --only asidebrowser --samples
 
 ## 历史与实测
 
+2026-12-11，`docs.aside.com/changelog/native.md` 把 `2.0.2650.118` 放在
+`1.0.1125.1` 之前，后面仍有完整的 1.x 历史。旧版 recipe 只提取 1.x 标题，
+夜扫 ID `changelog:at.studio.AsideBrowser:-:<2`；2.x 仍跟随官网文章索引。
+
 从 recipe 注释迁出（2026-09-15）。正文逐字，只去掉了行首 `// `；每组标明出处。四段都是 #623（`fbd8a0c2`）写的，家族迁移批次之后才进来，由收尾批次搬出。
 
 ### Recipes/at-studio-AsideBrowser.swift — VendorProbe（`version_info.json` 的 mac 对象）

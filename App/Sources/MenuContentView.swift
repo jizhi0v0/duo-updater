@@ -2347,7 +2347,7 @@ private struct AppRow: View {
                 followsAppChannel: BrewFallbackPolicy.followsSelectedBeta(result.app, cask: result.homebrewSourceIdentifier),
                 withheldForSigning: result.brewFallbackWithheldForSigning,
                 set: { choice in
-                    if let currentResult, stage == nil {
+                    if let currentResult, stage == nil, model.offersBrewFallbackChoice(currentResult) {
                         model.setBrewFallbackOverride(choice, for: currentResult)
                     }
                 })
@@ -2376,17 +2376,23 @@ private struct AppRow: View {
         if model.installsAutomatically(result) != false {
             AutomaticUpdateModeMenu(prefs: model.prefs, app: result.app)
         }
-        let watchLabel = model.prefs.isWatched(result.app)
+        let isWatched = model.prefs.isWatched(result.app)
+        let watchLabel = isWatched
             ? String(localized: "Unstar \(result.app.name)")
             : String(localized: "Star \(result.app.name)")
         Button(watchLabel) {
-            model.prefs.toggleWatch(result.app)
+            if let currentResult, model.prefs.isWatched(currentResult.app) == isWatched {
+                model.prefs.toggleWatch(currentResult.app)
+            }
         }
-        let ignoreLabel = model.prefs.isIgnored(result.app)
+        let isIgnored = model.prefs.isIgnored(result.app)
+        let ignoreLabel = isIgnored
             ? String(localized: "Stop ignoring \(result.app.name)")
             : String(localized: "Ignore \(result.app.name)")
         Button(ignoreLabel) {
-            model.toggleIgnore(result)
+            if let currentResult, model.prefs.isIgnored(currentResult.app) == isIgnored {
+                model.toggleIgnore(currentResult)
+            }
         }
         // The way back out of a download the user has decided against. Without
         // it a staged package can only be applied or superseded — someone who
@@ -2406,7 +2412,11 @@ private struct AppRow: View {
         // that is actually why the row reads "Open", so it never appears as a
         // mysterious no-op on an app that was never asked about.
         if model.isElevationDeclined(result) {
-            Button("Ask for administrator access again") { model.allowElevatedInstall(result) }
+            Button("Ask for administrator access again") {
+                if let currentResult, model.isElevationDeclined(currentResult) {
+                    model.allowElevatedInstall(currentResult)
+                }
+            }
         }
         if let backup = model.rollbackBackups[result.id] {
             Divider()

@@ -2176,6 +2176,13 @@ public enum BackupStore {
                     backup, key: key, into: scratch)
             }
         }
+        if requireSameGeneration, let snapshot = snapshotDirectory, backup.location == .outbox {
+            // The outbox path can be replaced before the data restore runs,
+            // which is after the bundle swap. Keep this copy with the staged bundle.
+            let stagedSnapshot = scratch.appendingPathComponent(snapshot.lastPathComponent)
+            let copied = await runDitto(from: snapshot, to: stagedSnapshot)
+            snapshotDirectory = copied.ok ? stagedSnapshot : nil
+        }
         // Integrity gate before swapping a backup over the live app: a stored copy
         // that has changed since we wrote it has been corrupted or tampered with,
         // and swapping it in would brick the live app. Hard-fail rather than
@@ -2197,11 +2204,11 @@ public enum BackupStore {
             // A transfer can remove the outbox sidecar after staging. Use the
             // manifest read with the selected backup, even if its store moved.
             recorded = backup.manifest
-            if recorded == nil {
-                // A legacy backup has no manifest to bind to the staged bytes.
-                // Its generation must still be discoverable after staging.
+            if recorded == nil || snapshotDirectory != nil {
+                // The bundle manifest cannot identify a legacy bundle or its
+                // separate user-data snapshot. Check the generation after copying.
                 let current = backup.purpose == .userBackup ? Self.backup(forKey: key) : rollbackPoint(forKey: key)
-                guard current?.savedAt == backup.savedAt, current?.manifest == nil else {
+                guard current?.savedAt == backup.savedAt, current?.fingerprint == backup.fingerprint else {
                     throw BackupError.backupChanged(target.deletingPathExtension().lastPathComponent)
                 }
             }

@@ -834,9 +834,7 @@ public struct UpdateChecker: Sendable {
         if let version = remote.noOfferForInstalledVersion {
             return installed.shortVersion == version ? .upToDate : .unknown
         }
-        if remote.sourceName == "Vendor",
-           installed.bundleID == com_tencent_yuanbao.bundleID
-            || (installed.bundleID == me_saffer_sill_mac.bundleID && installed.releaseChannel == .nightly) {
+        if comparesMarketingBeforeBuild(installed: installed, remote: remote) {
             // These builds distinguish releases within a marketing version.
             return VersionComparator.isNewer(remote.versionSide, than: installed.versionSide)
                 ? .updateAvailable(latest: remote.versionSide.text(withBuild: true)) : .upToDate
@@ -1076,6 +1074,64 @@ public struct UpdateChecker: Sendable {
             return true
         }
         return false
+    }
+
+    private static func comparesMarketingBeforeBuild(installed: InstalledApp, remote: RemoteVersion) -> Bool {
+        remote.sourceName == "Vendor"
+            && (installed.bundleID == com_tencent_yuanbao.bundleID
+                || (installed.bundleID == me_saffer_sill_mac.bundleID && installed.releaseChannel == .nightly))
+    }
+
+    /// Compare the installed bundle with the attempted offer. An unreadable
+    /// version is unknown. The live feed may have moved to the next release.
+    public static func reachedInstallTarget(installed: InstalledApp, remote offer: RemoteVersion?) -> Bool? {
+        guard let offer else { return nil }
+        let installedBuild = installed.buildVersion(in: offer.buildNamespace)
+        let marketingFirst = comparesMarketingBeforeBuild(installed: installed, remote: offer)
+        if marketingFirst, let target = offer.shortVersion {
+            guard let actual = installed.shortVersion,
+                  let order = installMarketingOrder(actual, target, installedBuild: installedBuild,
+                                                   targetBuild: offer.version) else { return nil }
+            if order != .orderedSame { return order == .orderedDescending }
+        }
+
+        if let targetBuild = offer.version, offer.buildLineage == nil {
+            guard let installedBuild else { return nil }
+            if VersionComparator.compare(normalizedBuild(installedBuild), normalizedBuild(targetBuild)) == .orderedAscending {
+                return false
+            }
+        } else {
+            // Opaque builds use the source's lineage. Marketing-only offers use
+            // the same normalization as the update checker.
+            switch evaluate(installed: installed, remote: offer) {
+            case .updateAvailable: return false
+            case .upToDate: break
+            default: return nil
+            }
+        }
+
+        guard !marketingFirst, offer.marketingMatchesBundle, let target = offer.shortVersion else { return true }
+        guard let actual = installed.shortVersion,
+              let order = installMarketingOrder(actual, target, installedBuild: installedBuild,
+                                               targetBuild: offer.version) else { return nil }
+        return order != .orderedAscending
+    }
+
+    private static func installMarketingOrder(
+        _ installed: String, _ target: String, installedBuild: String?, targetBuild: String?
+    ) -> ComparisonResult? {
+        let actual = UpdateResult.droppingTrailingBuild(installed, build: installedBuild, allowUnspaced: true)
+        let expected = UpdateResult.droppingTrailingBuild(target, build: targetBuild, allowUnspaced: true)
+        if actual == expected { return .orderedSame }
+        // Space-separated release qualifiers are ordered by the tokenizer.
+        // Other spaced labels can contain dates or hashes with no version order.
+        let spacedVersion = #/[vV]?[0-9]+(?:\.[0-9]+)* +(alpha|beta|rc|release|nightly)(?:[ .-]?[0-9]+)?/#.ignoresCase()
+        func comparableLabel(_ label: String) -> String? {
+            if label.wholeMatch(of: spacedVersion) != nil { return label.lowercased() }
+            return VersionComparator.comparableMarketingVersion(label)
+        }
+        guard let actual = comparableLabel(actual), let expected = comparableLabel(expected) else { return nil }
+        return VersionComparator.compare(actual, expected)
     }
 
     /// Drop a leading product-code run like "IU-"/"AI-" from a build number so a

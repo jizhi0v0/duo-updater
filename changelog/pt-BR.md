@@ -2,6 +2,12 @@
 
 Esta é a tradução para o português do Brasil do arquivo CHANGELOG.md. A versão em inglês prevalece em caso de divergência. Os números de versão que não aparecem aqui são mostrados automaticamente em inglês na janela Novidades.
 
+## [Unreleased]
+
+### Alterado
+
+- As atualizações automáticas saíram da fase beta. Você pode ativá-las em Ajustes → Atualizações automáticas.
+
 ## 0.5.44
 
 ### Adicionado

@@ -25,6 +25,12 @@ commit summaries, implementation details and changes invisible to users.
 Translate those same benefits and category headings for each supported language.
 Keep already published entries in their original wording.
 
+## [Unreleased]
+
+### Changed
+
+- Automatic updates have graduated from beta. You can turn them on in Settings → Automatic Updates.
+
 ## 0.5.44
 
 ### Added

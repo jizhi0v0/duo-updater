@@ -2,6 +2,12 @@
 
 Esta es la traducción al español del archivo CHANGELOG.md. La versión en inglés es la autoridad en caso de discrepancias. Los números de versión no incluidos aquí se mostrarán automáticamente en inglés en la ventana de Novedades.
 
+## [Unreleased]
+
+### Cambiado
+
+- Las actualizaciones automáticas han salido de la fase beta. Puedes activarlas en Ajustes → Actualizaciones automáticas.
+
 ## 0.5.44
 
 ### Añadido

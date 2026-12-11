@@ -84004,6 +84004,136 @@
         }
       }
     },
+    "The update for %@ did not reach %@. The installed version is %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Update für %@ hat %@ nicht erreicht. Installiert ist %@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La actualización de %@ no alcanzó la versión %@. La versión instalada es %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La mise à jour de %@ n’a pas atteint la version %@. La version installée est %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’aggiornamento di %@ non ha raggiunto la versione %@. La versione installata è %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ のアップデートは %@ に達しませんでした。インストール済みのバージョンは %@ です。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A atualização de %@ não chegou à versão %@. A versão instalada é %@."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При обновлении %@ версия %@ не была достигнута. Установленная версия — %@."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ güncellemesi %@ sürümüne ulaşmadı. Yüklü sürüm %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 未更新到 %@。当前安装的版本为 %@。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 未更新至 %@。目前安裝的版本為 %@。"
+          }
+        }
+      }
+    },
+    "Could not verify the installed version of %@ after the update.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die installierte Version von %@ konnte nach dem Update nicht überprüft werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo verificar la versión instalada de %@ después de la actualización."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La version installée de %@ n’a pas pu être vérifiée après la mise à jour."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato possibile verificare la versione installata di %@ dopo l’aggiornamento."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アップデート後に %@ のインストール済みバージョンを確認できませんでした。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar a versão instalada de %@ após a atualização."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить установленную версию %@ после обновления."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncellemeden sonra %@ uygulamasının yüklü sürümü doğrulanamadı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新后无法确认 %@ 的已安装版本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新後無法確認 %@ 的已安裝版本。"
+          }
+        }
+      }
+    },
     "The update is downloaded. Relaunch %@ to finish installing it.": {
       "extractionState": "manual",
       "localizations": {

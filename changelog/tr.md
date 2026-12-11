@@ -2,6 +2,12 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## [Unreleased]
+
+### Değişenler
+
+- Otomatik güncellemeler beta aşamasından çıktı. Ayarlar → Otomatik Güncellemeler bölümünden etkinleştirebilirsiniz.
+
 ## 0.5.44
 
 ### Eklenenler

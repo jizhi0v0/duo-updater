@@ -40,6 +40,13 @@ struct YuanbaoRecipeTests {
         #expect(UpdateChecker.evaluate(installed: installed("2.29.0", "647"), remote: remote) == .upToDate)
     }
 
+    @Test func readbackAllowsBuildResetOnlyAcrossMarketingVersions() {
+        let offer = RemoteVersion(shortVersion: "2.95.1", version: "611", downloadURL: nil, sourceName: "Vendor")
+        #expect(UpdateChecker.reachedInstallTarget(installed: installed("2.96.0", "604"), remote: offer) == true)
+        #expect(UpdateChecker.reachedInstallTarget(installed: installed("2.95.1", "604"), remote: offer) == false)
+        #expect(UpdateChecker.reachedInstallTarget(installed: installed("2.95.0", "611"), remote: offer) == false)
+    }
+
     private func installed(_ marketing: String, _ build: String) -> InstalledApp {
         InstalledApp(name: "Yuanbao", bundleID: com_tencent_yuanbao.bundleID,
                      shortVersion: marketing, buildVersion: build,

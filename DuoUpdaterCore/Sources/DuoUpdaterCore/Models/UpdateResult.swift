@@ -801,10 +801,15 @@ extension UpdateResult {
     }
 
     /// `version` without a trailing " (<build>)" naming exactly `build`.
-    public static func droppingTrailingBuild(_ version: String, build: String?) -> String {
-        guard let build, !build.isEmpty, version.hasSuffix(" (\(build))") else { return version }
-        let marketing = version.dropLast(build.count + 3)
-        return marketing.isEmpty ? version : String(marketing)
+    public static func droppingTrailingBuild(
+        _ version: String, build: String?, allowUnspaced: Bool = false
+    ) -> String {
+        guard let build, !build.isEmpty else { return version }
+        let suffix = allowUnspaced ? "(\(build))" : " (\(build))"
+        guard version.hasSuffix(suffix) else { return version }
+        let prefix = String(version.dropLast(suffix.count))
+        let marketing = allowUnspaced ? prefix.trimmingCharacters(in: .whitespaces) : prefix
+        return marketing.isEmpty ? version : marketing
     }
 
     /// When an update keeps the same marketing version but bumps the build — Surge

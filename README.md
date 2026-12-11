@@ -140,12 +140,11 @@ It **respects each app's own update channel**:
 | Homebrew app cask | `brew install --cask --force` |
 | Homebrew `pkg` cask | Download the official package and open the system installer |
 
-## Automatic updates (Beta)
+## Automatic updates
 
-Automatic updates are a Beta feature, in every build. They stay off until you
-turn them on in Settings → Automatic Updates. Problems are welcome as GitHub
-issues; Events → "Review sanitized report…" gives a summary you can paste in
-without app names, paths or times.
+Automatic updates stay off until you turn them on in Settings → Automatic
+Updates. You can report problems on GitHub. Events → "Review sanitized report…"
+gives you a summary without app names, paths or times.
 
 They run only after scheduled checks. Manual-only checks, being offline, Low Data
 Mode and expensive networks all pause them. Direct vendor and Sparkle bundle

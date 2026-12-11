@@ -1126,9 +1126,11 @@ public struct UpdateChecker: Sendable {
         // Space-separated release qualifiers are ordered by the tokenizer.
         // Other spaced labels can contain dates or hashes with no version order.
         let spacedVersion = #/[vV]?[0-9]+(?:\.[0-9]+)* +(alpha|beta|rc|release|nightly)(?:[ .-]?[0-9]+)?/#.ignoresCase()
-        guard VersionComparator.comparableMarketingVersion(actual) != nil || actual.wholeMatch(of: spacedVersion) != nil,
-              VersionComparator.comparableMarketingVersion(expected) != nil || expected.wholeMatch(of: spacedVersion) != nil
-        else { return nil }
+        func comparableLabel(_ label: String) -> String? {
+            if label.wholeMatch(of: spacedVersion) != nil { return label.lowercased() }
+            return VersionComparator.comparableMarketingVersion(label)
+        }
+        guard let actual = comparableLabel(actual), let expected = comparableLabel(expected) else { return nil }
         return VersionComparator.compare(actual, expected)
     }
 

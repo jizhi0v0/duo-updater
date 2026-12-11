@@ -50,6 +50,8 @@ struct SparkleMarketingDowngradeTests {
                                   marketingMatchesBundle: true, downloadURL: nil, sourceName: "Sparkle")
         #expect(UpdateChecker.reachedInstallTarget(installed: cotEditor(short: "2.20 Nightly 10", build: "2626"),
                                                   remote: offer) == true)
+        #expect(UpdateChecker.reachedInstallTarget(installed: cotEditor(short: "2.20 nightly 8", build: "2625"),
+                                                  remote: offer) == false)
     }
 
     /// CotEditor's own items, verbatim in every field the selection reads.

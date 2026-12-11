@@ -2707,29 +2707,22 @@ final class AppListModel {
     /// - Parameter applied: the coordinator's own answer to "is the new version on
     ///   disk now". A staged `.pkg` is false — macOS's installer still has a window
     ///   open — and the bundle there is still the build being replaced.
-    /// - Parameter fromBuild: the build measured off disk immediately before the
-    ///   install started. Passed in rather than read here because by now the swap
-    ///   has already happened and the bundle carries the new build.
     private func recordTraffic(
-        _ result: UpdateResult, outcome: InstallCoordinator.Outcome, applied: Bool?, fromBuild: String?
+        _ result: UpdateResult, outcome: InstallCoordinator.Outcome, applied: Bool?,
+        readback: InstalledApp? = nil
     ) async {
-        // The build actually landed on beats the one the source advertised: feeds
-        // do misreport (a static appcast overridden by a backend list, a lagging
-        // mirror), and this is measured rather than claimed. It is also the only
-        // build number available at all for GitHub, Homebrew and the App Store,
-        // which publish none.
-        // `declared` only stands in when the bundle cannot be read, so it has to be
-        // in the same namespace `InstalledBuild.read` answers in — `CFBundleVersion`.
-        // A source reporting the vendor's own build id (Mozilla's `BuildID`) has
-        // nothing to offer here, and its number beside a `CFBundleVersion` in the
-        // traffic log would be worse than the blank this leaves instead.
-        let declaredBuild = result.remote.flatMap {
-            $0.buildNamespace == .bundle ? $0.version : nil
+        // Both snapshots use the offer's build namespace. A handoff or an
+        // unreadable bundle can only record what the source advertised.
+        let namespace = result.remote?.buildNamespace ?? .bundle
+        let toVersion: String?
+        let toBuild: String?
+        if let readback {
+            toVersion = readback.shortVersion
+            toBuild = readback.buildVersion(in: namespace)
+        } else {
+            toVersion = result.remote?.displayVersion
+            toBuild = result.remote?.version
         }
-        let toBuild = InstalledBuild.recorded(
-            applied: applied == true,
-            onDisk: { InstalledBuild.read(at: result.app.path) },
-            declared: declaredBuild)
 
         // Into the event store, not `traffic.json`. One writer: the legacy file is
         // left exactly as it was, as the user's own copy of a history this build
@@ -2741,12 +2734,8 @@ final class AppListModel {
             appName: result.app.name,
             bundleID: result.app.bundleID,
             fromVersion: result.app.shortVersion,
-            toVersion: result.remote?.displayVersion,
-            // Several builds can ship under one marketing version — Surge put four
-            // releases out as "6.9.0" — and the row reads "6.9.0 → 6.9.0" without
-            // these. Both sides are measured off the same bundle, one before the
-            // install and one after.
-            fromBuild: fromBuild,
+            toVersion: toVersion,
+            fromBuild: result.app.buildVersion(in: namespace),
             toBuild: toBuild,
             sourceName: result.remote?.sourceName,
             bytes: outcome.bytesDownloaded,
@@ -6212,16 +6201,6 @@ final class AppListModel {
             // a category exempt from it makes the number meaningless.
             var downloadPermitHeld = false
             defer { if downloadPermitHeld { Self.installPermits.signalDownload() } }
-            // Measured here, before any route touches the bundle, so both ends of
-            // the recorded transition come from the same place. `result` is a
-            // snapshot from the last refresh, and an app with its own updater can
-            // replace itself between that refresh and this click — the case the
-            // deferred-rescan work around external self-updates exists for. Taking
-            // the "from" side from that snapshot while the "to" side is read off
-            // disk would write a transition the machine never made.
-            let fromBuild = InstalledBuild.read(at: result.app.path)
-                ?? result.app.buildVersion
-
             let route = InstallCoordinator.route(
                 for: result, requiresInstaller: requiresInstaller(result))
             // Login-item agents the recipe restarts after the swap that did not
@@ -6290,7 +6269,7 @@ final class AppListModel {
                 agentsNotRestarted = outcome.agentsNotRestarted
                 recordEffectiveHost(result, finalHost: outcome.finalHost)
                 if let packageURL = outcome.stagedPackageURL {
-                    await recordTraffic(result, outcome: outcome, applied: false, fromBuild: fromBuild)
+                    await recordTraffic(result, outcome: outcome, applied: false)
                     // pkg casks: the actual install happens in macOS's installer
                     // under the user's control, so we don't mark it up to date —
                     // a later rescan will. Remember what we handed over so the row
@@ -6557,7 +6536,7 @@ final class AppListModel {
                 // every success disposition below, and reports only what was
                 // observed.
                 if let download {
-                    await recordTraffic(result, outcome: download, applied: nil, fromBuild: fromBuild)
+                    await recordTraffic(result, outcome: download, applied: nil)
                 }
                 Log.install.error(
                     "install done, but could not read back: \(result.app.name, privacy: .public) at \(result.app.path.path, privacy: .public)")
@@ -6598,30 +6577,31 @@ final class AppListModel {
                 await refreshBackupIndex()
             }
 
-            // An install that changed nothing is a failure, however quietly it
-            // returned. The recheck above already knows: it re-read the bundle and
-            // re-ran the source, so a row that still offers the same update while
-            // the bytes on disk never moved means the download did not carry the
-            // release it was supposed to — a first-match asset pattern once did
-            // exactly that for Docker (see docs/app-audits/com-docker-docker.md#历史与实测
-            // for that incident); this code logged "install done" for it regardless.
-            //
-            // Deliberately narrow, because a false "it didn't work" is its own kind
-            // of lie: only routes we apply ourselves and that are finished when
-            // `perform` returns. An interactive `.installer` handoff returned
-            // above; a helper package install is finished here. `.appStore` lands
-            // asynchronously. Comparing against the row's own verdict rather than
-            // raw version strings keeps every source's quirks (`versionIsBuild`,
-            // build-vs-marketing schemes) out of this decision.
+            // Judge the offer we installed. The recheck can fail to reach the
+            // feed or already return a newer offer. Homebrew's own record comes
+            // from the fresh check because Brew updates it as part of the install.
+            let attemptedStatus = result.remote.map {
+                UpdateChecker.evaluate(installed: updated.app, remote: $0)
+            }
+            let targetStillNewer: Bool
+            if case .updateAvailable? = attemptedStatus {
+                targetStillNewer = true
+            } else {
+                targetStillNewer = false
+            }
+            // App Store and interactive installers can finish asynchronously.
             let appliedNothing = [.vendor, .sparkle, .homebrew, .installer].contains(route)
-                && updated.app.shortVersion == result.app.shortVersion
-                && updated.app.buildVersion == result.app.buildVersion
-                && isActionableUpdate(updated)
-            // The coordinator confirms the installer ran. The readback decides
-            // whether that download actually advanced the installed version.
+                && updated.app.versionSide == result.app.versionSide
+                && updated.app.vendorBuildVersion == result.app.vendorBuildVersion
+                && (route == .homebrew ? isActionableUpdate(updated) : targetStillNewer)
             if let download {
-                await recordTraffic(result, outcome: download, applied: download.applied && !appliedNothing,
-                                    fromBuild: fromBuild)
+                let applied: Bool?
+                switch attemptedStatus {
+                case .upToDate?: applied = download.applied
+                case .updateAvailable?: applied = false
+                default: applied = download.applied ? nil : false
+                }
+                await recordTraffic(result, outcome: download, applied: applied, readback: updated.app)
             }
             if appliedNothing {
                 let onDisk = updated.app.shortVersion ?? updated.app.buildVersion ?? "?"

@@ -1,8 +1,8 @@
 import Foundation
 import CryptoKit
 
-/// One update DuoUpdater downloaded and installed: which app, from which
-/// version to which, over which source, and what it cost.
+/// One completed update download: which app, from which version to which, over
+/// which source, what it cost, and whether the update was applied.
 ///
 /// The permanent half of the ledger. A ``RequestEvent`` says a socket carried
 /// bytes; this says an app moved from one build to another and what that took.
@@ -28,9 +28,10 @@ public struct InstallEvent: Codable, Sendable, Hashable {
 
     /// Version the app was on before this update — its installed `shortVersion`.
     public let fromVersion: String?
-    /// Version this update moved it to — the remote `displayVersion`.
+    /// Destination version, using the observed version when the caller verified
+    /// the installed bundle.
     public let toVersion: String?
-    /// `CFBundleVersion` of the build being replaced, when known.
+    /// Build being replaced in the source's comparison namespace, when known.
     ///
     /// Recorded because plenty of vendors ship several builds under one marketing
     /// version — Surge put four separate releases out as "6.9.0" — and without the
@@ -47,8 +48,8 @@ public struct InstallEvent: Codable, Sendable, Hashable {
     public let downloadKind: TrafficDownloadKind?
     /// Whether the new build was on disk when this was recorded.
     ///
-    /// Nil when the installed bundle could not be read back or when a record
-    /// migrated from `traffic.json` has no recorded outcome.
+    /// Nil when the outcome could not be verified or when a record migrated
+    /// from `traffic.json` has no recorded outcome.
     public let applied: Bool?
     public let automatic: Bool?
 

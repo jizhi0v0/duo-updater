@@ -124,6 +124,67 @@ struct UvToolAdapterTests {
         report.statuses.first { $0.managedItem?.key == key }
     }
 
+    @Test(arguments: [
+        ("https://github.com/microsoft/FreeHand", nil, nil, true),
+        ("https://github.com/microsoft/FreeHand", "offline = true", nil, false),
+        ("https://github.com/microsoft/FreeHand", nil, "offline = true", false),
+        ("https://github.com/microsoft/FreeHand", #""offline" = false # override system"#, "offline = true", true),
+        ("https://github.com/microsoft/FreeHand?rev=v0.1.4", nil, nil, false),
+        ("https://github.com/example/FreeHand", nil, nil, false),
+    ])
+    func onlyTheOfficialUnpinnedGitInstallFollowsFreehandHEAD(
+        gitURL: String, userConfig: String?, systemConfig: String?, followsBranch: Bool
+    ) async throws {
+        let fixture = try FakeHost()
+        let tool = "freehand-ai"
+        let directory = Self.tools + "/" + tool
+        fixture.directories[Self.tools] = [tool]
+        fixture.directories[directory + "/lib"] = ["python3.12"]
+        fixture.directories[directory + "/lib/python3.12/site-packages"] = ["freehand_ai-0.1.4.dist-info"]
+        let receiptPath = directory + "/uv-receipt.toml"
+        fixture.files[receiptPath] = Data("""
+            [tool]
+            requirements = [{ name = "freehand-ai", git = "\(gitURL)" }]
+            python = "3.12"
+            """.utf8)
+        if let userConfig {
+            fixture.files[Self.home.path + "/.config/uv/uv.toml"] = Data(userConfig.utf8)
+        }
+        if let systemConfig {
+            fixture.files["/etc/uv/uv.toml"] = Data(systemConfig.utf8)
+        }
+        var host = fixture.host
+        host.freehandLatest = {
+            #expect(followsBranch)
+            return FreehandGitRelease.version(in: "__version__ = \"0.1.5\"\n")
+        }
+        let provider = ManagedProvider(
+            UvToolAdapter(home: Self.home, host: host), home: Self.home,
+            proxyEnvironment: { [:] }, processes: { [] }, token: { nil },
+            runner: { _, _, _, _, _ in
+                Issue.record("The updater should not run after the source changes")
+                return ManagedProvider.RunResult(succeeded: false, failureMessage: nil, lines: [])
+            })
+        let status = try #require(Self.status(await provider.check(), tool))
+        #expect(status.installedVersion == "0.1.4")
+        if followsBranch {
+            #expect(status.state == .updateAvailable)
+            #expect(status.latestVersion == "0.1.5")
+            #expect(status.oneClick?.arguments == ["tool", "upgrade", tool])
+            #expect(fixture.runs.isEmpty)
+            fixture.files[receiptPath] = Data("""
+                [tool]
+                requirements = [{ name = "freehand-ai", git = "https://github.com/microsoft/FreeHand" }]
+                overrides = [{ name = "freehand-ai", git = "https://github.com/microsoft/FreeHand?rev=v0.1.4" }]
+                """.utf8)
+            #expect(await provider.update(status) { _ in } == .failed(
+                message: "not run: freehand-ai's update source changed after the check", output: ""))
+        } else {
+            #expect(status.state == .unknown)
+            #expect(status.oneClick == nil)
+        }
+    }
+
     // MARK: scan
 
     /// One row per tool directory with a receipt, its request from the

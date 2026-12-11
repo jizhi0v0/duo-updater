@@ -666,6 +666,10 @@ public enum ChannelBinding {
                 return com_flyingmeat_Acorn8.resolveCurrent()
             }
         case SwiftVMChannel.bundleID.lowercased(): return { feeds, _ in SwiftVMChannel.resolve(bundleFeeds: feeds) }
+        case com_microsoft_freehand.bundleID:
+            return { _, strings in
+                com_microsoft_freehand.resolveChannel(bundleURL: bundleURL, installedVersion: strings["CFBundleShortVersionString"])
+            }
         case AdGuardChannel.bundleID.lowercased():
             return { _, strings in AdGuardChannel.resolve(bundleStrings: strings) }
         case com_quark_desktop.bundleID:

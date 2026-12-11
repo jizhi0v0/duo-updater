@@ -201,6 +201,7 @@ public enum AppRecipeIndex {
         com_mgtv_pcclientx.set,
         com_microsoft_edgemac.set,
         com_microsoft_Excel.set,
+        com_microsoft_freehand.set,
         com_microsoft_Headlamp.set,
         com_microsoft_m365copilot.set,
         com_microsoft_OneDrive.set,

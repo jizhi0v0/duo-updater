@@ -51,6 +51,8 @@
 
 - **Rune Player** `ci.not.rune`：Stable 与 2.x Alpha 两轨，按装机版本末段分流。GitHub 有官方 universal DMG 及结构化日志。历史同 ID 的 0.x/1.x 测试线转正到 Stable，Mac App Store 使用独立 ID。最早 `dev.10` 到 `dev.12` 的 Flutter 占位 ID 无法安全分流。见 [审计](docs/app-audits/ci-not-rune.md)。
 
+- **Microsoft Freehand** `com.microsoft.freehand`：公开桌面版只有 Preview。0.1.2 起读取 `app.asar` 中的 `freehandUpdateChannel`，0.1.0 和 0.1.1 为早期 Preview。GitHub 提供 arm64 DMG 与结构化日志。见 [审计](docs/app-audits/com-microsoft-freehand.md)。
+
 ### 共享 bundle id，以显示名区分主发布轨与 Nightly
 
 - **T3 Code**：`com.t3tools.t3code`。主发布序列的历史名称为 Alpha，当前真包为

@@ -75,7 +75,9 @@ enum ManagedNotes {
 
     /// A tag of another product in the same repository (`tagPrefix`) is never
     /// read as this item's.
-    static func gitHubReleases(owner: String, repo: String, tagPrefix: String, force: Bool) async throws -> Changelog {
+    static func gitHubReleases(
+        owner: String, repo: String, tagPrefix: String, force: Bool, includePrereleases: Bool = false
+    ) async throws -> Changelog {
         if owner.lowercased() == "deepanshumishraa", repo.lowercased() == "leaf" {
             return try await LeafChangelog.fetch(force: force)
         }
@@ -83,8 +85,9 @@ enum ManagedNotes {
         let pattern = tagPrefix.isEmpty ? nil : "^" + NSRegularExpression.escapedPattern(for: tagPrefix) + "v?(\\d.*)$"
         return try await DenoChangelog.gitHubReleases(source, force: force, session: .updates) { data in
             StructuredChangelogDecoder.decode(
-                String(decoding: data, as: UTF8.self), format: .gitHubReleases, channel: nil, maxEntries: nil,
-                tagPattern: pattern)
+                String(decoding: data, as: UTF8.self), format: .gitHubReleases,
+                channel: includePrereleases ? .preview : nil, maxEntries: nil,
+                includesPromotedStable: includePrereleases, tagPattern: pattern)
         }
     }
 }

@@ -96,6 +96,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Command-line tools
 
+- [x] [**Microsoft Freehand CLI**](com-microsoft-freehand.md) · 官方 Git 安装 · uv 管理、分支版本检测、原位更新及 GitHub 发布说明 · 2026-12-11
+
 - [x] [**CodeGraff CLI**](graff.md) · Apple Silicon `graff` · GitHub Stable / Beta、发布说明、校验后原位更新 · 2026-12-10
 - [x] [**nanoattention**](nanoattention.md) · Apple Silicon `nano` · GitHub、发布说明、校验后原位更新 · 2026-12-10
 - [x] [**Antigravity CLI**](antigravity-cli.md) · 独立版 `agy` · 官方 manifest、内置一键更新、结构化日志、品牌图标 · 2026-11-21
@@ -329,6 +331,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 - [x] [**DeskPort**](io-github-keithxc-DeskPort.md) · `io.github.keithxc.DeskPort` — G + C（Stable，macOS 26.0 起，arm64 ZIP 原地更新，Homebrew 副本由 tap 托管）· 2026-12-03
 - [x] [**Flick**](app-Flick-Flick.md) · `app.Flick.Flick` — G + C（Stable，macOS 26.0 起，用户允许时按发布摘要一键更新 arm64 DMG）· 2026-12-01
+- [x] [**Microsoft Freehand**](com-microsoft-freehand.md) · `com.microsoft.freehand` — G + C（Preview，用户允许时按发布摘要一键更新 arm64 DMG）· 2026-12-11
 - [x] [**Quiet**](com-s1dashu-quietmd.md) · `com.s1dashu.quietmd` — G + C（Stable，arm64 ZIP 原地更新）· 2026-12-01
 
 - [x] [**OpenMouse Desktop**](app-openmouse-desktop.md) · `app.openmouse.desktop` — G + C（Stable，arm64 DMG，用户允许时按发布摘要一键更新）

@@ -121,10 +121,10 @@ struct RunningAppAutoUpdateTests {
         #expect(ledger.holdReason(for: "other", version: "0.0.423", now: now, freeBytes: nil) == nil)
     }
 
-    @Test func aLegacyHoldCarriesForwardOnceAndClearsForAnotherBuild() {
-        var ledger = Policy.Ledger()
+    @Test func aLegacyHoldCarriesForwardOnceAndClearsForAnotherBuild() throws {
+        let legacy = #"{"entries":{"app":{"version":"6.9.0","firstSeen":0,"failures":0,"gaveUp":false}}}"#
+        var ledger = try JSONDecoder().decode(Policy.Ledger.self, from: Data(legacy.utf8))
         let key = "app"
-        _ = ledger.observe(key, version: "6.9.0", now: now)
         ledger.recordFailure(key, failure: .init(disposition: .pauseVersion, reason: "Install failed"), now: now)
 
         let first = ledger.observe(key, version: "6.9.0 (2)", legacyVersion: "6.9.0", now: now)
@@ -132,6 +132,17 @@ struct RunningAppAutoUpdateTests {
         #expect(Policy.decide(entry: first, now: now) == .wait(.pausedFailure("Install failed")))
         let next = ledger.observe(key, version: "6.9.0 (3)", legacyVersion: "6.9.0", now: now)
         #expect(Policy.decide(entry: next, now: now) == .quitAndUpdate)
+    }
+
+    @Test func aCurrentHoldWithIdenticalMarketingAndBuildTextIsSpecificToThatBuild() throws {
+        let key = "app"
+        var ledger = Policy.Ledger()
+        _ = ledger.observe(key, version: "1.0", legacyVersion: "1.0", now: now)
+        ledger.recordFailure(key, failure: .init(disposition: .pauseVersion, reason: "Install failed"), now: now)
+        let restored = try JSONDecoder().decode(Policy.Ledger.self, from: JSONEncoder().encode(ledger))
+        #expect(restored.holdReason(for: key, version: "1.0", legacyVersion: "1.0", now: now, freeBytes: nil)
+                == .pausedFailure("Install failed"))
+        #expect(restored.holdReason(for: key, version: "1.0 (2)", legacyVersion: "1.0", now: now, freeBytes: nil) == nil)
     }
 
     @Test func legacyDiskSpacePauseAdmitsTheSameOfferForAFreshMeasurement() throws {

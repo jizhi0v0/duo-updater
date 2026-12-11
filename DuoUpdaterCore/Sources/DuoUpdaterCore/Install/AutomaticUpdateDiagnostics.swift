@@ -137,15 +137,21 @@ public final class AutomaticUpdateDiagnostics: @unchecked Sendable {
 
         public init(_ events: [DuoEvent]) {
             var open: [String: Set<String>] = [:]
-            // An attempt's outcome row carries the installed build ("2.8.0 (63)"),
-            // its start only the offered version ("2.8.0"), which is also what a
-            // pass looks up. Every row of an attempt goes under its start's key.
-            var startKeys: [String: String] = [:]
-            for event in events.sorted(by: { $0.date < $1.date }) {
-                guard let row = AutomaticUpdateDiagnostics.fields(event),
-                      let appID = row["appID"], let attemptID = row["attemptID"] else { continue }
-                let key = startKeys[appID + "\u{0}" + attemptID] ?? Self.key(appID, row["toVersion"] ?? "")
-                if row["status"] == "started" { startKeys[appID + "\u{0}" + attemptID] = key }
+            // The start names the selected offer. The outcome can name the
+            // observed disk version and separately report a changed offer from
+            // the preflight. Index the attempt by the offer it actually tried.
+            let rows = events.sorted(by: { $0.date < $1.date }).compactMap(AutomaticUpdateDiagnostics.fields)
+            var offerKeys: [String: String] = [:]
+            for row in rows {
+                guard let appID = row["appID"], let attemptID = row["attemptID"] else { continue }
+                let attempt = Self.key(appID, attemptID)
+                if row["status"] == "started" || row["offeredVersion"] != nil {
+                    offerKeys[attempt] = Self.key(appID, row["offeredVersion"] ?? row["toVersion"] ?? "")
+                }
+            }
+            for row in rows {
+                guard let appID = row["appID"], let attemptID = row["attemptID"] else { continue }
+                let key = offerKeys[Self.key(appID, attemptID)] ?? Self.key(appID, row["toVersion"] ?? "")
                 latest[key] = row
                 latestByApp[appID] = row
                 switch row["status"] {
@@ -179,7 +185,7 @@ public final class AutomaticUpdateDiagnostics: @unchecked Sendable {
         /// same version and the same reason. It is then not written again.
         public func repeatsLastDeferral(appID: String, version: String, reason: String) -> Bool {
             guard let last = latestByApp[appID] else { return false }
-            return last["status"] == "deferred" && last["toVersion"] == version && last["reason"] == reason
+            return last["status"] == "deferred" && (last["offeredVersion"] ?? last["toVersion"]) == version && last["reason"] == reason
         }
     }
 

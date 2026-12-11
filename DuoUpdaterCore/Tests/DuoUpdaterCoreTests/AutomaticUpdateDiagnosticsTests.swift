@@ -140,6 +140,18 @@ struct AutomaticUpdateDiagnosticsTests {
         #expect(AutomaticUpdateDiagnostics.History([restarted, failed]).recovers(appID: "a", version: "2.9.0"))
     }
 
+    @Test func aRecheckedOfferRecordsTheFailureAgainstTheAttemptedBuild() throws {
+        let started = try event(["appID": "a", "toVersion": "2.8.0 (63)", "status": "started",
+            "attemptID": "1"], at: Date(timeIntervalSince1970: 10))
+        let failed = try event(["appID": "a", "toVersion": "2.8.0 (64)", "offeredVersion": "2.8.0 (64)",
+            "status": "notInstalled", "attemptID": "1"], at: Date(timeIntervalSince1970: 11))
+        let history = AutomaticUpdateDiagnostics.History([started, failed])
+        #expect(history.predecessor(appID: "a", version: "2.8.0 (63)") == nil)
+        #expect(!history.recovers(appID: "a", version: "2.8.0 (63)"))
+        #expect(history.recovers(appID: "a", version: "2.8.0 (64)"))
+        #expect(!history.recovers(appID: "a", version: "2.8.0 (65)"))
+    }
+
     @Test func discardedAttemptsLeaveNoDiagnostics() {
         let diagnostics = AutomaticUpdateDiagnostics()
         let blocker = AutomaticProcessDiagnostic(kind: .targetRunning, pid: 9, processName: "Helper")

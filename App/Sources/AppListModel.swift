@@ -2732,41 +2732,6 @@ final class AppListModel {
         await refreshTrafficStats()
     }
 
-    /// Compare the bundle readback with the attempted offer. The fresh feed can
-    /// be unavailable or already pointing to the next release.
-    private static func reachedInstallTarget(_ result: UpdateResult, installed: InstalledApp) -> Bool? {
-        guard let offer = result.remote else { return nil }
-        let installedBuild = installed.buildVersion(in: offer.buildNamespace)
-        if let targetBuild = offer.version, offer.buildLineage == nil {
-            guard let installedBuild else { return nil }
-            if VersionComparator.compare(UpdateResult.strippingBuildPrefix(installedBuild),
-                                         UpdateResult.strippingBuildPrefix(targetBuild)) == .orderedAscending {
-                return false
-            }
-        } else {
-            // Opaque build IDs use the source's lineage. Marketing-only
-            // offers use the same normalization as the original check.
-            switch UpdateChecker.evaluate(installed: installed, remote: offer) {
-            case .updateAvailable: return false
-            case .upToDate: break
-            default: return nil
-            }
-        }
-
-        guard offer.marketingMatchesBundle, let shortVersion = offer.shortVersion else { return true }
-        guard let installedVersion = installed.shortVersion else { return nil }
-        // Some appcasts append the build to the bundle's marketing version.
-        let target = UpdateResult.droppingTrailingBuild(shortVersion, build: offer.version, allowUnspaced: true)
-        let actual = UpdateResult.droppingTrailingBuild(installedVersion, build: installedBuild, allowUnspaced: true)
-        if actual == target { return true }
-        // The tokenizer already handles spaces in version qualifiers. Validate
-        // the labels without spaces, but compare the original token boundaries.
-        guard VersionComparator.comparableMarketingVersion(target.filter { !$0.isWhitespace }) != nil,
-              VersionComparator.comparableMarketingVersion(actual.filter { !$0.isWhitespace }) != nil
-        else { return nil }
-        return VersionComparator.compare(actual, target) != .orderedAscending
-    }
-
     private static func readInstallBundle(_ app: InstalledApp) async -> InstalledApp? {
         await offCooperativePool {
             AppScanner(toolbox: ToolboxInventory(managedPaths: []),
@@ -5924,7 +5889,7 @@ final class AppListModel {
         if AutomaticInstall.active {
             automaticInstallVersions[id] = (
                 from: result.app.versionSide.text(withBuild: true),
-                to: Self.automaticOfferVersion(result.remote) ?? "")
+                to: Self.automaticOfferVersion(result.remote) ?? "", attemptedOffer: result.remote)
             guard automaticUpdatesAllowed, canAutoInstall(result),
                   UpdatePolicy.installConfirmation(for: result) == nil,
                   AutomaticInstall.supports(InstallCoordinator.route(for: result, requiresInstaller: requiresInstaller(result)),
@@ -6355,7 +6320,7 @@ final class AppListModel {
                         VersionSide(marketing: $0.shortVersion, build: $0.buildVersion(in: namespace))
                     }
                     let applied = outcome.applied
-                        ? installed.flatMap { Self.reachedInstallTarget(result, installed: $0) }
+                        ? installed.flatMap { UpdateChecker.reachedInstallTarget(installed: $0, remote: result.remote) }
                         : false
                     verifiedInstall = (applied, version, installed)
                     await recordTraffic(result, outcome: outcome, applied: applied,
@@ -6652,7 +6617,7 @@ final class AppListModel {
                 let observedVersion = verifiedInstall.version?.text(withBuild: true) ?? "?"
                 if applied != true {
                     let onDisk = observedVersion
-                    let target = advertisedVersion.text(withBuild: true)
+                    let target = Self.automaticOfferVersion(result.remote) ?? "?"
                     Log.install.error("install could not confirm target: \(updated.app.name, privacy: .public) reads \(onDisk, privacy: .public) after installing \(target, privacy: .public)")
                     if applied == false {
                         installErrors[id] = String(localized: "The update for \(updated.app.name) did not reach \(target). The installed version is \(onDisk).")
@@ -10922,11 +10887,14 @@ final class AppListModel {
 
     // Attempt-local versions, refreshed by the pre-install recheck and the
     // successful disk readback. Only the automatic caller owns these entries.
-    private var automaticInstallVersions: [String: (from: String, to: String)] = [:]
+    private var automaticInstallVersions: [String: (from: String, to: String, attemptedOffer: RemoteVersion?)] = [:]
 
     private static func automaticOfferVersion(_ remote: RemoteVersion?) -> String? {
         guard let remote, !remote.versionSide.isEmpty else { return nil }
-        return remote.versionSide.text(withBuild: true)
+        let marketing = remote.shortVersion.map {
+            UpdateResult.droppingTrailingBuild($0, build: remote.version, allowUnspaced: true)
+        }
+        return VersionSide(marketing: marketing, build: remote.version).text(withBuild: true)
     }
 
     private func recordAutomaticInstallFailure(
@@ -10938,9 +10906,9 @@ final class AppListModel {
         // Use its actual attempted version when it is known. An early-out with
         // no attempted version stays attached to the originally selected offer;
         // it is not evidence that a newer version was attempted.
-        let attempted = automaticInstallVersions[result.id]?.to
-        let version = attempted.flatMap { $0.isEmpty ? nil : $0 } ?? Self.automaticOfferVersion(result.remote) ?? ""
-        _ = prefs.runningAppUpdateLedger.observe(key, version: version, now: now)
+        let offer = automaticInstallVersions[result.id]?.attemptedOffer ?? result.remote
+        let version = Self.automaticOfferVersion(offer) ?? ""
+        _ = prefs.runningAppUpdateLedger.observe(key, version: version, legacyVersion: offer?.displayVersion, now: now)
         prefs.runningAppUpdateLedger.recordFailure(key, failure: failure, now: now)
     }
 
@@ -10950,7 +10918,7 @@ final class AppListModel {
         var payload: [String: String] = [
             "appID": result.id, "appName": result.app.name,
             "fromVersion": versions?.from ?? result.app.shortVersion ?? "",
-            "toVersion": versions?.to ?? result.remote?.displayVersion ?? "",
+            "toVersion": versions?.to ?? Self.automaticOfferVersion(result.remote) ?? "",
             "trigger": "automatic", "status": status, "reason": reason ?? ""
         ]
         payload.merge(correlation) { _, new in new }
@@ -11002,8 +10970,8 @@ final class AppListModel {
         for result in targets {
             guard canContinueAutomaticPass else { break }
             let attemptID = UUID().uuidString
-            let offered = result.remote?.displayVersion ?? ""
-            let previous = history.predecessor(appID: result.id, version: offered)
+            let offered = Self.automaticOfferVersion(result.remote) ?? ""
+            var previous = history.predecessor(appID: result.id, version: offered)
             var correlation = ["passID": diagnostics.passID, "attemptID": attemptID,
                 "chainID": previous?["chainID"] ?? attemptID,
                 "retryOf": previous?["attemptID"] ?? ""]
@@ -11147,13 +11115,21 @@ final class AppListModel {
             }
             let versions = automaticInstallVersions.removeValue(forKey: result.id)
             correlation["diagnosticIDs"] = diagnostics.references(for: attemptID)
+            // A recheck can advance the offer before the installer runs.
+            let attempted = Self.automaticOfferVersion(versions?.attemptedOffer) ?? offered
+            if attempted != offered {
+                previous = history.predecessor(appID: result.id, version: attempted)
+                correlation["offeredVersion"] = attempted
+                correlation["chainID"] = previous?["chainID"] ?? attemptID
+                correlation["retryOf"] = previous?["attemptID"] ?? ""
+            }
             // A recovery only after a failed or cut-off attempt, not after waiting.
-            if event.status == "installed", let previous, history.recovers(appID: result.id, version: offered) {
+            if event.status == "installed", let previous, history.recovers(appID: result.id, version: attempted) {
                 correlation["recoveredFrom"] = previous["attemptID"]
             }
             await recordAutomaticUpdate(result, status: event.status,
                 reason: event.reason ?? installErrors[result.id] ?? installNotes[result.id],
-                versions: versions, correlation: correlation)
+                versions: versions.map { ($0.from, $0.to) }, correlation: correlation)
         }
         await installSpace.refresh()
         // Only a pass that found something to record writes one: an empty row
@@ -11309,7 +11285,7 @@ final class AppListModel {
     /// permission change during download is respected. Never DuoUpdater itself,
     /// and never an app with only helpers left: there is nothing to reopen.
     private func runningAppReadiness(
-        _ result: UpdateResult, processes: [NestedAppGuard.RunningProcess], offeredVersion: String? = nil
+        _ result: UpdateResult, processes: [NestedAppGuard.RunningProcess], confirmedOffer: RemoteVersion? = nil
     ) -> RunningAppPreparation {
         let running = "The app or one of its helpers is running."
         let instances = AppRestarter.allRunningInstances(of: result.app)
@@ -11317,16 +11293,17 @@ final class AppListModel {
             let own = AutomaticInstall.runningMainProcesses(at: result.app.path, processes: processes)
             return .wait(own.isEmpty ? running : AutomaticInstall.backgroundProcessReason(own))
         }
+        let offer = confirmedOffer ?? result.remote
         guard prefs.automaticUpdatesRunningApps,
               prefs.automaticUpdateMode(result.app) == .alsoWhenRunning,
               let bundleID = result.app.bundleID, bundleID != Bundle.main.bundleIdentifier,
-              let version = offeredVersion ?? Self.automaticOfferVersion(result.remote), !version.isEmpty
+              let version = Self.automaticOfferVersion(offer), !version.isEmpty
         else { return .wait(running) }
         let key = prefs.key(for: result.app)
         let now = Date()
         let freeBytes = installSpace.capacity.freeBytes
         let entry = prefs.runningAppUpdateLedger.observe(
-            key, version: version, legacyVersion: result.remote?.displayVersion, now: now, freeBytes: freeBytes)
+            key, version: version, legacyVersion: offer?.displayVersion, now: now, freeBytes: freeBytes)
         if case .wait(let why) = RunningAppAutoUpdate.decide(
             entry: entry, now: now, freeBytes: freeBytes) {
             return .wait(why.message)
@@ -11374,10 +11351,11 @@ final class AppListModel {
         guard automaticUpdatesAllowed else { throw AutomaticInstall.Deferred("Automatic updates are paused.") }
         // The recheck ran inside install(), after this quit plan captured its
         // row. Never quit using an older row as proof of the attempted offer.
-        guard let attemptedVersion = automaticInstallVersions[result.id]?.to, !attemptedVersion.isEmpty else {
+        guard let offer = automaticInstallVersions[result.id]?.attemptedOffer,
+              let attemptedVersion = Self.automaticOfferVersion(offer) else {
             throw AutomaticInstall.Deferred("Automatic update eligibility changed before installation.")
         }
-        if case .wait(let why) = runningAppReadiness(result, processes: processes, offeredVersion: attemptedVersion) {
+        if case .wait(let why) = runningAppReadiness(result, processes: processes, confirmedOffer: offer) {
             throw AutomaticInstall.Deferred(why)
         }
         let key = prefs.key(for: result.app)

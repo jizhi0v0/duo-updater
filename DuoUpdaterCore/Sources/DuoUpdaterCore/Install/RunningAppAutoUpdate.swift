@@ -26,6 +26,9 @@ public enum RunningAppAutoUpdate {
     public struct Entry: Codable, Equatable, Sendable {
         /// The newest version offered.
         public var version: String
+        // Older entries tracked only the display version. A current offer can
+        // display the same text when its marketing version equals its build.
+        var tracksOfferedBuild: Bool?
         /// First observation, retained for persisted history and compatibility
         /// with older ledgers. It no longer delays an update.
         public var behindSince: Date
@@ -49,7 +52,7 @@ public enum RunningAppAutoUpdate {
         /// first seen", so ledgers written by earlier builds still decode.
         enum CodingKeys: String, CodingKey {
             case version, behindSince = "firstSeen", failures, gaveUp, lastQuit, retryAfter
-            case automaticFailure, acquisitionFailures
+            case automaticFailure, acquisitionFailures, tracksOfferedBuild
         }
 
         public init(version: String, behindSince: Date, failures: Int = 0,
@@ -124,13 +127,15 @@ public enum RunningAppAutoUpdate {
             _ key: String, version: String, legacyVersion: String? = nil, now: Date, freeBytes: Int64? = nil
         ) -> Entry {
             guard var entry = entries[key] else {
-                let entry = Entry(version: version, behindSince: now)
+                var entry = Entry(version: version, behindSince: now)
+                entry.tracksOfferedBuild = true
                 entries[key] = entry
                 return entry
             }
             // Older entries used the display label. Carry a matching hold to
             // the first observed build and track that build going forward.
-            if entry.version != version, entry.version != legacyVersion {
+            let matchesLegacyOffer = entry.tracksOfferedBuild != true && entry.version == legacyVersion
+            if entry.version != version, !matchesLegacyOffer {
                 if entry.automaticFailure != nil { entry.retryAfter = nil }
                 entry.failures = 0
                 entry.gaveUp = false
@@ -138,6 +143,7 @@ public enum RunningAppAutoUpdate {
                 entry.acquisitionFailures = nil
             }
             entry.version = version
+            entry.tracksOfferedBuild = true
             // A recovered requirement described the room needed before this
             // attempt. Once admitted, its own download may consume that room;
             // the live reservation and pre-swap checks then protect the install.

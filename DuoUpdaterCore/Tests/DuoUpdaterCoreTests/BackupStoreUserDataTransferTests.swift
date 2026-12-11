@@ -142,10 +142,12 @@ import Testing
             try fixture.writeDictionary("selected words")
             try await fixture.backUp(version: "1")
             let selected = try #require(BackupStore.backup(forKey: fixture.key))
-            let dictionary = try #require(InputMethodDataBackup.locations(
-                bundleName: Fixture.bundleName, bundleID: Fixture.bundleID).first { $0.original == fixture.dictionary })
+            let supportDirectory = fixture.dictionary.deletingLastPathComponent()
+            let location = try #require(InputMethodDataBackup.locations(
+                bundleName: Fixture.bundleName, bundleID: Fixture.bundleID).first { $0.original == supportDirectory })
             let source = InputMethodDataBackup.snapshotDirectory(forKey: fixture.key)
-                .appendingPathComponent(dictionary.storedName)
+                .appendingPathComponent(location.storedName)
+                .appendingPathComponent(fixture.dictionary.lastPathComponent)
             try fixture.writeApp(marker: "current")
             try fixture.writeDictionary("current words")
 

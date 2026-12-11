@@ -2162,7 +2162,8 @@ public enum BackupStore {
         case .destination:
             staged = try await unpackFromDestination(backup, key: key, into: scratch)
         }
-        if InPlaceSwap.usesContentsRotation(target: target) {
+        let restoresUserData = InPlaceSwap.usesContentsRotation(target: target)
+        if restoresUserData {
             switch backup.location {
             case .outbox:
                 // A rollback point carries no snapshot of its own, and the one
@@ -2205,11 +2206,16 @@ public enum BackupStore {
             // A transfer can remove the outbox sidecar after staging. Use the
             // manifest read with the selected backup, even if its store moved.
             recorded = backup.manifest
-            if recorded == nil || snapshotDirectory != nil {
+            if recorded == nil || restoresUserData {
                 // The bundle manifest cannot identify a legacy bundle or its
                 // separate user-data snapshot. Check the generation after copying.
                 let current = backup.purpose == .userBackup ? Self.backup(forKey: key) : rollbackPoint(forKey: key)
-                guard current?.savedAt == backup.savedAt, current?.fingerprint == backup.fingerprint else {
+                // If the source moved before we could copy its snapshot, let the
+                // user retry against the new location instead of restoring only the bundle.
+                let snapshotAvailable = !restoresUserData || snapshotDirectory != nil
+                    || current?.store.root == backup.store.root
+                guard current?.savedAt == backup.savedAt, current?.fingerprint == backup.fingerprint,
+                      snapshotAvailable else {
                     throw BackupError.backupChanged(target.deletingPathExtension().lastPathComponent)
                 }
             }

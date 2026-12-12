@@ -435,6 +435,14 @@ public enum ReleaseChannel: String, Codable, Sendable, Hashable, CaseIterable {
             return .dev
         }
 
+        // Clash Party's rolling dev build is newer than the plain tag
+        // it extends. Treating its -dMMDD.commit suffix as a prerelease
+        // would replace it with the older stable PKG signed by the same Team.
+        if bundleID == "party.mihomo.app", let version,
+           fullyMatches(#"[0-9]+(\.[0-9]+)+-d[0-9]{2,4}\.([0-9a-f]{7,40}|unknown)"#, version) {
+            return .dev
+        }
+
         // 0.997 Requestly — ONE release train, shipped as the plain app
         //     "Requestly" (CFBundleName and CFBundleDisplayName, no "Beta"
         //     token), whose bundle id nevertheless ends in `.beta`

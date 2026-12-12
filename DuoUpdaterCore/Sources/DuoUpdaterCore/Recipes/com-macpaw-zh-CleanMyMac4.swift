@@ -13,7 +13,7 @@ enum com_macpaw_zh_CleanMyMac4 {
                 bundleID: "com.macpaw.zh.CleanMyMac4",
                 source: feed,
                 entryPattern:
-                    #"<div class="rn-version">\s*CleanMyMac (?<version>4\.[0-9]+\.[0-9]+)\s*</div>"# +
+                    #"<div class="rn-version"\s*>\s*CleanMyMac (?<version>4\.[0-9]+\.[0-9]+)\s*</div>"# +
                     #"(?<body>.*?)(?=<hr\b|<div class="rn-section [^"]*-footer"|</body>)"#,
                 itemPatterns: [#"<div class="rn-(?:list-item|text)">(?<item>.*?)</div>"#],
                 headingPattern: #"<div class="rn-(?:list-)?title">(?<heading>.*?)</div>"#,

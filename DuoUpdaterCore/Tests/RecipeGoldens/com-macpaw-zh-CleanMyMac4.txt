@@ -12,7 +12,7 @@ changelogs[0].source = URL("https://updates.devmate.com/com.macpaw.zh.CleanMyMac
 changelogs[0].sourceTemplate = nil
 changelogs[0].versionFromTemplate = false
 changelogs[0].mode = .html
-changelogs[0].entryPattern = "<div class=\"rn-version\">\\s*CleanMyMac (?<version>4\\.[0-9]+\\.[0-9]+)\\s*</div>(?<body>.*?)(?=<hr\\b|<div class=\"rn-section [^\"]*-footer\"|</body>)"
+changelogs[0].entryPattern = "<div class=\"rn-version\"\\s*>\\s*CleanMyMac (?<version>4\\.[0-9]+\\.[0-9]+)\\s*</div>(?<body>.*?)(?=<hr\\b|<div class=\"rn-section [^\"]*-footer\"|</body>)"
 changelogs[0].itemPatterns = Array(count: 1)
 changelogs[0].itemPatterns[0] = "<div class=\"rn-(?:list-item|text)\">(?<item>.*?)</div>"
 changelogs[0].stripTags = true

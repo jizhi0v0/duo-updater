@@ -32,11 +32,21 @@ enum com_bageshuo {
     private struct ChangelogResponse: Decodable {
         struct Payload: Decodable {
             struct Platforms: Decodable {
-                let mac: [Release]
+                let mac: [Row]
             }
             let platforms: Platforms
         }
         let data: Payload
+    }
+
+    // The public list also contains drafts. Decode each row independently
+    // so an incomplete draft cannot suppress published releases.
+    private struct Row: Decodable {
+        let release: Release?
+
+        init(from decoder: Decoder) {
+            release = try? Release(from: decoder)
+        }
     }
 
     private struct Release: Decodable {
@@ -47,7 +57,7 @@ enum com_bageshuo {
         let version: String
         let date: String?
         let visible: Bool
-        let status: String
+        let status: String?
         let title: String
         let summary: String?
         let changes: [String]?
@@ -76,7 +86,9 @@ enum com_bageshuo {
         guard let response = try? JSONDecoder().decode(ChangelogResponse.self, from: Data(body.utf8)) else {
             return nil
         }
-        let entries = response.data.platforms.mac.filter { $0.visible && $0.status == "stable" }.sorted {
+        let entries = response.data.platforms.mac.compactMap(\.release).filter {
+            $0.visible && $0.status != "testing"
+        }.sorted {
             let leftDate = $0.date ?? ""
             let rightDate = $1.date ?? ""
             if leftDate != rightDate { return leftDate > rightDate }

@@ -18,7 +18,7 @@ DevMate 的 releaseNotesLink 指向每个构建各自的网页。当前中文页
 
 ## 夜扫覆盖
 
-`feed:com.macpaw.zh.cleanmymac4` 检查目录地址。另以 `sparkle:com.macpaw.zh.CleanMyMac4:stable` 解析直装版本，整包检查为 `install:sparkle:com.macpaw.zh.CleanMyMac4:stable`。
+`feed:com.macpaw.zh.cleanmymac4` 检查目录地址。整包检查解析直装版本并验证归档，结果为 `install:sparkle:com.macpaw.zh.CleanMyMac4:stable`。
 
 4.15.14 无 SUPublicEDKey，单列 `install:sparkle:com.macpaw.zh.CleanMyMac4:stable:legacy-no-key`。4.15.15 带有公钥，当前清单的 ZIP 缺少对应的 EdDSA 签名，有公钥的检查报签名警告。保留该项监控，不能据此推断带公钥的 4.15.15 能无缝升级至未来版本。
 

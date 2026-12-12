@@ -14,4 +14,4 @@
 
 ## 夜扫覆盖
 
-沿用包内更新路径，增加 `sparkle:com.youdao.YoudaoDict:stable` 及 `install:sparkle:com.youdao.YoudaoDict:stable`，公钥取自实包。
+沿用包内更新路径，版本解析和归档验证一并记录在 `install:sparkle:com.youdao.YoudaoDict:stable`，公钥取自实包。

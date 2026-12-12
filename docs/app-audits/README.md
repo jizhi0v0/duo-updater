@@ -175,6 +175,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
+- [x] [**同花顺 Mac 版**](cn-com-10jqka-macstock.md) · `cn.com.10jqka.macstock` — P · 官网重定向与完整 DMG · 2026-12-12
 - [x] [**SimpleMind Pro**](com-modelmakertools-simplemindosx.md) · `com.modelmakertools.simplemindosx` — P+C · 官网正式版构建号检测、公证 DMG 与结构化日志 · 2026-12-10
 
 - [x] [**网易叭哥说**](com-bageshuo.md) · `com.bageshuo` — P C，官网正式版检测、签名更新归档与 Mac 逐版日志。
@@ -519,6 +520,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Electron-covered (auto-detected via the bundle's `app-update.yml`, no version recipe)
 
+- [x] [**每日英语听力**](com-eusoft-ting-en.md) · `com.eusoft.ting.en` — C · Electron 清单、分节日志和 ZIP · 2026-12-12
 - [x] [**Apifox**](cn-apifox-app.md) · 正式版、Alpha 和分轨日志 · 2026-12-08
 - [x] [**Alibaba Cloud Client**](com-alibaba-cloud-client.md) · `com.alibaba-cloud.client` · Electron 运行时按服务器、语言和架构取清单；清单中的十六进制 SHA-512 已与签名 ZIP 核对 · 2026-12-01
 - [x] [**Kimi**](com-moonshot-kimichat.md) · `com.moonshot.kimichat` — C · 检测走 ElectronManifestSource · manifest 要带 `noCache` 查询串才过得了 CDN 边缘副本 · 官网 DMG 是安装器 · 2026-09-11
@@ -540,6 +542,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
+- [x] [**滴答清单 / TickTick**](com-TickTick-task-mac.md) · `com.TickTick.task.mac` — S · 正式版更新清单和签名 DMG · 2026-12-12
 - [x] [**Claude Duet**](com-anthropic-aibo-macOS.md) · `com.anthropic.aibo.macOS` — S · 夜扫检查正式版 Sparkle feed 及 ZIP 内应用的 Developer ID 签名 · 2026-12-11
 - [x] [**AdGuard**](com-adguard-mac-adguard.md) · `com.adguard.mac.adguard` — S+C · 三轨 Sparkle 与签名下载、macOS Installer 交接及历史 feed 监控 · 2026-12-10
 - [x] [**OpenClip**](com-openclip-OpenClip.md) · `com.openclip.OpenClip` — S · 官方 appcast 和签名 ZIP · 2026-12-10

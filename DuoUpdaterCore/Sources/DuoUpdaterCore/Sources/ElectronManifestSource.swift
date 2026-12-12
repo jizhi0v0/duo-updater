@@ -290,8 +290,9 @@ public struct ElectronManifestSource: UpdateSource {
     /// electron-builder publishes `.zip` as the primary macOS artifact
     /// (Squirrel.Mac requires it), with a `.dmg` beside it for humans.
     static func kind(of path: String?) -> VendorInstallerKind? {
-        guard let path else { return nil }
-        switch (path as NSString).pathExtension.lowercased() {
+        // The manifest can name a relative URL such as ting_en.zip?v=1796954212542.
+        guard let path, let url = URL(string: path) else { return nil }
+        switch url.pathExtension.lowercased() {
         case "zip": return .zip
         case "dmg": return .dmg
         case "pkg": return .pkg

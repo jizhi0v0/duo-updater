@@ -432,6 +432,9 @@ import Foundation
 @Test func theInstallerKindComesFromTheChosenArtifact() {
     #expect(ElectronManifestSource.kind(of: "Notion-arm64-7.31.3.zip") == .zip)
     #expect(ElectronManifestSource.kind(of: "Canva-1.124.1-universal.dmg") == .dmg)
+    #expect(ElectronManifestSource.kind(of: "ting_en.zip?v=1796954212542") == .zip)
+    #expect(ElectronManifestSource.kind(of: "App.dmg?mirror=App.zip") == .dmg)
+    #expect(ElectronManifestSource.kind(of: "manifest.yml?next=App.zip") == nil)
     #expect(ElectronManifestSource.kind(of: nil) == nil)
     #expect(ElectronManifestSource.kind(of: "manifest.yml") == nil)
 }

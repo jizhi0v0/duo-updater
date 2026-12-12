@@ -260,12 +260,12 @@ private let deepSeekHarnessVersionPattern =
     }
 
     private static func probe(
-        _ published: Set<String>, transient: Set<String> = [], host: String
+        _ published: Set<String>, transient: Set<String> = [], host: String, feed: String = atom
     ) async throws -> ProbeOutcome {
         let registered = try #require(VendorProbeRegistry.recipes.first {
             $0.bundleID == "com.deepseek.dsh" && $0.channel == .alpha
         })
-        ArtifactServer.serve(feedURL(host).absoluteString, body: atom)
+        ArtifactServer.serve(feedURL(host).absoluteString, body: feed)
         for version in published {
             ArtifactServer.serve(artifactURL(version, host: host))
         }
@@ -327,6 +327,27 @@ private let deepSeekHarnessVersionPattern =
         #expect(outcome.remote?.vendorInstallerKind == nil, "one-click must be off")
         #expect(outcome.warnings.contains { if case .installURLNotFound = $0 { true } else { false } },
                 "expected installURLNotFound, got \(outcome.warnings)")
+    }
+
+    @Test func channelDirectoriesPreserveTheVerifiedDownloadURL() async throws {
+        for (host, version) in [("develop", "0.3.0-alpha.1"), ("stable", "0.3.0-rc.1")] {
+            let url = Self.artifactURL(version, host: host).replacingOccurrences(of: "/bin/", with: "/bin/\(host)/")
+            ArtifactServer.serve(url)
+            let feed = "<feed><entry><title>v\(version)</title></entry><entry><title>v0.2.2-alpha.4</title></entry></feed>"
+            let outcome = try await Self.probe(["0.2.2-alpha.4"], host: host, feed: feed)
+            #expect(outcome.remote?.displayVersion == version)
+            #expect(outcome.remote?.downloadURL?.absoluteString == url)
+        }
+    }
+
+    @Test(arguments: [403, 408, 503])
+    func channelOutageDoesNotFallThroughToTheLegacyFile(status: Int) async throws {
+        let host = "down-\(status)"
+        let url = Self.artifactURL("0.2.2-alpha.4", host: host)
+        ArtifactServer.serve(url.replacingOccurrences(of: "/bin/", with: "/bin/develop/"), status: status)
+        let outcome = try await Self.probe(["0.2.2-alpha.4"], host: host)
+        #expect(outcome.remote?.vendorInstallerKind == nil)
+        #expect(outcome.warnings.contains { if case .installURLTransient = $0 { true } else { false } })
     }
 
     /// The bound: a vendor that has not packed its last four builds must not turn

@@ -38,9 +38,9 @@ changelogs[0].httpMethod = .get
 changelogs[0].requestBody = nil
 changelogs[0].acceptLanguage = nil
 changelogs[0].skipSections = Array(count: 0)
-changelogs[0].tagPattern = nil
+changelogs[0].tagPattern? = "^(?:odin-)?v([0-9]+(?:\\.[0-9]+)+)$"
 
-githubRules = Array(count: 1)
+githubRules = Array(count: 2)
 githubRules[0] = struct GitHubReleaseRule
 githubRules[0].bundleID = "com.dirijor.diri"
 githubRules[0].owner = "cristicretu"
@@ -60,6 +60,25 @@ githubRules[0].architectureRequirement = nil
 githubRules[0].tagRefPrefix = nil
 githubRules[0].installedExecutableMarker = nil
 githubRules[0].assetVersionPattern = nil
+githubRules[1] = struct GitHubReleaseRule
+githubRules[1].bundleID = "com.dirijor.diri"
+githubRules[1].owner = "cristicretu"
+githubRules[1].repo = "diri"
+githubRules[1].usePrereleases = false
+githubRules[1].listPageSize = 20
+githubRules[1].versionPattern = "^odin-v([0-9]+(?:\\.[0-9]+)+)$"
+githubRules[1].candidateScope = .newest
+githubRules[1].probesNewestFirst = true
+githubRules[1].installedTagPrefix = nil
+githubRules[1].channel = .stable
+githubRules[1].installAssetPattern? = "^diri-[0-9]+(?:\\.[0-9]+)+-mac\\.zip$"
+githubRules[1].installerKind? = .zip
+githubRules[1].installTrust = .developerID
+githubRules[1].variant? = "odin"
+githubRules[1].architectureRequirement = nil
+githubRules[1].tagRefPrefix? = "odin-v"
+githubRules[1].installedExecutableMarker? = "appcast-v2.json"
+githubRules[1].assetVersionPattern = nil
 
 appStoreCases = Array(count: 0)
 

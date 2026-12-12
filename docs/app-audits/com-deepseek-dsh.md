@@ -56,7 +56,7 @@
 **stable/`-rc.N` 轨**：`app-update.yml` 写 `channel: nightly`，读的是 `nightly-mac.yml`；同目录的
 `latest-mac.yml` 是 404（2026-10-30；`alpha-` / `beta-` / `canary-` 三个同形状的名字 2026-11-02
 复测也是 404；`feeds/alpha/mac-arm64/`、`feeds/mac-arm64-alpha/`、`bin/mac-arm64/alpha-mac.yml`、
-`bin/mac-arm64/latest-mac.yml` 四个别的路径形状 2026-11-03 复测同样 404）。**厂商没有第二条 feed。**
+`bin/mac-arm64/latest-mac.yml` 四个别的路径形状 2026-11-03 复测同样 404）。当时未找到第二条 feed。2026-12-12 已确认 develop 和 stable 清单，见文末。
 
 **alpha 轨**：alpha 构建的 `app-update.yml` 和 stable 的一字不差（`channel: nightly`，从真包
 `0.2.2-alpha.3` 的 DMG 里读出来的），所以 alpha 装机**没有**独立的渠道字段，唯一本地信号是
@@ -70,7 +70,7 @@ id 写的，不是为那个形状写的。
 
 ⚠️ `.alpha` 只决定「谁回答」，不改 feed：厂商自己的更新器在 alpha 构建里也只看
 `nightly-mac.yml`，而那条 feed 2026-11-03 发的是 `0.2.1-rc.5`（比装着的 alpha 旧），所以 app
-自己永远不会把下一个 alpha 推给任何人。下一个 alpha 只以版本化 DMG 的形式出现——这就是 probe
+当时无法从该 feed 收到下一个 alpha。旧包仍需跨渠道比较后匹配版本化 DMG，这就是 probe
 的理由，见「更新检测」。
 
 ⚠️ stable/`-rc.N` 拷贝在 duo 里仍读作 `.stable`——`ReleaseChannel.detect` 的通用规则没有
@@ -161,7 +161,7 @@ id 写的，不是为那个形状写的。
 - **alpha 轨**: `VendorProbeRecipe`（`channel: .alpha`）读上游 Releases 的 ATOM feed
   （`…/releases.atom`，不是 REST API——probe 每次检查都要跑，不该花 GitHub 的 API 预算），用
   `<title>v<version></title>` 取版本、`selectHighest` 挑最高版本（feed 按**发布时间**排，不是按
-  版本排：2026-11-03 的顺序是 `alpha.3`、`rc.5`、`alpha.2`），再用 `.versionTemplate` 拼
+  版本排：2026-11-03 的顺序是 `alpha.3`、`rc.5`、`alpha.2`），再按渠道查找 DMG，找不到时回退到旧版 `.versionTemplate`
   `…/bin/mac-arm64/deepseek-harness-<version>-mac-arm64.dmg`。实测 `0.2.2-alpha.3` 的 DMG
   200 / 268,883,910 B，和本机 Downloads 里那个同尺寸；`0.2.1-rc.5`、`rc.4`、`rc.3` 的 DMG
   也都在（200）。
@@ -278,3 +278,13 @@ make cli && duo verify --only com.deepseek.dsh
 - 现成的列表里没有纯版本号的发布，「转正后仍收」用构造的数组钉在
   `DeepSeekHarnessKeepsAGraduatedRelease` 上，不是厂商字节。
 - 未跑：`make install` 之后在面板里的观感；`duo verify` 见「如何复验」第 4 步。
+
+### 2026-12-12 · 按发布渠道定位安装包
+
+[上游发布器](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop-publisher/src/desktop-auto-update-environment.mjs)
+将 nightly 放在架构目录下，其他渠道增加同名子目录。
+[develop 清单](https://download.deepseek.com/dsh-desk/feeds/mac-arm64/develop-mac.yml)
+指向 0.3.0-alpha.1，[stable 清单](https://download.deepseek.com/dsh-desk/feeds/mac-arm64/stable-mac.yml)
+与 nightly 清单均指向 0.3.0-rc.1。实测 develop 下 0.2.3-alpha.4、0.3.0-alpha.1
+和 stable 下 0.3.0-rc.1 的 arm64 DMG 均返回 200，旧目录下同名文件均返回 404。
+旧包 0.2.3-alpha.3 仍在原目录。每个候选只在新路径明确缺包时尝试旧路径，临时故障立即停止。

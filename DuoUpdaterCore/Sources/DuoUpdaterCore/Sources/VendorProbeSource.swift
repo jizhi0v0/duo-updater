@@ -932,6 +932,7 @@ public struct VendorProbeSource: UpdateSource {
         // So: `.ok` selects, `.gone` continues, `.transient` stops with the
         // version we read and one-click off.
         var artifactUnreachable = false
+        var publishedPlan: (url: URL, checksum: String?)?
         if allowInstall, recipe.selectsHighestPublishedBuild, let spec = recipe.install,
            case .versionTemplate = spec.urlSource {
             let candidates = VendorProbeRecipe.versions(in: scope, pattern: recipe.versionPattern)
@@ -941,14 +942,26 @@ public struct VendorProbeSource: UpdateSource {
             for candidate in candidates.prefix(Self.publishedWalkLimit) {
                 guard let plan = try? await resolveInstall(spec, body: scope, version: candidate)
                 else { continue }
-                let reachability = await installURLReachability(plan.url, spec: spec)
-                switch reachability {
-                case .ok:
-                    chosen = candidate
-                case .gone:
-                    lastGone = (reachability, plan.url.host)
-                case .transient, .authorizationFailed:
-                    stop = (reachability, plan.url.host)
+                var urls = [plan.url]
+                if recipe.bundleID == "com.deepseek.dsh" {
+                    urls.insert(com_deepseek_dsh.channelArtifact(plan.url, version: candidate), at: 0)
+                }
+                for url in urls {
+                    let reachability = await installURLReachability(url, spec: spec)
+                    switch reachability {
+                    case .ok:
+                        chosen = candidate
+                        publishedPlan = (url, plan.checksum)
+                    case .gone(status: 404), .gone(status: 410):
+                        lastGone = (reachability, url.host)
+                        continue
+                    case .gone(let status):
+                        // A refused ranged GET does not establish that a build is missing.
+                        stop = (.transient(status: status), url.host)
+                    case .transient, .authorizationFailed:
+                        stop = (reachability, url.host)
+                    }
+                    break
                 }
                 if chosen != nil || stop != nil { break }
             }
@@ -1086,12 +1099,16 @@ public struct VendorProbeSource: UpdateSource {
            spec.installerApp == nil || !scoped.fellBack {
             var resolved: (url: URL, checksum: String?)?
             var transient: TransientInstallURL?
-            do {
-                resolved = try await resolveInstall(spec, body: scope, version: version)
-            } catch let error as TransientInstallURL {
-                transient = error
-            } catch {
-                resolved = nil
+            if let publishedPlan {
+                resolved = publishedPlan
+            } else {
+                do {
+                    resolved = try await resolveInstall(spec, body: scope, version: version)
+                } catch let error as TransientInstallURL {
+                    transient = error
+                } catch {
+                    resolved = nil
+                }
             }
             if let plan = resolved {
                 // The archive's MyGo signature, paired with exactly `plan.url`.

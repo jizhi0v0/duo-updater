@@ -175,7 +175,8 @@ public struct Changelog: Codable, Sendable, Hashable {
     /// - 28: TaskPaper reads the new Hog Bay release list and Little Snitch 7
     ///   uses its own official notes instead of any cached 6.x entries.
     /// - 29: PPSSPP reads single-release articles from their detailed list.
-    public static let parserGeneration = 29
+    /// - 30: Diri strips the Odin tag prefix from cached release versions.
+    public static let parserGeneration = 30
 
     public let entries: [Entry]
 

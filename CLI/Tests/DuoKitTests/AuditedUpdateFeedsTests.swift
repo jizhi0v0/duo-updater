@@ -359,6 +359,19 @@ import Testing
         #expect(AuditedUpdateFeeds.uncoveredTracks.contains { $0.id == "org.sil.ukelele:beta" })
     }
 
+    @Test(arguments: ["li.zihua.medis2", "com.mowglii.ItsycalApp"])
+    func legacyCopiesUseTheCurrentFeedWithoutInheritingItsKey(_ bundleID: String) throws {
+        let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == bundleID }
+        #expect(Set(entries.map(\.recipeID)) == [
+            "sparkle:\(bundleID):stable", "sparkle:\(bundleID):stable:legacy-no-key",
+        ])
+        let current = try #require(entries.first { $0.copyGroup == nil })
+        let legacy = try #require(entries.first { $0.copyGroup == "legacy-no-key" })
+        #expect(legacy.app.sparkleFeedURL == current.app.sparkleFeedURL)
+        #expect(current.app.sparkleEdPublicKey != nil && current.usesRecordedSparkleKey)
+        #expect(legacy.app.sparkleEdPublicKey == nil && !legacy.usesRecordedSparkleKey)
+    }
+
     @Test func magicQuitInventoryKeepsLegacyAndEd25519TrustSeparate() throws {
         let bundleID = "com.MagicQuit"
         let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == bundleID }

@@ -542,6 +542,10 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 - [x] [**Claude Duet**](com-anthropic-aibo-macOS.md) · `com.anthropic.aibo.macOS` — S · 夜扫检查正式版 Sparkle feed 及 ZIP 内应用的 Developer ID 签名 · 2026-12-11
 - [x] [**AdGuard**](com-adguard-mac-adguard.md) · `com.adguard.mac.adguard` — S+C · 三轨 Sparkle 与签名下载、macOS Installer 交接及历史 feed 监控 · 2026-12-10
+- [x] [**Core Tunnel**](io-coressh-tunnel-direct.md) · `io.coressh.tunnel-direct` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Itsycal**](com-mowglii-ItsycalApp.md) · `com.mowglii.ItsycalApp` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Medis**](li-zihua-medis2.md) · `li.zihua.medis2` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**RewriteBar**](com-m91michel-rewritebar.md) · `com.m91michel.rewritebar` — S · 官网正式版与夜间安装包监控 · 2026-12-12
 - [x] [**OpenClip**](com-openclip-OpenClip.md) · `com.openclip.OpenClip` — S · 官方 appcast 和签名 ZIP · 2026-12-10
 - [x] [**Roost**](app-roostmail-mac.md) · `app.roostmail.mac` — S · 官方 appcast 和签名 DMG · 2026-12-10
 - [x] [**LinearMouse**](com-lujjjh-LinearMouse.md) · `com.lujjjh.LinearMouse` — S+B · 正式版与 Beta 原地升级、历史 feed 及旧版检测经 VM 验证 · 2026-12-10

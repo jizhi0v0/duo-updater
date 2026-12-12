@@ -1784,6 +1784,7 @@ public struct VendorProbeSource: UpdateSource {
             recipe.bundleID == com_peacockmedia_integrity.bundleID
                 || recipe.bundleID == com_quark_clouddrive_desktop.bundleID
                 || recipe.bundleID == com_github_wox.bundleID
+                || recipe.bundleID == com_gemd_iting.bundleID
                 || recipe.bundleID == com_quark_desktop.bundleID
                 || recipe.bundleID == com_tencent_yuanbao.bundleID
                 || recipe.bundleID == com_tencent_Foxmail.bundleID

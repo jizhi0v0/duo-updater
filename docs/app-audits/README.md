@@ -183,6 +183,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 - [x] [**Foxmail for Mac（官网版）**](com-tencent-Foxmail.md) · `com.tencent.Foxmail` — P+C · 官网构建号检测、签名 DMG 一键升级与结构化日志 · 2026-12-08
 - [x] [**腾讯视频**](com-tencent-tenvideo.md) · 官网 DMG、构建号检测和当前版日志 · 2026-12-08
+- [x] [**喜马拉雅**](com-gemd-iting.md) · `com.gemd.iting` — P · 官网 Mac 客户端检测与 Universal DMG · 2026-12-12
 - [x] [**汽水音乐**](com-soda-music.md) · 官网 Apple 芯片版检测和 DMG · 2026-12-08
 - [x] [**爱奇艺**](com-iqiyi-player.md) · 官网 DMG 和当前版日志 · 2026-12-08
 - [x] [**芒果 TV**](com-mgtv-pcclientx.md) · 官网 Mac 下载版检测和 DMG · 2026-12-08

@@ -18,6 +18,8 @@
 
 `duo verify --vendor --only com.baidu.inputmethod.BaiduIM` 检查 `vendor:com.baidu.inputmethod.BaiduIM:stable`。未声明安装路线，不做安装包夜扫。
 
+VM 的版本夜扫通过。工具识别到 DMG 地址并提示可评估安装，已核对上述限制。
+
 ## 真包验证
 
 只读挂载并核对签名。对内层输入法运行 channel-verify，识别 stable，Vendor 按 6.0.3.66 判定为最新，无日志。

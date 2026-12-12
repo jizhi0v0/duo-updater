@@ -17,3 +17,5 @@
 ## 夜扫覆盖
 
 `duo verify --vendor --changelog --only 21cn.cloud.dist` 检查正式版探测和说明。没有安装路线，安装夜扫不枚举该包。
+
+VM 的版本与日志夜扫均通过。channel-verify 对挂载包返回最新，日志中 1.1.0 显示一条家庭共享及拖拽上传的说明。

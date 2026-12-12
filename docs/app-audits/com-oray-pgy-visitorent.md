@@ -24,3 +24,5 @@
 ## 夜扫覆盖
 
 `duo verify --vendor --changelog --only com.oray.pgy.visitorent` 覆盖 stable 与 beta 的版本探测和说明。没有自动安装路线，安装夜扫不枚举这两个 PKG。
+
+VM 的两条版本探测和两条日志夜扫全部通过。channel-verify 分别识别稳定版、Beta 为最新，显示 6.15.8 的 4 条和 6.17.1 的 2 条说明。

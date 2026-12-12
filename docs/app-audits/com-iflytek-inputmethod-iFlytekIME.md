@@ -18,6 +18,8 @@
 
 `duo verify --vendor --only com.iflytek.inputmethod.iFlytekIME` 检查 `vendor:com.iflytek.inputmethod.iFlytekIME:stable`。没有安装路线，不做安装包夜扫。
 
+VM 的版本夜扫通过。工具识别到 ZIP 地址并提示可评估安装，已核对上述限制。
+
 ## 真包验证
 
 解压 ZIP 并核对签名。对内层 iFlytekIME.app 运行 channel-verify，识别 stable，Vendor 判定 1.1.1012 为最新，无日志。

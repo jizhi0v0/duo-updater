@@ -22,4 +22,6 @@
 
 ## 夜扫覆盖
 
-`duo verify --vendor --only com.mac123.mfy` 检查 `vendor:com.mac123.mfy:stable`。整包检查使用 `duo verify-install --full --only com.mac123.mfy`，对应 `install:vendor:com.mac123.mfy:stable`。
+`duo verify --vendor --only com.mac123.mfy` 检查 `vendor:com.mac123.mfy:stable`。整包检查使用 `duo verify-install --full --only com.mac123.mfy`，对应 `vendor:com.mac123.mfy:stable`。
+
+VM 实测两项通过。整包 137,386,523 字节，身份与 Team 一致。

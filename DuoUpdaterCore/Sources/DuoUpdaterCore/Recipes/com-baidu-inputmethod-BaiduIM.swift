@@ -7,6 +7,7 @@ enum com_baidu_inputmethod_BaiduIM {
         family: "com-baidu-inputmethod-BaiduIM",
         probes: [
             // The installed input method reports 6.0 for a 6.0.3.66 build.
+            // The interactive installer lacks the SHA-256 required for handoff.
             VendorProbeRecipe(
                 bundleID: bundleID,
                 url: URL(string: "https://srf.baidu.com/?c=j&e=d&platform=mac")!,

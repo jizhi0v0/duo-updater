@@ -6,6 +6,7 @@ enum com_iflytek_inputmethod_iFlytekIME {
     static let set = AppRecipeSet(
         family: "com-iflytek-inputmethod-iFlytekIME",
         probes: [
+            // The interactive installer lacks the SHA-256 required for handoff.
             VendorProbeRecipe(
                 bundleID: bundleID,
                 url: URL(string: "https://imeclient.openspeech.cn/open-platform/official-downloads")!,

@@ -12,6 +12,8 @@ Homebrew 托管副本沿用既有来源优先级。
 
 旧包 1.0.1（`com.tuguidragos.Peel`）未声明更新源或 EdDSA 公钥。签名 Team 与当前包一致。只对缺失更新源的直装副本补充地址。旧包监控为 `install:sparkle:com.tuguidragos.Peel:stable:legacy-no-key`。
 
+1.0.1 的原始镜像在严格验签时报资源叉或 Finder 信息问题，只核验了更新检测，未运行该版本。
+
 ## Changelog
 
 Sparkle 内联发布说明。实测 1 个版本，1.4.1 含 35 条。保留「Changed」、「Settings」、「Fixed」、「Finder」等分节。

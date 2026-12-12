@@ -7,5 +7,8 @@ enum com_airstat_AirStats {
         family: "com-airstat-AirStats",
         sparkleFeeds: [
             "com.airstat.airstats": URL(string: "https://airstats.app/appcast.xml")!,
+        ],
+        changelogPages: [
+            "com.airstat.airstats": URL(string: "https://github.com/byrencheema/airstats/releases")!,
         ])
 }

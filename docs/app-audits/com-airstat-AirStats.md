@@ -12,6 +12,8 @@ Homebrew 托管副本沿用既有来源优先级。
 
 旧包 1.0（`com.airstat.AirStats`）未声明更新源或 EdDSA 公钥。签名 Team 与当前包一致。只对缺失更新源的直装副本补充地址。旧包监控为 `install:sparkle:com.airstat.AirStats:stable:legacy-no-key`。
 
+VM 另用签名 Release CLI 从已关闭的 1.0 升至 1.7，通过严格验签和公证，复检为最新。
+
 ## Changelog
 
 Sparkle 内联发布说明。实测 3 个版本，1.7 含 14 条。保留「New」、「Improved」、「Fixed」分节。

@@ -12,6 +12,8 @@ Homebrew 托管副本沿用既有来源优先级。
 
 旧包 0.0.8（`com.zenangst.Keyboard-Cowboy`）未声明更新源或 EdDSA 公钥。签名 Team 与当前包一致。只对缺失更新源的直装副本补充地址。旧包监控为 `install:sparkle:com.zenangst.Keyboard-Cowboy:stable:legacy-no-key`。
 
+VM 另用签名 Release CLI 从已关闭的 0.0.8 升至 3.28.4，通过严格验签和公证，复检为最新。
+
 ## Changelog
 
 GitHub 正式发布说明。实测 39 个版本，3.28.4 含 1 条。本版无独立分节标题。

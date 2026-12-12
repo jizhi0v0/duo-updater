@@ -12,6 +12,8 @@ Homebrew 托管副本沿用既有来源优先级。
 
 旧包 1.0（`io.getpurge.app`）未声明更新源或 EdDSA 公钥。签名 Team 与当前包一致。只对缺失更新源的直装副本补充地址。旧包监控为 `install:sparkle:io.getpurge.app:stable:legacy-no-key`。
 
+1.0 的签名属于 Apple Development，未通过 Gatekeeper。只核验了早期版本检测，未启动该包。
+
 ## Changelog
 
 Sparkle 内联发布说明。实测 40 个版本，1.21.1 含 7 条。本版无独立分节标题。

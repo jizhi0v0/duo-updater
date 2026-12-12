@@ -12,6 +12,8 @@ Homebrew 托管副本沿用既有来源优先级。
 
 旧包 1.0.2（`ai.calidalab.WhisPlayInfo`）未声明更新源或 EdDSA 公钥。签名 Team 与当前包一致。WhisPlayInfo 与 SiliconScope 共用当期安装包。只对相同团队签名的历史应用允许跨 ID 换包。
 
+1.0.2 与 4.9.4 是实际核对过的旧、新 ID 版本界限，未确定首次改名的发布日期。VM 的签名 Release CLI 对 1.0.2 在关闭和运行两轮均先要求跨大版本确认。确认后换为 4.9.5，原路径不变，备份可见，新包验签和公证通过。运行轮重启后在原路径观察到 SiliconScope 进程，复检已是最新。
+
 ## Changelog
 
 从 Sparkle 的 description 提取段落。GitHub 列表的项目符号解析跳过纯段落的新版本，最新只能显示 4.9.0。实测 1 个版本，4.9.5 含 4 条。本版无独立分节标题。

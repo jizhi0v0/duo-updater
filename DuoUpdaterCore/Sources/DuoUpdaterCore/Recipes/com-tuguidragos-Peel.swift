@@ -7,5 +7,8 @@ enum com_tuguidragos_Peel {
         family: "com-tuguidragos-Peel",
         sparkleFeeds: [
             "com.tuguidragos.peel": URL(string: "https://github.com/TuguiDragos/Peel/releases/latest/download/appcast.xml")!,
+        ],
+        changelogPages: [
+            "com.tuguidragos.peel": URL(string: "https://github.com/TuguiDragos/Peel/releases")!,
         ])
 }

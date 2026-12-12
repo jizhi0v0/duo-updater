@@ -17,5 +17,8 @@ enum ai_calidalab_SiliconScope {
         ],
         sparkleFeeds: [
             "ai.calidalab.whisplayinfo": URL(string: "https://github.com/kennss/SiliconScope/releases/latest/download/appcast.xml")!,
+        ],
+        changelogPages: [
+            "ai.calidalab.whisplayinfo": URL(string: "https://github.com/kennss/SiliconScope/releases")!,
         ])
 }

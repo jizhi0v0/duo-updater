@@ -10,11 +10,14 @@ Read by Codex code review through the root `AGENTS.md`, and by other AI reviewer
 
 ## Checks by changed behavior
 
-Pick the relevant cases. Trace the actual guards and report only confirmed
-violations of the intended contract. Give the triggering input, the path it
-takes and the observable consequence. When a fix follows review, recheck the
-original behavior and the counterexample. For ambiguous rounding or whitespace
-rules, establish the expected behavior before treating a difference as a bug.
+Use these examples selectively. For each finding, show the triggering input,
+the path through the actual guards and the observable consequence. Resolve
+ambiguous expectations such as rounding or whitespace before calling a
+difference a defect.
+
+Before applying a suggestion, verify it against the code or a focused test.
+If the evidence contradicts the suggestion, explain why. After a fix, check
+both the counterexample and the behavior that must keep working.
 
 - **Discovery and routing.** Compare two copies with the same visible version
   but different build, track or package owner. Can a stable fallback displace

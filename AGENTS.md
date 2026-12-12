@@ -7,23 +7,14 @@ Start from what people can now do or what problem they will stop seeing. Combine
 related commits into one user-facing change, then translate the curated entries
 with the same categories and bullets. The publish script supplies the release date.
 
-## Before implementation
+## Implementation
 
-- Read the relevant [review checks](REVIEW.md) while planning the change.
-  Trace one real input from its source to the visible result or persisted
-  record. Pick a neighboring case that must keep working and, where relevant,
-  an input that must be rejected. Check them through the affected entry point.
-  No separate planning document is required.
-- For discovery and updates, establish which installed copy is eligible before
-  choosing a release. For writes, name the evidence of completion and what
-  must remain untouched on failure. For UI changes, repeat the interaction
-  during a refresh and check the target again.
-- Exercise the affected boundary with a focused fixture when practical.
-  Record which behavior still needs a real machine. The PR requirements below
-  still apply.
+Define the observable result and the existing behavior to preserve. Choose
+[checks](REVIEW.md) that address the risks of this change. If a check fails,
+try another approach. Ask before changing the acceptance criteria and report
+any verification that still needs a real machine.
 
-For examples and optional model choices, see the [workflow guide](bench/workflows/).
-The review and merge rules below apply regardless of model.
+See the [workflow guide](bench/workflows/) for examples and optional model choices.
 
 ## Code Review Rules
 

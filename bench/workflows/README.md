@@ -4,7 +4,7 @@
 
 ## Choosing a workflow
 
-Start with one GPT-6.3 Astra Low agent for a bounded change. Before editing, trace one input to its observable result. Before handoff, inspect the diff and exercise a neighboring case. A short example is enough.
+For a bounded change, start with one GPT-6.3 Astra Low agent to implement and test it. Define the expected result and what must keep working. Pick examples below that match the risks of the change.
 
 | Change | What to verify |
 |---|---|
@@ -18,6 +18,14 @@ Start with one GPT-6.3 Astra Low agent for a bounded change. Before editing, tra
 **Independent review.** Use a fresh Medium session for routine code changes. Go straight to High for privileged helpers, signature or ownership decisions, destructive cleanup, install commits and rollback, or shared asynchronous state that can redirect a write. Give the reviewer the requirement and diff. Ask for the triggering input, execution path and consequence. Verify the finding, then retest the fix and the original success case.
 
 These are practical defaults informed by [cross-project results](https://github.com/jizhi0v0/gpt-coding-benchmarks/blob/main/gpt-6.3/README.md). The Duo experiments did not establish a winning reviewer tier. A model choice alone cannot satisfy the [local adversarial review](../../scripts/check_adversarial_review.py) or [real-machine evidence](../../.github/workflows/real-machine.yml) rules. Follow the repository's PR requirements and exceptions.
+
+## Official guidance and local choices
+
+OpenAI’s [GPT-6.3 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra#prompting-best-practices) recommends starting with the existing prompt, removing broad constraints one at a time and keeping conventions the project relies on. Compare results on the same tasks at the usual reasoning effort. [Codex best practices](https://learn.chatgpt.com/guides/best-practices) favor concise repository instructions grounded in recurring problems.
+
+Duo chooses effort levels by risk. When verification fails, try a different approach and ask before relaxing the acceptance criteria. For example, a successful download establishes only that the package arrived. If installation cannot be verified, identify the missing evidence and complete the remaining checks.
+
+For difficult investigations requiring sustained experimentation, consider evaluating [persistent reasoning](https://developers.openai.com/api/docs/guides/persistent-reasoning) separately. Duo has only one such run, too little evidence to make it the default.
 
 ## What the 46 runs showed
 

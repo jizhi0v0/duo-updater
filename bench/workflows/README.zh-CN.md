@@ -4,7 +4,7 @@
 
 ## 如何选择工作流
 
-范围明确的改动，先由一个 GPT-6.3 Astra Low 完成。动手前沿着一条真实输入找到可观察的结果，交付前自查差异并验证一个相邻场景。用简短例子说明即可。
+范围明确的改动，先由一个 GPT-6.3 Astra Low 实现并自测。明确预期结果和必须保留的行为，按改动风险选用下表中的例子。
 
 | 改动 | 重点验证 |
 |---|---|
@@ -18,6 +18,14 @@
 **独立审查。** 常规代码改动用 Medium 新会话。涉及特权辅助程序、签名或归属判断、破坏性清理、安装提交与回滚，或可能写错目标的共享异步状态，直接用 High。提供需求和差异，要求指出触发输入、执行路径与后果。核实问题后再修改，同时回归反例和原有成功路径。
 
 选档建议参考了[跨项目实验](https://github.com/jizhi0v0/gpt-coding-benchmarks/blob/main/gpt-6.3/README.zh-CN.md)。Duo 实验尚未确定哪一档最适合审查。模型档位本身不能满足[本地对抗审查](../../scripts/check_adversarial_review.py)或[真机验证](../../.github/workflows/real-machine.yml)的证据要求。提交 PR 时仍按仓库规则及其例外执行。
+
+## 官方指导与本地选择
+
+OpenAI 的 [GPT-6.3 提示指南](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra#prompting-best-practices)建议从现有提示开始，逐条移除宽泛的限制，保留项目依赖的约定。用相同任务和日常推理档位比较效果。[Codex 最佳实践](https://learn.chatgpt.com/guides/best-practices)建议保持仓库指令简短，反复出现的问题再写入长期规则。
+
+具体档位由 Duo 按风险选择。验证失败时可以换方法，降低验收标准前先确认。例如，安装包下载成功只能证明下载完成。若无法验证安装结果，应说明缺少的证据，并完成其余可做的检查。
+
+对于需要长时间反复试验的疑难问题，可单独评估 [Persistent 推理](https://developers.openai.com/api/docs/guides/persistent-reasoning)。Duo 仅试过一次，暂不设为默认。
 
 ## 46 次工程实验的结果
 

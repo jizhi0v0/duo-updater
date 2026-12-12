@@ -40,6 +40,20 @@ public enum StructuredChangelogDecoder {
             return decodeWeChatDevTools(body)
         case .chatwiseReleases:
             return decodeChatWise(body, maxEntries: maxEntries)
+        case .orayVisitorRelease:
+            struct Release: Decodable {
+                let versionno: String
+                let versiontype: String
+                let memo: String
+                let updatedate: String?
+            }
+            guard let release = try? JSONDecoder().decode(Release.self, from: Data(body.utf8)),
+                  release.versiontype == (channel == .beta ? "develop" : "stable"), !release.versionno.isEmpty else { return nil }
+            let items = release.memo.split(whereSeparator: \.isNewline)
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            guard !items.isEmpty else { return nil }
+            return Changelog(entries: [.init(
+                version: release.versionno, date: isoDay(release.updatedate), items: items)])
         case .sunLoginSoftwareLogs:
             return decodeSunLogin(body, maxEntries: maxEntries)
         case .gitHubDesktopChangelog:

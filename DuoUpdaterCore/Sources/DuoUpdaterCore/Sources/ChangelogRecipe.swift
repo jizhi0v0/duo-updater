@@ -435,6 +435,9 @@ public struct ChangelogRecipe: Codable, Sendable {
         /// previously extracted that way), but JSONDecoder resolves the payload's
         /// `\uXXXX`/`\/` escapes for free, which the regex path had to redo by hand.
         case sunLoginSoftwareLogs
+        /// PgyVisitor publishes the current release in versionno and memo.
+        /// Unlike SunLogin, the first HTML list item is a change, not a version.
+        case orayVisitorRelease
         /// GitHub Desktop's `central.github.com/deployments/desktop/desktop/
         /// changelog.json` (and its `?env=beta` twin, a separate URL/recipe) — a flat
         /// array of `{name, notes, pub_date, version}`, newest-first, where `notes` is

@@ -1793,6 +1793,7 @@ public struct VendorProbeSource: UpdateSource {
                 || recipe.bundleID == FeishuBuild.bundleID
                 || recipe.bundleID == org_freedownloadmanager_fdm6.bundleID
                 || recipe.bundleID == com_dejal_timeout.bundleID
+                || recipe.bundleID == com_mac123_mfy.bundleID
                 || recipe.bundleID == com_seafile_seafile_client.bundleID
                 || recipe.bundleID == jp_plentycom_app_SteerMouse.bundleID
                 || recipe.bundleID == jp_plentycom_CursorSense_app.bundleID

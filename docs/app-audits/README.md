@@ -206,6 +206,9 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**哔哩哔哩**](com-bilibili-bilibilipc.md) · `com.bilibili.bilibiliPC` — P+C · 官网 universal DMG 校验清单 SHA-512，解析当前版说明 · 2026-12-07
 - [x] [**腾讯元宝**](com-tencent-yuanbao.md) · `com.tencent.yuanbao` — P · 官网 universal DMG 与三段产品版本检测 · 2026-12-07
 - [x] [**阿里云盘**](com-alicloud-smartdrive.md) · `com.alicloud.smartdrive` — P · 官网 Apple 芯片正式版检测与 DMG · 2026-12-07
+- [x] [**123 云盘**](com-mac123-mfy.md) · `com.mac123.mfy` — P · 官网 arm64 检测和 DMG 更新 · 2026-12-12
+- [x] [**天翼云盘**](21cn-cloud-dist.md) · `21cn.cloud.dist` — P+C · 官网 Intel 包检测和日志 · 2026-12-12
+- [x] [**贝锐蒲公英**](com-oray-pgy-visitorent.md) · `com.oray.pgy.visitorent` — P+C+B · 官网稳定版和 Beta 分轨检测及日志 · 2026-12-12
 - [x] [**钉钉**](com-alibaba-DingTalkMac.md) · `com.alibaba.DingTalkMac` — P+C · 官网正式版检测、签名 PKG 与 Mac 逐版日志 · 2026-12-07
 - [x] [**抖音**](com-bytedance-douyin-desktop.md) · `com.bytedance.douyin.desktop` — P · 官网正式版检测与 DMG · 2026-12-07
 - [x] [**剪映专业版**](com-lemon-lvpro.md) · `com.lemon.lvpro` — P+C · 官网正式版检测、DMG 与日志 · 2026-12-07
@@ -322,6 +325,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**豆包输入法 (DoubaoIme)**](com-bytedance-inputmethod-doubaoime.md) · `com.bytedance.inputmethod.doubaoime` — P+C · 比厂商 version code（装机侧在自定义键 `Wave Build Version Number`，CFBundleVersion 是废号 1）· changelog 走 app 自己的更新接口 · 一键 ✓（2026-08-28，走输入法 Contents 轮换而非整包覆盖）· channel-verify ✓ · 2026-08-21
 - [x] [**千问输入法 (QianwenIME)**](com-qianwen-inputmethod-desktopime.md) · `com.qianwen.inputmethod.desktopime` — P · app 自己的更新检查是 Quark PUDS protobuf + WSG 加密，读不了，改读官网下载按钮读的那条 JSON · `ch=pcqwenime@homepage_official` 是关键参数，不认识的值静默回落到一个旧包 · 比包名里的四段号（= `CFBundleVersion`），显示前三段 · 官网 `api/download-config` 是坑（自相矛盾 + 官网自己不用）· 无 changelog 页 · **一键 ✓**（dmg → 安装器壳 → `nestedArchivePath` 取内层 zip，装法走输入法 Contents 轮换——厂商自更新 `update.sh` 正是 `renameatx_np` 换 `Contents`，只读安装器那份脚本会判反）· channel-verify + 真包闸链 + **真机红→绿 ✓**（外层 inode、输入源注册、用户数据全部保持；造红用厂商自己的 update.sh）· 2026-09-18
 - [x] [**微信输入法 (WeType)**](com-tencent-inputmethod-wetype.md) · `com.tencent.inputmethod.wetype` — P+C · 读厂商安装器自己读的 InstallInfo manifest（此前抓的是**安装器壳的版本**，用错 namespace 不会失败、只会答错号）· **一键 ✓（2026-08-28 重新接入，Contents 轮换 + 用户数据快照）**——0.3.25 上线当天撤回的那条，证据链与复活理由都在文档里 · 真机红→绿 656→657 + 回滚实测 ✓（历史 payload 仍可取，用来造红）· 2026-08-28
+- [x] [**百度输入法**](com-baidu-inputmethod-BaiduIM.md) · `com.baidu.inputmethod.BaiduIM` — P · 官网构建号检测 · 2026-12-12
+- [x] [**讯飞输入法**](com-iflytek-inputmethod-iFlytekIME.md) · `com.iflytek.inputmethod.iFlytekIME` — P · 官网 Mac 版检测 · 2026-12-12
 
 - [x] [**WorkBuddy（国内站）**](com-tencent-workbuddy-mac.md) · `com.tencent.workbuddy.mac`（5.3.14 及以前是 `com.workbuddy.workbuddy`，见 `BundleIDMigration`） — P (one-click) · 与国际站是两个独立 app，非 channel · 按架构分两条 recipe · 两站共用的端点/陷阱/一键闸写在这份 · 真实 DMG channel-verify ✓ · 2026-08-27
 - [x] [**WorkBuddy AI（国际站）**](com-workbuddy-workbuddy-ai.md) · `com.workbuddy.workbuddy-ai` — P (one-click) · 按架构分两条 recipe · changelog 页滞后于自己的轨道（厂商侧）· 共用部分链到国内站那份 · 真实 DMG channel-verify ✓ · 2026-08-27

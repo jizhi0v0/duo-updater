@@ -147,6 +147,7 @@ private let raycastChangelogFixture = #"""
             "vendor:app.dataflare.desktop:stable",
             "vendor:com.cmic.mcloudForMacOSV2:stable",
             "vendor:com.gitbutler.app:stable",
+            "vendor:com.mac123.mfy:stable",
             "vendor:cn.trae.app:stable",
             "vendor:com.tencent.codebuddycn:stable",
             "vendor:st:stable",

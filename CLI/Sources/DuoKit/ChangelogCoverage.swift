@@ -33,6 +33,8 @@ enum ChangelogCoverage {
     /// A reason starting with `notWrittenYet` is backlog, not a verdict: a recipe
     /// is possible along the line it names. Delete the line when one lands.
     static let acknowledged: [String: String] = [
+        "ai.calidalab.WhisPlayInfo":
+            "the renamed app uses SiliconScope’s structured appcast recipe through BundleIDMigration",
         "com.apple.iconcomposer":
             "Apple publishes product highlights within Xcode release notes using different version numbers from bundled and standalone copies",
         "com.bjango.istatmenus":

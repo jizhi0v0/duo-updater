@@ -54,6 +54,11 @@ public struct BundleIDMigration: Sendable, Equatable {
     }
 
     public static let all: [BundleIDMigration] = [
+        // WhisPlayInfo was renamed SiliconScope. Verified signed DMGs:
+        // docs/app-audits/ai-calidalab-SiliconScope.md#历史与实测
+        BundleIDMigration(
+            from: "ai.calidalab.WhisPlayInfo", to: "ai.calidalab.SiliconScope",
+            teamID: "8677QL77VJ", lastFromVersion: "1.0.2", firstToVersion: "4.9.4"),
         // Mattermost 4.0.0/4.1.0 are com.mattermost.desktop; the observed
         // 6.3.2/6.4.0 bundles are Mattermost.Desktop, the same Team. The bound
         // is the first observed new-id package, not the exact rename release.

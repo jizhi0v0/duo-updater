@@ -1,25 +1,21 @@
 import Foundation
 
 enum com_deepseek_dsh {
+    // The publisher puts alpha artifacts under develop and RC/GA under stable.
+    // Older nightly builds sit directly under the architecture directory.
+    static func channelArtifact(_ flat: URL, version: String) -> URL {
+        flat.deletingLastPathComponent()
+            .appendingPathComponent(version.contains("-alpha.") ? "develop" : "stable")
+            .appendingPathComponent(flat.lastPathComponent)
+    }
+
     static let set = AppRecipeSet(
         family: "com-deepseek-dsh",
         probes: [
         // History: docs/app-audits/com-deepseek-dsh.md#历史与实测
-        // DeepSeek Harness — the `-alpha.N` train, which the vendor's own updater
-        // cannot reach. This recipe answers ONLY for a copy whose version says
-        // `-alpha.N` (`ReleaseChannel.detect`'s scoped 0.999 rule); every stable
-        // and `-rc.N` copy keeps reading `.stable` and keeps being answered by the
-        // Electron feed below, so the two tracks never cross.
-        //
-        // Why a probe at all: an alpha build's `app-update.yml` names the SAME
-        // generic feed as a stable one (`channel: nightly`, read off the real
-        // 2026-11-03 `0.2.2-alpha.3` DMG). That feed serves the `-rc.N` line
-        // (`nightly-mac.yml` was `0.2.1-rc.5` on 2026-11-03, older than the
-        // installed alpha), and every alpha-shaped manifest name is 404
-        // (`alpha-mac.yml`, `beta-`, `canary-`, `latest-`, plus three other path
-        // shapes, re-probed the same day). So the app never offers an alpha to
-        // anyone; the vendor hands the next one out as a DMG at a versioned path,
-        // and that DMG is the only way an alpha install moves forward.
+        // Older alpha copies declare the nightly feed, which can lag the
+        // develop builds. The alpha probe follows both previews and graduation
+        // to RC/GA. Non-alpha copies continue to use their Electron feed.
         //
         // Version surface: the repo's releases ATOM feed, not the REST API the
         // changelog recipe reads. The atom feed is the same vendor data (newest
@@ -49,7 +45,7 @@ enum com_deepseek_dsh {
         // (`alpha` and `rc` are text runs, a bare release's missing component
         // wins the tie), so the graduating build is simply the newer version.
         //
-        // One-click: `<feed base>/bin/mac-arm64/deepseek-harness-<version>-mac-arm64.dmg`
+        // One-click: try the channel directory first, then the flat nightly path
         // — the vendor's own path, filled with the version this probe RESOLVED
         // (`.versionTemplate`, so the version compared is the version downloaded).
         // The bytes there are the vendor's own signed build of the same version
@@ -62,7 +58,7 @@ enum com_deepseek_dsh {
         // (`0.2.2-alpha.2` and `0.2.1-alpha.5` never had one — History), so a
         // version read from the feed is not evidence of a download. Hence
         // `selectsHighestPublishedBuild`: the probe HEADs the highest candidate,
-        // then up to three more, and offers the highest that answers. If none answers
+        // then the next two, and offers the highest that answers. If none answers
         // it keeps the version, drops one-click and raises
         // `installURLNotFound` — a row with no Update button is a bug report
         // about a missing button; a row whose Update button 404s is a bug report

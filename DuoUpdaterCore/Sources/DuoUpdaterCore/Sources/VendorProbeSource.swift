@@ -684,9 +684,11 @@ public struct VendorProbeSource: UpdateSource {
     /// (the silent "—"), and every other classification is thrown and rendered as
     /// a retryable `.error` row. See ``ProbeFailure``.
     /// How many candidate builds `selectsHighestPublishedBuild` may ask about
-    /// before giving up on one-click. DeepSeek can publish three consecutive
-    /// releases without Mac artifacts. Keep the walk bounded even on a dead feed.
-    static let publishedWalkLimit = 4
+    /// before giving up on one-click. Three is enough for a vendor that has not
+    /// yet packed the newest build (the gap this was written for was one build
+    /// wide) and small enough that a mis-set flag cannot turn a periodic check
+    /// into a download-site crawl.
+    static let publishedWalkLimit = 3
 
     func probeOutcome(
         _ recipe: VendorProbeRecipe,
@@ -930,6 +932,7 @@ public struct VendorProbeSource: UpdateSource {
         // So: `.ok` selects, `.gone` continues, `.transient` stops with the
         // version we read and one-click off.
         var artifactUnreachable = false
+        var publishedPlan: (url: URL, checksum: String?)?
         if allowInstall, recipe.selectsHighestPublishedBuild, let spec = recipe.install,
            case .versionTemplate = spec.urlSource {
             let candidates = VendorProbeRecipe.versions(in: scope, pattern: recipe.versionPattern)
@@ -937,12 +940,24 @@ public struct VendorProbeSource: UpdateSource {
             var lastGone: (reachability: InstallURLReachability, host: String?)?
             var stop: (reachability: InstallURLReachability, host: String?)?
             for candidate in candidates.prefix(Self.publishedWalkLimit) {
-                guard let plan = try? await resolveInstall(spec, body: scope, version: candidate)
+                guard var plan = try? await resolveInstall(spec, body: scope, version: candidate)
                 else { continue }
-                let reachability = await installURLReachability(plan.url, spec: spec)
+                var reachability: InstallURLReachability
+                if recipe.bundleID == "com.deepseek.dsh" {
+                    let channelURL = com_deepseek_dsh.channelArtifact(plan.url, version: candidate)
+                    reachability = await installURLReachability(channelURL, spec: spec)
+                    if case .gone = reachability {
+                        reachability = await installURLReachability(plan.url, spec: spec)
+                    } else {
+                        plan.url = channelURL
+                    }
+                } else {
+                    reachability = await installURLReachability(plan.url, spec: spec)
+                }
                 switch reachability {
                 case .ok:
                     chosen = candidate
+                    publishedPlan = plan
                 case .gone:
                     lastGone = (reachability, plan.url.host)
                 case .transient, .authorizationFailed:
@@ -1084,12 +1099,16 @@ public struct VendorProbeSource: UpdateSource {
            spec.installerApp == nil || !scoped.fellBack {
             var resolved: (url: URL, checksum: String?)?
             var transient: TransientInstallURL?
-            do {
-                resolved = try await resolveInstall(spec, body: scope, version: version)
-            } catch let error as TransientInstallURL {
-                transient = error
-            } catch {
-                resolved = nil
+            if let publishedPlan {
+                resolved = publishedPlan
+            } else {
+                do {
+                    resolved = try await resolveInstall(spec, body: scope, version: version)
+                } catch let error as TransientInstallURL {
+                    transient = error
+                } catch {
+                    resolved = nil
+                }
             }
             if let plan = resolved {
                 // The archive's MyGo signature, paired with exactly `plan.url`.

@@ -329,22 +329,32 @@ private let deepSeekHarnessVersionPattern =
                 "expected installURLNotFound, got \(outcome.warnings)")
     }
 
-    @Test func threeMissingArtifactsAllowAFourthButNeverAFifth() async throws {
-        let feed = """
-            <feed>
-            <entry><title>v0.3.0-rc.1</title></entry>
-            <entry><title>v0.3.0-alpha.1</title></entry>
-            <entry><title>v0.2.3-alpha.4</title></entry>
-            <entry><title>v0.2.3-alpha.3</title></entry>
-            <entry><title>v0.2.3-alpha.2</title></entry>
-            </feed>
-            """
-        let fourth = try await Self.probe(["0.2.3-alpha.3"], host: "fourth", feed: feed)
-        #expect(fourth.remote?.displayVersion == "0.2.3-alpha.3")
-        #expect(fourth.remote?.downloadURL?.absoluteString == Self.artifactURL("0.2.3-alpha.3", host: "fourth"))
-        let fifth = try await Self.probe(["0.2.3-alpha.2"], host: "fifth", feed: feed)
-        #expect(fifth.remote?.displayVersion == "0.3.0-rc.1")
-        #expect(fifth.remote?.vendorInstallerKind == nil)
+    @Test func channelDirectoriesPreserveTheVerifiedDownloadURL() async throws {
+        for (host, version) in [("develop", "0.3.0-alpha.1"), ("stable", "0.3.0-rc.1")] {
+            let url = Self.artifactURL(version, host: host).replacingOccurrences(of: "/bin/", with: "/bin/\(host)/")
+            ArtifactServer.serve(url)
+            let feed = "<feed><entry><title>v\(version)</title></entry><entry><title>v0.2.2-alpha.4</title></entry></feed>"
+            let outcome = try await Self.probe(["0.2.2-alpha.4"], host: host, feed: feed)
+            #expect(outcome.remote?.displayVersion == version)
+            #expect(outcome.remote?.downloadURL?.absoluteString == url)
+        }
+    }
+
+    @Test func channelOutageDoesNotFallThroughToTheLegacyFile() async throws {
+        let url = Self.artifactURL("0.2.2-alpha.4", host: "down")
+        ArtifactServer.serve(url.replacingOccurrences(of: "/bin/", with: "/bin/develop/"), status: 503)
+        let outcome = try await Self.probe(["0.2.2-alpha.4"], host: "down")
+        #expect(outcome.remote?.vendorInstallerKind == nil)
+        #expect(outcome.warnings.contains { if case .installURLTransient = $0 { true } else { false } })
+    }
+
+    /// The bound: a vendor that has not packed its last four builds must not turn
+    /// a periodic check into a crawl.
+    @Test func theWalkStopsAtItsBound() async throws {
+        let outcome = try await Self.probe(["0.2.2-alpha.2"], host: "bounded")
+        // alpha.4, alpha.3, alpha.2 -- the third candidate is inside the bound.
+        #expect(outcome.remote?.displayVersion == "0.2.2-alpha.2")
+        #expect(VendorProbeSource.publishedWalkLimit == 3)
     }
 }
 

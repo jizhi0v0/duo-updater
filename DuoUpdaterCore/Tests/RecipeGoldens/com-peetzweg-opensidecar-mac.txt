@@ -69,7 +69,8 @@ githubChannelProofs = Dictionary(count: 0)
 
 bindingProofs = Dictionary(count: 0)
 
-sparkleFeeds = Dictionary(count: 0)
+sparkleFeeds = Dictionary(count: 1)
+sparkleFeeds["com.peetzweg.opensidecar.mac"] = URL("https://opendisplay.app/appcast.xml")
 
 supersededFeeds = Dictionary(count: 0)
 

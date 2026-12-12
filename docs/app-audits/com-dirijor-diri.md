@@ -1,5 +1,7 @@
 # diri
 
+> 下文原审计记录 0.9.x。2.x 的更新源、旧版升级路径和安装包见文末「历史与实测」。
+
 ## 基本信息
 - Bundle ID: `com.dirijor.diri`
 - Team ID: `A56RVNJ69X`（Developer ID，公证并 staple；0.9.0 与 0.9.1 相同）
@@ -114,3 +116,21 @@ swift run --package-path application-test channel-verify <0.9.0 解包>/diri.app
 
 ## 建议下一步
 1. 无。上游若开始发 prerelease（beta 轨），按版本后缀另加一条规则前先确认 app 内有无渠道开关
+
+## 历史与实测
+
+### 2026-12-12 · Diri 2 正式版
+
+- 解包 0.11.6、0.12.0 和 2.0.1，三者均为 `diri.app`，同一 `com.dirijor.diri` 和 Team
+  `A56RVNJ69X`。0.12.0 无 Sparkle，2.0.1 声明的
+  [Sparkle feed](https://github.com/cristicretu/diri/releases/download/odin-latest/diri-appcast.xml)
+  返回 2.0.1（2026121201）。
+- GitHub latest 仍指向 0.12.0。[新版清单](https://github.com/cristicretu/diri/releases/download/updates/appcast-v2.json)
+  将 2.0.1 标为 `everyone: true`，覆盖 arm64 和 x86_64，最低 macOS 15。
+  [发布说明](https://github.com/cristicretu/diri/releases/tag/odin-v2.0.1)确认 Mac 旧版可自动升级。
+  实测 `diri-2.0.1-mac.zip` SHA-256 与清单一致，签名严格校验通过。
+- [厂商迁移说明](https://github.com/cristicretu/diri/blob/odin-v2.0.1/diri-odin/docs/cutover.md)
+  要求旧版先到 0.12。实测 0.11.6 主程序不含 `appcast-v2.json`，沿用原规则升到
+  0.12.0。0.12.0 主程序含该标记，进入第二阶段。2.0.1 由 Sparkle 接管。
+- 第二阶段 GitHub 规则按 `odin-v` 标签找正式版，只选 Mac zip。日志保留旧 `v` 和新 `odin-v`
+  两种正式版，排除 feed 标签与预览版。0.12.0 正文只有产品介绍与安装说明。

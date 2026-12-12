@@ -175,6 +175,9 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
+- [x] [**语雀**](com-yuque-app.md) · `com.yuque.app` — P · 官网正式版通用 DMG，排除旧系统下载链接 · 2026-12-12
+- [x] [**中国移动云盘**](com-cmic-mcloudformacosv2.md) · `com.cmic.mcloudForMacOSV2` — P · 官网 Mac 下载页的 Apple 芯片版 DMG · 2026-12-12
+
 - [x] [**SimpleMind Pro**](com-modelmakertools-simplemindosx.md) · `com.modelmakertools.simplemindosx` — P+C · 官网正式版构建号检测、公证 DMG 与结构化日志 · 2026-12-10
 
 - [x] [**Apipost 8**](com-apipost-apipost-fe-desctop-cn-8-x.md) · 官网 Apple 芯片版检测、DMG 和分组日志 · 2026-12-12
@@ -557,6 +560,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**RewriteBar**](com-m91michel-rewritebar.md) · `com.m91michel.rewritebar` — S · 官网正式版与夜间安装包监控 · 2026-12-12
 - [x] [**OpenClip**](com-openclip-OpenClip.md) · `com.openclip.OpenClip` — S · 官方 appcast 和签名 ZIP · 2026-12-10
 - [x] [**Roost**](app-roostmail-mac.md) · `app.roostmail.mac` — S · 官方 appcast 和签名 DMG · 2026-12-10
+- [x] [**印象笔记**](com-yinxiang-mac.md) · `com.yinxiang.Mac` — S+C · 官网稳定版 Sparkle 与按版本、分组显示的中文更新日志 · 2026-12-12
 - [x] [**LinearMouse**](com-lujjjh-LinearMouse.md) · `com.lujjjh.LinearMouse` — S+B · 正式版与 Beta 原地升级、历史 feed 及旧版检测经 VM 验证 · 2026-12-10
 - [x] [**DockDoor**](com-ethanbills-DockDoor.md) · 官网正式版、Beta 与旧版换包及结构化日志经 VM 验证 · 2026-12-10
 - [x] [**FineTune**](com-finetuneapp-FineTune.md) · `com.finetuneapp.FineTune` — S+C · 官网正式版与早期副本换包及结构化日志经 VM 验证 · 2026-12-10

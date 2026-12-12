@@ -1,12 +1,43 @@
 # Review instructions
 
-Read by Codex code review through the root `AGENTS.md`, and by other AI reviewers that look for a root `REVIEW.md`. Official GitHub review is optional, as described in `.github/codex-review.md`. Every check below exists because a pull request in this repository shipped that bug, or nearly did.
+Read by Codex code review through the root `AGENTS.md`, and by other AI reviewers that look for a root `REVIEW.md`. Official GitHub review is optional, as described in `.github/codex-review.md`. These checks draw on pull requests and [workflow experiments](bench/workflows/).
 
 ## What is blocking
 
 - The merged code would do the wrong thing, or a comment, doc or message states something false that someone would act on.
 - Style, naming, optional refactors and problems that predate the change are not blocking. Don't report them.
 - A claim about something outside the repository (a vendor endpoint's response, a third-party tool's default, OS behavior) that can't be checked from the code is **unverified**, not wrong. List it as unverified.
+
+## Checks by changed behavior
+
+Pick the relevant cases. Trace the actual guards and report only confirmed
+violations of the intended contract. Give the triggering input, the path it
+takes and the observable consequence. When a fix follows review, recheck the
+original behavior and the counterexample. For ambiguous rounding or whitespace
+rules, establish the expected behavior before treating a difference as a bug.
+
+- **Discovery and routing.** Compare two copies with the same visible version
+  but different build, track or package owner. Can a stable fallback displace
+  an installed versioned cask? Check the selected asset and notes as well as
+  the version. For an unknown track or changed signer, verify the evidence
+  authorizing that exact path. For folder scans, try an unrelated executable
+  with the right filename and a nested copy outside the selected depth.
+- **Install accounting.** Let the offer change between scan and recheck, even
+  with the same marketing version. Compare the attempted build, on-disk
+  result and history. Check a successful process exit with unchanged files.
+  Where the installer owns shutdown, check receipt freshness, old processes
+  and the user's relaunch preference independently.
+- **Shared parsers and record keys.** Try an old sibling command, a missing
+  value followed by another flag, and a malformed occurrence followed by a
+  valid one. Try a combining mark immediately after a delimiter (for example
+  U+003A followed by U+0301). Check that lookup and cleanup agree on the
+  exact key and never fall through to a same-name item of another kind.
+- **Preview and cleanup.** Compare files and indexes before and after a
+  read-only operation. Include sidecars and compare reported bytes with the
+  specified scope. Check that the measurement itself leaves the source alone.
+- **Live UI.** Open a menu, change the list order or selection by refreshing,
+  then activate the item. Verify that the original target is still used or
+  the action is safely unavailable. Check dismissal and the next click.
 
 ## Guards and conditions
 

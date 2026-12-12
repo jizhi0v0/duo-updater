@@ -827,6 +827,9 @@ enum AuditedUpdateFeeds {
     /// value stays nil in `Source.sparkle`; these records make that limitation
     /// explicit for archive-verification consumers.
     static let unavailablePublicKeys: [PublicKeyGap] = [
+        PublicKeyGap(bundleID: "com.macpaw.zh.CleanMyMac4",
+                     auditDocument: "docs/app-audits/com-macpaw-zh-CleanMyMac4.md",
+                     reason: "The 4.15.14 bundle has no SUPublicEDKey. The current signed feed archive check remains separate."),
         PublicKeyGap(bundleID: "com.anthropic.aibo.macOS",
                      auditDocument: "docs/app-audits/com-anthropic-aibo-macOS.md",
                      reason: "The 1.261210 bundle has no SUPublicEDKey and the ZIP enclosure has no EdDSA signature. The app is Developer ID signed."),

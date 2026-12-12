@@ -203,6 +203,19 @@ struct RecipeHealthKeyTests {
             .filter { $0.value.count > 1 }
         #expect(!shared.isEmpty, "no slug is shared any more — this test has nothing to measure")
 
+        // Nagram checks the Mac asset on both endpoints during discovery.
+        // Supply it here so this test also works alone, with no health entry
+        // left by another suite.
+        let path = "/repos/NextAlone/Nagram-Qt/releases"
+        let tag = "v7.4.7.1-beta"
+        let name = "Nagram-7.4.7.1-beta-macos.zip"
+        let nagram = """
+        {"tag_name":"\(tag)","prerelease":true,"draft":false,
+         "assets":[{"name":"\(name)",
+                    "browser_download_url":"https://github.com/NextAlone/Nagram-Qt/releases/download/\(tag)/\(name)"}]}
+        """
+        EmptyReleasesProtocol.answering = [path: "[\(nagram)]", "\(path)/tags/\(tag)": nagram]
+        defer { EmptyReleasesProtocol.answering = [:] }
         for (slug, rules) in shared {
             for rule in rules {
                 _ = await source(rules: [rule]).resolveDiagnostic(rule)

@@ -255,6 +255,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 > gitignored) — per-app conclusions live in each app's audit instead.
 
 - [x] [**Suspicious Package**](com-mothersruin-SuspiciousPackageApp.md) · `com.mothersruin.SuspiciousPackageApp` — P+C · 4.7→4.8 一键 DMG ✓（停用/运行中）· 结构化发布历史 ✓ · 2026-11-16
+- [x] [**MasterGo**](com-master-electron.md) · `com.master.electron` — P（Apple 芯片版 DMG，SHA-512） · 2026-12-12
+- [x] [**妙多 / Motiff**](com-Kanyun-Motiff.md) · `com.Kanyun.Motiff` / `com.Motiff.MotiffEng` — P C（分区更新，当前版日志） · 2026-12-12
 - [x] **VS Code** · `com.microsoft.VSCode` — P C (one-click) · ✓ src=Vendor
 - [x] [**super.engineering**](com-zarifpour-superconductor.md) · `com.zarifpour.superconductor` — P C B (one-click) · ✓ src=Vendor · 版本是 commit hash，按 `changelog.json` 的发布顺序比较 · 审计 2026-09-11
 - [x] **Codex → ChatGPT** · `com.openai.codex` — P C (one-click) · ✓ src=Vendor · 独立 Codex 桌面端 2026-07 并入 ChatGPT app（cask `codex-app` 已 `deprecate! … replacement_cask: "chatgpt"`），**bundle id 未变**——真包核实 ChatGPT.app 仍登记 `com.openai.codex` / `26.825.51511`，既有 recipe 全链 ✓（2026-08-30 复验）

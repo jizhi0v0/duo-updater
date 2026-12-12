@@ -766,8 +766,8 @@ public enum Verify {
 
     /// Turn one package's verdict into a `Finding`. Pure and non-private so the
     /// status mapping can be tested without a network: the `warn` branch is the
-    /// only actionable one this sweep has and no real package produces it
-    /// (measured — every declaration in the registry is universal), so a test
+    /// only actionable one this sweep has. No vendor package produced it
+    /// in the original measurement (#415), so a test
     /// that cannot construct it would leave the branch unexercised end to end.
     ///
     /// `outcome: nil` means the vendor sweep resolved no install URL.

@@ -16,11 +16,9 @@ import DuoUpdaterCore
 ///     serves HTML at its install URL, and is a DMG-wrapped pkg besides).
 ///   - **The declaration has never once said "Intel-only" here**, so a gate built
 ///     on it would not have fired a single time.
-///   - ⚠️ **The only architecture-specific packages in the registry are exactly
-///     the ones that declare nothing**: WeChat DevTools ships
-///     `wechat_devtools_..._darwin_arm64.pkg` with no `hostArchitectures` in its
-///     `PackageInfo`. Where architecture varies the declaration is blind; where
-///     the declaration exists architecture does not vary.
+///   - In that sample WeChat DevTools shipped an arm64 package with no
+///     `hostArchitectures` in its `PackageInfo`. Separately, Clash Party's
+///     GitHub arm64 package declares arm64 and lies outside this vendor sweep.
 ///
 /// So this sweeps for DRIFT — a spec that stops declaring, or starts declaring a
 /// single architecture — and must never be described as an installability check.

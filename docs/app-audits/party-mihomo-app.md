@@ -24,3 +24,7 @@
 ## 一键安装
 
 [安装器配置](https://github.com/mihomo-party-org/clash-party/blob/v2.0.5/electron-builder.yml)固定目标，不允许改目录。仅 `/Applications/Clash Party.app` 可交给系统安装器，旧称 Mihomo Party 或用户目录等位置保留更新检测，不能直接覆盖。VM 已验证 2.0.5 PKG 签名、公证及展开后的应用，未执行安装器或更改系统服务。
+
+### 安装包架构
+
+2026-12-12 在同一 VM 复核官方 2.0.5 常规 arm64 PKG。SHA-256 与 GitHub 一致，签名和公证通过。展开后 Distribution 声明 `hostArchitectures="arm64"`，主程序的 Mach-O 架构也是 arm64。GitHub 规则限定常规 arm64 文件名。现有 `--pkgarch` 只扫描 Vendor，单架构声明会触发警告，而这正是此分架构包的预期值。整包夜扫仍校验 PKG，未执行安装。

@@ -25,12 +25,10 @@ import Darwin
 /// whole pkg route on 2026-09-07 (#415): 15 packages declared, **every one of
 /// them universal**, 7 declared nothing, 1 was not a flat package. The
 /// declaration has never once said "Intel-only" here, so a gate on it would not
-/// have fired. And the only architecture-specific packages in the registry are
-/// exactly the ones that declare nothing — WeChat DevTools ships
-/// `wechat_devtools_..._darwin_arm64.pkg` with no declaration at all. Where
-/// architecture varies the declaration is blind; where it exists architecture
-/// does not vary. `duo verify --pkgarch` now tracks it for DRIFT on that basis,
-/// which is not the same claim as checking what will be installed.
+/// have fired. WeChat DevTools shipped an arm64 package with no declaration.
+/// Clash Party 2.0.5 later declared arm64 for its arm64 GitHub package.
+/// `duo verify --pkgarch` tracks declaration drift in vendor probes only.
+/// GitHub packages are outside that sweep.
 /// Interactive handoff returns before installation completes, so it performs no
 /// post-install architecture verification or automatic architecture rollback.
 /// Architecture compatibility on this route remains dependent on the vendor's

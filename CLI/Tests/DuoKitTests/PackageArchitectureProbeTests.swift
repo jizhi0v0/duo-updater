@@ -112,7 +112,11 @@ struct PackageArchitectureProbeTests {
         let githubPkgs = Set(GitHubReleaseRegistry.rules
             .filter { $0.installerKind == .pkg }
             .map(\.bundleID))
-        #expect(githubPkgs == ["io.nekohasekai.screensharing", "org.xquartz.X11"], """
+        // Clash Party publishes separate Mac packages. Its GitHub rule pins
+        // the arm64 filename. On 2026-12-12 the 2.0.5 Distribution and main
+        // executable both reported arm64. A single-architecture declaration
+        // is expected here and would always warn in the vendor drift sweep.
+        #expect(githubPkgs == ["io.nekohasekai.screensharing", "org.xquartz.X11", "party.mihomo.app"], """
             A GitHub rule now ships a pkg that the pkgarch sweep does not read. \
             Either extend the sweep to GitHubReleaseRegistry or record why not.
             """)

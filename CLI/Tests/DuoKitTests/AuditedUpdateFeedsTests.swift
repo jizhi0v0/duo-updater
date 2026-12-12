@@ -345,6 +345,18 @@ import Testing
         #expect(AuditedUpdateFeeds.uncoveredTracks.contains { $0.id == "org.sil.ukelele:beta" })
     }
 
+    @Test func medisUsesTheDeclaredFeedBeforeAndAfterEdDSAAdoption() throws {
+        let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == "li.zihua.medis2" }
+        #expect(Set(entries.map(\.recipeID)) == [
+            "sparkle:li.zihua.medis2:stable", "sparkle:li.zihua.medis2:stable:legacy-no-key",
+        ])
+        let current = try #require(entries.first { $0.copyGroup == nil })
+        let legacy = try #require(entries.first { $0.copyGroup == "legacy-no-key" })
+        #expect(legacy.app.sparkleFeedURL == current.app.sparkleFeedURL)
+        #expect(current.app.sparkleEdPublicKey != nil && current.usesRecordedSparkleKey)
+        #expect(legacy.app.sparkleEdPublicKey == nil && !legacy.usesRecordedSparkleKey)
+    }
+
     @Test func magicQuitInventoryKeepsLegacyAndEd25519TrustSeparate() throws {
         let bundleID = "com.MagicQuit"
         let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == bundleID }

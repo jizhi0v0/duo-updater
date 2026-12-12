@@ -393,17 +393,13 @@ import Testing
     /// `.interruptChild`: cancelling the caller sends SIGINT to the child's whole
     /// group, as a terminal's Ctrl-C does, lets the child handle it, and throws.
     ///
-    /// The child runs a grandchild in the foreground, as brew runs curl or git.
-    /// Each traps SIGINT by writing its marker; the child's trap runs only once
-    /// the grandchild has exited (sh defers a trap until its foreground command
-    /// ends). So both markers say the interrupt reached the group and each
-    /// process ran its own handler — the shape of brew's download queue
-    /// stopping its curl workers. A Dispatch watchdog kills both 300 s after the
-    /// cancel, as in `terminateChildTearsTheChildDownOnCancellation`; both loops are
-    /// capped at 900 s for the reason given there.
+    /// The child waits for its worker, as brew waits for curl or git.
+    /// Both install handlers before readiness. Waiting in-process avoids
+    /// racing SIGINT against sh spawning a fresh sleep on every iteration.
+    /// The watchdog and 900 s backstop bound a missed interrupt.
     ///
     /// Mutations: (a) `toProcessGroup: false` in `interruptLadder` → only the
-    /// child gets SIGINT, its trap waits on the grandchild, and the ladder's
+    /// child gets SIGINT, it waits on the grandchild, and the ladder's
     /// SIGKILL or the watchdog ends it 300 s later with neither marker; (b) route
     /// `.interruptChild` through `request.ladder` → SIGKILL straight away, no
     /// marker.
@@ -412,14 +408,33 @@ import Testing
         defer { try? FileManager.default.removeItem(at: dir) }
         let child = dir.appendingPathComponent("child")
         let grandchild = dir.appendingPathComponent("grandchild")
-        let grandchildPID = dir.appendingPathComponent("grandchild.pid")
-        let inner = "echo $$ > '\(grandchildPID.path)'; trap \"touch '\(grandchild.path)'; exit 130\" INT; echo started; n=0; while [ $n -lt 4500 ]; do sleep 0.2; n=$((n+1)); done"
+        let script = """
+            use Time::HiRes qw(time);
+            my $root = shift;
+            my $interrupted = 0;
+            $SIG{INT} = sub { $interrupted = 1 };
+            my $pid = fork();
+            die $! unless defined $pid;
+            if (!$pid) {
+                $| = 1;
+                print "started";
+                my $until = time + 900;
+                while (!$interrupted && -d $root && time < $until) { select(undef, undef, undef, 0.1); }
+            } else {
+                while (waitpid($pid, 0) < 0 && $!{EINTR}) {}
+            }
+            exit 1 unless $interrupted;
+            my $name = $pid ? 'child' : 'grandchild';
+            open(my $marker, '>', "$root/$name") or die $!;
+            close $marker;
+            exit 130;
+            """
         let started = Signal()
         let pid = PID()
         let task = Task {
-            try await ChildProcess.run(
-                "/bin/sh",
-                ["-c", "trap \"touch '\(child.path)'; exit 130\" INT; /bin/sh -c \"$1\"", "sh", inner],
+            defer { started.fire() }
+            return try await ChildProcess.run(
+                "/usr/bin/perl", ["-e", script, dir.path],
                 standardError: .mergeIntoOutput,
                 onCancel: .interruptChild,
                 onOutputChunk: { chunk in
@@ -435,11 +450,6 @@ import Testing
         DispatchQueue.global().asyncAfter(deadline: .now() + 300, execute: watchdog)
         await #expect(throws: CancellationError.self) { _ = try await task.value }
         watchdog.cancel()
-        // A mutant can leave the grandchild looping: never leak it.
-        if let text = try? String(contentsOf: grandchildPID, encoding: .utf8),
-           let leftover = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
-            kill(leftover, SIGKILL)
-        }
         #expect(FileManager.default.fileExists(atPath: grandchild.path), "the grandchild got SIGINT")
         #expect(FileManager.default.fileExists(atPath: child.path), "the child got SIGINT")
     }

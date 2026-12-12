@@ -31,7 +31,8 @@ struct V2rayNReleaseTests {
                 let rows = [
                     release("8.0.6", beta: true, file: other),
                     release("8.0.5", beta: true, file: "v2rayN-macos-arm64.zip"),
-                    preview, partial, stable,
+                    // A lower backport can precede the newest compatible stable release.
+                    preview, partial, release("7.25.4", beta: false, file: native), stable,
                 ]
                 body = "[" + rows.joined(separator: ",") + "]"
             }
@@ -71,7 +72,20 @@ struct V2rayNReleaseTests {
         #expect(remote.downloadURL?.absoluteString == "https://github.com/2dust/v2rayN/releases/tag/\(expected)")
         #expect(remote.requiresManualInstaller)
         #expect(remote.vendorInstallerKind == nil)
-        #expect(remote.releaseHistory.map(\.version) == (track == .beta ? ["8.0.4", "7.25.6"] : ["7.25.6"]))
+        let versions = track == .beta ? ["8.0.4", "7.25.6", "7.25.4"] : ["7.25.6", "7.25.4"]
+        #expect(remote.releaseHistory.map(\.version) == versions)
+    }
+
+    @Test func legacyPreferenceAppliesOnlyWithoutAPerCoreChoice() throws {
+        let file = TestScratch.file("v2rayN")
+        func channel(_ item: String) throws -> ReleaseChannel? {
+            try Data(#"{"CheckUpdateItem":\#(item)}"#.utf8).write(to: file)
+            return _2dust_v2rayN.resolveChannel(at: file)?.channel
+        }
+        #expect(try channel(#"{"CheckPreReleaseUpdate":false}"#) == .stable)
+        #expect(try channel(#"{"CheckPreReleaseUpdate":true}"#) == .beta)
+        #expect(try channel(#"{"CheckPreReleaseUpdate":true,"CheckPreReleaseCoreTypes":[]}"#) == .stable)
+        #expect(try channel(#"{"CheckPreReleaseUpdate":false,"CheckPreReleaseCoreTypes":["v2rayN"]}"#) == .beta)
     }
 
     @Test func absentAndUnreadableChoicesAreDistinct() throws {

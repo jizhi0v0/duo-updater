@@ -618,3 +618,24 @@ extension ScanRowAssemblyTests {
         #expect(rows.map(\.status) == [.testFlightManaged])
     }
 }
+
+extension ScanRowAssemblyTests {
+    @Test func channelWatcherAndPermissionReasonsFollowTheCopyThatUsesThePreference() {
+        let id = "com.nebula.clashmi"
+        func copy(_ name: String, store: Bool = false, testFlight: Bool = false) -> InstalledApp {
+            InstalledApp(
+                name: "Clash Mi", bundleID: id, shortVersion: "1.0.34", buildVersion: "2003",
+                path: URL(fileURLWithPath: "/Applications/\(name).app"),
+                isMASApp: store, isTestFlightApp: testFlight, sparkleFeedURL: nil)
+        }
+        let direct = copy("Direct")
+        let managed = [copy("Store", store: true), copy("TestFlight", testFlight: true)]
+        let copies = managed + [direct]
+        #expect(managed.compactMap(\.watchedChannelID).isEmpty)
+        #expect(copies.compactMap(\.watchedChannelID) == [id])
+
+        let refused: [FullDiskAccessNeed: Set<String>] = [.clashMiChannel: [id], .testFlight: [id]]
+        #expect(copies.filter { $0.wasRefused(.clashMiChannel, in: refused) }.map(\.id) == [direct.id])
+        #expect(copies.filter { $0.wasRefused(.testFlight, in: refused) }.map(\.id) == [managed[1].id])
+    }
+}

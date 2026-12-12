@@ -16,14 +16,16 @@ enum _2dust_v2rayN {
         struct Settings: Decodable {
             struct Update: Decodable {
                 let CheckPreReleaseCoreTypes: [String]?
+                let CheckPreReleaseUpdate: Bool?
             }
             let CheckUpdateItem: Update?
         }
         do {
             guard let data = try ChannelBinding.readSmallPreferenceFile(at: url, limit: 1 << 20),
-                  let cores = try JSONDecoder().decode(Settings.self, from: data)
-                    .CheckUpdateItem?.CheckPreReleaseCoreTypes else { return nil }
-            return ResolvedChannel(channel: cores.contains("v2rayN") ? .beta : .stable)
+                  let update = try JSONDecoder().decode(Settings.self, from: data).CheckUpdateItem,
+                  let preview = update.CheckPreReleaseCoreTypes?.contains("v2rayN")
+                    ?? update.CheckPreReleaseUpdate else { return nil }
+            return ResolvedChannel(channel: preview ? .beta : .stable)
         } catch {
             // An unreadable preference may have explicitly opted out of previews.
             return ResolvedChannel(channel: .undetermined)
@@ -53,7 +55,7 @@ enum _2dust_v2rayN {
         githubRules: [
             GitHubReleaseRule(
                 bundleID: bundleID, owner: "2dust", repo: "v2rayN",
-                versionPattern: tag),
+                versionPattern: tag, candidateScope: .highestVersion),
             GitHubReleaseRule(
                 bundleID: bundleID, owner: "2dust", repo: "v2rayN",
                 usePrereleases: true, versionPattern: tag,

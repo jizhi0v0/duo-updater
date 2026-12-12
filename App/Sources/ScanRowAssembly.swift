@@ -17,6 +17,23 @@ extension ResolvedChannelStore.Snapshot: ChannelProofSource {
     }
 }
 
+extension InstalledApp {
+    // The scanner and TestFlight may report different copies with the same
+    // bundle ID. Only the direct copy uses the vendor's channel preference.
+    var usesDirectUpdateChannel: Bool { !isMASApp && !isTestFlightApp }
+
+    var watchedChannelID: String? {
+        guard usesDirectUpdateChannel, let id = bundleID?.lowercased(),
+              ChannelBinding.boundBundleIDs.contains(id) else { return nil }
+        return id
+    }
+
+    func wasRefused(_ need: FullDiskAccessNeed, in refused: [FullDiskAccessNeed: Set<String>]) -> Bool {
+        let usesRead = need == .testFlight ? isTestFlightApp : usesDirectUpdateChannel
+        return usesRead && refused[need]?.contains(bundleID ?? id) == true
+    }
+}
+
 /// Builds the rows a disk scan produces: the ones nothing has checked yet, and
 /// the merge of a fresh scan onto the rows already on screen.
 ///

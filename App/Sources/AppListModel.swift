@@ -8818,7 +8818,7 @@ final class AppListModel {
         var lines: [String] = []
         var ids: Set<String> = []
         for need in FullDiskAccessNeed.allCases {
-            let apps = deserving.filter { refused[need]?.contains(key($0)) == true }
+            let apps = deserving.filter { $0.wasRefused(need, in: refused) }
             guard !apps.isEmpty else { continue }
             ids.formUnion(apps.map(key))
             lines.append("• " + Self.fullDiskAccessReason(need, apps: apps))
@@ -8869,9 +8869,8 @@ final class AppListModel {
     func fullDiskAccessNeedsAffecting(_ result: UpdateResult) -> [FullDiskAccessNeed] {
         guard fullDiskAccessMissing else { return [] }
         let refused = FullDiskAccessNeeds.shared.refused()
-        let key = result.app.bundleID ?? result.app.id
         return FullDiskAccessNeed.allCases.filter {
-            refused[$0]?.contains(key) == true
+            result.app.wasRefused($0, in: refused)
                 && $0.mayAffect(releaseChannel: result.app.releaseChannel)
         }
     }
@@ -8884,7 +8883,7 @@ final class AppListModel {
     private func recheckRowsFullDiskAccessTurnedAway() async {
         if let running = refreshTask { await running.value }
         let targets = FullDiskAccessNeeds.rowsToRecheckOnGrant(
-            FullDiskAccessNeeds.shared.refused(), rows: results)
+            FullDiskAccessNeeds.shared.refused(), rows: results.filter { $0.app.usesDirectUpdateChannel })
             .filter { installing[$0.id] == nil && prefs.deservesCheck($0.app) }
         guard !targets.isEmpty else { return }
         for target in targets { installing[target.id] = .checking }
@@ -12480,12 +12479,7 @@ final class AppListModel {
     /// The bound-app ids currently on screen. Main-actor (it reads `results`) but
     /// pure memory — the disk-touching half is `fingerprints(forBoundIDs:)`.
     private func onScreenBoundBundleIDs() -> [String] {
-        results.compactMap {
-            guard let id = $0.app.bundleID?.lowercased(),
-                  ChannelBinding.boundBundleIDs.contains(id)
-            else { return nil }
-            return id
-        }
+        results.compactMap { $0.app.watchedChannelID }
     }
 
     /// Resolve each bound app's channel and fingerprint it. Network-free, but NOT
@@ -12582,7 +12576,7 @@ final class AppListModel {
         }
 
         let targets = results.filter {
-            guard let id = $0.app.bundleID?.lowercased() else { return false }
+            guard let id = $0.app.watchedChannelID else { return false }
             return changed.contains(id)
         }
         // Mark every target busy BEFORE the first network call, not one at a time as

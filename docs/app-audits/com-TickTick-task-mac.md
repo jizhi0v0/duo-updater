@@ -15,3 +15,5 @@
 ## 夜扫覆盖
 
 整包检查 `install:sparkle:com.TickTick.task.mac:stable` 解析清单并验证归档，公钥取自应用。
+
+VM 使用签名 Release CLI 在关闭与运行时分别升级 8.2.60 至 8.2.70。备份、签名、公证和最新状态均通过，运行轮重启成功。

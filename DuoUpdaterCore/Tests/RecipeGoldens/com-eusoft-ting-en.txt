@@ -9,7 +9,7 @@ changelogs = Array(count: 1)
 changelogs[0] = struct ChangelogRecipe
 changelogs[0].bundleID = "com.eusoft.ting.en"
 changelogs[0].source = URL("https://static.frdic.com/pkg/ting_en/latest-mac.yml")
-changelogs[0].sourceTemplate? = "https://static.frdic.com/pkg/ting_en/latest-mac.yml?noCache={version}"
+changelogs[0].sourceTemplate = nil
 changelogs[0].versionFromTemplate = false
 changelogs[0].mode = .html
 changelogs[0].entryPattern = "(?m)^version: (?<version>[0-9.]+)\\s.*?^releaseNotes: \\|-?\\r?\\n(?<body>.*?)^releaseDate: '(?<date>[0-9-]+)T"
@@ -29,7 +29,7 @@ changelogs[0].includesPromotedStable = false
 changelogs[0].ordersByPublishedDate = false
 changelogs[0].excludedChannels = Array(count: 0)
 changelogs[0].imagePattern = nil
-changelogs[0].headingPattern? = "(?m)^ +(?<heading>\u{8FD1}\u{671F}\u{66F4}\u{65B0}|### [^\\r\\n]+)\\r?$"
+changelogs[0].headingPattern? = "(?m)^ +(?:### )?(?<heading>\u{8FD1}\u{671F}\u{66F4}\u{65B0}|\u{6539}\u{8FDB})\\r?$"
 changelogs[0].minimumAppVersion = nil
 changelogs[0].belowAppVersion = nil
 changelogs[0].carriesOtherTrainEntries = false

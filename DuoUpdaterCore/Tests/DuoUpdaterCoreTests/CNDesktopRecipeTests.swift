@@ -16,6 +16,13 @@ import Testing
         #expect(remote.downloadURL?.absoluteString ==
             "https://app.nlark.com/yuque-desktop/4.2.1.1333/BJ573111a41a6d47e0a380a8cac832ae49/Yuque-4.2.1.1333.dmg")
         try await checkPackage(remote, recipe.bundleID, current: "4.2.1", previous: "4.1.7")
+        let repack = stable.replacingOccurrences(of: "Yuque-4.2.1.1333", with: "Yuque-4.2.1.1334")
+        let revised = try RecipeVerificationTests.StubServer(body: repack)
+        defer { revised.stop() }
+        let next = await VendorProbeSource().probeOutcome(recipe.with(url: revised.url))
+        #expect(next.remote?.shortVersion == "4.2.1")
+        #expect(next.remote?.downloadURL?.absoluteString ==
+            "https://app.nlark.com/yuque-desktop/4.2.1.1333/BJ573111a41a6d47e0a380a8cac832ae49/Yuque-4.2.1.1334.dmg")
         let mismatched = stable.replacingOccurrences(of: "Yuque-4.2.1.1333", with: "Yuque-4.1.7.1320")
         #expect(VendorProbeRecipe.extractVersion(from: legacy + mismatched, pattern: recipe.versionPattern) == nil)
     }

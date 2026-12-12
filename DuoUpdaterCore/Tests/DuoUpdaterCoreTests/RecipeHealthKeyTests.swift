@@ -15,7 +15,7 @@ import Testing
 @Suite(.serialized)
 struct RecipeHealthKeyTests {
 
-    /// Serves a well-formed but assetless `v1.0.0` release from every endpoint, so
+    /// Serves well-formed but assetless releases from every endpoint, so
     /// any rule pointed at it fetches fine and then fails to produce a version —
     /// either its tag pattern doesn't match or no release carries its macOS asset,
     /// both of which are shapes `RecipeHealth` records a miss for.
@@ -50,7 +50,10 @@ struct RecipeHealthKeyTests {
             } else if path.hasSuffix("/releases/latest") {
                 body = Self.release(tag: "v1.0.0")
             } else {
-                body = "[\(Self.release(tag: "v1.0.0"))]"
+                // Discovery needs a matching tag before it can exercise the
+                // health writer. Include bare versions and four-part builds.
+                let releases = ["v1.0.0", "1.0.0", "v1.0.0.1"].map { Self.release(tag: $0) }
+                body = "[" + releases.joined(separator: ",") + "]"
             }
             let response = HTTPURLResponse(
                 url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!

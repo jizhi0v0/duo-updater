@@ -16,19 +16,27 @@ enum com_Kanyun_Motiff {
     // History: docs/app-audits/com-Kanyun-Motiff.md#历史与实测
     // The download sites use distinct product IDs and signers. Keep the
     // version and the edition-specific DMG together even on the shared CDN.
-    private static let editions = [
+    private static let domestic =
         Edition(bundleID: "com.Kanyun.Motiff", host: "www.yuanfudao.com", productID: "41000004",
-                prefix: "miaoduo-", downloads: URL(string: "https://motiff.cn/download")!),
+                prefix: "miaoduo-", downloads: URL(string: "https://motiff.cn/download")!)
+    private static let international =
         Edition(bundleID: "com.Motiff.MotiffEng", host: "ke.cretaclass.com", productID: "41000008",
-                prefix: "Motiff_", downloads: URL(string: "https://motiff.com/download")!),
-    ]
+                prefix: "Motiff_", downloads: URL(string: "https://motiff.com/download")!)
     private static let current = #""currentVersion"\s*:\s*\{\s*"version"\s*:\s*""#
     private static let version = #"[0-9]+(?:\.[0-9]+){2}"#
     private static let cdn = "https://apphub.fbcontent.cn/ape-gallery/app/"
 
+    private static func changelog(_ edition: Edition) -> ChangelogRecipe {
+        ChangelogRecipe(
+            bundleID: edition.bundleID, source: edition.feed,
+            entryPattern: #""alert"\s*:\s*\{(?<body>.*?)\}\s*,\s*\#(current)(?<version>\#(version))""#,
+            itemPatterns: [#""alertText"\s*:\s*"(?<item>(?:[^"\\]|\\.)+)""#],
+            mode: .json, stripTags: false, channel: .stable)
+    }
+
     static let set = AppRecipeSet(
         family: "com-Kanyun-Motiff",
-        probes: editions.map { edition in
+        probes: [domestic, international].map { edition in
             let path = NSRegularExpression.escapedPattern(for: cdn + edition.prefix)
             return VendorProbeRecipe(
                 bundleID: edition.bundleID, url: edition.feed, mode: .responseBody,
@@ -37,11 +45,5 @@ enum com_Kanyun_Motiff {
                 install: VendorInstallSpec(
                     urlSource: .versionTemplate(cdn + edition.prefix + "{version}.dmg"), kind: .dmg))
         },
-        changelogs: editions.map { edition in
-            ChangelogRecipe(
-                bundleID: edition.bundleID, source: edition.feed,
-                entryPattern: #""alert"\s*:\s*\{(?<body>.*?)\}\s*,\s*\#(current)(?<version>\#(version))""#,
-                itemPatterns: [#""alertText"\s*:\s*"(?<item>(?:[^"\\]|\\.)+)""#],
-                mode: .json, stripTags: false, channel: .stable)
-        })
+        changelogs: [changelog(domestic), changelog(international)])
 }

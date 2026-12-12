@@ -818,6 +818,18 @@ enum AuditedUpdateFeeds {
                 feed: "https://github.com/missuo/tamio/releases/latest/download/appcast.xml",
                 publicKey: "FGnM3UVskuCdONiYX+6KbArkar0D5lYS73IeqOmWrps=",
                 audit: "docs/app-audits/sb-moe-tamio.md"),
+        sparkle("CleanMyMac X Chinese", "com.macpaw.zh.CleanMyMac4", .stable,
+                feed: SparkleFeedCatalog.feed(forBundleID: "com.macpaw.zh.CleanMyMac4")!.absoluteString,
+                publicKey: "/CtCWXroYXnlMjO01u5yQUBlnBsCtU6CswozJ3dz8bE=",
+                audit: "docs/app-audits/com-macpaw-zh-CleanMyMac4.md"),
+        sparkle("CleanMyMac X Chinese (legacy)", "com.macpaw.zh.CleanMyMac4", .stable,
+                feed: SparkleFeedCatalog.feed(forBundleID: "com.macpaw.zh.CleanMyMac4")!.absoluteString,
+                copyGroup: "legacy-no-key", usesRecordedSparkleKey: false,
+                audit: "docs/app-audits/com-macpaw-zh-CleanMyMac4.md"),
+        sparkle("网易有道翻译", "com.youdao.YoudaoDict", .stable,
+                feed: "https://codown.youdao.com/cidian/download/updater/macdictAppcast.xml",
+                publicKey: "EB+KeXbdSume9CooK8pXf512Vk9u820JDkYg5CIcTqY=",
+                audit: "docs/app-audits/com-youdao-YoudaoDict.md"),
         // Audit: docs/app-audits/com-loon-Loon.md
         sparkle("Loon", "com.loon.Loon", .stable,
                 feed: "https://raw.githubusercontent.com/Loon0x00/Loon4Mac/refs/heads/main/appcast.xml",
@@ -1022,6 +1034,9 @@ enum AuditedUpdateFeeds {
     /// value stays nil in `Source.sparkle`; these records make that limitation
     /// explicit for archive-verification consumers.
     static let unavailablePublicKeys: [PublicKeyGap] = [
+        PublicKeyGap(bundleID: "com.macpaw.zh.CleanMyMac4",
+                     auditDocument: "docs/app-audits/com-macpaw-zh-CleanMyMac4.md",
+                     reason: "The 4.15.14 bundle has no SUPublicEDKey. The current signed feed archive check remains separate."),
         PublicKeyGap(bundleID: "com.anthropic.aibo.macOS",
                      auditDocument: "docs/app-audits/com-anthropic-aibo-macOS.md",
                      reason: "The 1.261210 bundle has no SUPublicEDKey and the ZIP enclosure has no EdDSA signature. The app is Developer ID signed."),

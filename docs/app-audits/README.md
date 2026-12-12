@@ -284,6 +284,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] **Alfred** · `com.runningwithcrayons.Alfred` — P · ✓ src=Vendor
 - [x] **Shottr** · `cc.ffitch.shottr` — P · ✓ src=Vendor
 - [x] **The Unarchiver** · `com.macpaw.site.theunarchiver` — P · ✓ src=Vendor
+- [x] [**腾讯柠檬清理完整版**](com-tencent-Lemon.md) · `com.tencent.Lemon` — P C · 官方 DMG 与版本日志 · 2026-12-12
 - [x] [**CleanMyMac 5**](com-macpaw-CleanMyMac5.md) · `com.macpaw.CleanMyMac5` — P C (one-click zip) · ✓ src=Vendor · **厂商自己的 Sparkle 主机**（`updates.cleanmymac.com`；devmate 那份停在 5.3.1，不能用）· 一键 5.7.2 → 5.7.3 真机 ✓（未运行 / 运行中两轮）· changelog 结构化 ✓（what's-new 页，`<li>` 优先、`<p>` 兜底）· 2026-11-01
 - [x] [**Gemini 2**](com-macpaw-site-Gemini2.md) · `com.macpaw.site.Gemini2` — P (one-click zip, versionIsBuild) · ✓ src=Vendor · DevMate feed，最新一条把 build 写进 `sparkle:shortVersionString`（407）而包内是 2.10.2 → 比 build（406 → 407）· 一键 2.10.1 → 2.10.2 真机 ✓（未运行 / 运行中两轮）· changelog 无法结构化（acknowledged）· 2026-11-01
 - [x] [**Trim Enabler**](org-cindori-TrimEnabler4.md) · `org.cindori.TrimEnabler4` — P (one-click zip) · ✓ src=Vendor · DevMate feed，产品冻结在 4.3.6，x86_64 only · changelog 网页（无法结构化）· 2026-10-12
@@ -559,6 +560,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
+- [x] [**CleanMyMac X 中国版**](com-macpaw-zh-CleanMyMac4.md) · `com.macpaw.zh.CleanMyMac4` — S · 补足中国版更新源、结构化日志与整包夜扫 · 2026-12-12
+- [x] [**网易有道翻译**](com-youdao-YoudaoDict.md) · `com.youdao.YoudaoDict` — S · 官方 DMG 夜扫 · 2026-12-12
 - [x] [**Claude Duet**](com-anthropic-aibo-macOS.md) · `com.anthropic.aibo.macOS` — S · 夜扫检查正式版 Sparkle feed 及 ZIP 内应用的 Developer ID 签名 · 2026-12-11
 - [x] [**AdGuard**](com-adguard-mac-adguard.md) · `com.adguard.mac.adguard` — S+C · 三轨 Sparkle 与签名下载、macOS Installer 交接及历史 feed 监控 · 2026-12-10
 - [x] [**Core Tunnel**](io-coressh-tunnel-direct.md) · `io.coressh.tunnel-direct` — S · 官网正式版与夜间安装包监控 · 2026-12-12

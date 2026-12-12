@@ -562,6 +562,12 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**FineTune**](com-finetuneapp-FineTune.md) · `com.finetuneapp.FineTune` — S+C · 官网正式版与早期副本换包及结构化日志经 VM 验证 · 2026-12-10
 
 - [x] [**Crisp**](com-crisp-app.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**SubEthaEdit**](de-codingmonkeys-SubEthaEdit-MacFULL.md) · `de.codingmonkeys.SubEthaEdit.MacFULL` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**ProcessSpy**](com-itone-ProcessSpy.md) · `com.itone.ProcessSpy` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Tungsten Edge**](com-caye-macosdockcc-v2.md) · `com.caye.macosdockcc.v2` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Sloth**](org-sveinbjorn-Sloth.md) · `org.sveinbjorn.Sloth` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**CodeRunner**](com-krill-CodeRunner.md) · `com.krill.CodeRunner` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Mole**](com-tw93-MoleApp.md) · `com.tw93.MoleApp` — S · 官网正式版与夜间安装包监控 · 2026-12-12
 - [x] [**Hyperkey**](com-knollsoft-Hyperkey.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
 - [x] [**Reminders MenuBar**](br-com-damascenorafael-reminders-menubar.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
 - [x] [**MiaoYan**](com-tw93-miaoyan.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10

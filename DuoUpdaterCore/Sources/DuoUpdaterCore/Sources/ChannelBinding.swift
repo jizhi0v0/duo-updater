@@ -184,6 +184,7 @@ public enum ChannelBinding {
         com_jinghaoshe_qspace_pro.bundleID,
         com_depthpicture_PixPin.bundleID.lowercased(),
         EasydictChannel.bundleID.lowercased(),
+        com_runjuu_Input_Source_Pro.bundleID.lowercased(),
         com_ethanbills_DockDoor.bundleID.lowercased(),
         org_m0k_transmission.bundleID,
         com_omnigroup_OmniDiskSweeper.bundleID.lowercased(),
@@ -483,6 +484,7 @@ public enum ChannelBinding {
                 || id == com_github_wox.bundleID || id == dev_recordly_app.bundleID
                 || id == com_depthpicture_PixPin.bundleID.lowercased()
                 || id == EasydictChannel.bundleID.lowercased()
+                || id == com_runjuu_Input_Source_Pro.bundleID.lowercased()
                 || id == com_ethanbills_DockDoor.bundleID.lowercased()
                 || id == LinearMouseChannel.bundleID.lowercased()
                 || id == org_m0k_transmission.bundleID {
@@ -599,6 +601,10 @@ public enum ChannelBinding {
             return { _, _ in com_depthpicture_PixPin.resolveCurrent() }
         case EasydictChannel.bundleID.lowercased():
             return { _, _ in EasydictChannel.resolveCurrent() }
+        case com_runjuu_Input_Source_Pro.bundleID.lowercased():
+            return { _, strings in
+                com_runjuu_Input_Source_Pro.resolveCurrent(bundleStrings: strings)
+            }
         case com_ethanbills_DockDoor.bundleID.lowercased():
             return { _, strings in com_ethanbills_DockDoor.resolveCurrent(
                 installedVersion: strings["CFBundleShortVersionString"]) }
@@ -757,6 +763,8 @@ public enum ChannelBinding {
         (IINAChannel.bundleID, IINAChannel.resolve(receiveBeta: true)),
         (EasydictChannel.bundleID, EasydictChannel.resolve(includeBeta: false)),
         (EasydictChannel.bundleID, EasydictChannel.resolve(includeBeta: true)),
+        (com_runjuu_Input_Source_Pro.bundleID, com_runjuu_Input_Source_Pro.resolve(bundleStrings: ["ISPReleaseChannel": "stable"], preference: false)),
+        (com_runjuu_Input_Source_Pro.bundleID, com_runjuu_Input_Source_Pro.resolve(bundleStrings: ["ISPReleaseChannel": "stable"], preference: true)),
         (com_ethanbills_DockDoor.bundleID, com_ethanbills_DockDoor.resolve { "stable" }),
         (com_ethanbills_DockDoor.bundleID, com_ethanbills_DockDoor.resolve { "beta" }),
         (org_m0k_transmission.bundleID, org_m0k_transmission.resolve(declaredFeed: org_m0k_transmission.legacyFeed) { false }),

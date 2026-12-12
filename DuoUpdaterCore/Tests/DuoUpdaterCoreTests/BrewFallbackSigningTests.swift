@@ -130,6 +130,7 @@ import Testing
     @Test(arguments: [
         ("athas", AthasChannel.bundleID, "Vendor"),
         ("pixpin", com_depthpicture_PixPin.bundleID, "Vendor"),
+        ("input-source-pro", com_runjuu_Input_Source_Pro.bundleID, "Sparkle"),
         ("easydict", EasydictChannel.bundleID, "Sparkle"),
         ("linearmouse", LinearMouseChannel.bundleID, "Sparkle"),
         ("transmission", org_m0k_transmission.bundleID, "Sparkle"),

@@ -345,10 +345,11 @@ import Testing
         #expect(AuditedUpdateFeeds.uncoveredTracks.contains { $0.id == "org.sil.ukelele:beta" })
     }
 
-    @Test func medisUsesTheDeclaredFeedBeforeAndAfterEdDSAAdoption() throws {
-        let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == "li.zihua.medis2" }
+    @Test(arguments: ["li.zihua.medis2", "com.mowglii.ItsycalApp"])
+    func legacyCopiesUseTheCurrentFeedWithoutInheritingItsKey(_ bundleID: String) throws {
+        let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == bundleID }
         #expect(Set(entries.map(\.recipeID)) == [
-            "sparkle:li.zihua.medis2:stable", "sparkle:li.zihua.medis2:stable:legacy-no-key",
+            "sparkle:\(bundleID):stable", "sparkle:\(bundleID):stable:legacy-no-key",
         ])
         let current = try #require(entries.first { $0.copyGroup == nil })
         let legacy = try #require(entries.first { $0.copyGroup == "legacy-no-key" })

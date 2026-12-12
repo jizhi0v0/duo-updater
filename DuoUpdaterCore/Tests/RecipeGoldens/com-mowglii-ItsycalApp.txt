@@ -53,7 +53,11 @@ bindingProofs = Dictionary(count: 0)
 
 sparkleFeeds = Dictionary(count: 0)
 
-supersededFeeds = Dictionary(count: 0)
+supersededFeeds = Dictionary(count: 1)
+supersededFeeds["com.mowglii.itsycalapp"] = struct SparkleFeedCatalog.SupersededFeed
+supersededFeeds["com.mowglii.itsycalapp"].declared = URL("https://s3.amazonaws.com/itsycal/itsycal-apple-silicon.xml")
+supersededFeeds["com.mowglii.itsycalapp"].live = URL("https://s3.amazonaws.com/itsycal/itsycal.xml")
+supersededFeeds["com.mowglii.itsycalapp"].justification = .versionLag
 
 loginWalls = Dictionary(count: 0)
 

@@ -19,6 +19,9 @@ import Testing
 
     @Test func itsycalFollowsBothOSSpecificPages() throws {
         let recipe = try #require(ChangelogRecipeRegistry.recipes(forBundleID: "com.mowglii.ItsycalApp").first)
+        let retired = URL(string: "https://s3.amazonaws.com/itsycal/itsycal-apple-silicon.xml")!
+        #expect(SparkleFeedCatalog.replacement(
+            forBundleID: recipe.bundleID, declaredFeed: retired) == recipe.source)
         for suffix in ["", "-macos11"] {
             let page = URL(string: "https://itsycal.s3.amazonaws.com/releasenotes\(suffix).html")!
             #expect(recipe.acceptedFeedPage(page) == page)

@@ -6,6 +6,8 @@
 
 [旧版 2.15.1](<https://api.getmedis.com/medis/medis-2.15.1.zip>) 与 [新版 2.16.1](<https://api.getmedis.com/medis/medis-2.16.1.zip>) 使用相同的 Bundle ID `li.zihua.medis2`、Team `35DFNA47LC` 和 [Sparkle appcast](https://api.getmedis.com/medis/sparkle)。公开 feed 没有独立的测试频道标签。两包均为 Universal，最低 macOS 12。旧包只声明 feed，没有 SUPublicEDKey。新版添加了 EdDSA 公钥，不能把它当作旧包的信任锚。
 
+[初代 Medis 0.5.0](https://github.com/luin/medis/releases/tag/v0.5.0) 的 x64 ZIP 使用 `li.zihua.medis`。虚拟机解包检查确认没有代码签名和 Sparkle feed，生产来源链返回 unknown。[厂商说明](https://github.com/luin/medis#readme)将 Medis 2 作为独立重写的产品发布，提供官网和 App Store 的手动下载入口。旧包没有可延续的签名 Team，不能通过 Bundle ID 迁移自动替换，两个夜扫目标只覆盖官网 Medis 2。
+
 ## 实测
 
 Apple Silicon macOS 27.2 虚拟机中两个包都通过严格代码签名和 Gatekeeper 公证检查。`channel-verify` 通过 Sparkle 将 2.15.1（3127）识别为可升级至 2.16.1（3137），并判断新包已是最新。

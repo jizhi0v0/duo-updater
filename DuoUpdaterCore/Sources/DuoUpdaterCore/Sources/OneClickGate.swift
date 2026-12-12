@@ -428,7 +428,8 @@ public enum OneClickGateRegistry {
 /// Measured on GitKraken 12.6.0's real 299 MB asar (2026-10-16, debug build):
 /// about 60 ms to parse the header and read the entry, about 0.25 ms cached.
 enum AsarEntryReader {
-    /// Entries larger than this are not read: the gates look at small markers.
+    /// Cached gate metadata is small. A channel resolver reading an uncached
+    /// script can provide its own bound to read(_:inAsarAt:limit:).
     static let entryByteLimit: UInt64 = 64 * 1024
     /// Bound the metadata allocation as well as the entry itself. A normal
     /// Mattermost header is under 100 KB; large Electron apps have room here.
@@ -448,7 +449,7 @@ enum AsarEntryReader {
         return data ?? nil
     }
 
-    static func read(_ components: [String], inAsarAt url: URL) throws -> Data? {
+    static func read(_ components: [String], inAsarAt url: URL, limit: UInt64 = entryByteLimit) throws -> Data? {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         let fileSize = try handle.seekToEnd()
@@ -467,7 +468,7 @@ enum AsarEntryReader {
             node = child
         }
         guard node["unpacked"] as? Bool != true,
-              let size = (node["size"] as? NSNumber)?.uint64Value, size <= entryByteLimit,
+              let size = (node["size"] as? NSNumber)?.uint64Value, size <= limit,
               let offsetText = node["offset"] as? String, let offset = UInt64(offsetText)
         else { return nil }
         let bodyStart = 8 + headerPickleSize

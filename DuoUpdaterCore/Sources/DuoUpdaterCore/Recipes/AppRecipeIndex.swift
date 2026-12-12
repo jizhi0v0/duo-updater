@@ -459,6 +459,7 @@ public enum AppRecipeIndex {
         Jellyfin_Server.set,
         jp_plentycom_app_SteerMouse.set,
         jp_plentycom_CursorSense_app.set,
+        js_design.set,
         leits_MeetingBar.set,
         llc_turing_CrystalFetch.set,
         Mattermost_Desktop.set,

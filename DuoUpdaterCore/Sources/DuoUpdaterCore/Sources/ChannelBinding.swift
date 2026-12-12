@@ -490,6 +490,7 @@ public enum ChannelBinding {
                 || id == com_omnigroup_OmniDiskSweeper.bundleID.lowercased()
                 || id == com_oray_pgy_visitorent.bundleID
                 || id == com_github_wox.bundleID || id == dev_recordly_app.bundleID
+                || id == js_design.bundleID
                 || id == com_depthpicture_PixPin.bundleID.lowercased()
                 || id == EasydictChannel.bundleID.lowercased()
                 || id == com_runjuu_Input_Source_Pro.bundleID.lowercased()
@@ -688,6 +689,8 @@ public enum ChannelBinding {
             return { _, strings in
                 com_microsoft_freehand.resolveChannel(bundleURL: bundleURL, installedVersion: strings["CFBundleShortVersionString"])
             }
+        case js_design.bundleID:
+            return { _, _ in js_design.resolve(bundleURL: bundleURL) }
         case AdGuardChannel.bundleID.lowercased():
             return { _, strings in AdGuardChannel.resolve(bundleStrings: strings) }
         case com_quark_desktop.bundleID:

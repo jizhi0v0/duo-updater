@@ -81,6 +81,8 @@ public enum StructuredChangelogDecoder {
             return decodeTraeDocsChangelog(body, maxEntries: maxEntries)
         case .longbridgeDesktopManifest:
             return decodeLongbridgeDesktopManifest(body)
+        case .bageshuoChangelog:
+            return com_bageshuo.decodeChangelog(body, maxEntries: maxEntries)
         case .maestroReleases:
             // Highest version first, then the cap: the RC track is offered the
             // highest version (`.highestVersion`), and the pane opens on entry 0.

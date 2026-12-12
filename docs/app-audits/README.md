@@ -541,7 +541,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
-- [x] [**CleanMyMac X 中国版**](com-macpaw-zh-CleanMyMac4.md) · `com.macpaw.zh.CleanMyMac4` — S · 补足中国版更新源与整包夜扫 · 2026-12-12
+- [x] [**CleanMyMac X 中国版**](com-macpaw-zh-CleanMyMac4.md) · `com.macpaw.zh.CleanMyMac4` — S · 补足中国版更新源、结构化日志与整包夜扫 · 2026-12-12
 - [x] [**网易有道翻译**](com-youdao-YoudaoDict.md) · `com.youdao.YoudaoDict` — S · 官方 DMG 夜扫 · 2026-12-12
 - [x] [**Claude Duet**](com-anthropic-aibo-macOS.md) · `com.anthropic.aibo.macOS` — S · 夜扫检查正式版 Sparkle feed 及 ZIP 内应用的 Developer ID 签名 · 2026-12-11
 - [x] [**AdGuard**](com-adguard-mac-adguard.md) · `com.adguard.mac.adguard` — S+C · 三轨 Sparkle 与签名下载、macOS Installer 交接及历史 feed 监控 · 2026-12-10

@@ -14,12 +14,14 @@
 
 ## Changelog
 
-DevMate 的 releaseNotesLink 指向每个构建各自的网页。当前中文页分段介绍产品功能，未提供可按版本整理的改动列表，保留网页展示。
+跟随 DevMate 的 releaseNotesLink 读取对应构建的累计历史。[4.15.15 中文页](https://updates.devmate.com/releasenotes/41515.0.2611111726/zh-Hans/com.macpaw.zh.CleanMyMac4.html) 和[默认页](https://updates.devmate.com/releasenotes/41515.0.2611111726/com.macpaw.zh.CleanMyMac4.html) 都以 4.15.15 的修复记录开头，其后是 4.15.14 等旧版。按页面中的产品版本分组，保留分类标题、列表和早期版本的段落，排除页尾介绍及通往其他产品版本的链接。
 
 ## 夜扫覆盖
 
-`feed:com.macpaw.zh.cleanmymac4` 检查目录地址。整包检查解析直装版本并验证归档，结果为 `install:sparkle:com.macpaw.zh.CleanMyMac4:stable`。
+`feed:com.macpaw.zh.cleanmymac4` 检查目录地址，`changelog:com.macpaw.zh.CleanMyMac4:-` 检查结构化日志。整包检查解析直装版本并验证归档，结果为 `install:sparkle:com.macpaw.zh.CleanMyMac4:stable`。
 
 4.15.14 无 SUPublicEDKey，单列 `install:sparkle:com.macpaw.zh.CleanMyMac4:stable:legacy-no-key`。4.15.15 带有公钥，当前清单的 ZIP 缺少对应的 EdDSA 签名，有公钥的检查报签名警告。保留该项监控，不能据此推断带公钥的 4.15.15 能无缝升级至未来版本。
 
 VM 使用签名 Release CLI 在应用关闭和运行时分别从 4.15.14 原位升级至 4.15.15。两次均生成备份、严格验签及公证通过，更新后显示最新。运行中换包后由 duo restart 重启成功。
+
+补充日志解析后，VM 用官网 DMG 复检，面板显示 40 个版本，4.15.15 的「修复了」下有 1 条记录。

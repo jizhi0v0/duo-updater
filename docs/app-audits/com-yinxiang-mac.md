@@ -21,3 +21,5 @@
 ## 真包验证
 
 Apple Silicon macOS 27.2 VM 解压 9.8.8 ZIP，签名严格验证与公证通过。`channel-verify <应用> --expect stable` 命中 Sparkle，显示已是最新版。改动前日志面板显示网页。
+
+同一包接入后显示 40 个版本，最新 9.8.8 含「【会议录音全新上线】」标题和三条内容。VM 实跑 `changelog:com.yinxiang.Mac:-` 与上述安装包检查，完整读取 223,366,235 字节的 ZIP，均无告警。

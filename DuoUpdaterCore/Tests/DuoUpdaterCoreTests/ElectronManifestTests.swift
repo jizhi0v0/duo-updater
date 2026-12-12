@@ -432,6 +432,9 @@ import Foundation
 @Test func theInstallerKindComesFromTheChosenArtifact() {
     #expect(ElectronManifestSource.kind(of: "Notion-arm64-7.31.3.zip") == .zip)
     #expect(ElectronManifestSource.kind(of: "Canva-1.124.1-universal.dmg") == .dmg)
+    #expect(ElectronManifestSource.kind(of: "ting_en.zip?v=1796954212542") == .zip)
+    #expect(ElectronManifestSource.kind(of: "App.dmg?mirror=App.zip") == .dmg)
+    #expect(ElectronManifestSource.kind(of: "manifest.yml?next=App.zip") == nil)
     #expect(ElectronManifestSource.kind(of: nil) == nil)
     #expect(ElectronManifestSource.kind(of: "manifest.yml") == nil)
 }
@@ -859,6 +862,24 @@ struct ElectronManifestSourceTests {
         let entry = try #require(await RecipeHealth.shared.snapshot().first { $0.id == bundleID })
         #expect(entry.isHealthy == false)
         #expect(entry.lastMissDetail?.hasPrefix("manifest fetch failed:") == true)
+    }
+
+    @Test func tingRetainsThePublishedQueryAndChecksumWhileRefreshingTheArchive() async throws {
+        let domain = "https://static.frdic.com/pkg/ting_en"
+        FixtureProtocol.requestedURLs = []
+        FixtureProtocol.routes = [
+            "\(domain)/latest-mac.yml": .init(status: 200, body: """
+                version: 26.11.2
+                path: ting_en.zip?v=1796954212542
+                sha512: K6eau1e5+xE9Skz5TEzcsR5ptmoNnUtNCVG2NAI4+iAWBFN2a3teGFnXcdmwEB7tZHD5/+CWjgDd/SS+yql+LA==
+                """, transportFailure: false),
+        ]
+        let remote = try #require(await ElectronManifestSource(
+            session: fixtureSession()).latestVersion(
+                for: electronApp(bundleID: "com.eusoft.ting.en", domain: domain)))
+        #expect(remote.vendorInstallerKind == .zip)
+        #expect(remote.downloadURL?.absoluteString == "\(domain)/ting_en.zip?v=1796954212542&noCache=26.11.2")
+        #expect(remote.expectedSHA512 == "K6eau1e5+xE9Skz5TEzcsR5ptmoNnUtNCVG2NAI4+iAWBFN2a3teGFnXcdmwEB7tZHD5/+CWjgDd/SS+yql+LA==")
     }
 
     @Test func aFilesEntryMissingItsChecksumWithholdsAllThreeFields() async throws {

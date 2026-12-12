@@ -340,10 +340,12 @@ private let deepSeekHarnessVersionPattern =
         }
     }
 
-    @Test func channelOutageDoesNotFallThroughToTheLegacyFile() async throws {
-        let url = Self.artifactURL("0.2.2-alpha.4", host: "down")
-        ArtifactServer.serve(url.replacingOccurrences(of: "/bin/", with: "/bin/develop/"), status: 503)
-        let outcome = try await Self.probe(["0.2.2-alpha.4"], host: "down")
+    @Test(arguments: [403, 408, 503])
+    func channelOutageDoesNotFallThroughToTheLegacyFile(status: Int) async throws {
+        let host = "down-\(status)"
+        let url = Self.artifactURL("0.2.2-alpha.4", host: host)
+        ArtifactServer.serve(url.replacingOccurrences(of: "/bin/", with: "/bin/develop/"), status: status)
+        let outcome = try await Self.probe(["0.2.2-alpha.4"], host: host)
         #expect(outcome.remote?.vendorInstallerKind == nil)
         #expect(outcome.warnings.contains { if case .installURLTransient = $0 { true } else { false } })
     }

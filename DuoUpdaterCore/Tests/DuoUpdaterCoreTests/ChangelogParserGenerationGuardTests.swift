@@ -142,8 +142,9 @@ import Foundation
     /// 28 (current TaskPaper and Little Snitch notes) moves neither fixture.
     /// 29 (PPSSPP's single-release articles) moves neither fixture. Pinned by
     /// detailedNotesUseTheReleaseTitleWithoutPatchHeadings.
+    /// 30 (Diri Odin tags) moves neither fixture. See diriChangelogMatchesBothMacGenerations.
     @Test func pinnedGeneration() {
-        #expect(Changelog.parserGeneration == 29)
+        #expect(Changelog.parserGeneration == 30)
     }
 
     /// Stable (v4.3.6, bulleted): exercises `skipSections` — the `### Included

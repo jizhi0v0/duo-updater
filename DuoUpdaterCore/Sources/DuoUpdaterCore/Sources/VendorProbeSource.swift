@@ -940,28 +940,28 @@ public struct VendorProbeSource: UpdateSource {
             var lastGone: (reachability: InstallURLReachability, host: String?)?
             var stop: (reachability: InstallURLReachability, host: String?)?
             for candidate in candidates.prefix(Self.publishedWalkLimit) {
-                guard var plan = try? await resolveInstall(spec, body: scope, version: candidate)
+                guard let plan = try? await resolveInstall(spec, body: scope, version: candidate)
                 else { continue }
-                var reachability: InstallURLReachability
+                var urls = [plan.url]
                 if recipe.bundleID == "com.deepseek.dsh" {
-                    let channelURL = com_deepseek_dsh.channelArtifact(plan.url, version: candidate)
-                    reachability = await installURLReachability(channelURL, spec: spec)
-                    if case .gone = reachability {
-                        reachability = await installURLReachability(plan.url, spec: spec)
-                    } else {
-                        plan.url = channelURL
-                    }
-                } else {
-                    reachability = await installURLReachability(plan.url, spec: spec)
+                    urls.insert(com_deepseek_dsh.channelArtifact(plan.url, version: candidate), at: 0)
                 }
-                switch reachability {
-                case .ok:
-                    chosen = candidate
-                    publishedPlan = plan
-                case .gone:
-                    lastGone = (reachability, plan.url.host)
-                case .transient, .authorizationFailed:
-                    stop = (reachability, plan.url.host)
+                for url in urls {
+                    let reachability = await installURLReachability(url, spec: spec)
+                    switch reachability {
+                    case .ok:
+                        chosen = candidate
+                        publishedPlan = (url, plan.checksum)
+                    case .gone(status: 404), .gone(status: 410):
+                        lastGone = (reachability, url.host)
+                        continue
+                    case .gone(let status):
+                        // A refused ranged GET does not establish that a build is missing.
+                        stop = (.transient(status: status), url.host)
+                    case .transient, .authorizationFailed:
+                        stop = (reachability, url.host)
+                    }
+                    break
                 }
                 if chosen != nil || stop != nil { break }
             }

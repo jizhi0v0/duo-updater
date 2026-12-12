@@ -102,6 +102,15 @@ struct OneClickGateTests {
         #expect(OneClickGateRegistry.mutablePathRefusal(for: relocated, offering: nil) != nil)
     }
 
+    @Test func clashPartyInstallerLeavesRenamedAndRelocatedCopiesAlone() {
+        for path in ["/Applications/Mihomo Party.app", "/Users/example/Applications/Clash Party.app",
+                     "/Applications/Clash Party.app"] {
+            let copy = app("party.mihomo.app", "2.0.4", at: URL(fileURLWithPath: path))
+            let permitted = OneClickGateRegistry.withholding(copy, offering: nil) == nil
+            #expect(permitted == (path == "/Applications/Clash Party.app"))
+        }
+    }
+
     private func gitKraken(_ edition: String) throws -> InstalledApp {
         app("com.axosoft.gitkraken", "12.5.0", at: try bundle([
             "src/main/static/clientType.js": "// auto-generated\nmodule.exports = '\(edition)';\n",
@@ -138,7 +147,7 @@ struct OneClickGateTests {
                 "co.zeit.hyper", "com.bilingify.readest", "io.masscode.app", "netdcy.FlowVision", "org.ferdium.ferdium-app", "io.museeks.app", "com.rambox",
                 "com.mucommander.muCommander", "com.bitwarden.desktop", "net.xmind.vana.app", "studio.fireball.OneSwitch",
                 "com.panic.Transmit", "com.jinghaoshe.qspace.pro", "com.github.wox", "com.alibaba.DingTalkMac",
-                "com.syntevo.smartgit", "org.godotengine.godot"])
+                "com.syntevo.smartgit", "org.godotengine.godot", "party.mihomo.app"])
     }
 
     @Test func woxPortableDataKeepsOneClickOffEvenWhenItAppearsDuringDownload() throws {

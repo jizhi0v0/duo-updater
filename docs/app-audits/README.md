@@ -177,6 +177,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 - [x] [**SimpleMind Pro**](com-modelmakertools-simplemindosx.md) · `com.modelmakertools.simplemindosx` — P+C · 官网正式版构建号检测、公证 DMG 与结构化日志 · 2026-12-10
 
+- [x] [**Apipost 8**](com-apipost-apipost-fe-desctop-cn-8-x.md) · 官网 Apple 芯片版检测、DMG 和分组日志 · 2026-12-12
+- [x] [**uTools**](org-yuanli-utools.md) · 官网 Apple 芯片版检测、DMG 和结构化日志 · 2026-12-12
 - [x] [**SmartGit**](com-syntevo-smartgit.md) · `com.syntevo.smartgit` — P C，26.2 同系列正式补丁，官网含 Git 的 ARM64 副本可一键。
 - [x] [**OnyX**](com-titanium-OnyX.md) · `com.titanium.OnyX` — P C，官网正式包按 macOS 大版本分流，当前系统系列有结构化日志。
 

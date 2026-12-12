@@ -181,15 +181,34 @@ struct ManagedStopTests {
     @Test func aDescendantInAGroupOfItsOwnIsStoppedAndWaitedFor() async throws {
         let root = try scratch()
         defer { try? FileManager.default.removeItem(atPath: root) }
-        try write(root + "/grandchild.pl", """
+        // sh can defer its INT trap until a foreground sleep exits, past the
+        // runner's give-up deadline. Wait in-process and fork only after INT.
+        let script = """
             use Time::HiRes qw(time);
-            $SIG{INT} = 'DEFAULT'; setpgrp(0, 0);
-            open(P, '>\(root)/pid'); print P $$; close P;
-            my $until = time + 600;
-            while (-d '\(root)' && time < $until) { select(undef, undef, undef, 0.05); }
-            """)
-        let script = "trap 'perl \(root)/grandchild.pl & sleep 0.3; exit 130' INT; touch \(root)/started; sleep 30"
-        let command = CLIToolCommand(executable: "/bin/sh", arguments: ["-c", script], pathPrefix: nil)
+            my $root = shift;
+            my $stopped = 0;
+            $SIG{INT} = sub { $stopped = 1 };
+            open(my $ready, '>', "$root/started") or die $!;
+            close $ready;
+            my $until = time + 30;
+            while (!$stopped && time < $until) { select(undef, undef, undef, 0.05); }
+            exit 1 unless $stopped;
+            # The runner drains output before checking for late groups.
+            close STDOUT;
+            close STDERR;
+            my $pid = fork();
+            die $! unless defined $pid;
+            exit 130 if $pid;
+            $stopped = 0;
+            setpgrp(0, 0) or die $!;
+            $until = time + 600;
+            while (!$stopped && -d $root && time < $until) { select(undef, undef, undef, 0.05); }
+            exit 1 unless $stopped;
+            open(my $file, '>', "$root/pid") or die $!;
+            print $file $$;
+            close $file;
+            """
+        let command = CLIToolCommand(executable: "/usr/bin/perl", arguments: ["-e", script, root], pathPrefix: nil)
         let task = Task {
             await ManagedProvider.stoppableRunner(termAfter: .seconds(600), killAfter: .seconds(600), giveUpAfter: .seconds(20))(
                 command, ["PATH": "/usr/bin:/bin"], URL(fileURLWithPath: "/"),
@@ -199,8 +218,6 @@ struct ManagedStopTests {
             // cancel-ok: test polling for the child's start
             try? await Task.sleep(for: .milliseconds(20))
         }
-        // cancel-ok: let the tracker list the child before the stop
-        try? await Task.sleep(for: .milliseconds(200))
         task.cancel()
         let result = await task.value
         #expect(result.stopped)

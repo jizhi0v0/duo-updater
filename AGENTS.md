@@ -7,6 +7,15 @@ Start from what people can now do or what problem they will stop seeing. Combine
 related commits into one user-facing change, then translate the curated entries
 with the same categories and bullets. The publish script supplies the release date.
 
+## Implementation
+
+Define the observable result and the existing behavior to preserve. Choose
+[checks](REVIEW.md) that address the risks of this change. If a check fails,
+try another approach. Ask before changing the acceptance criteria and report
+any verification that still needs a real machine.
+
+See the [workflow guide](bench/workflows/) for examples and optional model choices.
+
 ## Code Review Rules
 
 - Nightly scan state needs no code review: only owner-authored, same-repository

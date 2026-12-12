@@ -639,7 +639,11 @@ public enum ChangelogService {
         // come from a recipe, from a link scraped off an index page, or from a
         // template, and the app has no ATS exception to catch what it names.
         guard ChangelogURLPolicy.isDisplayable(url) else { return (nil, nil) }
-        var request = URLRequest(url: url)
+        // Notes embedded in an Electron manifest need the same CDN refresh
+        // as the version check. Ting otherwise served 26.9.1 for 26.11.2.
+        let requestURL = url.lastPathComponent == "latest-mac.yml"
+            ? ElectronUpdateConfig.noCacheURL(for: url) : url
+        var request = URLRequest(url: requestURL)
         request.timeoutInterval = 15
         // Same reason as a version feed: a changelog *index* page gains its newest
         // entry in place, so a cached copy held "fresh" silently hides the release

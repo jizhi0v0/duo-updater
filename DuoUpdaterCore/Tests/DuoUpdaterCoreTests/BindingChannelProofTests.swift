@@ -26,6 +26,7 @@ import Foundation
         #expect(needing == Set([
             ChannelProofKey("com.DanPristupov.Fork", .beta),
             ChannelProofKey("com.nssurge.surge-mac", .beta),
+            ChannelProofKey("com.runjuu.Input-Source-Pro", .beta),
             ChannelProofKey("com.tinyapp.tableplus", .beta),
             ChannelProofKey("com.colliderli.iina", .beta),
             ChannelProofKey("com.flyingmeat.Acorn8", .beta),

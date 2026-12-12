@@ -227,6 +227,20 @@ import Testing
         #expect(trackGapIDs.count == Set(trackGapIDs).count)
     }
 
+    @Test func inputSourceProTracksUseSeparateAppcasts() throws {
+        let bundleID = "com.runjuu.Input-Source-Pro"
+        #expect(Set(InstallVerify.auditedTargets(only: [bundleID]).map(\.recipeID)) == [
+            "sparkle:com.runjuu.Input-Source-Pro:stable",
+            "sparkle:com.runjuu.Input-Source-Pro:beta",
+        ])
+        for track in ["stable", "beta"] {
+            let details = try #require(entry(bundleID, trackID: track).flatMap(sparkleDetails))
+            #expect(details.feed.absoluteString == "https://inputsource.pro/\(track)/appcast.xml")
+            #expect(details.channelNames.isEmpty)
+            #expect(details.publicKey == "oVx6o5OjVhhAmgHLxajfyBWZL+aU0C27ncWAaDl1nXI=")
+        }
+    }
+
     @Test func dockDoorUsesTheSameSignedFeedForBothPreferences() throws {
         let bundleID = "com.ethanbills.DockDoor"
         let targets = InstallVerify.auditedTargets(only: [bundleID])
@@ -343,6 +357,19 @@ import Testing
         #expect(details.feed == SparkleFeedCatalog.feed(forBundleID: stable.bundleID))
         #expect(details.publicKey == "akGj2v0tJZhSIxt8IgV4Xx5lr7paN6sIshhWKJLPkVw=")
         #expect(AuditedUpdateFeeds.uncoveredTracks.contains { $0.id == "org.sil.ukelele:beta" })
+    }
+
+    @Test(arguments: ["li.zihua.medis2", "com.mowglii.ItsycalApp"])
+    func legacyCopiesUseTheCurrentFeedWithoutInheritingItsKey(_ bundleID: String) throws {
+        let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == bundleID }
+        #expect(Set(entries.map(\.recipeID)) == [
+            "sparkle:\(bundleID):stable", "sparkle:\(bundleID):stable:legacy-no-key",
+        ])
+        let current = try #require(entries.first { $0.copyGroup == nil })
+        let legacy = try #require(entries.first { $0.copyGroup == "legacy-no-key" })
+        #expect(legacy.app.sparkleFeedURL == current.app.sparkleFeedURL)
+        #expect(current.app.sparkleEdPublicKey != nil && current.usesRecordedSparkleKey)
+        #expect(legacy.app.sparkleEdPublicKey == nil && !legacy.usesRecordedSparkleKey)
     }
 
     @Test func magicQuitInventoryKeepsLegacyAndEd25519TrustSeparate() throws {

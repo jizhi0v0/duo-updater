@@ -309,6 +309,7 @@ public struct BrewFallbackPolicy: Sendable, Equatable {
         let bundleID = app.bundleID?.lowercased()
         return (cask == "athas" && bundleID == AthasChannel.bundleID)
             || (cask == "pixpin" && bundleID == com_depthpicture_PixPin.bundleID.lowercased())
+            || (cask == "input-source-pro" && bundleID == com_runjuu_Input_Source_Pro.bundleID.lowercased())
             || (cask == "easydict" && bundleID == EasydictChannel.bundleID.lowercased())
             || (cask == "linearmouse" && bundleID == LinearMouseChannel.bundleID.lowercased())
             || (cask == "transmission" && bundleID == org_m0k_transmission.bundleID)

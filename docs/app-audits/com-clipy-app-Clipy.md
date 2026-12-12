@@ -20,4 +20,6 @@ Homebrew 托管副本沿用既有来源优先级。
 
 ## 夜扫覆盖
 
-版本和整包检查分别使用 `sparkle:com.clipy-app.Clipy:stable` 和 `install:sparkle:com.clipy-app.Clipy:stable`。
+整包夜扫解析清单版本并验证归档，结果为 `install:sparkle:com.clipy-app.Clipy:stable`。
+
+1.2.1 没有 EdDSA 公钥。此版使用 SUPublicDSAKeyFile。对应的整包检查为 `install:sparkle:com.clipy-app.Clipy:stable:legacy-no-key`。

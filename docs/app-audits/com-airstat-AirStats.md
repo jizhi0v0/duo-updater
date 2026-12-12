@@ -24,4 +24,6 @@ Sparkle 内联发布说明。实测 3 个版本，1.7 含 14 条。保留「New�
 
 ## 夜扫覆盖
 
-版本和整包检查分别使用 `sparkle:com.airstat.AirStats:stable` 和 `install:sparkle:com.airstat.AirStats:stable`。
+整包夜扫解析清单版本并验证归档，结果为 `install:sparkle:com.airstat.AirStats:stable`。
+
+缺失声明时使用的清单地址由 `feed:com.airstat.airstats` 单独检查。

@@ -24,4 +24,6 @@ GitHub 正式发布说明。实测 39 个版本，3.28.4 含 1 条。本版无�
 
 ## 夜扫覆盖
 
-版本和整包检查分别使用 `sparkle:com.zenangst.Keyboard-Cowboy:stable` 和 `install:sparkle:com.zenangst.Keyboard-Cowboy:stable`。另由 `changelog:com.zenangst.Keyboard-Cowboy:stable` 检查日志。
+整包夜扫解析清单版本并验证归档，结果为 `install:sparkle:com.zenangst.Keyboard-Cowboy:stable`。另由 `changelog:com.zenangst.Keyboard-Cowboy:stable` 检查日志。
+
+缺失声明时使用的清单地址由 `feed:com.zenangst.keyboard-cowboy` 单独检查。

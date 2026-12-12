@@ -20,4 +20,4 @@ GitHub 正式发布说明。实测 9 个版本，1.4.2 含 5 条。保留「Fixe
 
 ## 夜扫覆盖
 
-版本和整包检查分别使用 `sparkle:dev.aerolite.Applite:stable` 和 `install:sparkle:dev.aerolite.Applite:stable`。另由 `changelog:dev.aerolite.Applite:stable` 检查日志。
+整包夜扫解析清单版本并验证归档，结果为 `install:sparkle:dev.aerolite.Applite:stable`。另由 `changelog:dev.aerolite.Applite:stable` 检查日志。

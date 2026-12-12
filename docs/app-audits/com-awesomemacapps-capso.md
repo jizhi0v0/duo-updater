@@ -24,4 +24,6 @@ GitHub 正式发布说明。实测 40 个版本，1.2.12 含 2 条。本版无�
 
 ## 夜扫覆盖
 
-版本和整包检查分别使用 `sparkle:com.awesomemacapps.capso:stable` 和 `install:sparkle:com.awesomemacapps.capso:stable`。另由 `changelog:com.awesomemacapps.capso:stable` 检查日志。
+整包夜扫解析清单版本并验证归档，结果为 `install:sparkle:com.awesomemacapps.capso:stable`。另由 `changelog:com.awesomemacapps.capso:stable` 检查日志。
+
+缺失声明时使用的清单地址由 `feed:com.awesomemacapps.capso` 单独检查。

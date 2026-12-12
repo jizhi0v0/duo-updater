@@ -17,5 +17,8 @@ enum com_peetzweg_opensidecar_mac {
                 bundleID: "sh.peet.opensidecar.mac",
                 owner: "peetzweg", repo: "opendisplay",
                 versionPattern: #"^v([0-9]+(?:\.[0-9]+){2})$"#),
+        ],
+        sparkleFeeds: [
+            "com.peetzweg.opensidecar.mac": URL(string: "https://opendisplay.app/appcast.xml")!,
         ])
 }

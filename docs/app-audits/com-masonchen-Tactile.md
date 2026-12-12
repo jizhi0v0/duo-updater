@@ -20,4 +20,6 @@ Sparkle 内联发布说明。实测 4 个版本，1.2.0 含 4 条。本版无独
 
 ## 夜扫覆盖
 
-版本和整包检查分别使用 `sparkle:com.masonchen.Tactile:stable` 和 `install:sparkle:com.masonchen.Tactile:stable`。
+整包夜扫解析清单版本并验证归档，结果为 `install:sparkle:com.masonchen.Tactile:stable`。
+
+1.0 是 Apple Development 签名，未通过 Gatekeeper，未启动。没有 EdDSA 公钥。对应的整包检查为 `install:sparkle:com.masonchen.Tactile:stable:legacy-no-key`。

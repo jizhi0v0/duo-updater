@@ -24,4 +24,8 @@ Homebrew 托管副本沿用既有来源优先级。
 
 ## 夜扫覆盖
 
-版本和整包检查分别使用 `sparkle:ai.calidalab.SiliconScope:stable` 和 `install:sparkle:ai.calidalab.SiliconScope:stable`。另由 `changelog:ai.calidalab.SiliconScope:stable` 检查日志。
+整包夜扫解析清单版本并验证归档，结果为 `install:sparkle:ai.calidalab.SiliconScope:stable`。另由 `changelog:ai.calidalab.SiliconScope:stable` 检查日志。
+
+WhisPlayInfo 1.0.2 没有 EdDSA 公钥。整包检查按目标包的 ID 验证归档，跨 ID 的实际替换另在 VM 验证。对应的整包检查为 `install:sparkle:ai.calidalab.SiliconScope:stable:legacy-no-key`。
+
+缺失声明时使用的清单地址由 `feed:ai.calidalab.whisplayinfo` 单独检查。

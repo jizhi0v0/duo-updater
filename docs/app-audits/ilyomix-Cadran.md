@@ -20,4 +20,4 @@ GitHub 正式发布说明。实测 35 个版本，2.0.3 含 2 条。本版无独
 
 ## 夜扫覆盖
 
-版本和整包检查分别使用 `sparkle:ilyomix.Cadran:stable` 和 `install:sparkle:ilyomix.Cadran:stable`。另由 `changelog:ilyomix.Cadran:stable` 检查日志。
+整包夜扫解析清单版本并验证归档，结果为 `install:sparkle:ilyomix.Cadran:stable`。另由 `changelog:ilyomix.Cadran:stable` 检查日志。

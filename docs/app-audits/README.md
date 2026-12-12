@@ -541,20 +541,6 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
-- [x] [**Applite**](dev-aerolite-Applite.md) · `dev.aerolite.Applite` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
-- [x] [**Cadran**](ilyomix-Cadran.md) · `ilyomix.Cadran` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
-- [x] [**Capso**](com-awesomemacapps-capso.md) · `com.awesomemacapps.capso` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
-- [x] [**Clipy**](com-clipy-app-Clipy.md) · `com.clipy-app.Clipy` — S · 正式版检测、整包夜扫与厂商迁移提示 · 2026-12-12
-- [x] [**Keyboard Cowboy**](com-zenangst-Keyboard-Cowboy.md) · `com.zenangst.Keyboard-Cowboy` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
-- [x] [**OpenDisplay**](com-peetzweg-opensidecar-mac.md) · `com.peetzweg.opensidecar.mac` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
-- [x] [**PortKiller**](com-portkiller-app.md) · `com.portkiller.app` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
-- [x] [**SiliconScope**](ai-calidalab-SiliconScope.md) · `ai.calidalab.SiliconScope` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
-- [x] [**AirStats**](com-airstat-AirStats.md) · `com.airstat.AirStats` — S · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
-- [x] [**KiwiDesk**](com-kiwicanopy-kiwidesk.md) · `com.kiwicanopy.kiwidesk` — S · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
-- [x] [**OhMyShot**](io-github-fzlzjerry-ohmyshot.md) · `io.github.fzlzjerry.ohmyshot` — S · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
-- [x] [**Peel**](com-tuguidragos-Peel.md) · `com.tuguidragos.Peel` — S · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
-- [x] [**Purge**](io-getpurge-app.md) · `io.getpurge.app` — S · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
-- [x] [**Tactile**](com-masonchen-Tactile.md) · `com.masonchen.Tactile` — S · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
 - [x] [**Claude Duet**](com-anthropic-aibo-macOS.md) · `com.anthropic.aibo.macOS` — S · 夜扫检查正式版 Sparkle feed 及 ZIP 内应用的 Developer ID 签名 · 2026-12-11
 - [x] [**AdGuard**](com-adguard-mac-adguard.md) · `com.adguard.mac.adguard` — S+C · 三轨 Sparkle 与签名下载、macOS Installer 交接及历史 feed 监控 · 2026-12-10
 - [x] [**OpenClip**](com-openclip-OpenClip.md) · `com.openclip.OpenClip` — S · 官方 appcast 和签名 ZIP · 2026-12-10
@@ -583,6 +569,20 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**迅雷**](com-xunlei-thunder.md) · `com.xunlei.Thunder` — S+C · 补全官网签名 appcast 与分版本 RSS 日志 · 2026-12-07
 - [x] [**Transmit 5**](com-panic-Transmit.md) · `com.panic.Transmit` — S+C · 官网正式版按产品参数读取 Sparkle feed，一键适用于 5.6+，逐版日志保留分节 · 2026-12-05
 
+- [x] [**Applite**](dev-aerolite-Applite.md) · `dev.aerolite.Applite` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
+- [x] [**Cadran**](ilyomix-Cadran.md) · `ilyomix.Cadran` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
+- [x] [**Capso**](com-awesomemacapps-capso.md) · `com.awesomemacapps.capso` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
+- [x] [**Clipy**](com-clipy-app-Clipy.md) · `com.clipy-app.Clipy` — S · 正式版检测、整包夜扫与厂商迁移提示 · 2026-12-12
+- [x] [**Keyboard Cowboy**](com-zenangst-Keyboard-Cowboy.md) · `com.zenangst.Keyboard-Cowboy` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
+- [x] [**OpenDisplay**](com-peetzweg-opensidecar-mac.md) · `com.peetzweg.opensidecar.mac` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
+- [x] [**PortKiller**](com-portkiller-app.md) · `com.portkiller.app` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
+- [x] [**SiliconScope**](ai-calidalab-SiliconScope.md) · `ai.calidalab.SiliconScope` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
+- [x] [**AirStats**](com-airstat-AirStats.md) · `com.airstat.AirStats` — S · 正式版检测与安装包夜扫 · 2026-12-12
+- [x] [**KiwiDesk**](com-kiwicanopy-kiwidesk.md) · `com.kiwicanopy.kiwidesk` — S · 正式版检测与安装包夜扫 · 2026-12-12
+- [x] [**OhMyShot**](io-github-fzlzjerry-ohmyshot.md) · `io.github.fzlzjerry.ohmyshot` — S · 正式版检测与安装包夜扫 · 2026-12-12
+- [x] [**Peel**](com-tuguidragos-Peel.md) · `com.tuguidragos.Peel` — S · 正式版检测与安装包夜扫 · 2026-12-12
+- [x] [**Purge**](io-getpurge-app.md) · `io.getpurge.app` — S · 正式版检测与安装包夜扫 · 2026-12-12
+- [x] [**Tactile**](com-masonchen-Tactile.md) · `com.masonchen.Tactile` — S · 正式版检测与安装包夜扫 · 2026-12-12
 - [x] [**Gifox 2**](com-gifox-gifox2.md) · `com.gifox.gifox2` — S+C · 官网正式 feed 与结构化发布记录 · 2026-11-29
 
 - [x] [**One Switch**](studio-fireball-OneSwitch.md) · `studio.fireball.OneSwitch` — S+B（官网正式版与显式开启的 Beta）+ C（所选版本和语言的发布页）· VM 一键升级 429 → 440 及主进程和 XPC 重启通过 · 1.x → 2.x 由厂商更新器处理 · 2026-11-28

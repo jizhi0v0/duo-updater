@@ -24,4 +24,6 @@ Sparkle 内联发布说明。实测 40 个版本，1.21.1 含 7 条。本版无�
 
 ## 夜扫覆盖
 
-版本和整包检查分别使用 `sparkle:io.getpurge.app:stable` 和 `install:sparkle:io.getpurge.app:stable`。
+整包夜扫解析清单版本并验证归档，结果为 `install:sparkle:io.getpurge.app:stable`。
+
+缺失声明时使用的清单地址由 `feed:io.getpurge.app` 单独检查。

@@ -561,6 +561,11 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Reminders MenuBar**](br-com-damascenorafael-reminders-menubar.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
 - [x] [**MiaoYan**](com-tw93-miaoyan.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
 - [x] [**Petrichor**](org-Petrichor.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**DevKnife**](com-solotuna-devknife.md) · `com.solotuna.devknife` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**DisplayBuddy**](com-sids-DisplayBuddy.md) · `com.sids.DisplayBuddy` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Zipic**](studio-5km-zipic.md) · `studio.5km.zipic` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**SideNotes**](com-apptorium-SideNotes-paddle.md) · `com.apptorium.SideNotes-paddle` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Dropzone**](com-aptonic-Dropzone4.md) · `com.aptonic.Dropzone4`、`com.aptonic.Dropzone5` — S · 两个大版本的官网正式版与夜间安装包监控 · 2026-12-12
 - [x] [**Spokenly**](app-spokenly.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
 
 - [x] [**Hammerspoon**](org-hammerspoon-Hammerspoon.md) · S+C · 官网 v1 正式版、结构化日志与夜间安装包监控 · 2026-12-10

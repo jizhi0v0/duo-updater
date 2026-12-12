@@ -15,7 +15,7 @@ import Testing
 @Suite(.serialized)
 struct RecipeHealthKeyTests {
 
-    /// Serves a well-formed but assetless `v1.0.0` release from every endpoint, so
+    /// Serves well-formed but assetless releases from every endpoint, so
     /// any rule pointed at it fetches fine and then fails to produce a version —
     /// either its tag pattern doesn't match or no release carries its macOS asset,
     /// both of which are shapes `RecipeHealth` records a miss for.
@@ -50,7 +50,10 @@ struct RecipeHealthKeyTests {
             } else if path.hasSuffix("/releases/latest") {
                 body = Self.release(tag: "v1.0.0")
             } else {
-                body = "[\(Self.release(tag: "v1.0.0"))]"
+                // Discovery needs a matching tag before it can exercise the
+                // health writer. Include bare versions and four-part builds.
+                let releases = ["v1.0.0", "1.0.0", "v1.0.0.1"].map { Self.release(tag: $0) }
+                body = "[" + releases.joined(separator: ",") + "]"
             }
             let response = HTTPURLResponse(
                 url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
@@ -200,6 +203,19 @@ struct RecipeHealthKeyTests {
             .filter { $0.value.count > 1 }
         #expect(!shared.isEmpty, "no slug is shared any more — this test has nothing to measure")
 
+        // Nagram checks the Mac asset on both endpoints during discovery.
+        // Supply it here so this test also works alone, with no health entry
+        // left by another suite.
+        let path = "/repos/NextAlone/Nagram-Qt/releases"
+        let tag = "v7.4.7.1-beta"
+        let name = "Nagram-7.4.7.1-beta-macos.zip"
+        let nagram = """
+        {"tag_name":"\(tag)","prerelease":true,"draft":false,
+         "assets":[{"name":"\(name)",
+                    "browser_download_url":"https://github.com/NextAlone/Nagram-Qt/releases/download/\(tag)/\(name)"}]}
+        """
+        EmptyReleasesProtocol.answering = [path: "[\(nagram)]", "\(path)/tags/\(tag)": nagram]
+        defer { EmptyReleasesProtocol.answering = [:] }
         for (slug, rules) in shared {
             for rule in rules {
                 _ = await source(rules: [rule]).resolveDiagnostic(rule)

@@ -154,6 +154,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**CapCut**](com-lemon-lvoverseas.md) · `com.lemon.lvoverseas` — P(stable/beta) B · 2 channels, shared ID + ChannelBinding（`joinBeta` 在容器外的 INI）· **全 channel 一键 ✓**（Team 22MMUN2RN5，两轨真实 dmg 挂载核对）· **两轨版本字段是反的**（beta 的 short=`9.3.4531` / version=`9.4.0-beta4`，故 beta `versionIsBuild:true`）· 同 id 有 MAS 副本（19.2.0），靠 `_MASReceipt` 分流 · 2026-08-27
 - [x] [**Termius**](com-termius-dmg-mac.md) · 三个独立 bundle id：`com.termius.mac`（MAS，`MacAppStoreSource` 通用覆盖，无 registry）/ `com.termius-dmg.mac`（官网 dmg，P stable，既有）/ `com.termius-beta.mac`（P beta，本次新增）— **全 channel 一键 ✓**（beta 用 universal dmg，Team 6KN952WR85）· stable 既有 recipe 的 arm64-only 一键是刻意的 arm64-pin（DuoUpdater 自身 arm64-only），不是 bug；`changelogURL` 404 已由 `34dea5eb` 同日修好（改指 `docs.termius.com/changelog`，2026-09-14 复测 200）· issue #91、#102 · 2026-08-27
 - [x] [**即时设计**](js-design.md) · `js.design` — P+B（正式版与 Beta 分轨，Apple 芯片和 Universal DMG） · 2026-12-12
+- [x] [**Clash Mi**](com-nebula-clashmi.md) · `com.nebula.clashmi` — G C · 正式与预览版，四段版本、分轨历史及 universal DMG · 2026-12-12
+- [x] [**v2rayN**](2dust-v2rayN.md) · `2dust.v2rayN` — G C · 正式与预览版，分轨检测和日志，DMG 内应用严格验签失败，仅检测 · 2026-12-12
 - [x] [**UTM**](com-utmapp-UTM.md) · `com.utmapp.UTM` — G(stable+beta，一键) C + MAS/TestFlight 通用托管 · 包内无 channel 标记；用观测版本的 exact GitHub release `prerelease` 位判轨（判"这份拷贝是什么"），候选则按 `max(装机大版本线, 最新正式版)` 取 —— **UTM 的预览是每条线的前半段、会转正，不是平行轨** · 双渠道 changelog 隔离，beta 侧含转正条目 · 真实 v5.0.5 DMG 签名/公证验证 ✓ · 2026-09-03
 - [x] [**Mac Mouse Fix**](com-nuebling-mac-mouse-fix.md) · `com.nuebling.mac-mouse-fix` — B(stable/beta) · 2 channels, shared ID + feed-swap ChannelBinding · **stable 端到端本机验证 ✓**（`channel-verify --check` 走生产 AppScanner→ChannelBinding→Sparkle，实时命中 stable feed，判定 up to date）· beta 侧 resolver 映射与真实 preview bundle 已核对，未在本机翻转该 app 自身的偏好文件 · 2026-09-12
 - [x] [**VimR**](com-qvacua-VimR.md) · `com.qvacua.VimR` — B(stable/snapshot) C · Sparkle 2 但**没有 `SUFeedURL`**，feed 由代码按 `UserDefaults["168"]["use-snapshot-update-channel"]` 在 `appcast.xml` / `appcast_snapshot.xml` 间切换 → feed-swap ChannelBinding（snapshot = `.preview`）· 真包 0.67.0/0.66.1/snapshot 20250715/0.34.0/0.9.0 同 id 同 Team 核对 ✓ · `channel-verify` stable 两包 ✓，snapshot 经临时偏好验证 ✓ · 一键（EdDSA + Team 闸，tar.bz2）端到端 ✓（2026-11-11，本机 0.66.1→0.67.0，未运行一轮） · changelog 走 GitHub releases（`tagPattern` 排除 `neovim-v…`/`snapshot/…`），厂商不写分节标题 · 2026-11-11
@@ -176,14 +178,20 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
+- [x] [**语雀**](com-yuque-app.md) · `com.yuque.app` — P · 官网正式版通用 DMG，排除旧系统下载链接 · 2026-12-12
+- [x] [**中国移动云盘**](com-cmic-mcloudformacosv2.md) · `com.cmic.mcloudForMacOSV2` — P · 官网 Mac 下载页的 Apple 芯片版 DMG · 2026-12-12
+
 - [x] [**SimpleMind Pro**](com-modelmakertools-simplemindosx.md) · `com.modelmakertools.simplemindosx` — P+C · 官网正式版构建号检测、公证 DMG 与结构化日志 · 2026-12-10
 
+- [x] [**Apipost 8**](com-apipost-apipost-fe-desctop-cn-8-x.md) · 官网 Apple 芯片版检测、DMG 和分组日志 · 2026-12-12
+- [x] [**uTools**](org-yuanli-utools.md) · 官网 Apple 芯片版检测、DMG 和结构化日志 · 2026-12-12
 - [x] [**网易叭哥说**](com-bageshuo.md) · `com.bageshuo` — P C，官网正式版检测、签名更新归档与 Mac 逐版日志。
 - [x] [**SmartGit**](com-syntevo-smartgit.md) · `com.syntevo.smartgit` — P C，26.2 同系列正式补丁，官网含 Git 的 ARM64 副本可一键。
 - [x] [**OnyX**](com-titanium-OnyX.md) · `com.titanium.OnyX` — P C，官网正式包按 macOS 大版本分流，当前系统系列有结构化日志。
 
 - [x] [**Foxmail for Mac（官网版）**](com-tencent-Foxmail.md) · `com.tencent.Foxmail` — P+C · 官网构建号检测、签名 DMG 一键升级与结构化日志 · 2026-12-08
 - [x] [**腾讯视频**](com-tencent-tenvideo.md) · 官网 DMG、构建号检测和当前版日志 · 2026-12-08
+- [x] [**喜马拉雅**](com-gemd-iting.md) · `com.gemd.iting` — P · 官网 Mac 客户端检测与 Universal DMG · 2026-12-12
 - [x] [**汽水音乐**](com-soda-music.md) · 官网 Apple 芯片版检测和 DMG · 2026-12-08
 - [x] [**爱奇艺**](com-iqiyi-player.md) · 官网 DMG 和当前版日志 · 2026-12-08
 - [x] [**芒果 TV**](com-mgtv-pcclientx.md) · 官网 Mac 下载版检测和 DMG · 2026-12-08
@@ -194,6 +202,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**FinalShell**](st.md) · 官网 PKG 元数据检测和历史日志，安装由用户处理 · 2026-12-08
 - [x] [**PixPin**](com-depthpicture-PixPin.md) · 官网正式版与 Beta 各自更新及日志 · 2026-12-08
 - [x] [**爱思助手**](cn-i4Tools-mac.md) · `cn.i4Tools.mac` — P · 官网 Apple 芯片版版本检测，安装由用户处理 · 2026-12-07
+- [x] [**同花顺 Mac 版**](cn-com-10jqka-macstock.md) · `cn.com.10jqka.macstock` — P · 官网重定向与完整 DMG · 2026-12-12
 - [x] [**千问**](com-alibaba-tongyi.md) · `com.alibaba.tongyi` — P · 官网 universal DMG 与构建号检测 · 2026-12-07
 - [x] [**哔哩哔哩**](com-bilibili-bilibilipc.md) · `com.bilibili.bilibiliPC` — P+C · 官网 universal DMG 校验清单 SHA-512，解析当前版说明 · 2026-12-07
 - [x] [**腾讯元宝**](com-tencent-yuanbao.md) · `com.tencent.yuanbao` — P · 官网 universal DMG 与三段产品版本检测 · 2026-12-07
@@ -249,9 +258,13 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 > gitignored) — per-app conclusions live in each app's audit instead.
 
 - [x] [**Suspicious Package**](com-mothersruin-SuspiciousPackageApp.md) · `com.mothersruin.SuspiciousPackageApp` — P+C · 4.7→4.8 一键 DMG ✓（停用/运行中）· 结构化发布历史 ✓ · 2026-11-16
+- [x] [**MasterGo**](com-master-electron.md) · `com.master.electron` — P（Apple 芯片版 DMG，SHA-512） · 2026-12-12
+- [x] [**妙多 / Motiff**](com-Kanyun-Motiff.md) · `com.Kanyun.Motiff` / `com.Motiff.MotiffEng` — P C（分区更新，当前版日志） · 2026-12-12
 - [x] **VS Code** · `com.microsoft.VSCode` — P C (one-click) · ✓ src=Vendor
 - [x] [**super.engineering**](com-zarifpour-superconductor.md) · `com.zarifpour.superconductor` — P C B (one-click) · ✓ src=Vendor · 版本是 commit hash，按 `changelog.json` 的发布顺序比较 · 审计 2026-09-11
 - [x] **Codex → ChatGPT** · `com.openai.codex` — P C (one-click) · ✓ src=Vendor · 独立 Codex 桌面端 2026-07 并入 ChatGPT app（cask `codex-app` 已 `deprecate! … replacement_cask: "chatgpt"`），**bundle id 未变**——真包核实 ChatGPT.app 仍登记 `com.openai.codex` / `26.825.51511`，既有 recipe 全链 ✓（2026-08-30 复验）
+- [x] [**必剪**](com-bilibili-bcutcreator.md) · `com.bilibili.bcutcreator` — P C（Apple 芯片版 DMG） · 2026-12-12
+- [x] [**摹客经典版**](com-mockplus-desktop-chinese.md) · `com.mockplus.desktop.chinese` — P C（官网手动下载） · 2026-12-12
 - [x] **Cursor** · `com.todesktop.230313mzl4w4u92` — P · ✓ src=Vendor
 - [x] [**Notion**](notion-id.md) · `notion.id` — P C · ✓ src=Vendor · **三个产物版本互不同步**（官网 307 universal / `latest-mac.yml` 纯 x64 / `arm64-mac.yml` 是独立轨）· `arm64-mac.yml` 不是另一个架构而是 `channel: arm64` 的另一条轨，故 ElectronManifestSource 不应接管 · 2026-09-01
 - [x] **Obsidian** · `md.obsidian` — P C · ✓ src=Vendor
@@ -522,8 +535,11 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 - [x] [**Apifox**](cn-apifox-app.md) · 正式版、Alpha 和分轨日志 · 2026-12-08
 - [x] [**Alibaba Cloud Client**](com-alibaba-cloud-client.md) · `com.alibaba-cloud.client` · Electron 运行时按服务器、语言和架构取清单；清单中的十六进制 SHA-512 已与签名 ZIP 核对 · 2026-12-01
+- [x] [**石墨文档**](com-shimo-desktop-main.md) · `com.shimo.desktop.main` — 官网 Apple Silicon 正式版使用 Electron 的 shimo 清单，无版本说明 · 2026-12-12
+- [x] [**有道云笔记**](ynote-desktop.md) · `ynote-desktop` — C · 官网 Apple Silicon 正式版使用 Electron 的 latest-arm64 清单，保留当版日志分组 · 2026-12-12
 - [x] [**Kimi**](com-moonshot-kimichat.md) · `com.moonshot.kimichat` — C · 检测走 ElectronManifestSource · manifest 要带 `noCache` 查询串才过得了 CDN 边缘副本 · 官网 DMG 是安装器 · 2026-09-11
 - [x] [**Kimi Code**](com-kimi-code-desktop.md) · `com.kimi.code.desktop` — C（`versionFromTemplate`：每版一个不带版本号的 `changelog.en.md`）· 检测与 zip 一键走 ElectronManifestSource · canary 在私有 GitHub 仓库，不接 · 2026-09-18
+- [x] [**每日英语听力**](com-eusoft-ting-en.md) · `com.eusoft.ting.en` — C · Electron 清单、分节日志和 ZIP · 2026-12-12
 - [x] [**Qoder CN**](com-qodercn-app.md) · `com.qodercn.app` — C · 检测与 zip 一键走 ElectronManifestSource（`static.qoder.com.cn` 的 `latest-mac.yml`）· 与 `com.qoder.app` 是两个产品：bundle id、Team（`9DFNGU9AK5`）、说明页都分开 · 真包 0.3.4 解包验证 ✓ · 2026-09-22
 - [x] [**Capy**](ai-capy-desktop.md) · `ai.capy.desktop` + `ai.capy.desktop.nightly` — C（stable）· 检测与 zip 一键走 ElectronManifestSource，两个渠道各自的 `latest-mac.yml`（`/stable/`、`/nightly/`）· 真包 0.4.3 / nightly .226 挂载 + zip 解包验证 ✓（Team `9YWUN5FK23`）· 2026-10-04
 - [x] [**Shift**](app-shift.md) · `app.shift` / `app.shift.nightly` — C（Release Please `CHANGELOG.md`）· 2 channels（独立 bundle id）· 检测与 zip 一键走 ElectronManifestSource · Nightly 端到端 ✓ · 2026-10-04
@@ -543,17 +559,33 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 - [x] [**Claude Duet**](com-anthropic-aibo-macOS.md) · `com.anthropic.aibo.macOS` — S · 夜扫检查正式版 Sparkle feed 及 ZIP 内应用的 Developer ID 签名 · 2026-12-11
 - [x] [**AdGuard**](com-adguard-mac-adguard.md) · `com.adguard.mac.adguard` — S+C · 三轨 Sparkle 与签名下载、macOS Installer 交接及历史 feed 监控 · 2026-12-10
+- [x] [**Core Tunnel**](io-coressh-tunnel-direct.md) · `io.coressh.tunnel-direct` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Itsycal**](com-mowglii-ItsycalApp.md) · `com.mowglii.ItsycalApp` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Medis**](li-zihua-medis2.md) · `li.zihua.medis2` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**RewriteBar**](com-m91michel-rewritebar.md) · `com.m91michel.rewritebar` — S · 官网正式版与夜间安装包监控 · 2026-12-12
 - [x] [**OpenClip**](com-openclip-OpenClip.md) · `com.openclip.OpenClip` — S · 官方 appcast 和签名 ZIP · 2026-12-10
 - [x] [**Roost**](app-roostmail-mac.md) · `app.roostmail.mac` — S · 官方 appcast 和签名 DMG · 2026-12-10
+- [x] [**印象笔记**](com-yinxiang-mac.md) · `com.yinxiang.Mac` — S+C · 官网稳定版 Sparkle 与按版本、分组显示的中文更新日志 · 2026-12-12
 - [x] [**LinearMouse**](com-lujjjh-LinearMouse.md) · `com.lujjjh.LinearMouse` — S+B · 正式版与 Beta 原地升级、历史 feed 及旧版检测经 VM 验证 · 2026-12-10
 - [x] [**DockDoor**](com-ethanbills-DockDoor.md) · 官网正式版、Beta 与旧版换包及结构化日志经 VM 验证 · 2026-12-10
 - [x] [**FineTune**](com-finetuneapp-FineTune.md) · `com.finetuneapp.FineTune` — S+C · 官网正式版与早期副本换包及结构化日志经 VM 验证 · 2026-12-10
 
 - [x] [**Crisp**](com-crisp-app.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**SubEthaEdit**](de-codingmonkeys-SubEthaEdit-MacFULL.md) · `de.codingmonkeys.SubEthaEdit.MacFULL` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**ProcessSpy**](com-itone-ProcessSpy.md) · `com.itone.ProcessSpy` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Tungsten Edge**](com-caye-macosdockcc-v2.md) · `com.caye.macosdockcc.v2` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Sloth**](org-sveinbjorn-Sloth.md) · `org.sveinbjorn.Sloth` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**CodeRunner**](com-krill-CodeRunner.md) · `com.krill.CodeRunner` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Mole**](com-tw93-MoleApp.md) · `com.tw93.MoleApp` — S · 官网正式版与夜间安装包监控 · 2026-12-12
 - [x] [**Hyperkey**](com-knollsoft-Hyperkey.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
 - [x] [**Reminders MenuBar**](br-com-damascenorafael-reminders-menubar.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
 - [x] [**MiaoYan**](com-tw93-miaoyan.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
 - [x] [**Petrichor**](org-Petrichor.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**DevKnife**](com-solotuna-devknife.md) · `com.solotuna.devknife` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**DisplayBuddy**](com-sids-DisplayBuddy.md) · `com.sids.DisplayBuddy` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Zipic**](studio-5km-zipic.md) · `studio.5km.zipic` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**SideNotes**](com-apptorium-SideNotes-paddle.md) · `com.apptorium.SideNotes-paddle` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Dropzone**](com-aptonic-Dropzone4.md) · `com.aptonic.Dropzone4`、`com.aptonic.Dropzone5` — S · 两个大版本的官网正式版与夜间安装包监控 · 2026-12-12
 - [x] [**Spokenly**](app-spokenly.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
 
 - [x] [**Hammerspoon**](org-hammerspoon-Hammerspoon.md) · S+C · 官网 v1 正式版、结构化日志与夜间安装包监控 · 2026-12-10
@@ -601,6 +633,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Keka**](com-aone-keka.md) · `com.aone.keka` — S · 检测 ✓ · changelog recipe（GitHub）✓ · 一键未跑 · 2026-10-08
 - [x] [**Vivaldi**](com-vivaldi-Vivaldi.md) · `com.vivaldi.Vivaldi` — S · 真包 8.2.4133.83/.84 验证 ✓ · 一键（delta）✓ · Snapshot 为独立 bundle id · changelog recipe（stable + Snapshot）· 2026-10-08
 - [x] [**OBS**](com-obsproject-obs-studio.md) · `com.obsproject.obs-studio` — S · 真包 32.2.1/32.2.2/33.0.0-beta5/beta6 验证 ✓ · stable 一键（delta）端到端 ✓ · beta `UpdateBranch` 绑定 ✓ · changelog recipe（feedPagePattern）✓ · 2026-10-08
+- [x] [**滴答清单 / TickTick**](com-TickTick-task-mac.md) · `com.TickTick.task.mac` — S · 正式版更新清单和签名 DMG · 2026-12-12
 - [x] [**HandBrake**](fr-handbrake-HandBrake.md) · `fr.handbrake.HandBrake` — S · 一键 ✓ · changelog recipe（GitHub）✓ · 2026-10-08
 - [x] [**Typeless**](now-typeless-desktop.md) · `now.typeless.desktop` — P+C · electron-builder feed (VendorProbe) · 一键 dmg + sha512 · 结构化 changelog（gzip __NEXT_DATA__，含图）· channel-verify ✓ · 2026-06-19
 - [x] [**OpenClaw**](ai-openclaw-mac.md) · `ai.openclaw.mac` — S · 真包 2026.9.7/2026.9.8（universal + arm64）验证 ✓ · 一键 ✓ · beta/extended-stable Sparkle 轨（客户端有，feed 暂无带标签条目，未 binding）· changelog 结构化（分节标题 ✓）· 2026-10-08

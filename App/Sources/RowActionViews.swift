@@ -1493,6 +1493,8 @@ struct FullDiskAccessTip: View {
         switch need {
         case .testFlight:
             Text("Without Full Disk Access, DuoUpdater can’t read the builds TestFlight offers you, so it can’t say whether this beta is current.")
+        case .clashMiChannel:
+            Text("Without Full Disk Access, DuoUpdater can’t see whether you chose prereleases in Clash Mi, so only its stable releases are offered.")
         case .cotEditorChannel:
             Text("Without Full Disk Access, DuoUpdater can’t see whether you chose prereleases in CotEditor, so only its stable releases are offered.")
         case .openScreenSharingChannel:

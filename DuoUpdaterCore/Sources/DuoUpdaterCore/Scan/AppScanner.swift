@@ -846,6 +846,9 @@ public struct AppScanner: Sendable {
             // the label its About panel shows instead ("b271"), so "from → to"
             // reads "b271 → b272".
             if let hyperFramesBuild { return "b\(hyperFramesBuild)" }
+            if !isMAS, !isTestFlight, let release = Self.clashMiReleaseVersion(in: bundleURL, info: plist) {
+                return release
+            }
             guard let tool = toolboxTool else {
                 return Self.cleanedJetBrainsVersion(shortVersion, bundleID: bundleID)
             }
@@ -940,11 +943,11 @@ public struct AppScanner: Sendable {
             releaseChannel = channel
             channelIsAuthoritative = true
         }
-        // The direct and Mac App Store editions of Acorn 8 share an ID. The
-        // direct updater's preference is not a channel choice for a store copy.
-        let isStoreAcorn = (isMAS || isTestFlight)
-            && bundleID?.caseInsensitiveCompare(com_flyingmeat_Acorn8.bundleID) == .orderedSame
-        if !isStoreAcorn, let bound = channelBinding(
+        // A preference for the direct updater must not redirect a managed copy.
+        let skipDirectPreference = (isMAS || isTestFlight)
+            && (bundleID?.caseInsensitiveCompare(com_flyingmeat_Acorn8.bundleID) == .orderedSame
+                || bundleID?.caseInsensitiveCompare(com_nebula_clashmi.bundleID) == .orderedSame)
+        if !skipDirectPreference, let bound = channelBinding(
             bundleID, ChannelBinding.bundleFeeds(fromInfoPlist: plist),
             ChannelBinding.bundleStrings(fromInfoPlist: plist), bundleURL) {
             releaseChannel = bound.channel
@@ -1282,5 +1285,15 @@ public struct AppScanner: Sendable {
             }
         }
         return (remotingName, buildID)
+    }
+}
+
+extension AppScanner {
+    public static func clashMiReleaseVersion(in bundle: URL, info: [String: Any]) -> String? {
+        guard info["CFBundleIdentifier"] as? String == com_nebula_clashmi.bundleID,
+              let short = VersionSide.plistVersionField(info["CFBundleShortVersionString"]),
+              !FileManager.default.fileExists(atPath: bundle.appendingPathComponent("Contents/_MASReceipt/receipt").path)
+        else { return nil }
+        return com_nebula_clashmi.releaseVersion(short, build: VersionSide.plistVersionField(info["CFBundleVersion"]))
     }
 }

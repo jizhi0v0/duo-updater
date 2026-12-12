@@ -41,6 +41,8 @@ enum ChangelogCoverage {
             "brave.com/latest lists release-channel versions only; beta notes are not published",
         "com.brave.Browser.nightly":
             "brave.com/latest lists release-channel versions only; nightly builds have no notes",
+        "com.master.electron":
+            "MasterGo publishes product releases such as 2.0.74, not the Mac desktop build numbers such as 1.12.2",
         "com.getdropbox.dropbox":
             "feasible but weak: one forum post per build, and the offered build often has none",
         "com.google.android.studio":

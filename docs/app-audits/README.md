@@ -561,6 +561,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Syntax Highlight**](org-sbarex-SourceCodeSyntaxHighlight.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
 - [x] [**Pika**](com-superhighfives-Pika.md) · `com.superhighfives.Pika` — S+B+C · 官网正式版、Beta、历史副本共四次 VM 原地升级，两条渠道保留结构化日志 · 2026-12-10
 - [x] [**Transmission**](org-m0k-transmission.md) · 正式和 Beta 的结构化发布记录 · VM 原地升级 4.1.4、两个公开 Beta 和 2.84 至 4.1.5 · 2026-12-10
+- [x] [**Input Source Pro**](com-runjuu-Input-Source-Pro.md) · Sparkle 跟随正式版和 Beta 选择，双轨安装包夜扫 · 2026-12-12
 - [x] [**Easydict**](com-izual-Easydict.md) · 通用 Sparkle 正式版与 Beta · 2026-12-08
 - [x] [**Bob**](com-ripperhe-Bob.md) · 历史社区版 Sparkle、现行 App Store · 2026-12-08
 - [x] [**Scapple**](com-literatureandlatte-scapple.md) · `com.literatureandlatte.scapple` — S+C · 官网正式版与结构化发布记录 · 2026-12-08

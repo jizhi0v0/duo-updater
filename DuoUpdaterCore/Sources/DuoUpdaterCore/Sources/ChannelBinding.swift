@@ -481,6 +481,7 @@ public enum ChannelBinding {
            id == net_tunnelblick_tunnelblick.bundleID || id == com_jinghaoshe_qspace_pro.bundleID
                 || id == com_omnigroup_OmniDiskSweeper.bundleID.lowercased()
                 || id == com_github_wox.bundleID || id == dev_recordly_app.bundleID
+                || id == js_design.bundleID
                 || id == com_depthpicture_PixPin.bundleID.lowercased()
                 || id == EasydictChannel.bundleID.lowercased()
                 || id == com_runjuu_Input_Source_Pro.bundleID.lowercased()
@@ -672,6 +673,8 @@ public enum ChannelBinding {
                 return com_flyingmeat_Acorn8.resolveCurrent()
             }
         case SwiftVMChannel.bundleID.lowercased(): return { feeds, _ in SwiftVMChannel.resolve(bundleFeeds: feeds) }
+        case js_design.bundleID:
+            return { _, _ in js_design.resolve(bundleURL: bundleURL) }
         case com_microsoft_freehand.bundleID:
             return { _, strings in
                 com_microsoft_freehand.resolveChannel(bundleURL: bundleURL, installedVersion: strings["CFBundleShortVersionString"])

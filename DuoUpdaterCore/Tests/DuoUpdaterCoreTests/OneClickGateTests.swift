@@ -62,6 +62,16 @@ struct OneClickGateTests {
         #expect(binding?.channel == expected)
     }
 
+    @Test func jsDesignReadsItsPackedScriptWithoutRaisingTheMetadataLimit() throws {
+        let marker = #"\nvar FEED_URL = exports.FEED_URL = "http://ds.js.design/assets/download/beta";\n"#
+        let app = try bundle(["dist/main.js": String(repeating: " ", count: 70_000) + marker])
+        let asar = app.appendingPathComponent("Contents/Resources/app.asar")
+        #expect(AsarEntryReader.packedEntry("dist/main.js", inAsarAt: asar) == nil)
+        #expect(ChannelBinding.resolve(bundleID: "js.design", bundleURL: app)?.channel == .beta)
+        let unknown = try bundle(["package.json": "{}"])
+        #expect(ChannelBinding.resolve(bundleID: "js.design", bundleURL: unknown)?.channel == .undetermined)
+    }
+
     private func app(_ bundleID: String, _ version: String?, at path: URL? = nil) -> InstalledApp {
         InstalledApp(
             name: "Fixture", bundleID: bundleID, shortVersion: version, buildVersion: nil,

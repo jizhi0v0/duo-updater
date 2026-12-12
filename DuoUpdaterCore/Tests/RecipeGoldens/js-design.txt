@@ -1,0 +1,117 @@
+// Generated from AppRecipeIndex.all by RecipeGoldenTests. Do not edit by hand.
+// Regenerate: DUO_RECORD_RECIPE_GOLDENS=1 swift test --package-path DuoUpdaterCore --filter RecipeGoldenTests
+
+family = "js-design"
+
+probes = Array(count: 2)
+probes[0] = struct VendorProbeRecipe
+probes[0].bundleID = "js.design"
+probes[0].channel = .stable
+probes[0].variant = nil
+probes[0].hostRequirement = nil
+probes[0].installedVersionPattern = nil
+probes[0].buildLineage = nil
+probes[0].headBuildPattern = nil
+probes[0].url = URL("https://download.js.design/assets/download/latest-mac.yml")
+probes[0].identities = Array(count: 0)
+probes[0].track = nil
+probes[0].mode = .responseBody
+probes[0].versionPattern = "(?m)^version:[ \\t]+([0-9]+(?:\\.[0-9]+)+)[ \\t]*\\r?$"
+probes[0].transientBodyPattern = nil
+probes[0].trackClosedPattern = nil
+probes[0].downloadURL? = URL("https://js.design/download")
+probes[0].changelogURL = nil
+probes[0].selectHighest = false
+probes[0].selectsHighestPublishedBuild = false
+probes[0].versionIsBuild = false
+probes[0].buildNamespace = .bundle
+probes[0].displayVersionPattern = nil
+probes[0].publishedAtPattern? = "(?m)^releaseDate:[ \\t]+'([^'\\r\\n]+)'"
+probes[0].minimumSystemVersionPattern = nil
+probes[0].maximumSystemVersionPattern = nil
+probes[0].entryStartPattern = nil
+probes[0].install? = struct VendorInstallSpec
+probes[0].install?.urlSource = .fixed(_:)
+probes[0].install?.urlSource.0 = URL("https://download.js.design/assets/download/%E5%8D%B3%E6%97%B6%E8%AE%BE%E8%AE%A1%20Mac-M1%E7%89%88.dmg")
+probes[0].install?.kind = .dmg
+probes[0].install?.installerApp = nil
+probes[0].install?.checksumPattern = nil
+probes[0].install?.checksumFormat = .sha512Base64
+probes[0].install?.requestHeaders = Dictionary(count: 0)
+probes[0].install?.nestedArchivePath = nil
+probes[0].install?.contentsArchivePattern = nil
+probes[0].install?.myGoPublicKey = nil
+probes[0].requestBody = nil
+probes[0].followRedirects = true
+probes[0].requestHeaders = Dictionary(count: 0)
+probes[1] = struct VendorProbeRecipe
+probes[1].bundleID = "js.design"
+probes[1].channel = .beta
+probes[1].variant = nil
+probes[1].hostRequirement = nil
+probes[1].installedVersionPattern = nil
+probes[1].buildLineage = nil
+probes[1].headBuildPattern = nil
+probes[1].url = URL("https://download.js.design/assets/download/beta/latest-mac.yml")
+probes[1].identities = Array(count: 0)
+probes[1].track = nil
+probes[1].mode = .responseBody
+probes[1].versionPattern = "(?m)^version:[ \\t]+([0-9]+(?:\\.[0-9]+)+)[ \\t]*\\r?$"
+probes[1].transientBodyPattern = nil
+probes[1].trackClosedPattern = nil
+probes[1].downloadURL? = URL("https://js.design/download")
+probes[1].changelogURL = nil
+probes[1].selectHighest = false
+probes[1].selectsHighestPublishedBuild = false
+probes[1].versionIsBuild = false
+probes[1].buildNamespace = .bundle
+probes[1].displayVersionPattern = nil
+probes[1].publishedAtPattern? = "(?m)^releaseDate:[ \\t]+'([^'\\r\\n]+)'"
+probes[1].minimumSystemVersionPattern = nil
+probes[1].maximumSystemVersionPattern = nil
+probes[1].entryStartPattern = nil
+probes[1].install? = struct VendorInstallSpec
+probes[1].install?.urlSource = .bodyPatternRelative(_:base:)
+probes[1].install?.urlSource.0 = "(?m)^[ \\t]+-[ \\t]+url:[ \\t]+(\u{5373}\u{65F6}\u{8BBE}\u{8BA1} Mac-Universal \u{7248}\u{FF08}Beta\u{FF09}\\.dmg)[ \\t]*\\r?\\n[ \\t]+sha512:[ \\t]+[A-Za-z0-9+/]{86}==[ \\t]*\\r?$"
+probes[1].install?.urlSource.base = URL("https://download.js.design/assets/download/beta/")
+probes[1].install?.kind = .dmg
+probes[1].install?.installerApp = nil
+probes[1].install?.checksumPattern? = "(?m)^[ \\t]+-[ \\t]+url:[ \\t]+\u{5373}\u{65F6}\u{8BBE}\u{8BA1} Mac-Universal \u{7248}\u{FF08}Beta\u{FF09}\\.dmg[ \\t]*\\r?\\n[ \\t]+sha512:[ \\t]+([A-Za-z0-9+/]{86}==)[ \\t]*\\r?$"
+probes[1].install?.checksumFormat = .sha512Base64
+probes[1].install?.requestHeaders = Dictionary(count: 0)
+probes[1].install?.nestedArchivePath = nil
+probes[1].install?.contentsArchivePattern = nil
+probes[1].install?.myGoPublicKey = nil
+probes[1].requestBody = nil
+probes[1].followRedirects = true
+probes[1].requestHeaders = Dictionary(count: 0)
+
+changelogs = Array(count: 0)
+
+githubRules = Array(count: 0)
+
+appStoreCases = Array(count: 0)
+
+channelProofs = Dictionary(count: 1)
+channelProofs[ChannelProofKey(bundleID: "js.design", channel: .beta)] = .recipeAnchor(_:in:)
+channelProofs[ChannelProofKey(bundleID: "js.design", channel: .beta)].0 = "/beta/latest-mac\\.yml$"
+channelProofs[ChannelProofKey(bundleID: "js.design", channel: .beta)].in = Set(count: 1)
+channelProofs[ChannelProofKey(bundleID: "js.design", channel: .beta)].in{0} = "url"
+
+githubChannelProofs = Dictionary(count: 0)
+
+bindingProofs = Dictionary(count: 0)
+
+sparkleFeeds = Dictionary(count: 0)
+
+supersededFeeds = Dictionary(count: 0)
+
+loginWalls = Dictionary(count: 0)
+
+changelogPages = Dictionary(count: 0)
+
+oneClickGates = Array(count: 0)
+
+loginItemAgentRestarts = Dictionary(count: 0)
+
+sunsets = Dictionary(count: 0)

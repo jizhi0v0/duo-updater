@@ -309,6 +309,12 @@ enum AuditedUpdateFeeds {
                  url: "https://aliyun-client-assist-cn-shanghai.oss-cn-shanghai.aliyuncs.com/client/releases/darwin/arm64/en/",
                  channel: "latest", copyGroup: "production",
                  audit: "docs/app-audits/com-alibaba-cloud-client.md"),
+        electron("石墨文档", "com.shimo.desktop.main", .stable,
+                 url: "https://as.smvm.cn/panther/shimo/release/darwin/arm64", channel: "shimo",
+                 audit: "docs/app-audits/com-shimo-desktop-main.md"),
+        electron("有道云笔记", "ynote-desktop", .stable,
+                 url: "https://artifact.lx.netease.com/download/ynote-electron", channel: "latest-arm64",
+                 audit: "docs/app-audits/ynote-desktop.md"),
         // Audit: docs/app-audits/com-moonshot-kimichat.md
         electron("Kimi", "com.moonshot.kimichat", .stable,
                  url: "https://kimi-img.moonshot.cn/app/upgrade/", channel: "latest",

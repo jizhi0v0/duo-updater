@@ -300,6 +300,9 @@ if let weChatDevTools {
 }
 let feishuVersion = FeishuBuild.version(in: appPath, bundleID: bundleID)
 if let feishuVersion { shortVersion = feishuVersion }
+if let release = AppScanner.clashMiReleaseVersion(bundleID: bundleID, short: shortVersion, build: buildVersion) {
+    shortVersion = release
+}
 
 // MARK: - run the PRODUCTION channel detector
 

@@ -846,6 +846,10 @@ public struct AppScanner: Sendable {
             // the label its About panel shows instead ("b271"), so "from → to"
             // reads "b271 → b272".
             if let hyperFramesBuild { return "b\(hyperFramesBuild)" }
+            if !isMAS, !isTestFlight, let release = Self.clashMiReleaseVersion(
+                bundleID: bundleID, short: shortVersion, build: buildVersion) {
+                return release
+            }
             guard let tool = toolboxTool else {
                 return Self.cleanedJetBrainsVersion(shortVersion, bundleID: bundleID)
             }
@@ -1282,5 +1286,12 @@ public struct AppScanner: Sendable {
             }
         }
         return (remotingName, buildID)
+    }
+}
+
+extension AppScanner {
+    public static func clashMiReleaseVersion(bundleID: String?, short: String?, build: String?) -> String? {
+        guard bundleID == com_nebula_clashmi.bundleID, let short else { return nil }
+        return com_nebula_clashmi.releaseVersion(short, build: build)
     }
 }

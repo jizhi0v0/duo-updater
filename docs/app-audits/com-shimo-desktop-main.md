@@ -23,6 +23,6 @@
 
 2026-12-12 在 Apple Silicon VM 运行上述安装包检查，完整读取 365,128,436 字节的 ZIP，身份与签名检查通过。此次为夜扫首次观测。
 
-## 历史与实测
+## 真包验证
 
 Apple Silicon macOS 27.2 VM 解压 365,128,436 字节的 3.1.1 ZIP。摘要匹配清单，签名严格验证和公证检查通过。`channel-verify <应用> --expect stable` 命中 Electron，选择 arm64 ZIP，显示已是最新版。首次观测不代表已验证跨版本签名连续性。

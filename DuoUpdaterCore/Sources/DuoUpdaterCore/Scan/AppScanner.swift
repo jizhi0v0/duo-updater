@@ -846,8 +846,7 @@ public struct AppScanner: Sendable {
             // the label its About panel shows instead ("b271"), so "from → to"
             // reads "b271 → b272".
             if let hyperFramesBuild { return "b\(hyperFramesBuild)" }
-            if !isMAS, !isTestFlight, let release = Self.clashMiReleaseVersion(
-                bundleID: bundleID, short: shortVersion, build: buildVersion) {
+            if !isMAS, !isTestFlight, let release = Self.clashMiReleaseVersion(in: bundleURL, info: plist) {
                 return release
             }
             guard let tool = toolboxTool else {
@@ -1290,8 +1289,11 @@ public struct AppScanner: Sendable {
 }
 
 extension AppScanner {
-    public static func clashMiReleaseVersion(bundleID: String?, short: String?, build: String?) -> String? {
-        guard bundleID == com_nebula_clashmi.bundleID, let short else { return nil }
-        return com_nebula_clashmi.releaseVersion(short, build: build)
+    public static func clashMiReleaseVersion(in bundle: URL, info: [String: Any]) -> String? {
+        guard info["CFBundleIdentifier"] as? String == com_nebula_clashmi.bundleID,
+              let short = VersionSide.plistVersionField(info["CFBundleShortVersionString"]),
+              !FileManager.default.fileExists(atPath: bundle.appendingPathComponent("Contents/_MASReceipt/receipt").path)
+        else { return nil }
+        return com_nebula_clashmi.releaseVersion(short, build: VersionSide.plistVersionField(info["CFBundleVersion"]))
     }
 }

@@ -3027,6 +3027,7 @@ public enum BackupStore {
                 from: data, options: [], format: nil) as? [String: Any]
         else { return nil }
         return FeishuBuild.version(in: bundle, bundleID: info["CFBundleIdentifier"] as? String)
+            ?? AppScanner.clashMiReleaseVersion(in: bundle, info: info)
             ?? info["CFBundleShortVersionString"] as? String
     }
 

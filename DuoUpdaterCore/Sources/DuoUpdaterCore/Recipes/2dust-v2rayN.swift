@@ -28,11 +28,7 @@ enum _2dust_v2rayN {
             GitHubReleaseRule(
                 bundleID: bundleID, owner: "2dust", repo: "v2rayN",
                 usePrereleases: true, versionPattern: tag,
-                installedTagPrefix: "",
+                candidateScope: .highestVersion, installedTagPrefix: "",
                 channel: .beta),
-        ],
-        githubChannelProofs: [
-            // A preview follows the next release, including a stable graduation.
-            ChannelProofKey(bundleID, .beta): .recipeAnchor(#"^true$"#, in: ["usePrereleases"]),
         ])
 }

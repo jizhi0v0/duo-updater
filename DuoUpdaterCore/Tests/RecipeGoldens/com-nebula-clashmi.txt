@@ -100,7 +100,7 @@ githubRules[1].repo = "clashmi"
 githubRules[1].usePrereleases = true
 githubRules[1].listPageSize = 20
 githubRules[1].versionPattern = "^v([0-9]+(?:\\.[0-9]+){3})$"
-githubRules[1].candidateScope = .newest
+githubRules[1].candidateScope = .highestVersion
 githubRules[1].probesNewestFirst = true
 githubRules[1].installedTagPrefix? = "v"
 githubRules[1].channel = .beta
@@ -119,9 +119,9 @@ channelProofs = Dictionary(count: 0)
 
 githubChannelProofs = Dictionary(count: 1)
 githubChannelProofs[ChannelProofKey(bundleID: "com.nebula.clashmi", channel: .beta)] = .recipeAnchor(_:in:)
-githubChannelProofs[ChannelProofKey(bundleID: "com.nebula.clashmi", channel: .beta)].0 = "^true$"
+githubChannelProofs[ChannelProofKey(bundleID: "com.nebula.clashmi", channel: .beta)].0 = "^highestVersion$"
 githubChannelProofs[ChannelProofKey(bundleID: "com.nebula.clashmi", channel: .beta)].in = Set(count: 1)
-githubChannelProofs[ChannelProofKey(bundleID: "com.nebula.clashmi", channel: .beta)].in{0} = "usePrereleases"
+githubChannelProofs[ChannelProofKey(bundleID: "com.nebula.clashmi", channel: .beta)].in{0} = "candidateScope"
 
 bindingProofs = Dictionary(count: 0)
 

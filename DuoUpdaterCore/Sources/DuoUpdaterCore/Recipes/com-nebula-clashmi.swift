@@ -36,12 +36,12 @@ enum com_nebula_clashmi {
             GitHubReleaseRule(
                 bundleID: bundleID, owner: "KaringX", repo: "clashmi",
                 usePrereleases: true, versionPattern: tag,
-                installedTagPrefix: "v",
+                candidateScope: .highestVersion, installedTagPrefix: "v",
                 installAssetPattern: archive, installerKind: .dmg,
                 channel: .beta),
         ],
         githubChannelProofs: [
             // A preview follows the next release, including a stable graduation.
-            ChannelProofKey(bundleID, .beta): .recipeAnchor(#"^true$"#, in: ["usePrereleases"]),
+            ChannelProofKey(bundleID, .beta): .recipeAnchor(#"^highestVersion$"#, in: ["candidateScope"]),
         ])
 }

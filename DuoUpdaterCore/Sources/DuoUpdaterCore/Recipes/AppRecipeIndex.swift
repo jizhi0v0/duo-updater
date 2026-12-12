@@ -6,6 +6,7 @@ import Foundation
 /// the file names, and to one family per bundle id.
 public enum AppRecipeIndex {
     public static let all: [AppRecipeSet] = [
+        cloud189.set,
         ad_neko_mithka.set,
         ad_neko_petex.set,
         ai_capy_desktop.set,
@@ -82,6 +83,7 @@ public enum AppRecipeIndex {
         com_backblaze_Backblaze.set,
         com_bageshuo.set,
         com_baidu_BaiduNetdisk_mac.set,
+        com_baidu_inputmethod_BaiduIM.set,
         com_bilibili_bilibilipc.set,
         com_bilingify_readest.set,
         com_bitwarden_desktop.set,
@@ -159,6 +161,7 @@ public enum AppRecipeIndex {
         com_hnc_Discord.set,
         com_hogbaysoftware_TaskPaper3_direct.set,
         com_huacnlee_disktree.set,
+        com_iflytek_inputmethod_iFlytekIME.set,
         com_insomnia_app.set,
         com_intelliscapesolutions_caffeine.set,
         com_iqiyi_player.set,
@@ -186,6 +189,7 @@ public enum AppRecipeIndex {
         com_luckymarmot_Paw.set,
         com_lujjjh_LinearMouse.set,
         com_lwouis_alt_tab_macos.set,
+        com_mac123_mfy.set,
         com_macpaw_CleanMyMac5.set,
         com_macpaw_site_Gemini2.set,
         com_macpaw_site_theunarchiver.set,
@@ -246,6 +250,7 @@ public enum AppRecipeIndex {
         com_openai_codex.set,
         com_operasoftware_Opera.set,
         com_oracle_mysqlworkbench.set,
+        com_oray_pgy_visitorent.set,
         com_oray_sunlogin_macclient.set,
         com_pais_handy.set,
         com_panic_Transmit.set,

@@ -222,7 +222,7 @@ def check_filename_matches_bundle_id(problems, registry):
         text = open(os.path.join(AUD, f), encoding="utf-8").read()
         quoted = {
             m.replace(".", "-").lower()
-            for m in re.findall(r"`([A-Za-z][A-Za-z0-9\-]*(?:\.[A-Za-z0-9\-_]+)*)`", text)
+            for m in re.findall(r"`([0-9]*[A-Za-z][A-Za-z0-9\-]*(?:\.[A-Za-z0-9\-_]+)*)`", text)
         }
         if stem not in quoted:
             problems.append(

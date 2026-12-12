@@ -1865,6 +1865,12 @@ public struct GitHubReleasesSource: UpdateSource {
             }
         }
 
+        // v2rayN's ZIPs contain loose binaries. Only a native DMG ships the
+        // app, even though the user must install it manually.
+        let isV2rayN = rule.bundleID == _2dust_v2rayN.bundleID
+        let requiredAssetPattern = isV2rayN
+            ? _2dust_v2rayN.diskImagePattern(for: hostArch) : rule.installAssetPattern
+
         // A rule that names a macOS installer asks a stricter question than "what
         // is the newest tag": **which release shipped this app for macOS.** Those
         // differ whenever a cross-platform project cuts a release for some of its
@@ -1879,7 +1885,7 @@ public struct GitHubReleasesSource: UpdateSource {
         // no matching asset there is nothing to fall back to — pay for the list
         // then, and only then. The healthy path stays at one request, which is
         // what the unauthenticated 60/hour budget can afford.
-        if let pattern = rule.installAssetPattern, !rule.usePrereleases, rule.tagRefPrefix == nil,
+        if let pattern = requiredAssetPattern, !rule.usePrereleases, rule.tagRefPrefix == nil,
            !releases.contains(where: {
                (!rule.ranksStableList || VendorProbeRecipe.extractVersion(from: $0.tag, pattern: rule.versionPattern) != nil)
                    && GitHubReleaseRule.carriesInstallableAsset(from: eligibleAssets(in: $0), matching: pattern)
@@ -1935,8 +1941,8 @@ public struct GitHubReleasesSource: UpdateSource {
             guard let v = VendorProbeRecipe.extractVersion(from: release.tag, pattern: rule.versionPattern)
             else { return nil }
             // A release can omit this app's Mac installer.
-            if pinsDMGToTag || isCutter || isNagramDesktop || rule.bundleID == niteo_co_Pareto.bundleID,
-               let pattern = rule.installAssetPattern,
+            if pinsDMGToTag || isCutter || isNagramDesktop || isV2rayN || rule.bundleID == niteo_co_Pareto.bundleID,
+               let pattern = requiredAssetPattern,
                !GitHubReleaseRule.carriesInstallableAsset(from: eligibleAssets(in: release), matching: pattern) {
                 return nil
             }
@@ -1955,7 +1961,7 @@ public struct GitHubReleasesSource: UpdateSource {
                 // See the fallback above: for an install-capable rule the macOS
                 // artifact IS the release, so a tag without one is not this app's
                 // version and we keep walking back.
-                if let pattern = rule.installAssetPattern,
+                if let pattern = requiredAssetPattern,
                    !GitHubReleaseRule.carriesInstallableAsset(from: assets, matching: pattern) {
                     let candidates = GitHubReleaseRule.renamedInstallerCandidates(in: release.assets)
                         .filter { !isZeaburDesktop || !$0.hasPrefix("zeaburctl-") }
@@ -2088,7 +2094,7 @@ public struct GitHubReleasesSource: UpdateSource {
                     shortVersion: offered,
                     version: offeredBuild,
                     marketingMatchesBundle: offeredBuild != nil || pinsDMGToTag || isRecordly,
-                    downloadURL: asset?.url ?? (isNagram ? page : URL(string: releasesPage)),
+                    downloadURL: asset?.url ?? (isNagram || isV2rayN ? page : URL(string: releasesPage)),
                     // The release page — an asset URL would download the archive.
                     pageURL: page,
                     downloadSize: asset?.size,
@@ -2144,7 +2150,7 @@ public struct GitHubReleasesSource: UpdateSource {
         }
         if !skippedForMissingAsset.isEmpty {
             let tags = skippedForMissingAsset.joined(separator: ", ")
-            Log.source.error("GitHub \(rule.slug, privacy: .public): no release carries an asset matching /\(rule.installAssetPattern ?? "", privacy: .public)/ (walked \(tags, privacy: .public))")
+            Log.source.error("GitHub \(rule.slug, privacy: .public): no release carries an asset matching /\(requiredAssetPattern ?? "", privacy: .public)/ (walked \(tags, privacy: .public))")
             await RecipeHealth.shared.recordMiss(
                 id: rule.recipeID, source: name,
                 detail: "\(skippedForMissingAsset.count) release(s) matched the version pattern but "

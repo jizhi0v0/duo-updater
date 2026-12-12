@@ -6,6 +6,7 @@ import Foundation
 /// the file names, and to one family per bundle id.
 public enum AppRecipeIndex {
     public static let all: [AppRecipeSet] = [
+        _2dust_v2rayN.set,
         ad_neko_mithka.set,
         ad_neko_petex.set,
         ai_capy_desktop.set,
@@ -240,6 +241,7 @@ public enum AppRecipeIndex {
         com_mucommander_muCommander.set,
         com_naarak_Collections.set,
         com_nabocorp_witsy.set,
+        com_nebula_clashmi.set,
         com_neovide_neovide.set,
         com_netease_163music.set,
         com_netease_uuremote.set,

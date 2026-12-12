@@ -530,6 +530,7 @@ public enum StagedRelaunch {
         return VersionSide(
             marketing: FeishuBuild.version(in: bundle, bundleID: bundleID)
                 ?? MattermostBuild.version(in: bundle, bundleID: bundleID, plistVersion: marketing)
+                ?? AppScanner.clashMiReleaseVersion(in: bundle, info: dict)
                 ?? marketing,
             build: VersionSide.plistVersionField(dict["CFBundleVersion"]))
     }

@@ -22,6 +22,8 @@ public enum FullDiskAccessNeed: String, CaseIterable, Sendable {
     case cotEditorChannel
     /// Open Screen Sharing's update track, which it keeps in its group container.
     case openScreenSharingChannel
+    /// Clash Mi's Auto Update Channel, stored in its app group.
+    case clashMiChannel
 
     /// Whether this read, turned away, can change what a row says about a copy on
     /// `releaseChannel` — as detected from the copy's own version, since the read
@@ -33,11 +35,12 @@ public enum FullDiskAccessNeed: String, CaseIterable, Sendable {
     /// from its version, so the setting could not change the answer. Open Screen
     /// Sharing: only a stable copy too — every copy reads as stable from its
     /// bundle, so the setting is the only thing that could say nightly.
+    /// Without access Clash Mi follows stable, even on an installed preview.
     public func mayAffect(releaseChannel: ReleaseChannel) -> Bool {
         switch self {
         case .testFlight: false
         case .cotEditorChannel: releaseChannel == .stable
-        case .openScreenSharingChannel: releaseChannel == .stable
+        case .openScreenSharingChannel, .clashMiChannel: releaseChannel == .stable
         }
     }
 }

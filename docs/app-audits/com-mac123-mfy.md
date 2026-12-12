@@ -4,7 +4,7 @@
 
 ## 更新检测与覆盖
 
-[官网下载中心](https://www.123pan.com/Downloadclient) 调用[公开版本接口](https://api.123278.com/sapi/version/phone/show)，需要请求头 `platform: web`。缺少该头或只传同名查询参数时只读到手机条目。Mac 条目的 `arm` 和 `amd` 对应两种架构。Duo 在 Apple Silicon 上只选 darwin/arm64 目录下的 arm64 DMG，并从同一链接读取版本。API 中的 332 是索引，应用版本为 3.3.2。
+[官网下载中心](https://www.123pan.com/Downloadclient/) 调用[公开版本接口](https://api.123278.com/sapi/version/phone/show)，需要请求头 `platform: web`。缺少该头或只传同名查询参数时只读到手机条目。Mac 条目的 `arm` 和 `amd` 对应两种架构。Duo 在 Apple Silicon 上只选 darwin/arm64 目录下的 arm64 DMG，并从同一链接读取版本。API 中的 332 是索引，应用版本为 3.3.2。
 
 未见独立的测试渠道或旧 Bundle ID。未验证 Intel 副本迁移。Electron 的 app-update.yml 未给出可轮询的通用 URL。
 

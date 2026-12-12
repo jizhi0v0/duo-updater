@@ -14,7 +14,7 @@ enum com_mac123_mfy {
                 url: URL(string: "https://api.123278.com/sapi/version/phone/show")!,
                 mode: .responseBody,
                 versionPattern: #""arm"\s*:\s*"\#(prefix)(\#(version))\#(suffix)""#,
-                downloadURL: URL(string: "https://www.123pan.com/Downloadclient"),
+                downloadURL: URL(string: "https://www.123pan.com/Downloadclient/"),
                 install: VendorInstallSpec(
                     urlSource: .bodyPattern(#""arm"\s*:\s*"(\#(prefix + version + suffix))""#),
                     kind: .dmg),

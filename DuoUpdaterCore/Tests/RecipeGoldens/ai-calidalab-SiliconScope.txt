@@ -51,7 +51,8 @@ githubChannelProofs = Dictionary(count: 0)
 
 bindingProofs = Dictionary(count: 0)
 
-sparkleFeeds = Dictionary(count: 0)
+sparkleFeeds = Dictionary(count: 1)
+sparkleFeeds["ai.calidalab.whisplayinfo"] = URL("https://github.com/kennss/SiliconScope/releases/latest/download/appcast.xml")
 
 supersededFeeds = Dictionary(count: 0)
 

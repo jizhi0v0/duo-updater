@@ -10,5 +10,8 @@ enum com_awesomemacapps_capso {
                 source: URL(string: "https://api.github.com/repos/lzhgus/Capso/releases?per_page=40")!,
                 mode: .json, channel: .stable, structuredFormat: .gitHubReleases,
                 tagPattern: #"^v([0-9]+(?:\.[0-9]+){2})$"#),
+        ],
+        sparkleFeeds: [
+            "com.awesomemacapps.capso": URL(string: "https://lzhgus.github.io/Capso/appcast.xml")!,
         ])
 }

@@ -14,5 +14,8 @@ enum ai_calidalab_SiliconScope {
                     + #"(?:(?!</item>).)*?<description>\s*<!\[CDATA\[(?<body>.*?)\]\]>\s*</description>"#,
                 itemPatterns: [#"<(p|li)\b[^>]*>(?<item>.*?)</\1>"#],
                 channel: .stable),
+        ],
+        sparkleFeeds: [
+            "ai.calidalab.whisplayinfo": URL(string: "https://github.com/kennss/SiliconScope/releases/latest/download/appcast.xml")!,
         ])
 }

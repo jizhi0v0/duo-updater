@@ -10,5 +10,12 @@ enum com_peetzweg_opensidecar_mac {
                 source: URL(string: "https://api.github.com/repos/peetzweg/opendisplay/releases?per_page=40")!,
                 mode: .json, channel: .stable, structuredFormat: .gitHubReleases,
                 tagPattern: #"^v([0-9]+(?:\.[0-9]+){2})$"#),
+        ],
+        githubRules: [
+            // The original ad hoc signed OpenSidecar sender cannot cross the Team gate.
+            GitHubReleaseRule(
+                bundleID: "sh.peet.opensidecar.mac",
+                owner: "peetzweg", repo: "opendisplay",
+                versionPattern: #"^v([0-9]+(?:\.[0-9]+){2})$"#),
         ])
 }

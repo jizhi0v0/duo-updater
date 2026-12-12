@@ -9,6 +9,6 @@ enum ilyomix_Cadran {
                 bundleID: "ilyomix.Cadran",
                 source: URL(string: "https://api.github.com/repos/Ilyomix/Cadran-releases/releases?per_page=40")!,
                 mode: .json, channel: .stable, structuredFormat: .gitHubReleases,
-                tagPattern: #"^v([0-9]+(?:\.[0-9]+){2})$"#),
+                tagPattern: #"^v([0-9]+(?:\.[0-9]+){1,2})$"#),
         ])
 }

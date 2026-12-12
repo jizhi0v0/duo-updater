@@ -50,7 +50,8 @@ githubChannelProofs = Dictionary(count: 0)
 
 bindingProofs = Dictionary(count: 0)
 
-sparkleFeeds = Dictionary(count: 0)
+sparkleFeeds = Dictionary(count: 1)
+sparkleFeeds["com.awesomemacapps.capso"] = URL("https://lzhgus.github.io/Capso/appcast.xml")
 
 supersededFeeds = Dictionary(count: 0)
 

@@ -543,7 +543,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Applite**](dev-aerolite-Applite.md) · `dev.aerolite.Applite` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
 - [x] [**Cadran**](ilyomix-Cadran.md) · `ilyomix.Cadran` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
 - [x] [**Capso**](com-awesomemacapps-capso.md) · `com.awesomemacapps.capso` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
-- [x] [**Clipy**](com-clipy-app-Clipy.md) · `com.clipy-app.Clipy` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
+- [x] [**Clipy**](com-clipy-app-Clipy.md) · `com.clipy-app.Clipy` — S · 正式版检测、整包夜扫与厂商迁移提示 · 2026-12-12
 - [x] [**Keyboard Cowboy**](com-zenangst-Keyboard-Cowboy.md) · `com.zenangst.Keyboard-Cowboy` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
 - [x] [**OpenDisplay**](com-peetzweg-opensidecar-mac.md) · `com.peetzweg.opensidecar.mac` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
 - [x] [**PortKiller**](com-portkiller-app.md) · `com.portkiller.app` — S+C · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12

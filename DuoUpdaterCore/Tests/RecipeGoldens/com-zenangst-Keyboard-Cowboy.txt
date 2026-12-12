@@ -50,7 +50,8 @@ githubChannelProofs = Dictionary(count: 0)
 
 bindingProofs = Dictionary(count: 0)
 
-sparkleFeeds = Dictionary(count: 0)
+sparkleFeeds = Dictionary(count: 1)
+sparkleFeeds["com.zenangst.keyboard-cowboy"] = URL("https://raw.githubusercontent.com/zenangst/KeyboardCowboy/main/appcast.xml")
 
 supersededFeeds = Dictionary(count: 0)
 

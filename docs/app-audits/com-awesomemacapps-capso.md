@@ -10,6 +10,8 @@ Homebrew 托管副本沿用既有来源优先级。
 2026-12-12 在 Apple Silicon macOS 27.2 VM 核对 1.2.11（72）和 1.2.12（73）两个 DMG。Team 为 `T247WTJV77`，严格验签通过。当前包的最低系统为 15.0。
 在 VM 对两个 DMG 运行 channel-verify，Sparkle 对 1.2.11 提供 1.2.12，新版显示已是最新。当前主程序为 universal，两版均通过 Gatekeeper。
 
+旧包 0.1.0（`com.awesomemacapps.capso`）未声明更新源或 EdDSA 公钥。签名 Team 与当前包一致。只对缺失更新源的直装副本补充地址。旧包监控为 `install:sparkle:com.awesomemacapps.capso:stable:legacy-no-key`。
+
 ## Changelog
 
 GitHub 正式发布说明。实测 40 个版本，1.2.12 含 2 条。本版无独立分节标题。

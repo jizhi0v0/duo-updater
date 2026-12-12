@@ -5,10 +5,12 @@
 [官方发行页](https://github.com/TuguiDragos/Peel/releases) 的直装版使用 `com.tuguidragos.Peel`。两个版本声明相同的 [Sparkle 源](https://github.com/TuguiDragos/Peel/releases/latest/download/appcast.xml) 和 EdDSA 公钥。沿用包内更新路径。
 Homebrew 托管副本沿用既有来源优先级。
 
-## 实包验证
+## 历史与实测
 
 2026-12-12 在 Apple Silicon macOS 27.2 VM 核对 1.4.0（261121）和 1.4.1（261127）两个 DMG。Team 为 `6R6J264YA2`，严格验签通过。当前包的最低系统为 26.0。
 在 VM 对两个 DMG 运行 channel-verify，Sparkle 对 1.4.0 提供 1.4.1，新版显示已是最新。当前主程序为 universal，两版均通过 Gatekeeper。
+
+旧包 1.0.1（`com.tuguidragos.Peel`）未声明更新源或 EdDSA 公钥。签名 Team 与当前包一致。只对缺失更新源的直装副本补充地址。旧包监控为 `install:sparkle:com.tuguidragos.Peel:stable:legacy-no-key`。
 
 ## Changelog
 

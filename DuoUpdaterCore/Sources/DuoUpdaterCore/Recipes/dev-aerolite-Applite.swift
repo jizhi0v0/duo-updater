@@ -9,6 +9,6 @@ enum dev_aerolite_Applite {
                 bundleID: "dev.aerolite.Applite",
                 source: URL(string: "https://api.github.com/repos/milanvarady/Applite/releases?per_page=40")!,
                 mode: .json, channel: .stable, structuredFormat: .gitHubReleases,
-                tagPattern: #"^v([0-9]+(?:\.[0-9]+){2})$"#),
+                tagPattern: #"^v([0-9]+(?:\.[0-9]+){1,2})$"#),
         ])
 }

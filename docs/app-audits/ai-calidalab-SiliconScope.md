@@ -10,6 +10,8 @@ Homebrew 托管副本沿用既有来源优先级。
 2026-12-12 在 Apple Silicon macOS 27.2 VM 核对 4.9.4（4.9.4）和 4.9.5（4.9.5）两个 DMG。Team 为 `8677QL77VJ`，严格验签通过。当前包的最低系统为 14.0。
 在 VM 对两个 DMG 运行 channel-verify，Sparkle 对 4.9.4 提供 4.9.5，新版显示已是最新。当前主程序为 arm64，两版均通过 Gatekeeper。
 
+旧包 1.0.2（`ai.calidalab.WhisPlayInfo`）未声明更新源或 EdDSA 公钥。签名 Team 与当前包一致。WhisPlayInfo 与 SiliconScope 共用当期安装包。只对相同团队签名的历史应用允许跨 ID 换包。
+
 ## Changelog
 
 从 Sparkle 的 description 提取段落。GitHub 列表的项目符号解析跳过纯段落的新版本，最新只能显示 4.9.0。实测 1 个版本，4.9.5 含 4 条。本版无独立分节标题。

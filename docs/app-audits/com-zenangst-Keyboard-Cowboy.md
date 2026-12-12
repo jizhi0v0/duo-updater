@@ -10,6 +10,8 @@ Homebrew 托管副本沿用既有来源优先级。
 2026-12-12 在 Apple Silicon macOS 27.2 VM 核对 3.28.3（2700）和 3.28.4（2705）两个 DMG。Team 为 `E23HUP39A3`，严格验签通过。当前包的最低系统为 13.0。
 在 VM 对两个 DMG 运行 channel-verify，Sparkle 对 3.28.3 提供 3.28.4，新版显示已是最新。当前主程序为 universal，两版均通过 Gatekeeper。
 
+旧包 0.0.8（`com.zenangst.Keyboard-Cowboy`）未声明更新源或 EdDSA 公钥。签名 Team 与当前包一致。只对缺失更新源的直装副本补充地址。旧包监控为 `install:sparkle:com.zenangst.Keyboard-Cowboy:stable:legacy-no-key`。
+
 ## Changelog
 
 GitHub 正式发布说明。实测 39 个版本，3.28.4 含 1 条。本版无独立分节标题。

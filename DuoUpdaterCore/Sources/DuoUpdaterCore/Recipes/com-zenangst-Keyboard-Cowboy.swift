@@ -10,5 +10,8 @@ enum com_zenangst_Keyboard_Cowboy {
                 source: URL(string: "https://api.github.com/repos/zenangst/KeyboardCowboy/releases?per_page=40")!,
                 mode: .json, channel: .stable, structuredFormat: .gitHubReleases,
                 tagPattern: #"^([0-9]+(?:\.[0-9]+){2})$"#),
+        ],
+        sparkleFeeds: [
+            "com.zenangst.keyboard-cowboy": URL(string: "https://raw.githubusercontent.com/zenangst/KeyboardCowboy/main/appcast.xml")!,
         ])
 }

@@ -13,6 +13,8 @@ For a bounded change, start with one GPT-6.3 Astra Low agent to implement and te
 | Change a menu action | Refresh and reorder the list while the menu is open. The action must still target the original copy or become unavailable. |
 | Change installation or recovery | Simulate a successful exit with unchanged files. Compare the attempted build, installed build and history. Test cancellation on each side of the commit point. |
 
+**App onboarding.** Start with Low for established GitHub Releases, Sparkle or Electron paths. Follow the [app audit guide](../../.agents/skills/app-audit/SKILL.md) to check generic coverage before adding a rule. In a batch, verify each app’s channels and old and new versions. Consider Medium to investigate an unclear custom protocol or ambiguous version fields. Use High for independent review of shared update engine changes, new install mechanisms or signature checks. Duo has yet to compare GPT-6.3 effort levels systematically on onboarding.
+
 **When to increase effort.** If callers disagree or a failure is hard to reproduce, use Medium to trace both paths and isolate a failing example. Resolve unclear product behavior with the maintainer. File count alone does not justify escalation. Delegate only when authorized, with separate work and one owner for integration.
 
 **Independent review.** Use a fresh Medium session for routine code changes. Go straight to High for privileged helpers, signature or ownership decisions, destructive cleanup, install commits and rollback, or shared asynchronous state that can redirect a write. Give the reviewer the requirement and diff. Ask for the triggering input, execution path and consequence. Verify the finding, then retest the fix and the original success case.

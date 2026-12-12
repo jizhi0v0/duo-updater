@@ -260,12 +260,12 @@ private let deepSeekHarnessVersionPattern =
     }
 
     private static func probe(
-        _ published: Set<String>, transient: Set<String> = [], host: String
+        _ published: Set<String>, transient: Set<String> = [], host: String, feed: String = atom
     ) async throws -> ProbeOutcome {
         let registered = try #require(VendorProbeRegistry.recipes.first {
             $0.bundleID == "com.deepseek.dsh" && $0.channel == .alpha
         })
-        ArtifactServer.serve(feedURL(host).absoluteString, body: atom)
+        ArtifactServer.serve(feedURL(host).absoluteString, body: feed)
         for version in published {
             ArtifactServer.serve(artifactURL(version, host: host))
         }
@@ -329,13 +329,22 @@ private let deepSeekHarnessVersionPattern =
                 "expected installURLNotFound, got \(outcome.warnings)")
     }
 
-    /// The bound: a vendor that has not packed its last four builds must not turn
-    /// a periodic check into a crawl.
-    @Test func theWalkStopsAtItsBound() async throws {
-        let outcome = try await Self.probe(["0.2.2-alpha.2"], host: "bounded")
-        // alpha.4, alpha.3, alpha.2 -- the third candidate is inside the bound.
-        #expect(outcome.remote?.displayVersion == "0.2.2-alpha.2")
-        #expect(VendorProbeSource.publishedWalkLimit == 3)
+    @Test func threeMissingArtifactsAllowAFourthButNeverAFifth() async throws {
+        let feed = """
+            <feed>
+            <entry><title>v0.3.0-rc.1</title></entry>
+            <entry><title>v0.3.0-alpha.1</title></entry>
+            <entry><title>v0.2.3-alpha.4</title></entry>
+            <entry><title>v0.2.3-alpha.3</title></entry>
+            <entry><title>v0.2.3-alpha.2</title></entry>
+            </feed>
+            """
+        let fourth = try await Self.probe(["0.2.3-alpha.3"], host: "fourth", feed: feed)
+        #expect(fourth.remote?.displayVersion == "0.2.3-alpha.3")
+        #expect(fourth.remote?.downloadURL?.absoluteString == Self.artifactURL("0.2.3-alpha.3", host: "fourth"))
+        let fifth = try await Self.probe(["0.2.3-alpha.2"], host: "fifth", feed: feed)
+        #expect(fifth.remote?.displayVersion == "0.3.0-rc.1")
+        #expect(fifth.remote?.vendorInstallerKind == nil)
     }
 }
 

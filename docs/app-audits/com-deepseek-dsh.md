@@ -103,14 +103,14 @@ id 写的，不是为那个形状写的。
   alpha < rc < 纯版本号、`0.2.2-alpha.3` > `0.2.1-rc.5`，所以转正后的构建就是「更新的版本」
 - **版本不等于能下**：厂商会给没打包的构建写正文（`0.2.2-alpha.2`、`0.2.1-alpha.5` 有正文、
   DMG 404），所以这条 recipe 开了 `selectsHighestPublishedBuild`：从最高版本往下 HEAD
-  （`publishedWalkLimit` = 3 个候选），用第一个真正能下的。走查的三种回答分开处理：
+  （`publishedWalkLimit` = 4 个候选），用第一个真正能下的。走查的三种回答分开处理：
   - `ok` → 就用这个版本；
   - `gone`（4xx）→ 说明「这个构建没打包」，往下一级走；
   - `transient`（5xx/429/连不上）→ 说明「厂商现在出问题」，**停下**：保留读到的版本、关掉一键、
     升 `installURLTransient`。不越过它是因为越过会 (a) 悄悄报一个更旧的构建，(b) 让后面某个 404
     把它改写成 `installURLNotFound`——一次故障被记成「厂商删了产物」。
 
-  三个候选都是 `gone` 时同样保留版本、关掉一键，升 `installURLNotFound`——一行「没有 Update
+  四个候选都是 `gone` 时同样保留版本、关掉一键，升 `installURLNotFound`——一行「没有 Update
   按钮」是缺按钮的 bug，一行 Update 点了 404 是我们的 bug
 - 代价：这条 recipe 每次检查多 1 个 HEAD（最高版本已发布时）。没有做成默认行为，因为普通检查
   不该按 app 付这个请求（见 `ProbeWarning.installURLNotFound` 的注释）
@@ -166,7 +166,7 @@ id 写的，不是为那个形状写的。
   200 / 268,883,910 B，和本机 Downloads 里那个同尺寸；`0.2.1-rc.5`、`rc.4`、`rc.3` 的 DMG
   也都在（200）。
 - **alpha 的一键与「没打包的构建」**: 见「更新检测」最后两条。probe 不会把没打包的版本报成可更新；
-  三个候选都没打包时这一轮是 detection-only（有版本、没有 Update 按钮），并在 `duo verify` 里
+  四个候选都没打包时这一轮是 detection-only（有版本、没有 Update 按钮），并在 `duo verify` 里
   留下 `installURLNotFound`。
 - 端到端: 未跑。`electron-verify com.deepseek.dsh` 走生产代码给出
   `resolved 0.2.1-rc.5 → UPDATE`、`artifact … kind=zip sha512=yes`、`canAutoInstall=true
@@ -186,7 +186,7 @@ id 写的，不是为那个形状写的。
 - changelog 的 `tagPattern` 收的是 `-rc.N` 和纯版本号：厂商把夜间轨换成别的后缀（`-nightly.N`、
   `-beta.N`）时它会一条都收不到。`duo verify` 会以"no entries"报出来，不会静默——那时要改 pattern。
   alpha 正文现在由第二条 recipe 承担，不要再把它塞回这条。
-- alpha 的一键依赖厂商继续在版本化路径发 DMG。哪天连续三个版本都不发了，这一行会退成
+- alpha 的一键依赖厂商继续在版本化路径发 DMG。哪天连续四个版本都不发了，这一行会退成
   detection-only（`duo verify` 报 `installURLNotFound`），不会静默换包，也不会点下去 404。
 - alpha 装机从此由 probe 回答（probe 排在 Electron 源前面）。probe 挂了（atom feed 变了、GitHub
   不通）那台机器的这一行是 unknown，**不会**回落到 feed——这是 channel 分流的代价，写在这里。
@@ -278,3 +278,8 @@ make cli && duo verify --only com.deepseek.dsh
 - 现成的列表里没有纯版本号的发布，「转正后仍收」用构造的数组钉在
   `DeepSeekHarnessKeepsAGraduatedRelease` 上，不是厂商字节。
 - 未跑：`make install` 之后在面板里的观感；`duo verify` 见「如何复验」第 4 步。
+
+### 2026-12-12 · 三个连续缺包的版本
+
+Atom 的 0.3.0-rc.1、0.3.0-alpha.1、0.2.3-alpha.4 对应的 arm64 DMG 均返回 404，
+第四个候选 0.2.3-alpha.3 返回 200。上限调整为四个，临时错误仍立即停止。

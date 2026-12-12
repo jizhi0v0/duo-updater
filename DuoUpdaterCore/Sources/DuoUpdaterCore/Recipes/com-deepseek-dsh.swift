@@ -62,7 +62,7 @@ enum com_deepseek_dsh {
         // (`0.2.2-alpha.2` and `0.2.1-alpha.5` never had one — History), so a
         // version read from the feed is not evidence of a download. Hence
         // `selectsHighestPublishedBuild`: the probe HEADs the highest candidate,
-        // then the next two, and offers the highest that answers. If none answers
+        // then up to three more, and offers the highest that answers. If none answers
         // it keeps the version, drops one-click and raises
         // `installURLNotFound` — a row with no Update button is a bug report
         // about a missing button; a row whose Update button 404s is a bug report

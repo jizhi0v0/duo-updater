@@ -684,11 +684,9 @@ public struct VendorProbeSource: UpdateSource {
     /// (the silent "—"), and every other classification is thrown and rendered as
     /// a retryable `.error` row. See ``ProbeFailure``.
     /// How many candidate builds `selectsHighestPublishedBuild` may ask about
-    /// before giving up on one-click. Three is enough for a vendor that has not
-    /// yet packed the newest build (the gap this was written for was one build
-    /// wide) and small enough that a mis-set flag cannot turn a periodic check
-    /// into a download-site crawl.
-    static let publishedWalkLimit = 3
+    /// before giving up on one-click. DeepSeek can publish three consecutive
+    /// releases without Mac artifacts. Keep the walk bounded even on a dead feed.
+    static let publishedWalkLimit = 4
 
     func probeOutcome(
         _ recipe: VendorProbeRecipe,

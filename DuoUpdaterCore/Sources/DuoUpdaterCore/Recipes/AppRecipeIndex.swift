@@ -80,6 +80,7 @@ public enum AppRecipeIndex {
         com_astrlink_desktop.set,
         com_axosoft_gitkraken.set,
         com_backblaze_Backblaze.set,
+        com_bageshuo.set,
         com_baidu_BaiduNetdisk_mac.set,
         com_bilibili_bilibilipc.set,
         com_bilingify_readest.set,

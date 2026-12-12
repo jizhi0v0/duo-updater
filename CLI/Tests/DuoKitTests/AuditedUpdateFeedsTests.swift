@@ -227,6 +227,20 @@ import Testing
         #expect(trackGapIDs.count == Set(trackGapIDs).count)
     }
 
+    @Test func inputSourceProTracksUseSeparateAppcasts() throws {
+        let bundleID = "com.runjuu.Input-Source-Pro"
+        #expect(Set(InstallVerify.auditedTargets(only: [bundleID]).map(\.recipeID)) == [
+            "sparkle:com.runjuu.Input-Source-Pro:stable",
+            "sparkle:com.runjuu.Input-Source-Pro:beta",
+        ])
+        for track in ["stable", "beta"] {
+            let details = try #require(entry(bundleID, trackID: track).flatMap(sparkleDetails))
+            #expect(details.feed.absoluteString == "https://inputsource.pro/\(track)/appcast.xml")
+            #expect(details.channelNames.isEmpty)
+            #expect(details.publicKey == "oVx6o5OjVhhAmgHLxajfyBWZL+aU0C27ncWAaDl1nXI=")
+        }
+    }
+
     @Test func dockDoorUsesTheSameSignedFeedForBothPreferences() throws {
         let bundleID = "com.ethanbills.DockDoor"
         let targets = InstallVerify.auditedTargets(only: [bundleID])

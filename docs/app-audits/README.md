@@ -153,6 +153,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**CleanShot X**](pl-maketheweb-cleanshotx.md) · `pl.maketheweb.cleanshotx` — C B(license feed) · license-keyed Sparkle feed · **stable 本机验证 ✓**（2026-06-04：legit feed 最新条目与观测版本一致）· 2026-06-04
 - [x] [**CapCut**](com-lemon-lvoverseas.md) · `com.lemon.lvoverseas` — P(stable/beta) B · 2 channels, shared ID + ChannelBinding（`joinBeta` 在容器外的 INI）· **全 channel 一键 ✓**（Team 22MMUN2RN5，两轨真实 dmg 挂载核对）· **两轨版本字段是反的**（beta 的 short=`9.3.4531` / version=`9.4.0-beta4`，故 beta `versionIsBuild:true`）· 同 id 有 MAS 副本（19.2.0），靠 `_MASReceipt` 分流 · 2026-08-27
 - [x] [**Termius**](com-termius-dmg-mac.md) · 三个独立 bundle id：`com.termius.mac`（MAS，`MacAppStoreSource` 通用覆盖，无 registry）/ `com.termius-dmg.mac`（官网 dmg，P stable，既有）/ `com.termius-beta.mac`（P beta，本次新增）— **全 channel 一键 ✓**（beta 用 universal dmg，Team 6KN952WR85）· stable 既有 recipe 的 arm64-only 一键是刻意的 arm64-pin（DuoUpdater 自身 arm64-only），不是 bug；`changelogURL` 404 已由 `34dea5eb` 同日修好（改指 `docs.termius.com/changelog`，2026-09-14 复测 200）· issue #91、#102 · 2026-08-27
+- [x] [**Clash Mi**](com-nebula-clashmi.md) · `com.nebula.clashmi` — G C · 正式与预览版，四段版本、分轨历史及 universal DMG · 2026-12-12
+- [x] [**v2rayN**](2dust-v2rayN.md) · `2dust.v2rayN` — G C · 正式与预览版，分轨检测和日志，DMG 内应用严格验签失败，仅检测 · 2026-12-12
 - [x] [**UTM**](com-utmapp-UTM.md) · `com.utmapp.UTM` — G(stable+beta，一键) C + MAS/TestFlight 通用托管 · 包内无 channel 标记；用观测版本的 exact GitHub release `prerelease` 位判轨（判"这份拷贝是什么"），候选则按 `max(装机大版本线, 最新正式版)` 取 —— **UTM 的预览是每条线的前半段、会转正，不是平行轨** · 双渠道 changelog 隔离，beta 侧含转正条目 · 真实 v5.0.5 DMG 签名/公证验证 ✓ · 2026-09-03
 - [x] [**Mac Mouse Fix**](com-nuebling-mac-mouse-fix.md) · `com.nuebling.mac-mouse-fix` — B(stable/beta) · 2 channels, shared ID + feed-swap ChannelBinding · **stable 端到端本机验证 ✓**（`channel-verify --check` 走生产 AppScanner→ChannelBinding→Sparkle，实时命中 stable feed，判定 up to date）· beta 侧 resolver 映射与真实 preview bundle 已核对，未在本机翻转该 app 自身的偏好文件 · 2026-09-12
 - [x] [**VimR**](com-qvacua-VimR.md) · `com.qvacua.VimR` — B(stable/snapshot) C · Sparkle 2 但**没有 `SUFeedURL`**，feed 由代码按 `UserDefaults["168"]["use-snapshot-update-channel"]` 在 `appcast.xml` / `appcast_snapshot.xml` 间切换 → feed-swap ChannelBinding（snapshot = `.preview`）· 真包 0.67.0/0.66.1/snapshot 20250715/0.34.0/0.9.0 同 id 同 Team 核对 ✓ · `channel-verify` stable 两包 ✓，snapshot 经临时偏好验证 ✓ · 一键（EdDSA + Team 闸，tar.bz2）端到端 ✓（2026-11-11，本机 0.66.1→0.67.0，未运行一轮） · changelog 走 GitHub releases（`tagPattern` 排除 `neovim-v…`/`snapshot/…`），厂商不写分节标题 · 2026-11-11
@@ -175,6 +177,9 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
+- [x] [**语雀**](com-yuque-app.md) · `com.yuque.app` — P · 官网正式版通用 DMG，排除旧系统下载链接 · 2026-12-12
+- [x] [**中国移动云盘**](com-cmic-mcloudformacosv2.md) · `com.cmic.mcloudForMacOSV2` — P · 官网 Mac 下载页的 Apple 芯片版 DMG · 2026-12-12
+
 - [x] [**SimpleMind Pro**](com-modelmakertools-simplemindosx.md) · `com.modelmakertools.simplemindosx` — P+C · 官网正式版构建号检测、公证 DMG 与结构化日志 · 2026-12-10
 
 - [x] [**Apipost 8**](com-apipost-apipost-fe-desctop-cn-8-x.md) · 官网 Apple 芯片版检测、DMG 和分组日志 · 2026-12-12
@@ -185,6 +190,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 - [x] [**Foxmail for Mac（官网版）**](com-tencent-Foxmail.md) · `com.tencent.Foxmail` — P+C · 官网构建号检测、签名 DMG 一键升级与结构化日志 · 2026-12-08
 - [x] [**腾讯视频**](com-tencent-tenvideo.md) · 官网 DMG、构建号检测和当前版日志 · 2026-12-08
+- [x] [**喜马拉雅**](com-gemd-iting.md) · `com.gemd.iting` — P · 官网 Mac 客户端检测与 Universal DMG · 2026-12-12
 - [x] [**汽水音乐**](com-soda-music.md) · 官网 Apple 芯片版检测和 DMG · 2026-12-08
 - [x] [**爱奇艺**](com-iqiyi-player.md) · 官网 DMG 和当前版日志 · 2026-12-08
 - [x] [**芒果 TV**](com-mgtv-pcclientx.md) · 官网 Mac 下载版检测和 DMG · 2026-12-08
@@ -254,6 +260,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 > gitignored) — per-app conclusions live in each app's audit instead.
 
 - [x] [**Suspicious Package**](com-mothersruin-SuspiciousPackageApp.md) · `com.mothersruin.SuspiciousPackageApp` — P+C · 4.7→4.8 一键 DMG ✓（停用/运行中）· 结构化发布历史 ✓ · 2026-11-16
+- [x] [**MasterGo**](com-master-electron.md) · `com.master.electron` — P（Apple 芯片版 DMG，SHA-512） · 2026-12-12
+- [x] [**妙多 / Motiff**](com-Kanyun-Motiff.md) · `com.Kanyun.Motiff` / `com.Motiff.MotiffEng` — P C（分区更新，当前版日志） · 2026-12-12
 - [x] **VS Code** · `com.microsoft.VSCode` — P C (one-click) · ✓ src=Vendor
 - [x] [**super.engineering**](com-zarifpour-superconductor.md) · `com.zarifpour.superconductor` — P C B (one-click) · ✓ src=Vendor · 版本是 commit hash，按 `changelog.json` 的发布顺序比较 · 审计 2026-09-11
 - [x] **Codex → ChatGPT** · `com.openai.codex` — P C (one-click) · ✓ src=Vendor · 独立 Codex 桌面端 2026-07 并入 ChatGPT app（cask `codex-app` 已 `deprecate! … replacement_cask: "chatgpt"`），**bundle id 未变**——真包核实 ChatGPT.app 仍登记 `com.openai.codex` / `26.825.51511`，既有 recipe 全链 ✓（2026-08-30 复验）
@@ -561,11 +569,18 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**RewriteBar**](com-m91michel-rewritebar.md) · `com.m91michel.rewritebar` — S · 官网正式版与夜间安装包监控 · 2026-12-12
 - [x] [**OpenClip**](com-openclip-OpenClip.md) · `com.openclip.OpenClip` — S · 官方 appcast 和签名 ZIP · 2026-12-10
 - [x] [**Roost**](app-roostmail-mac.md) · `app.roostmail.mac` — S · 官方 appcast 和签名 DMG · 2026-12-10
+- [x] [**印象笔记**](com-yinxiang-mac.md) · `com.yinxiang.Mac` — S+C · 官网稳定版 Sparkle 与按版本、分组显示的中文更新日志 · 2026-12-12
 - [x] [**LinearMouse**](com-lujjjh-LinearMouse.md) · `com.lujjjh.LinearMouse` — S+B · 正式版与 Beta 原地升级、历史 feed 及旧版检测经 VM 验证 · 2026-12-10
 - [x] [**DockDoor**](com-ethanbills-DockDoor.md) · 官网正式版、Beta 与旧版换包及结构化日志经 VM 验证 · 2026-12-10
 - [x] [**FineTune**](com-finetuneapp-FineTune.md) · `com.finetuneapp.FineTune` — S+C · 官网正式版与早期副本换包及结构化日志经 VM 验证 · 2026-12-10
 
 - [x] [**Crisp**](com-crisp-app.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
+- [x] [**SubEthaEdit**](de-codingmonkeys-SubEthaEdit-MacFULL.md) · `de.codingmonkeys.SubEthaEdit.MacFULL` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**ProcessSpy**](com-itone-ProcessSpy.md) · `com.itone.ProcessSpy` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Tungsten Edge**](com-caye-macosdockcc-v2.md) · `com.caye.macosdockcc.v2` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Sloth**](org-sveinbjorn-Sloth.md) · `org.sveinbjorn.Sloth` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**CodeRunner**](com-krill-CodeRunner.md) · `com.krill.CodeRunner` — S · 官网正式版与夜间安装包监控 · 2026-12-12
+- [x] [**Mole**](com-tw93-MoleApp.md) · `com.tw93.MoleApp` — S · 官网正式版与夜间安装包监控 · 2026-12-12
 - [x] [**Hyperkey**](com-knollsoft-Hyperkey.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
 - [x] [**Reminders MenuBar**](br-com-damascenorafael-reminders-menubar.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
 - [x] [**MiaoYan**](com-tw93-miaoyan.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10

@@ -145,6 +145,7 @@ private let raycastChangelogFixture = #"""
             // These probes select the vendor's Apple Silicon archive.
             "vendor:anomaly.opencode-rune:dev",
             "vendor:app.dataflare.desktop:stable",
+            "vendor:com.cmic.mcloudForMacOSV2:stable",
             "vendor:com.gitbutler.app:stable",
             "vendor:com.mac123.mfy:stable",
             "vendor:cn.trae.app:stable",

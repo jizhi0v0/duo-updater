@@ -189,6 +189,11 @@ struct GitHubListPageSizeTests {
         "xyz.nextalone.nagram.macos/stable": 4,
         // Nagram Desktop: the highest Beta macOS ZIP is the first row.
         "xyz.nextalone.nagram.desktop/beta": 1,
+        // 2026-12-12: all 20 Clash Mi tags carried the universal DMG.
+        // Of 100 v2rayN releases, 98 had the arm64 DMG, with at most
+        // one missing between matches. Both highest versions were first.
+        "com.nebula.clashmi/beta": 1,
+        "2dust.v2rayN/beta": 2,
     ]
 
     private static func key(_ rule: GitHubReleaseRule) -> String {

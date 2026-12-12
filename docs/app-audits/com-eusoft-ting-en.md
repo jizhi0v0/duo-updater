@@ -15,3 +15,7 @@
 ## 夜扫覆盖
 
 整包检查 `install:electron:com.eusoft.ting.en:stable` 解析清单并验证签名 ZIP，日志为 `changelog:com.eusoft.ting.en:-`。
+
+## 归档缓存复核
+
+2026-12-12 VM 直接使用 26.11.2 清单里的 ZIP 地址时，CDN 返回 11 月的 347906931 字节旧包，清单声明 346247435 字节。SHA-512 校验拒绝了该文件。DMG 的 SHA-512 与清单一致。对这个产品的 ZIP 保留原有 v 参数，另加按版本固定的 noCache 参数，请求同一原站的新缓存项。继续核对清单的 SHA-512，校验失败不安装。

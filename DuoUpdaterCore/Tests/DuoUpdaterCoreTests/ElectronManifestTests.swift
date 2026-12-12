@@ -864,6 +864,24 @@ struct ElectronManifestSourceTests {
         #expect(entry.lastMissDetail?.hasPrefix("manifest fetch failed:") == true)
     }
 
+    @Test func tingRetainsThePublishedQueryAndChecksumWhileRefreshingTheArchive() async throws {
+        let domain = "https://static.frdic.com/pkg/ting_en"
+        FixtureProtocol.requestedURLs = []
+        FixtureProtocol.routes = [
+            "\(domain)/latest-mac.yml": .init(status: 200, body: """
+                version: 26.11.2
+                path: ting_en.zip?v=1796954212542
+                sha512: K6eau1e5+xE9Skz5TEzcsR5ptmoNnUtNCVG2NAI4+iAWBFN2a3teGFnXcdmwEB7tZHD5/+CWjgDd/SS+yql+LA==
+                """, transportFailure: false),
+        ]
+        let remote = try #require(await ElectronManifestSource(
+            session: fixtureSession()).latestVersion(
+                for: electronApp(bundleID: "com.eusoft.ting.en", domain: domain)))
+        #expect(remote.vendorInstallerKind == .zip)
+        #expect(remote.downloadURL?.absoluteString == "\(domain)/ting_en.zip?v=1796954212542&noCache=26.11.2")
+        #expect(remote.expectedSHA512 == "K6eau1e5+xE9Skz5TEzcsR5ptmoNnUtNCVG2NAI4+iAWBFN2a3teGFnXcdmwEB7tZHD5/+CWjgDd/SS+yql+LA==")
+    }
+
     @Test func aFilesEntryMissingItsChecksumWithholdsAllThreeFields() async throws {
         let domain = "https://cdn-missing-checksum.example.test"
         FixtureProtocol.requestedURLs = []

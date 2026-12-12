@@ -2244,7 +2244,7 @@ final class AppListModel {
         if TCCPreflight.admitsOtherAppsData(fullDiskAccess: fullDisk) != couldReadTestFlight {
             Task { await recheckTestFlightRows() }
             // And, on a grant, the other rows a turned-away read left stale —
-            // CotEditor's and Open Screen Sharing's channels — whose lock goes away
+            // Clash Mi’s, CotEditor’s and Open Screen Sharing’s channels — whose lock goes away
             // with this very change.
             if TCCPreflight.admitsOtherAppsData(fullDiskAccess: fullDisk) {
                 Task { await recheckRowsFullDiskAccessTurnedAway() }
@@ -8851,6 +8851,8 @@ final class AppListModel {
         case .testFlight:
             let names = ListFormatter.localizedString(byJoining: apps.map(\.name).sorted())
             return String(localized: "TestFlight betas (\(names)): DuoUpdater reads the builds TestFlight offers you. Without it, their rows show a question mark.")
+        case .clashMiChannel:
+            return String(localized: "Clash Mi: DuoUpdater reads its update channel. Without it, Clash Mi is checked against its stable releases even if you chose prereleases.")
         case .cotEditorChannel:
             return String(localized: "CotEditor: DuoUpdater reads its update channel. Without it, CotEditor is checked against its stable releases even if you chose prereleases.")
         case .openScreenSharingChannel:

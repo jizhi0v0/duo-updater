@@ -5,6 +5,35 @@ enum _2dust_v2rayN {
     private static let tag = #"^([0-9]+(?:\.[0-9]+){2})$"#
     private static let history = URL(string: "https://api.github.com/repos/2dust/v2rayN/releases?per_page=40")!
 
+    // The GUI and the individual proxy cores have separate prerelease choices.
+    // The DMG ships NotStoreConfigHere.txt, so .NET uses Application Support.
+    static var settingsURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+            "Library/Application Support/v2rayN/guiConfigs/guiNConfig.json")
+    }
+
+    static func resolveChannel(at url: URL = settingsURL) -> ResolvedChannel? {
+        struct Settings: Decodable {
+            struct Update: Decodable {
+                let CheckPreReleaseCoreTypes: [String]?
+            }
+            let CheckUpdateItem: Update?
+        }
+        do {
+            guard let data = try ChannelBinding.readSmallPreferenceFile(at: url, limit: 1 << 20),
+                  let cores = try JSONDecoder().decode(Settings.self, from: data)
+                    .CheckUpdateItem?.CheckPreReleaseCoreTypes else { return nil }
+            return ResolvedChannel(channel: cores.contains("v2rayN") ? .beta : .stable)
+        } catch {
+            // An unreadable preference may have explicitly opted out of previews.
+            return ResolvedChannel(channel: .undetermined)
+        }
+    }
+
+    static func diskImagePattern(for arch: HostArch) -> String {
+        arch == .arm64 ? #"^v2rayN-macos-arm64\.dmg$"# : #"^v2rayN-macos-64\.dmg$"#
+    }
+
     // The signed resource seal is incomplete in both tracks. Neither track
     // can use the Developer ID or published-digest install route.
 

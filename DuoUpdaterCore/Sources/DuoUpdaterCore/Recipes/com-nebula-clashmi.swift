@@ -15,6 +15,38 @@ enum com_nebula_clashmi {
         return version
     }
 
+    private struct Settings: Decodable {
+        let autoUpdateChannel: String?
+        enum CodingKeys: String, CodingKey {
+            case autoUpdateChannel = "auto_update_channel"
+        }
+    }
+
+    static var settingsURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+            "Library/Group Containers/group.com.nebula.clashmi/setting.json")
+    }
+
+    static func resolveChannel(
+        at url: URL = settingsURL, needs: FullDiskAccessNeeds = .shared,
+        fullDiskAccess: TCCAuthStatus = TCCPreflight.fullDiskAccessStatus()
+    ) -> ResolvedChannel? {
+        guard needs.mayRead(.clashMiChannel, for: [bundleID], fullDiskAccess: fullDiskAccess) else {
+            // An installed preview cannot prove that the user still wants previews.
+            return ResolvedChannel(channel: .stable)
+        }
+        do {
+            guard let data = try ChannelBinding.readSmallPreferenceFile(at: url, limit: 1 << 20),
+                  let choice = try JSONDecoder().decode(Settings.self, from: data).autoUpdateChannel,
+                  !choice.isEmpty else { return nil }
+            // AutoUpdateManager accepts beta and stable, and treats unknown names as stable.
+            return ResolvedChannel(channel: choice == "beta" ? .beta : .stable)
+        } catch {
+            // An unread preference may opt a preview out of further previews.
+            return ResolvedChannel(channel: .undetermined)
+        }
+    }
+
     // History: docs/app-audits/com-nebula-clashmi.md#历史与实测
     static let set = AppRecipeSet(
         family: "com-nebula-clashmi",

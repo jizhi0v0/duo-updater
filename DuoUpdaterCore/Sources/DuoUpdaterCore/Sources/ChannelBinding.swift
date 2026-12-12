@@ -198,6 +198,7 @@ public enum ChannelBinding {
         IINAChannel.bundleID.lowercased(),
         AlfredChannel.bundleID.lowercased(),
         DockerDesktopChannel.bundleID,
+        com_nebula_clashmi.bundleID,
         BetterDisplayChannel.bundleID.lowercased(),
         CapCutChannel.bundleID.lowercased(),
         CotEditorChannel.bundleID.lowercased(),
@@ -226,6 +227,7 @@ public enum ChannelBinding {
         MaestroChannel.bundleID.lowercased(),
         dev_recordly_app.bundleID,
         com_github_wox.bundleID,
+        _2dust_v2rayN.bundleID.lowercased(),
         niteo_co_Pareto.bundleID.lowercased(),
         ClaudeDesktopChannel.bundleID,
         xyz_nextalone_nagram_desktop.bundleID,
@@ -358,6 +360,10 @@ public enum ChannelBinding {
         // nothing either: its domain is in `~/Library/Preferences`, the first root.
         // Claude Desktop's config also shares its directory with active Electron
         // state. The next scan or Claude launch/quit picks up a channel change.
+        // Clash Mi keeps setting.json alongside its webview and profile caches.
+        // A scan or app launch/quit picks up the change without watching those caches.
+        // v2rayN writes guiNDB.db alongside guiNConfig.json. Pick up channel
+        // changes on scans and launch/quit without watching database writes.
         // Nagram Desktop's flags live beside active chat data. Its next scan
         // or launch/quit picks up a change and the installer rescans on click.
         //
@@ -470,9 +476,11 @@ public enum ChannelBinding {
             return com_superhighfives_Pika.resolveBundle(
                 feeds: bundleFeeds, strings: bundleStrings, bundleURL: bundleURL, betaUpdates: nil)
         }
-        if resolution == nil, bundleURL != nil, id == xyz_nextalone_nagram_desktop.bundleID {
+        if resolution == nil, bundleURL != nil,
+           id == xyz_nextalone_nagram_desktop.bundleID || id == com_nebula_clashmi.bundleID
+                || id == _2dust_v2rayN.bundleID.lowercased() {
             // A missing preference permits release discovery. An unread preference
-            // could belong to a user following CI, so refuse a public offer.
+            // could override the installed tag, so avoid guessing a channel.
             return ResolvedChannel(channel: .undetermined)
         }
         let resolved = resolution ?? nil
@@ -618,6 +626,7 @@ public enum ChannelBinding {
         case IINAChannel.bundleID.lowercased():    return { _, _ in IINAChannel.resolveCurrent() }
         case AlfredChannel.bundleID.lowercased():  return { _, _ in AlfredChannel.resolveCurrent() }
         case DockerDesktopChannel.bundleID:       return { _, _ in DockerDesktopChannel.resolve() }
+        case com_nebula_clashmi.bundleID:         return { _, _ in com_nebula_clashmi.resolveChannel() }
         case GhosttyChannel.bundleID.lowercased(): return { _, _ in GhosttyChannel.resolveCurrent() }
         case BetterDisplayChannel.bundleID.lowercased():
             return { _, _ in BetterDisplayChannel.resolveCurrent() }
@@ -698,6 +707,8 @@ public enum ChannelBinding {
             }
         case dev_recordly_app.bundleID:
             return { _, strings in RecordlyChannel.resolveCurrent(installedVersion: strings["CFBundleShortVersionString"]) }
+        case _2dust_v2rayN.bundleID.lowercased():
+            return { _, _ in _2dust_v2rayN.resolveChannel() }
         case com_github_wox.bundleID:
             return { _, strings in WoxChannel.resolveCurrent(bundleURL: bundleURL, installedVersion: strings["CFBundleShortVersionString"]) }
         case niteo_co_Pareto.bundleID.lowercased():
@@ -910,6 +921,7 @@ public enum ChannelBinding {
         OrbStackChannel.bundleID.lowercased(),
         AlfredChannel.bundleID.lowercased(),
         DockerDesktopChannel.bundleID,
+        com_nebula_clashmi.bundleID,
         TailscaleChannel.bundleID.lowercased(),
         CapCutChannel.bundleID.lowercased(),
         WindscribeChannel.bundleID.lowercased(),
@@ -925,6 +937,7 @@ public enum ChannelBinding {
         MaestroChannel.bundleID.lowercased(),
         dev_recordly_app.bundleID,
         com_github_wox.bundleID,
+        _2dust_v2rayN.bundleID.lowercased(),
         niteo_co_Pareto.bundleID.lowercased(),
         ClaudeDesktopChannel.bundleID,
         xyz_nextalone_nagram_desktop.bundleID,

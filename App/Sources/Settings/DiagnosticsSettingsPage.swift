@@ -92,9 +92,9 @@ struct DiagnosticsSettingsPage: View {
             .settingsAnchor(.appManagement)
             SettingsDivider()
             // Optional: without it nothing reads TestFlight's store, CotEditor's
-            // container or Open Screen Sharing's group container
+            // container or the group containers of Clash Mi and Open Screen Sharing
             // (`TCCPreflight.admitsOtherAppsData`).
-            SettingsField(title: "Full Disk Access", detail: "Needed to check TestFlight betas and the beta or nightly channel of CotEditor and Open Screen Sharing") {
+            SettingsField(title: "Full Disk Access", detail: "Needed to check TestFlight betas and the beta or nightly channel of Clash Mi, CotEditor and Open Screen Sharing") {
                 if model.fullDiskAccessStatus == .granted {
                     Label("Granted", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)

@@ -943,11 +943,11 @@ public struct AppScanner: Sendable {
             releaseChannel = channel
             channelIsAuthoritative = true
         }
-        // The direct and Mac App Store editions of Acorn 8 share an ID. The
-        // direct updater's preference is not a channel choice for a store copy.
-        let isStoreAcorn = (isMAS || isTestFlight)
-            && bundleID?.caseInsensitiveCompare(com_flyingmeat_Acorn8.bundleID) == .orderedSame
-        if !isStoreAcorn, let bound = channelBinding(
+        // A preference for the direct updater must not redirect a managed copy.
+        let skipDirectPreference = (isMAS || isTestFlight)
+            && (bundleID?.caseInsensitiveCompare(com_flyingmeat_Acorn8.bundleID) == .orderedSame
+                || bundleID?.caseInsensitiveCompare(com_nebula_clashmi.bundleID) == .orderedSame)
+        if !skipDirectPreference, let bound = channelBinding(
             bundleID, ChannelBinding.bundleFeeds(fromInfoPlist: plist),
             ChannelBinding.bundleStrings(fromInfoPlist: plist), bundleURL) {
             releaseChannel = bound.channel

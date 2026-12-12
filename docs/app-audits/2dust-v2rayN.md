@@ -2,7 +2,13 @@
 
 ## 更新检测与渠道
 
-[官方 GitHub 发布](https://github.com/2dust/v2rayN/releases) 同时发布正式版和预发布版。macOS 直装 DMG 使用 `2dust.v2rayN`。两轨都使用没有前缀的三段数字，无法单凭版本格式区分。查询安装版本的同名发布记录，按 prerelease 字段判轨。正式版用 latest，预发布版可继续跟进新预览，也可升级到后续正式版。无法证明轨道时保留正式版检测。
+[官方 GitHub 发布](https://github.com/2dust/v2rayN/releases) 同时发布正式版和预发布版。macOS 直装 DMG 使用 `2dust.v2rayN`。两轨都使用没有前缀的三段数字，无法单凭版本格式区分。优先采用用户在「检查更新」中对 GUI 的选择，未保存选择时才按安装版本的同名发布记录和 prerelease 字段判轨。发布记录也无法证明轨道时保留正式版检测。
+
+[7.25.6](https://github.com/2dust/v2rayN/blob/7.25.6/package-osx.sh#L16) 与 [8.0.4](https://github.com/2dust/v2rayN/blob/8.0.4/scripts/package-osx.sh#L16) 的 Mac 打包脚本都放置 NotStoreConfigHere.txt。[AppManager](https://github.com/2dust/v2rayN/blob/7.25.6/v2rayN/ServiceLib/Manager/AppManager.cs#L63-L71) 和 [Utils](https://github.com/2dust/v2rayN/blob/7.25.6/v2rayN/ServiceLib/Common/Utils.cs#L1177-L1220) 因此选用 [.NET 10 在 macOS 的 Application Support](https://github.com/dotnet/runtime/blob/v10.0.0/src/libraries/System.Private.CoreLib/src/System/Environment.GetFolderPathCore.Unix.cs) 目录。官方 DMG 使用 `~/Library/Application Support/v2rayN/guiConfigs/guiNConfig.json`。
+
+- [上游保存的预发布列表](https://github.com/2dust/v2rayN/blob/7.25.6/v2rayN/ServiceLib/ViewModels/CheckUpdateViewModel.cs#L115-L128) 是 `CheckUpdateItem.CheckPreReleaseCoreTypes`。仅精确包含 `v2rayN` 时跟随预览，空数组或仅有 Xray 等核心时跟随正式版。SelectedCoreTypes 是要检查哪些项目，不能据此选轨。
+- 缺文件、缺项或 null 时回到安装版本判轨。文件无法读取或格式错误时不猜测。配置与 [guiNDB.db](https://github.com/2dust/v2rayN/blob/7.25.6/v2rayN/ServiceLib/Helper/SqliteHelper.cs#L12-L16) 位于同一目录，不递归监听数据库写入，在扫描或应用启动、退出时复查。未验证自行封装的便携副本。
+- 正式版先查 latest。若缺本机架构的 DMG，回看发布列表中的正式版。预览版取可用的最高版本，也可跟进后续正式版。两轨均要求目标架构的 DMG，Apple Silicon 对应 `v2rayN-macos-arm64.dmg`。例如 [7.25.3](https://github.com/2dust/v2rayN/releases/tag/7.25.3) 只有 Windows 和 Linux 资产，跳过该版。手动下载指向所选版本的发布页。
 
 ## 历史与实测
 
@@ -10,7 +16,7 @@
 
 ## Changelog
 
-按发布记录区分正式与预览。VM 实测正式历史 15 个版本，7.25.6 有 11 条。预览历史包含转正版本，共 40 版，8.0.4 有 18 条。
+按发布记录区分正式与预览。独立日志页仍展示对应轨道的上游发布说明，可能包含其他平台专属发布。供版本检测使用的时间线仅列具有匹配 DMG 的版本。VM 实测正式历史 15 个版本，7.25.6 有 11 条。预览历史包含转正版本，共 40 版，8.0.4 有 18 条。
 
 ## 安装
 

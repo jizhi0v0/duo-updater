@@ -1786,6 +1786,8 @@ public struct VendorProbeSource: UpdateSource {
                 || recipe.bundleID == com_github_wox.bundleID
                 || recipe.bundleID == com_quark_desktop.bundleID
                 || recipe.bundleID == com_tencent_yuanbao.bundleID
+                || recipe.bundleID == com_yuque_app.bundleID
+                || recipe.bundleID == com_cmic_mcloudformacosv2.bundleID
                 || recipe.bundleID == com_tencent_Foxmail.bundleID
                 || recipe.bundleID == FeishuBuild.bundleID
                 || recipe.bundleID == org_freedownloadmanager_fdm6.bundleID

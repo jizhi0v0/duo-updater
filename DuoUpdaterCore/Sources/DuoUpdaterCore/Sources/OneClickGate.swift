@@ -329,6 +329,17 @@ public enum OneClickGateRegistry {
         return candidates.first { $0.applies(toOffer: identity) && !$0.admits(app, offering: remote, fresh: fresh) }
     }
 
+    /// Explain an installed-version restriction alongside a manual download.
+    /// Rendering a row must not read the executable or other files on disk.
+    public static func versionWarning(for app: InstalledApp, offering remote: RemoteVersion?) -> String? {
+        guard let id = app.recipeBundleID?.lowercased(), let candidates = byBundleID[id] else { return nil }
+        let identity = offerIdentity(remote)
+        return candidates.first { gate in
+            guard case .installedVersion = gate.requirement else { return false }
+            return gate.applies(toOffer: identity) && !gate.admits(app, offering: remote)
+        }?.reason
+    }
+
     /// Recheck paths that can change while the replacement is downloading.
     static func mutablePathRefusal(for app: InstalledApp, offering remote: RemoteVersion?) -> Withheld? {
         guard let id = app.recipeBundleID?.lowercased(), let candidates = byBundleID[id] else { return nil }

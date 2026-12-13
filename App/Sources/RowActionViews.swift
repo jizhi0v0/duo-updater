@@ -325,9 +325,12 @@ func startSetappBackgroundUpdatesIfNeeded(for results: [UpdateResult]) async {
 }
 
 /// A detection-only button's tooltip, shared by both windows.
-func detectionOnlyHelp(_ affordance: DetectionOnlyAffordance, appName: String) -> String {
+func detectionOnlyHelp(_ affordance: DetectionOnlyAffordance, result: UpdateResult) -> String {
+    let appName = result.app.name
     switch affordance {
-    case .openPage: return String(localized: "Open the official download page")
+    case .openPage:
+        return OneClickGateRegistry.versionWarning(for: result.app, offering: result.remote)
+            ?? String(localized: "Open the official download page")
     case .openInApp: return String(localized: "Open \(appName)’s built-in updater (it updates itself)")
     case .openDeepLink:
         return setappBackgroundUpdateWillRun()
@@ -1160,7 +1163,7 @@ struct WorkbenchRowAction: View {
                     openDetectionOnly(affordance, app: result.app.path)
                 }
                 .buttonStyle(.bordered)
-                .help(detectionOnlyHelp(affordance, appName: result.app.name))
+                .help(detectionOnlyHelp(affordance, result: result))
             }
         }
     }

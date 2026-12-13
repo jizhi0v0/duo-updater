@@ -55,6 +55,39 @@ struct ScanRowAssemblyTests {
     }
     private var noProofs: Proofs { Proofs() }
 
+    @Test func switchingToCinetryPreviewDropsTheStableOfferAndItsNotes() throws {
+        func copy(_ version: String, channel: ReleaseChannel) -> InstalledApp {
+            InstalledApp(
+                name: "Cinetry", bundleID: "com.gstory.cinetry", shortVersion: version, buildVersion: "48",
+                path: URL(fileURLWithPath: "/Applications/Cinetry.app"), isMASApp: false,
+                sparkleFeedURL: nil, releaseChannel: channel)
+        }
+        let old = copy("0.8.5", channel: .stable)
+        let cached = UpdateResult(
+            app: old, remote: remote("0.8.6", channel: .stable), status: .updateAvailable(latest: "0.8.6"))
+        let preview = copy("0.8.5.2", channel: .preview)
+        let row = try #require(ScanRowAssembly.merged([preview], prior: [cached], proofs: noProofs).first)
+        #expect(row.status == .unknown)
+        #expect(row.remote == nil)
+        let sameTrack = copy("0.8.4", channel: .stable)
+        let stable = try #require(ScanRowAssembly.merged([sameTrack], prior: [cached], proofs: noProofs).first)
+        #expect(stable.remote?.shortVersion == "0.8.6")
+    }
+
+    @Test func breezeManualDownloadExplainsTheBackupRequirementOnlyBeforeMigration() throws {
+        let page = try #require(URL(string: "https://github.com/breeze-project-org/Breeze/releases/tag/v3.1.3"))
+        func hint(_ version: String) -> String {
+            let app = InstalledApp(
+                name: "Breeze", bundleID: "com.zephyr.breeze", shortVersion: version, buildVersion: "2226",
+                path: URL(fileURLWithPath: "/Applications/Breeze.app"), isMASApp: false, sparkleFeedURL: nil)
+            let row = UpdateResult(
+                app: app, remote: remote("3.1.3", channel: .stable), status: .updateAvailable(latest: "3.1.3"))
+            return detectionOnlyHelp(.openPage(page), result: row)
+        }
+        #expect(hint("2.12.7").contains("back up your Breeze data"))
+        #expect(!hint("3.1.2").contains("back up your Breeze data"))
+    }
+
     // MARK: unchecked rows
 
     /// Cold start and the ignored-rows path both build rows for copies nothing

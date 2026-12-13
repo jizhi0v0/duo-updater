@@ -389,6 +389,26 @@ import Testing
         #expect(legacy.app.sparkleEdPublicKey == nil && !legacy.usesRecordedSparkleKey)
     }
 
+    @Test(arguments: [
+        ("local.splat", false), ("dev.farol.Farol", false),
+        ("com.arunbrahma.purr", false), ("rs.in.olujic.dimmerly", true),
+    ])
+    func feedlessCopiesKeepTheirOwnTrustGroup(bundleID: String, requiresSignedFeed: Bool) throws {
+        let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == bundleID }
+        #expect(Set(entries.map(\.recipeID)) == [
+            "sparkle:\(bundleID):stable", "sparkle:\(bundleID):stable:legacy-no-key",
+        ])
+        let current = try #require(entries.first { $0.copyGroup == nil })
+        let legacy = try #require(entries.first { $0.copyGroup == "legacy-no-key" })
+        let fallback = try #require(SparkleFeedCatalog.feed(forBundleID: bundleID))
+        #expect(current.app.sparkleFeedURL == fallback)
+        #expect(legacy.app.sparkleFeedURL == fallback)
+        #expect(current.app.sparkleEdPublicKey != nil && current.usesRecordedSparkleKey)
+        #expect(legacy.app.sparkleEdPublicKey == nil && !legacy.usesRecordedSparkleKey)
+        #expect(current.signedFeedPublicKey == (requiresSignedFeed ? current.app.sparkleEdPublicKey : nil))
+        #expect(legacy.signedFeedPublicKey == nil)
+    }
+
     @Test func magicQuitInventoryKeepsLegacyAndEd25519TrustSeparate() throws {
         let bundleID = "com.MagicQuit"
         let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == bundleID }

@@ -69,19 +69,20 @@ import Testing
 
     /// Matching the handover's product and both Team strings is insufficient
     /// when the code is signed by certificates outside Apple's Developer ID chain.
-    @Test func agentsViewHandoverRefusesSelfSignedTeamClaims() async throws {
-        let dir = try DigestOnlyInstallTests.scratch("agentsview-forgery")
+    @Test(arguments: [
+        ("io.agentsview.desktop", "2YMZH84KR8", "F5VF635APT"),
+        ("app.mangodisk.desktop", "MDQZTEYSXR", "KN2J5SSSCM"),
+    ])
+    func handoverRefusesSelfSignedTeamClaims(identifier: String, oldTeam: String, newTeam: String) async throws {
+        let dir = try DigestOnlyInstallTests.scratch("handover-forgery")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let identifier = "io.agentsview.desktop"
-        let oldTeam = "2YMZH84KR8"
-        let newTeam = "F5VF635APT"
         let old = try await SelfSignedCodeSigner.mint(team: oldTeam, label: "old", in: dir)
         let new = try await SelfSignedCodeSigner.mint(team: newTeam, label: "new", in: dir)
         let installed = try await SelfSignedCodeSigner.makeSignedApp(
-            at: dir.appendingPathComponent("installed/AgentsView.app"), identifier: identifier,
+            at: dir.appendingPathComponent("installed/App.app"), identifier: identifier,
             build: "0.50.0", team: oldTeam, with: old)
         let downloaded = try await SelfSignedCodeSigner.makeSignedApp(
-            at: dir.appendingPathComponent("download/AgentsView.app"), identifier: identifier,
+            at: dir.appendingPathComponent("download/App.app"), identifier: identifier,
             build: "0.51.0", team: newTeam, with: new)
 
         try await offCooperativePool {
@@ -100,6 +101,37 @@ import Testing
                 return false
             }
             return from == oldTeam && to == newTeam
+        }
+    }
+
+    /// Use the same genuine source on both paths so the fingerprint gate
+    /// cannot mask a missing Developer ID check on the replacement.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["DUO_MANGODISK_300"] != nil,
+                   "Set DUO_MANGODISK_300 and DUO_MANGODISK_301 to the official app bundles"))
+    func mangoDiskHandoverRejectsForgedDestination() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let source = URL(fileURLWithPath: try #require(env["DUO_MANGODISK_300"]))
+        let genuine = URL(fileURLWithPath: try #require(env["DUO_MANGODISK_301"]))
+        let check = try await SignatureVerifier.verifyInstallArtifact(downloadedApp: genuine, installedApp: source)
+        #expect(check?.pinnedCdhash == "f51338757d73a58cf96f7c9d4cca683252a15b02")
+
+        let dir = try DigestOnlyInstallTests.scratch("mango-destination")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let signer = try await SelfSignedCodeSigner.mint(team: "KN2J5SSSCM", label: "forged", in: dir)
+        let forged = try await SelfSignedCodeSigner.makeSignedApp(
+            at: dir.appendingPathComponent("MangoDisk.app"), identifier: "app.mangodisk.desktop",
+            build: "3.0.1", team: "KN2J5SSSCM", with: signer)
+        try await offCooperativePool {
+            try SignatureVerifier.verifyCodeSignature(appAt: forged)
+            try #require(try SignatureVerifier.teamIdentifier(at: forged) == "KN2J5SSSCM")
+            try SignatureVerifier.verifyBundleIdentifierMatch(installedApp: source, downloadedApp: forged)
+        }
+        await #expect {
+            try await SignatureVerifier.verifyInstallArtifact(downloadedApp: forged, installedApp: source)
+        } throws: {
+            guard case SignatureVerifier.VerifyError.teamIdentifierMismatch("MDQZTEYSXR", "KN2J5SSSCM") = $0
+            else { return false }
+            return true
         }
     }
 

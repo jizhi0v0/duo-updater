@@ -154,7 +154,9 @@ struct LinuxPackageProtocolTests {
         let digest = String(repeating: "a", count: 64)
         try """
             {"manifestVersion":1,"builds":[{"abi":"i686","version":"1","build":"fixture","channel":"test",
-            "size":1,"sha256":"\(digest)","archive":"duo-linux-i686.tar.gz"}]}
+            "size":1,"sha256":"\(digest)","archive":"duo-linux-i686.tar.gz"},
+            {"abi":"armv7","version":"1","build":"fixture","channel":"test",
+            "size":1,"sha256":"\(String(repeating: "b", count: 64))","archive":"duo-linux-armv7.tar.gz"}]}
             """.write(to: url, atomically: true, encoding: .utf8)
         let manifest = try LinuxCLIManifest(contentsOf: url)
         func output(bits: Int, paths: Bool, overrides: String = "") async throws -> Data {
@@ -179,6 +181,17 @@ struct LinuxPackageProtocolTests {
         #expect(try probe.selectedBuild().abi == "i686")
         #expect(probe.verification == "missing\n")
         #expect(probe.paths?.binary == "/usr/bin/apt")
+        // Debian armhf /bin/sh on a 64-bit kernel, then the same ELF marked soft-float.
+        func arm(_ flags: Int) async throws -> Probe {
+            try await Probe(output(bits: 32, paths: false, overrides: """
+                uname() { echo 'Linux aarch64'; }
+                od() { echo 127 69 76 70 1 1 1 0 0 0 0 0 0 0 0 0 3 0 40 0 1 0 0 0 241 33 0 0 52 0 0 0 164 2 2 0 0 \(flags) 0 5; }
+                """), manifest: manifest)
+        }
+        let hardFloat = try await arm(4)
+        #expect(try hardFloat.selectedBuild().abi == "armv7")
+        let softFloat = try await arm(2)
+        #expect(throws: RemoteLinuxError.self) { try softFloat.selectedBuild() }
         let unsupported = try await Probe(output(bits: 64, paths: false), manifest: manifest)
         #expect(unsupported.paths == nil)
         #expect(throws: RemoteLinuxError.self) { try unsupported.selectedBuild() }

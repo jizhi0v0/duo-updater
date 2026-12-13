@@ -2,6 +2,7 @@ use crate::{line, source_header};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Write,
@@ -38,11 +39,28 @@ impl Query {
                 .map(|s| s.trim_matches('"'))
         };
         ensure!(field("ID=") == Some("fedora"), "expected Fedora");
-        let release = field("VERSION_ID=").context("missing Fedora version")?;
+        let mut release = field("VERSION_ID=")
+            .context("missing Fedora version")?
+            .to_owned();
+        for path in [
+            "/usr/share/dnf5/vars.d/releasever",
+            "/etc/dnf/vars/releasever",
+        ] {
+            if Path::new(path).try_exists()? {
+                release = fs::read_to_string(path)?
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned();
+            }
+        }
+        if let Ok(value) = std::env::var("DNF_VAR_releasever") {
+            release = value;
+        }
         ensure!(!release.is_empty(), "empty Fedora version");
         Ok(Self {
             scratch: tempfile::tempdir()?,
-            release: release.into(),
+            release,
         })
     }
 
@@ -98,8 +116,7 @@ impl Query {
 
     // Use the account's repository metadata first, then the system copy for
     // repositories absent from the user cache. Leave generated solv files behind.
-    fn stage_metadata(&self) -> Result<BTreeSet<String>> {
-        let config = self.run(&["--dump-main-config"])?;
+    fn stage_metadata(&self, config: &str) -> Result<BTreeSet<String>> {
         let mut expired = BTreeSet::new();
         for key in ["cachedir = ", "system_cachedir = "] {
             let configured = config
@@ -117,9 +134,9 @@ impl Query {
                     .file_name()
                     .into_string()
                     .map_err(|_| anyhow::anyhow!("invalid cache name"))?;
-                let Some((id, _)) = name.rsplit_once('-') else {
+                if !name.contains('-') {
                     continue;
-                };
+                }
                 let from = entry.path().join("repodata");
                 let to = self
                     .scratch
@@ -133,8 +150,26 @@ impl Query {
                 {
                     continue;
                 }
+                // A partial account cache must not shadow usable system metadata.
+                let index = fs::read_to_string(from.join("repomd.xml"))?;
+                let mut primary = false;
+                for file in fs::read_dir(&from)? {
+                    let file = file?;
+                    let base = file.file_name();
+                    let base = base.to_string_lossy();
+                    if base.contains("primary.xml")
+                        && index.contains(base.as_ref())
+                        && file.file_type()?.is_file()
+                    {
+                        primary = true;
+                        break;
+                    }
+                }
+                if !primary {
+                    continue;
+                }
                 if entry.path().join("attrs/expired").try_exists()? {
-                    expired.insert(id.to_owned());
+                    expired.insert(name);
                 }
                 fs::create_dir_all(&to)?;
                 for file in fs::read_dir(from)? {
@@ -153,8 +188,12 @@ impl Query {
         Ok(expired)
     }
 
-    fn candidates(&self) -> Result<Candidates> {
-        let expired = self.stage_metadata()?;
+    fn candidates(&self, scope: &BTreeSet<Package>) -> Result<Candidates> {
+        let config = self.run(&["--dump-main-config"])?;
+        let check_age = !config
+            .lines()
+            .any(|line| line == "check_config_file_age = 0");
+        let expired = self.stage_metadata(&config)?;
         let repos: Vec<Repository> =
             serde_json::from_str(&self.run(&["repo", "info", "--enabled", "--json"])?)?;
         ensure!(!repos.is_empty(), "no enabled DNF5 repositories");
@@ -174,11 +213,11 @@ impl Query {
             "--queryformat",
             FORMAT,
         ])?)?;
-        let mut result = pair(latest, upgrades)?;
+        let mut result = pair(latest, upgrades, scope)?;
         let now: DateTime<Utc> = SystemTime::now().into();
-        result.complete &= repos
-            .iter()
-            .all(|repo| !expired.contains(&repo.id) && repo.fresh(now.timestamp()));
+        result.complete &= repos.iter().all(|repo| {
+            !expired.contains(&repo.cache_key()) && repo.fresh(now.timestamp(), check_age)
+        });
         Ok(result)
     }
 }
@@ -219,13 +258,41 @@ struct Repository {
     id: String,
     timestamp: i64,
     metadata_expire: i64,
+    repo_file_path: String,
+    metalink: String,
+    mirrorlist: String,
+    base_url: Vec<String>,
 }
 
 impl Repository {
-    fn fresh(&self, now: i64) -> bool {
-        self.timestamp > 0
-            && self.timestamp <= now
-            && (self.metadata_expire == -1 || now - self.timestamp < self.metadata_expire)
+    // Match libdnf5 ConfigRepo::get_unique_id, including the resolved URL.
+    fn cache_key(&self) -> String {
+        let origin = [&self.metalink, &self.mirrorlist]
+            .into_iter()
+            .find(|value| !value.is_empty())
+            .or_else(|| self.base_url.first())
+            .unwrap_or(&self.id);
+        let digest = format!("{:x}", Sha256::digest(origin.as_bytes()));
+        format!("{}-{}", self.id, &digest[..16])
+    }
+
+    fn fresh(&self, now: i64, check_config_age: bool) -> bool {
+        if self.timestamp <= 0 || self.timestamp > now {
+            return false;
+        }
+        if self.metadata_expire == -1 {
+            return true;
+        }
+        if check_config_age && !self.repo_file_path.is_empty() {
+            use std::os::unix::fs::MetadataExt;
+            let Ok(meta) = fs::metadata(&self.repo_file_path) else {
+                return false;
+            };
+            if meta.mtime() > self.timestamp {
+                return false;
+            }
+        }
+        now - self.timestamp < self.metadata_expire
     }
 }
 
@@ -260,7 +327,11 @@ fn state_files() -> Result<BTreeMap<PathBuf, SystemTime>> {
     Ok(files)
 }
 
-fn pair(latest: BTreeSet<Package>, upgrades: BTreeSet<Package>) -> Result<Candidates> {
+fn pair(
+    latest: BTreeSet<Package>,
+    upgrades: BTreeSet<Package>,
+    scope: &BTreeSet<Package>,
+) -> Result<Candidates> {
     let installed: BTreeMap<_, _> = latest.iter().map(|p| ((&p.name, &p.arch), p)).collect();
     ensure!(installed.len() == latest.len(), "ambiguous installed RPM");
     let mut result = Candidates {
@@ -270,7 +341,9 @@ fn pair(latest: BTreeSet<Package>, upgrades: BTreeSet<Package>) -> Result<Candid
     for update in upgrades {
         let Some(current) = installed.get(&(&update.name, &update.arch)) else {
             // A noarch to native transition may offer multiple architectures.
-            result.complete = false;
+            if scope.iter().any(|pkg| pkg.name == update.name) {
+                result.complete = false;
+            }
             continue;
         };
         ensure!(
@@ -307,7 +380,7 @@ pub fn run(command: &str, manual: bool, mut out: impl Write) -> Result<()> {
     let packages = query.installed(manual)?;
     let checked_at: DateTime<Utc> = SystemTime::now().into();
     let candidates = if command == "check" {
-        query.candidates()?
+        query.candidates(&packages)?
     } else {
         Candidates::default()
     };
@@ -366,19 +439,27 @@ mod tests {
             id: "updates".into(),
             timestamp: 100,
             metadata_expire: 60,
+            repo_file_path: String::new(),
+            metalink: String::new(),
+            mirrorlist: String::new(),
+            base_url: vec![],
         };
-        assert!(repo.fresh(159));
-        assert!(!repo.fresh(160));
-        assert!(!repo.fresh(99));
+        assert!(repo.fresh(159, true));
+        assert!(!repo.fresh(160, true));
+        assert!(!repo.fresh(99, true));
+        let newer_config = tempfile::NamedTempFile::new().unwrap();
+        repo.repo_file_path = newer_config.path().display().to_string();
+        assert!(!repo.fresh(159, true));
+        assert!(repo.fresh(159, false));
         repo.metadata_expire = -1;
-        assert!(repo.fresh(999));
+        assert!(repo.fresh(999, true));
     }
 
     #[test]
     fn shared_fedora_response() {
         let packages = parse("vim-minimal|x86_64|2:9.2.1202-1.fc43\n").unwrap();
         let updates = parse("vim-minimal|x86_64|2:9.2.1302-3.fc43\n").unwrap();
-        let candidates = pair(packages.clone(), updates).unwrap();
+        let candidates = pair(packages.clone(), updates, &packages).unwrap();
         let mut data = Vec::new();
         write_response(
             "check",
@@ -397,7 +478,13 @@ mod tests {
         assert_eq!(all.len(), 3);
         let latest = parse("kernel|x86_64|2-1\nkernel|i686|2-1\n").unwrap();
         let upgrades = parse("kernel|x86_64|1:1-3\nother|i686|1-1\n").unwrap();
-        let pairs = pair(latest, upgrades).unwrap();
+        assert!(
+            pair(latest.clone(), upgrades.clone(), &all)
+                .unwrap()
+                .complete
+        );
+        let scope = parse("kernel|x86_64|2-1\nother|noarch|1-0\n").unwrap();
+        let pairs = pair(latest, upgrades, &scope).unwrap();
         assert!(!pairs.complete);
         assert_eq!(pairs.versions.len(), 1);
         let (pkg, evr) = pairs.versions.first_key_value().unwrap();

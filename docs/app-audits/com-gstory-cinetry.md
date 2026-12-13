@@ -27,13 +27,24 @@ Duo 读取 [GitHub 最新发布](https://api.github.com/repos/gstory0404/Cinetry
 
 以 [GitHub 发布说明](https://github.com/gstory0404/Cinetry/releases/tag/0.8.6)构建 Markdown 条目，过滤预览和不符合标签格式的发布，版本与检测使用同一捕获规则。
 
+旧版的实际输出如下。
+
+`changelog pane  recipe changelog:com.gstory.cinetry:-: 40 entries; newest 0.8.6: 7 items, headings []; first items ["新增播放中可直接切换内核，自动模式也会在播放失败时尝试其他兼容内核", "新增Subsonic 资源库支持浏览和播放歌单", "新增长按倍速支持单独设置"]`
+
 ## 夜扫覆盖
 
-版本、日志和安装包分别由 `github:gstory0404/Cinetry:stable`、`changelog:com.gstory.cinetry:-` 与 `install:github:gstory0404/Cinetry:stable` 枚举。
+版本、日志和安装包分别由 `github:gstory0404/Cinetry:stable`、`changelog:com.gstory.cinetry:-` 与 `install:github:gstory0404/Cinetry:stable` 枚举。签名 Release CLI 的版本和日志样本检查通过。完整验包下载了 71,309,511 字节，未跳过。
 
 ## 历史与实测
 
 2026-12-14 对照了[上一版](https://github.com/gstory0404/Cinetry/releases/tag/0.8.5)和[当前版](https://github.com/gstory0404/Cinetry/releases/tag/0.8.6)的 Mac 整包。两者严格签名校验通过，当前包的 SHA-256 与 GitHub 一致，为 `66fb47c95e20b4215f89110039784c033688ed00d45e6d024626e78ea622a8ce`。
+
+| 起始状态 | 版本与构建 | 安装耗时 | 下载字节 | inode | 结果 |
+| --- | --- | --- | --- | --- | --- |
+| 关闭 | 0.8.5 (49) → 0.8.6 (50) | 0m53.133s | 71,309,511 | 1185549 → 1188045 | 保持关闭，关闭摘要更新时拒绝写入 |
+| 运行 | 0.8.5 (49) → 0.8.6 (50) | 0m45.258s | 71,309,511 | 1189133 → 1190900 | 重启后 PID 21503 → 21588 |
+
+虚拟机上，旧版检测到 GitHub 更新，当前版显示已是最新。签名 Release CLI 在两轮中均返回 `applied=true`，备份列表中有旧版。运行时再用 `duo restart` 重启。替换后验证了严格签名并再次检测，均为最新。测试结束后清理测试应用和备份，恢复设置。
 
 ## 如何复验
 

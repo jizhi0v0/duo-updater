@@ -27,13 +27,24 @@ Duo 读取 [GitHub 最新发布](https://api.github.com/repos/z7786/wenxi/releas
 
 以 [GitHub 发布说明](https://github.com/z7786/wenxi/releases/tag/v2.6.0%2B260)构建 Markdown 条目，过滤预览和不符合标签格式的发布，版本与检测使用同一捕获规则。
 
+旧版的实际输出如下。
+
+`changelog pane  recipe changelog:com.asterlink.app:-: 11 entries; newest 2.6.0: 9 items, headings []; first items ["播放保留双指缩放，三指和四指触摸立即撤回本轮变换。播放器新增字幕文字颜色设置，同", "WebDAV 上传成功后清理 Android 文件选择器的缓存副本，失败时保留供", "收藏恢复后显示内容和分类，缺少账号的收藏可从收藏页关联后打开。"]`
+
 ## 夜扫覆盖
 
-版本、日志和安装包分别由 `github:z7786/wenxi:stable`、`changelog:com.asterlink.app:-` 与 `install:github:z7786/wenxi:stable` 枚举。
+版本、日志和安装包分别由 `github:z7786/wenxi:stable`、`changelog:com.asterlink.app:-` 与 `install:github:z7786/wenxi:stable` 枚举。签名 Release CLI 的版本和日志样本检查通过。完整验包下载了 49,579,912 字节，未跳过。
 
 ## 历史与实测
 
 2026-12-14 对照了[上一版](https://github.com/z7786/wenxi/releases/tag/v2.4.5%2B245)和[当前版](https://github.com/z7786/wenxi/releases/tag/v2.6.0%2B260)的 Mac 整包。两者严格签名校验通过，当前包的 SHA-256 与 GitHub 一致，为 `23979bf8f5bf98fbf97d2bd6ae91cf5093a94e40a2270f229cbef10945764d33`。
+
+| 起始状态 | 版本与构建 | 安装耗时 | 下载字节 | inode | 结果 |
+| --- | --- | --- | --- | --- | --- |
+| 关闭 | 2.4.5 (245) → 2.6.0 (260) | 0m29.586s | 49,579,912 | 1191737 → 1193469 | 保持关闭，关闭摘要更新时拒绝写入 |
+| 运行 | 2.4.5 (245) → 2.6.0 (260) | 0m13.230s | 49,579,912 | 1195843 → 1197602 | 重启后 PID 22086 → 22154 |
+
+虚拟机上，旧版检测到 GitHub 更新，当前版显示已是最新。签名 Release CLI 在两轮中均返回 `applied=true`，备份列表中有旧版。运行时再用 `duo restart` 重启。替换后验证了严格签名并再次检测，均为最新。测试结束后清理测试应用和备份，恢复设置。
 
 ## 如何复验
 

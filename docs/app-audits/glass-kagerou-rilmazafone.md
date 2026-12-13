@@ -24,6 +24,10 @@ Duo uses the [GitHub release asset](https://github.com/kageroumado/rilmazafone/r
 
 The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 2 items for 2.11.0. The pane showed no separate headings for this release.
 
+```text
+changelog pane  source structured: 1 entries; newest 2.11.0: 2 items, headings []; first items ["**Download:** [Rilmazafone-2.11.0.dmg](h", "The install stage re-registers the insta"]
+```
+
 ## Nightly monitoring
 
 The stable release check is `github:kageroumado/rilmazafone:stable` and the archive check is `install:github:kageroumado/rilmazafone:stable`. `duo verify` and `duo verify-install --full` passed. This was the first archive observation.

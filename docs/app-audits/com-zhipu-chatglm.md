@@ -1,32 +1,33 @@
-# 智谱清言
+# ChatGLM (智谱清言)
 
-## 覆盖范围
+## Coverage
 
-[官网](https://chatglm.cn/)的桌面客户端使用 `com.zhipu.chatglm`。[Homebrew chatglm](https://formulae.brew.sh/cask/chatglm) 提供相同的 Universal DMG，受 Homebrew 管理的副本由其自身接管。当前 Mac 版最低系统为 12.0，未见按 macOS 版本、授权或硬件另分发布轨。相邻的 `beta-mac.yml` 与 `alpha-mac.yml` 均返回 404。
+The [official desktop client](https://chatglm.cn/) uses `com.zhipu.chatglm`. [Homebrew](https://formulae.brew.sh/cask/chatglm) provides the same universal DMG and retains control of its managed installs. The current Mac release requires macOS 12.0 or later. No separate tracks by macOS version, license or hardware were observed. The adjacent `beta-mac.yml` and `alpha-mac.yml` both returned 404.
 
-## 更新检测与一键安装
+## Detection and one-click installation
 
-应用的 `app-update.yml` 采用 generic provider，基址末尾的 `windows` 是平台共用目录。[Mac 正式版清单](https://sfile.chatglm.cn/apk/xinyu/windows/latest-mac.yml) 同时列出 Universal ZIP 和 DMG，并为各自提供 SHA-512。Duo 沿用通用 Electron 源，读取公开清单版本，选择 ZIP，核对该条目的摘要和签名身份。清单未给出独立差分包。
+The embedded `app-update.yml` uses the generic provider. Its base URL ends in `windows`, a directory shared across platforms. The [stable Mac manifest](https://sfile.chatglm.cn/apk/xinyu/windows/latest-mac.yml) lists a universal ZIP and DMG with individual SHA-512 digests. Duo’s Electron source reads the public version, selects the ZIP and checks the corresponding digest and signing identity. The manifest supplied no separate delta package.
 
 ## Changelog
 
-公开清单只有发布日期，无正文。未找到按 Mac 客户端版本列出的公开日志。
+The public manifest supplied only a release date. No public history mapped to the Mac client’s versions was found.
+
 `changelog pane  none — the pane says there are no release notes`
 
-## 真包验证
+## Package and VM checks
 
-2026-12-13，Apple Silicon macOS 27.2 VM 验证 Universal DMG 2.0.9（构建 2.0.9），Developer ID Team 为 `8A5X4JJ39T`。深度严格验签和公证通过。`channel-verify --expect stable` 实测命中 Electron，选择 `chatglm_2.0.9_darwin_universal.zip`，判为最新，日志面板无版本说明。本次清单含 `stagingPercentage: 20`。Duo 显示公开清单版本，不代表该设备已获厂商自动推送。
+On 2026-12-13, an Apple Silicon VM running macOS 27.2 verified the universal DMG for 2.0.9 (build 2.0.9) from Developer ID team `8A5X4JJ39T`. It passed deep strict signature and notarization checks. The `channel-verify --expect stable` result selected Electron and `chatglm_2.0.9_darwin_universal.zip`, reported the current version and displayed no release notes. The manifest had `stagingPercentage: 20`. Duo shows the public version without establishing that this machine qualifies for automatic delivery.
 
-2026-12-14，在同一虚拟机用[官网旧版 2.0.7](https://sfile.chatglm.cn/apk/xinyu/windows/chatglm_2.0.7_universal.dmg) 分别验证应用关闭与运行时的原位升级，两轮均装到 2.0.9。旧版与新版 Bundle ID、Team 和 Universal 架构一致。关闭轮没有拉起应用。运行轮第一次未读取到中文进程名对应的 PID，改用 `NSRunningApplication` 按应用路径和标识复跑。`duo restart` 将 20861 切换为 21045，两个进程都核对了可执行文件路径。没有登录账户或发起对话。
+On 2026-12-14, the same VM tested in-place upgrades from [official 2.0.7](https://sfile.chatglm.cn/apk/xinyu/windows/chatglm_2.0.7_universal.dmg) to 2.0.9 with the app closed and running. Both releases shared the bundle ID, team and universal architecture. The closed test left the app closed. The initial running test failed to capture the PID by the Chinese process name. The repeat run used `NSRunningApplication` with the bundle ID and app path. The `duo restart` command replaced PID 20861 with 21045, and both executable paths were verified. No account was used and no conversations were started.
 
-## 夜扫覆盖
+## Nightly monitoring
 
-`AuditedUpdateFeeds` 登记 `electron:com.zhipu.chatglm:stable`，由 `duo verify-install --full --only com.zhipu.chatglm` 检查 `install:electron:com.zhipu.chatglm:stable`。
+`AuditedUpdateFeeds` registers `electron:com.zhipu.chatglm:stable`. The command `duo verify-install --full --only com.zhipu.chatglm` exercises `install:electron:com.zhipu.chatglm:stable`.
 
-虚拟机完整验证通过 1 项，ZIP 为 218,297,960 字节，包内身份标识及 Team 一致。
+The full VM check verified a 218,297,960-byte ZIP with the expected identity and team.
 
-## 如何复验
+## Reproduction
 
-旧版运行 `feed-discover` 会得到 `electronVersionMismatch`，因为单版本清单只列出新版。使用完整检测链和实际安装结果验证旧版到新版本的路径。
+On the old copy, `feed-discover` reports `electronVersionMismatch` because the manifest lists only the newest release. Verify the upgrade using the full detection and installation sequence.
 
-使用隔离的 Apple Silicon 虚拟机，拷贝正式版应用到 `/Applications`。先用 `channel-verify <应用路径> --expect stable` 核对清单和下载，再执行 `duo install com.zhipu.chatglm --yes --json`。运行轮调用 `duo restart com.zhipu.chatglm`，核对旧进程退出，最后用 `duo check com.zhipu.chatglm --all --json` 和 `duo backups --json` 复查版本及备份。
+Copy the stable app to `/Applications` in an isolated Apple Silicon VM. Check the manifest and download with `channel-verify <app-path> --expect stable`, then run `duo install com.zhipu.chatglm --yes --json`. For a running app, run `duo restart com.zhipu.chatglm` and confirm that the old process exits. Check the resulting version and backup with `duo check com.zhipu.chatglm --all --json` and `duo backups --json`.

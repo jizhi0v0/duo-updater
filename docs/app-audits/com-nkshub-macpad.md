@@ -24,6 +24,10 @@ Duo uses the [GitHub release asset](https://github.com/nks-hub/nks-macpad/releas
 
 The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 12 items for 0.2.2. Section headings included “Added”, “Fixed”.
 
+```text
+changelog pane  source structured: 1 entries; newest 0.2.2: 12 items, headings ["Added", "Fixed"]; first items ["**Settings → Updates → Install updates a", "MacPad quits cleanly on SIGTERM (`kill`,", "Clean files restored at launch are read "]
+```
+
 ## Nightly monitoring
 
 The stable release check is `github:nks-hub/nks-macpad:stable` and the archive check is `install:github:nks-hub/nks-macpad:stable`. `duo verify` and `duo verify-install --full` passed. This was the first archive observation.

@@ -24,6 +24,10 @@ Duo uses the [GitHub release asset](https://github.com/olivierzol/fob/releases/d
 
 The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 2 items for 0.17.5. The upstream heading “Clearer policy-store message (#46)” did not appear as a separate heading.
 
+```text
+changelog pane  source structured: 1 entries; newest 0.17.5: 2 items, headings []; first items ["A wording fix.", "fob printed `[fob] policy store: files ("]
+```
+
 ## Nightly monitoring
 
 The stable release check is `github:olivierzol/fob:stable` and the archive check is `install:github:olivierzol/fob:stable`. `duo verify` and `duo verify-install --full` passed. This was the first archive observation.

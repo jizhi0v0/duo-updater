@@ -24,6 +24,10 @@ Duo uses the [GitHub release asset](https://github.com/aonetimeusername/timbre/r
 
 The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 1 item for 1.1.0. The pane showed no separate headings for this release.
 
+```text
+changelog pane  source structured: 1 entries; newest 1.1.0: 1 items, headings []; first items ["Timbre 1.1.0 gives two more kinds of out"]
+```
+
 ## Nightly monitoring
 
 The stable release check is `github:aonetimeusername/timbre:stable` and the archive check is `install:github:aonetimeusername/timbre:stable`. `duo verify` and `duo verify-install --full` passed. This was the first archive observation.

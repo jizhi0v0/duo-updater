@@ -24,6 +24,10 @@ Duo uses the [GitHub release asset](https://github.com/umutcetinkaya/live-transl
 
 The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 5 items for 0.2.4. Section headings included “Fixed”, “Removed”.
 
+```text
+changelog pane  source structured: 1 entries; newest 0.2.4: 5 items, headings ["Fixed", "Removed"]; first items ["**Your speech level is remembered.** The", "**Settings no longer undo other changes.", "`make models` also downloads the Dutch a"]
+```
+
 ## Nightly monitoring
 
 The stable release check is `github:umutcetinkaya/live-translator:stable` and the archive check is `install:github:umutcetinkaya/live-translator:stable`. `duo verify` and `duo verify-install --full` passed. This was the first archive observation.

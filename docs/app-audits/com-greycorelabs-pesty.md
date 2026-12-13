@@ -24,6 +24,10 @@ Duo uses the [GitHub release asset](https://github.com/momenbasel/pesty/releases
 
 The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 8 items for 1.4.0. Section headings included “Added”, “Changed”, “Fixed”.
 
+```text
+changelog pane  source structured: 1 entries; newest 1.4.0: 8 items, headings ["Added", "Changed", "Fixed"]; first items ["Return, Command-C and the card menu past", "The Paste Bar can be filtered by clip ty", "Simplified Chinese, with translations by"]
+```
+
 ## Nightly monitoring
 
 The stable release check is `github:momenbasel/pesty:stable` and the archive check is `install:github:momenbasel/pesty:stable`. `duo verify` and `duo verify-install --full` passed. This was the first archive observation.

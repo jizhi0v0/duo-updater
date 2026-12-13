@@ -1,45 +1,35 @@
 # NextAI Translator
 
-## 覆盖清单
+## Coverage
 
-[上游更名说明](https://github.com/nextai-translator/nextai-translator)确认 OpenAI Translator 已改名。
-首批支持 Apple Silicon 的 Universal DMG 0.0.18 仍使用相同 ID，build 为 `20230312.092842`，
-无 Team，严格签名验证失败。这类副本按 short version 检测，安装仍受签名门控，需手动换到正式签名版。
-0.6.22、0.6.83 和 0.6.84 的 short version 与 build 相等，Team 一致。
+The [publisher](https://github.com/nextai-translator/nextai-translator) renamed OpenAI Translator to NextAI Translator. The early Apple Silicon universal DMG for 0.0.18 uses the same bundle ID with build `20230312.092842`. It had no Team ID and failed strict signature verification. Duo can check its short version, but the signature requirement means it needs a manual switch to a signed release. Versions 0.6.22, 0.6.83 and 0.6.84 shared a Team ID and each had matching short and build versions.
 
-[源配置](https://github.com/nextai-translator/nextai-translator/blob/main/src-tauri/tauri.conf.json)
-指向 GitHub Release 的 `latest.json`。官方[发布脚本](https://github.com/nextai-translator/nextai-translator/blob/main/.github/workflows/release.yaml)
-构建 aarch64 桌面版。Duo 取独立 DMG，跳过浏览器扩展、PopClip 插件及 Tauri 的自更新归档。
-真实旧包运行 `feed-discover` 未发现 Sparkle、Electron 或 MyGo 源。
+The [updater configuration](https://github.com/nextai-translator/nextai-translator/blob/main/src-tauri/tauri.conf.json) points to `latest.json` on GitHub Releases. The [release workflow](https://github.com/nextai-translator/nextai-translator/blob/main/.github/workflows/release.yaml) builds the aarch64 desktop app. Duo selects the standalone DMG, excluding browser extensions, the PopClip plugin and the Tauri self-update archive. On the older package, `feed-discover` found no Sparkle, Electron or MyGo source.
 
-本次核对 [GitHub Releases](https://github.com/nextai-translator/nextai-translator/releases) 共 269 条，未见标为预发布的 Mac DMG。
-直接下载的 `xyz.yetone.apps.openai-translator` 使用正式轨，完整匹配 `v` 加点分数字，不把带 beta 或 RC 后缀的标签识别为正式版。
-有商店收据或包管理器归属的副本沿用现有来源优先级。
+The 269 [GitHub releases](https://github.com/nextai-translator/nextai-translator/releases) examined included no Mac DMG marked as a prerelease. Direct installations of `xyz.yetone.apps.openai-translator` follow the stable track. A tag must consist of `v` followed by dot-separated numbers, so beta and RC suffixes are excluded. Copies with a store receipt or an owning package manager retain their existing source priority.
 
-## 一键安装和夜扫
+## Installation and nightly monitoring
 
-- 发布目标是公开正式版，非设备灰度分配。选择 `NextAI.Translator_0.6.84_aarch64.dmg`，arm64，实测最低系统 10.13。
-- 0.6.83 → 0.6.84 的 short version 和 build 各自相等，均通过严格签名和公证，Team 为 `LY7MVTUDZG`。
-- 实包 SHA-256 与 GitHub 公布的摘要一致，0.6.84 为 `273f2618bbca83fb301f2be3892b9001f33c6edaad70223bc7577b33a350b692`。
-- GitHub 规则由夜扫直接枚举，版本与整包分别是 `github:nextai-translator/nextai-translator:stable` 和 `install:github:nextai-translator/nextai-translator:stable`。
-- Duo 直接下载完整 DMG。发布页没有为这条路径提供差分包，不复用应用自更新器的缓存。
+- The public stable release is independent of per-device rollout. The selected arm64 installer, `NextAI.Translator_0.6.84_aarch64.dmg`, requires macOS 10.13 or later.
+- Both 0.6.83 and 0.6.84 had matching short and build versions. Both passed strict signature and notarization checks for Team ID `LY7MVTUDZG`.
+- The measured SHA-256 for 0.6.84 matched GitHub’s published digest, `273f2618bbca83fb301f2be3892b9001f33c6edaad70223bc7577b33a350b692`.
+- Nightly monitoring enumerates `github:nextai-translator/nextai-translator:stable` for versions and `install:github:nextai-translator/nextai-translator:stable` for installers.
+- Duo downloads the full DMG. The release provides no delta for this path. Duo does not reuse the app’s update cache.
 
 ## 历史与实测
 
 ### Changelog
 
-2026-12-13，真实 `NextAI.Translator_0.6.83_aarch64.dmg` 经 `channel-verify --expect stable` 命中 GitHub，
-提示升级至 0.6.84。发布说明为普通列表，没有独立章节标题。
+On 2026-12-13, `channel-verify --expect stable` selected GitHub for `NextAI.Translator_0.6.83_aarch64.dmg` and offered 0.6.84. The release notes used a plain list with no separate headings.
 
 ```text
 changelog pane  source structured: 1 entries; newest 0.6.84: 3 items, headings []; first items ["Desktop: a failed request now shows its ", "Desktop: request errors no longer includ", "Desktop: "Type the translation into the "]
 ```
 
-## VM 升级验证
+## VM upgrade checks
 
-2026-12-13 至 14 日，Apple Silicon macOS 27.2，签名 Release CLI，0.6.83 → 0.6.84。
-关闭应用时 `duo check` 提示更新，`duo install` 完成后仍未运行，再查已是最新。
-重新装回旧包，启动后升级，通过 `duo restart` 更换进程，观察 10 秒未回退。两轮均保留旧版备份，新版严格验签与公证通过。
-NextAI Translator 首次后台启动后未响应正常退出请求，Duo 保留原进程。使用前台启动的旧包复测后，直接重启成功。
+On December 13–14, 2026, the signed Release CLI upgraded 0.6.83 to 0.6.84 in an Apple Silicon VM running macOS 27.2. With the app closed, `duo check` found an update and `duo install` left the app closed. A second check reported the current version.
 
-运行轮在本应用的缓存和支持目录中未发现新增的大于 8 MiB 的安装包。实测本轮下载 21,878,139 字节，不复用Tauri 自更新归档。
+After reinstalling and launching the older release, the running test upgraded it and replaced its process with `duo restart`. The new version was still present after ten seconds. Both runs backed up the previous copy and verified the new signature and notarization. NextAI Translator did not respond to a normal quit after the first background launch. Duo kept the process intact. The restart succeeded on a retest with the previous release launched in the foreground.
+
+During the running test, the app’s cache and support directories contained no new installer larger than 8 MiB. Duo downloaded 21,878,139 bytes without reusing the Tauri update archive.

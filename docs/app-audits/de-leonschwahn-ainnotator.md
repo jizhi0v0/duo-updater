@@ -24,6 +24,10 @@ Duo uses the [GitHub release asset](https://github.com/porco-rs/ainnotator/relea
 
 The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 4 items for 0.2.0. Section headings included “New: when the agent runs on another machine”.
 
+```text
+changelog pane  source structured: 1 entries; newest 0.2.0: 4 items, headings ["New: when the agent runs on another machine"]; first items ["It asks once for each machine, in the re", "It works through your own SSH setup: you", "If the machine doesn't take the copy, or"]
+```
+
 ## Nightly monitoring
 
 The stable release check is `github:porco-rs/ainnotator:stable` and the archive check is `install:github:porco-rs/ainnotator:stable`. `duo verify` and `duo verify-install --full` passed. This was the first archive observation.

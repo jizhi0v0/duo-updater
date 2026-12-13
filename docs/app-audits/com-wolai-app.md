@@ -1,40 +1,41 @@
-# 我来 wolai
+# wolai (我来 wolai)
 
-## 覆盖范围
+## Coverage
 
-[客户端下载页](https://www.wolai.com/downloads)和 [Homebrew wolai](https://formulae.brew.sh/cask/wolai) 均有 Mac 版。直装 arm64 应用的 Bundle ID 为 `com.wolai.app`，Team ID 为 `VVFT9HB8RN`。Homebrew 管理的安装由其自身接管。未发现按授权状态或 macOS 版本拆分的正式版下载，1.3.7 最低系统为 10.13。
+The [publisher](https://www.wolai.com/downloads) and [Homebrew](https://formulae.brew.sh/cask/wolai) both offer a Mac build. The direct arm64 app uses bundle ID `com.wolai.app` and Team ID `VVFT9HB8RN`. Homebrew manages its own installations. No separate stable downloads by license or macOS version were found. Version 1.3.7 requires macOS 10.13 or later.
 
-## 更新检测与一键安装
+## Detection and one-click installation
 
-应用内 `app-update.yml` 指向 `https://cdn.wostatic.cn/dist/installers/`，没有自定义 channel。Duo 的 Electron 源读取 [latest-mac.yml](https://cdn.wostatic.cn/dist/installers/latest-mac.yml)，使用营销版本比较。清单同时列出 ZIP、DMG 和不同的架构，选用 arm64 整包 ZIP 及对应的 SHA-512。未见差分条目。
+The embedded `app-update.yml` points to `https://cdn.wostatic.cn/dist/installers/` without a custom channel. Duo’s Electron source reads [latest-mac.yml](https://cdn.wostatic.cn/dist/installers/latest-mac.yml) and compares the release version. The manifest lists ZIPs and DMGs for multiple architectures. Duo selects the full arm64 ZIP and its SHA-512. No delta entry was observed.
 
 ## Changelog
 
-正式清单未提供版本说明。未找到按 Mac 客户端版本列出的公开日志。
+The stable manifest supplied no release notes. No public history mapped to the Mac client’s versions was found.
+
 `changelog pane  none — the pane says there are no release notes`
 
-## 历史测试版
+## Historical beta
 
-[Beta 清单](https://cdn.wostatic.cn/dist/installers/beta-mac.yml) 停留在 2023-10-17 发布的 1.2.8-beta.2。其 Universal ZIP 中的应用和正式版共享 Bundle ID，短版本保留 `-beta.2`，`app-update.yml` 明确写有 `channel: beta`。两轨分别读取自己的清单。正式版未指定 channel，夜扫使用默认名称 `latest`。
+The [beta manifest](https://cdn.wostatic.cn/dist/installers/beta-mac.yml) remains at 1.2.8-beta.2, released on 2023-10-17. Its universal ZIP contains the same bundle ID as the stable build. The short version retains `-beta.2`, and `app-update.yml` explicitly sets `channel: beta`. Each track uses its own manifest. The stable build omits the channel, so monitoring uses the default `latest`.
 
-## 真包验证
+## Package and VM checks
 
-2026-12-13，Apple Silicon macOS 27.2 VM 验证 Beta 1.2.8-beta.2 的 Universal DMG 与正式版 1.3.7（1.3.7.261123438）的 arm64 DMG，签名与公证均通过。两者 Team 相同。`channel-verify --expect beta` 实测 Beta 选择同轨 Universal ZIP 并判为最新，日志面板无版本说明。
+On 2026-12-13, an Apple Silicon VM running macOS 27.2 verified the universal beta 1.2.8-beta.2 DMG and the stable arm64 1.3.7 DMG (build 1.3.7.261123438). They had the same team and passed signature and notarization checks. For the beta, `channel-verify --expect beta` selected the universal ZIP on the same track and reported it as current. Its changelog pane was empty.
 
-正式版 1.2.8（1.2.8.231019589）使用同一 Team，严格验签与公证通过。实测检测到 1.3.7，选中 `wolai-1.3.7-arm64-mac.zip`，没有误走同名产品的 Beta 清单。
+Stable 1.2.8 (build 1.2.8.231019589) used the same team and passed strict signature and notarization checks. It detected 1.3.7 and selected `wolai-1.3.7-arm64-mac.zip` on the stable track.
 
-官网的 [下载配置](https://cdn.wostatic.cn/dist/installers/electron-versions.json) 给出 Mac 1.3.5，正式版应用自己的清单公布 1.3.7 且带有 `stagingPercentage: 0`。Duo 读取公开清单，不判断单台设备在厂商分批推送中的资格。
+The [website download configuration](https://cdn.wostatic.cn/dist/installers/electron-versions.json) listed Mac version 1.3.5. The stable app’s own manifest listed 1.3.7 with `stagingPercentage: 0`. Duo reads the public version without determining eligibility for a staged rollout.
 
-虚拟机在关闭与运行两种状态下分别从 [1.3.5 的 arm64 DMG](https://cdn.wostatic.cn/dist/installers/wolai-1.3.5-arm64.dmg)（1.3.5.261111517）经 `duo install` 原位升到 1.3.7。两轮都有 1.3.5 备份，新包严格验签和公证通过，重查已是最新。关闭轮未拉起应用，运行轮由 `duo restart` 将进程 17065 切换到 17182。对本轮新增的应用支持与缓存目录抽查，没发现暂存的安装包。未验证登录后的协作功能。
+In the VM, `duo install` upgraded the [arm64 1.3.5 DMG](https://cdn.wostatic.cn/dist/installers/wolai-1.3.5-arm64.dmg) (build 1.3.5.261111517) to 1.3.7 with the app closed and running. Both runs backed up 1.3.5, verified the new signature and notarization and reported the current version. The closed test left the app closed. The running test used `duo restart` to replace PID 17065 with 17182. A spot check of newly created support and cache directories found no staged installer. Signed-in collaboration features were outside the test scope.
 
-## 夜扫覆盖
+## Nightly monitoring
 
-`AuditedUpdateFeeds` 分别登记 `electron:com.wolai.app:stable` 与 `electron:com.wolai.app:beta`，由 `duo verify-install --full --only com.wolai.app` 检查 `install:electron:com.wolai.app:stable` 与 `install:electron:com.wolai.app:beta`。
+`AuditedUpdateFeeds` registers `electron:com.wolai.app:stable` and `electron:com.wolai.app:beta`. The command `duo verify-install --full --only com.wolai.app` exercises `install:electron:com.wolai.app:stable` and `install:electron:com.wolai.app:beta`.
 
-两项完整验证均通过。正式版 ZIP 为 85,231,101 字节，Beta ZIP 为 158,804,673 字节。包内身份标识与 Team 均一致。
+Both full checks passed. The stable ZIP was 85,231,101 bytes and the beta ZIP was 158,804,673 bytes. Both matched the expected identity and team.
 
-## 如何复验
+## Reproduction
 
-旧版运行 `feed-discover` 会得到 `electronVersionMismatch`，因为单版本清单只列出新版。使用完整检测链和实际安装结果验证旧版到新版本的路径。
+On the old copy, `feed-discover` reports `electronVersionMismatch` because the manifest lists only the newest release. Verify the upgrade using the full detection and installation sequence.
 
-使用隔离的 Apple Silicon 虚拟机，拷贝正式版应用到 `/Applications`。先用 `channel-verify <应用路径> --expect stable` 核对清单和下载，再执行 `duo install com.wolai.app --yes --json`。运行轮调用 `duo restart com.wolai.app`，核对旧进程退出，最后用 `duo check com.wolai.app --all --json` 和 `duo backups --json` 复查版本及备份。对 Beta 副本单独使用 `--expect beta`。
+Copy the stable app to `/Applications` in an isolated Apple Silicon VM. Check the manifest and download with `channel-verify <app-path> --expect stable`, then run `duo install com.wolai.app --yes --json`. For a running app, run `duo restart com.wolai.app` and confirm that the old process exits. Check the resulting version and backup with `duo check com.wolai.app --all --json` and `duo backups --json`. Check the beta separately with `--expect beta`.

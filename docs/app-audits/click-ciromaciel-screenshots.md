@@ -24,6 +24,10 @@ Duo uses the [GitHub release asset](https://github.com/ciro-maciel/screenshots/r
 
 The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 4 items for 0.3.6. The pane showed no separate headings for this release.
 
+```text
+changelog pane  source structured: 1 entries; newest 0.3.6: 4 items, headings []; first items ["Install with one line: `curl -fsSL https", "Or download the .dmg and drag Screenshot", "Coming from 0.1.x: this build is signed "]
+```
+
 ## Nightly monitoring
 
 The stable release check is `github:ciro-maciel/screenshots:stable` and the archive check is `install:github:ciro-maciel/screenshots:stable`. `duo verify` and `duo verify-install --full` passed. This was the first archive observation.

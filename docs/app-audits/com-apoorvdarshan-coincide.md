@@ -24,6 +24,10 @@ Duo uses the [GitHub release asset](https://github.com/apoorvdarshan/coincide/re
 
 The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 4 items for 0.1.6. The pane showed no separate headings for this release.
 
+```text
+changelog pane  source structured: 1 entries; newest 0.1.6: 4 items, headings []; first items ["**Fewer real emails in Junk.** Three kin", "**Look-alike domains are still caught.**", "Coincide is now released under the MIT l"]
+```
+
 ## Nightly monitoring
 
 The stable release check is `github:apoorvdarshan/coincide:stable` and the archive check is `install:github:apoorvdarshan/coincide:stable`. `duo verify` and `duo verify-install --full` passed. This was the first archive observation.

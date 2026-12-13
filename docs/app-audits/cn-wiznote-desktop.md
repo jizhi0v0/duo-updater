@@ -1,32 +1,33 @@
-# 为知笔记
+# WizNote (为知笔记)
 
-## 覆盖范围
+## Coverage
 
-[官网](https://www.wiz.cn/)的 [Mac 下载入口](https://url.wiz.cn/u/mac64_new) 指向 WizNote 桌面版的 x64 镜像。直装包的 Bundle ID 为 `cn.wiznote.desktop`，Team ID 为 `KCS8N3QJ92`。[同一服务器的 arm64 DMG](https://get.wiz.cn/x/wiznote-desktop-0.1.107-mac-arm64.dmg) 对应 [Homebrew wiznote](https://formulae.brew.sh/cask/wiznote) 的 Apple Silicon 下载，Homebrew 安装的副本仍归 Homebrew 管理。旧的 [Qt 客户端](https://github.com/WizTeam/WizQTClient/blob/master/build/osx/Info.plist) 使用 `cn.wiz.wiznoteformac`，没有据此把另一套客户端迁到 Electron。
+The [Mac download link](https://url.wiz.cn/u/mac64_new) on the [official site](https://www.wiz.cn/) points to the x64 disk image for WizNote Desktop. The direct build uses bundle ID `cn.wiznote.desktop` and Team ID `KCS8N3QJ92`. The [arm64 DMG on the same host](https://get.wiz.cn/x/wiznote-desktop-0.1.107-mac-arm64.dmg) is the Apple Silicon download listed by [Homebrew](https://formulae.brew.sh/cask/wiznote). Homebrew retains ownership of managed installs. The older [Qt client](https://github.com/WizTeam/WizQTClient/blob/master/build/osx/Info.plist) uses `cn.wiz.wiznoteformac` and has no migration to this Electron client.
 
-## 更新检测与一键安装
+## Detection and one-click installation
 
-应用内 `app-update.yml` 指向 `https://get.wiz.cn/x/`，指定 `channel: latest`。[正式版清单](https://get.wiz.cn/x/latest-mac.yml) 提供 x64 与 arm64 两个完整 ZIP。Duo 的 Electron 源按架构选 arm64，校验该文件的 SHA-512，跳过清单顶层 `path` 指向的 x64 文件。未见单独的系统分轨或差分包。当前 arm64 包要求 macOS 10.12 或更高。相邻的 `beta-mac.yml` 返回 404，官网未列出公开 Mac 测试版。
+The embedded `app-update.yml` points to `https://get.wiz.cn/x/` with `channel: latest`. The [stable manifest](https://get.wiz.cn/x/latest-mac.yml) offers full x64 and arm64 ZIPs. Duo’s Electron source selects the arm64 entry and checks its SHA-512, skipping the x64 file in the top-level `path`. No separate OS tracks or delta packages were observed. The current arm64 build requires macOS 10.12 or later. The adjacent `beta-mac.yml` returned 404, and the publisher listed no public Mac beta.
 
 ## Changelog
 
-清单只提供发布日期，没有更新说明。未找到可与该桌面版版本号对应的公开日志。
+The public manifest supplied only a release date. No public history mapped to the Mac client’s versions was found.
+
 `changelog pane  none — the pane says there are no release notes`
 
-## 真包验证
+## Package and VM checks
 
-2026-12-13，Apple Silicon macOS 27.2 VM 实测 0.1.100 和 0.1.107 两份 arm64 DMG。短版本与构建号一致，Team 相同，深度严格验签和公证通过。0.1.100 通过 `channel-verify --expect stable` 检出 0.1.107，下载为 `wiznote-desktop-0.1.107-mac-arm64.zip`。检查 x64 ZIP 的配置，Bundle ID 和源地址相同，未实测 x64 副本升级。
+On 2026-12-13, the arm64 DMGs for 0.1.100 and 0.1.107 were tested in an Apple Silicon VM running macOS 27.2. Each had matching short and build versions. Both had the same team and passed deep strict signature and notarization checks. For 0.1.100, `channel-verify --expect stable` offered 0.1.107 and selected `wiznote-desktop-0.1.107-mac-arm64.zip`. The x64 ZIP had the same bundle ID and update URL. An x64 upgrade was not tested.
 
-[0.1.106 的 arm64 DMG](https://get.wiz.cn/x/wiznote-desktop-0.1.106-mac-arm64.dmg) 在应用关闭和运行时都通过 `duo install` 原位升到 0.1.107，备份保留 0.1.106，严格验签、公证和版本复查均通过。关闭轮未启动应用。运行轮调用 `duo restart` 后旧进程 15281 退出，新进程 15805 保持运行。WizNote 的自更新器缓存目录增长至约 96 MB，未核实其中的整包和完成标记。两次均由 Duo 实际下载，未观察到降级或替换竞态。
+Starting from the [arm64 DMG for 0.1.106](https://get.wiz.cn/x/wiznote-desktop-0.1.106-mac-arm64.dmg), `duo install` upgraded to 0.1.107 both with the app closed and with it running. Each run backed up 0.1.106 and passed strict signature, notarization and version checks. The closed test left the app closed. In the running test, `duo restart` replaced PID 15281 with PID 15805, which stayed alive. WizNote’s update cache grew to about 96 MB, but its contents and completion marker were not confirmed. Duo downloaded both packages. Neither run showed a downgrade or competing replacement.
 
-## 夜扫覆盖
+## Nightly monitoring
 
-`AuditedUpdateFeeds` 登记 `electron:cn.wiznote.desktop:stable`，由 `duo verify-install --full --only cn.wiznote.desktop` 检查 `install:electron:cn.wiznote.desktop:stable`。
+`AuditedUpdateFeeds` registers `electron:cn.wiznote.desktop:stable`. The command `duo verify-install --full --only cn.wiznote.desktop` exercises `install:electron:cn.wiznote.desktop:stable`.
 
-虚拟机完整验证通过 1 项，ZIP 为 93,059,512 字节，包内标识和 Team 一致。
+The full VM check verified a 93,059,512-byte ZIP with the expected identity and team.
 
-## 如何复验
+## Reproduction
 
-旧版运行 `feed-discover` 会得到 `electronVersionMismatch`，因为单版本清单只列出新版。使用完整检测链和实际安装结果验证旧版到新版本的路径。
+On the old copy, `feed-discover` reports `electronVersionMismatch` because the manifest lists only the newest release. Verify the upgrade using the full detection and installation sequence.
 
-使用隔离的 Apple Silicon 虚拟机，拷贝正式版应用到 `/Applications`。先用 `channel-verify <应用路径> --expect stable` 核对清单和下载，再执行 `duo install cn.wiznote.desktop --yes --json`。运行轮调用 `duo restart cn.wiznote.desktop`，核对旧进程退出，最后用 `duo check cn.wiznote.desktop --all --json` 和 `duo backups --json` 复查版本及备份。
+Copy the stable app to `/Applications` in an isolated Apple Silicon VM. Check the manifest and download with `channel-verify <app-path> --expect stable`, then run `duo install cn.wiznote.desktop --yes --json`. For a running app, run `duo restart cn.wiznote.desktop` and confirm that the old process exits. Check the resulting version and backup with `duo check cn.wiznote.desktop --all --json` and `duo backups --json`.

@@ -24,6 +24,10 @@ Duo uses the [GitHub release asset](https://github.com/deeflect/typeset/releases
 
 The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 11 items for 1.1.1. Section headings included “Fixed”, “Changed”, “Install”.
 
+```text
+changelog pane  source structured: 1 entries; newest 1.1.1: 11 items, headings ["Fixed", "Changed", "Install"]; first items ["MDX documents with tab-attributed nested", "Live reload now stays accurate when an e", "Source edit mode: <kbd>⌘E</kbd> preview "]
+```
+
 ## Nightly monitoring
 
 The stable release check is `github:deeflect/typeset:stable` and the archive check is `install:github:deeflect/typeset:stable`. `duo verify` and `duo verify-install --full` passed. This was the first archive observation.

@@ -29,7 +29,7 @@ struct LinuxPackageProtocolTests {
         #expect(try !RemoteLinuxClient.Security(diagnostic: classic).hybrid)
     }
 
-    @Test func removeOnlyVerifiedCLI() throws {
+    @Test func removeOnlyVerifiedCLI() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -38,10 +38,8 @@ struct LinuxPackageProtocolTests {
         let directory = root.appendingPathComponent(".local/share/duo/builds/" + digest)
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: root) }
-        func remove(race: String = "") throws -> Bool {
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/bin/sh")
-            task.environment = ["HOME": root.path, "PATH": "/bin:/usr/bin:/sbin"]
+        func remove(race: String = "") async throws -> Bool {
+            let environment = ["HOME": root.path, "PATH": "/bin:/usr/bin:/sbin"]
             let fixture = """
             sha256sum() { /usr/bin/shasum -a 256; }
             mv() {
@@ -50,32 +48,32 @@ struct LinuxPackageProtocolTests {
                 command mv "$@"
             }
             """
-            task.arguments = ["-c", fixture + "\n" + RemoteLinuxClient.removalCommand(build)]
-            try task.run()
-            task.waitUntilExit()
-            return task.terminationStatus == 0
+            let arguments = ["-c", fixture + "\n" + RemoteLinuxClient.removalCommand(build)]
+            let task = try await ChildProcess.run("/bin/sh", arguments, environment: environment,
+                                                  onCancel: .terminateChild)
+            return task.succeeded
         }
         let cli = directory.appendingPathComponent("duo")
         let other = directory.appendingPathComponent("unrelated")
         try Data("abc".utf8).write(to: other)
         try fm.createSymbolicLink(at: cli, withDestinationURL: other)
-        #expect(try !remove())
+        #expect(try await !remove())
         #expect(try fm.destinationOfSymbolicLink(atPath: cli.path) == other.path)
         try fm.removeItem(at: cli)
         try Data("modified".utf8).write(to: cli)
-        #expect(try !remove())
+        #expect(try await !remove())
         #expect(try Data(contentsOf: cli) == Data("modified".utf8))
         try Data("abc".utf8).write(to: cli)
         let moved = root.appendingPathComponent("other")
         try fm.moveItem(at: directory, to: moved)
         try fm.createSymbolicLink(at: directory, withDestinationURL: moved)
-        #expect(try !remove())
+        #expect(try await !remove())
         try fm.removeItem(at: directory)
         try fm.moveItem(at: moved, to: directory)
-        #expect(try !remove(race: "printf replacement > new && command mv new duo"))
+        #expect(try await !remove(race: "printf replacement > new && command mv new duo"))
         #expect(try Data(contentsOf: cli) == Data("replacement".utf8))
         try Data("abc".utf8).write(to: cli)
-        #expect(try remove())
+        #expect(try await remove())
         #expect(!fm.fileExists(atPath: cli.path))
         #expect(try Data(contentsOf: other) == Data("abc".utf8))
     }
@@ -91,7 +89,7 @@ struct LinuxPackageProtocolTests {
         #expect(throws: RemoteLinuxError.self) { try Destination(host: "-v", port: 22) }
     }
 
-    @Test func uploadRejectsRedirectedAndReplacedTargets() throws {
+    @Test func uploadRejectsRedirectedAndReplacedTargets() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -101,11 +99,9 @@ struct LinuxPackageProtocolTests {
         let cli = directory.appendingPathComponent("duo")
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: root) }
-        func run(_ script: String, race: String = ":") throws -> (Bool, String) {
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/bin/sh")
-            task.environment = ["HOME": root.path, "PATH": "/bin:/usr/bin:/sbin"]
-            task.arguments = ["-c", """
+        func run(_ script: String, race: String = ":") async throws -> (Bool, String) {
+            let environment = ["HOME": root.path, "PATH": "/bin:/usr/bin:/sbin"]
+            let arguments = ["-c", """
                 stat() {
                     case "$2" in
                         %u) command stat -f %u . ;;
@@ -124,34 +120,32 @@ struct LinuxPackageProtocolTests {
                 \(script)
                 )
                 """]
-            let pipe = Pipe()
-            task.standardOutput = pipe
-            try task.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            task.waitUntilExit()
-            return (task.terminationStatus == 0, String(decoding: data, as: UTF8.self))
+            let task = try await ChildProcess.run("/bin/sh", arguments, environment: environment,
+                                                  onCancel: .terminateChild)
+            return (task.succeeded, String(decoding: task.standardOutput, as: UTF8.self))
         }
         let install = RemoteLinuxClient.uploadCommand(build, replacing: nil)
-        #expect(try run(install).0)
+        #expect(try await run(install).0)
+        #expect(try await run(install).0) // A concurrent sync published the same digest.
         #expect(try Data(contentsOf: cli) == Data("abc".utf8))
         try Data("broken".utf8).write(to: cli)
-        let identity = try run(RemoteLinuxClient.fileIdentity + "\nfile_identity '\(cli.path)'").1
+        let identity = try await run(RemoteLinuxClient.fileIdentity + "\nfile_identity '\(cli.path)'").1
         let repair = RemoteLinuxClient.uploadCommand(build, replacing: String(identity.prefix(64)))
         let other = root.appendingPathComponent("other")
         try fm.moveItem(at: directory, to: other)
         try fm.createSymbolicLink(at: directory, withDestinationURL: other)
-        #expect(try !run(repair).0)
+        #expect(try await !run(repair).0)
         #expect(try Data(contentsOf: cli) == Data("broken".utf8))
         try fm.removeItem(at: directory)
         try fm.moveItem(at: other, to: directory)
-        #expect(try !run(repair, race: "printf changed > new && command mv new duo").0)
+        #expect(try await !run(repair, race: "printf changed > new && command mv new duo").0)
         #expect(try Data(contentsOf: cli) == Data("changed".utf8))
-        let updated = try run(RemoteLinuxClient.fileIdentity + "\nfile_identity '\(cli.path)'").1
-        #expect(try run(RemoteLinuxClient.uploadCommand(build, replacing: String(updated.prefix(64)))).0)
+        let updated = try await run(RemoteLinuxClient.fileIdentity + "\nfile_identity '\(cli.path)'").1
+        #expect(try await run(RemoteLinuxClient.uploadCommand(build, replacing: String(updated.prefix(64)))).0)
         #expect(try Data(contentsOf: cli) == Data("abc".utf8))
     }
 
-    @Test func managedPreflight() throws {
+    @Test func managedPreflight() async throws {
         typealias Probe = RemoteLinuxClient.Preflight
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -163,7 +157,7 @@ struct LinuxPackageProtocolTests {
             "size":1,"sha256":"\(digest)","archive":"duo-linux-i686.tar.gz"}]}
             """.write(to: url, atomically: true, encoding: .utf8)
         let manifest = try LinuxCLIManifest(contentsOf: url)
-        func output(bits: Int, paths: Bool, overrides: String = "") throws -> Data {
+        func output(bits: Int, paths: Bool, overrides: String = "") async throws -> Data {
             let script = """
                 uname() { echo 'Linux x86_64'; }
                 getconf() { echo \(bits); }
@@ -173,31 +167,26 @@ struct LinuxPackageProtocolTests {
                 timeout() { echo "STATUS='/var/lib/dpkg/status'"; echo "LISTS='/var/lib/apt/lists/'"; }
                 \(overrides)\n                \(Probe.command(manifest, includePaths: paths))
                 """
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/bin/sh")
-            task.environment = ["HOME": root.path, "PATH": "/bin:/usr/bin"]
-            task.arguments = ["-c", script]
-            let pipe = Pipe()
-            task.standardOutput = pipe
-            try task.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            task.waitUntilExit()
-            #expect(task.terminationStatus == 0)
-            return data
+            let environment = ["HOME": root.path, "PATH": "/bin:/usr/bin"]
+            let arguments = ["-c", script]
+            let task = try await ChildProcess.run("/bin/sh", arguments, environment: environment,
+                                                  onCancel: .terminateChild)
+            #expect(task.succeeded)
+            return task.standardOutput
         }
-        let data = try output(bits: 32, paths: true)
+        let data = try await output(bits: 32, paths: true)
         let probe = try Probe(data, manifest: manifest)
         #expect(try probe.selectedBuild().abi == "i686")
         #expect(probe.verification == "missing\n")
         #expect(probe.paths?.binary == "/usr/bin/apt")
-        let unsupported = try Probe(output(bits: 64, paths: false), manifest: manifest)
+        let unsupported = try await Probe(output(bits: 64, paths: false), manifest: manifest)
         #expect(unsupported.paths == nil)
         #expect(throws: RemoteLinuxError.self) { try unsupported.selectedBuild() }
         for override in ["getconf() { echo 32; return 1; }", "dpkg() { echo i386; return 1; }"] {
-            let failed = try Probe(output(bits: 32, paths: false, overrides: override), manifest: manifest)
+            let failed = try await Probe(output(bits: 32, paths: false, overrides: override), manifest: manifest)
             #expect(throws: RemoteLinuxError.self) { try failed.selectedBuild() }
         }
-        let broken = try Probe(output(bits: 32, paths: true, overrides: """
+        let broken = try await Probe(output(bits: 32, paths: true, overrides: """
             stat() { return 1; }
             timeout() { return 124; }
             """), manifest: manifest)
@@ -315,6 +304,14 @@ struct LinuxPackageProtocolTests {
             {"type":"summary","checkedAt":"2026-12-08T10:00:00Z","indexCoverage":"complete","complete":true,"unresolvedPackages":[],"repositories":[]}
 
             """.utf8))
+        #expect(throws: RemoteLinuxError.self) { try check.finish(cli: legacy, peer: peer) }
+    }
+
+    @Test func rejectsContradictoryExpiry() throws {
+        let check = LinuxPackageResponse(.check, schema: 1)
+        let wire = String(decoding: try read("current.ndjson"), as: UTF8.self)
+            .replacingOccurrences(of: "2026-12-15T10:00:00Z", with: "2026-12-08T10:00:00Z")
+        check.receive(Data(wire.utf8))
         #expect(throws: RemoteLinuxError.self) { try check.finish(cli: legacy, peer: peer) }
     }
 

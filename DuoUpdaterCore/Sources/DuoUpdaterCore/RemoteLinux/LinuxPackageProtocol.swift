@@ -254,9 +254,12 @@ final class LinuxPackageResponse: @unchecked Sendable {
             let present = indexes.contains { $0.file?.isEmpty == false }
             let missing = indexes.contains { $0.file?.isEmpty != false }
             let coverage: LinuxCheckSummary.Coverage = present ? (missing ? .partial : .complete) : .none
-            guard value.indexCoverage == coverage, Self.date(value.checkedAt),
+            guard value.indexCoverage == coverage, let checked = Self.date(value.checkedAt),
                   value.repositories.allSatisfy({ repository in
-                      [repository.date, repository.validUntil].compactMap { $0 }.allSatisfy(Self.date)
+                      if let date = repository.date, Self.date(date) == nil { return false }
+                      guard let until = repository.validUntil else { return !repository.expired }
+                      guard let expiration = Self.date(until) else { return false }
+                      return repository.expired == (checked >= expiration)
                   }),
                   !value.complete || (value.indexCoverage == .complete
                                       && value.unresolvedPackages.isEmpty
@@ -276,9 +279,9 @@ final class LinuxPackageResponse: @unchecked Sendable {
         packages.append(row)
     }
 
-    private static func date(_ value: String) -> Bool {
-        (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value)) != nil
-            || (try? Date.ISO8601FormatStyle().parse(value)) != nil
+    private static func date(_ value: String) -> Date? {
+        (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value))
+            ?? (try? Date.ISO8601FormatStyle().parse(value))
     }
 
     func finish(cli: LinuxCLIIdentity, peer: LinuxSSHIdentity, wireOutput: Data? = nil) throws -> LinuxPackageSnapshot {

@@ -647,7 +647,11 @@ public struct RemoteLinuxClient: Sendable {
             test "$(sha256sum < "$stage/new")" = '\(build.sha256)  -'
             chmod 700 "$stage/new"
             \(claim)
-            ln -T -- "$stage/new" ./duo
+            if ! ln -T -- "$stage/new" ./duo; then
+                test ! -e "$stage/previous"
+                test ! -L ./duo && test -f ./duo || exit 1
+                test "$(sha256sum < ./duo)" = '\(build.sha256)  -'
+            fi
             rm -f -- "$stage/previous"
             """
     }

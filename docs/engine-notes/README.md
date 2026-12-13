@@ -63,6 +63,7 @@ what to do when the number has already drifted once.
 
 ## Index
 
+- [`linux-readonly-cli-plan.md`](linux-readonly-cli-plan.md) — `DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/RemoteLinuxClient.swift` and the Linux CLI read-only SSH protocol
 - [`app-store-page-cache.md`](app-store-page-cache.md) — `DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/AppStorePageCache.swift`
 - [`sparkle-appcast-source.md`](sparkle-appcast-source.md) — `DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/SparkleAppcastSource.swift`, §1 how Foundation's `XMLParser` reports namespaces and why the appcast reader matches on (URI, local name) with a literal-prefix fallback
 - [`pre-install-gate.md`](pre-install-gate.md) — `DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/PreInstallGate.swift`

@@ -1,0 +1,279 @@
+mod apt;
+mod cache;
+mod indexes;
+
+use anyhow::{Context, Result};
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use std::{
+    io::{self, Write},
+    process::{Command, ExitCode, Output},
+    time::SystemTime,
+};
+
+const SCHEMA_VERSION: u8 = 1;
+const CLI_BUILD: &str = match option_env!("DUO_LINUX_BUILD") {
+    Some(build) => build,
+    None => "development",
+};
+const CLI_CHANNEL: &str = match option_env!("DUO_LINUX_CHANNEL") {
+    Some(channel) => channel,
+    None => "development",
+};
+
+const USAGE: &str = "Usage: duo <list|check> [--json [--schema 1]] [--manual-only]\n       duo capabilities --json\n\n  list   List installed deb packages.\n  check  Show newer candidates from the local APT indexes.\n\n  --manual-only  Exclude packages marked as automatic by APT.\n  --json  Write newline-delimited JSON.";
+
+fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let args: Vec<_> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
+    if args == ["capabilities", "--json"] {
+        return report(line(
+            &mut io::stdout().lock(),
+            &serde_json::json!({
+                "handshakeVersion": 1,
+                "platform": "linux",
+                "backend": "apt",
+                "version": env!("CARGO_PKG_VERSION"),
+                "build": CLI_BUILD,
+                "channel": CLI_CHANNEL,
+                "queryCache": true,
+                "manualOnly": true,
+                "operations": {"list": [SCHEMA_VERSION], "check": [SCHEMA_VERSION]}
+            }),
+        ));
+    }
+
+    let manual = args.ends_with(&["--manual-only"]);
+    let args = if manual {
+        &args[..args.len() - 1]
+    } else {
+        &args[..]
+    };
+    let (command, json, cache) = match args {
+        ["--version"] => {
+            println!("duo {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        ["help" | "-h" | "--help"] | ["list" | "check", "-h" | "--help"] => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        [command @ ("list" | "check")] => (*command, false, false),
+        [command @ ("list" | "check"), "--json"] => (*command, true, false),
+        [command @ ("list" | "check"), "--json", "--schema", version]
+            if version.parse::<u8>() == Ok(SCHEMA_VERSION) =>
+        {
+            (*command, true, false)
+        }
+        [
+            command @ ("list" | "check"),
+            "--json",
+            "--schema",
+            version,
+            "--cache",
+        ] if version.parse::<u8>() == Ok(SCHEMA_VERSION) => (*command, true, true),
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+
+    report(run(command, json, cache, manual, io::stdout().lock()))
+}
+
+fn report(result: Result<()>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("duo: {error:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(command: &str, json: bool, cache: bool, manual: bool, mut out: impl Write) -> Result<()> {
+    if cache && cache::write_response(command, manual, &mut out)? {
+        return Ok(());
+    }
+    let config = apt::configuration()?;
+    let now = SystemTime::now().into();
+    let before = (command == "check" || manual)
+        .then(|| config.live_snapshot(command == "check", manual))
+        .transpose()?;
+    let packages = apt::installed_packages(&config, before.as_ref())?;
+    write_query(
+        command,
+        json,
+        &config,
+        &packages,
+        now,
+        before.as_ref(),
+        &mut out,
+    )?;
+    out.flush()?;
+    Ok(())
+}
+
+fn write_query(
+    command: &str,
+    json: bool,
+    config: &apt::Configuration,
+    packages: &[apt::Package],
+    now: DateTime<Utc>,
+    before: Option<&apt::Snapshot>,
+    mut out: impl Write,
+) -> Result<Option<DateTime<Utc>>> {
+    let check = (command == "check")
+        .then(|| apt::check(config, packages, now))
+        .transpose()?;
+    if let Some(before) = before {
+        anyhow::ensure!(
+            apt::configuration()? == *config
+                && *before == config.live_snapshot(command == "check", before.manual_only())?,
+            "APT inputs changed during the {command}; rerun duo {command}"
+        );
+    }
+    let expires = check.as_ref().and_then(|result| {
+        result
+            .summary
+            .repositories
+            .iter()
+            .filter_map(|repo| repo.valid_until)
+            .filter(|until| *until > now)
+            .min()
+    });
+
+    if json {
+        line(
+            &mut out,
+            &serde_json::json!({
+                "schemaVersion": SCHEMA_VERSION,
+                "platform": "linux",
+                "command": command
+            }),
+        )?;
+    }
+
+    match check {
+        Some(check) if json => {
+            for update in check.updates {
+                line(&mut out, &update)?;
+            }
+            line(&mut out, &check.summary)?;
+        }
+        Some(check) => {
+            for update in &check.updates {
+                writeln!(out, "{}  -> {}", update.package, update.candidate_version)?;
+                for source in &update.candidate_sources {
+                    writeln!(out, "  {source}")?;
+                }
+            }
+            let summary = check.summary;
+            writeln!(
+                out,
+                "{} newer candidate(s) across {} installed package(s).",
+                check.updates.len(),
+                packages.len()
+            )?;
+            writeln!(out, "Checked at {}.", summary.checked_at.to_rfc3339())?;
+            for repository in &summary.repositories {
+                writeln!(
+                    out,
+                    "{}  {}/{} package indexes{}",
+                    repository.source,
+                    repository
+                        .indexes
+                        .iter()
+                        .filter(|index| index.file.is_some())
+                        .count(),
+                    repository.indexes.len(),
+                    if repository.expired { " (expired)" } else { "" }
+                )?;
+                if let Some(date) = repository.date {
+                    writeln!(out, "  Date         {}", date.to_rfc3339())?;
+                }
+                if let Some(until) = repository.valid_until {
+                    writeln!(out, "  Valid-Until  {}", until.to_rfc3339())?;
+                }
+                for index in repository
+                    .indexes
+                    .iter()
+                    .filter(|index| index.file.is_none())
+                {
+                    writeln!(out, "  Missing      {}", index.description)?;
+                }
+            }
+            if !summary.complete {
+                eprintln!(
+                    "duo: incomplete APT check (index coverage: {}, unresolved packages: {})",
+                    summary.index_coverage,
+                    summary.unresolved_packages.len()
+                );
+            }
+        }
+        None => {
+            for package in packages {
+                if json {
+                    line(&mut out, &package)?;
+                } else {
+                    writeln!(out, "{package}")?;
+                }
+            }
+        }
+    }
+    Ok(expires)
+}
+
+fn line(out: &mut impl Write, value: &impl Serialize) -> Result<()> {
+    serde_json::to_writer(&mut *out, value)?;
+    writeln!(out)?;
+    Ok(())
+}
+
+fn run_tool(name: &str, args: &[&str]) -> Result<Output> {
+    Command::new(name)
+        .args(args)
+        .env("LC_ALL", "C")
+        .output()
+        .with_context(|| format!("could not run {name}"))
+}
+
+fn tool_text(name: &str, args: &[&str]) -> Result<String> {
+    output_text(name, run_tool(name, args)?)
+}
+
+fn apt_text(name: &str, args: &[&str]) -> Result<String> {
+    let output = run_tool(name, args)?;
+    // APT can return success after skipping an unreadable source or pin file.
+    let unreadable = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .any(|line| line.starts_with("W: Unable to read ") && line.ends_with("Permission denied)"));
+    let stdout = output_text(name, output)?;
+    anyhow::ensure!(!unreadable, "{name} could not read all of its inputs");
+    Ok(stdout)
+}
+
+fn output_text(name: &str, output: Output) -> Result<String> {
+    if !output.status.success() {
+        anyhow::bail!(
+            "{name} failed ({}): {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    if !output.stderr.is_empty() {
+        io::stderr().write_all(&output.stderr)?;
+    }
+    String::from_utf8(output.stdout).with_context(|| format!("invalid UTF-8 from {name}"))
+}
+
+const APT_OPTIONS: &[&str] = &[
+    "-o",
+    "Dir::Cache::pkgcache=",
+    "-o",
+    "Dir::Cache::srcpkgcache=",
+    "-o",
+    "APT::Color=0",
+    "-o",
+    "APT::Pager=cat",
+];

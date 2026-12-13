@@ -2,6 +2,12 @@
 
 Esta é a tradução para o português do Brasil do arquivo CHANGELOG.md. A versão em inglês prevalece em caso de divergência. Os números de versão que não aparecem aqui são mostrados automaticamente em inglês na janela Novidades.
 
+## 0.5.46
+
+### Adicionado
+
+- Com o Remote (beta), busque atualizações do APT em hosts Debian e Ubuntu via SSH. Adicione um host em Ajustes → Hosts remotos e filtre os pacotes instalados manualmente por host no Workbench. O DuoUpdater pede confirmação antes de copiar a Duo CLI e nunca instala nem atualiza pacotes do sistema.
+
 ## 0.5.45
 
 ### Adicionado

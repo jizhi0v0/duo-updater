@@ -1,0 +1,77 @@
+import DuoUpdaterCore
+import Foundation
+
+public enum RemoteLinuxCommand {
+    public enum Action: String, Sendable {
+        case list, check, sync
+    }
+
+    public static func run(_ action: Action, client: RemoteLinuxClient,
+                           existing: String?, manifest: URL?, json: Bool) async -> Int32 {
+        do {
+            if action == .sync, let manifest {
+                let build = try await client.sync(LinuxCLIManifest(contentsOf: manifest))
+                if json {
+                    NDJSON.emit(["version": build.version, "build": build.build, "channel": build.channel,
+                                 "abi": build.abi, "sha256": build.sha256])
+                } else {
+                    print("Linux CLI \(build.version) (\(build.build), \(build.abi)) is ready.")
+                }
+                return 0
+            }
+
+            let selection: RemoteLinuxClient.Selection
+            if let existing {
+                selection = .existing(absolutePath: existing)
+            } else if let manifest {
+                selection = .managed(try LinuxCLIManifest(contentsOf: manifest))
+            } else {
+                return 2
+            }
+            let operation: LinuxPackageOperation = action == .list ? .list : .check
+            let snapshot = try await client.query(operation, using: selection, captureWireOutput: json)
+            try Task.checkCancellation()
+            if let wire = snapshot.wireOutput {
+                do {
+                    try FileHandle.standardOutput.write(contentsOf: wire)
+                } catch {
+                    return 1
+                }
+            } else {
+                for package in snapshot.packages {
+                    let candidate = package.candidateVersion.map { " → " + $0 } ?? ""
+                    print("\(terminalText(package.name)):\(terminalText(package.architecture))  "
+                          + terminalText(package.installedVersion + candidate) + (package.held ? "  [held]" : ""))
+                }
+                if let summary = snapshot.summary {
+                    print("\(snapshot.packages.count) newer candidate(s). Index coverage: \(summary.indexCoverage.rawValue).")
+                    if !summary.complete { print("The check is incomplete.") }
+                } else {
+                    print("\(snapshot.packages.count) installed package(s).")
+                }
+            }
+            return 0
+        } catch is CancellationError {
+            return 130
+        } catch RemoteLinuxError.syncRequired(let request) {
+            let build = request.build
+            let reason = request.damaged ? "failed verification" : "is missing"
+            report("Linux CLI \(terminalText(build.version)) \(reason). Run `duo remote sync` to deploy the selected build.")
+            return 1
+        } catch let error as RemoteLinuxError {
+            report(error.localizedDescription)
+            return 1
+        } catch {
+            report("Could not read the Linux CLI manifest or launch the local command.")
+            return 1
+        }
+    }
+
+    private static func terminalText(_ text: String) -> String {
+        String(text.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
+    }
+
+    private static func report(_ text: String) {
+        try? FileHandle.standardError.write(contentsOf: Data(("duo: " + text + "\n").utf8))
+    }
+}

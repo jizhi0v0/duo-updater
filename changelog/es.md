@@ -2,6 +2,12 @@
 
 Esta es la traducción al español del archivo CHANGELOG.md. La versión en inglés es la autoridad en caso de discrepancias. Los números de versión no incluidos aquí se mostrarán automáticamente en inglés en la ventana de Novedades.
 
+## 0.5.46
+
+### Añadido
+
+- Con Remote (beta), busca actualizaciones de APT por SSH en equipos con Debian o Ubuntu. Añade un equipo en Ajustes → Equipos remotos y filtra los paquetes instalados manualmente por equipo en Workbench. DuoUpdater pide confirmación antes de copiar Duo CLI y nunca instala ni actualiza paquetes del sistema.
+
 ## 0.5.45
 
 ### Añadido

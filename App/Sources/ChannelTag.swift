@@ -12,9 +12,14 @@ import DuoUpdaterCore
 /// "STABLE" chip everywhere would be pure noise; we render nothing for it.
 struct ChannelTag: View {
     private let name: String?
+    private var helpText: LocalizedStringKey?
     var isVisible: Bool { name != nil }
 
-    init(channel: ReleaseChannel) {
+    // A feature preview says nothing about the installed app’s release channel.
+    static var remoteBeta: Self { Self(channel: .beta, help: "Beta") }
+
+    init(channel: ReleaseChannel, help: LocalizedStringKey? = nil) {
+        helpText = help
         name = channel == .stable ? nil : channel.rawValue
     }
 
@@ -65,7 +70,7 @@ struct ChannelTag: View {
                 .padding(.vertical, 1)
                 .background(Capsule().fill(Color.orange.opacity(0.18)))
                 .foregroundStyle(.orange)
-                .help("On the \(name) channel — its version can lead or differ from the stable release.")
+                .help(helpText ?? "On the \(name) channel — its version can lead or differ from the stable release.")
         }
     }
 }

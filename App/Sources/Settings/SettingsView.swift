@@ -92,6 +92,7 @@ struct SettingsView: View {
         case .github:      GitHubSettingsPage(prefs: prefs, model: model)
         case .alcove:      AlcoveSettingsPage(prefs: prefs)
         case .xcode:       XcodeSettingsPage(prefs: prefs)
+        case .remoteHosts: RemoteHostsSettingsPage(model: model.remoteLinux)
         case .ignored:     IgnoredSettingsPage(prefs: prefs, model: model)
         case .diagnostics: DiagnosticsSettingsPage(model: model)
         }
@@ -255,6 +256,7 @@ private struct SettingsSidebar: View {
         Label {
             HStack(spacing: 6) {
                 Text(section.label)
+                if section == .remoteHosts { ChannelTag.remoteBeta }
                 if prefs.hasPendingSpotlight(in: section) { SpotlightDot(size: 5) }
             }
         } icon: {

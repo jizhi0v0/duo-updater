@@ -3,6 +3,32 @@ import AppKit
 import WebKit
 import DuoUpdaterCore
 
+/// Keep the transition in one Text so localized ordering and scaling apply to the whole line.
+enum WorkbenchVersions {
+    static func target(_ version: String, restart: Bool = false) -> Text {
+        Text(verbatim: version).fontWeight(.semibold)
+            .foregroundStyle(restart ? AnyShapeStyle(.orange) : AnyShapeStyle(.tint))
+    }
+
+    static func line(_ from: String, _ to: String, wide: Bool = false, restart: Bool = false) -> Text {
+        transition(Text(verbatim: from), target(to, restart: restart), wide: wide)
+    }
+
+    static func update(_ result: UpdateResult, latest: String, running: (from: String, to: String)?,
+                       wide: Bool = false) -> Text {
+        if let running { return line(running.from, running.to, wide: wide) }
+        let (installed, offered) = result.updateLineSides(latest: latest)
+        guard let bump = result.buildBump(latest: latest) else { return line(installed, offered, wide: wide) }
+        let from = Text(verbatim: installed).foregroundStyle(.secondary) + Text(verbatim: " (\(bump.installed))")
+        let to = Text(verbatim: offered + " ").foregroundStyle(.secondary) + target("(\(bump.remote))")
+        return transition(from, to, wide: wide)
+    }
+
+    private static func transition(_ from: Text, _ to: Text, wide: Bool) -> Text {
+        wide ? Text("\(from)  →  \(to)") : Text("\(from) → \(to)")
+    }
+}
+
 /// The unified workbench window — one roomy home for everything the menu-bar
 /// popover can't hold. App-centric: the left column lists every scanned app; the
 /// right pane shows the selected app's changelog (recipe → structured → inline
@@ -51,6 +77,8 @@ struct WorkbenchWindowView: View {
     /// everything; otherwise rows whose name (or bundle id) contains the query,
     /// case/diacritic-insensitively.
     @State private var searchText = ""
+    @State private var remoteAPTExpanded = true
+    @State private var addingRemoteHost = false
     /// Which list the sidebar shows. Not persisted: the window always opens on Apps.
     @State private var sidebarTab: SidebarTab = .apps
     /// The tabs whose list has been on screen this visit. The Apps and Rollback
@@ -388,14 +416,19 @@ struct WorkbenchWindowView: View {
 
     var body: some View {
         let lists = sidebarLists
+        let remotePackages = sidebarTab == .remote ? model.remoteLinux.visiblePackages : []
         return NavigationSplitView {
-            sidebar(lists)
+            sidebar(lists, remotePackages: remotePackages)
                 .navigationSplitViewColumnWidth(min: 260, ideal: 280, max: 340)
         } detail: {
             let currentTool = selectedCLITool
             let keptTool = sidebarTab == .cli ? nil : lastCLITool.flatMap(model.cliTools.status)
             ZStack {
-                if let selected {
+                if sidebarTab == .remote {
+                    RemoteLinuxDetail(model: model.remoteLinux,
+                                      package: remotePackages.first { $0.id == detailSelection },
+                                      addHost: { addingRemoteHost = true }, manageHosts: manageRemoteHosts)
+                } else if let selected {
                     detail(for: selected)
                         .id(selected.id)
                 } else if let formula = selectedFormula(in: lists) {
@@ -427,8 +460,8 @@ struct WorkbenchWindowView: View {
                         }
                     }
                     .id(status.toolID.tag)
-                    .disabled(currentTool == nil)
-                    .keptLayer(isShown: currentTool != nil)
+                    .disabled(currentTool == nil || sidebarTab == .remote)
+                    .keptLayer(isShown: currentTool != nil && sidebarTab != .remote)
                 }
             }
         }
@@ -491,7 +524,9 @@ struct WorkbenchWindowView: View {
             applyRequestedHomebrewCask()
             // The sidebar exists while the refresh runs. Claim focus now so a
             // refresh that finishes during typing leaves the field's editor alone.
-            if searchText.isEmpty { listFocus = shownTab(sidebarLists) }
+            if (sidebarTab == .remote ? model.remoteLinux.searchText : searchText).isEmpty {
+                listFocus = shownTab(sidebarLists)
+            }
             // Every lane decides what an open calls for (`AppListModel.refreshes`):
             // the apps a full check with no data or while TestFlight is still
             // owed a read, otherwise a network-free rescan (`AppsRefreshPolicy`);
@@ -517,7 +552,9 @@ struct WorkbenchWindowView: View {
             // view — so ↑/↓ went dead again after any trip away from the window
             // (measured: AXFocusedUIElement back on the search text field).
             // Skipped mid-search, where the caret is where the user wants it.
-            if searchText.isEmpty { listFocus = shownTab(sidebarLists) }
+            if (sidebarTab == .remote ? model.remoteLinux.searchText : searchText).isEmpty {
+                listFocus = shownTab(sidebarLists)
+            }
             // The lock and the TestFlight tip offer "Grant…" from a mirror of the
             // permission that only the menu's open and the Welcome/Settings polling
             // refresh. Coming back from System Settings is exactly this moment.
@@ -565,10 +602,14 @@ struct WorkbenchWindowView: View {
                !Self.hasSearchEditor(in: window) {
                 listFocus = shownTab(lists)
             }
-            let name = newValue.flatMap { id in
-                id.hasPrefix("/") ? model.results.first { $0.id == id }?.app.name : nil
+            if newValue?.hasPrefix("remote:") == true {
+                Log.changelog.info("perf selection → Remote")
+            } else {
+                let name = newValue.flatMap { id in
+                    id.hasPrefix("/") ? model.results.first { $0.id == id }?.app.name : nil
+                }
+                Log.changelog.info("perf selection → \(name ?? newValue ?? "nil", privacy: .public)")
             }
-            Log.changelog.info("perf selection → \(name ?? newValue ?? "nil", privacy: .public)")
             // Adaptive settle. A fixed 160 ms was shorter than a key REPEAT (~240 ms
             // measured from the perf log while scrubbing), so every press still paid
             // a full detail build — the debounce only ever helped for bursts faster
@@ -783,7 +824,7 @@ struct WorkbenchWindowView: View {
     /// `cli` was the Brew tab. It holds command-line tools by group now — Homebrew,
     /// then one per `CLIToolKind` — and a later tool adds a group rather than a tab.
     enum SidebarTab: Hashable {
-        case apps, cli, rollback
+        case apps, cli, remote, rollback
     }
 
     /// Rows the Homebrew group shows after the search.
@@ -803,10 +844,19 @@ struct WorkbenchWindowView: View {
         sidebarTab == .cli && !lists.hasCLI ? .apps : sidebarTab
     }
 
+    private func manageRemoteHosts() {
+        model.requestedSettingsSection = .remoteHosts
+        openWindow(id: SettingsView.windowID)
+        model.surfaceWindow(sceneID: SettingsView.windowID)
+    }
+
     @ViewBuilder
-    private func sidebar(_ lists: SidebarLists) -> some View {
+    private func sidebar(
+        _ lists: SidebarLists, remotePackages: [RemoteLinuxWorkbenchModel.Package]
+    ) -> some View {
         let tab = shownTab(lists)
-        let showsCategoryBar = tab == .cli
+        @Bindable var remote = model.remoteLinux
+        let showsCategoryBar = tab == .cli || tab == .remote
             || (tab == .apps && lists.appSections.first?.kind.scrollID != nil)
         VStack(spacing: 0) {
             // The whole row picks one layout: one line per tab while every tab fits,
@@ -841,10 +891,16 @@ struct WorkbenchWindowView: View {
             .padding(.horizontal, 10)
             .padding(.top, 8)
 
-            AppSearchField(text: $searchText)
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
-                .padding(.bottom, showsCategoryBar ? 4 : 10)
+            HStack(spacing: 8) {
+                AppSearchField(text: tab == .remote ? $remote.searchText : $searchText,
+                               prompt: tab == .remote ? String(localized: "Search remote packages") : String(localized: "Search apps"))
+                if tab == .remote, remote.devices.count > 1 {
+                    RemoteHostFilter(model: remote, manageHosts: manageRemoteHosts)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, showsCategoryBar ? 4 : 10)
 
             // Every list built so far, the one on screen above the others
             // (`builtTabs`). Each is its own branch, so showing one leaves the
@@ -863,6 +919,12 @@ struct WorkbenchWindowView: View {
                     if lists.hasCLI, tab == .cli {
                         cliListView(lists)
                     }
+                    if tab == .remote {
+                        RemoteLinuxSidebar(model: model.remoteLinux, packages: remotePackages,
+                                           searchText: remote.searchText, expanded: $remoteAPTExpanded,
+                                           selection: $selection, focus: $listFocus,
+                                           addingHost: $addingRemoteHost)
+                    }
                     if tab == .rollback || builtTabs.contains(.rollback) {
                         VStack(spacing: 0) {
                             // Shown even with nothing restorable locally: that is precisely
@@ -878,7 +940,7 @@ struct WorkbenchWindowView: View {
                 }
             }
             .onChange(of: tab, initial: true) { _, shown in
-                if shown != .cli, !builtTabs.contains(shown) { builtTabs.insert(shown) }
+                if shown != .cli, shown != .remote, !builtTabs.contains(shown) { builtTabs.insert(shown) }
             }
         }
     }
@@ -911,6 +973,9 @@ struct WorkbenchWindowView: View {
                           count: cliItemCount(lists), reservedCount: lists.cliTotal,
                           shown: shown, stacked: stacked, lists: lists)
             }
+            tabButton(.remote, title: String(localized: "Remote"), systemImage: "server.rack",
+                      count: model.remoteLinux.devices.count, reservedCount: model.remoteLinux.devices.count,
+                      shown: shown, stacked: stacked, lists: lists)
             tabButton(.rollback, title: String(localized: "Restore"), systemImage: "arrow.uturn.backward",
                       count: lists.rollbackable.count, reservedCount: lists.rollbackTotal,
                       shown: shown, stacked: stacked, lists: lists)
@@ -948,9 +1013,10 @@ struct WorkbenchWindowView: View {
             Group {
                 if stacked {
                     VStack(spacing: 2) {
-                        HStack(spacing: 4) {
+                        HStack(spacing: tab == .remote ? 2 : 4) {
                             icon
                             countText
+                            if tab == .remote { ChannelTag.remoteBeta }
                         }
                         Text(title)
                             .font(.caption.weight(.semibold))
@@ -968,6 +1034,7 @@ struct WorkbenchWindowView: View {
                             .font(.callout.weight(.semibold))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
+                        if tab == .remote { ChannelTag.remoteBeta }
                         countText.opacity(0.75)
                     }
                     .padding(.horizontal, 6)
@@ -1087,6 +1154,10 @@ struct WorkbenchWindowView: View {
                 managers: lists.cliManagers.map {
                     (managerLevelExpanded($0, lists), visibleCLI($0.statuses, in: lists).map(\.toolID.tag))
                 })
+        case .remote:
+            let remote = model.remoteLinux
+            return remoteAPTExpanded || !SearchMatch.trimmed(remote.searchText).isEmpty
+                ? remote.visiblePackages.map(\.id) : []
         case .rollback:
             return lists.rollbackable.map(\.id)
         }
@@ -1336,7 +1407,7 @@ struct WorkbenchWindowView: View {
     /// it that puts the full path on the pasteboard. The button follows the
     /// path instead of being pushed to the popover's edge: a short `.nvm` path
     /// would otherwise leave a hand's width of empty space before it.
-    private struct ManagedPathRow: View {
+    struct ManagedPathRow: View {
         let label: String
         let path: String
 
@@ -2364,18 +2435,16 @@ private struct WorkbenchSidebarRow: View {
             // guarantees the staged build is current, so there's nothing newer to
             // note here — mirrors the popover's `stagedVersionLine`.
             let line = result.stagedRelaunchLine(staged)
-            Text("\(line.from) → \(line.to)")
+            WorkbenchVersions.line(line.from, line.to)
                 .font(.caption)
-                .foregroundStyle(.tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         case .stagedRelaunchVersionUnknown:
             // Same fact as the popover's line: no readable target, so a "?". Hover
             // only here: a click on a sidebar row selects it, and the detail header
             // it opens carries the clickable `StagedVersionUnknownMark`.
-            Text(verbatim: "\(result.installedDisplay ?? "?") → ?")
+            WorkbenchVersions.line(result.installedDisplay ?? "?", "?")
                 .font(.caption)
-                .foregroundStyle(.tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .help(String(localized: "\(result.app.name) has already downloaded an update itself, but which version can't be read from here — usually because it installs with administrator rights. Relaunch to apply it."))
@@ -2389,9 +2458,8 @@ private struct WorkbenchSidebarRow: View {
             // (#289) — either way the Restart button below needs this line to
             // agree with it instead of falling back to a bare "v<version>".
             let line = UpdateResult.relaunchLine(from: from, to: result.relaunchTargetSide)
-            Text("\(line.from) → \(line.to)")
+            WorkbenchVersions.line(line.from, line.to, restart: true)
                 .font(.caption)
-                .foregroundStyle(.orange)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         case .downgrade(let older):
@@ -2411,13 +2479,8 @@ private struct WorkbenchSidebarRow: View {
                 // doesn't read as a no-op "2026.2 → 2026.2".
                 // Names the running version when an older process is still live.
                 let running = result.runningUpdateLine(latest: latest, running: runningSide)
-                let bump = result.buildBump(latest: latest)
-                let (installed, offered) = result.updateLineSides(latest: latest)
-                let from = running?.from ?? bump.map { "\(installed) (\($0.installed))" } ?? installed
-                let to = running?.to ?? bump.map { "\(offered) (\($0.remote))" } ?? offered
-                Text("\(from) → \(to)")
+                WorkbenchVersions.update(result, latest: latest, running: running)
                     .font(.caption)
-                    .foregroundStyle(.tint)
                     .lineLimit(1)
                     // Its `.stagedRelaunch` / `.restart` siblings scale; this one is
                     // the longest of the four (two versions, both possibly with a
@@ -2582,9 +2645,8 @@ private struct BrewFormulaSidebarRow: View {
     @ViewBuilder
     private var statusCaption: some View {
         if let available = formula.availableVersion {
-            Text("\(formula.installedVersion) → \(available)")
+            WorkbenchVersions.line(formula.installedVersion, available)
                 .font(.caption)
-                .foregroundStyle(.tint)
                 .lineLimit(1)
         } else if let head = formula.head {
             // Up to date by brew's measure, which doesn't look upstream:
@@ -2746,8 +2808,8 @@ private struct HomebrewSelfUpdateDetailPane: View {
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: "Homebrew").font(.title2).fontWeight(.semibold)
-                Text("\(update.installed) → \(update.latest)")
-                    .font(.callout).foregroundStyle(.tint)
+                WorkbenchVersions.line(update.installed, update.latest)
+                    .font(.callout)
             }
             Spacer()
         }
@@ -3075,8 +3137,8 @@ private struct FormulaDetailPane: View {
                         .font(.caption).foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 } else if let available = formula.availableVersion {
-                    Text("\(formula.installedVersion) → \(available)")
-                        .font(.callout).foregroundStyle(.tint)
+                    WorkbenchVersions.line(formula.installedVersion, available)
+                        .font(.callout)
                 } else {
                     Text(formula.installedVersion)
                         .font(.callout).foregroundStyle(.secondary)
@@ -3888,8 +3950,8 @@ private struct DetailHeader: View {
                 .lineLimit(1).minimumScaleFactor(0.75)
         case .stagedRelaunch(let staged):
             let line = result.stagedRelaunchLine(staged)
-            Text("\(line.from)  →  \(line.to)")
-                .font(.callout).foregroundStyle(.tint)
+            WorkbenchVersions.line(line.from, line.to, wide: true)
+                .font(.callout)
                 .lineLimit(1).minimumScaleFactor(0.75)
         case .stagedRelaunchVersionUnknown:
             HStack(spacing: 0) {
@@ -3898,12 +3960,12 @@ private struct DetailHeader: View {
                     appName: result.app.name, helperOff: !model.helperEnabled,
                     enableHelper: model.enableAppStoreHelper)
             }
-            .font(.callout).foregroundStyle(.tint)
+            .font(.callout)
             .lineLimit(1).minimumScaleFactor(0.75)
         case .restart(let from):
             let line = UpdateResult.relaunchLine(from: from, to: result.relaunchTargetSide)
-            Text("\(line.from)  →  \(line.to)")
-                .font(.callout).foregroundStyle(.orange)
+            WorkbenchVersions.line(line.from, line.to, wide: true, restart: true)
+                .font(.callout)
                 .lineLimit(1).minimumScaleFactor(0.75)
         case .downgrade(let older):
             let installed = result.app.shortVersion ?? "?"
@@ -3948,12 +4010,8 @@ private struct DetailHeader: View {
         case .updateAvailable(let latest):
             // Names the running version when an older process is still live.
             let running = model.runningUpdateLine(result, latest: latest)
-            let bump = result.buildBump(latest: latest)
-            let (installed, offered) = result.updateLineSides(latest: latest)
-            let from = running?.from ?? bump.map { "\(installed) (\($0.installed))" } ?? installed
-            let to = running?.to ?? bump.map { "\(offered) (\($0.remote))" } ?? offered
-            Text("\(from)  →  \(to)")
-                .font(.callout).foregroundStyle(.tint)
+            WorkbenchVersions.update(result, latest: latest, running: running, wide: true)
+                .font(.callout)
                 .lineLimit(1).minimumScaleFactor(0.75)
         case .upToDate where result.heldBySubscription != nil:
             // Current only within the subscription, and the action beside

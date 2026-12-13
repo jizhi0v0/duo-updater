@@ -2,6 +2,12 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## 0.5.46
+
+### Eklenenler
+
+- Remote (Beta) ile Debian ve Ubuntu makinelerinde SSH üzerinden APT güncellemelerini denetleyin. Ayarlar → Uzak Makineler bölümünden bir makine ekleyin, ardından Workbench’te elle yüklenen paketleri makineye göre filtreleyin. DuoUpdater, Duo CLI’ı kopyalamadan önce onayınızı ister ve sistem paketlerini yüklemez veya güncellemez.
+
 ## 0.5.45
 
 ### Eklenenler

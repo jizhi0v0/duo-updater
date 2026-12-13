@@ -81,6 +81,7 @@ application.ini` 的 `RemotingName`（baked per-channel）区分——`ReleaseCh
 
 | App | 磁盘 bundle id | 登记 id | 读的文件 → 信号 |
 |---|---|---|---|
+| [**我来 wolai**](docs/app-audits/com-wolai-app.md) | `com.wolai.app` | 同左 | 正式版默认 `latest-mac.yml`，历史 Beta 的 `app-update.yml` 声明 `channel: beta`。短版本后缀 `-beta.2` 标识该测试版。 |
 | **微信开发者工具** | 2.02 `com.github.Electron`（Electron 出厂默认，三渠道相同）/ 2.01 `com.tencent.webplusdevtools` | `com.tencent.wechatdevtools` | `Resources/app.asar.unpacked/package.json`（2.01 是 `package.nw/`）→ `versionType` 0/1/2 = stable/rc/nightly |
 | **Blender**（2026-09-25 接 alpha/beta/rc） | `org.blenderfoundation.blender`（四种构建相同，版本串不带周期） | 同左 | `Contents/MacOS/Blender` 主程序 → `blender_version_init()` 格式串前紧挨的周期字面量对（`" Alpha"/" a"`、`" Beta"/" b"`、`" Release Candidate"/" RC"`，正式版没有）+ `buildinfo.c` 的 commit/分支/UTC 构建时间。`BlenderBuildInfo` |
 

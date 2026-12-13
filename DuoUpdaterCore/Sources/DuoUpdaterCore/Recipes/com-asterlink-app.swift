@@ -1,7 +1,7 @@
 import Foundation
 
 enum com_asterlink_app {
-    private static let bundleID = "com.asterlink.app"
+    static let bundleID = "com.asterlink.app"
     private static let stableTag = #"^v([0-9]+(?:\.[0-9]+)+)\+[0-9]+$"#
 
     // History: docs/app-audits/com-asterlink-app.md#历史与实测

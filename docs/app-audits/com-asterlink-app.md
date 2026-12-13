@@ -10,7 +10,7 @@
 
 对照了 [GitHub 发布记录](https://github.com/z7786/wenxi/releases)和 2.2.0、2.4.5、2.6.0 三个版本的官方安装包。三者的 Bundle ID 相同，均无 `SUFeedURL`。未发现需单独管理的常驻辅助应用或后台服务。Homebrew 官方 cask 列表和中国区 Mac App Store 按名称或标识查询均未见对应产品。带商店回执或由软件包管理器托管的副本仍由各自的来源处理。
 
-[项目说明](https://github.com/z7786/wenxi#下载)将 macOS 包标为测试版。唯一公开的 Mac 路线在 GitHub 正常发布标签下提供 `-test` 包，并没有同标签下另一个 Mac 正式包。[客户端](https://github.com/z7786/wenxi/blob/main/lib/data/github_update_service.dart)按平台和架构取最新发布，读取包摘要，必要时使用校验文件。[安装逻辑](https://github.com/z7786/wenxi/blob/main/lib/platform/app_update_installer.dart)核验后让系统打开下载文件。
+[项目说明](https://github.com/z7786/wenxi#下载)将 macOS 包标为测试版。唯一公开的 Mac 路线在 GitHub 正常发布标签下提供 `-test` 包，并没有同标签下另一个 Mac 正式包。[客户端](https://github.com/z7786/wenxi/blob/main/lib/data/github_update_service.dart)读取 GitHub 最新发布，但[包选择逻辑](https://github.com/z7786/wenxi/blob/v2.4.5%2B245/lib/domain/github_update.dart#L217-L220)会跳过含有 test 的 Mac 文件。运行时暂缓安装的用户可通过 Duo 前往 GitHub 发布页获取这个版本。
 
 ## 检测与一键更新
 
@@ -20,8 +20,8 @@ Duo 读取 [GitHub 最新发布](https://api.github.com/repos/z7786/wenxi/releas
 
 | 项目 | 客户端行为 | 发布内容 | Duo 行为 |
 | --- | --- | --- | --- |
-| 增量更新 | 校验整包并用系统打开镜像 | 未见 macOS 差分文件 | 下载完整 DMG |
-| 已缓存安装包 | 下载管理器的记录不进入 Duo 的摘要安装路径 | 对应版本提供独立下载 | 重新下载并验证 SHA-256 |
+| 增量更新 | 内置更新器跳过测试镜像 | 未见 macOS 差分文件 | 下载完整 DMG |
+| 已缓存安装包 | 没有符合内置选择规则的 Mac 镜像 | 对应版本提供独立下载 | 重新下载并验证 SHA-256 |
 
 ## 更新日志
 

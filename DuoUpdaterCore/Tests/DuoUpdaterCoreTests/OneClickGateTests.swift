@@ -188,20 +188,48 @@ struct OneClickGateTests {
         }
     }
 
-    @Test func deferredBreezeUpdateLinksToItsGitHubRelease() {
-        let breeze = app("com.zephyr.breeze", "3.1.2")
+    @Test(arguments: [
+        ("com.zephyr.breeze", "3.1.2", "3.1.3", "breeze-project-org/Breeze/releases/tag/v3.1.3"),
+        ("com.asterlink.app", "2.4.5", "2.6.0", "z7786/wenxi/releases/tag/v2.6.0%2B260"),
+    ])
+    func deferredUpdateLinksToItsGitHubRelease(
+        bundleID: String, installed: String, latest: String, path: String
+    ) {
         func page(_ url: String) -> URL? {
             let update = RemoteVersion(
-                shortVersion: "3.1.3", version: nil, downloadURL: nil,
+                shortVersion: latest, version: nil, downloadURL: nil,
                 pageURL: URL(string: url), sourceName: "GitHub")
             let result = UpdateResult(
-                app: breeze, remote: update, status: .updateAvailable(latest: "3.1.3"))
+                app: app(bundleID, installed), remote: update, status: .updateAvailable(latest: latest))
             return UpdatePolicy.releasePageForDeferral(result)
         }
-        let release = "https://github.com/breeze-project-org/Breeze/releases/tag/v3.1.3"
+        let release = "https://github.com/" + path
         #expect(page(release)?.absoluteString == release)
-        #expect(page("https://example.invalid/releases/tag/v3.1.3") == nil)
-        #expect(page("http://github.com/breeze-project-org/Breeze/releases/tag/v3.1.3") == nil)
+        #expect(page("https://example.invalid/" + path) == nil)
+        #expect(page("http://github.com/" + path) == nil)
+    }
+
+    @Test func breezeMigrationKeepsItsBackupInstructions() {
+        let update = RemoteVersion(
+            shortVersion: "3.1.3", version: nil, downloadURL: nil,
+            pageURL: URL(string: "https://github.com/breeze-project-org/Breeze/releases/tag/v3.1.3"),
+            sourceName: "GitHub")
+        let result = UpdateResult(
+            app: app("com.zephyr.breeze", "2.12.7"), remote: update, status: .updateAvailable(latest: "3.1.3"))
+        #expect(result.nativeUpdaterRequirementReason?.contains("back up") == true)
+        #expect(UpdatePolicy.releasePageForDeferral(result) == nil)
+    }
+
+    @Test func cinetryPreviewsDoNotUseTheGitHubStableChannel() {
+        let id = "com.gstory.cinetry"
+        func channel(_ id: String, _ version: String) -> ReleaseChannel {
+            ReleaseChannel.detect(name: "Cinetry", bundleID: id, keystoneChannel: nil, version: version)
+        }
+        #expect(channel(id, "0.8.5") == .stable)
+        #expect(channel(id, "0.8.5.2") == .preview)
+        #expect(channel("com.example.other", "0.8.5.2") == .stable)
+        #expect(ChangelogRecipeRegistry.recipe(forBundleID: id, channel: .preview) == nil)
+        #expect(ChangelogRecipeRegistry.recipe(forBundleID: id, channel: .stable) != nil)
     }
 
     @Test func woxPortableDataKeepsOneClickOffEvenWhenItAppearsDuringDownload() throws {

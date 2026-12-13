@@ -524,6 +524,13 @@ public enum ReleaseChannel: String, Codable, Sendable, Hashable, CaseIterable {
             return .alpha
         }
 
+        // Cinetry distributes its four-part previews separately. Its GitHub
+        // releases use three components and cannot answer for that track.
+        if bundleID == com_gstory_cinetry.bundleID, let version,
+           fullyMatches(#"[0-9]+(?:\.[0-9]+){3}"#, version) {
+            return .preview
+        }
+
         // The TaskPaper preview shares the direct stable bundle ID and name;
         // its marketing version is the signal (3.9.4 Preview).
         if bundleID == "com.hogbaysoftware.TaskPaper3.direct",

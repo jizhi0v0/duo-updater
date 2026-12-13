@@ -1,7 +1,7 @@
 import Foundation
 
 enum com_gstory_cinetry {
-    private static let bundleID = "com.gstory.cinetry"
+    static let bundleID = "com.gstory.cinetry"
     private static let stableTag = #"^([0-9]+(?:\.[0-9]+){2})$"#
 
     // History: docs/app-audits/com-gstory-cinetry.md#历史与实测
@@ -12,7 +12,7 @@ enum com_gstory_cinetry {
             ChangelogRecipe(
                 bundleID: bundleID,
                 source: URL(string: "https://api.github.com/repos/gstory0404/Cinetry/releases?per_page=40")!,
-                mode: .json, structuredFormat: .gitHubReleases,
+                mode: .json, channel: .stable, structuredFormat: .gitHubReleases,
                 tagPattern: stableTag),
         ],
         githubRules: [

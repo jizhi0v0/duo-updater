@@ -10,7 +10,7 @@
 
 对照了 [GitHub 发布记录](https://github.com/gstory0404/Cinetry/releases)和 0.0.4、0.8.5、0.8.6 三个版本的官方安装包。三者的 Bundle ID 相同，均无 `SUFeedURL`。未发现需单独管理的常驻辅助应用或后台服务。Homebrew 官方 cask 列表和中国区 Mac App Store 按名称或标识查询均未见对应产品。带商店回执或由软件包管理器托管的副本仍由各自的来源处理。
 
-[项目说明](https://github.com/gstory0404/Cinetry#下载)列出 GitHub 正式版和两个网盘的预览版。[官方预览公告](https://t.me/cinetry/89)与[分享目录](https://www.123865.com/s/3tw0Td-AfOkh)列出 Mac 预览包 `Cinetry_0.8.5.2+49_macos.dmg`，另有 0.7.5.9 等四段版本。下载要求登录或付费，另一个镜像连接超时，未能确认包内标识和签名。每个 GitHub 正式版均为三段数字，检测只收录该格式，且只对同样格式的本地短版本提供一键更新。四段数字即使共用稳定版标识也不能写入，使用应用自身的更新功能获取测试版本。没有找到可用于提供预览更新的公开版本接口。
+[项目说明](https://github.com/gstory0404/Cinetry#下载)列出 GitHub 正式版和两个网盘的预览版。[官方预览公告](https://t.me/cinetry/89)与[分享目录](https://www.123865.com/s/3tw0Td-AfOkh)列出 Mac 预览包 `Cinetry_0.8.5.2+49_macos.dmg`，另有 0.7.5.9 等四段版本。下载要求登录或付费，另一个镜像连接超时，未能确认包内标识和签名。每个 GitHub 正式版均为三段数字，检测只收录该格式，且只对同样格式的本地短版本提供一键更新。同标识的四段短版本在选择更新源前识别为预览版，跳过正式版检测、日志和安装，用户可查看官方预览公告。没有找到可用于提供预览更新的公开版本接口。
 
 ## 检测与一键更新
 
@@ -29,11 +29,11 @@ Duo 读取 [GitHub 最新发布](https://api.github.com/repos/gstory0404/Cinetry
 
 旧版的实际输出如下。
 
-`changelog pane  recipe changelog:com.gstory.cinetry:-: 40 entries; newest 0.8.6: 7 items, headings []; first items ["新增播放中可直接切换内核，自动模式也会在播放失败时尝试其他兼容内核", "新增Subsonic 资源库支持浏览和播放歌单", "新增长按倍速支持单独设置"]`
+`changelog pane  recipe changelog:com.gstory.cinetry:stable: 40 entries; newest 0.8.6: 7 items, headings []; first items ["新增播放中可直接切换内核，自动模式也会在播放失败时尝试其他兼容内核", "新增Subsonic 资源库支持浏览和播放歌单", "新增长按倍速支持单独设置"]`
 
 ## 夜扫覆盖
 
-版本、日志和安装包分别由 `github:gstory0404/Cinetry:stable`、`changelog:com.gstory.cinetry:-` 与 `install:github:gstory0404/Cinetry:stable` 枚举。签名 Release CLI 的版本和日志样本检查通过。完整验包下载了 71,309,511 字节，未跳过。
+版本、日志和安装包分别由 `github:gstory0404/Cinetry:stable`、`changelog:com.gstory.cinetry:stable` 与 `install:github:gstory0404/Cinetry:stable` 枚举。签名 Release CLI 的版本和日志样本检查通过。完整验包下载了 71,309,511 字节，未跳过。
 
 ## 历史与实测
 

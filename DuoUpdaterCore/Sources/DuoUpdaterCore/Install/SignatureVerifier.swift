@@ -243,7 +243,7 @@ public enum SignatureVerifier {
                     try verifyTeamIdentifierMatch(
                         installedApp: installedApp, downloadedApp: downloadedApp)
                 } catch VerifyError.teamIdentifierMismatch(let installedTeam, let downloadedTeam) {
-                    handover = try verifyAgentsViewHandover(
+                    handover = try verifyDeveloperIDHandover(
                         installedApp: installedApp, downloadedCode: downloadedCode,
                         installedTeam: installedTeam, downloadedTeam: downloadedTeam,
                         gatedCdhash: gatedCdhash)
@@ -771,38 +771,66 @@ public enum SignatureVerifier {
         }
     }
 
-    /// AgentsView's v0.50.0 updater key verifies the v0.51.0 updater archive,
-    /// whose signed app matches the GitHub DMG. The old macOS signature names
-    /// only the personal Team, so pin both Apple Developer ID identities here.
-    /// Evidence: docs/app-audits/io-agentsview-desktop.md.
-    private static func verifyAgentsViewHandover(
+    /// See the AgentsView and MangoDisk audits for the updater-key evidence.
+    private static func verifyDeveloperIDHandover(
         installedApp: URL, downloadedCode: SecStaticCode,
         installedTeam: String, downloadedTeam: String, gatedCdhash: String?
     ) throws -> InPlaceSwap.StagedCopyRequirement {
         let refusal = VerifyError.teamIdentifierMismatch(
             installed: installedTeam, downloaded: downloadedTeam)
-        guard installedTeam == "2YMZH84KR8", downloadedTeam == "F5VF635APT", let gatedCdhash else {
+        guard let gatedCdhash else { throw refusal }
+        let identifier: String
+        switch (installedTeam, downloadedTeam) {
+        case ("2YMZH84KR8", "F5VF635APT"):
+            identifier = "io.agentsview.desktop"
+        case ("MDQZTEYSXR", "KN2J5SSSCM"):
+            identifier = "app.mangodisk.desktop"
+        default:
             throw refusal
         }
 
-        // The requirement binds the signed identifier, the Apple trust chain
-        // and the Developer ID Application certificate on each side.
         let identity = """
-            identifier "io.agentsview.desktop" and anchor apple generic \
+            identifier "\(identifier)" and anchor apple generic \
             and certificate 1[field.1.2.840.113635.100.6.2.6] exists \
             and certificate leaf[field.1.2.840.113635.100.6.1.13] exists \
             and certificate leaf[subject.OU] =
             """
+        let destination = identity + " \"\(downloadedTeam)\""
         do {
+            if identifier == "app.mangodisk.desktop" {
+                // The old certificate is revoked. Identify the installed product
+                // by its exact released executable (including its signature) and
+                // matching plist. Never grant this exception to downloaded code.
+                guard try signingIdentifier(at: installedApp) == identifier,
+                      isKnownMangoDiskRelease(installedApp) else { throw refusal }
+                return try verifyHandoverDestination(
+                    downloadedCode, requirement: destination, gatedCdhash: gatedCdhash)
+            }
             return try verifySignerHandover(
                 installedCode: try staticCode(at: installedApp),
-                installedRequirement: identity + " \"2YMZH84KR8\"",
+                installedRequirement: identity + " \"\(installedTeam)\"",
                 downloadedCode: downloadedCode,
-                downloadedRequirement: identity + " \"F5VF635APT\"",
+                downloadedRequirement: destination,
                 gatedCdhash: gatedCdhash)
         } catch VerifyError.codeSignatureInvalid {
             throw refusal
         }
+    }
+
+    private static func isKnownMangoDiskRelease(_ app: URL) -> Bool {
+        let contents = app.appendingPathComponent("Contents")
+        let releases = [
+            // Info.plist SHA-256 → Contents/MacOS/MangoDisk SHA-256
+            "861eac50ea8bf1d0cd7a4cb49bc2ad055a22ab69f641345a56d5957bb5dad72a":
+                "6383ae4efbb5de95170dfd61f4abced85114e0ae55ca4628840767e0be67b2f1", // 3.0.0
+            "21c9c6c914a781e83f89bbadbb9d8d9d348653e77b6e3b88cf6c35af76569868":
+                "1f50e807a8c19692191de3effc2856e32d327d642399fdb67f8f43caf7697d7e", // 2.1.2
+            "c38e13cf4c1bbb6e0f52a9f5dd89455b9940b8d7392d247f55555a8802575e24":
+                "60172d308f8c64ed1e61d54f6b622d55d8aafb5c506818ab03ca8505e2545379", // 1.0.0
+        ]
+        guard let plist = CLIToolTrust.sha256(of: contents.appendingPathComponent("Info.plist")),
+              let expected = releases[plist] else { return false }
+        return CLIToolTrust.sha256(of: contents.appendingPathComponent("MacOS/MangoDisk")) == expected
     }
 
     /// Verify each side against the supplied pinned identity. The download is
@@ -814,10 +842,15 @@ public enum SignatureVerifier {
     ) throws -> InPlaceSwap.StagedCopyRequirement {
         try verifyCodeSignature(of: installedCode,
                                 requirement: try compileRequirement(installedRequirement))
-        try verifyCodeSignature(of: downloadedCode,
-                                requirement: try compileRequirement(downloadedRequirement))
-        return InPlaceSwap.StagedCopyRequirement(
-            text: downloadedRequirement, pinnedCdhash: gatedCdhash)
+        return try verifyHandoverDestination(
+            downloadedCode, requirement: downloadedRequirement, gatedCdhash: gatedCdhash)
+    }
+
+    private static func verifyHandoverDestination(
+        _ downloadedCode: SecStaticCode, requirement: String, gatedCdhash: String
+    ) throws -> InPlaceSwap.StagedCopyRequirement {
+        try verifyCodeSignature(of: downloadedCode, requirement: try compileRequirement(requirement))
+        return InPlaceSwap.StagedCopyRequirement(text: requirement, pinnedCdhash: gatedCdhash)
     }
 
     public static func teamIdentifier(at url: URL) throws -> String? {

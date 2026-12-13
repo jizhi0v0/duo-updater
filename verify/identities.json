@@ -1698,11 +1698,11 @@
       "bundleIdentifier" : "app.mangodisk.desktop",
       "firstSeenAt" : "2026-12-10T12:32:45Z",
       "firstSeenVersion" : "3.0.0",
-      "lastSeenAt" : "2026-12-10T12:32:45Z",
-      "lastSeenURLSHA256" : "9a9b2fbc6904ac557060a9a70b592fae5cc0a855df20fe9d049302d695688bd2",
-      "lastSeenVersion" : "3.0.0",
+      "lastSeenAt" : "2026-12-13T15:27:41Z",
+      "lastSeenURLSHA256" : "7e3ca9aa3ef92075961861e6c6b64fdea3684240ecc46f6e0df101cab5adf6a6",
+      "lastSeenVersion" : "3.0.1",
       "signedIdentifier" : "app.mangodisk.desktop",
-      "teamIdentifier" : "MDQZTEYSXR"
+      "teamIdentifier" : "KN2J5SSSCM"
     },
     "github:heyman\/heynote:beta" : {
       "architectures" : [

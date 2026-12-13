@@ -69,19 +69,20 @@ import Testing
 
     /// Matching the handover's product and both Team strings is insufficient
     /// when the code is signed by certificates outside Apple's Developer ID chain.
-    @Test func agentsViewHandoverRefusesSelfSignedTeamClaims() async throws {
-        let dir = try DigestOnlyInstallTests.scratch("agentsview-forgery")
+    @Test(arguments: [
+        ("io.agentsview.desktop", "2YMZH84KR8", "F5VF635APT"),
+        ("app.mangodisk.desktop", "MDQZTEYSXR", "KN2J5SSSCM"),
+    ])
+    func handoverRefusesSelfSignedTeamClaims(identifier: String, oldTeam: String, newTeam: String) async throws {
+        let dir = try DigestOnlyInstallTests.scratch("handover-forgery")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let identifier = "io.agentsview.desktop"
-        let oldTeam = "2YMZH84KR8"
-        let newTeam = "F5VF635APT"
         let old = try await SelfSignedCodeSigner.mint(team: oldTeam, label: "old", in: dir)
         let new = try await SelfSignedCodeSigner.mint(team: newTeam, label: "new", in: dir)
         let installed = try await SelfSignedCodeSigner.makeSignedApp(
-            at: dir.appendingPathComponent("installed/AgentsView.app"), identifier: identifier,
+            at: dir.appendingPathComponent("installed/App.app"), identifier: identifier,
             build: "0.50.0", team: oldTeam, with: old)
         let downloaded = try await SelfSignedCodeSigner.makeSignedApp(
-            at: dir.appendingPathComponent("download/AgentsView.app"), identifier: identifier,
+            at: dir.appendingPathComponent("download/App.app"), identifier: identifier,
             build: "0.51.0", team: newTeam, with: new)
 
         try await offCooperativePool {

@@ -1,66 +1,66 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Remote Linux is in beta. It lists manually installed APT packages and checks for updates over SSH. It never installs or upgrades system packages.\n\nAfter confirmation, Duo CLI is copied to the SSH account at ~/.local/share/duo/builds/<SHA-256>/duo. To uninstall, choose Remove Host and select the verified CLI, or delete only the corresponding duo file on the host. Use a non-root account when possible.": {
+    "Remote Linux is in beta. It lists manually installed APT and DNF5 packages and checks for updates over SSH. It never installs or upgrades system packages.\n\nAfter confirmation, Duo CLI is copied to the SSH account at ~/.local/share/duo/builds/<SHA-256>/duo. To uninstall, choose Remove Host and select the verified CLI, or delete only the corresponding duo file on the host. Use a non-root account when possible.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux ist in der Betaphase. Es listet manuell installierte APT-Pakete per SSH auf, sucht nach Updates und installiert oder aktualisiert keine Systempakete.\n\nNach Bestätigung wird Duo CLI im SSH-Konto unter ~/.local/share/duo/builds/<SHA-256>/duo gespeichert. Wähle beim Entfernen des Hosts die geprüfte CLI aus oder lösche nur die entsprechende duo-Datei auf dem Host. Nutze möglichst ein Konto ohne Root-Rechte."
+            "value": "Remote Linux ist in der Betaphase. Es listet manuell installierte APT- und DNF5-Pakete per SSH auf, sucht nach Updates und installiert oder aktualisiert keine Systempakete.\n\nNach Bestätigung wird Duo CLI im SSH-Konto unter ~/.local/share/duo/builds/<SHA-256>/duo gespeichert. Wähle beim Entfernen des Hosts die geprüfte CLI aus oder lösche nur die entsprechende duo-Datei auf dem Host. Nutze möglichst ein Konto ohne Root-Rechte."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux está en beta. Muestra los paquetes APT instalados manualmente y busca actualizaciones por SSH. No instala ni actualiza paquetes del sistema.\n\nTras confirmar, Duo CLI se copia en ~/.local/share/duo/builds/<SHA-256>/duo en la cuenta SSH. Al eliminar el equipo, selecciona la CLI verificada o borra solo el archivo duo correspondiente del equipo. Si es posible, usa una cuenta sin privilegios de root."
+            "value": "Remote Linux está en beta. Muestra los paquetes APT y DNF5 instalados manualmente y busca actualizaciones por SSH. No instala ni actualiza paquetes del sistema.\n\nTras confirmar, Duo CLI se copia en ~/.local/share/duo/builds/<SHA-256>/duo en la cuenta SSH. Al eliminar el equipo, selecciona la CLI verificada o borra solo el archivo duo correspondiente del equipo. Si es posible, usa una cuenta sin privilegios de root."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux est en bêta. Les paquets APT installés manuellement sont répertoriés et leurs mises à jour sont recherchées via SSH. Aucun paquet système n’est installé ni mis à jour.\n\nAprès confirmation, Duo CLI est copié dans ~/.local/share/duo/builds/<SHA-256>/duo sur le compte SSH. Pour le désinstaller, sélectionnez la CLI vérifiée lors du retrait de l’hôte ou supprimez uniquement le fichier duo correspondant sur l’hôte. Évitez si possible le compte root."
+            "value": "Remote Linux est en bêta. Les paquets APT et DNF5 installés manuellement sont répertoriés et leurs mises à jour sont recherchées via SSH. Aucun paquet système n’est installé ni mis à jour.\n\nAprès confirmation, Duo CLI est copié dans ~/.local/share/duo/builds/<SHA-256>/duo sur le compte SSH. Pour le désinstaller, sélectionnez la CLI vérifiée lors du retrait de l’hôte ou supprimez uniquement le fichier duo correspondant sur l’hôte. Évitez si possible le compte root."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux è in beta. Elenca i pacchetti APT installati manualmente e verifica gli aggiornamenti tramite SSH, senza installare o aggiornare pacchetti di sistema.\n\nDopo la conferma, Duo CLI viene copiato in ~/.local/share/duo/builds/<SHA-256>/duo nell’account SSH. Per disinstallarlo, seleziona la CLI verificata quando rimuovi l’host o elimina solo il relativo file duo sull’host. Se possibile, usa un account non root."
+            "value": "Remote Linux è in beta. Elenca i pacchetti APT e DNF5 installati manualmente e verifica gli aggiornamenti tramite SSH, senza installare o aggiornare pacchetti di sistema.\n\nDopo la conferma, Duo CLI viene copiato in ~/.local/share/duo/builds/<SHA-256>/duo nell’account SSH. Per disinstallarlo, seleziona la CLI verificata quando rimuovi l’host o elimina solo il relativo file duo sull’host. Se possibile, usa un account non root."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux はベータ版です。SSH 経由で手動インストールした APT パッケージを一覧表示し、更新を確認します。システムパッケージのインストールや更新は行いません。\n\n確認後、SSH アカウントの ~/.local/share/duo/builds/<SHA-256>/duo に Duo CLI をコピーします。ホストを削除する際に検証済み CLI を選択するか、ホスト上の該当する duo ファイルのみを削除してください。可能なら root 以外のアカウントを使用してください。"
+            "value": "Remote Linux はベータ版です。SSH 経由で手動インストールした APT と DNF5 パッケージを一覧表示し、更新を確認します。システムパッケージのインストールや更新は行いません。\n\n確認後、SSH アカウントの ~/.local/share/duo/builds/<SHA-256>/duo に Duo CLI をコピーします。ホストを削除する際に検証済み CLI を選択するか、ホスト上の該当する duo ファイルのみを削除してください。可能なら root 以外のアカウントを使用してください。"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Remote Linux está em fase beta. Ele lista os pacotes APT instalados manualmente e verifica se há atualizações via SSH, sem instalar ou atualizar pacotes do sistema.\n\nApós a confirmação, a Duo CLI é copiada para ~/.local/share/duo/builds/<SHA-256>/duo na conta SSH. Para desinstalar, selecione a CLI verificada ao remover o host ou exclua apenas o arquivo duo correspondente no host. Se possível, use uma conta sem privilégios de root."
+            "value": "O Remote Linux está em fase beta. Ele lista os pacotes APT e DNF5 instalados manualmente e verifica se há atualizações via SSH, sem instalar ou atualizar pacotes do sistema.\n\nApós a confirmação, a Duo CLI é copiada para ~/.local/share/duo/builds/<SHA-256>/duo na conta SSH. Para desinstalar, selecione a CLI verificada ao remover o host ou exclua apenas o arquivo duo correspondente no host. Se possível, use uma conta sem privilégios de root."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux находится в бета-тестировании. Через SSH запрашивается список установленных вручную пакетов APT и проверяются доступные обновления. Системные пакеты не устанавливаются и не обновляются.\n\nПосле подтверждения Duo CLI копируется в ~/.local/share/duo/builds/<SHA-256>/duo учётной записи SSH. При удалении хоста выберите проверенный CLI или удалите на хосте только соответствующий файл duo. По возможности не используйте root."
+            "value": "Remote Linux находится в бета-тестировании. Через SSH запрашивается список установленных вручную пакетов APT и DNF5 и проверяются доступные обновления. Системные пакеты не устанавливаются и не обновляются.\n\nПосле подтверждения Duo CLI копируется в ~/.local/share/duo/builds/<SHA-256>/duo учётной записи SSH. При удалении хоста выберите проверенный CLI или удалите на хосте только соответствующий файл duo. По возможности не используйте root."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux beta aşamasındadır. SSH üzerinden elle yüklenen APT paketlerini listeler ve güncellemeleri denetler. Sistem paketlerini yüklemez veya güncellemez.\n\nOnayınızla Duo CLI, SSH hesabında ~/.local/share/duo/builds/<SHA-256>/duo konumuna kopyalanır. Kaldırmak için sunucuyu silerken doğrulanmış CLI’ı seçin veya yalnızca ilgili duo dosyasını sunucudan silin. Mümkünse root olmayan bir hesap kullanın."
+            "value": "Remote Linux beta aşamasındadır. SSH üzerinden elle yüklenen APT ve DNF5 paketlerini listeler ve güncellemeleri denetler. Sistem paketlerini yüklemez veya güncellemez.\n\nOnayınızla Duo CLI, SSH hesabında ~/.local/share/duo/builds/<SHA-256>/duo konumuna kopyalanır. Kaldırmak için sunucuyu silerken doğrulanmış CLI’ı seçin veya yalnızca ilgili duo dosyasını sunucudan silin. Mümkünse root olmayan bir hesap kullanın."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "远程 Linux 功能目前处于 Beta 阶段。通过 SSH 列出手动安装的 APT 软件包并检查更新，不会安装或升级系统软件包。\n\n确认后，Duo CLI 会复制到 SSH 账户的 ~/.local/share/duo/builds/<SHA-256>/duo。卸载时，在「移除主机」中勾选一并删除已验证的 CLI，也可在远端仅删除对应的 duo 文件。建议使用普通账户。"
+            "value": "远程 Linux 功能目前处于 Beta 阶段。通过 SSH 列出手动安装的 APT 和 DNF5 软件包并检查更新，不会安装或升级系统软件包。\n\n确认后，Duo CLI 会复制到 SSH 账户的 ~/.local/share/duo/builds/<SHA-256>/duo。卸载时，在「移除主机」中勾选一并删除已验证的 CLI，也可在远端仅删除对应的 duo 文件。建议使用普通账户。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "遠端 Linux 功能目前處於 Beta 階段。透過 SSH 列出手動安裝的 APT 套件並檢查更新，不會安裝或升級系統套件。\n\n確認後，Duo CLI 會複製到 SSH 帳號的 ~/.local/share/duo/builds/<SHA-256>/duo。解除安裝時，在「移除主機」中勾選一併刪除已驗證的 CLI，也可在遠端僅刪除對應的 duo 檔案。建議使用一般帳號。"
+            "value": "遠端 Linux 功能目前處於 Beta 階段。透過 SSH 列出手動安裝的 APT 和 DNF5 套件並檢查更新，不會安裝或升級系統套件。\n\n確認後，Duo CLI 會複製到 SSH 帳號的 ~/.local/share/duo/builds/<SHA-256>/duo。解除安裝時，在「移除主機」中勾選一併刪除已驗證的 CLI，也可在遠端僅刪除對應的 duo 檔案。建議使用一般帳號。"
           }
         }
       }
@@ -4481,30 +4481,30 @@
         }
       }
     },
-    "%lld hosts need attention": {
+    "Hosts needing attention: %lld": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld Hosts erfordern Aufmerksamkeit"
+            "value": "Hosts mit Handlungsbedarf: %lld"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld equipos requieren atención"
+            "value": "Equipos que requieren atención: %lld"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld hôtes nécessitent votre attention"
+            "value": "Hôtes à vérifier : %lld"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld host richiedono attenzione"
+            "value": "Host da controllare: %lld"
           }
         },
         "ja": {
@@ -4516,7 +4516,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld hosts precisam de atenção"
+            "value": "Hosts que requerem atenção: %lld"
           }
         },
         "ru": {
@@ -4528,19 +4528,275 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld makineyle ilgilenilmesi gerekiyor"
+            "value": "İlgilenilmesi gereken makine sayısı: %lld"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld 台主机需要处理"
+            "value": "需要处理的主机数量：%lld"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld 台主機需要處理"
+            "value": "需要處理的主機數量：%lld"
+          }
+        }
+      }
+    },
+    "Check all remote hosts": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Remote-Hosts prüfen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprobar todos los equipos remotos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifier tous les hôtes distants"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifica tutti gli host remoti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべてのリモートホストを確認"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificar todos os hosts remotos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить все удалённые хосты"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm uzak makineleri denetle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查所有远程主机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢查所有遠端主機"
+          }
+        }
+      }
+    },
+    "Outdated repository metadata: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veraltete Repository-Metadaten: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metadatos de repositorios desactualizados: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Métadonnées de dépôts obsolètes : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metadati dei repository obsoleti: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リポジトリのメタデータが古くなっています：%@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metadados de repositórios desatualizados: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Устарели метаданные репозиториев: %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncel olmayan depo üst verileri: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以下仓库的元数据已过期：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以下套件庫的中繼資料已過期：%@"
+          }
+        }
+      }
+    },
+    "Refresh DNF metadata on the host, then check again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualisiere die DNF-Metadaten auf dem Host und prüfe erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualiza los metadatos de DNF en el equipo y vuelve a comprobar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualisez les métadonnées DNF sur l’hôte, puis relancez la vérification."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiorna i metadati DNF sull’host e ripeti la verifica."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホスト上で DNF のメタデータを更新してから、もう一度確認してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualize os metadados do DNF no host e verifique novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновите метаданные DNF на хосте и повторите проверку."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Makinedeki DNF üst verilerini yenileyip tekrar denetleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在远程主机上刷新 DNF 元数据，然后重新检查。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在遠端主機上重新整理 DNF 中繼資料，再次檢查。"
+          }
+        }
+      }
+    },
+    "No matching installed architecture: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine passende installierte Architektur: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No coincide la arquitectura instalada: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune architecture installée correspondante : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna architettura installata corrispondente: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一致するインストール済みアーキテクチャがありません：%@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma arquitetura instalada correspondente: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет подходящей установленной архитектуры: %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eşleşen kurulu mimari yok: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以下软件包的更新与已安装架构不匹配：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以下套件的更新與已安裝架構不符：%@"
           }
         }
       }

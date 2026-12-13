@@ -894,8 +894,24 @@ struct WorkbenchWindowView: View {
             HStack(spacing: 8) {
                 AppSearchField(text: tab == .remote ? $remote.searchText : $searchText,
                                prompt: tab == .remote ? String(localized: "Search remote packages") : String(localized: "Search apps"))
-                if tab == .remote, remote.devices.count > 1 {
-                    RemoteHostFilter(model: remote, manageHosts: manageRemoteHosts)
+                if tab == .remote, !remote.devices.isEmpty {
+                    if remote.devices.count > 1 {
+                        RemoteHostFilter(model: remote, manageHosts: manageRemoteHosts)
+                    }
+                    let refreshing = remote.devices.contains { remote.isRunning($0) }
+                    Button {
+                        Task { await remote.lane.handle(.manual) }
+                    } label: {
+                        Label("Check all remote hosts", systemImage: "arrow.clockwise")
+                            .labelStyle(.iconOnly)
+                            .opacity(refreshing ? 0 : 1)
+                            .overlay {
+                                if refreshing { ProgressView().controlSize(.small) }
+                            }
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Check all remote hosts")
+                    .disabled(refreshing)
                 }
             }
             .padding(.horizontal, 12)

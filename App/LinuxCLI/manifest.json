@@ -5,54 +5,54 @@
       "abi": "aarch64",
       "version": "0.5.0",
       "channel": "ci",
-      "build": "139ecf93de2680554a3408c18e9a5582daca9483",
-      "size": 1118032,
-      "sha256": "db1d244515b356278dfde3f9f37a9c833988ce42e8fd91314bb2dbf1a116a2f3",
+      "build": "3cd667b9e0f4f1c0f0c50a56c2d913d0ab7f8d4f",
+      "size": 1124720,
+      "sha256": "706ea0a3402775a6af80e1fdb2e28ee76784a221b7965f38b57549c3607d8e90",
       "archive": "duo-linux-aarch64.tar.gz"
     },
     {
       "abi": "armv7",
       "version": "0.5.0",
       "channel": "ci",
-      "build": "139ecf93de2680554a3408c18e9a5582daca9483",
-      "size": 1041480,
-      "sha256": "b3cf0ddd6ad69e90c6e1356c647216a32c0dbd88e5c2656e6e70e5b1e27e649c",
+      "build": "3cd667b9e0f4f1c0f0c50a56c2d913d0ab7f8d4f",
+      "size": 1047200,
+      "sha256": "a8339afba5c999541b393c8f42ae391589091d67270481702cc4a1d6de77a4ef",
       "archive": "duo-linux-armv7.tar.gz"
     },
     {
       "abi": "i686",
       "version": "0.5.0",
       "channel": "ci",
-      "build": "139ecf93de2680554a3408c18e9a5582daca9483",
-      "size": 1227076,
-      "sha256": "d1aae77f31089480f2574fc5cb02e6c94a60bc95c708a1cd5e50f249743168a4",
+      "build": "3cd667b9e0f4f1c0f0c50a56c2d913d0ab7f8d4f",
+      "size": 1234564,
+      "sha256": "76818f298ea48a98bb2c3f6966f9bb69fb1a90f6aa28898c8aad6f244bb7a074",
       "archive": "duo-linux-i686.tar.gz"
     },
     {
       "abi": "powerpc64le",
       "version": "0.5.0",
       "channel": "ci",
-      "build": "139ecf93de2680554a3408c18e9a5582daca9483",
-      "size": 1594016,
-      "sha256": "844222f263f4c5a82f148b14ddaf09550ed9b09b438f5afdaf7fc75c9ef05bad",
+      "build": "3cd667b9e0f4f1c0f0c50a56c2d913d0ab7f8d4f",
+      "size": 1597824,
+      "sha256": "6a6522933c942bdf8d2dc80249819f63e9a49a9471c680eeb750dcc4e8dd1d7f",
       "archive": "duo-linux-powerpc64le.tar.gz"
     },
     {
       "abi": "riscv64",
       "version": "0.5.0",
       "channel": "ci",
-      "build": "139ecf93de2680554a3408c18e9a5582daca9483",
-      "size": 1061520,
-      "sha256": "b15e5981be6fe2b7f37aeb9bffae7c2c9cb903c70bc3baadc0a0390d0a4d322b",
+      "build": "3cd667b9e0f4f1c0f0c50a56c2d913d0ab7f8d4f",
+      "size": 1062032,
+      "sha256": "41ef4dd7f3ed91c63fffc92a68ec6e6ccd4119fb7ca2c494fe267311a7933fbf",
       "archive": "duo-linux-riscv64.tar.gz"
     },
     {
       "abi": "x86_64",
       "version": "0.5.0",
       "channel": "ci",
-      "build": "139ecf93de2680554a3408c18e9a5582daca9483",
-      "size": 1303656,
-      "sha256": "049b7c375625673441fcbf045617b36ec01f9202dc91d8b91128281f581cfe73",
+      "build": "3cd667b9e0f4f1c0f0c50a56c2d913d0ab7f8d4f",
+      "size": 1312168,
+      "sha256": "52948320107538292e6c4f50d84073cef83746e51f852482bf2160620bc46eba",
       "archive": "duo-linux-x86_64.tar.gz"
     }
   ]

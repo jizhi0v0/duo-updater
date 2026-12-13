@@ -564,6 +564,7 @@ private struct RemoteGroupWarnings: View {
         guard state.errors[.check] == nil, let summary = state.snapshots[.check]?.summary,
               !summary.complete else { return nil }
         let message = String(localized: "Check Incomplete")
+        if let issues = summary.dnf5 { return dnf5Warning(issues) }
         guard state.source.id == "apt" else { return state.source.id + " · " + message }
         var reasons = [message]
         switch summary.indexCoverage {
@@ -585,7 +586,7 @@ private struct RemoteGroupWarnings: View {
         if !details.isEmpty {
             HStack(spacing: 4) {
                 SummaryDetailButton(content: .tools(details), symbol: symbol,
-                                    accessibilityTitle: String(localized: "\(details.count) hosts need attention"))
+                                    accessibilityTitle: String(localized: "Hosts needing attention: \(details.count)"))
                 Text(verbatim: "\(details.count)")
             }
             .fixedSize()
@@ -889,7 +890,9 @@ private struct RemoteQueryStatus: View {
                 if let check = source.snapshots[.check], let summary = check.summary {
                     Text("Last update result \(check.receivedAt.formatted())")
                     Text("\(check.packages.count) known update candidates")
-                    if !summary.complete { warning(String(localized: "Check Incomplete")) }
+                    if !summary.complete {
+                        warning(summary.dnf5.map(dnf5Warning) ?? String(localized: "Check Incomplete"))
+                    }
                 }
             }
             if state?.pending == true {
@@ -905,6 +908,20 @@ private struct RemoteQueryStatus: View {
     private func warning(_ text: String) -> some View {
         Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
     }
+}
+
+private func dnf5Warning(_ issues: LinuxCheckSummary.DNF5Issues) -> String {
+    var reasons = [String(localized: "Check Incomplete")]
+    if !issues.staleRepositories.isEmpty {
+        let repos = issues.staleRepositories.map(remoteText).joined(separator: ", ")
+        reasons.append(String(localized: "Outdated repository metadata: \(repos)"))
+        reasons.append(String(localized: "Refresh DNF metadata on the host, then check again."))
+    }
+    if !issues.unmatchedPackages.isEmpty {
+        let packages = issues.unmatchedPackages.map(remoteText).joined(separator: ", ")
+        reasons.append(String(localized: "No matching installed architecture: \(packages)"))
+    }
+    return reasons.joined(separator: "\n")
 }
 
 private func repositoryLabel(_ source: String) -> String {

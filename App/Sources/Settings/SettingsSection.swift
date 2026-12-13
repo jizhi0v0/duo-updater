@@ -141,7 +141,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .github:      list = String(localized: "token, personal access token, rate limit", comment: "Comma-separated extra search terms for the GitHub settings page")
         case .alcove:      list = String(localized: "license, key, instance, activation", comment: "Comma-separated extra search terms for the Alcove settings page")
         case .xcode:       list = String(localized: "beta, release candidate, developer, sign in, apple id, 2fa, session, cookie", comment: "Comma-separated extra search terms for the Xcode settings page")
-        case .remoteHosts: list = "SSH, Linux, APT"
+        case .remoteHosts: list = "SSH, Linux, APT, DNF, DNF5"
         case .ignored:     list = String(localized: "hidden, skip, skipped, versions, unignore", comment: "Comma-separated extra search terms for the Ignored settings page")
         case .diagnostics: list = String(localized: "permissions, app management, helper, recipe, health, relaunch, setup", comment: "Comma-separated extra search terms for the Diagnostics settings page")
         }

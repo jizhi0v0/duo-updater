@@ -50,6 +50,12 @@ public struct LinuxCheckSummary: Codable, Sendable {
     public let complete: Bool
     public let unresolvedPackages: [LinuxPackageID]
     public let repositories: [Repository]
+
+    public struct DNF5Issues: Codable, Sendable {
+        public let staleRepositories: [String]
+        public let unmatchedPackages: [String]
+    }
+    public let dnf5: DNF5Issues?
 }
 
 public struct LinuxCLIIdentity: Codable, Sendable {
@@ -335,11 +341,22 @@ final class LinuxPackageResponse: @unchecked Sendable {
                 throw RemoteLinuxError.invalidResponse
             }
             if sourceID != "apt" {
-                struct Check: Decodable { let checkedAt: String; let complete: Bool }
+                struct Check: Decodable {
+                    let checkedAt: String
+                    let complete: Bool
+                    let dnf5: LinuxCheckSummary.DNF5Issues?
+                }
                 let value = try decoder.decode(Check.self, from: pending)
                 guard Self.date(value.checkedAt) != nil else { throw RemoteLinuxError.invalidResponse }
+                if let issues = value.dnf5 {
+                    guard sourceID == "dnf5", !value.complete,
+                          !issues.staleRepositories.isEmpty || !issues.unmatchedPackages.isEmpty else {
+                        throw RemoteLinuxError.invalidResponse
+                    }
+                }
                 summary = LinuxCheckSummary(type: type, checkedAt: value.checkedAt, indexCoverage: .none,
-                                            complete: value.complete, unresolvedPackages: [], repositories: [])
+                                            complete: value.complete, unresolvedPackages: [], repositories: [],
+                                            dnf5: value.dnf5)
                 return
             }
             let value = try decoder.decode(LinuxCheckSummary.self, from: pending)

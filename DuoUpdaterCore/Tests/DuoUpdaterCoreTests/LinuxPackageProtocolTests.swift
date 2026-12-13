@@ -443,6 +443,20 @@ struct LinuxPackageProtocolTests {
         #expect(Set(snapshot.packages.map(\.id)).count == 2)
     }
 
+    @Test func incompleteDNF5CheckExplainsMissingResults() throws {
+        let wire = try read("../v2/dnf5-incomplete.ndjson")
+        let response = LinuxPackageResponse(.check, schema: 2, sourceID: "dnf5")
+        response.receive(wire)
+        let snapshot = try response.finish(cli: legacy, peer: peer)
+        #expect(snapshot.summary?.complete == false)
+        #expect(snapshot.summary?.dnf5?.staleRepositories == ["droplet-agent"])
+        #expect(snapshot.summary?.dnf5?.unmatchedPackages == ["tool"])
+
+        let contradictory = LinuxPackageResponse(.check, schema: 2, sourceID: "dnf5")
+        contradictory.receive(Data(String(decoding: wire, as: UTF8.self).replacingOccurrences(of: "false", with: "true").utf8))
+        #expect(throws: RemoteLinuxError.self) { try contradictory.finish(cli: legacy, peer: peer) }
+    }
+
     @Test func fedoraDNF5Response() throws {
         let wire = try read("../v2/dnf5.ndjson")
         let response = LinuxPackageResponse(.check, schema: 2, sourceID: "dnf5")

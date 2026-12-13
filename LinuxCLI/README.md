@@ -46,7 +46,10 @@ under `/usr/lib/sysimage`. It copies inputs into a temporary installroot,
 including repository metadata for checks. Allow temporary space for those
 copies. Account metadata takes precedence over the system copy of the same
 repository. Missing required metadata fails the check. Expired metadata
-can still yield candidates with `complete: false`. DNF5 results are not
+can still yield candidates with `complete: false`. Incomplete checks include
+`dnf5.staleRepositories` (repository IDs) and `dnf5.unmatchedPackages`
+(package names with no matching installed architecture). Refresh the affected
+repository metadata on the host before repeating an offline check. DNF5 results are not
 cached by Duo. Fedora's `yum` alias shares the DNF5 source. Classic Yum
 and DNF4 are outside this coverage.
 
@@ -222,8 +225,8 @@ path overrides.
 
 ### Bundling a verified build
 
-`App/LinuxCLI` is an Xcode folder resource covered by the app signature. The six bundled 0.5.0 archives come from [run 49108147772](https://github.com/jizhi0v0/duo-updater/actions/runs/49108147772)
-at commit `139ecf93de2680554a3408c18e9a5582daca9483`. The manifest identifies each executable by digest.
+`App/LinuxCLI` is an Xcode folder resource covered by the app signature. The six bundled 0.5.0 archives come from [run 49118683794](https://github.com/jizhi0v0/duo-updater/actions/runs/49118683794)
+at commit `3cd667b9e0f4f1c0f0c50a56c2d913d0ab7f8d4f`. The manifest identifies each executable by digest.
 For a release, use the verified Linux CLI workflow artifacts,
 replace the selected archives and update their manifest entries together.
 Record the ABI, product version, channel and source commit, and compute

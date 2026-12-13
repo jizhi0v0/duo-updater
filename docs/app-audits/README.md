@@ -357,6 +357,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**NextAI Translator**](xyz-yetone-apps-openai-translator.md) · `xyz.yetone.apps.openai-translator` — G（正式版 arm64 DMG）· 2026-12-13
 
 - [x] [**LobsterAI**](com-lobsterai-app.md) · `com.lobsterai.app` — G · 官方 arm64 DMG、发布说明 · 2026-12-10
+- [x] [**Noda**](app-noda-mac.md) · `app.noda.mac` — G · arm64 DMG, macOS 26+ · 2026-12-14
+- [x] [**PicList**](com-kuingsmile-piclist.md) · `com.kuingsmile.piclist` — G+C · arm64 DMG and release notes without download tables · 2026-12-14
 - [x] [**Nagram for macOS**](xyz-nextalone-nagram.md) · Swift 直装测试版及旧 ID — G（按构建号检测、结构化日志、手动更新）· 2026-12-05
 - [x] [**Nagram Desktop**](xyz-nextalone-nagram-desktop.md) · Qt Stable / Beta — G（结构化发布说明、允许摘要更新后可原位安装）· 2026-12-05
 - [x] [**Changes 与 Tempo**](dev-aoyama-changes.md) · `dev.aoyama.changes` / `dev.aoyama.tempo` — G（各自正式版，通用 ZIP，结构化日志）· 2026-12-05
@@ -607,6 +609,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 - [x] [**CleanMyMac X 中国版**](com-macpaw-zh-CleanMyMac4.md) · `com.macpaw.zh.CleanMyMac4` — S · 补足中国版更新源、结构化日志与整包夜扫 · 2026-12-12
 - [x] [**网易有道翻译**](com-youdao-YoudaoDict.md) · `com.youdao.YoudaoDict` — S · 官方 DMG 夜扫 · 2026-12-12
+- [x] [**Rockshot**](ai-qiaomu-rockshot.md) · `ai.qiaomu.rockshot` — S+C · Embedded Sparkle feeds, archive verification and release history · 2026-12-14
+- [x] [**StrokeMouse**](com-strokemouse-app.md) · `com.strokemouse.app` — S+C · Runtime arm64 Sparkle feed and release history · 2026-12-14
 - [x] [**Claude Duet**](com-anthropic-aibo-macOS.md) · `com.anthropic.aibo.macOS` — S · 夜扫检查正式版 Sparkle feed 及 ZIP 内应用的 Developer ID 签名 · 2026-12-11
 - [x] [**AdGuard**](com-adguard-mac-adguard.md) · `com.adguard.mac.adguard` — S+C · 三轨 Sparkle 与签名下载、macOS Installer 交接及历史 feed 监控 · 2026-12-10
 - [x] [**Core Tunnel**](io-coressh-tunnel-direct.md) · `io.coressh.tunnel-direct` — S · 官网正式版与夜间安装包监控 · 2026-12-12

@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Write,
+    os::unix::fs::PermissionsExt,
     process::Command,
     time::SystemTime,
 };
@@ -42,7 +43,9 @@ impl Query {
         let release = field("VERSION_ID=").context("missing Fedora version")?;
         ensure!(!release.is_empty(), "empty Fedora version");
         Ok(Self {
-            scratch: tempfile::tempdir()?,
+            scratch: tempfile::Builder::new()
+                .permissions(fs::Permissions::from_mode(0o700))
+                .tempdir()?,
             release: release.into(),
         })
     }
@@ -125,7 +128,7 @@ impl Query {
 
     // Use the account's repository metadata first, then the system copy for
     // repositories absent from the user cache. Leave generated solv files behind.
-    fn stage_metadata(&self, config: &str) -> Result<BTreeSet<String>> {
+    fn stage_metadata(&self, config: &str, enabled: &BTreeSet<String>) -> Result<BTreeSet<String>> {
         let mut expired = BTreeSet::new();
         for key in ["cachedir = ", "system_cachedir = "] {
             let configured = config
@@ -139,11 +142,10 @@ impl Query {
             }
             for entry in fs::read_dir(live)? {
                 let entry = entry?;
-                let name = entry
-                    .file_name()
-                    .into_string()
-                    .map_err(|_| anyhow::anyhow!("invalid cache name"))?;
-                if !name.contains('-') {
+                let Ok(name) = entry.file_name().into_string() else {
+                    continue;
+                };
+                if !enabled.contains(&name) {
                     continue;
                 }
                 let from = entry.path().join("repodata");
@@ -184,15 +186,44 @@ impl Query {
         Ok(expired)
     }
 
-    fn candidates(&self, scope: &BTreeSet<Package>) -> Result<Candidates> {
-        let config = self.run(&["--dump-main-config"])?;
+    fn configuration(&self, check: bool) -> Result<(String, String)> {
+        let main = self.run(&["--dump-main-config"])?;
+        ensure!(
+            main.lines()
+                .any(|line| line == "system_state_dir = /usr/lib/sysimage/libdnf5")
+                && crate::tool_text("rpm", &["--eval", "%{_dbpath}"])?.trim()
+                    == "/usr/lib/sysimage/rpm",
+            "unsupported DNF or RPM state path"
+        );
+        let repos = if check {
+            self.run(&["--dump-repo-config=*"])?
+        } else {
+            String::new()
+        };
+        Ok((main, repos))
+    }
+
+    fn candidates(
+        &self,
+        scope: &BTreeSet<Package>,
+        (config, repo_config): &(String, String),
+    ) -> Result<Candidates> {
         let check_age = !config
             .lines()
             .any(|line| line == "check_config_file_age = 0");
-        let expired = self.stage_metadata(&config)?;
+        let enabled = enabled_caches(repo_config)?;
+        let expired = self.stage_metadata(config, &enabled)?;
         let repos: Vec<Repository> =
             serde_json::from_str(&self.run(&["repo", "info", "--enabled", "--json"])?)?;
-        ensure!(!repos.is_empty(), "no enabled DNF5 repositories");
+        ensure!(
+            !repos.is_empty()
+                && repos
+                    .iter()
+                    .map(Repository::cache_key)
+                    .collect::<BTreeSet<_>>()
+                    == enabled,
+            "inconsistent DNF5 repositories"
+        );
         let upgrades = parse(&self.run(&[
             "repoquery",
             "--upgrades",
@@ -291,16 +322,53 @@ struct Repository {
     base_url: Vec<String>,
 }
 
+// repo info requires metadata. Use the resolved configuration to select the
+// cache directories first, then cross-check their identities against repo info.
+fn enabled_caches(config: &str) -> Result<BTreeSet<String>> {
+    let mut keys = BTreeSet::new();
+    for block in config.split("======== \"").skip(1) {
+        let (id, options) = block
+            .split_once("\" repository configuration: ========")
+            .context("invalid DNF5 repository configuration")?;
+        let value = |key: &str| {
+            options
+                .lines()
+                .find_map(|line| line.strip_prefix(key))
+                .unwrap_or("")
+        };
+        if value("enabled = ") != "1" {
+            continue;
+        }
+        let base = value("baseurl = ").split(", ").next().unwrap_or_default();
+        keys.insert(cache_key(
+            id,
+            value("metalink = "),
+            value("mirrorlist = "),
+            base,
+        ));
+    }
+    ensure!(!keys.is_empty(), "no enabled DNF5 repositories");
+    Ok(keys)
+}
+
+fn cache_key(id: &str, metalink: &str, mirrorlist: &str, base: &str) -> String {
+    let origin = [metalink, mirrorlist, base]
+        .into_iter()
+        .find(|value| !value.is_empty())
+        .unwrap_or(id);
+    let digest = format!("{:x}", Sha256::digest(origin.as_bytes()));
+    format!("{id}-{}", &digest[..16])
+}
+
 impl Repository {
     // Match libdnf5 ConfigRepo::get_unique_id, including the resolved URL.
     fn cache_key(&self) -> String {
-        let origin = [&self.metalink, &self.mirrorlist]
-            .into_iter()
-            .find(|value| !value.is_empty())
-            .or_else(|| self.base_url.first())
-            .unwrap_or(&self.id);
-        let digest = format!("{:x}", Sha256::digest(origin.as_bytes()));
-        format!("{}-{}", self.id, &digest[..16])
+        cache_key(
+            &self.id,
+            &self.metalink,
+            &self.mirrorlist,
+            self.base_url.first().map_or("", String::as_str),
+        )
     }
 
     fn fresh(&self, now: i64, check_config_age: bool) -> bool {
@@ -409,6 +477,8 @@ struct Row {
 pub fn run(command: &str, manual: bool, mut out: impl Write) -> Result<()> {
     let mut query = Query::new()?;
     query.resolve_release()?;
+    let check = command == "check";
+    let config = query.configuration(check)?;
     let inputs = state_files()?;
     for path in inputs.keys() {
         let to = query.scratch.path().join(path);
@@ -418,13 +488,17 @@ pub fn run(command: &str, manual: bool, mut out: impl Write) -> Result<()> {
     let packages = query.installed(manual)?;
     let checked_at: DateTime<Utc> = SystemTime::now().into();
     let candidates = if command == "check" {
-        query.candidates(&packages)?
+        query.candidates(&packages, &config)?
     } else {
         Candidates::default()
     };
     ensure!(
         inputs == state_files()?,
         "installed RPMs changed during query"
+    );
+    ensure!(
+        config == query.configuration(check)?,
+        "DNF configuration changed during query"
     );
     write_response(command, packages, candidates, checked_at, &mut out)
 }
@@ -473,6 +547,22 @@ fn write_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_enabled_cache_identities_are_staged() {
+        let config = r#"======== "updates" repository configuration: ========
+enabled = 1
+baseurl = https://first.example, https://second.example
+======== "disabled" repository configuration: ========
+enabled = 0
+metalink = https://disabled.example
+"#;
+        assert_eq!(
+            enabled_caches(config).unwrap(),
+            BTreeSet::from([cache_key("updates", "", "", "https://first.example")])
+        );
+        assert!(enabled_caches(&config.replace("enabled = 1", "enabled = 0")).is_err());
+    }
 
     #[test]
     fn primary_requires_the_referenced_file() {

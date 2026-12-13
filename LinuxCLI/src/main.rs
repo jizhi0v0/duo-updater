@@ -60,7 +60,7 @@ fn main() -> ExitCode {
                 "handshakeVersion": 1,
                 "platform": "linux",
                 "directory": {"version":1,"sources":sources},
-                "backend": if apt { "apt" } else { "dnf5" },
+                "backend": if apt { "apt" } else if sources.is_empty() { "none" } else { "dnf5" },
                 "version": env!("CARGO_PKG_VERSION"),
                 "build": CLI_BUILD,
                 "channel": CLI_CHANNEL,

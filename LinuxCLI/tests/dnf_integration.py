@@ -48,3 +48,23 @@ subprocess.run([
         test "$before" = "$(sha256sum rpmdb.sqlite*)"
     """
 ], check=True, timeout=90)
+
+# Unsupported state layouts must not silently turn into an empty inventory.
+subprocess.run([
+    "docker", "run", "--rm", "--platform", platform, "--network", "none",
+    "-v", f"{binary}:/duo:ro", "fedora:43", "sh", "-ec", """
+        check_rejected() {
+            if /duo list --source dnf5 --json --schema 2 >/tmp/output 2>/tmp/error; then exit 1; fi
+            test ! -s /tmp/output
+            grep -q 'unsupported DNF or RPM state path' /tmp/error
+        }
+        echo '%_dbpath /different' >/root/.rpmmacros
+        check_rejected
+        : >/root/.rpmmacros
+        printf '\\nsystem_state_dir=/different\\n' >>/etc/dnf/dnf.conf
+        check_rejected
+        PATH=/nonexistent /duo capabilities --json >/tmp/empty
+        grep -q '"backend":"none"' /tmp/empty
+        grep -q '"sources":\\[\\]' /tmp/empty
+    """
+], check=True, timeout=90)

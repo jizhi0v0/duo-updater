@@ -194,6 +194,23 @@ import Testing
         #expect(beta.channelNames == ["beta"])
     }
 
+    @Test func wolaiNightlyFollowsEachInstalledManifest() throws {
+        let id = "com.wolai.app"
+        let targets = InstallVerify.auditedTargets(only: [id])
+        #expect(Set(targets.map(\.recipeID)) == [
+            "electron:com.wolai.app:stable", "electron:com.wolai.app:beta",
+        ])
+
+        // Only the beta bundle declares a channel. Omitting it on both
+        // inventory rows would fetch the stable ZIP twice.
+        let declaration = "provider: generic\nurl: https://cdn.wostatic.cn/dist/installers/\n"
+        for (track, suffix) in [("stable", ""), ("beta", "channel: beta\n")] {
+            let installed = try #require(ElectronUpdateConfig.parse(declaration + suffix)?.manifestURL)
+            let monitor = try #require(entry(id, trackID: track))
+            #expect(monitor.app.electronUpdate?.manifestURL == installed)
+        }
+    }
+
     @Test func catalogCoversEveryIndexedRowOrNamesAWholeRowGap() throws {
         let electronRows = try indexedAuditDocuments(in: "Electron-covered")
         let sparkleRows = try indexedAuditDocuments(in: "Sparkle-covered")

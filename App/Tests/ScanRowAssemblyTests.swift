@@ -74,6 +74,25 @@ struct ScanRowAssemblyTests {
         #expect(stable.remote?.shortVersion == "0.8.6")
     }
 
+    @Test(arguments: [true, false])
+    func changingStoreOwnershipClearsThePreviousOffer(store: Bool) throws {
+        func copy(_ fromStore: Bool) -> InstalledApp {
+            InstalledApp(
+                name: "NipaPlay", bundleID: "com.aimessoft.nipaplay", shortVersion: "1.11.12",
+                buildVersion: "1.11.12", path: URL(fileURLWithPath: "/Applications/NipaPlay.app"),
+                isMASApp: fromStore, sparkleFeedURL: nil)
+        }
+        let old = copy(store)
+        let cached = UpdateResult(
+            app: old, remote: remote("1.11.13", channel: .stable, source: store ? "App Store" : "GitHub"),
+            status: .updateAvailable(latest: "1.11.13"))
+        let row = try #require(ScanRowAssembly.merged([copy(!store)], prior: [cached], proofs: noProofs).first)
+        #expect(row.status == .unknown)
+        #expect(row.remote == nil)
+        let unchanged = try #require(ScanRowAssembly.merged([old], prior: [cached], proofs: noProofs).first)
+        #expect(unchanged.remote?.shortVersion == "1.11.13")
+    }
+
     // MARK: unchecked rows
 
     /// Cold start and the ignored-rows path both build rows for copies nothing
@@ -303,6 +322,27 @@ struct ScanRowAssemblyTests {
 
         #expect(rows[0].status == .updateAvailable(latest: "1.2"))
         #expect(rows[0].effectiveReleaseChannel == .beta)
+    }
+
+    @Test func aWrappedBetaKeepsItsOfferAcrossBothPassesOfARebuildingStore() throws {
+        let scanned = InstalledApp(
+            name: "Wrapped", bundleID: "com.example.wrapped", shortVersion: "1.2", buildVersion: "344",
+            path: URL(fileURLWithPath: "/Applications/ZZFixture-Wrapped.app"),
+            isMASApp: true, isiOSAppOnMac: true, sparkleFeedURL: nil)
+        let store = TestFlightInventory(
+            macRows: [], installedIOSRows: [(bundleID: "com.example.wrapped", shortVersion: "1.2", build: "344")])
+        let beta = try #require(AppScanner.applyingTestFlightInventory(store, to: [scanned]).first)
+        #expect(beta.isTestFlightApp)
+        let prior = UpdateResult(
+            app: beta, remote: tfOffer, status: .updateAvailable(latest: "1.2"), provenChannel: .beta)
+        let provisional = ScanRowAssembly.merged([scanned], prior: [prior], proofs: noProofs)
+        let retagged = ScanRowAssembly.merged([beta], prior: provisional, proofs: noProofs)
+        let plan = ScanRowAssembly.roundPlan(
+            [beta], keepsTestFlightRows: true, keepsPlaceholders: true, onScreen: retagged)
+        let row = try #require(plan.carried.first)
+        #expect(row.status == .updateAvailable(latest: "1.2"))
+        #expect(row.remote?.version == "345")
+        #expect(row.effectiveReleaseChannel == .beta)
     }
 
     /// TestFlight installed the build it was offering, between our checks — it

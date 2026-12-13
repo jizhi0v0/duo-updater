@@ -94,9 +94,61 @@ import Foundation
         #expect(unclaimed([row(elements), row(viewer)], ignoring: viewer).isEmpty)
     }
 
-    /// Only official casks that install an app are app casks: a third-party one
-    /// keeps its own package row (`appLessCasks`), and an untrusted-tap copy is
-    /// an unchecked row.
+    @Test func replacedFluentReaderWaitsForItsOwnCheckBeforePackageFallback() {
+        let path = "/Applications/Fluent Reader.app"
+        let cask = BrewAppCask(
+            row: BrewInstalledFormula(name: "fluent-reader", installedVersion: "1.3.1",
+                                      availableVersion: "1.3.2", kind: .cask), appPaths: [path])
+        let app = InstalledApp(
+            name: "Fluent Reader", bundleID: me_hyliu_fluentreader.bundleID, shortVersion: "1.3.1",
+            buildVersion: nil, path: URL(fileURLWithPath: path), isMASApp: false, sparkleFeedURL: nil)
+        let remote = RemoteVersion(shortVersion: "1.3.2", version: nil, downloadURL: nil, sourceName: "Homebrew")
+        let previous = UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: "1.3.2"))
+        let checked = row(path, version: "1.3.1")
+        var pending = previous
+        for _ in 0..<2 {
+            pending = pending.carriedForward(
+                onto: checked.app, remote: pending.remote, status: pending.status, proven: nil)
+            #expect(BrewAppCask.unclaimed([cask], rows: [pending], checked: true) { _ in false }.isEmpty)
+        }
+        #expect(BrewAppCask.unclaimed([cask], rows: [checked], checked: true) { _ in false } == ["fluent-reader"])
+    }
+
+    @Test(arguments: [true, false])
+    func storeOwnershipExcludesASameVersionReceipt(testFlight: Bool) {
+        let app = InstalledApp(
+            name: "Viewer", bundleID: "org.pqrs.viewer", shortVersion: "16.3.0", buildVersion: "16.3.0",
+            path: URL(fileURLWithPath: viewer), isMASApp: !testFlight, isTestFlightApp: testFlight, sparkleFeedURL: nil)
+        let pending = UpdateResult(app: app, remote: nil, status: .unknown)
+        #expect(unclaimed([row(elements), pending]).isEmpty)
+    }
+
+    @Test(arguments: [true, false])
+    func nipaPlayClassicOnlyUsesTheAppRoute(scanned: Bool) {
+        let token = "nipaplay-reload"
+        let app = BrewFormulaService.CaskFacts(
+            installsAnApp: scanned, appPaths: scanned ? ["/Applications/NipaPlay.app"] : [], needsSudo: false)
+        func info(_ owner: String) -> BrewFormulaService.InstalledInfo? {
+            BrewFormulaService.InstalledInfo(Data("""
+            {"casks":[{"token":"nipaplay-reload","tap":"\(owner)/nipaplay-reload","installed":"1.11.12"}]}
+            """.utf8))
+        }
+        let facts = [token: app]
+        let vendor = info("aimessoft")
+        #expect(BrewFormulaService.appLessCasks(installedInfo: vendor, facts: facts).isEmpty)
+        #expect(BrewFormulaService.appCasks(installedInfo: vendor, facts: facts).isEmpty)
+        #expect(BrewFormulaService.appLessCasks(installedInfo: info("other"), facts: facts).first?.name
+            == "other/nipaplay-reload/nipaplay-reload")
+        let official = BrewFormulaService.InstalledInfo(Data("""
+        {"casks":[{"token":"nipaplay-reload","tap":"homebrew/cask","installed":"1.11.12"}]}
+        """.utf8))
+        let rows = BrewFormulaService.appLessCasks(installedInfo: official, facts: facts)
+            + BrewFormulaService.appCasks(installedInfo: official, facts: facts).map(\.row)
+        #expect(rows.map(\.name) == [token])
+    }
+
+    /// Ordinary third-party casks keep their own package rows. An untrusted
+    /// tap has an unchecked row.
     @Test func appCasksAreTheOfficialCasksWithAppRows() {
         let info = BrewFormulaService.InstalledInfo(Data(#"""
         {"casks":[

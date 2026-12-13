@@ -278,6 +278,27 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
     /// (sideloaded copies report 0).
     public let appStoreAdamID: Int?
 
+    /// The qualified Classic tap and the official Fluent Reader cask ship
+    /// the same builds as their direct releases. Their receipts own one path.
+    var recipeCask: String? {
+        if bundleID == com_aimessoft_nipaplay.bundleID, releaseChannel == .stable {
+            return com_aimessoft_nipaplay.classicCask
+        }
+        if bundleID == me_hyliu_fluentreader.bundleID { return "fluent-reader" }
+        return nil
+    }
+
+    /// The scanner records the local receipt. A completed check supplies
+    /// its own owner, including when an opted-in fallback answered instead.
+    var scannedRecipeCask: String?
+    enum RecipeOwner: String { case direct, store, homebrew }
+
+    func recipeOwner(cask: String?) -> RecipeOwner {
+        if isMASApp { return .store }
+        if let recipeCask, cask?.lowercased() == recipeCask { return .homebrew }
+        return .direct
+    }
+
     /// The id this copy's vendor probes, GitHub rules and changelog recipes are
     /// filed under: `bundleID`, unless the vendor has since renamed the app and this copy is
     /// still on the old id (`BundleIDMigration`). Only recipe lookups use it.
@@ -287,6 +308,12 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
         // Mixxx snapshots share the stable bundle ID and plist versions. A
         // missing executable verdict must not make one eligible for stable recipes.
         guard bundleID != MixxxBuild.bundleID || channelIsAuthoritative else { return nil }
+        // Before 4.x this ID belonged to a different cloud drive client.
+        if bundleID == com_xbyboxplayer_app.originalID {
+            guard let shortVersion, shortVersion.range(
+                of: #"\A4\.[0-9]+\.[0-9]+(?:-beta)?\z"#, options: [.regularExpression, .caseInsensitive]) != nil
+            else { return nil }
+        }
         // FinalShell uses the short ID "st"; its original bundle name identifies the copy.
         guard bundleID != finalshell.bundleID || metadataName == "FinalShell" else { return nil }
         return bundleID.map { BundleIDMigration.recipeBundleID(for: $0, installedVersion: shortVersion) }

@@ -357,6 +357,9 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**TINKER**](io-liriliri-tinker.md) · `io.liriliri.tinker` — G · Stable arm64 DMG · 2026-12-13
 - [x] [**NextAI Translator**](xyz-yetone-apps-openai-translator.md) · `xyz.yetone.apps.openai-translator` — G · Stable arm64 DMG · 2026-12-13
 
+- [x] [**NipaPlay**](com-aimessoft-nipaplay.md) · G C · GitHub updates and structured notes on Classic and Next Alpha · 2026-12-14
+- [x] [**BoxPlayer**](com-xbyboxplayer-app.md) · G C · GitHub updates and structured notes · 2026-12-14
+- [x] [**Fluent Reader**](me-hyliu-fluentreader.md) · G C · GitHub updates and structured notes · 2026-12-14
 - [x] [**LobsterAI**](com-lobsterai-app.md) · `com.lobsterai.app` — G · 官方 arm64 DMG、发布说明 · 2026-12-10
 - [x] [**Noda**](app-noda-mac.md) · `app.noda.mac` — G · arm64 DMG, macOS 26+ · 2026-12-14
 - [x] [**PicList**](com-kuingsmile-piclist.md) · `com.kuingsmile.piclist` — G+C · arm64 DMG and release notes without download tables · 2026-12-14

@@ -33,6 +33,111 @@ import Testing
         #expect(remote?.shortVersion == (channel == .stable ? "0.6.2" : nil))
     }
 
+    @Test(arguments: [
+        ("com.aimessoft.nipaplay", "1.11.12", ReleaseChannel.stable, true),
+        ("com.aimessoft.nipaplay", "2.0.0.7", .alpha, false),
+        ("com.example.nipaplay", "0.0.1", .stable, false),
+    ])
+    func nipaPlayClassicTapRequiresAClassicInstallation(_ copy: (String, String, ReleaseChannel, Bool)) async throws {
+        let (bundleID, version, channel, classic) = copy
+        let (root, app) = try fixture(
+            tap: "aimessoft/nipaplay-reload", version: version,
+            token: "nipaplay-reload", bundleID: bundleID, channel: channel)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = ThirdPartyCaskSource(caskroomPaths: [root.appendingPathComponent("Caskroom").path]) { _ in
+            #expect(classic)
+            return (0, Data(#"{"casks":[{"token":"nipaplay-reload","tap":"aimessoft/nipaplay-reload","version":"1.11.13","artifacts":[{"app":["NipaPlay.app"]}]}]}"#.utf8))
+        }
+        let result = await UpdateChecker(sources: [source, Vendor()]).check([app])[0]
+        #expect(result.remote?.sourceName == (classic ? "Homebrew" : "GitHub"))
+        #expect(result.remote?.shortVersion == (classic ? "1.11.13" : "99.0"))
+        if classic {
+            #expect(OneClickGateRegistry.withholding(app, offering: result.remote) == nil)
+            #expect(InstallCoordinator.route(for: result, requiresInstaller: false) == .homebrew)
+        }
+    }
+
+    @Test func identicalClassicBuildsKeepTheVendorTapCopyAndOneDirectCopy() async throws {
+        let (root, managed) = try fixture(
+            tap: "aimessoft/nipaplay-reload", version: "1.11.12",
+            token: "nipaplay-reload", bundleID: com_aimessoft_nipaplay.bundleID)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let roots = [root.appendingPathComponent("Caskroom").path]
+        func directCopy(_ name: String) -> InstalledApp {
+            InstalledApp(name: managed.name, bundleID: managed.bundleID, shortVersion: managed.shortVersion,
+                         buildVersion: managed.buildVersion, path: root.appendingPathComponent(name),
+                         isMASApp: false, sparkleFeedURL: nil)
+        }
+        let direct = directCopy("NipaPlay.app")
+        let clone = directCopy("Archive/NipaPlay.app")
+        let copies = AppScanner.dedupeIdenticalInstalls([direct, managed, clone], caskroomPaths: roots)
+        #expect(copies.map(\.path) == [direct.path, managed.path])
+        #expect(AppScanner.dedupeIdenticalInstalls([managed, direct, clone], caskroomPaths: roots)
+            .map(\.path) == [managed.path, direct.path])
+        let source = ThirdPartyCaskSource(caskroomPaths: roots) { _ in
+            (0, Data(#"{"casks":[{"token":"nipaplay-reload","tap":"aimessoft/nipaplay-reload","version":"1.11.13","artifacts":[{"app":["NipaPlay.app"]}]}]}"#.utf8))
+        }
+        let results = await UpdateChecker(sources: [source, Vendor()]).check(copies)
+        #expect(results.first { $0.app.path == direct.path }?.remote?.sourceName == "GitHub")
+        #expect(results.first { $0.app.path == managed.path }?.remote?.sourceName == "Homebrew")
+        let receipt = root.appendingPathComponent("Caskroom/nipaplay-reload/.metadata/INSTALL_RECEIPT.json")
+        try Data(#"{"source":{"tap":"other/nipaplay-reload"}}"#.utf8).write(to: receipt)
+        #expect(AppScanner.dedupeIdenticalInstalls([direct, managed], caskroomPaths: roots)
+            .map(\.path) == [direct.path])
+    }
+
+    @Test(arguments: [
+        ("com.aimessoft.nipaplay", "aimessoft/nipaplay-reload", "nipaplay-reload", "1.11.12", "1.11.13"),
+        ("me.hyliu.fluentreader", "homebrew/cask", "fluent-reader", "1.3.1", "1.3.2"),
+    ])
+    func aReplacementUsesItsOwnCaskReceipt(
+        _ fixtureInfo: (String, String, String, String, String)
+    ) throws {
+        let (id, tap, token, version, latest) = fixtureInfo
+        let (root, app) = try fixture(tap: tap, version: version, token: token, bundleID: id)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let roots = [root.appendingPathComponent("Caskroom").path]
+        let owner = tap == "homebrew/cask" ? token : "\(tap)/\(token)"
+        let direct = InstalledApp(
+            name: app.name, bundleID: id, shortVersion: version, buildVersion: nil,
+            path: root.appendingPathComponent("Direct.app"), isMASApp: false, sparkleFeedURL: nil)
+        let found = AppScanner.dedupeIdenticalInstalls([direct, app], caskroomPaths: roots)
+        #expect(found.map(\.path) == [direct.path, app.path])
+        let scanned = try #require(AppScanner.dedupeIdenticalInstalls([app], caskroomPaths: roots).first)
+        let update = RemoteVersion(shortVersion: latest, version: nil, downloadURL: nil, sourceName: "GitHub")
+        let current = RemoteVersion(shortVersion: version, version: nil, downloadURL: nil,
+                                    sourceName: "Homebrew", sourceIdentifier: owner)
+        let offered = UpdateResult(app: app, remote: update, status: .updateAvailable(latest: latest))
+        var confirmed = UpdateResult(app: scanned, remote: current, status: .upToDate)
+        confirmed.homebrewSourceIdentifier = owner
+        #expect(PreInstallGate.decision(offered: offered, confirmed: confirmed) == .alreadyCurrent)
+        #expect(offered.carriedForward(onto: scanned, remote: update, status: offered.status, proven: nil).remote == nil)
+        var alsoOwned = offered
+        alsoOwned.homebrewSourceIdentifier = owner
+        #expect(PreInstallGate.decision(offered: alsoOwned, confirmed: confirmed) == .answerRegressed)
+        #expect(alsoOwned.carriedForward(onto: scanned, remote: update, status: offered.status, proven: nil).remote != nil)
+        let unmanaged = try #require(AppScanner.dedupeIdenticalInstalls([app], caskroomPaths: []).first)
+        #expect(alsoOwned.carriedForward(onto: unmanaged, remote: update, status: offered.status, proven: nil).remote == nil)
+
+        let failed = UpdateResult(app: scanned, remote: nil, status: .error("tap unavailable"))
+        #expect(failed.carriedForward(onto: scanned, remote: nil, status: failed.status, proven: nil).status == failed.status)
+        #expect(failed.carriedForward(onto: unmanaged, remote: nil, status: failed.status, proven: nil).status == .unknown)
+    }
+
+    @Test func storeAndDirectClassicBuildsKeepTheirOwnRows() {
+        func copy(_ name: String, store: Bool) -> InstalledApp {
+            InstalledApp(name: "NipaPlay", bundleID: com_aimessoft_nipaplay.bundleID,
+                         shortVersion: "1.11.13", buildVersion: "1.11.13",
+                         path: URL(fileURLWithPath: "/Applications/\(name).app"),
+                         isMASApp: store, sparkleFeedURL: nil)
+        }
+        let store = copy("Store", store: true)
+        let direct = copy("Direct", store: false)
+        let clone = copy("Direct Clone", store: false)
+        #expect(AppScanner.dedupeIdenticalInstalls([store, direct, clone], caskroomPaths: [])
+            .map(\.path) == [store.path, direct.path])
+    }
+
     private struct Vendor: UpdateSource {
         let name = "GitHub"
         func latestVersion(for app: InstalledApp) async throws -> RemoteVersion? {

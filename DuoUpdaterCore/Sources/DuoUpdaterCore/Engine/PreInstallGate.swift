@@ -146,6 +146,12 @@ public enum PreInstallGate {
         confirmed: UpdateResult?
     ) -> PreInstallDecision {
         guard let confirmed else { return .unreadable }
+        // An up-to-date replacement can be on a lower release line. Keeping the
+        // old offer in that case would put Next's update on a Classic install.
+        if case .upToDate = confirmed.status,
+           !offered.sharesUpdateDistribution(with: confirmed.app, cask: confirmed.homebrewSourceIdentifier) {
+            return .alreadyCurrent
+        }
         // Hash-shaped builds (see `BuildLineage`): whether the re-check walked
         // BACKWARDS is a question only the lineage can answer. Asked of
         // `VersionComparator`, a copy that updated itself PAST the offer between

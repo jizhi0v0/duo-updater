@@ -1099,12 +1099,19 @@ public enum StructuredChangelogDecoder {
         _ body: String, channel: ReleaseChannel? = nil, maxEntries: Int?,
         skipSections: [String] = [], includesPromotedStable: Bool = false,
         tagPattern: String? = nil, ordersByPublishedDate: Bool = false,
+        rankedAssetTags: Set<String>? = nil,
         rewritingBody rewrite: ((_ body: String, _ version: String) -> String)? = nil,
         fallbackEntry: ((_ body: String, _ version: String, _ date: String?) -> Changelog.Entry?)? = nil
     ) -> Changelog? {
         guard let data = body.data(using: .utf8),
               var releases = try? JSONDecoder().decode([GitHubRelease].self, from: data)
         else { return nil }
+        // A release page can list a backport first or include tags whose
+        // expected macOS image was never uploaded.
+        if let rankedAssetTags {
+            releases.removeAll { !rankedAssetTags.contains($0.tagName) }
+            releases.sort { VersionComparator.isNewer(stripLeadingV($0.tagName), than: stripLeadingV($1.tagName)) }
+        }
         // `published_at` is ISO 8601 in UTC with a fixed width, so it orders as
         // text. Stable: releases with the same (or no) date keep the list's order.
         if ordersByPublishedDate {

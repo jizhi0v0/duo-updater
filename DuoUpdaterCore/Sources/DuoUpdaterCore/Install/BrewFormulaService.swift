@@ -796,6 +796,12 @@ public actor BrewFormulaService {
                 let fact = facts[token]
             else { return nil }
             let tapName = thirdPartyCaskName(token: token, tap: c["tap"] as? String)
+            // Only the app route rechecks the Classic track and Store receipt
+            // after fetching. A package action would bypass those gates for
+            // Next or an unscanned target. Keep blocked missing-app diagnostics.
+            if tapName?.lowercased() == com_aimessoft_nipaplay.classicCask, fact.missingAppPath == nil {
+                return nil
+            }
             guard !fact.installsAnApp || tapName != nil || fact.missingAppPath != nil else { return nil }
             let manual = ((c["artifacts"] as? [Any]) ?? []).contains { artifact in
                 (((artifact as? [String: Any])?["installer"] as? [Any]) ?? []).contains {

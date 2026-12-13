@@ -297,15 +297,27 @@ public struct AppScanner: Sendable {
     /// version match too means those all survive, while a true clone — nothing to
     /// distinguish it but its path — folds into one row. First one wins, so scan
     /// order (`/Applications` before `~/Applications`) decides the keeper.
-    static func dedupeIdenticalInstalls(_ apps: [InstalledApp]) -> [InstalledApp] {
+    static func dedupeIdenticalInstalls(
+        _ apps: [InstalledApp], caskroomPaths: [String] = BrewLocalInventory.defaultCaskroomPaths
+    ) -> [InstalledApp] {
+        var caskPaths: [String: Set<String>] = [:]
         var seen = Set<String>()
-        return apps.filter { app in
-            guard let bundleID = app.bundleID else { return true }
-            let key = [
+        return apps.compactMap { copy in
+            guard let bundleID = copy.bundleID else { return copy }
+            var app = copy
+            var key = [
                 bundleID, app.releaseChannel.rawValue,
                 app.shortVersion ?? "", app.buildVersion ?? ""
             ].joined(separator: "|")
-            return seen.insert(key).inserted
+            if let cask = app.recipeCask {
+                if caskPaths[cask] == nil {
+                    caskPaths[cask] = ThirdPartyCaskSource.appPaths(for: cask, in: caskroomPaths)
+                }
+                let path = app.path.standardizedFileURL.resolvingSymlinksInPath().path
+                app.scannedRecipeCask = caskPaths[cask]?.contains(path) == true ? cask : nil
+                key += "|" + app.recipeOwner(cask: app.scannedRecipeCask).rawValue
+            }
+            return seen.insert(key).inserted ? app : nil
         }
     }
 

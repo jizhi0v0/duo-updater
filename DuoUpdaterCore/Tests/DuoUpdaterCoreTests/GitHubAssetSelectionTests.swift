@@ -117,6 +117,9 @@ struct GitHubAssetSelectionTests {
     /// that read the same set — a case added here is exercised AND counted as
     /// covered, and neither can drift from the other.
     static let multiCandidateCases: [(pattern: String, names: [String])] = [
+        (#"^boxplayer-[0-9]+(?:\.[0-9]+)+-mac-(?:arm64|universal)\.dmg$"#,
+         ["boxplayer-6.0.4-mac-universal.dmg", "boxplayer-6.0.4-mac-arm64.dmg",
+          "boxplayer-6.0.4-mac-x64.dmg"]),
         // Mattermost's current arm64 and historical m1 spellings: stress both
         // accepted names together even though current releases publish arm64.
         (#"^mattermost-desktop-[0-9]+(?:\.[0-9]+)+-mac-(?:arm64|m1)\.zip$"#,

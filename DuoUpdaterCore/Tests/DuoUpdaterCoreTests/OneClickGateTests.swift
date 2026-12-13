@@ -159,7 +159,7 @@ struct OneClickGateTests {
                 "com.mucommander.muCommander", "com.bitwarden.desktop", "net.xmind.vana.app", "studio.fireball.OneSwitch",
                 "com.strokemouse.app",
                 "com.panic.Transmit", "com.jinghaoshe.qspace.pro", "com.github.wox", "com.alibaba.DingTalkMac",
-                "com.syntevo.smartgit", "org.godotengine.godot", "party.mihomo.app"])
+                "com.aimessoft.nipaplay", "com.xbyboxplayer.app", "com.syntevo.smartgit", "org.godotengine.godot", "party.mihomo.app"])
     }
 
     @Test(arguments: [
@@ -194,13 +194,18 @@ struct OneClickGateTests {
         ("com.asterlink.app", "2.4.5", "2.6.0", "z7786/wenxi/releases/tag/v2.6.0%2B260"),
         ("com.gstory.cinetry", "0.0.4", "0.8.6", "gstory0404/Cinetry/releases/tag/0.8.6"),
         ("fun.upup.musicfree", "1.0.0", "1.0.1", "maotoumao/MusicFreeDesktop/releases/tag/v1.0.1"),
+        ("com.aimessoft.nipaplay", "1.11.12", "1.11.13", "AimesSoft/NipaPlay-Reload/releases/tag/v1.11.13"),
+        ("me.hyliu.fluentreader", "1.3.1", "1.3.2", "yang991178/fluent-reader/releases/tag/v1.3.2"),
     ])
     func deferredUpdateLinksToItsGitHubRelease(
         bundleID: String, installed: String, latest: String, path: String
     ) {
         func page(_ url: String) -> URL? {
+            let image = bundleID == "com.aimessoft.nipaplay"
+                ? URL(string: "https://github.com/AimesSoft/NipaPlay-Reload/releases/download/v1.11.13/NipaPlay_1.11.13_macOS_Universal.dmg")
+                : nil
             let update = RemoteVersion(
-                shortVersion: latest, version: nil, downloadURL: nil,
+                shortVersion: latest, version: nil, downloadURL: image,
                 pageURL: URL(string: url), sourceName: "GitHub")
             let result = UpdateResult(
                 app: app(bundleID, installed), remote: update, status: .updateAvailable(latest: latest))
@@ -588,7 +593,8 @@ struct OneClickGateTests {
     /// updates a copy through its own product listing.
     static let offeringsWithoutAPackageCheck: Set<String> = [
         "Homebrew:hoppscotch", "Homebrew:hoppscotch-selfhost", "Homebrew:flowvision", "Homebrew:bitwarden",
-        "App Store:id1352778147",
+        "Homebrew:aimessoft/nipaplay-reload/nipaplay-reload",
+        "App Store:id1352778147", "App Store:id6751284970",
     ]
 
     /// The package check (`VendorInstaller` step 3c) runs on the `.vendor`
@@ -611,7 +617,7 @@ struct OneClickGateTests {
         for gate in OneClickGateRegistry.gates {
             guard let offering = gate.offering else { continue }
             let unescaped = offering.replacingOccurrences(of: #"\\(.)"#, with: "$1", options: .regularExpression)
-            var packages = Set(unescaped.matches(of: /[A-Za-z0-9_.@-]+/).map { String($0.output) })
+            var packages = Set(unescaped.matches(of: #/[A-Za-z0-9_.@/-]+/#).map { String($0.output) })
             packages.insert("Package.dmg")
             let rules = GitHubReleaseRegistry.rules.filter { $0.bundleID.lowercased() == gate.bundleID.lowercased() }
             for source in sources {

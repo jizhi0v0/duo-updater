@@ -103,6 +103,12 @@ public actor ThirdPartyCaskSource: UpdateSource {
            app.bundleID?.lowercased() == me_saffer_sill_mac.bundleID, app.releaseChannel == .nightly {
             return nil
         }
+        // An old tap receipt can outlive Classic. Neither the original ID
+        // nor a Next Alpha installation at that path belongs to this cask.
+        if owner.qualifiedName.lowercased() == com_aimessoft_nipaplay.classicCask {
+            guard app.bundleID == com_aimessoft_nipaplay.bundleID, app.releaseChannel == .stable
+            else { return nil }
+        }
         for owner in owners { try HomebrewInstaller.validateOwnerPrefix(owner.brewPrefix) }
         let qualified = owner.qualifiedName
         if reads[qualified] == nil {
@@ -165,6 +171,62 @@ public actor ThirdPartyCaskSource: UpdateSource {
         return remote
     }
 
+    /// Reuse the same link and receipt resolution during discovery so a
+    /// direct clone cannot hide a cask's app.
+    static func appPaths(for cask: String, in roots: [String]) -> Set<String> {
+        let token = BrewFormulaService.shortName(cask)
+        var paths = Set<String>()
+        for root in roots {
+            guard let tap = BrewFormulaService.realCaskReceiptTap(token, caskroomPaths: [root]) else { continue }
+            let name = BrewFormulaService.thirdPartyCaskName(token: token, tap: tap) ?? token
+            guard name.lowercased() == cask else { continue }
+            let directory = URL(fileURLWithPath: root).appendingPathComponent(token)
+            paths.formUnion(appArtifactPaths(in: directory, token: token))
+        }
+        return paths
+    }
+
+    private static func appArtifactPaths(in directory: URL, token: String) -> Set<String> {
+        let fm = FileManager.default
+        var paths: Set<String> = []
+        let installedVersion = BrewLocalInventory.installedVersion(inCaskDirectory: directory, token: token)
+        var stagedSources: Set<String> = []
+        // Walk staged artifacts only, never into an app or arbitrary deep
+        // extracted trees. A real staged .app is an installer, not a copy
+        // Homebrew moved into the user's Applications directory.
+        if let versions = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil,
+                                                      options: [.skipsHiddenFiles]) {
+            for version in versions {
+                guard let walk = fm.enumerator(at: version, includingPropertiesForKeys: nil,
+                                               options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+                while let entry = walk.nextObject() as? URL {
+                    if walk.level >= BrewFormulaService.stagedDepth { walk.skipDescendants() }
+                    guard entry.pathExtension.lowercased() == "app",
+                          (try? fm.destinationOfSymbolicLink(atPath: entry.path)) != nil else { continue }
+                    paths.insert(entry.standardizedFileURL.resolvingSymlinksInPath().path)
+                    if let installedVersion, version.lastPathComponent == installedVersion {
+                        let source = String(entry.path.dropFirst(version.path.count + 1))
+                        stagedSources.insert((source as NSString).standardizingPath)
+                    }
+                }
+            }
+        }
+        // Resolve each absent artifact link from the receipt (#2036).
+        // A surviving link supersedes only that same artifact's saved
+        // target, so a helper cannot hide the main app's ownership, and
+        // an old target is not adopted after that artifact was moved.
+        if let version = installedVersion,
+           let targets = BrewLocalInventory.receiptAppTargets(
+               directory: directory, version: version, excludingStagedSources: stagedSources) {
+            for target in targets {
+                var isDirectory: ObjCBool = false
+                guard fm.fileExists(atPath: target, isDirectory: &isDirectory), isDirectory.boolValue else { continue }
+                paths.insert(URL(fileURLWithPath: target).standardizedFileURL.resolvingSymlinksInPath().path)
+            }
+        }
+        return paths
+    }
+
     static func ownership(in roots: [String], includeOfficial: Bool = false) async -> [Ownership] {
         let fm = FileManager.default
         var result: [Ownership] = []
@@ -174,42 +236,7 @@ public actor ThirdPartyCaskSource: UpdateSource {
                 let directory = URL(fileURLWithPath: root).appendingPathComponent(token)
                 guard let tap = BrewFormulaService.realCaskReceiptTap(token, caskroomPaths: [root]),
                       includeOfficial || tap != "homebrew/cask" else { continue }
-                var paths: Set<String> = []
-                let installedVersion = BrewLocalInventory.installedVersion(inCaskDirectory: directory, token: token)
-                var stagedSources: Set<String> = []
-                // Walk staged artifacts only, never into an app or arbitrary deep
-                // extracted trees. A real staged .app is an installer, not a copy
-                // Homebrew moved into the user's Applications directory.
-                if let versions = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil,
-                                                              options: [.skipsHiddenFiles]) {
-                    for version in versions {
-                        guard let walk = fm.enumerator(at: version, includingPropertiesForKeys: nil,
-                                                       options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
-                        while let entry = walk.nextObject() as? URL {
-                            if walk.level >= BrewFormulaService.stagedDepth { walk.skipDescendants() }
-                            guard entry.pathExtension.lowercased() == "app",
-                                  (try? fm.destinationOfSymbolicLink(atPath: entry.path)) != nil else { continue }
-                            paths.insert(entry.standardizedFileURL.resolvingSymlinksInPath().path)
-                            if let installedVersion, version.lastPathComponent == installedVersion {
-                                let source = String(entry.path.dropFirst(version.path.count + 1))
-                                stagedSources.insert((source as NSString).standardizingPath)
-                            }
-                        }
-                    }
-                }
-                // Resolve each absent artifact link from the receipt (#2036).
-                // A surviving link supersedes only that same artifact's saved
-                // target, so a helper cannot hide the main app's ownership, and
-                // an old target is not adopted after that artifact was moved.
-                if let version = installedVersion,
-                   let targets = BrewLocalInventory.receiptAppTargets(
-                       directory: directory, version: version, excludingStagedSources: stagedSources) {
-                    for target in targets {
-                        var isDirectory: ObjCBool = false
-                        guard fm.fileExists(atPath: target, isDirectory: &isDirectory), isDirectory.boolValue else { continue }
-                        paths.insert(URL(fileURLWithPath: target).standardizedFileURL.resolvingSymlinksInPath().path)
-                    }
-                }
+                var paths = appArtifactPaths(in: directory, token: token)
                 let receipt = (try? Data(contentsOf: directory.appendingPathComponent(".metadata/INSTALL_RECEIPT.json"))) ?? Data()
                 for pattern in BrewFormulaService.pkgutilPatterns(installReceipt: receipt) {
                     for path in await BrewFormulaService.receiptApps(pkgutilPattern: pattern) ?? [] {

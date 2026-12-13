@@ -21,5 +21,12 @@ enum com_zephyr_breeze {
                 versionPattern: stableTag,
                 installAssetPattern: #"^Breeze-macOS-v[0-9]+(?:\.[0-9]+)+\.dmg$"#,
                 installerKind: .dmg, installTrust: .publishedDigestOnly),
+        ],
+        oneClickGates: [
+            // The developer requires a data backup before the 2.x to 3.x migration.
+            OneClickGate(
+                bundleID: bundleID,
+                requirement: .migratedMajor(source: "GitHub", firstMajor: 3),
+                reason: "back up your Breeze data before updating from version 2 to 3 on the release page"),
         ])
 }

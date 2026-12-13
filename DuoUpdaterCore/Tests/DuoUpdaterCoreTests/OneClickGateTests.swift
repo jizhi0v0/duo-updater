@@ -155,9 +155,26 @@ struct OneClickGateTests {
         #expect(Set(OneClickGateRegistry.gates.map(\.bundleID))
             == ["com.runningwithcrayons.Alfred", "org.musescore.MuseScore", "com.axosoft.gitkraken", "ai.memoh.desktop", "io.hoppscotch.desktop",
                 "co.zeit.hyper", "com.bilingify.readest", "io.masscode.app", "netdcy.FlowVision", "org.ferdium.ferdium-app", "io.museeks.app", "com.rambox",
+                "com.zephyr.breeze", "com.gstory.cinetry",
                 "com.mucommander.muCommander", "com.bitwarden.desktop", "net.xmind.vana.app", "studio.fireball.OneSwitch",
                 "com.panic.Transmit", "com.jinghaoshe.qspace.pro", "com.github.wox", "com.alibaba.DingTalkMac",
                 "com.syntevo.smartgit", "org.godotengine.godot", "party.mihomo.app"])
+    }
+
+    @Test(arguments: [
+        ("com.zephyr.breeze", "2.12.7", "3.1.3", true),
+        ("com.zephyr.breeze", "3.1.2", "3.1.3", false),
+        ("com.gstory.cinetry", "0.8.5.2", "0.8.6", true),
+        ("com.gstory.cinetry", "0.8.5", "0.8.6", false),
+    ])
+    func githubUpdateRespectsManualMigrationsAndPreviewTracks(
+        bundleID: String, installed: String, latest: String, withheld: Bool
+    ) {
+        let update = RemoteVersion(
+            shortVersion: latest, version: nil,
+            downloadURL: URL(string: "https://example.invalid/App.dmg"), sourceName: "GitHub")
+        let refusal = OneClickGateRegistry.withholding(app(bundleID, installed), offering: update)
+        #expect((refusal != nil) == withheld)
     }
 
     @Test func woxPortableDataKeepsOneClickOffEvenWhenItAppearsDuringDownload() throws {

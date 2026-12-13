@@ -12,6 +12,8 @@
 
 [客户端更新检查](https://github.com/breeze-project-org/Breeze/blob/main/lib/service/update/check_update.dart)按顺序尝试[项目接口](https://api.windy-78.site/breeze)、CDN 和 GitHub 最新正式版，实测项目接口同样返回 v3.1.3，比较去除 v 的短版本。Mac 的提示框会打开发布页，内置安装按钮只给 Android。近百个发布里有一个仅供 Android 的定制预览标签 `custom-issue-246`，没有对应 Mac 包。
 
+[上游发布说明](https://github.com/breeze-project-org/Breeze/releases/tag/v3.0.15)要求从 v2 升至 v3 前先备份数据。[迁移代码](https://github.com/breeze-project-org/Breeze/blob/v3.1.3/lib/object_box/migration/migration_v1_to_v2.dart)会清空下载任务。应用包备份不包含此类数据，旧版仍有更新提示，用户需先备份并手动完成跨代升级。
+
 ## 检测与一键更新
 
 Duo 读取 [GitHub 最新发布](https://api.github.com/repos/breeze-project-org/Breeze/releases/latest)。短版本不同的 3.1.2 和 3.1.3 共用构建 2226，不能按构建号判断是否需要升级。Duo 使用去掉 v 的标签和带完整版本的 `Breeze-macOS-v<版本>.dmg`。

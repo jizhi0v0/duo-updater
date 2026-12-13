@@ -42,7 +42,7 @@ import Testing
         ],
         "com.gstory.cinetry": [
             ["Cinetry_0.8.6+50_windows.zip", "Cinetry_0.8.6+50_macos.dmg.sha256",
-             "Cinetry_0.8.6-beta+50_macos.dmg", "Cinetry_0.8.6+50_macos.dmg"],
+             "Cinetry_0.8.5.2+49_macos.dmg", "Cinetry_0.8.6-beta+50_macos.dmg", "Cinetry_0.8.6+50_macos.dmg"],
         ],
         "org.alacritty": [
             ["Alacritty-v0.17.0.dmg", "Alacritty-v0.17.0-rc2.dmg"],

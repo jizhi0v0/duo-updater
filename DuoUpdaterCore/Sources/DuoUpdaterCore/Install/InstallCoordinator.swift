@@ -87,7 +87,7 @@ public actor InstallCoordinator {
         /// after the swap (`LoginItemAgentRestart`) that are not confirmed
         /// running from the new bundle. Empty for every app that declares none.
         public let agentsNotRestarted: [String]
-        public internal(set) var nestedAppNotRestored: String?
+        public internal(set) var appNotRestored: String?
 
         public init(
             bytesDownloaded: Int64,
@@ -568,10 +568,7 @@ public actor InstallCoordinator {
                         await releaseAfterDownload()
                         // Surge owns both phases and does not expose transfer accounting.
                         var outcome = Outcome(bytesDownloaded: 0, finalHost: nil, stagedPackageURL: nil, applied: true)
-                        if let dashboardPID {
-                            let restored = await Task { await native.restoreDashboard(dashboardPID) }.value
-                            if !restored { outcome.nestedAppNotRestored = "Surge Dashboard" }
-                        }
+                        outcome.appNotRestored = await Task { await native.recover(dashboardPID: dashboardPID) }.value
                         return outcome
                     }
                     return try await performRoute(

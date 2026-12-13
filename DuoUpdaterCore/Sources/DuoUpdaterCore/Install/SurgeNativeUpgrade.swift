@@ -60,8 +60,9 @@ struct SurgeNativeUpgrade: Sendable {
             throw Failure("Could not verify Surge’s signature.")
         }
         let fm = FileManager.default
-        let directory = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        let directory = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("DuoUpdater-\(UUID().uuidString)")
         try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        InstallJournal.noteWorkDirectory(directory)
         let upgrade = Self(bundle: bundle, pid: pid, from: from, target: target,
                            channel: result.effectiveReleaseChannel, directory: directory)
         do {
@@ -88,9 +89,14 @@ struct SurgeNativeUpgrade: Sendable {
         }
     }
 
+    // The local controller needs no credentials or shell configuration.
+    static var environment: [String: String] {
+        ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin"]
+    }
+
     private func query(_ command: String) async throws -> String {
         let result = try await ChildProcess.run(cli, [command],
-            environment: ProcessInfo.processInfo.childEnvironmentWithSystemProxy, standardError: .mergeIntoOutput,
+            environment: Self.environment, standardError: .mergeIntoOutput,
             deadline: .init(terminateAfter: .seconds(5), killAfter: .seconds(7)), onCancel: .terminateChild)
         guard !result.timedOut, result.terminationStatus == 0 else {
             throw Failure("Could not check Surge’s update capability.")
@@ -107,12 +113,13 @@ struct SurgeNativeUpgrade: Sendable {
             .first { $0.bundleURL?.path == dashboard.path }?.processIdentifier
     }
 
-    @MainActor func restoreDashboard(_ oldPID: pid_t) async -> Bool {
+    @MainActor private func restoreDashboard(_ oldPID: pid_t) async -> Bool {
         if let old = NSRunningApplication(processIdentifier: oldPID),
            old.bundleIdentifier == "com.nssurge.surge-dashboard",
            old.bundleURL.map({ UpdatePolicy.runtimeBundlePath($0) }) == dashboard.path {
             old.terminate()
             for _ in 0..<150 where !old.isTerminated {
+                // cancel-ok: bounded graceful quit in the independent post-install task.
                 try? await Task.sleep(for: .milliseconds(200))
             }
             guard old.isTerminated else { return false }
@@ -135,26 +142,41 @@ struct SurgeNativeUpgrade: Sendable {
         let dashboardPID = await dashboardPID()
         try await InstallCommit.run("Surge native upgrade") {
             let result = try await ChildProcess.run(cli, ["unattended-upgrade"],
-                environment: ProcessInfo.processInfo.childEnvironmentWithSystemProxy,
+                environment: Self.environment,
                 deadline: .init(terminateAfter: .seconds(600), killAfter: .seconds(605)),
                 onCancel: .runToCompletion, onLaunch: { journal?.noteChild($0) })
             InstallCommit.handedOver()
             guard !result.timedOut, result.terminationStatus == 0 else {
                 throw Failure("Surge could not complete its native update. Check Surge before retrying.")
             }
-            // Exit zero can also mean no offer. Only trust the new copy after verifying it.
+            // Exit zero can also mean no offer. Installation is proven on disk,
+            // independently of the controller (which may wait for activation).
             for _ in 0..<90 {
-                if let actual = InstalledBuild.read(at: bundle), Self.reached(actual, target: target),
-                   let newPID = try await Self.runningPID(at: bundle), newPID != pid {
+                if let actual = InstalledBuild.read(at: bundle), Self.reached(actual, target: target) {
                     try await verify()
-                    if let status = try? await query("status"), Self.reports(actual, status: status) {
-                        return
-                    }
+                    return
                 }
                 try await Task.sleep(for: .seconds(1))
             }
-            throw Failure("Could not confirm the new Surge build and restart.")
+            throw Failure("Could not confirm the new Surge build.")
         }
         return dashboardPID
+    }
+
+    /// Called after both install permits are free. Return the name of the app
+    /// to recover manually if the installation succeeded but relaunch did not.
+    func recover(dashboardPID: pid_t?) async -> String? {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(90))
+        while clock.now < deadline {
+            if let newPID = try? await Self.runningPID(at: bundle), newPID != pid,
+               let actual = InstalledBuild.read(at: bundle), Self.reached(actual, target: target),
+               let status = try? await query("status"), Self.reports(actual, status: status) {
+                if let dashboardPID, !(await restoreDashboard(dashboardPID)) { return "Surge Dashboard" }
+                return nil
+            }
+            do { try await Task.sleep(for: .seconds(1)) } catch { break }
+        }
+        return dashboardPID == nil ? "Surge" : ListFormatter.localizedString(byJoining: ["Surge", "Surge Dashboard"])
     }
 }

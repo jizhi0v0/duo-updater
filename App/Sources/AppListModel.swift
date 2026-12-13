@@ -6285,7 +6285,7 @@ final class AppListModel {
                 // store update can move an app to another path: not checked).
                 applied = outcome.applied
                 agentsNotRestarted = outcome.agentsNotRestarted
-                if let name = outcome.nestedAppNotRestored {
+                if let name = outcome.appNotRestored {
                     let note = String(localized: "The update finished. Reopen \(name) manually.")
                     installNotes[id] = [installNotes[id], note].compactMap { $0 }.joined(separator: "\n")
                     UpdateNotifier.agentsNotRestarted(app: result.app.name, body: note, rowID: id)

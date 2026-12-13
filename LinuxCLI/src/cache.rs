@@ -1,4 +1,4 @@
-use crate::{apt, apt_text, write_query};
+use crate::{Format, apt, apt_text, write_query};
 use anyhow::{Result, ensure};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -122,11 +122,21 @@ fn verify_inputs(check: bool, manual: bool, fingerprint: &str, command: &str) ->
     Ok(())
 }
 
-pub fn write_response(command: &str, manual: bool, out: &mut impl Write) -> Result<bool> {
+pub fn write_response(
+    command: &str,
+    format: Format,
+    manual: bool,
+    out: &mut impl Write,
+) -> Result<bool> {
     let key = if manual {
         format!("{command}-manual")
     } else {
         command.to_owned()
+    };
+    let key = if format == Format::Source {
+        format!("apt-v2-{key}")
+    } else {
+        key
     };
     let Ok((_lock, path)) = lock(&key) else {
         return Ok(false);
@@ -151,7 +161,7 @@ pub fn write_response(command: &str, manual: bool, out: &mut impl Write) -> Resu
     let packages = apt::installed_packages(&config, Some(&snapshot))?;
     let expires = write_query(
         command,
-        true,
+        format,
         &config,
         &packages,
         checked_at,

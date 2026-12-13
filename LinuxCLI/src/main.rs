@@ -11,6 +11,13 @@ use std::{
     time::SystemTime,
 };
 
+#[derive(Clone, Copy, PartialEq)]
+enum Format {
+    Text,
+    Legacy,
+    Source,
+}
+
 const SCHEMA_VERSION: u8 = 1;
 const CLI_BUILD: &str = match option_env!("DUO_LINUX_BUILD") {
     Some(build) => build,
@@ -21,17 +28,28 @@ const CLI_CHANNEL: &str = match option_env!("DUO_LINUX_CHANNEL") {
     None => "development",
 };
 
-const USAGE: &str = "Usage: duo <list|check> [--json [--schema 1]] [--manual-only]\n       duo capabilities --json\n\n  list   List installed deb packages.\n  check  Show newer candidates from the local APT indexes.\n\n  --manual-only  Exclude packages marked as automatic by APT.\n  --json  Write newline-delimited JSON.";
+const USAGE: &str = "Usage: duo <list|check> [--json [--schema 1]] [--manual-only]\n       duo <list|check> --source apt --json --schema 2 [--manual-only]\n       duo capabilities --json\n\n  list   List installed deb packages.\n  check  Show newer candidates from the local APT indexes.\n\n  --manual-only  Exclude packages marked as automatic by APT.\n  --json  Write newline-delimited JSON.";
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let args: Vec<_> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
     if args == ["capabilities", "--json"] {
+        let mut sources = Vec::new();
+        if apt::configuration().is_ok() && tool_text("dpkg-query", &["--version"]).is_ok() {
+            let mut operations = serde_json::json!({"list": [2]});
+            if tool_text("apt-cache", &["--version"]).is_ok()
+                && tool_text("apt-get", &["--version"]).is_ok()
+            {
+                operations["check"] = serde_json::json!([2]);
+            }
+            sources.push(serde_json::json!({"id":"apt","group":"APT","operations":operations}));
+        }
         return report(line(
             &mut io::stdout().lock(),
             &serde_json::json!({
                 "handshakeVersion": 1,
                 "platform": "linux",
+                "directory": {"version":1,"sources":sources},
                 "backend": "apt",
                 "version": env!("CARGO_PKG_VERSION"),
                 "build": CLI_BUILD,
@@ -49,7 +67,7 @@ fn main() -> ExitCode {
     } else {
         &args[..]
     };
-    let (command, json, cache) = match args {
+    let (command, format, cache) = match args {
         ["--version"] => {
             println!("duo {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
@@ -58,12 +76,12 @@ fn main() -> ExitCode {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
-        [command @ ("list" | "check")] => (*command, false, false),
-        [command @ ("list" | "check"), "--json"] => (*command, true, false),
+        [command @ ("list" | "check")] => (*command, Format::Text, false),
+        [command @ ("list" | "check"), "--json"] => (*command, Format::Legacy, false),
         [command @ ("list" | "check"), "--json", "--schema", version]
             if version.parse::<u8>() == Ok(SCHEMA_VERSION) =>
         {
-            (*command, true, false)
+            (*command, Format::Legacy, false)
         }
         [
             command @ ("list" | "check"),
@@ -71,14 +89,31 @@ fn main() -> ExitCode {
             "--schema",
             version,
             "--cache",
-        ] if version.parse::<u8>() == Ok(SCHEMA_VERSION) => (*command, true, true),
+        ] if version.parse::<u8>() == Ok(SCHEMA_VERSION) => (*command, Format::Legacy, true),
+        [
+            command @ ("list" | "check"),
+            "--source",
+            "apt",
+            "--json",
+            "--schema",
+            "2",
+        ] => (*command, Format::Source, false),
+        [
+            command @ ("list" | "check"),
+            "--source",
+            "apt",
+            "--json",
+            "--schema",
+            "2",
+            "--cache",
+        ] => (*command, Format::Source, true),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
     };
 
-    report(run(command, json, cache, manual, io::stdout().lock()))
+    report(run(command, format, cache, manual, io::stdout().lock()))
 }
 
 fn report(result: Result<()>) -> ExitCode {
@@ -91,8 +126,14 @@ fn report(result: Result<()>) -> ExitCode {
     }
 }
 
-fn run(command: &str, json: bool, cache: bool, manual: bool, mut out: impl Write) -> Result<()> {
-    if cache && cache::write_response(command, manual, &mut out)? {
+fn run(
+    command: &str,
+    format: Format,
+    cache: bool,
+    manual: bool,
+    mut out: impl Write,
+) -> Result<()> {
+    if cache && cache::write_response(command, format, manual, &mut out)? {
         return Ok(());
     }
     let config = apt::configuration()?;
@@ -103,7 +144,7 @@ fn run(command: &str, json: bool, cache: bool, manual: bool, mut out: impl Write
     let packages = apt::installed_packages(&config, before.as_ref())?;
     write_query(
         command,
-        json,
+        format,
         &config,
         &packages,
         now,
@@ -116,7 +157,7 @@ fn run(command: &str, json: bool, cache: bool, manual: bool, mut out: impl Write
 
 fn write_query(
     command: &str,
-    json: bool,
+    format: Format,
     config: &apt::Configuration,
     packages: &[apt::Package],
     now: DateTime<Utc>,
@@ -143,7 +184,16 @@ fn write_query(
             .min()
     });
 
-    if json {
+    let json = format != Format::Text;
+    if format == Format::Source {
+        line(
+            &mut out,
+            &serde_json::json!({
+                "schemaVersion": 2, "source":"apt", "platform":"linux", "command":command,
+                "rowCount":check.as_ref().map_or(packages.len(), |result| result.updates.len())
+            }),
+        )?;
+    } else if json {
         line(
             &mut out,
             &serde_json::json!({

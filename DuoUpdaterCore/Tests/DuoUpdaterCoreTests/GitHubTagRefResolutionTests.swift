@@ -407,4 +407,23 @@ struct GitHubTagRefResolutionTests {
             #expect(rule.tagRefPrefix?.isEmpty == false, "\(key): an empty prefix lists every tag in the repo")
         }
     }
+    @Test func dshDesktopFindsStableBeyondPreviewReleases() async throws {
+        let rule = try #require(GitHubReleaseRegistry.rules.first { $0.bundleID == "ai.deepseek.dsh.desktop" })
+        let root = "https://api.github.com/repos/anywhere-labs/dsh-desktop"
+        let name = "DSH.Desktop-2.0.18-universal.dmg"
+        ByURLProtocol.script.load([
+            root + "/git/matching-refs/tags/v": Self.refs([
+                "v2.0.27-next", "v2.0.25-beta.3", "v2.0.17", "v2.0.18"
+            ]),
+            root + "/releases/tags/v2.0.18": """
+                {"tag_name":"v2.0.18","prerelease":false,"draft":false,
+                 "assets":[{"name":"\(name)","browser_download_url":"https://github.com/anywhere-labs/dsh-desktop/releases/download/v2.0.18/\(name)"}]}
+                """
+        ])
+        let source = GitHubReleasesSource(rules: [rule], session: Self.session())
+        let result = await source.resolveDiagnostic(rule, preferring: .arm64, allowingIntelTranslation: false)
+        #expect(result.remote?.shortVersion == "2.0.18")
+        #expect(result.remote?.downloadURL?.lastPathComponent == name)
+        #expect(ByURLProtocol.script.urls == [root + "/git/matching-refs/tags/v", root + "/releases/tags/v2.0.18"])
+    }
 }

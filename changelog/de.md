@@ -2,11 +2,21 @@
 
 Dies ist eine deutsche Übersetzung von `CHANGELOG.md`. Die englische Fassung ist maßgeblich; frühere Versionen, die hier nicht aufgeführt sind, fallen automatisch auf Englisch zurück.
 
-## [Unreleased]
+## 0.5.45
+
+### Hinzugefügt
+
+- Suche nach Updates für weitere Mac-Apps wie MuMu Player Pro, Clash Party, Ximalaya und uTools.
 
 ### Geändert
 
 - Automatische Updates sind aus der Betaphase. Du kannst sie unter Einstellungen → Automatische Updates aktivieren.
+
+### Behoben
+
+- DSH Desktop findet wieder stabile Updates, auch wenn zuletzt nur NEXT- oder Betaversionen erschienen sind.
+- Bei aktiviertem automatischem Neustart nutzt die App für ein laufendes Surge dessen eigenen Updater, sofern unterstützt, und öffnet nach dem Neustart das zuvor geöffnete Dashboard wieder.
+- Die öffentliche Version und die Beta von JS Design prüfen jetzt jeweils ihren eigenen Updatekanal.
 
 ## 0.5.44
 

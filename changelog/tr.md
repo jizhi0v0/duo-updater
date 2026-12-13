@@ -2,11 +2,21 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
-## [Unreleased]
+## 0.5.45
+
+### Eklenenler
+
+- MuMu Player Pro, Clash Party, Ximalaya ve uTools dahil daha fazla Mac uygulamasının güncellemelerini denetleyin.
 
 ### Değişenler
 
 - Otomatik güncellemeler beta aşamasından çıktı. Ayarlar → Otomatik Güncellemeler bölümünden etkinleştirebilirsiniz.
+
+### Düzeltilenler
+
+- Son sürümlerin tümü NEXT veya beta olsa bile DSH Desktop kararlı güncellemeleri yeniden buluyor.
+- Otomatik yeniden başlatma açıksa çalışan Surge uygulama içinden güncellendiğinde, desteklenen sürümlerde Surge’ün kendi güncelleyicisi kullanılır. Dashboard önceden açıksa yeniden başlatmadan sonra tekrar açılır.
+- JS Design’ın genel ve beta sürümleri artık kendi güncelleme kanallarını denetliyor.
 
 ## 0.5.44
 

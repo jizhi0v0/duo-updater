@@ -1,0 +1,35 @@
+"""Run the release ELF on stock Fedora without network, root or writable system state."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+binary = Path(sys.argv[1]).resolve()
+platform = sys.argv[2]
+
+
+def run(*args, success=True):
+    result = subprocess.run([
+        "docker", "run", "--rm", "--platform", platform, "--network", "none",
+        "--read-only", "--user", "65534:65534", "--tmpfs", "/tmp:mode=1777",
+        "-e", "HOME=/tmp", "-v", f"{binary}:/duo:ro", "fedora:43", *args,
+    ], capture_output=True, text=True, timeout=90)
+    assert (result.returncode == 0) == success, (args, result.stderr)
+    if not success:
+        assert not result.stdout and "DNF5 offline query failed" in result.stderr, result
+    return result.stdout
+
+
+caps = json.loads(run("/duo", "capabilities", "--json"))
+assert [s["id"] for s in caps["directory"]["sources"]] == ["dnf5"]
+assert caps["operations"] == {} and not caps["queryCache"]
+for flag, scope in [([], "--installed"), (["--manual-only"], "--userinstalled")]:
+    expected = run("dnf5", "--no-plugins", "-q", "-C", "repoquery", scope,
+                   "--queryformat", r"%{name}|%{arch}|%{evr}\n")
+    wire = run("/duo", "list", "--source", "dnf5", "--json", "--schema", "2", *flag)
+    header, *rows = map(json.loads, wire.splitlines())
+    assert header["rowCount"] == len(rows) > 0 and header["source"] == "dnf5"
+    assert sorted(r["entryID"] for r in rows) == sorted(expected.splitlines())
+# The stock image has no repository metadata. Never publish a false empty check.
+run("/duo", "check", "--source", "dnf5", "--json", "--schema", "2", success=False)
+print("Fedora 43 DNF5 inventory, manual scope, aliases and missing cache passed")

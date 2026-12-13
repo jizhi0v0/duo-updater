@@ -18,11 +18,17 @@ With 2.10.0 running, I repeated the upgrade. After `duo restart`, the old proces
 
 ## One-click installation
 
-Duo uses the [GitHub release asset](https://github.com/kageroumado/rilmazafone/releases/download/v2.11.0/Rilmazafone-2.11.0.dmg) with the existing signature and notarization checks. This run did not test reuse of downloads staged by the app.
+Duo uses the [GitHub release asset](https://github.com/kageroumado/rilmazafone/releases/download/v2.11.0/Rilmazafone-2.11.0.dmg) and verifies the code signature and matching Team ID. I checked notarization separately with Gatekeeper in the VM.
+
+Duo downloaded the full 5,309,669-byte archive in both the closed and running trials. That size matched the independent archive check. The channel verifier reported no delta. This run did not test reuse of downloads staged by the app.
 
 ## Changelog
 
 The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 2 items for 2.11.0. The pane showed no separate headings for this release.
+
+```text
+changelog pane  source structured: 1 entries; newest 2.11.0: 2 items, headings []; first items ["**Download:** [Rilmazafone-2.11.0.dmg](h", "The install stage re-registers the insta"]
+```
 
 ## Nightly monitoring
 

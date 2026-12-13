@@ -18,11 +18,17 @@ With 0.17.4 running, I repeated the upgrade. After `duo restart`, the old proces
 
 ## One-click installation
 
-Duo uses the [GitHub release asset](https://github.com/olivierzol/fob/releases/download/v0.17.5/fob-0.17.5.zip) with the existing signature and notarization checks. This run did not test reuse of downloads staged by the app.
+Duo uses the [GitHub release asset](https://github.com/olivierzol/fob/releases/download/v0.17.5/fob-0.17.5.zip) and verifies the code signature and matching Team ID. I checked notarization separately with Gatekeeper in the VM.
+
+Duo downloaded the full 1,351,256-byte archive in both the closed and running trials. That size matched the independent archive check. The channel verifier reported no delta. This run did not test reuse of downloads staged by the app.
 
 ## Changelog
 
 The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 2 items for 0.17.5. The upstream heading “Clearer policy-store message (#46)” did not appear as a separate heading.
+
+```text
+changelog pane  source structured: 1 entries; newest 0.17.5: 2 items, headings []; first items ["A wording fix.", "fob printed `[fob] policy store: files ("]
+```
 
 ## Nightly monitoring
 

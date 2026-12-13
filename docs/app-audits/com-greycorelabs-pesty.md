@@ -18,11 +18,17 @@ With 1.3.0 running, I repeated the upgrade. After `duo restart`, the old process
 
 ## One-click installation
 
-Duo uses the [GitHub release asset](https://github.com/momenbasel/pesty/releases/download/v1.4.0/Pesty-1.4.0.dmg) with the existing signature and notarization checks. This run did not test reuse of downloads staged by the app.
+Duo uses the [GitHub release asset](https://github.com/momenbasel/pesty/releases/download/v1.4.0/Pesty-1.4.0.dmg) and verifies the code signature and matching Team ID. I checked notarization separately with Gatekeeper in the VM.
+
+Duo downloaded the full 2,378,091-byte archive in both the closed and running trials. That size matched the independent archive check. The channel verifier reported no delta. This run did not test reuse of downloads staged by the app.
 
 ## Changelog
 
 The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 8 items for 1.4.0. Section headings included “Added”, “Changed”, “Fixed”.
+
+```text
+changelog pane  source structured: 1 entries; newest 1.4.0: 8 items, headings ["Added", "Changed", "Fixed"]; first items ["Return, Command-C and the card menu past", "The Paste Bar can be filtered by clip ty", "Simplified Chinese, with translations by"]
+```
 
 ## Nightly monitoring
 

@@ -18,11 +18,17 @@ With 0.1.0 running, I repeated the upgrade. After `duo restart`, the old process
 
 ## One-click installation
 
-Duo uses the [GitHub release asset](https://github.com/porco-rs/ainnotator/releases/download/v0.2.0/AInnotator.dmg) with the existing signature and notarization checks. This run did not test reuse of downloads staged by the app.
+Duo uses the [GitHub release asset](https://github.com/porco-rs/ainnotator/releases/download/v0.2.0/AInnotator.dmg) and verifies the code signature and matching Team ID. I checked notarization separately with Gatekeeper in the VM.
+
+Duo downloaded the full 1,372,053-byte archive in both the closed and running trials. That size matched the independent archive check. The channel verifier reported no delta. This run did not test reuse of downloads staged by the app.
 
 ## Changelog
 
 The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 4 items for 0.2.0. Section headings included “New: when the agent runs on another machine”.
+
+```text
+changelog pane  source structured: 1 entries; newest 0.2.0: 4 items, headings ["New: when the agent runs on another machine"]; first items ["It asks once for each machine, in the re", "It works through your own SSH setup: you", "If the machine doesn't take the copy, or"]
+```
 
 ## Nightly monitoring
 

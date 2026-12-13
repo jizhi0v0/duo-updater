@@ -18,11 +18,17 @@ With 0.2.3 running, I repeated the upgrade. After `duo restart`, the old process
 
 ## One-click installation
 
-Duo uses the [GitHub release asset](https://github.com/umutcetinkaya/live-translator/releases/download/v0.2.4/LiveTranslator-v0.2.4-macOS.dmg) with the existing signature and notarization checks. This run did not test reuse of downloads staged by the app.
+Duo uses the [GitHub release asset](https://github.com/umutcetinkaya/live-translator/releases/download/v0.2.4/LiveTranslator-v0.2.4-macOS.dmg) and verifies the code signature and matching Team ID. I checked notarization separately with Gatekeeper in the VM.
+
+Duo downloaded the full 1,408,609-byte archive in both the closed and running trials. That size matched the independent archive check. The channel verifier reported no delta. This run did not test reuse of downloads staged by the app.
 
 ## Changelog
 
 The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 5 items for 0.2.4. Section headings included “Fixed”, “Removed”.
+
+```text
+changelog pane  source structured: 1 entries; newest 0.2.4: 5 items, headings ["Fixed", "Removed"]; first items ["**Your speech level is remembered.** The", "**Settings no longer undo other changes.", "`make models` also downloads the Dutch a"]
+```
 
 ## Nightly monitoring
 

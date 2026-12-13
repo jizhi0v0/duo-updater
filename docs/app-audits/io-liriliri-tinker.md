@@ -1,43 +1,35 @@
 # TINKER
 
-## 覆盖清单
+## Coverage
 
-桌面工具箱。上游[打包配置](https://github.com/liriliri/tinker/blob/master/script/pack.mjs)为 macOS arm64 选择
-`TINKER-latest`，与 Intel 版分开。直装包有 `app-update.yml`，但
-[`TINKER-latest-mac.yml`](https://release.liriliri.io/TINKER-latest-mac.yml) 实测 HTTP 404，
-`feed-discover` 在 3.6.0 上报告 `electronManifestUnreachable`。
-[官方发布页](https://github.com/liriliri/tinker/releases)有每版独立的 arm64 DMG，按产品名区分同一开发者的其他工具。
-包内四个 Electron 子应用为 Helper，不把它们识别为独立产品。
+TINKER is a desktop toolbox. The [packaging configuration](https://github.com/liriliri/tinker/blob/master/script/pack.mjs) uses `TINKER-latest` for arm64 macOS builds, separately from Intel. The direct build includes `app-update.yml`, but [`TINKER-latest-mac.yml`](https://release.liriliri.io/TINKER-latest-mac.yml) returned HTTP 404. The `feed-discover` result for 3.6.0 was `electronManifestUnreachable`. The [official releases](https://github.com/liriliri/tinker/releases) provide a versioned arm64 DMG. The product name distinguishes it from the developer’s other tools. The four nested Electron Helper apps belong to this product.
 
-最早的 0.1.0 实包已有相同 ID 和 Team，严格验签及公证通过。
+The earliest sampled release, 0.1.0, already used the current bundle ID and team. It passed strict signature and notarization checks.
 
-本次核对 [GitHub Releases](https://github.com/liriliri/tinker/releases) 共 65 条，未见标为预发布的 Mac DMG。
-直接下载的 `io.liriliri.tinker` 使用正式轨，完整匹配 `v` 加点分数字，不把带 beta 或 RC 后缀的标签识别为正式版。
-有商店收据或包管理器归属的副本沿用现有来源优先级。
+The 65 [GitHub releases](https://github.com/liriliri/tinker/releases) examined included no Mac DMG marked as a prerelease. Direct installations of `io.liriliri.tinker` follow the stable track. A tag must consist of `v` followed by dot-separated numbers, so beta and RC suffixes are excluded. Copies with a store receipt or an owning package manager retain their existing source priority.
 
-## 一键安装和夜扫
+## Installation and nightly monitoring
 
-- 发布目标是公开正式版，非设备灰度分配。选择 `TINKER-3.7.0-mac-arm64.dmg`，arm64，实测最低系统 10.13。
-- 3.6.0 → 3.7.0 的 short version 和 build 各自相等，均通过严格签名和公证，Team 为 `6V6J76BLR9`。
-- 实包 SHA-256 与 GitHub 公布的摘要一致，3.7.0 为 `465c662732d1384401f1634c21ec55b6376edec04cd815a22c5a5b6cadb6c38a`。
-- GitHub 规则由夜扫直接枚举，版本与整包分别是 `github:liriliri/tinker:stable` 和 `install:github:liriliri/tinker:stable`。
-- Duo 直接下载完整 DMG。发布页没有为这条路径提供差分包，不复用应用自更新器的缓存。
+- The public stable release is independent of per-device rollout. The selected arm64 installer, `TINKER-3.7.0-mac-arm64.dmg`, requires macOS 10.13 or later.
+- Both 3.6.0 and 3.7.0 had matching short and build versions. Both passed strict signature and notarization checks for Team ID `6V6J76BLR9`.
+- The measured SHA-256 for 3.7.0 matched GitHub’s published digest, `465c662732d1384401f1634c21ec55b6376edec04cd815a22c5a5b6cadb6c38a`.
+- Nightly monitoring enumerates `github:liriliri/tinker:stable` for versions and `install:github:liriliri/tinker:stable` for installers.
+- Duo downloads the full DMG. The release provides no delta for this path. Duo does not reuse the app’s update cache.
 
 ## 历史与实测
 
 ### Changelog
 
-2026-12-13，真实 `TINKER-3.6.0-mac-arm64.dmg` 经 `channel-verify --expect stable` 命中 GitHub，
-提示升级至 3.7.0。发布说明为普通列表，没有独立章节标题。
+On 2026-12-13, `channel-verify --expect stable` selected GitHub for `TINKER-3.6.0-mac-arm64.dmg` and offered 3.7.0. The release notes used a plain list with no separate headings.
 
 ```text
 changelog pane  source structured: 1 entries; newest 3.7.0: 3 items, headings []; first items ["feat: add icon maker", "feat: improve ai provider configuration", "feat: appimage support"]
 ```
 
-## VM 升级验证
+## VM upgrade checks
 
-2026-12-13 至 14 日，Apple Silicon macOS 27.2，签名 Release CLI，3.6.0 → 3.7.0。
-关闭应用时 `duo check` 提示更新，`duo install` 完成后仍未运行，再查已是最新。
-重新装回旧包，启动后升级，通过 `duo restart` 更换进程，观察 10 秒未回退。两轮均保留旧版备份，新版严格验签与公证通过。
+On December 13–14, 2026, the signed Release CLI upgraded 3.6.0 to 3.7.0 in an Apple Silicon VM running macOS 27.2. With the app closed, `duo check` found an update and `duo install` left the app closed. A second check reported the current version.
 
-运行轮在本应用的缓存和支持目录中未发现新增的大于 8 MiB 的安装包。实测本轮下载 142,044,648 字节，不复用Electron 自更新缓存。
+After reinstalling and launching the older release, the running test upgraded it and replaced its process with `duo restart`. The new version was still present after ten seconds. Both runs backed up the previous copy and verified the new signature and notarization.
+
+During the running test, the app’s cache and support directories contained no new installer larger than 8 MiB. Duo downloaded 142,044,648 bytes without reusing the Electron updater cache.

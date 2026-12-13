@@ -16,6 +16,13 @@ struct AwesomeMacDirectReleaseTests {
         ("studio.nazaroff.timbre", "v1.1.0", "Timbre-1.1.0.dmg", "Timbre.dmg"),
         ("com.livetranslator.app", "v0.2.4", "LiveTranslator-v0.2.4-macOS.dmg", "LiveTranslator-v0.2.4-iOS.zip"),
         ("dev.fob.app", "v0.17.5", "fob-0.17.5.zip", "fob-0.17.5.zip.sha256"),
+        ("studio.nazaroff.thrum", "v1.1.4", "Thrum.dmg", "SHA256SUMS.txt"),
+        ("com.alexpo.typecue", "v0.1.1", "TypeCue.dmg", "TypeCue-demo.mp4"),
+        ("com.yummyorange.app", "v1.0.14", "YummyOrange.dmg", "YummyOrange-preview.dmg"),
+        ("dev.tranminhkhoi.satf", "v1.3.1", "SATF-1.3.1.dmg", "SATF-Setup-1.3.1.exe"),
+        ("nl.carpefuturum.autowindow", "v0.2.0", "AutoWindow-0.2.0.zip", "AutoWindow-0.2.0-beta.zip"),
+        ("com.attila-krb.Bar27", "v0.2.1", "Bar27-0.2.1.zip", "Bar27-0.2.1.dmg"),
+        ("com.joshlin.itspaint", "v0.25.0", "ItsPaint-0.25.0.dmg", "ItsPaint-0.25.0.zip"),
     ])
     func selectsStableArchive(bundleID: String, tag: String, archive: String, other: String) throws {
         let rule = try #require(GitHubReleaseRegistry.rules.first { $0.bundleID == bundleID && $0.channel == .stable })

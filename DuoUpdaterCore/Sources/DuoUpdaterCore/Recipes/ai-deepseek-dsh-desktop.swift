@@ -4,6 +4,7 @@ enum ai_deepseek_dsh_desktop {
     static let set = AppRecipeSet(
         family: "ai-deepseek-dsh-desktop",
         githubRules: [
+        // History: docs/app-audits/ai-deepseek-dsh-desktop.md#历史与实测
         // DSH Desktop — the DeepSeek Harness desktop client (anywhere-labs).
         // No SUFeedURL; v-tags, one universal dmg per release beside a Windows
         // setup.exe. The bundle is ai.deepseek.dsh.desktop, short == build ==
@@ -12,13 +13,14 @@ enum ai_deepseek_dsh_desktop {
         // v2.0.16 it is `DSH-Desktop-`. Each tag also has a `-beta.N`
         // prerelease (`DSH-Desktop-Beta-…`) and a `-next` release
         // (`DSH-NEXT-…`) beside it; the tag anchor and the digit right after
-        // `Desktop-` keep both out.
+        // `Desktop-` keep both out. Resolve numeric tags directly because
+        // the two sibling trains can fill the entire releases page.
         GitHubReleaseRule(
             bundleID: "ai.deepseek.dsh.desktop",
             owner: "anywhere-labs", repo: "dsh-desktop",
             versionPattern: #"^v([0-9]+(?:\.[0-9]+)+)$"#,
             installAssetPattern: #"^DSH[.-]Desktop-[0-9.]+-universal\.dmg$"#,
-            installerKind: .dmg),
+            installerKind: .dmg, tagRefPrefix: "v"),
 
         // History: docs/app-audits/ai-deepseek-dsh-desktop.md#历史与实测
         // DSH NEXT — the same client's pre-release train, installed as its own

@@ -2,11 +2,21 @@
 
 Ceci est la traduction de `CHANGELOG.md`. La version anglaise fait autorité. Les versions non énumérées ici reviennent automatiquement à l’anglais.
 
-## [Unreleased]
+## 0.5.45
+
+### Ajouté
+
+- Recherchez les mises à jour de davantage d’apps Mac, dont MuMu Player Pro, Clash Party, Ximalaya et uTools.
 
 ### Modifié
 
 - Les mises à jour automatiques sortent de la bêta. Vous pouvez les activer dans Réglages → Mises à jour automatiques.
+
+### Corrigé
+
+- DSH Desktop retrouve les mises à jour stables même si les dernières versions sont toutes des versions NEXT ou bêta.
+- Si la relance automatique est activée, la mise à jour de Surge en cours d’exécution depuis l’app utilise son propre programme de mise à jour si possible et rouvre le Dashboard après la relance s’il était ouvert.
+- Les éditions publique et bêta de JS Design vérifient désormais chacune leur propre canal de mise à jour.
 
 ## 0.5.44
 

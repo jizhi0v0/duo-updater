@@ -25,11 +25,21 @@ commit summaries, implementation details and changes invisible to users.
 Translate those same benefits and category headings for each supported language.
 Keep already published entries in their original wording.
 
-## [Unreleased]
+## 0.5.45
+
+### Added
+
+- Check for updates for more Mac apps, including MuMu Player Pro, Clash Party, Ximalaya and uTools.
 
 ### Changed
 
 - Automatic updates have graduated from beta. You can turn them on in Settings → Automatic Updates.
+
+### Fixed
+
+- DSH Desktop finds stable updates again even when the latest releases are all NEXT or beta builds.
+- With automatic relaunch enabled, updating a running copy of Surge from the app uses Surge’s own updater when supported and restores an open Dashboard after restart.
+- Public and beta editions of JS Design now check their own update channels.
 
 ## 0.5.44
 

@@ -103,6 +103,8 @@ NEXT 的 tag 锚只接受 `-next`，资产锚只接受 `DSH-NEXT-<version>-next-
 
 ## 历史与实测
 
+- 2026-12-13（#2503）：[发布列表](https://github.com/anywhere-labs/dsh-desktop/releases) 的前 20 条均为 NEXT 或 Beta，最新正式版 [v2.0.18](https://github.com/anywhere-labs/dsh-desktop/releases/tag/v2.0.18) 排第 21。改用 `matching-refs/tags/v`，按数字版本选取正式标签，再核对发布状态及通用 DMG。NEXT 仍走独立规则。
+
 - 2026-11-20：[`v2.0.24-next`](https://github.com/anywhere-labs/dsh-desktop/releases/tag/v2.0.24-next) 将通用
   DMG 拆成 `DSH-NEXT-2.0.24-next-arm64.dmg` 和 `DSH-NEXT-2.0.24-next-x64.dmg`。旧规则回退到了
   `2.0.23-next`（[#2105](https://github.com/jizhi0v0/duo-updater/issues/2105)）。Mac VM 挂载 arm64

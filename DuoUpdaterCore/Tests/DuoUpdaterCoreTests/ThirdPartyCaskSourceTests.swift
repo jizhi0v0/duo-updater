@@ -64,6 +64,57 @@ import Testing
         }
     }
 
+    @Test func unchangedOverlappingFluentReceiptsKeepTheCheckedTapAnswer() async throws {
+        let (native, app) = try fixture(tap: "other/reader", version: "1.3.1",
+                                       token: "fluent-reader", bundleID: me_hyliu_fluentreader.bundleID)
+        defer { try? FileManager.default.removeItem(at: native) }
+        let (intel, _) = try fixture(tap: "homebrew/cask", version: "1.3.1",
+                                     token: "fluent-reader", bundleID: me_hyliu_fluentreader.bundleID)
+        defer { try? FileManager.default.removeItem(at: intel) }
+        let link = intel.appendingPathComponent("Caskroom/fluent-reader/1.0/Example.app")
+        try FileManager.default.removeItem(at: link)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: app.path)
+        let roots = [native, intel].map { $0.appendingPathComponent("Caskroom").path }
+        func rescan() throws -> InstalledApp {
+            try #require(AppScanner.dedupeIdenticalInstalls([app], caskroomPaths: roots).first)
+        }
+        let source = ThirdPartyCaskSource(caskroomPaths: roots) { _ in
+            (0, Data(#"{"casks":[{"token":"fluent-reader","tap":"other/reader","version":"1.3.2","artifacts":[{"app":["Fluent Reader.app"]}]}]}"#.utf8))
+        }
+        let rows = await UpdateChecker(sources: [source, Vendor()]).check([try rescan()])
+        let checked = try #require(rows.first)
+        #expect(checked.homebrewSourceIdentifier == "other/reader/fluent-reader")
+        #expect(checked.hasUpdate)
+        func refreshed() throws -> UpdateResult {
+            checked.carriedForward(onto: try rescan(), remote: checked.remote, status: checked.status, proven: nil)
+        }
+        #expect(try refreshed().hasUpdate)
+        var unrelated = checked
+        unrelated.homebrewSourceIdentifier = "unrelated/tap/fluent-reader"
+        let snapshot = try rescan()
+        #expect(unrelated.carriedForward(
+            onto: snapshot, remote: checked.remote, status: checked.status, proven: nil).status == .unknown)
+        func confirm(_ owner: String) -> PreInstallDecision {
+            let current = RemoteVersion(shortVersion: "1.3.1", version: nil, downloadURL: nil,
+                                        sourceName: "Homebrew", sourceIdentifier: owner)
+            var answer = UpdateResult(app: snapshot, remote: current, status: .upToDate)
+            answer.homebrewSourceIdentifier = owner
+            return PreInstallGate.decision(offered: checked, confirmed: answer)
+        }
+        #expect(confirm("other/reader/fluent-reader") == .answerRegressed)
+        #expect(confirm("fluent-reader") == .alreadyCurrent)
+        try FileManager.default.removeItem(at: link)
+        #expect(try refreshed().status == .unknown)
+        let onlyNative = try rescan()
+        let current = await UpdateChecker(sources: [source, Vendor()]).check([onlyNative])
+        let active = try #require(current.first)
+        #expect(active.hasUpdate)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: app.path)
+        let both = try rescan()
+        #expect(active.carriedForward(
+            onto: both, remote: active.remote, status: active.status, proven: nil).status == .unknown)
+    }
+
     @Test func classicCopiesUnderDifferentPrefixesKeepTheirOwnRowsAndAnswers() throws {
         func owned() throws -> (URL, InstalledApp) {
             try fixture(tap: "aimessoft/nipaplay-reload", version: "1.11.12", token: "nipaplay-reload",

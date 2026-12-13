@@ -662,6 +662,12 @@ extension UpdateResult {
         } else {
             previous = app.checkedRecipeOwner(cask: homebrewSourceIdentifier)
         }
+        if case .homebrew(let checked) = previous, case .homebrew(let current) = owner {
+            // A network check names the selected tap. A local rescan sees all
+            // receipts at this path. Keep the answer only while the full set
+            // is unchanged and the selected owner still matches.
+            return app.scannedRecipeCasks == copy.scannedRecipeCasks && checked.isSubset(of: current)
+        }
         if previous == owner { return true }
         // A wrapped beta looks like a Store app until the TestFlight inventory
         // arrives. Keep only TestFlight's own verdict through both scan passes.

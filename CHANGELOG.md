@@ -25,6 +25,12 @@ commit summaries, implementation details and changes invisible to users.
 Translate those same benefits and category headings for each supported language.
 Keep already published entries in their original wording.
 
+## 0.5.46
+
+### Added
+
+- Check for APT updates on Debian and Ubuntu hosts over SSH with Remote (Beta). Add a host in Settings → Remote Hosts, then browse manually installed packages in Workbench and filter by host. DuoUpdater asks before copying Duo CLI and never installs or upgrades system packages.
+
 ## 0.5.45
 
 ### Added

@@ -95,11 +95,11 @@ public final class SignalGate: @unchecked Sendable {
 
     public init() {}
 
-    /// Whether this command line changes the machine, and so gets the gate.
+    /// Whether this command line needs time to stop or release a child on cancellation.
     /// Every other command keeps the default disposition.
     public static func handles(subcommand: String, operands: [String]) -> Bool {
         switch subcommand {
-        case "install", "restart": return true
+        case "install", "restart", "remote": return true
         // Only the restore puts a bundle back. `sync` (moving rollback points
         // between disks) keeps today's behaviour; it was not part of this change.
         case "backups": return operands.first == "restore"

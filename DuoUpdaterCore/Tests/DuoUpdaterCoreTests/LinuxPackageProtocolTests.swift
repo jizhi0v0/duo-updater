@@ -1,0 +1,283 @@
+import Foundation
+import Testing
+@testable import DuoUpdaterCore
+
+struct LinuxPackageProtocolTests {
+    @Test func sshSecurityAndPreference() throws {
+        let apple = """
+        debug1: Reading configuration data /etc/ssh/crypto.conf
+        debug3: kex names ok: [ecdh-sha2-nistp256]
+        """
+        #expect(RemoteLinuxClient.usesSystemPromotion(apple))
+        #expect(!RemoteLinuxClient.usesSystemPromotion("debug3: kex names ok: [ecdh-sha2-nistp256]\n" + apple))
+        let stock = ["mlkem768x25519-sha256", "curve25519-sha256", "ecdh-sha2-nistp256"]
+        #expect(RemoteLinuxClient.preferredKex(effective: [stock[2], stock[0], stock[1]], stock: stock)
+                == ["-o", "KexAlgorithms=" + stock.joined(separator: ",")])
+        #expect(RemoteLinuxClient.preferredKex(effective: [stock[2], stock[0]], stock: stock).isEmpty)
+        let log = """
+        debug1: Authenticating to host:22 as 'user'
+        debug1: kex: algorithm: sntrup761x25519-sha512@openssh.com
+        debug1: kex: host key algorithm: ssh-ed25519
+        debug1: Server host key: ssh-ed25519 SHA256:example
+        Authenticated to host ([127.0.0.1]:22) using "publickey".
+        """
+        let security = try RemoteLinuxClient.Security(diagnostic: log)
+        #expect(security.hybrid)
+        #expect(security.authentication == "publickey")
+        #expect(security.hostKeyType == "ssh-ed25519")
+        let classic = log.replacingOccurrences(of: "sntrup761x25519-sha512@openssh.com", with: "ecdh-sha2-nistp256")
+        #expect(try !RemoteLinuxClient.Security(diagnostic: classic).hybrid)
+    }
+
+    @Test func removeOnlyVerifiedCLI() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        let build = LinuxCLIManifest.Build(abi: "amd64", version: "1", channel: "test", build: "fixture",
+                                           size: 3, sha256: digest, archive: "fixture")
+        let directory = root.appendingPathComponent(".local/share/duo/builds/" + digest)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        func remove(race: String = "") throws -> Bool {
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/bin/sh")
+            task.environment = ["HOME": root.path, "PATH": "/bin:/usr/bin:/sbin"]
+            let fixture = """
+            sha256sum() { /usr/bin/shasum -a 256; }
+            mv() {
+                if [ "$1" = -nT ]; then command mv -n "$3" "$4"; return; fi
+                \(race)
+                command mv "$@"
+            }
+            """
+            task.arguments = ["-c", fixture + "\n" + RemoteLinuxClient.removalCommand(build)]
+            try task.run()
+            task.waitUntilExit()
+            return task.terminationStatus == 0
+        }
+        let cli = directory.appendingPathComponent("duo")
+        let other = directory.appendingPathComponent("unrelated")
+        try Data("abc".utf8).write(to: other)
+        try fm.createSymbolicLink(at: cli, withDestinationURL: other)
+        #expect(try !remove())
+        #expect(try fm.destinationOfSymbolicLink(atPath: cli.path) == other.path)
+        try fm.removeItem(at: cli)
+        try Data("modified".utf8).write(to: cli)
+        #expect(try !remove())
+        #expect(try Data(contentsOf: cli) == Data("modified".utf8))
+        try Data("abc".utf8).write(to: cli)
+        let moved = root.appendingPathComponent("other")
+        try fm.moveItem(at: directory, to: moved)
+        try fm.createSymbolicLink(at: directory, withDestinationURL: moved)
+        #expect(try !remove())
+        try fm.removeItem(at: directory)
+        try fm.moveItem(at: moved, to: directory)
+        #expect(try !remove(race: "printf replacement > new && command mv new duo"))
+        #expect(try Data(contentsOf: cli) == Data("replacement".utf8))
+        try Data("abc".utf8).write(to: cli)
+        #expect(try remove())
+        #expect(!fm.fileExists(atPath: cli.path))
+        #expect(try Data(contentsOf: other) == Data("abc".utf8))
+    }
+
+    @Test func remoteHostPort() throws {
+        typealias Destination = RemoteLinuxClient.Destination
+        #expect(try Destination(host: "alias").port == nil)
+        #expect(try Destination(host: "user@host", port: 2222).port == 2222)
+        #expect(throws: RemoteLinuxError.self) { try Destination(host: "alias", port: 0) }
+        #expect(throws: RemoteLinuxError.self) { try Destination(host: "-v", port: 22) }
+    }
+
+    @Test func managedPreflight() throws {
+        typealias Probe = RemoteLinuxClient.Preflight
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("manifest.json")
+        let digest = String(repeating: "a", count: 64)
+        try """
+            {"manifestVersion":1,"builds":[{"abi":"i686","version":"1","build":"fixture","channel":"test",
+            "size":1,"sha256":"\(digest)","archive":"duo-linux-i686.tar.gz"}]}
+            """.write(to: url, atomically: true, encoding: .utf8)
+        let manifest = try LinuxCLIManifest(contentsOf: url)
+        func output(bits: Int, paths: Bool, overrides: String = "") throws -> Data {
+            let script = """
+                uname() { echo 'Linux x86_64'; }
+                getconf() { echo \(bits); }
+                dpkg() { echo i386; }
+                stat() { echo 'No such file or directory'; return 1; }
+                command() { echo /usr/bin/apt; }
+                timeout() { echo "STATUS='/var/lib/dpkg/status'"; echo "LISTS='/var/lib/apt/lists/'"; }
+                \(overrides)\n                \(Probe.command(manifest, includePaths: paths))
+                """
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/bin/sh")
+            task.environment = ["HOME": root.path, "PATH": "/bin:/usr/bin"]
+            task.arguments = ["-c", script]
+            let pipe = Pipe()
+            task.standardOutput = pipe
+            try task.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            task.waitUntilExit()
+            #expect(task.terminationStatus == 0)
+            return data
+        }
+        let data = try output(bits: 32, paths: true)
+        let probe = try Probe(data, manifest: manifest)
+        #expect(try probe.selectedBuild().abi == "i686")
+        #expect(probe.verification == "missing\n")
+        #expect(probe.paths?.binary == "/usr/bin/apt")
+        let unsupported = try Probe(output(bits: 64, paths: false), manifest: manifest)
+        #expect(unsupported.paths == nil)
+        #expect(throws: RemoteLinuxError.self) { try unsupported.selectedBuild() }
+        for override in ["getconf() { echo 32; return 1; }", "dpkg() { echo i386; return 1; }"] {
+            let failed = try Probe(output(bits: 32, paths: false, overrides: override), manifest: manifest)
+            #expect(throws: RemoteLinuxError.self) { try failed.selectedBuild() }
+        }
+        let broken = try Probe(output(bits: 32, paths: true, overrides: """
+            stat() { return 1; }
+            timeout() { return 124; }
+            """), manifest: manifest)
+        #expect(broken.system.hasSuffix("x86_64"))
+        #expect(broken.paths == nil)
+        #expect(broken.verification == "failed\n")
+        #expect(throws: RemoteLinuxError.self) {
+            try RemoteLinuxClient.validateVerification(broken.verification, build: broken.selectedBuild(), peer: peer)
+        }
+        #expect(throws: RemoteLinuxError.self) { try Probe(data.dropLast(), manifest: manifest) }
+    }
+
+    @Test func managedCLIVerification() throws {
+        let digest = String(repeating: "a", count: 64)
+        let build = LinuxCLIManifest.Build(abi: "amd64", version: "1", channel: "test", build: "fixture",
+                                           size: 1, sha256: digest, archive: "fixture")
+        func verify(_ output: String) throws {
+            try RemoteLinuxClient.validateVerification(output, build: build, peer: peer)
+        }
+        try verify("\(digest)  -\n")
+        var requests: [LinuxCLISyncRequest] = []
+        for (value, damaged, other) in [
+            ("missing", false, false), ("other", false, true), ("damaged", true, false),
+            (String(repeating: "b", count: 64) + "  -", true, false)
+        ] {
+            do {
+                try verify(value + "\n")
+                Issue.record("Accepted unverified CLI: \(value)")
+            } catch RemoteLinuxError.syncRequired(let request) {
+                requests.append(request)
+                #expect(request.damaged == damaged)
+                #expect(request.otherBuildPresent == other)
+                #expect(request.build.sha256 == digest)
+            }
+        }
+        let install = try #require(requests.first)
+        #expect(install.permits(install))
+        for request in requests.dropFirst() {
+            #expect(!install.permits(request))
+        }
+        do {
+            try verify("inaccessible\n")
+            Issue.record("Permission failure accepted")
+        } catch RemoteLinuxError.remotePermission {}
+        do {
+            try verify("other\nextra\n")
+            Issue.record("Unexpected output accepted")
+        } catch RemoteLinuxError.invalidResponse {}
+    }
+
+    private var fixtures: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("LinuxCLI/tests/fixtures/v1", isDirectory: true)
+    }
+
+    private let peer = LinuxSSHIdentity(hostKey: "fixture", account: "fixture")
+    private let legacy = LinuxCLIIdentity(version: "0.1.0", build: nil, channel: nil)
+
+    private func read(_ name: String) throws -> Data {
+        try Data(contentsOf: fixtures.appendingPathComponent(name))
+    }
+
+    @Test func remoteAPTPaths() throws {
+        let output = "/opt/bin/apt\nSTATUS='/data with spaces/dpkg/status'\nLISTS='/srv/apt'\\''s/lists/'\n"
+        let paths = try #require(LinuxAPTPaths(Data(output.utf8)))
+        #expect(paths.binary == "/opt/bin/apt")
+        #expect(paths.status == "/data with spaces/dpkg/status")
+        #expect(paths.lists == "/srv/apt's/lists/")
+        for bad in ["banner\n" + output, output + "extra", String(output.dropFirst()),
+                    output.replacingOccurrences(of: "/srv", with: "relative"),
+                    output.replacingOccurrences(of: "/data", with: "/data\u{202e}")] {
+            #expect(LinuxAPTPaths(Data(bad.utf8)) == nil)
+        }
+    }
+
+    @Test func realLegacyInventoryAndUsage() throws {
+        let response = LinuxPackageResponse(.list, schema: 1)
+        let wire = try read("list.ndjson")
+        // Split across JSON keys and multibyte characters as an SSH pipe can.
+        for byte in wire { response.receive(Data([byte])) }
+        let snapshot = try response.finish(cli: legacy, peer: peer, wireOutput: wire)
+        #expect(snapshot.packages.count == 5)
+        #expect(snapshot.packages.filter { $0.name == "duo-shared" }.map(\.architecture).sorted() == ["amd64", "i386"])
+        #expect(snapshot.packages.filter(\.held).map(\.architecture) == ["amd64"])
+        #expect(snapshot.wireOutput == wire)
+        let usage = try read("legacy-usage.txt")
+        #expect(usage == Data(RemoteLinuxClient.legacyUsage.utf8))
+    }
+
+    @Test(arguments: ["updates", "current", "incomplete"])
+    func realLegacyCheckResults(_ name: String) throws {
+        let response = LinuxPackageResponse(.check, schema: 1)
+        response.receive(try read(name + ".ndjson"))
+        let snapshot = try response.finish(cli: legacy, peer: peer)
+        let summary = try #require(snapshot.summary)
+        #expect(summary.complete == (name != "incomplete"))
+        #expect(snapshot.packages.count == (name == "updates" ? 3 : 0))
+        #expect(summary.indexCoverage == (name == "incomplete" ? .none : .complete))
+    }
+
+    @Test func rejectsTruncatedAndWrongResponses() throws {
+        let complete = try read("updates.ndjson")
+        let missingSummary = complete.split(separator: 10).dropLast().reduce(into: Data()) {
+            $0.append($1)
+            $0.append(10)
+        }
+        for input in [Data(complete.dropLast()), missingSummary, complete + Data("{}\n".utf8),
+                      try read("list.ndjson")] {
+            let response = LinuxPackageResponse(.check, schema: 1)
+            response.receive(input)
+            #expect(throws: RemoteLinuxError.self) { try response.finish(cli: legacy, peer: peer) }
+        }
+    }
+
+    @Test func rejectsTrailingCommasBeforeForwarding() throws {
+        let response = LinuxPackageResponse(.list, schema: 1)
+        let wire = try read("list.ndjson")
+        let header = try #require(wire.firstIndex(of: 10))
+        var malformed = wire
+        malformed.insert(44, at: header - 1)
+        response.receive(malformed)
+        #expect(throws: RemoteLinuxError.self) { try response.finish(cli: legacy, peer: peer) }
+        #expect(LinuxWireJSON.isUTF8WithoutTrailingCommas(Data(#"{"value":",}","list":[1]}"#.utf8)))
+        #expect(!LinuxWireJSON.isUTF8WithoutTrailingCommas(Data(#"{"value":",}","list":[1, ]}"#.utf8)))
+    }
+
+    @Test func negotiatesOperationsIndependently() throws {
+        let wire = try read("capabilities.json")
+        let decoder = JSONDecoder()
+        let capabilities = try decoder.decode(LinuxCapabilities.self, from: wire)
+        #expect(try capabilities.schema(for: .list) == 1)
+        #expect(try capabilities.schema(for: .check) == 1)
+        var handshake = try #require(JSONSerialization.jsonObject(with: wire) as? [String: Any])
+        #expect(capabilities.manualOnly == true)
+        handshake.removeValue(forKey: "manualOnly")
+        handshake["operations"] = ["list": [2], "check": [1, 2], "future": [7]]
+        handshake["futureField"] = ["optional"]
+        let noList = try decoder.decode(LinuxCapabilities.self,
+                                        from: JSONSerialization.data(withJSONObject: handshake))
+        #expect(noList.manualOnly == nil)
+        #expect(try noList.schema(for: .check) == 1)
+        #expect(throws: RemoteLinuxError.self) { try noList.schema(for: .list) }
+    }
+}

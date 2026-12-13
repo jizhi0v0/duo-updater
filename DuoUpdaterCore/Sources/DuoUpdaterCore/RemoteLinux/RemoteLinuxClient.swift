@@ -1,0 +1,751 @@
+import CryptoKit
+import Foundation
+
+public enum RemoteLinuxError: LocalizedError {
+    case invalidDestination
+    case invalidExecutablePath
+    case invalidManifest
+    case unsupportedABI
+    case syncRequired(LinuxCLISyncRequest)
+    case syncVerificationFailed
+    case syncTargetChanged
+    case removalTargetChanged
+    case hostKey
+    case authentication
+    case remotePermission
+    case commandFailed(stage: String, status: Int32)
+    case timedOut(stage: String)
+    case incompatibleHandshake
+    case unsupportedSchema(LinuxPackageOperation, [Int])
+    case invalidResponse
+    case outputLimit
+    case invalidArchive
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidDestination: String(localized: "Enter an SSH alias or a destination such as user@host.")
+        case .invalidExecutablePath: String(localized: "Enter the absolute path to the Linux CLI.")
+        case .invalidManifest: String(localized: "The Linux CLI manifest is invalid.")
+        case .unsupportedABI: String(localized: "This client has no Linux CLI for the device’s user-space ABI.")
+        case .syncRequired(let request):
+            request.damaged ? String(localized: "The remote Linux CLI failed verification.")
+                    : String(localized: "The Linux CLI is missing from this device.")
+        case .syncVerificationFailed: String(localized: "The synchronized Linux CLI could not be verified or executed.")
+        case .removalTargetChanged: String(localized: "Could not confirm the host and CLI. Test the connection again before removing it.")
+        case .syncTargetChanged: String(localized: "The SSH device or selected build changed. Refresh before confirming sync again.")
+        case .hostKey: String(localized: "SSH could not verify the host key. Verify the device in Terminal before retrying.")
+        case .authentication: String(localized: "SSH authentication failed. Check the SSH account and key.")
+        case .remotePermission: String(localized: "The SSH account cannot read the managed Linux CLI path.")
+        case .commandFailed(let stage, let status):
+            String(localized: "SSH failed during \(stage) (exit \(status)).")
+        case .timedOut(let stage): String(localized: "SSH timed out during \(stage).")
+        case .incompatibleHandshake: String(localized: "The remote Linux CLI is incompatible with this client or its manifest.")
+        case .unsupportedSchema(let operation, let offered):
+            String(localized: "No common \(operation.rawValue) schema. This client supports 1. The remote supports [\(offered.map(String.init).joined(separator: ", "))].")
+        case .invalidResponse: String(localized: "The remote Linux CLI returned an invalid or incomplete response.")
+        case .outputLimit: String(localized: "The remote command exceeded its output limit.")
+        case .invalidArchive: String(localized: "The bundled Linux archive failed verification.")
+        }
+    }
+}
+
+public struct LinuxCLISyncRequest: Sendable {
+    public let build: LinuxCLIManifest.Build
+    public let damaged: Bool
+    fileprivate let peer: LinuxSSHIdentity
+    public fileprivate(set) var otherBuildPresent = false
+    public fileprivate(set) var security: RemoteLinuxClient.Security?
+
+    func permits(_ current: Self) -> Bool {
+        peer == current.peer && build.sha256 == current.build.sha256
+            && damaged == current.damaged && otherBuildPresent == current.otherBuildPresent
+    }
+}
+
+public struct RemoteLinuxClient: Sendable {
+    public struct Destination: Sendable {
+        public let host: String
+        public let identityFile: URL?
+        public let port: UInt16?
+
+        public init(host: String, identityFile: URL? = nil, port: UInt16? = nil) throws {
+            // Use the token as one OpenSSH destination, never as part of a command.
+            let endpoint = host.hasPrefix("ssh://") ? host.dropFirst(6) : host[...]
+            guard port != 0, !endpoint.isEmpty, !endpoint.hasPrefix("-"),
+                  endpoint.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0)
+                      || (97...122).contains($0) || "-_.:@[]".utf8.contains($0) }) else {
+                throw RemoteLinuxError.invalidDestination
+            }
+            self.host = host
+            self.identityFile = identityFile
+            self.port = port
+        }
+    }
+
+    public enum Selection: Sendable {
+        case existing(absolutePath: String)
+        case managed(LinuxCLIManifest)
+    }
+
+    private let destination: Destination
+
+    public init(destination: Destination) {
+        self.destination = destination
+    }
+
+    public struct Security: Sendable {
+        fileprivate let peer: LinuxSSHIdentity
+        public var fingerprint: String { peer.hostKey }
+        public let keyExchange: String?
+        public let authentication: String?
+        public let hostKeyType: String?
+        public var hybrid: Bool { keyExchange.map(RemoteLinuxClient.isHybrid) ?? false }
+
+        init(diagnostic: String) throws {
+            peer = try LinuxSSHIdentity(diagnostic: diagnostic)
+            let lines = diagnostic.split(whereSeparator: \.isNewline)
+            func token(_ prefix: String) -> String? {
+                guard let line = lines.first(where: { $0.hasPrefix(prefix) }),
+                      let value = line.dropFirst(prefix.count).split(separator: " ").first,
+                      value.count <= 100, value.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_.@+".contains($0)) })
+                else { return nil }
+                return String(value)
+            }
+            keyExchange = token("debug1: kex: algorithm: ")
+            hostKeyType = token("debug1: kex: host key algorithm: ")
+            authentication = lines.first(where: { $0.hasPrefix("Authenticated to ") })?
+                .components(separatedBy: " using \"").dropFirst().last?.split(separator: "\"").first.map(String.init)
+        }
+    }
+
+    private static func isHybrid(_ name: String) -> Bool {
+        ["mlkem768x25519-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com"].contains(name)
+    }
+
+    // Only undo macOS's P-256 promotion when the complete effective list is
+    // otherwise the stock OpenSSH list. Never add an algorithm or change a custom list.
+    static func preferredKex(effective: [String], stock: [String]) -> [String] {
+        let p256 = "ecdh-sha2-nistp256"
+        guard stock.contains(p256), stock.first.map(isHybrid) == true,
+              effective == [p256] + stock.filter({ $0 != p256 }) else { return [] }
+        return ["-o", "KexAlgorithms=" + stock.joined(separator: ",")]
+    }
+
+    static func usesSystemPromotion(_ diagnostic: String) -> Bool {
+        let lines = diagnostic.split(whereSeparator: \.isNewline)
+        let entries = lines.indices.filter { lines[$0].hasPrefix("debug3: kex names ok:") }
+        guard entries.count == 1, let index = entries.first, index > 0 else { return false }
+        return lines[index - 1] == "debug1: Reading configuration data /etc/ssh/crypto.conf"
+            && lines[index] == "debug3: kex names ok: [ecdh-sha2-nistp256]"
+    }
+
+    private func keyExchangeOptions(_ route: [String], command: String) async throws -> [String] {
+        func algorithms(_ options: [String], system: Bool = false) async throws -> [String] {
+            // Match command and Match sessiontype must see the same exec request.
+            let args = [system ? "-vvvG" : "-G", "-T", "-o", "RemoteCommand=none"] + options
+            let result = try await SSHSession.launch(args + ["--", destination.host, command],
+                                                     stage: "SSH configuration", timeout: 4)
+            guard !system || Self.usesSystemPromotion(String(decoding: result.standardError, as: UTF8.self)),
+                  result.succeeded, let line = String(decoding: result.standardOutput, as: UTF8.self)
+                .split(separator: "\n").first(where: { $0.hasPrefix("kexalgorithms ") }) else { return [] }
+            return line.dropFirst("kexalgorithms ".count).split(separator: ",").map(String.init)
+        }
+        let effective = try await algorithms(route, system: true)
+        guard effective.first == "ecdh-sha2-nistp256" else { return [] }
+        return try await Self.preferredKex(effective: effective, stock: algorithms(["-F", "none"]))
+    }
+
+    static func removalCommand(_ build: LinuxCLIManifest.Build) -> String {
+        """
+        set -eu
+        unset CDPATH
+        cd -P "${HOME:?}"
+        for part in .local share duo builds \(build.sha256); do
+            test ! -L "$part"
+            cd -P "./$part"
+        done
+        test ! -L duo
+        test -f duo
+        test "$(sha256sum < duo)" = '\(build.sha256)  -'
+        # Claim the entry first. A replacement at the public path must never
+        # be unlinked, even if another client installs while we are checking.
+        stage=$(mktemp -d ./.remove.XXXXXXXX)
+        restore() {
+            if [ -e "$stage/duo" ] || [ -L "$stage/duo" ]; then
+                mv -nT -- "$stage/duo" ./duo || return 1
+            fi
+            rmdir -- "$stage"
+        }
+        trap restore EXIT
+        trap 'exit 1' HUP INT TERM
+        mv -- ./duo "$stage/duo"
+        test ! -L "$stage/duo"
+        test -f "$stage/duo"
+        test "$(sha256sum < "$stage/duo")" = '\(build.sha256)  -'
+        rm -- "$stage/duo"
+        test ! -e duo && test ! -L duo
+        """
+    }
+
+    public func uninstall(_ manifest: LinuxCLIManifest, build: LinuxCLIManifest.Build, security: Security) async throws {
+        try await withSession(manifest) { session in
+            guard session.peer == security.peer,
+                  let current = try? verifiedBuild(on: session), current.sha256 == build.sha256 else {
+                throw RemoteLinuxError.removalTargetChanged
+            }
+            try Task.checkCancellation()
+            let result = try await session.run(Self.removalCommand(current), stage: "CLI removal", timeout: 15)
+            try session.requireSuccess(result, stage: "CLI removal")
+        }
+    }
+
+    public enum CLIStatus: Sendable {
+        case verified(LinuxCLIManifest.Build)
+        case required(LinuxCLISyncRequest)
+        case unavailable(String)
+    }
+
+    /// Inspect the same authenticated session without uploading or reading package data.
+    public func testConnection(manifest: LinuxCLIManifest) async throws -> (system: String, status: CLIStatus, security: Security) {
+        try await withSession(manifest) { session in
+            let label = try session.preflight().system
+            do {
+                let build = try verifiedBuild(on: session)
+                _ = try await identify(build.managedExecutable, expected: build, on: session)
+                return (label, .verified(build), session.security)
+            } catch RemoteLinuxError.syncRequired(let request) {
+                return (label, .required(request), session.security)
+            } catch let error as RemoteLinuxError {
+                return (label, .unavailable(error.localizedDescription), session.security)
+            }
+        }
+    }
+
+    public func sync(_ manifest: LinuxCLIManifest, approval: LinuxCLISyncRequest) async throws -> (LinuxCLIManifest.Build, Security) {
+        try await withSession(manifest) { session in
+            (try await synchronize(manifest, on: session, approval: approval).0, session.security)
+        }
+    }
+
+    public func query(
+        _ operation: LinuxPackageOperation, using selection: Selection, captureWireOutput: Bool = false
+    ) async throws -> LinuxPackageSnapshot {
+        if case .existing(let path) = selection,
+           !path.hasPrefix("/") || !path.utf8.allSatisfy({ $0 >= 32 && $0 != 127 }) {
+            throw RemoteLinuxError.invalidExecutablePath
+        }
+        let manifest: LinuxCLIManifest?
+        if case .managed(let value) = selection { manifest = value } else { manifest = nil }
+        return try await withSession(manifest) { session in
+            let executable: String
+            let expected: LinuxCLIManifest.Build?
+            switch selection {
+            case .existing(let path):
+                executable = SSHSession.quote(path)
+                expected = nil
+            case .managed:
+                let build = try verifiedBuild(on: session)
+                executable = build.managedExecutable
+                expected = build
+            }
+            let identity = try await identify(executable, expected: expected, on: session)
+            return try await read(operation, executable: executable, identity: identity,
+                                  managed: expected != nil, captureWireOutput: captureWireOutput, on: session)
+        }
+    }
+
+    private func read(
+        _ operation: LinuxPackageOperation, executable: String, identity: Negotiation,
+        managed: Bool = false, manualOnly: Bool = false, captureWireOutput: Bool = false, reportChannelRefusal: Bool = false,
+        on session: SSHSession
+    ) async throws -> LinuxPackageSnapshot {
+        let schema = try identity.capabilities?.schema(for: operation) ?? 1
+        if manualOnly && identity.capabilities?.manualOnly != true {
+            throw RemoteLinuxError.incompatibleHandshake
+        }
+        let scope = manualOnly ? " --manual-only" : ""
+        let response = LinuxPackageResponse(operation, schema: schema)
+        let selector = identity.capabilities == nil ? "" : " --schema \(schema)"
+        let cache = managed && identity.capabilities?.queryCache == true ? " --cache" : ""
+        let result = try await session.run(
+            "exec \(executable) \(operation.rawValue) --json\(selector)\(cache)\(scope)",
+            stage: operation.rawValue, output: captureWireOutput ? .capture : .discard,
+            stdoutLimit: LinuxPackageResponse.maximumBytes, onOutput: { response.receive($0) })
+        if reportChannelRefusal, SSHSession.ChannelRefused.matches(result) {
+            throw SSHSession.ChannelRefused()
+        }
+        try session.requireSuccess(result, stage: operation.rawValue)
+        return try response.finish(cli: identity.cli, peer: session.peer, wireOutput: captureWireOutput ? result.standardOutput : nil)
+    }
+
+    /// Publishes remote bytes after the user has selected Sync for this host and build.
+    public func sync(_ manifest: LinuxCLIManifest) async throws -> LinuxCLIManifest.Build {
+        try await withSession(manifest) { session in
+            let (build, identity) = try await synchronize(manifest, on: session, approval: nil)
+            if identity.capabilities == nil {
+                _ = try await read(.list, executable: build.managedExecutable, identity: identity, on: session)
+            }
+            return build
+        }
+    }
+
+    public func queryManaged(
+        _ operations: [LinuxPackageOperation], manifest: LinuxCLIManifest, approval: LinuxCLISyncRequest?,
+        manualOnly: Bool = false,
+        verified: @escaping @Sendable (LinuxCLIManifest.Build, Security) async -> Void = { _, _ in },
+        receive: @escaping @Sendable (LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>) async -> Void
+    ) async throws {
+        try await withSession(manifest, includePaths: operations.contains(.list)) { session in
+            let build: LinuxCLIManifest.Build
+            let identity: Negotiation
+            if let approval {
+                (build, identity) = try await synchronize(manifest, on: session, approval: approval)
+            } else {
+                build = try verifiedBuild(on: session)
+                identity = try await identify(build.managedExecutable, expected: build, on: session)
+            }
+            await verified(build, session.security)
+            let paths = try session.preflight().paths
+            try Task.checkCancellation()
+            @Sendable func run(
+                _ operation: LinuxPackageOperation, reportChannelRefusal: Bool
+            ) async -> Result<LinuxPackageSnapshot, any Error> {
+                do {
+                    var snapshot = try await read(operation, executable: build.managedExecutable,
+                                                  identity: identity, managed: true, manualOnly: manualOnly,
+                                                  reportChannelRefusal: reportChannelRefusal, on: session)
+                    if operation == .list { snapshot.aptPaths = paths }
+                    return .success(snapshot)
+                } catch {
+                    return .failure(error)
+                }
+            }
+
+            let refused = await withTaskGroup(of: (LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>).self) { group in
+                for operation in operations {
+                    group.addTask { (operation, await run(operation, reportChannelRefusal: operations.count > 1)) }
+                }
+                var refused: [LinuxPackageOperation] = []
+                for await (operation, outcome) in group {
+                    if case .failure(let error) = outcome, error is SSHSession.ChannelRefused {
+                        refused.append(operation)
+                    } else {
+                        await receive(operation, outcome)
+                    }
+                }
+                return refused
+            }
+            // MaxSessions=1 refuses a channel before starting its command. The
+            // server may still be processing the first channel's close when its
+            // mux client exits, so give that exchange time on the same connection.
+            let delays: [Duration] = [.milliseconds(150), .milliseconds(350), .seconds(1)]
+            for operation in refused {
+                for (index, delay) in delays.enumerated() {
+                    try await Task.sleep(for: delay)
+                    let outcome = await run(operation, reportChannelRefusal: index < delays.count - 1)
+                    if case .failure(let error) = outcome, error is SSHSession.ChannelRefused { continue }
+                    await receive(operation, outcome)
+                    break
+                }
+            }
+            try Task.checkCancellation()
+        }
+    }
+
+    private func verifiedBuild(on session: SSHSession) throws -> LinuxCLIManifest.Build {
+        let probe = try session.preflight()
+        let build = try probe.selectedBuild()
+        try Self.validateVerification(probe.verification, build: build, peer: session.peer)
+        return build
+    }
+
+    private func synchronize(
+        _ manifest: LinuxCLIManifest, on session: SSHSession, approval: LinuxCLISyncRequest?
+    ) async throws -> (LinuxCLIManifest.Build, Negotiation) {
+        let probe = try session.preflight()
+        let build = try probe.selectedBuild()
+        if let approval, approval.peer != session.peer || approval.build.sha256 != build.sha256 {
+            throw RemoteLinuxError.syncTargetChanged
+        }
+        do {
+            try Self.validateVerification(probe.verification, build: build, peer: session.peer)
+        } catch RemoteLinuxError.syncRequired(let current) {
+            if let approval, !approval.permits(current) { throw RemoteLinuxError.syncRequired(current) }
+            try await upload(build, from: manifest.directory, replacing: current.damaged, on: session)
+            do {
+                try await verifyRemote(build, on: session)
+            } catch RemoteLinuxError.syncRequired {
+                throw RemoteLinuxError.syncVerificationFailed
+            }
+        }
+        let identity = try await identify(build.managedExecutable, expected: build, on: session)
+        return (build, identity)
+    }
+
+    struct Preflight: Sendable {
+        let system: String
+        let verification: String
+        let paths: LinuxAPTPaths?
+        private let build: LinuxCLIManifest.Build?
+
+        // The native dpkg architecture can differ from the running kernel.
+        private static let platforms = [
+            "Linux x86_64 64 amd64": "x86_64", "Linux aarch64 64 arm64": "aarch64",
+            "Linux i686 32 i386": "i686", "Linux x86_64 32 i386": "i686",
+            "Linux armv7l 32 armhf": "armv7", "Linux armv8l 32 armhf": "armv7",
+            "Linux aarch64 32 armhf": "armv7", "Linux ppc64le 64 ppc64el": "powerpc64le",
+            "Linux riscv64 64 riscv64": "riscv64"
+        ]
+
+        static func command(_ manifest: LinuxCLIManifest, includePaths: Bool) -> String {
+            let cases = platforms.sorted(by: { $0.key < $1.key }).compactMap { platform, abi -> String? in
+                guard let build = manifest.builds.first(where: { $0.abi == abi }) else { return nil }
+                return "'\(platform)') cli=\(build.managedExecutable) ;;"
+            }.joined(separator: "\n")
+            // Keep optional path discovery bounded and independent of verification.
+            let paths = includePaths ? """
+                if apt=$(command -v apt) && dirs=$(timeout -k 1 4 apt-config shell STATUS Dir::State::status/f LISTS Dir::State::lists/d 2>/dev/null); then
+                    printf '%s\\n%s\\n' "$apt" "$dirs"
+                fi
+                """ : ""
+            return """
+                kernel=$(uname -sm) || exit 1
+                if bits=$(getconf LONG_BIT) && arch=$(dpkg --print-architecture); then
+                    platform="$kernel $bits $arch"
+                else
+                    platform="$kernel unavailable"
+                fi
+                printf '%s\\000%s\\000' "$kernel" "$platform"
+                if [ -r /etc/os-release ]; then sed -n 's/^PRETTY_NAME=//p' /etc/os-release; fi
+                printf '\\000'
+                cli=
+                case "$platform" in
+                \(cases)
+                *) ;;
+                esac
+                if [ -n "$cli" ]; then
+                    (
+                        \(verificationCommand(path: "\"$cli\""))
+                    ) || printf 'failed\\n'
+                fi
+                printf '\\000'
+                \(paths)
+                printf '\\000'
+                """
+        }
+
+        init(_ output: Data, manifest: LinuxCLIManifest) throws {
+            let parts = output.split(separator: 0, omittingEmptySubsequences: false)
+            guard parts.count == 6, parts[5].isEmpty else { throw RemoteLinuxError.invalidResponse }
+            let kernel = String(decoding: parts[0], as: UTF8.self)
+            let platform = String(decoding: parts[1], as: UTF8.self)
+            guard kernel.hasPrefix("Linux "), platform.hasPrefix(kernel + " ") else {
+                throw RemoteLinuxError.unsupportedABI
+            }
+            let name = String(decoding: parts[2], as: UTF8.self)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\"'\n"))
+            let description = [name.isEmpty ? "Linux" : name, String(kernel.dropFirst(6))].joined(separator: " · ")
+            system = String(description.unicodeScalars.filter {
+                !CharacterSet.controlCharacters.contains($0) && !$0.properties.isBidiControl
+            }.prefix(160))
+            build = manifest.builds.first { $0.abi == Self.platforms[platform] }
+            verification = String(decoding: parts[3], as: UTF8.self)
+            paths = LinuxAPTPaths(Data(parts[4]))
+        }
+
+        func selectedBuild() throws -> LinuxCLIManifest.Build {
+            guard let build else { throw RemoteLinuxError.unsupportedABI }
+            return build
+        }
+    }
+
+    private static func verificationCommand(path: String) -> String {
+        """
+            if info=$(LC_ALL=C stat -Lc '%F' -- \(path) 2>&1); then
+                if [ ! -r \(path) ]; then printf 'inaccessible\\n'
+                elif [ "$info" != 'regular file' ] || [ ! -x \(path) ]; then printf 'damaged\\n'
+                else sha256sum < \(path); fi
+            else
+                case "$info" in
+                    *'No such file or directory')
+                        status=missing
+                        for file in "$HOME"/.local/share/duo/builds/*/duo; do
+                            if [ -f "$file" ] && [ -x "$file" ]; then status=other; break; fi
+                        done
+                        printf '%s\\n' "$status" ;;
+                    *'Permission denied') printf 'inaccessible\\n' ;;
+                    *) exit 1 ;;
+                esac
+            fi
+            """
+    }
+
+    private func verifyRemote(_ build: LinuxCLIManifest.Build, on session: SSHSession) async throws {
+        let result = try await session.run(Self.verificationCommand(path: build.managedExecutable),
+                                           stage: "CLI verification")
+        try session.requireSuccess(result, stage: "CLI verification")
+        try Self.validateVerification(String(decoding: result.standardOutput, as: UTF8.self),
+                                      build: build, peer: session.peer)
+    }
+
+    static func validateVerification(_ value: String, build: LinuxCLIManifest.Build, peer: LinuxSSHIdentity) throws {
+        if value == "failed\n" { throw RemoteLinuxError.commandFailed(stage: "CLI verification", status: 1) }
+        if value == "inaccessible\n" { throw RemoteLinuxError.remotePermission }
+        if value == "missing\n" || value == "other\n" {
+            throw RemoteLinuxError.syncRequired(.init(build: build, damaged: false, peer: peer,
+                                                      otherBuildPresent: value == "other\n"))
+        }
+        if value == "damaged\n" { throw RemoteLinuxError.syncRequired(.init(build: build, damaged: true, peer: peer)) }
+        guard value.count == 68, value.hasSuffix("  -\n"),
+              LinuxCLIManifest.isSHA256(String(value.prefix(64))) else {
+            throw RemoteLinuxError.invalidResponse
+        }
+        if value != "\(build.sha256)  -\n" { throw RemoteLinuxError.syncRequired(.init(build: build, damaged: true, peer: peer)) }
+    }
+
+    private struct Negotiation {
+        let cli: LinuxCLIIdentity
+        let capabilities: LinuxCapabilities?
+    }
+
+    static let legacyUsage = """
+        Usage: duo <list|check> [--json]
+
+          list   List installed deb packages.
+          check  Show newer candidates from the local APT indexes.
+
+          --json  Write newline-delimited JSON.
+
+        """
+
+    private func identify(_ executable: String, expected: LinuxCLIManifest.Build?, on session: SSHSession) async throws -> Negotiation {
+        let result = try await session.run("exec \(executable) capabilities --json", stage: "handshake")
+        if !result.timedOut, !result.uncaughtSignal, result.terminationStatus == 2,
+           result.standardOutput.isEmpty,
+           result.standardError.suffix(Self.legacyUsage.utf8.count) == Data(Self.legacyUsage.utf8) {
+            let version = try await session.run("exec \(executable) --version", stage: "version")
+            try session.requireSuccess(version, stage: "version")
+            guard version.standardOutput == Data("duo 0.1.0\n".utf8),
+                  expected == nil || expected?.version == "0.1.0" else {
+                throw RemoteLinuxError.incompatibleHandshake
+            }
+            return Negotiation(
+                cli: expected?.identity ?? LinuxCLIIdentity(version: "0.1.0", build: nil, channel: nil),
+                capabilities: nil)
+        }
+        try session.requireSuccess(result, stage: "handshake")
+        guard LinuxWireJSON.isUTF8WithoutTrailingCommas(result.standardOutput),
+              let capabilities = try? JSONDecoder().decode(LinuxCapabilities.self, from: result.standardOutput) else {
+            throw RemoteLinuxError.invalidResponse
+        }
+        if let expected {
+            guard capabilities.version == expected.version, capabilities.build == expected.build,
+                  capabilities.channel == expected.channel else {
+                throw RemoteLinuxError.incompatibleHandshake
+            }
+        }
+        try capabilities.validate()
+        return Negotiation(
+            cli: LinuxCLIIdentity(version: capabilities.version, build: capabilities.build, channel: capabilities.channel),
+            capabilities: capabilities)
+    }
+
+    private func upload(_ build: LinuxCLIManifest.Build, from directory: URL, replacing: Bool, on session: SSHSession) async throws {
+        let archive = directory.appendingPathComponent(build.archive)
+        let extracted = try await ChildProcess.run(
+            "/usr/bin/tar", ["-xOzf", archive.path, "duo"],
+            deadline: .init(terminateAfter: .seconds(10), killAfter: .seconds(11)),
+            onCancel: .terminateChild, outputLimits: .init(stdout: build.size, stderr: 16_384))
+        guard extracted.succeeded, !extracted.timedOut,
+              extracted.standardOutput.count == build.size,
+              SHA256.hash(data: extracted.standardOutput).map({ String(format: "%02x", $0) }).joined() == build.sha256 else {
+            throw RemoteLinuxError.invalidArchive
+        }
+
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        let file = temporary.appendingPathComponent("duo")
+        try extracted.standardOutput.write(to: file)
+        let input = try FileHandle(forReadingFrom: file)
+        defer { try? input.close() }
+        let result = try await session.run("""
+            set -eu
+            umask 077
+            mkdir -p -- \(build.managedDirectory)
+            tmp=$(mktemp -- \(build.managedDirectory)/.upload.XXXXXXXX)
+            trap 'rm -f -- "$tmp"' EXIT
+            trap 'exit 1' HUP INT TERM
+            cat > "$tmp"
+            test "$(sha256sum < "$tmp")" = '\(build.sha256)  -'
+            chmod 700 "$tmp"
+            if [ -x \(build.managedExecutable) ] &&
+               [ "$(sha256sum < \(build.managedExecutable))" = '\(build.sha256)  -' ]; then
+                exit 0
+            fi
+            \(replacing ? "mv -fT" : "ln -T") -- "$tmp" \(build.managedExecutable)
+            """, stage: "CLI sync", input: input)
+        try session.requireSuccess(result, stage: "CLI sync")
+    }
+
+    private func withSession<T: Sendable>(
+        _ manifest: LinuxCLIManifest?, includePaths: Bool = false,
+        _ body: (SSHSession) async throws -> T
+    ) async throws -> T {
+        // The mux socket lives in an account-private directory. This short path
+        // also stays within sockaddr_un.sun_path on macOS.
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("duo-ssh-" + UUID().uuidString.prefix(8))
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        let socket = directory.appendingPathComponent("s").path
+        let log = directory.appendingPathComponent("log")
+        let route = (destination.port.map { ["-p", String($0)] } ?? [])
+          + (destination.identityFile.map { ["-o", "IdentitiesOnly=yes", "-i", $0.path] } ?? [])
+        let arguments = [
+            "-T", "-n", "-v", "-E", log.path, "-M", "-S", socket,
+            "-o", "ControlPersist=15", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+            "-o", "UpdateHostKeys=no", "-o", "FingerprintHash=sha256", "-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no",
+            "-o", "ForwardX11=no", "-o", "PermitLocalCommand=no", "-o", "ConnectTimeout=10",
+            "-o", "EscapeChar=none", "-o", "RemoteCommand=none",
+        ] + route
+        do {
+            let command = manifest.map {
+                "/bin/sh -c " + SSHSession.quote(Preflight.command($0, includePaths: includePaths))
+            } ?? "true"
+            // APT has its own four-second timeout and one-second kill grace.
+            // Reserve that time separately from the connection and verification budget.
+            let deadline = includePaths ? 21 : 15
+            let kex = (try? await keyExchangeOptions(route, command: command)) ?? []
+            try Task.checkCancellation()
+            let result = try await SSHSession.launch(arguments + kex + ["--", destination.host, command],
+                                                     stage: "connection", timeout: deadline)
+            let handle = try FileHandle(forReadingFrom: log)
+            let logBytes = try handle.read(upToCount: 65_537) ?? Data()
+            try handle.close()
+            guard logBytes.count <= 65_536 else { throw RemoteLinuxError.outputLimit }
+            let diagnostic = String(decoding: logBytes, as: UTF8.self)
+            try SSHSession.requireSuccess(result, stage: "connection", diagnostic: diagnostic)
+            let security = try Security(diagnostic: diagnostic)
+            let probe = try manifest.map { try Preflight(result.standardOutput, manifest: $0) }
+            let value: T
+            do {
+                value = try await body(SSHSession(socket: socket, security: security, probe: probe))
+            } catch RemoteLinuxError.syncRequired(var request) {
+                request.security = security
+                throw RemoteLinuxError.syncRequired(request)
+            }
+            await SSHSession.close(socket)
+            try? FileManager.default.removeItem(at: directory)
+            return value
+        } catch {
+            await SSHSession.close(socket)
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+    }
+}
+
+private extension LinuxSSHIdentity {
+    init(diagnostic: String) throws {
+        let lines = diagnostic.split(whereSeparator: \.isNewline)
+        let key = lines.first { $0.hasPrefix("debug1: Server host key: ")
+            || $0.hasPrefix("debug1: Server host certificate: ") }
+        let user = lines.first { $0.hasPrefix("debug1: Authenticating to ") }
+        guard let key, let fingerprint = key.split(separator: " ").first(where: { $0.hasPrefix("SHA256:") }),
+              let user, let account = user.components(separatedBy: " as ").last,
+              account.hasPrefix("'"), account.hasSuffix("'") else {
+            throw RemoteLinuxError.invalidResponse
+        }
+        self.init(hostKey: String(fingerprint), account: account)
+    }
+}
+
+private struct SSHSession: Sendable {
+    struct ChannelRefused: Error {
+        static func matches(_ result: ChildProcess.Outcome) -> Bool {
+            result.terminationStatus == 255
+                && String(decoding: result.standardError, as: UTF8.self).hasPrefix(
+                    "mux_client_request_session: session request failed: Session open refused by peer"
+                )
+        }
+    }
+
+    let socket: String
+    let security: RemoteLinuxClient.Security
+    var peer: LinuxSSHIdentity { security.peer }
+    let probe: RemoteLinuxClient.Preflight?
+
+    func preflight() throws -> RemoteLinuxClient.Preflight {
+        guard let probe else { throw RemoteLinuxError.invalidResponse }
+        return probe
+    }
+
+    static func quote(_ text: String) -> String {
+        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    /// A mux client must fail closed if the socket is gone. Its dummy
+    /// destination and inert proxy ensure this invocation cannot dial a host.
+    private static func mux(_ socket: String) -> [String] {
+        ["-F", "/dev/null", "-S", socket, "-o", "ControlMaster=no",
+         "-o", "ProxyCommand=/usr/bin/false", "-o", "BatchMode=yes", "-T"]
+    }
+
+    static func close(_ socket: String) async {
+        _ = try? await launch(mux(socket) + ["-O", "exit", "--", "duo-mux"],
+                              stage: "connection cleanup", timeout: 2, onCancel: .runToCompletion)
+    }
+
+    func run(
+        _ command: String, stage: String, timeout: Int = 60, input: FileHandle? = nil,
+        output: ChildProcess.OutputPolicy = .capture, stdoutLimit: Int = 65_536,
+        onOutput: (@Sendable (Data) -> Void)? = nil
+    ) async throws -> ChildProcess.Outcome {
+        var args = Self.mux(socket)
+        if input == nil { args.append("-n") }
+        args += ["--", "duo-mux", "/bin/sh -c " + Self.quote(command)]
+        return try await Self.launch(args, stage: stage, timeout: timeout, input: input, output: output,
+                                     stdoutLimit: stdoutLimit, onOutput: onOutput)
+    }
+
+    static func launch(
+        _ args: [String], stage: String, timeout: Int, input: FileHandle? = nil,
+        output: ChildProcess.OutputPolicy = .capture, stdoutLimit: Int = 65_536,
+        onOutput: (@Sendable (Data) -> Void)? = nil,
+        onCancel: ChildProcess.Cancellation = .terminateChild
+    ) async throws -> ChildProcess.Outcome {
+        var environment = ProcessInfo.processInfo.environment
+        environment["LC_ALL"] = "C"
+        do {
+            return try await ChildProcess.run(
+                "/usr/bin/ssh", args, environment: environment, standardOutput: output,
+                deadline: .init(terminateAfter: .seconds(timeout), killAfter: .seconds(timeout + 2)),
+                onCancel: onCancel, onOutputChunk: onOutput, inputFile: input,
+                outputLimits: .init(stdout: stdoutLimit, stderr: 16_384))
+        } catch is ChildProcess.OutputLimitExceeded {
+            throw RemoteLinuxError.outputLimit
+        }
+    }
+
+    func requireSuccess(_ result: ChildProcess.Outcome, stage: String) throws {
+        try Self.requireSuccess(result, stage: stage, diagnostic: String(decoding: result.standardError, as: UTF8.self))
+    }
+
+    static func requireSuccess(_ result: ChildProcess.Outcome, stage: String, diagnostic: String) throws {
+        if result.timedOut { throw RemoteLinuxError.timedOut(stage: stage) }
+        guard result.succeeded else {
+            if result.terminationStatus == 255 {
+                if diagnostic.contains("Host key verification failed")
+                    || diagnostic.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
+                    throw RemoteLinuxError.hostKey
+                }
+                if diagnostic.split(whereSeparator: \.isNewline).contains(where: { $0.contains(": Permission denied (") }) {
+                    throw RemoteLinuxError.authentication
+                }
+            }
+            // SSH diagnostics can contain credentials or private file paths.
+            throw RemoteLinuxError.commandFailed(stage: stage, status: result.terminationStatus)
+        }
+    }
+}

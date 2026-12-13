@@ -1,6 +1,1846 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Remote Linux is in beta. It lists manually installed APT packages and checks for updates over SSH. It never installs or upgrades system packages.\n\nAfter confirmation, Duo CLI is copied to the SSH account at ~/.local/share/duo/builds/<SHA-256>/duo. To uninstall, choose Remove Host and select the verified CLI, or delete only the corresponding duo file on the host. Use a non-root account when possible.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Linux ist in der Betaphase. Es listet manuell installierte APT-Pakete per SSH auf, sucht nach Updates und installiert oder aktualisiert keine Systempakete.\n\nNach Bestätigung wird Duo CLI im SSH-Konto unter ~/.local/share/duo/builds/<SHA-256>/duo gespeichert. Wähle beim Entfernen des Hosts die geprüfte CLI aus oder lösche nur die entsprechende duo-Datei auf dem Host. Nutze möglichst ein Konto ohne Root-Rechte."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Linux está en beta. Muestra los paquetes APT instalados manualmente y busca actualizaciones por SSH. No instala ni actualiza paquetes del sistema.\n\nTras confirmar, Duo CLI se copia en ~/.local/share/duo/builds/<SHA-256>/duo en la cuenta SSH. Al eliminar el equipo, selecciona la CLI verificada o borra solo el archivo duo correspondiente del equipo. Si es posible, usa una cuenta sin privilegios de root."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Linux est en bêta. Les paquets APT installés manuellement sont répertoriés et leurs mises à jour sont recherchées via SSH. Aucun paquet système n’est installé ni mis à jour.\n\nAprès confirmation, Duo CLI est copié dans ~/.local/share/duo/builds/<SHA-256>/duo sur le compte SSH. Pour le désinstaller, sélectionnez la CLI vérifiée lors du retrait de l’hôte ou supprimez uniquement le fichier duo correspondant sur l’hôte. Évitez si possible le compte root."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Linux è in beta. Elenca i pacchetti APT installati manualmente e verifica gli aggiornamenti tramite SSH, senza installare o aggiornare pacchetti di sistema.\n\nDopo la conferma, Duo CLI viene copiato in ~/.local/share/duo/builds/<SHA-256>/duo nell’account SSH. Per disinstallarlo, seleziona la CLI verificata quando rimuovi l’host o elimina solo il relativo file duo sull’host. Se possibile, usa un account non root."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Linux はベータ版です。SSH 経由で手動インストールした APT パッケージを一覧表示し、更新を確認します。システムパッケージのインストールや更新は行いません。\n\n確認後、SSH アカウントの ~/.local/share/duo/builds/<SHA-256>/duo に Duo CLI をコピーします。ホストを削除する際に検証済み CLI を選択するか、ホスト上の該当する duo ファイルのみを削除してください。可能なら root 以外のアカウントを使用してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Remote Linux está em fase beta. Ele lista os pacotes APT instalados manualmente e verifica se há atualizações via SSH, sem instalar ou atualizar pacotes do sistema.\n\nApós a confirmação, a Duo CLI é copiada para ~/.local/share/duo/builds/<SHA-256>/duo na conta SSH. Para desinstalar, selecione a CLI verificada ao remover o host ou exclua apenas o arquivo duo correspondente no host. Se possível, use uma conta sem privilégios de root."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Linux находится в бета-тестировании. Через SSH запрашивается список установленных вручную пакетов APT и проверяются доступные обновления. Системные пакеты не устанавливаются и не обновляются.\n\nПосле подтверждения Duo CLI копируется в ~/.local/share/duo/builds/<SHA-256>/duo учётной записи SSH. При удалении хоста выберите проверенный CLI или удалите на хосте только соответствующий файл duo. По возможности не используйте root."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Linux beta aşamasındadır. SSH üzerinden elle yüklenen APT paketlerini listeler ve güncellemeleri denetler. Sistem paketlerini yüklemez veya güncellemez.\n\nOnayınızla Duo CLI, SSH hesabında ~/.local/share/duo/builds/<SHA-256>/duo konumuna kopyalanır. Kaldırmak için sunucuyu silerken doğrulanmış CLI’ı seçin veya yalnızca ilgili duo dosyasını sunucudan silin. Mümkünse root olmayan bir hesap kullanın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程 Linux 功能目前处于 Beta 阶段。通过 SSH 列出手动安装的 APT 软件包并检查更新，不会安装或升级系统软件包。\n\n确认后，Duo CLI 会复制到 SSH 账户的 ~/.local/share/duo/builds/<SHA-256>/duo。卸载时，在「移除主机」中勾选一并删除已验证的 CLI，也可在远端仅删除对应的 duo 文件。建议使用普通账户。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遠端 Linux 功能目前處於 Beta 階段。透過 SSH 列出手動安裝的 APT 套件並檢查更新，不會安裝或升級系統套件。\n\n確認後，Duo CLI 會複製到 SSH 帳號的 ~/.local/share/duo/builds/<SHA-256>/duo。解除安裝時，在「移除主機」中勾選一併刪除已驗證的 CLI，也可在遠端僅刪除對應的 duo 檔案。建議使用一般帳號。"
+          }
+        }
+      }
+    },
+    "Copy path": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制路径"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製路徑"
+          }
+        }
+      }
+    },
+    "By default, only the saved connection on this Mac is removed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认仅移除此 Mac 上的主机记录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設僅移除此 Mac 上的主機記錄。"
+          }
+        }
+      }
+    },
+    "Also remove the verified Duo CLI from this host": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时删除此主机上已验证的 Duo CLI"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一併刪除此主機上已驗證的 Duo CLI"
+          }
+        }
+      }
+    },
+    "Other versions stay on the host. Other clients using this file may need to reinstall it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他版本将保留在主机上。使用此文件的其他客户端可能需要重新安装它。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他版本會保留在主機上。使用此檔案的其他用戶端可能需要重新安裝。"
+          }
+        }
+      }
+    },
+    "To uninstall Duo CLI, test the saved connection and verify the CLI first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如需卸载 Duo CLI，请先测试已保存的连接并验证 CLI。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如需解除安裝 Duo CLI，請先測試已儲存的連線並驗證 CLI。"
+          }
+        }
+      }
+    },
+    "SSH Security": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 安全性"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 安全性"
+          }
+        }
+      }
+    },
+    "Authentication": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "身份验证"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "身分驗證"
+          }
+        }
+      }
+    },
+    "Host Key": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主机密钥"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主機金鑰"
+          }
+        }
+      }
+    },
+    "Key Exchange": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密钥交换"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "金鑰交換"
+          }
+        }
+      }
+    },
+    "Post-quantum hybrid key exchange": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后量子混合密钥交换"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "後量子混合金鑰交換"
+          }
+        }
+      }
+    },
+    "SSH agent forwarding is disabled.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已禁用 SSH 代理转发。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已停用 SSH 代理程式轉送。"
+          }
+        }
+      }
+    },
+    "Could not confirm the host and CLI. Test the connection again before removing it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确认主机和 CLI，请重新测试连接后再移除。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法確認主機與 CLI，請重新測試連線後再移除。"
+          }
+        }
+      }
+    },
+    "Remote Hosts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程主机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遠端主機"
+          }
+        }
+      }
+    },
+    "Check Linux hosts for package updates over SSH.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Über SSH nach Paketupdates auf Linux-Hosts suchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar actualizaciones de paquetes en equipos Linux mediante SSH."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher les mises à jour de paquets sur les hôtes Linux via SSH."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca aggiornamenti dei pacchetti sugli host Linux tramite SSH."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 経由で Linux ホストのパッケージのアップデートを確認します。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar atualizações de pacotes em hosts Linux via SSH."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверять наличие обновлений пакетов на хостах Linux по SSH."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linux makinelerinde SSH üzerinden paket güncellemelerini denetleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 SSH 检查 Linux 主机的软件包更新。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透過 SSH 檢查 Linux 主機的套件更新。"
+          }
+        }
+      }
+    },
+    "Manual checks only": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅手动检查"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅手動檢查"
+          }
+        }
+      }
+    },
+    "Add Host…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加主机…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加入主機…"
+          }
+        }
+      }
+    },
+    "Manage Hosts…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理主机…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理主機…"
+          }
+        }
+      }
+    },
+    "Add Host": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加主机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加入主機"
+          }
+        }
+      }
+    },
+    "Edit Host": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑主机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編輯主機"
+          }
+        }
+      }
+    },
+    "This SSH connection is already configured.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 SSH 连接已配置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 SSH 連線已設定。"
+          }
+        }
+      }
+    },
+    "Test Connection": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测试连接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "測試連線"
+          }
+        }
+      }
+    },
+    "Display name (optional)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示名称（可选）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示名稱（選填）"
+          }
+        }
+      }
+    },
+    "SSH Config": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 配置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 設定"
+          }
+        }
+      }
+    },
+    "User": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用户"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用者"
+          }
+        }
+      }
+    },
+    "Port": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連接埠"
+          }
+        }
+      }
+    },
+    "SSH default": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 默认值"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 預設值"
+          }
+        }
+      }
+    },
+    "Identity file": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密钥文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "金鑰檔案"
+          }
+        }
+      }
+    },
+    "Choose…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇…"
+          }
+        }
+      }
+    },
+    "Include in background checks": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "参与后台检查"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "納入背景檢查"
+          }
+        }
+      }
+    },
+    "Remove Host…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除主机…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除主機…"
+          }
+        }
+      }
+    },
+    "Remove Host?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除主机？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除主機？"
+          }
+        }
+      }
+    },
+    "Remove Host": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除主机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除主機"
+          }
+        }
+      }
+    },
+    "Bundled CLI %@ · %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置 CLI %@ · %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "內建 CLI %@ · %@"
+          }
+        }
+      }
+    },
+    "CLI %@ · Verified": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI %@ · 已验证"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CLI %@ · 已驗證"
+          }
+        }
+      }
+    },
+    "CLI not checked": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未检查 CLI"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未檢查 CLI"
+          }
+        }
+      }
+    },
+    "CLI status unavailable": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确认 CLI 状态"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法確認 CLI 狀態"
+          }
+        }
+      }
+    },
+    "Different CLI build installed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装其他构建的 CLI"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安裝其他組建的 CLI"
+          }
+        }
+      }
+    },
+    "Install Remote CLI": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装远程 CLI"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝遠端 CLI"
+          }
+        }
+      }
+    },
+    "Installing and verifying…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在安装并验证…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在安裝並驗證…"
+          }
+        }
+      }
+    },
+    "Last package query · CLI %@ · schema %lld": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次软件包查询 · CLI %@ · 架构版本 %lld"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次套件查詢 · CLI %@ · 結構版本 %lld"
+          }
+        }
+      }
+    },
+    "Remote CLI": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程 CLI"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遠端 CLI"
+          }
+        }
+      }
+    },
+    "Repair Remote CLI": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修复远程 CLI"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修復遠端 CLI"
+          }
+        }
+      }
+    },
+    "Setup required": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要配置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要設定"
+          }
+        }
+      }
+    },
+    "Test the connection to check the bundled CLI on this host.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测试连接以检查主机是否已安装内置版本的 CLI。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "測試連線以檢查主機是否已安裝內建版本的 CLI。"
+          }
+        }
+      }
+    },
+    "This writes to the user’s home directory. System packages are unchanged.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅写入用户主目录，不更改系统软件包。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅寫入使用者家目錄，不變更系統套件。"
+          }
+        }
+      }
+    },
+    "Update Remote CLI": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新远程 CLI"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新遠端 CLI"
+          }
+        }
+      }
+    },
+    "Packages · %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "软件包检查 · %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "套件檢查 · %@"
+          }
+        }
+      }
+    },
+    "Architecture": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Architektur"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquitectura"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Architecture"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Architettura"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アーキテクチャ"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquitetura"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Архитектура"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mimari"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "架构"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "架構"
+          }
+        }
+      }
+    },
+    "%@ · %lld/%lld indexes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %lld/%lld 个索引"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %lld/%lld 個索引"
+          }
+        }
+      }
+    },
+    "%lld unresolved packages": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个无法解析的软件包"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個無法解析的套件"
+          }
+        }
+      }
+    },
+    "%lld update candidates": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个候选更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個候選更新"
+          }
+        }
+      }
+    },
+    "APT Indexes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APT 索引"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APT 索引"
+          }
+        }
+      }
+    },
+    "APT repository": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APT 软件源"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APT 套件庫"
+          }
+        }
+      }
+    },
+    "All expected package indexes are available": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所需的软件包索引均可用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所需的套件索引均可用"
+          }
+        }
+      }
+    },
+    "Bundled and verified on device · %@ · %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已验证设备上的内置构建 · %@ · %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已驗證裝置上的內建組建 · %@ · %@"
+          }
+        }
+      }
+    },
+    "Check Incomplete": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查不完整"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢查不完整"
+          }
+        }
+      }
+    },
+    "Checked %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查时间 %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢查時間 %@"
+          }
+        }
+      }
+    },
+    "Connecting or querying device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接或查询设备"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在連線或查詢裝置"
+          }
+        }
+      }
+    },
+    "Copy Linux CLI %@ (%@) to the SSH account on %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将 Linux CLI %@ (%@) 复制到 %@ 上的 SSH 账户。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將 Linux CLI %@ (%@) 複製到 %@ 上的 SSH 帳號。"
+          }
+        }
+      }
+    },
+    "Could not run the remote Linux query.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法运行远程 Linux 查询。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法執行遠端 Linux 查詢。"
+          }
+        }
+      }
+    },
+    "Enter an SSH alias or a destination such as user@host.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入 SSH 别名或 user@host 形式的地址。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入 SSH 別名或 user@host 格式的位址。"
+          }
+        }
+      }
+    },
+    "Enter the absolute path to the Linux CLI.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入 Linux CLI 的绝对路径。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入 Linux CLI 的絕對路徑。"
+          }
+        }
+      }
+    },
+    "Expired": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已过期"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已過期"
+          }
+        }
+      }
+    },
+    "For a new device, first connect in Terminal using the same SSH destination and verify its host key fingerprint.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加新设备前，请先在终端中连接同一个 SSH 地址，并核对主机密钥指纹。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增裝置前，請先在終端機連線至相同的 SSH 位址，並核對主機金鑰指紋。"
+          }
+        }
+      }
+    },
+    "Held": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已锁定"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已鎖定"
+          }
+        }
+      }
+    },
+    "Linux CLI is missing": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缺少 Linux CLI"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缺少 Linux CLI"
+          }
+        }
+      }
+    },
+    "No Package Results": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚无软件包结果"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚無套件結果"
+          }
+        }
+      }
+    },
+    "No common %@ schema. This client supports 1. The remote supports [%@].": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有共同支持的 %@ 架构版本。本客户端支持 1，远程 CLI 支持 [%@]。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有共同支援的 %@ 結構版本。本用戶端支援 1，遠端 CLI 支援 [%@]。"
+          }
+        }
+      }
+    },
+    "No package indexes available": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可用的软件包索引"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有可用的套件索引"
+          }
+        }
+      }
+    },
+    "%lld hosts need attention": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 台主机需要处理"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 台主機需要處理"
+          }
+        }
+      }
+    },
+    "%lld installed packages · %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个已安装软件包 · %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個已安裝套件 · %@"
+          }
+        }
+      }
+    },
+    "All Hosts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部主机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有主機"
+          }
+        }
+      }
+    },
+    "Checking for updates…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查更新…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在檢查更新…"
+          }
+        }
+      }
+    },
+    "Host": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主機"
+          }
+        }
+      }
+    },
+    "Installed · %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装 · %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安裝 · %@"
+          }
+        }
+      }
+    },
+    "Last update result %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次更新检查结果 %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次更新檢查結果 %@"
+          }
+        }
+      }
+    },
+    "Refreshing remote packages": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在刷新远端软件包"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在重新整理遠端套件"
+          }
+        }
+      }
+    },
+    "Search remote packages": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索远端软件包"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋遠端套件"
+          }
+        }
+      }
+    },
+    "Update results unavailable": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无更新检查结果"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前沒有更新檢查結果"
+          }
+        }
+      }
+    },
+    "Updates · %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新 · %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新 · %@"
+          }
+        }
+      }
+    },
+    "App %@ (%@) · %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用 %@ (%@) · %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App %@ (%@) · %@"
+          }
+        }
+      }
+    },
+    "%lld known update candidates": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个已知候选更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個已知候選更新"
+          }
+        }
+      }
+    },
+    "Remote": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遠端"
+          }
+        }
+      }
+    },
+    "Remote Packages": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远端软件包"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遠端套件"
+          }
+        }
+      }
+    },
+    "Remote Linux CLI failed verification": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程 Linux CLI 校验失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遠端 Linux CLI 驗證失敗"
+          }
+        }
+      }
+    },
+    "SSH alias or user@host": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 别名或 user@host"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 別名或 user@host"
+          }
+        }
+      }
+    },
+    "SSH authentication failed. Check the SSH account and key.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 认证失败。请检查 SSH 账户和密钥。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 驗證失敗。請檢查 SSH 帳號和金鑰。"
+          }
+        }
+      }
+    },
+    "SSH could not verify the host key. Verify the device in Terminal before retrying.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 无法验证主机密钥。请先在终端中核对设备，再重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 無法驗證主機金鑰。請先在終端機核對裝置，再重試。"
+          }
+        }
+      }
+    },
+    "SSH failed during %@ (exit %d).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 在 %@ 阶段失败（退出码 %d）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 在 %@ 階段失敗（結束碼 %d）。"
+          }
+        }
+      }
+    },
+    "SSH identity file (optional)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 身份文件（可选）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 身分識別檔案（選填）"
+          }
+        }
+      }
+    },
+    "SSH timed out during %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 在 %@ 阶段超时。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 在 %@ 階段逾時。"
+          }
+        }
+      }
+    },
+    "Some package indexes are missing": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缺少部分软件包索引"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缺少部分套件索引"
+          }
+        }
+      }
+    },
+    "Sync Remote CLI?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步远程 CLI？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步遠端 CLI？"
+          }
+        }
+      }
+    },
+    "The Linux CLI is missing from this device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备缺少 Linux CLI。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此裝置缺少 Linux CLI。"
+          }
+        }
+      }
+    },
+    "The Linux CLI manifest is invalid.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linux CLI 清单无效。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linux CLI 資訊清單無效。"
+          }
+        }
+      }
+    },
+    "The SSH account cannot read the managed Linux CLI path.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 账户无法读取托管 Linux CLI 的路径。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 帳號無法讀取受管理的 Linux CLI 路徑。"
+          }
+        }
+      }
+    },
+    "The bundled Linux archive failed verification.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置 Linux 归档校验失败。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "內建 Linux 封存檔驗證失敗。"
+          }
+        }
+      }
+    },
+    "The remote Linux CLI failed verification.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程 Linux CLI 校验失败。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遠端 Linux CLI 驗證失敗。"
+          }
+        }
+      }
+    },
+    "The remote Linux CLI is incompatible with this client or its manifest.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程 Linux CLI 与此客户端或它的清单不兼容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遠端 Linux CLI 與此用戶端或其資訊清單不相容。"
+          }
+        }
+      }
+    },
+    "The remote Linux CLI returned an invalid or incomplete response.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程 Linux CLI 返回了无效或不完整的响应。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遠端 Linux CLI 傳回無效或不完整的回應。"
+          }
+        }
+      }
+    },
+    "The remote command exceeded its output limit.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程命令的输出超出限制。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遠端指令的輸出超過限制。"
+          }
+        }
+      }
+    },
+    "This client has no Linux CLI for the device’s user-space ABI.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此客户端未提供适用于该设备用户态 ABI 的 Linux CLI。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此用戶端未提供適用於此裝置使用者空間 ABI 的 Linux CLI。"
+          }
+        }
+      }
+    },
+    "Valid until %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有效期至 %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有效期限至 %@"
+          }
+        }
+      }
+    },
+    "The synchronized Linux CLI could not be verified or executed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法验证或运行同步后的 Linux CLI。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法驗證或執行同步後的 Linux CLI。"
+          }
+        }
+      }
+    },
+    "The SSH device or selected build changed. Refresh before confirming sync again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 设备或选定构建已变化。请刷新后重新确认同步。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 裝置或選定組建已變更。請重新整理後再次確認同步。"
+          }
+        }
+      }
+    },
     "The update finished. Reopen %@ manually.": {
       "localizations": {
         "de": {

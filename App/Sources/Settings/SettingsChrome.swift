@@ -287,8 +287,14 @@ struct SettingsPage<Content: View>: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(section.label)
-                .font(.system(.title2, weight: .semibold))
+            HStack(spacing: 5) {
+                Text(section.label)
+                    .font(.system(.title2, weight: .semibold))
+                if section == .remoteHosts {
+                    ChannelTag.remoteBeta
+                    SettingsInfoButton("Remote Linux is in beta. It lists manually installed APT packages and checks for updates over SSH. It never installs or upgrades system packages.\n\nAfter confirmation, Duo CLI is copied to the SSH account at ~/.local/share/duo/builds/<SHA-256>/duo. To uninstall, choose Remove Host and select the verified CLI, or delete only the corresponding duo file on the host. Use a non-root account when possible.")
+                }
+            }
             Text(section.subtitle)
                 .font(.callout)
                 .foregroundStyle(.secondary)

@@ -24,6 +24,7 @@ commands:
   list          What is installed, without touching the network: apps, and the
                 command-line tools the app's CLI tab lists.
   check         What has an update, and how it would be applied.
+  remote        Read a Linux device over SSH or explicitly synchronize its CLI.
   install       Apply updates, through the same engine the menu-bar app uses.
   restart       Quit and relaunch apps whose running copy is stale.
   ignore        Hide an app from update checks. unignore undoes it.
@@ -92,6 +93,14 @@ list / check options:
   ignore and skip lists — so a disagreement between duo and the app is a bug.
   `check` exits 1 when anything has an update, an app or a command-line tool,
   so `duo check && …` is usable in a script.
+
+Remote Linux:
+  duo remote list|check --host user@host [--identity FILE] [--json]
+      Supply --existing /absolute/path for an installed copy or --manifest FILE
+      for the exact build selected by the local package manifest.
+  duo remote sync --host user@host --manifest FILE [--identity FILE] [--json]
+      Upload and verify only the CLI selected by the manifest.
+
 
   Command-line tools are listed after the apps with their path, and, from
   `check`, their latest version. One whose update the app holds back says why
@@ -485,6 +494,30 @@ case "list", "check":
         die("--refresh-testflight only changes what a check can see; use `duo check --refresh-testflight`", code: 2)
     }
     run = { [options] in await Check.run(options) }
+
+case "remote":
+    let operands = args.operands
+    let host = args.value("host")
+    let identity = args.value("identity").map { URL(fileURLWithPath: $0) }
+    let existing = args.value("existing")
+    let manifest = args.value("manifest").map { URL(fileURLWithPath: $0) }
+    let json = args.has("json")
+    if let problem = args.unrecognised() { die("\(problem)", code: 2) }
+    guard operands.count == 1, let action = RemoteLinuxCommand.Action(rawValue: operands[0]),
+          let host, (existing == nil) != (manifest == nil),
+          action != .sync || manifest != nil else {
+        die("use `duo remote list|check --host HOST --existing PATH|--manifest FILE` or `duo remote sync --host HOST --manifest FILE`", code: 2)
+    }
+    let destination: RemoteLinuxClient.Destination
+    do {
+        destination = try .init(host: host, identityFile: identity)
+    } catch {
+        die(error.localizedDescription, code: 2)
+    }
+    run = {
+        await RemoteLinuxCommand.run(action, client: RemoteLinuxClient(destination: destination),
+                                     existing: existing, manifest: manifest, json: json)
+    }
 
 case "install":
     var options = Install.Options()

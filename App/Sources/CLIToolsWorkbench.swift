@@ -315,10 +315,14 @@ struct CLIToolSidebarRow: View {
             Text(verbatim: warning).font(.caption).foregroundStyle(.orange).lineLimit(1)
         } else {
             HStack(spacing: 4) {
-                // Tinted when it is an update, like a formula row's `a → b`.
-                Text(verbatim: CLIToolPresentation.versionCaption(status))
-                    .foregroundStyle(status.state == .updateAvailable ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                    .lineLimit(1)
+                if status.state == .updateAvailable, let installed = status.installedVersion,
+                   let latest = status.latestVersion {
+                    WorkbenchVersions.line(installed, latest).lineLimit(1)
+                } else {
+                    Text(verbatim: CLIToolPresentation.versionCaption(status))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 // The notes mark breaking changes on the way: a hint, the
                 // Update button is offered as ever. The detail pane says which.
                 if let versions = cli.breaking[id] {

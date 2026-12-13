@@ -2,6 +2,12 @@
 
 Dies ist eine deutsche Übersetzung von `CHANGELOG.md`. Die englische Fassung ist maßgeblich; frühere Versionen, die hier nicht aufgeführt sind, fallen automatisch auf Englisch zurück.
 
+## 0.5.46
+
+### Hinzugefügt
+
+- Mit Remote (Beta) kannst du auf Debian- und Ubuntu-Hosts per SSH nach APT-Updates suchen. Füge unter Einstellungen → Remote-Hosts einen Host hinzu und filtere manuell installierte Pakete in der Workbench nach Host. DuoUpdater fragt vor dem Kopieren von Duo CLI nach und installiert oder aktualisiert keine Systempakete.
+
 ## 0.5.45
 
 ### Hinzugefügt

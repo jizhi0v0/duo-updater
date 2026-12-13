@@ -661,6 +661,19 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Peel**](com-tuguidragos-Peel.md) · `com.tuguidragos.Peel` — S · 正式版检测与安装包夜扫 · 2026-12-12
 - [x] [**Purge**](io-getpurge-app.md) · `io.getpurge.app` — S · 正式版检测与安装包夜扫 · 2026-12-12
 - [x] [**Tactile**](com-masonchen-Tactile.md) · `com.masonchen.Tactile` — S · 正式版检测与安装包夜扫 · 2026-12-12
+- [x] [**Bartu**](com-bartuerdem-Bartu.md) · `com.bartuerdem.Bartu` — S+C · Stable release, changelog and archive monitoring · 2026-12-13
+- [x] [**Clipstack**](com-chiranjeebhub-clipstack.md) · `com.chiranjeebhub.clipstack` — S+C · Stable release, changelog and archive monitoring · 2026-12-13
+- [x] [**Device Hub Pro**](io-github-gitemre-devicehubpro.md) · `io.github.gitemre.devicehubpro` — S+C · Stable release, changelog and archive monitoring · 2026-12-13
+- [x] [**Dimmerly**](rs-in-olujic-dimmerly.md) · `rs.in.olujic.dimmerly` — S+C · Stable and early builds, release notes and archive monitoring · 2026-12-13
+- [x] [**Fader**](dev-pantafive-fader.md) · `dev.pantafive.fader` — S+G+C · Stable and early builds, release notes and archive monitoring · 2026-12-13
+- [x] [**Farol**](dev-farol-Farol.md) · `dev.farol.Farol` — S+C · Stable and early builds, release notes and archive monitoring · 2026-12-13
+- [x] [**Meboki**](com-meboki-app.md) · `com.meboki.app` — S · Stable release and archive monitoring · 2026-12-13
+- [x] [**PullBull**](io-github-rustycamper-pullbull.md) · `io.github.rustycamper.pullbull` — S · Stable release and archive monitoring · 2026-12-13
+- [x] [**Purr**](com-arunbrahma-purr.md) · `com.arunbrahma.purr` — S · Legacy feed, native release notes and archive monitoring · 2026-12-13
+- [x] [**Seawall**](com-nikitaverba-Seawall.md) · `com.nikitaverba.Seawall` — S+C · Stable release, changelog and archive monitoring · 2026-12-13
+- [x] [**Splat**](local-splat.md) · `local.splat` — S+C · Stable and early builds, release notes and archive monitoring · 2026-12-13
+- [x] [**Stenografista**](com-pantafive-stenografista.md) · `com.pantafive.stenografista` — S+C · Stable release, changelog and archive monitoring · 2026-12-13
+- [x] [**Termstead**](com-pavelkhorenyan-Termstead.md) · `com.pavelkhorenyan.Termstead` — S · Stable release and archive monitoring · 2026-12-13
 - [x] [**Gifox 2**](com-gifox-gifox2.md) · `com.gifox.gifox2` — S+C · 官网正式 feed 与结构化发布记录 · 2026-11-29
 
 - [x] [**One Switch**](studio-fireball-OneSwitch.md) · `studio.fireball.OneSwitch` — S+B（官网正式版与显式开启的 Beta）+ C（所选版本和语言的发布页）· VM 一键升级 429 → 440 及主进程和 XPC 重启通过 · 1.x → 2.x 由厂商更新器处理 · 2026-11-28

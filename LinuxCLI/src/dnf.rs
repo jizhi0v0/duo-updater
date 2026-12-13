@@ -39,15 +39,25 @@ impl Query {
                 .map(|s| s.trim_matches('"'))
         };
         ensure!(field("ID=") == Some("fedora"), "expected Fedora");
-        let mut release = field("VERSION_ID=")
-            .context("missing Fedora version")?
-            .to_owned();
-        for path in [
-            "/usr/share/dnf5/vars.d/releasever",
-            "/etc/dnf/vars/releasever",
-        ] {
-            if Path::new(path).try_exists()? {
-                release = fs::read_to_string(path)?
+        let release = field("VERSION_ID=").context("missing Fedora version")?;
+        ensure!(!release.is_empty(), "empty Fedora version");
+        Ok(Self {
+            scratch: tempfile::tempdir()?,
+            release: release.into(),
+        })
+    }
+
+    fn resolve_release(&mut self) -> Result<()> {
+        // Bootstrap configuration without asking libdnf to open the live RPM DB.
+        let config = self.run(&["--dump-main-config"])?;
+        let dirs = config
+            .lines()
+            .find_map(|line| line.strip_prefix("varsdir = "))
+            .context("missing DNF varsdir")?;
+        for dir in dirs.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            let path = Path::new(dir).join("releasever");
+            if path.try_exists()? {
+                self.release = fs::read_to_string(path)?
                     .lines()
                     .next()
                     .unwrap_or_default()
@@ -55,13 +65,10 @@ impl Query {
             }
         }
         if let Ok(value) = std::env::var("DNF_VAR_releasever") {
-            release = value;
+            self.release = value;
         }
-        ensure!(!release.is_empty(), "empty Fedora version");
-        Ok(Self {
-            scratch: tempfile::tempdir()?,
-            release,
-        })
+        ensure!(!self.release.is_empty(), "empty Fedora version");
+        Ok(())
     }
 
     fn run(&self, args: &[&str]) -> Result<String> {
@@ -152,20 +159,7 @@ impl Query {
                 }
                 // A partial account cache must not shadow usable system metadata.
                 let index = fs::read_to_string(from.join("repomd.xml"))?;
-                let mut primary = false;
-                for file in fs::read_dir(&from)? {
-                    let file = file?;
-                    let base = file.file_name();
-                    let base = base.to_string_lossy();
-                    if base.contains("primary.xml")
-                        && index.contains(base.as_ref())
-                        && file.file_type()?.is_file()
-                    {
-                        primary = true;
-                        break;
-                    }
-                }
-                if !primary {
+                if !has_primary(&index, &from) {
                     continue;
                 }
                 if entry.path().join("attrs/expired").try_exists()? {
@@ -220,6 +214,35 @@ impl Query {
         });
         Ok(result)
     }
+}
+
+fn has_primary(index: &str, repodata: &Path) -> bool {
+    let Ok(doc) = roxmltree::Document::parse(index) else {
+        return false;
+    };
+    doc.root_element()
+        .children()
+        .filter(|node| {
+            node.has_tag_name("data")
+                && matches!(node.attribute("type"), Some("primary" | "primary_zck"))
+        })
+        .flat_map(|node| node.children())
+        .any(|node| {
+            if !node.has_tag_name("location") {
+                return false;
+            }
+            let Some(name) = node
+                .attribute("href")
+                .and_then(|href| href.strip_prefix("repodata/"))
+            else {
+                return false;
+            };
+            !name.contains('/')
+                && repodata
+                    .join(name)
+                    .symlink_metadata()
+                    .is_ok_and(|meta| meta.is_file())
+        })
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -370,7 +393,8 @@ struct Row {
 }
 
 pub fn run(command: &str, manual: bool, mut out: impl Write) -> Result<()> {
-    let query = Query::new()?;
+    let mut query = Query::new()?;
+    query.resolve_release()?;
     let inputs = state_files()?;
     for path in inputs.keys() {
         let to = query.scratch.path().join(path);
@@ -432,6 +456,17 @@ fn write_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn primary_requires_the_referenced_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let xml = r#"<repomd><data type="primary"><location href="repodata/abc-primary.xml.gz"/></data>
+                       <data type="primary_zck"><location href="repodata/xyz-primary.xml.zck"/></data></repomd>"#;
+        fs::write(dir.path().join("primary.xml.gz"), b"stale").unwrap();
+        assert!(!has_primary(xml, dir.path()));
+        fs::write(dir.path().join("xyz-primary.xml.zck"), b"current").unwrap();
+        assert!(has_primary(xml, dir.path()));
+    }
 
     #[test]
     fn repository_expiration() {

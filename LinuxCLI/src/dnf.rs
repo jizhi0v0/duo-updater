@@ -211,9 +211,11 @@ impl Query {
         ])?)?;
         let mut result = pair(latest, upgrades, scope)?;
         let now: DateTime<Utc> = SystemTime::now().into();
-        result.complete &= repos.iter().all(|repo| {
-            !expired.contains(&repo.cache_key()) && repo.fresh(now.timestamp(), check_age)
-        });
+        for repo in repos {
+            if expired.contains(&repo.cache_key()) || !repo.fresh(now.timestamp(), check_age) {
+                result.issues.stale_repositories.insert(repo.id);
+            }
+        }
         Ok(result)
     }
 }
@@ -324,7 +326,20 @@ impl Repository {
 #[derive(Default)]
 struct Candidates {
     versions: BTreeMap<Package, String>,
-    complete: bool,
+    issues: Issues,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Issues {
+    stale_repositories: BTreeSet<String>,
+    unmatched_packages: BTreeSet<String>,
+}
+
+impl Issues {
+    fn is_empty(&self) -> bool {
+        self.stale_repositories.is_empty() && self.unmatched_packages.is_empty()
+    }
 }
 
 // SQLite may write its shared memory and WAL files even for a read. Work
@@ -359,15 +374,12 @@ fn pair(
 ) -> Result<Candidates> {
     let installed: BTreeMap<_, _> = latest.iter().map(|p| ((&p.name, &p.arch), p)).collect();
     ensure!(installed.len() == latest.len(), "ambiguous installed RPM");
-    let mut result = Candidates {
-        complete: true,
-        ..Default::default()
-    };
+    let mut result = Candidates::default();
     for update in upgrades {
         let Some(current) = installed.get(&(&update.name, &update.arch)) else {
             // A noarch to native transition may offer multiple architectures.
             if scope.iter().any(|pkg| pkg.name == update.name) {
-                result.complete = false;
+                result.issues.unmatched_packages.insert(update.name);
             }
             continue;
         };
@@ -446,10 +458,13 @@ fn write_response(
         line(&mut out, &row)?;
     }
     if check {
-        line(
-            &mut out,
-            &serde_json::json!({"type":"summary", "checkedAt":checked_at, "complete":candidates.complete}),
-        )?;
+        let complete = candidates.issues.is_empty();
+        let mut summary =
+            serde_json::json!({"type":"summary", "checkedAt":checked_at, "complete":complete});
+        if !complete {
+            summary["dnf5"] = serde_json::to_value(candidates.issues)?;
+        }
+        line(&mut out, &summary)?;
     }
     out.flush()?;
     Ok(())
@@ -510,6 +525,30 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_check_keeps_repository_and_architecture_evidence() {
+        let packages = parse("tool|noarch|1-1\n").unwrap();
+        let upgrades = parse("tool|x86_64|2-1\n").unwrap();
+        let mut candidates = pair(packages.clone(), upgrades, &packages).unwrap();
+        candidates
+            .issues
+            .stale_repositories
+            .insert("droplet-agent".into());
+        let mut data = Vec::new();
+        write_response(
+            "check",
+            packages,
+            candidates,
+            "2026-12-13T11:52:26Z".parse().unwrap(),
+            &mut data,
+        )
+        .unwrap();
+        assert_eq!(
+            data,
+            include_bytes!("../tests/fixtures/v2/dnf5-incomplete.ndjson")
+        );
+    }
+
+    #[test]
     fn inventory_and_candidates_preserve_rpm_identity() {
         let all = parse("kernel|x86_64|1-1\nkernel|x86_64|2-1\nkernel|i686|2-1\n").unwrap();
         assert_eq!(all.len(), 3);
@@ -518,11 +557,15 @@ mod tests {
         assert!(
             pair(latest.clone(), upgrades.clone(), &all)
                 .unwrap()
-                .complete
+                .issues
+                .is_empty()
         );
         let scope = parse("kernel|x86_64|2-1\nother|noarch|1-0\n").unwrap();
         let pairs = pair(latest, upgrades, &scope).unwrap();
-        assert!(!pairs.complete);
+        assert_eq!(
+            pairs.issues.unmatched_packages,
+            BTreeSet::from(["other".into()])
+        );
         assert_eq!(pairs.versions.len(), 1);
         let (pkg, evr) = pairs.versions.first_key_value().unwrap();
         assert_eq!((&*pkg.arch, &*pkg.evr, &**evr), ("x86_64", "2-1", "1:1-3"));

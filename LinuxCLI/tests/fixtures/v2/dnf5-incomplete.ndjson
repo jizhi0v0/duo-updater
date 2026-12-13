@@ -1,0 +1,2 @@
+{"command":"check","platform":"linux","rowCount":0,"schemaVersion":2,"source":"dnf5"}
+{"checkedAt":"2026-12-13T11:52:26Z","complete":false,"dnf5":{"staleRepositories":["droplet-agent"],"unmatchedPackages":["tool"]},"type":"summary"}

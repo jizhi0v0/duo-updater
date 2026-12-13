@@ -157,6 +157,7 @@ private let raycastChangelogFixture = #"""
             "vendor:com.bot.pc.doubao:stable",
             "vendor:com.electron.lark:stable",
             "vendor:com.kingsoft.wpsoffice.mac:stable",
+            "vendor:com.mubu.desktop:stable",
             "vendor:com.netease.163music:stable",
             "vendor:com.tencent.meeting:stable",
             "vendor:com.tencent.WeWorkMac:stable",

@@ -55,6 +55,25 @@ struct ScanRowAssemblyTests {
     }
     private var noProofs: Proofs { Proofs() }
 
+    @Test func switchingToCinetryPreviewDropsTheStableOfferAndItsNotes() throws {
+        func copy(_ version: String, channel: ReleaseChannel) -> InstalledApp {
+            InstalledApp(
+                name: "Cinetry", bundleID: "com.gstory.cinetry", shortVersion: version, buildVersion: "48",
+                path: URL(fileURLWithPath: "/Applications/Cinetry.app"), isMASApp: false,
+                sparkleFeedURL: nil, releaseChannel: channel)
+        }
+        let old = copy("0.8.5", channel: .stable)
+        let cached = UpdateResult(
+            app: old, remote: remote("0.8.6", channel: .stable), status: .updateAvailable(latest: "0.8.6"))
+        let preview = copy("0.8.5.2", channel: .preview)
+        let row = try #require(ScanRowAssembly.merged([preview], prior: [cached], proofs: noProofs).first)
+        #expect(row.status == .unknown)
+        #expect(row.remote == nil)
+        let sameTrack = copy("0.8.4", channel: .stable)
+        let stable = try #require(ScanRowAssembly.merged([sameTrack], prior: [cached], proofs: noProofs).first)
+        #expect(stable.remote?.shortVersion == "0.8.6")
+    }
+
     // MARK: unchecked rows
 
     /// Cold start and the ignored-rows path both build rows for copies nothing

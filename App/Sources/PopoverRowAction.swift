@@ -697,7 +697,7 @@ struct PopoverRowAction: View {
         Button { openDetectionOnly(affordance, app: result.app.path) } label: { Text(openButtonTitle(affordance)).rowButtonLabel() }
             .controlSize(.small)
             .buttonStyle(.bordered)
-            .help(detectionOnlyHelp(affordance, appName: result.app.name))
+            .help(detectionOnlyHelp(affordance, result: result))
     }
 
     /// The page cases' title is this host's own call (kept out of

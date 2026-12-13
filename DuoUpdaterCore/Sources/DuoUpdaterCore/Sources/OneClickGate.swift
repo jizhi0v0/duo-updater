@@ -329,6 +329,17 @@ public enum OneClickGateRegistry {
         return candidates.first { $0.applies(toOffer: identity) && !$0.admits(app, offering: remote, fresh: fresh) }
     }
 
+    /// Explain an installed-version restriction alongside a manual download.
+    /// Rendering a row must not read the executable or other files on disk.
+    public static func versionWarning(for app: InstalledApp, offering remote: RemoteVersion?) -> String? {
+        guard let id = app.recipeBundleID?.lowercased(), let candidates = byBundleID[id] else { return nil }
+        let identity = offerIdentity(remote)
+        return candidates.first { gate in
+            guard case .installedVersion = gate.requirement else { return false }
+            return gate.applies(toOffer: identity) && !gate.admits(app, offering: remote)
+        }?.reason
+    }
+
     /// Recheck paths that can change while the replacement is downloading.
     static func mutablePathRefusal(for app: InstalledApp, offering remote: RemoteVersion?) -> Withheld? {
         guard let id = app.recipeBundleID?.lowercased(), let candidates = byBundleID[id] else { return nil }
@@ -339,7 +350,15 @@ public enum OneClickGateRegistry {
                 if !gate.admits(app, offering: remote) {
                     return Withheld(appName: app.name, reason: gate.reason)
                 }
-            case .installedVersion, .migratedMajor, .asarEntry, .executableContains, .executableLacks:
+            case .installedVersion:
+                // An older copy may have replaced the one scanned before the download.
+                // Re-evaluate its version against the same gate before exchanging bundles.
+                var current = app
+                current.shortVersion = BrewAppCask.bundleShortVersion(app.path.path)
+                if !gate.admits(current, offering: remote) {
+                    return Withheld(appName: app.name, reason: gate.reason)
+                }
+            case .migratedMajor, .asarEntry, .executableContains, .executableLacks:
                 continue
             }
         }

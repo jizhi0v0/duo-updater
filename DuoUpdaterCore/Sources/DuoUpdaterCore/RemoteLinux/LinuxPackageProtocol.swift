@@ -250,7 +250,11 @@ final class LinuxPackageResponse: @unchecked Sendable {
                 throw RemoteLinuxError.invalidResponse
             }
             let value = try decoder.decode(LinuxCheckSummary.self, from: pending)
-            guard Self.date(value.checkedAt),
+            let indexes = value.repositories.lazy.flatMap(\.indexes)
+            let present = indexes.contains { $0.file?.isEmpty == false }
+            let missing = indexes.contains { $0.file?.isEmpty != false }
+            let coverage: LinuxCheckSummary.Coverage = present ? (missing ? .partial : .complete) : .none
+            guard value.indexCoverage == coverage, Self.date(value.checkedAt),
                   value.repositories.allSatisfy({ repository in
                       [repository.date, repository.validUntil].compactMap { $0 }.allSatisfy(Self.date)
                   }),
@@ -266,7 +270,9 @@ final class LinuxPackageResponse: @unchecked Sendable {
         if operation == .check, row.candidateVersion == nil || row.candidateSources == nil {
             throw RemoteLinuxError.invalidResponse
         }
-        guard ids.insert(row.id).inserted else { throw RemoteLinuxError.invalidResponse }
+        guard row.architecture.wholeMatch(of: /[a-z0-9][a-z0-9-]*/) != nil,
+              row.name.wholeMatch(of: /[a-z0-9][a-z0-9+.-]*/) != nil,
+              ids.insert(row.id).inserted else { throw RemoteLinuxError.invalidResponse }
         packages.append(row)
     }
 

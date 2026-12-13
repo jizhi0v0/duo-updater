@@ -40,7 +40,7 @@ final class RemoteLinuxWorkbenchModel {
 
         var id: String {
             let key = row.id
-            return "remote:apt:\(device.id):\(key.architecture.count):\(key.architecture)\(key.name)"
+            return "remote:apt:\(device.id):\(key.architecture):\(key.name)"
         }
     }
 
@@ -230,6 +230,11 @@ final class RemoteLinuxWorkbenchModel {
 
     func record(_ record: RemoteCLIRecord, for device: Device) {
         guard devices.contains(where: { $0.id == device.id && $0.sameConnection(as: device) }) else { return }
+        if let security = record.security, let state = results[device.id],
+           state.snapshots.values.contains(where: { !security.matches($0.peer) }) {
+            results[device.id] = DeviceState(pending: state.pending)
+            rebuildPackages()
+        }
         results[device.id, default: DeviceState()].cli = record
     }
 

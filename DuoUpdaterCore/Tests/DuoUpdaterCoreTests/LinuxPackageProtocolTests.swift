@@ -83,9 +83,72 @@ struct LinuxPackageProtocolTests {
     @Test func remoteHostPort() throws {
         typealias Destination = RemoteLinuxClient.Destination
         #expect(try Destination(host: "alias").port == nil)
+        #expect(throws: RemoteLinuxError.self) { try Destination(host: "ssh://user:password@host") }
+        #expect(throws: RemoteLinuxError.self) { try Destination(host: "user:password@host") }
+        #expect(try Destination(host: "ssh://user@[::1]:22").port == nil)
         #expect(try Destination(host: "user@host", port: 2222).port == 2222)
         #expect(throws: RemoteLinuxError.self) { try Destination(host: "alias", port: 0) }
         #expect(throws: RemoteLinuxError.self) { try Destination(host: "-v", port: 22) }
+    }
+
+    @Test func uploadRejectsRedirectedAndReplacedTargets() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        let build = LinuxCLIManifest.Build(abi: "amd64", version: "1", channel: "test", build: "fixture",
+                                           size: 3, sha256: digest, archive: "fixture")
+        let directory = root.appendingPathComponent(".local/share/duo/builds/" + digest)
+        let cli = directory.appendingPathComponent("duo")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        func run(_ script: String, race: String = ":") throws -> (Bool, String) {
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/bin/sh")
+            task.environment = ["HOME": root.path, "PATH": "/bin:/usr/bin:/sbin"]
+            task.arguments = ["-c", """
+                stat() {
+                    case "$2" in
+                        %u) command stat -f %u . ;;
+                        %a) command stat -f %Lp . ;;
+                        *) command stat -f '%d:%i:%p' "$4" ;;
+                    esac
+                }
+                sha256sum() { /usr/bin/shasum -a 256; }
+                ln() { command ln "$3" "$4"; }
+                mv() {
+                    if [ "$1" = -nT ]; then command mv -n "$3" "$4"; return; fi
+                    \(race)
+                    command mv "$@"
+                }
+                printf abc | (
+                \(script)
+                )
+                """]
+            let pipe = Pipe()
+            task.standardOutput = pipe
+            try task.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            task.waitUntilExit()
+            return (task.terminationStatus == 0, String(decoding: data, as: UTF8.self))
+        }
+        let install = RemoteLinuxClient.uploadCommand(build, replacing: nil)
+        #expect(try run(install).0)
+        #expect(try Data(contentsOf: cli) == Data("abc".utf8))
+        try Data("broken".utf8).write(to: cli)
+        let identity = try run(RemoteLinuxClient.fileIdentity + "\nfile_identity '\(cli.path)'").1
+        let repair = RemoteLinuxClient.uploadCommand(build, replacing: String(identity.prefix(64)))
+        let other = root.appendingPathComponent("other")
+        try fm.moveItem(at: directory, to: other)
+        try fm.createSymbolicLink(at: directory, withDestinationURL: other)
+        #expect(try !run(repair).0)
+        #expect(try Data(contentsOf: cli) == Data("broken".utf8))
+        try fm.removeItem(at: directory)
+        try fm.moveItem(at: other, to: directory)
+        #expect(try !run(repair, race: "printf changed > new && command mv new duo").0)
+        #expect(try Data(contentsOf: cli) == Data("changed".utf8))
+        let updated = try run(RemoteLinuxClient.fileIdentity + "\nfile_identity '\(cli.path)'").1
+        #expect(try run(RemoteLinuxClient.uploadCommand(build, replacing: String(updated.prefix(64)))).0)
+        #expect(try Data(contentsOf: cli) == Data("abc".utf8))
     }
 
     @Test func managedPreflight() throws {
@@ -157,8 +220,8 @@ struct LinuxPackageProtocolTests {
         try verify("\(digest)  -\n")
         var requests: [LinuxCLISyncRequest] = []
         for (value, damaged, other) in [
-            ("missing", false, false), ("other", false, true), ("damaged", true, false),
-            (String(repeating: "b", count: 64) + "  -", true, false)
+            ("missing", false, false), ("other", false, true), ("repair " + String(repeating: "c", count: 64) + "  -", true, false),
+            ("repair " + String(repeating: "b", count: 64) + "  -", true, false)
         ] {
             do {
                 try verify(value + "\n")
@@ -170,6 +233,7 @@ struct LinuxPackageProtocolTests {
                 #expect(request.build.sha256 == digest)
             }
         }
+        #expect(!requests[2].permits(requests[3]))
         let install = try #require(requests.first)
         #expect(install.permits(install))
         for request in requests.dropFirst() {
@@ -235,6 +299,23 @@ struct LinuxPackageProtocolTests {
         #expect(summary.complete == (name != "incomplete"))
         #expect(snapshot.packages.count == (name == "updates" ? 3 : 0))
         #expect(summary.indexCoverage == (name == "incomplete" ? .none : .complete))
+    }
+
+    @Test func rejectsInvalidPackageIdentifiersAndEmptyCompleteResults() throws {
+        let list = LinuxPackageResponse(.list, schema: 1)
+        list.receive(Data("""
+            {"command":"list","platform":"linux","schemaVersion":1}
+            {"name":"pkg","architecture":"a\u{0301}","installedVersion":"1","held":false}
+
+            """.utf8))
+        #expect(throws: RemoteLinuxError.self) { try list.finish(cli: legacy, peer: peer) }
+        let check = LinuxPackageResponse(.check, schema: 1)
+        check.receive(Data("""
+            {"command":"check","platform":"linux","schemaVersion":1}
+            {"type":"summary","checkedAt":"2026-12-08T10:00:00Z","indexCoverage":"complete","complete":true,"unresolvedPackages":[],"repositories":[]}
+
+            """.utf8))
+        #expect(throws: RemoteLinuxError.self) { try check.finish(cli: legacy, peer: peer) }
     }
 
     @Test func rejectsTruncatedAndWrongResponses() throws {

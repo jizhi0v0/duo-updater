@@ -51,14 +51,15 @@ public enum RemoteLinuxError: LocalizedError {
 
 public struct LinuxCLISyncRequest: Sendable {
     public let build: LinuxCLIManifest.Build
-    public let damaged: Bool
+    fileprivate let repairIdentity: String?
+    public var damaged: Bool { repairIdentity != nil }
     fileprivate let peer: LinuxSSHIdentity
     public fileprivate(set) var otherBuildPresent = false
     public fileprivate(set) var security: RemoteLinuxClient.Security?
 
     func permits(_ current: Self) -> Bool {
         peer == current.peer && build.sha256 == current.build.sha256
-            && damaged == current.damaged && otherBuildPresent == current.otherBuildPresent
+            && repairIdentity == current.repairIdentity && otherBuildPresent == current.otherBuildPresent
     }
 }
 
@@ -71,6 +72,11 @@ public struct RemoteLinuxClient: Sendable {
         public init(host: String, identityFile: URL? = nil, port: UInt16? = nil) throws {
             // Use the token as one OpenSSH destination, never as part of a command.
             let endpoint = host.hasPrefix("ssh://") ? host.dropFirst(6) : host[...]
+            if let at = endpoint.lastIndex(of: "@") {
+                let user = endpoint[..<at]
+                guard !user.isEmpty, !user.contains(":"), !user.contains("@"),
+                      endpoint.index(after: at) != endpoint.endIndex else { throw RemoteLinuxError.invalidDestination }
+            }
             guard port != 0, !endpoint.isEmpty, !endpoint.hasPrefix("-"),
                   endpoint.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0)
                       || (97...122).contains($0) || "-_.:@[]".utf8.contains($0) }) else {
@@ -95,6 +101,7 @@ public struct RemoteLinuxClient: Sendable {
 
     public struct Security: Sendable {
         fileprivate let peer: LinuxSSHIdentity
+        public func matches(_ identity: LinuxSSHIdentity) -> Bool { identity == peer }
         public var fingerprint: String { peer.hostKey }
         public let keyExchange: String?
         public let authentication: String?
@@ -371,7 +378,7 @@ public struct RemoteLinuxClient: Sendable {
             try Self.validateVerification(probe.verification, build: build, peer: session.peer)
         } catch RemoteLinuxError.syncRequired(let current) {
             if let approval, !approval.permits(current) { throw RemoteLinuxError.syncRequired(current) }
-            try await upload(build, from: manifest.directory, replacing: current.damaged, on: session)
+            try await upload(build, from: manifest.directory, replacing: current.repairIdentity, on: session)
             do {
                 try await verifyRemote(build, on: session)
             } catch RemoteLinuxError.syncRequired {
@@ -459,12 +466,35 @@ public struct RemoteLinuxClient: Sendable {
         }
     }
 
+    // Renaming a claimed file changes its ctime. Bind consent to the inode,
+    // ownership, mode, size, mtime and contents, all stable across rename.
+    static let fileIdentity = """
+        file_identity() {
+            test ! -L "$1" && test -f "$1" || return 1
+            meta=$(LC_ALL=C stat -c '%d:%i:%f:%u:%g:%s:%y' -- "$1") || return 1
+            sum=$(sha256sum < "$1") || return 1
+            printf '%s\\n%s\\n' "$meta" "$sum" | sha256sum
+        }
+        """
+
     private static func verificationCommand(path: String) -> String {
         """
-            if info=$(LC_ALL=C stat -Lc '%F' -- \(path) 2>&1); then
-                if [ ! -r \(path) ]; then printf 'inaccessible\\n'
-                elif [ "$info" != 'regular file' ] || [ ! -x \(path) ]; then printf 'damaged\\n'
-                else sha256sum < \(path); fi
+            \(fileIdentity)
+            target=\(path)
+            if info=$(LC_ALL=C stat -c '%F' -- "$target" 2>&1); then
+                if [ ! -r "$target" ] || [ ! -f "$target" ] || [ -L "$target" ]; then
+                    printf 'inaccessible\\n'
+                else
+                    dir=$(dirname -- "$target") || exit 1
+                    expected=$(basename -- "$dir") || exit 1
+                    digest=$(sha256sum < "$target") || exit 1
+                    if [ -x "$target" ] && [ "$digest" = "$expected  -" ]; then
+                        printf '%s\\n' "$digest"
+                    else
+                        fingerprint=$(file_identity "$target") || exit 1
+                        printf 'repair %s\\n' "$fingerprint"
+                    fi
+                fi
             else
                 case "$info" in
                     *'No such file or directory')
@@ -492,15 +522,15 @@ public struct RemoteLinuxClient: Sendable {
         if value == "failed\n" { throw RemoteLinuxError.commandFailed(stage: "CLI verification", status: 1) }
         if value == "inaccessible\n" { throw RemoteLinuxError.remotePermission }
         if value == "missing\n" || value == "other\n" {
-            throw RemoteLinuxError.syncRequired(.init(build: build, damaged: false, peer: peer,
+            throw RemoteLinuxError.syncRequired(.init(build: build, repairIdentity: nil, peer: peer,
                                                       otherBuildPresent: value == "other\n"))
         }
-        if value == "damaged\n" { throw RemoteLinuxError.syncRequired(.init(build: build, damaged: true, peer: peer)) }
-        guard value.count == 68, value.hasSuffix("  -\n"),
-              LinuxCLIManifest.isSHA256(String(value.prefix(64))) else {
+        if value == "\(build.sha256)  -\n" { return }
+        let identity = String(value.dropFirst("repair ".count).prefix(64))
+        guard LinuxCLIManifest.isSHA256(identity), value == "repair \(identity)  -\n" else {
             throw RemoteLinuxError.invalidResponse
         }
-        if value != "\(build.sha256)  -\n" { throw RemoteLinuxError.syncRequired(.init(build: build, damaged: true, peer: peer)) }
+        throw RemoteLinuxError.syncRequired(.init(build: build, repairIdentity: identity, peer: peer))
     }
 
     private struct Negotiation {
@@ -550,7 +580,7 @@ public struct RemoteLinuxClient: Sendable {
             capabilities: capabilities)
     }
 
-    private func upload(_ build: LinuxCLIManifest.Build, from directory: URL, replacing: Bool, on session: SSHSession) async throws {
+    private func upload(_ build: LinuxCLIManifest.Build, from directory: URL, replacing: String?, on session: SSHSession) async throws {
         let archive = directory.appendingPathComponent(build.archive)
         let extracted = try await ChildProcess.run(
             "/usr/bin/tar", ["-xOzf", archive.path, "duo"],
@@ -570,23 +600,56 @@ public struct RemoteLinuxClient: Sendable {
         try extracted.standardOutput.write(to: file)
         let input = try FileHandle(forReadingFrom: file)
         defer { try? input.close() }
-        let result = try await session.run("""
+        let result = try await session.run(Self.uploadCommand(build, replacing: replacing),
+                                           stage: "CLI sync", input: input)
+        try session.requireSuccess(result, stage: "CLI sync")
+    }
+
+    static func uploadCommand(_ build: LinuxCLIManifest.Build, replacing: String?) -> String {
+        let claim = replacing.map { identity in
+            """
+            \(fileIdentity)
+            test "$(file_identity ./duo)" = '\(identity)  -'
+            mv -- ./duo "$stage/previous"
+            test "$(file_identity "$stage/previous")" = '\(identity)  -'
+            """
+        } ?? ""
+        return """
             set -eu
             umask 077
-            mkdir -p -- \(build.managedDirectory)
-            tmp=$(mktemp -- \(build.managedDirectory)/.upload.XXXXXXXX)
-            trap 'rm -f -- "$tmp"' EXIT
+            unset CDPATH
+            cd -P "$HOME"
+            uid=$(id -u)
+            private_directory() {
+                test "$(stat -c %u .)" = "$uid"
+                mode=$(stat -c %a .)
+                test "$((0$mode & 0022))" -eq 0
+            }
+            private_directory
+            for part in .local share duo builds \(build.sha256); do
+                test ! -L "$part"
+                if [ ! -d "$part" ]; then mkdir -- "$part" || test -d "$part"; fi
+                test ! -L "$part"
+                cd -P "./$part"
+                private_directory
+            done
+            stage=$(mktemp -d ./.upload.XXXXXXXX)
+            cleanup() {
+                if [ -e "$stage/previous" ] || [ -L "$stage/previous" ]; then
+                    mv -nT -- "$stage/previous" ./duo || return 1
+                fi
+                rm -f -- "$stage/new"
+                rmdir -- "$stage"
+            }
+            trap cleanup EXIT
             trap 'exit 1' HUP INT TERM
-            cat > "$tmp"
-            test "$(sha256sum < "$tmp")" = '\(build.sha256)  -'
-            chmod 700 "$tmp"
-            if [ -x \(build.managedExecutable) ] &&
-               [ "$(sha256sum < \(build.managedExecutable))" = '\(build.sha256)  -' ]; then
-                exit 0
-            fi
-            \(replacing ? "mv -fT" : "ln -T") -- "$tmp" \(build.managedExecutable)
-            """, stage: "CLI sync", input: input)
-        try session.requireSuccess(result, stage: "CLI sync")
+            cat > "$stage/new"
+            test "$(sha256sum < "$stage/new")" = '\(build.sha256)  -'
+            chmod 700 "$stage/new"
+            \(claim)
+            ln -T -- "$stage/new" ./duo
+            rm -f -- "$stage/previous"
+            """
     }
 
     private func withSession<T: Sendable>(

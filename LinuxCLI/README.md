@@ -175,10 +175,8 @@ path overrides.
 
 ### Bundling a verified build
 
-`App/LinuxCLI` is an Xcode folder resource covered by the app signature. The
-six bundled 0.3.0 archives are local development builds. Their build ID
-is the first 40 hex digits of the SHA-256 of `cat Cargo.toml Cargo.lock src/*.rs`
-in filename order. The previous 0.2.0 archives came from [run 48059247474](https://github.com/jizhi0v0/duo-updater/actions/runs/48059247474).
+`App/LinuxCLI` is an Xcode folder resource covered by the app signature. The six bundled 0.3.0 archives come from [run 49095511916](https://github.com/jizhi0v0/duo-updater/actions/runs/49095511916)
+at commit `e9e4ebf7a78e46a5b59f87fa27f7be63bc1693ed`. The manifest identifies each executable by digest.
 For a release, use the verified Linux CLI workflow artifacts,
 replace the selected archives and update their manifest entries together.
 Record the ABI, product version, channel and source commit, and compute

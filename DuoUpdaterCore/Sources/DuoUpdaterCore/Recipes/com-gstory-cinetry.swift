@@ -12,7 +12,7 @@ enum com_gstory_cinetry {
             ChangelogRecipe(
                 bundleID: bundleID,
                 source: URL(string: "https://api.github.com/repos/gstory0404/Cinetry/releases?per_page=40")!,
-                mode: .json, channel: .stable, structuredFormat: .gitHubReleases,
+                mode: .json, excludedChannels: [.preview], structuredFormat: .gitHubReleases,
                 tagPattern: stableTag),
         ],
         githubRules: [

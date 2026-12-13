@@ -29,11 +29,11 @@ Duo 读取 [GitHub 最新发布](https://api.github.com/repos/gstory0404/Cinetry
 
 旧版的实际输出如下。
 
-`changelog pane  recipe changelog:com.gstory.cinetry:stable: 40 entries; newest 0.8.6: 7 items, headings []; first items ["新增播放中可直接切换内核，自动模式也会在播放失败时尝试其他兼容内核", "新增Subsonic 资源库支持浏览和播放歌单", "新增长按倍速支持单独设置"]`
+`changelog pane  recipe changelog:com.gstory.cinetry:-: 40 entries; newest 0.8.6: 7 items, headings []; first items ["新增播放中可直接切换内核，自动模式也会在播放失败时尝试其他兼容内核", "新增Subsonic 资源库支持浏览和播放歌单", "新增长按倍速支持单独设置"]`
 
 ## 夜扫覆盖
 
-版本、日志和安装包分别由 `github:gstory0404/Cinetry:stable`、`changelog:com.gstory.cinetry:stable` 与 `install:github:gstory0404/Cinetry:stable` 枚举。签名 Release CLI 的版本和日志样本检查通过。完整验包下载了 71,309,511 字节，未跳过。
+版本、日志和安装包分别由 `github:gstory0404/Cinetry:stable`、`changelog:com.gstory.cinetry:-` 与 `install:github:gstory0404/Cinetry:stable` 枚举。签名 Release CLI 的版本和日志样本检查通过。完整验包下载了 71,309,511 字节，未跳过。
 
 ## 历史与实测
 

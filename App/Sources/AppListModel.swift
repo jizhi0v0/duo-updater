@@ -6247,6 +6247,10 @@ final class AppListModel {
                         // Read now, after the re-check: the row's offer may predate
                         // the user turning this off.
                         digestOnlyAllowed: prefs.allowsDigestOnlyInstalls,
+                        allowsNativeRelaunch: { [weak self] in
+                            guard let self else { return false }
+                            return self.prefs.autoRestartAfterUpdate && self.canAutoInstall(result)
+                        },
                         // Xcode asks before it quits a running copy — the row turns
                         // into the same Relaunch control the App Store route raises,
                         // and `confirmQuit`'s `reopenAfterQuit` reopens it after.

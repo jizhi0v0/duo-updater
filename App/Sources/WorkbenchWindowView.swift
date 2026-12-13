@@ -1013,10 +1013,9 @@ struct WorkbenchWindowView: View {
             Group {
                 if stacked {
                     VStack(spacing: 2) {
-                        HStack(spacing: tab == .remote ? 2 : 4) {
+                        HStack(spacing: 4) {
                             icon
                             countText
-                            if tab == .remote { ChannelTag.remoteBeta }
                         }
                         Text(title)
                             .font(.caption.weight(.semibold))
@@ -1034,7 +1033,6 @@ struct WorkbenchWindowView: View {
                             .font(.callout.weight(.semibold))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
-                        if tab == .remote { ChannelTag.remoteBeta }
                         countText.opacity(0.75)
                     }
                     .padding(.horizontal, 6)

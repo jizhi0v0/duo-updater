@@ -263,19 +263,23 @@ public struct RemoteLinuxClient: Sendable {
 
     private func read(
         _ operation: LinuxPackageOperation, executable: String, identity: Negotiation,
-        managed: Bool = false, manualOnly: Bool = false, captureWireOutput: Bool = false, reportChannelRefusal: Bool = false,
+        source: LinuxPackageSource? = nil, managed: Bool = false, manualOnly: Bool = false, captureWireOutput: Bool = false, reportChannelRefusal: Bool = false,
         on session: SSHSession
     ) async throws -> LinuxPackageSnapshot {
-        let schema = try identity.capabilities?.schema(for: operation) ?? 1
+        let directed = identity.capabilities?.directed == true
+        let target = source ?? identity.capabilities?.sources.first { $0.id == "apt" }
+        guard let target = target ?? (directed ? nil : .legacy) else { throw RemoteLinuxError.incompatibleHandshake }
+        let schema = try target.schema(for: operation, directed: directed)
+        let sourceFlag = directed ? " --source " + SSHSession.quote(target.id) : ""
         if manualOnly && identity.capabilities?.manualOnly != true {
             throw RemoteLinuxError.incompatibleHandshake
         }
         let scope = manualOnly ? " --manual-only" : ""
-        let response = LinuxPackageResponse(operation, schema: schema)
+        let response = LinuxPackageResponse(operation, schema: schema, sourceID: target.id)
         let selector = identity.capabilities == nil ? "" : " --schema \(schema)"
         let cache = managed && identity.capabilities?.queryCache == true ? " --cache" : ""
         let result = try await session.run(
-            "exec \(executable) \(operation.rawValue) --json\(selector)\(cache)\(scope)",
+            "exec \(executable) \(operation.rawValue)\(sourceFlag) --json\(selector)\(cache)\(scope)",
             stage: operation.rawValue, output: captureWireOutput ? .capture : .discard,
             stdoutLimit: LinuxPackageResponse.maximumBytes, onOutput: { response.receive($0) })
         if reportChannelRefusal, SSHSession.ChannelRefused.matches(result) {
@@ -299,8 +303,8 @@ public struct RemoteLinuxClient: Sendable {
     public func queryManaged(
         _ operations: [LinuxPackageOperation], manifest: LinuxCLIManifest, approval: LinuxCLISyncRequest?,
         manualOnly: Bool = false,
-        verified: @escaping @Sendable (LinuxCLIManifest.Build, Security) async -> Void = { _, _ in },
-        receive: @escaping @Sendable (LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>) async -> Void
+        verified: @escaping @Sendable (LinuxCLIManifest.Build, Security, [LinuxPackageSource]) async -> Void,
+        receive: @escaping @Sendable (String, LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>) async -> Void
     ) async throws {
         try await withSession(manifest, includePaths: operations.contains(.list)) { session in
             let build: LinuxCLIManifest.Build
@@ -311,33 +315,35 @@ public struct RemoteLinuxClient: Sendable {
                 build = try verifiedBuild(on: session)
                 identity = try await identify(build.managedExecutable, expected: build, on: session)
             }
-            await verified(build, session.security)
+            let sources = identity.capabilities?.sources ?? [.legacy]
+            let queries = LinuxSourceQuery.plan(sources, operations: operations)
+            await verified(build, session.security, sources)
             let paths = try session.preflight().paths
             try Task.checkCancellation()
             @Sendable func run(
-                _ operation: LinuxPackageOperation, reportChannelRefusal: Bool
+                _ query: LinuxSourceQuery, reportChannelRefusal: Bool
             ) async -> Result<LinuxPackageSnapshot, any Error> {
                 do {
-                    var snapshot = try await read(operation, executable: build.managedExecutable,
-                                                  identity: identity, managed: true, manualOnly: manualOnly,
+                    var snapshot = try await read(query.operation, executable: build.managedExecutable,
+                                                  identity: identity, source: query.source, managed: true, manualOnly: manualOnly,
                                                   reportChannelRefusal: reportChannelRefusal, on: session)
-                    if operation == .list { snapshot.aptPaths = paths }
+                    if query.operation == .list && query.source.id == "apt" { snapshot.aptPaths = paths }
                     return .success(snapshot)
                 } catch {
                     return .failure(error)
                 }
             }
 
-            let refused = await withTaskGroup(of: (LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>).self) { group in
-                for operation in operations {
-                    group.addTask { (operation, await run(operation, reportChannelRefusal: operations.count > 1)) }
+            let refused = await withTaskGroup(of: (LinuxSourceQuery, Result<LinuxPackageSnapshot, any Error>).self) { group in
+                for query in queries {
+                    group.addTask { (query, await run(query, reportChannelRefusal: queries.count > 1)) }
                 }
-                var refused: [LinuxPackageOperation] = []
-                for await (operation, outcome) in group {
+                var refused: [LinuxSourceQuery] = []
+                for await (query, outcome) in group {
                     if case .failure(let error) = outcome, error is SSHSession.ChannelRefused {
-                        refused.append(operation)
-                    } else {
-                        await receive(operation, outcome)
+                        refused.append(query)
+                    } else if !Task.isCancelled {
+                        await receive(query.source.id, query.operation, outcome)
                     }
                 }
                 return refused
@@ -346,12 +352,12 @@ public struct RemoteLinuxClient: Sendable {
             // server may still be processing the first channel's close when its
             // mux client exits, so give that exchange time on the same connection.
             let delays: [Duration] = [.milliseconds(150), .milliseconds(350), .seconds(1)]
-            for operation in refused {
+            for query in refused {
                 for (index, delay) in delays.enumerated() {
                     try await Task.sleep(for: delay)
-                    let outcome = await run(operation, reportChannelRefusal: index < delays.count - 1)
+                    let outcome = await run(query, reportChannelRefusal: index < delays.count - 1)
                     if case .failure(let error) = outcome, error is SSHSession.ChannelRefused { continue }
-                    await receive(operation, outcome)
+                    if !Task.isCancelled { await receive(query.source.id, query.operation, outcome) }
                     break
                 }
             }

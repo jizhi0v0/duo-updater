@@ -77,7 +77,7 @@ struct WorkbenchWindowView: View {
     /// everything; otherwise rows whose name (or bundle id) contains the query,
     /// case/diacritic-insensitively.
     @State private var searchText = ""
-    @State private var remoteAPTExpanded = true
+    @State private var collapsedRemoteGroups: Set<String> = []
     @State private var addingRemoteHost = false
     /// Which list the sidebar shows. Not persisted: the window always opens on Apps.
     @State private var sidebarTab: SidebarTab = .apps
@@ -921,7 +921,7 @@ struct WorkbenchWindowView: View {
                     }
                     if tab == .remote {
                         RemoteLinuxSidebar(model: model.remoteLinux, packages: remotePackages,
-                                           searchText: remote.searchText, expanded: $remoteAPTExpanded,
+                                           searchText: remote.searchText, collapsed: $collapsedRemoteGroups,
                                            selection: $selection, focus: $listFocus,
                                            addingHost: $addingRemoteHost)
                     }
@@ -1156,8 +1156,8 @@ struct WorkbenchWindowView: View {
                 })
         case .remote:
             let remote = model.remoteLinux
-            return remoteAPTExpanded || !SearchMatch.trimmed(remote.searchText).isEmpty
-                ? remote.visiblePackages.map(\.id) : []
+            let searching = !SearchMatch.trimmed(remote.searchText).isEmpty
+            return remote.visiblePackages.filter { searching || !collapsedRemoteGroups.contains($0.source.group) }.map(\.id)
         case .rollback:
             return lists.rollbackable.map(\.id)
         }

@@ -107,6 +107,19 @@ allowed. New row types, incompatible field changes and incompatible coverage
 semantics require a new operation schema. Unknown operations disable only
 that operation.
 
+Starting in 0.4.0, the v1 handshake also includes a version 1 `directory`.
+Its `sources` array gives each detected source an `id`, display `group` and
+per-operation schema arrays. For example, use
+`duo check --source apt --json --schema 2`. The first line adds `source`
+and `rowCount` (excluding the header and check summary). APT keeps its
+existing package and summary fields. Other sources supply an opaque
+`entryID`, `name`, `installedVersion` and, for checks, `candidateVersion`.
+Check summaries require `checkedAt` and `complete`. Only APT ships today.
+
+A missing directory selects the legacy APT protocol. An invalid directory
+fails discovery. Unsupported schemas and invalid responses fail the individual
+query. A source advertising only a list is skipped by background checks.
+
 The Mac reader recognizes 0.1.0 by the legacy usage error from the handshake
 command, followed by the exact version response. It validates each requested
 legacy operation against the same Linux schema 1. The shared fixture files
@@ -164,7 +177,7 @@ after a successful manual refresh when available.
 ### Shared query snapshots
 
 For a managed build that advertises `queryCache`, the Mac client requests a cache
-with `--json --schema 1 --cache`. The remote CLI keeps separate snapshots per operation and scope
+with `--cache` after the schema. The remote CLI keeps separate snapshots per source, schema, operation and scope
 in the SSH account's private directory next to that build's executable. Concurrent
 queries reuse a snapshot when the effective APT configuration, dpkg state and
 relevant APT files agree. A repository reaching `Valid-Until` invalidates a
@@ -175,8 +188,8 @@ path overrides.
 
 ### Bundling a verified build
 
-`App/LinuxCLI` is an Xcode folder resource covered by the app signature. The six bundled 0.3.0 archives come from [run 49097336134](https://github.com/jizhi0v0/duo-updater/actions/runs/49097336134)
-at commit `570b65e83165cb75de1a7e277127c1f85a44c6c6`. The manifest identifies each executable by digest.
+`App/LinuxCLI` is an Xcode folder resource covered by the app signature. The six bundled 0.4.0 archives come from [run 49103656396](https://github.com/jizhi0v0/duo-updater/actions/runs/49103656396)
+at commit `cfeb38f792b410fbeb4bb66356742a0a34ee9b36`. The manifest identifies each executable by digest.
 For a release, use the verified Linux CLI workflow artifacts,
 replace the selected archives and update their manifest entries together.
 Record the ABI, product version, channel and source commit, and compute

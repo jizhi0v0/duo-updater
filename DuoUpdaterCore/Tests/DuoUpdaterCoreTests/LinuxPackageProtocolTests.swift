@@ -358,4 +358,69 @@ struct LinuxPackageProtocolTests {
         #expect(try noList.schema(for: .check) == 1)
         #expect(throws: RemoteLinuxError.self) { try noList.schema(for: .list) }
     }
+
+    @Test func directedResponsesRequireSourceCountAndCompletion() throws {
+        let caps = try JSONDecoder().decode(LinuxCapabilities.self, from: read("../v2/capabilities.json"))
+        try caps.validate()
+        #expect(caps.directed)
+        #expect(try caps.schema(for: .check) == 1)
+        let apt = try #require(caps.sources.first)
+        #expect(try apt.schema(for: .list, directed: true) == 2)
+        for name in ["list", "updates", "current", "incomplete"] {
+            let operation: LinuxPackageOperation = name == "list" ? .list : .check
+            let data = try read("../v2/\(name).ndjson")
+            let response = LinuxPackageResponse(operation, schema: 2)
+            response.receive(data)
+            let snapshot = try response.finish(cli: legacy, peer: peer)
+            #expect(snapshot.sourceID == "apt")
+            #expect(snapshot.summary?.complete == (operation == .list ? nil : name != "incomplete"))
+            let truncated = LinuxPackageResponse(operation, schema: 2)
+            let end = try #require(data.dropLast().lastIndex(of: 10))
+            truncated.receive(data.prefix(through: end))
+            #expect(throws: RemoteLinuxError.self) { try truncated.finish(cli: legacy, peer: peer) }
+            let wrong = LinuxPackageResponse(operation, schema: 2, sourceID: "other")
+            wrong.receive(data)
+            #expect(throws: RemoteLinuxError.self) { try wrong.finish(cli: legacy, peer: peer) }
+        }
+    }
+
+    @Test func malformedDirectoryNeverFallsBack() throws {
+        let old = try read("capabilities.json")
+        let decoder = JSONDecoder()
+        let legacy = try decoder.decode(LinuxCapabilities.self, from: old)
+        #expect(!legacy.directed)
+        var handshake = try #require(JSONSerialization.jsonObject(with: old) as? [String: Any])
+        let apt: [String: Any] = ["id": "apt", "group": "APT", "operations": ["list": [2]]]
+        var invalid = apt
+        invalid["id"] = "apt;echo"
+        let directories: [Any] = [NSNull(), ["version": 1, "sources": []], ["version": 2, "sources": [apt]],
+                                  ["version": 1, "sources": [apt, apt]], ["version": 1, "sources": [invalid]]]
+        for directory in directories {
+            handshake["directory"] = directory
+            let data = try JSONSerialization.data(withJSONObject: handshake)
+            #expect(throws: (any Error).self) { try decoder.decode(LinuxCapabilities.self, from: data).validate() }
+        }
+    }
+
+    @Test func independentSourceOperations() throws {
+        let apt = LinuxPackageSource(id: "apt", group: "APT", operations: ["list": [2], "check": [2]])
+        let inventory = LinuxPackageSource(id: "tools", group: "Tools", operations: ["list": [2]])
+        let future = LinuxPackageSource(id: "next", group: "Tools", operations: ["check": [3]])
+        let sources = [apt, inventory, future]
+        let background = LinuxSourceQuery.plan(sources, operations: [.check])
+        #expect(background.map(\.source.id) == ["apt", "next"])
+        #expect(background.allSatisfy { $0.operation == .check })
+        #expect(throws: RemoteLinuxError.self) { try future.schema(for: .check, directed: true) }
+        #expect(try apt.schema(for: .check, directed: true) == 2)
+        #expect(LinuxSourceQuery.plan(sources, operations: [.list, .check]).map(\.source.id) == ["apt", "apt", "tools", "next"])
+        let response = LinuxPackageResponse(.list, schema: 2, sourceID: "tools")
+        response.receive(Data("""
+            {"command":"list","platform":"linux","schemaVersion":2,"rowCount":2,"source":"tools"}
+            {"entryID":"a","name":"duo-independent","installedVersion":"1"}
+            {"entryID":"b","name":"duo-independent","installedVersion":"2"}
+
+            """.utf8))
+        let snapshot = try response.finish(cli: legacy, peer: peer)
+        #expect(snapshot.packages.map(\.itemKey) == ["a", "b"])
+    }
 }

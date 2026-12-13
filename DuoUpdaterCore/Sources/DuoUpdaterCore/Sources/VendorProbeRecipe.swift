@@ -106,11 +106,13 @@ public struct VendorInstallSpec: Sendable {
         /// SHA-512, base64 — electron-builder's `sha512:` and most appcast-style
         /// feeds.
         case sha512Base64
+        /// SHA-512, hex. A missing or malformed digest leaves detection only.
+        case sha512Hex
         /// SHA-256, hex — HyperFrames' `latest.json` `sha256`.
         case sha256Hex
     }
 
-    /// The form of the digest `checksumPattern` captures. Ignored without one.
+    /// The form of the digest `checksumPattern` captures.
     public let checksumFormat: ChecksumFormat
 
     /// Extra HTTP headers sent when downloading the installer. Needed when the

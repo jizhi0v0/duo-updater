@@ -61,6 +61,7 @@ public enum AppRecipeIndex {
         co_palokaj_battery.set,
         co_zeit_hyper.set,
         com_1password_1password.set,
+        com_acerola_hagimi_monitor_direct.set,
         com_adguard_mac_adguard.set,
         com_adobe_lightroomCC.set,
         com_adobe_Photoshop.set,

@@ -599,6 +599,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Dropzone**](com-aptonic-Dropzone4.md) · `com.aptonic.Dropzone4`、`com.aptonic.Dropzone5` — S · 两个大版本的官网正式版与夜间安装包监控 · 2026-12-12
 - [x] [**Spokenly**](app-spokenly.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
 
+- [x] [**HagimiMonitor**](com-acerola-hagimi-monitor-direct.md) · `com.acerola.hagimi-monitor.direct` — S+G+C · Direct feed, signature checks and history. The original ID distinguishes early GitHub and App Store copies. · 2026-12-14
 - [x] [**Hammerspoon**](org-hammerspoon-Hammerspoon.md) · S+C · 官网 v1 正式版、结构化日志与夜间安装包监控 · 2026-12-10
 - [x] [**KeyCastr**](io-github-keycastr.md) · S+C · 官网正式版与夜间安装包监控 · 2026-12-10
 - [x] [**QLMarkdown**](org-sbarex-QLMarkdown.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10

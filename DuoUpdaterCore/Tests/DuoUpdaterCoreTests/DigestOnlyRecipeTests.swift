@@ -32,6 +32,18 @@ import Testing
             ["oneAnime_linux_1.4.7.AppImage", "oneAnime_macos_1.4.7-rc.1.dmg",
              "oneAnime_macos_1.4.7.dmg.sha256", "oneAnime_macos_1.4.7.dmg"],
         ],
+        "com.asterlink.app": [
+            ["asterlink-2.6.0+260-macos-arm64-test.zip", "asterlink-2.6.0+260-macos-x64-test.dmg",
+             "asterlink-2.6.0+260-macos-arm64.dmg", "asterlink-2.6.0+260-macos-arm64-test.dmg"],
+        ],
+        "com.zephyr.breeze": [
+            ["Breeze-macOS-v3.1.3-beta.dmg", "Breeze-macOS-v3.1.3.dmg.sha256",
+             "Breeze-macOS.dmg", "Breeze-macOS-v3.1.3.dmg"],
+        ],
+        "com.gstory.cinetry": [
+            ["Cinetry_0.8.6+50_windows.zip", "Cinetry_0.8.6+50_macos.dmg.sha256",
+             "Cinetry_0.8.5.2+49_macos.dmg", "Cinetry_0.8.6-beta+50_macos.dmg", "Cinetry_0.8.6+50_macos.dmg"],
+        ],
         "org.alacritty": [
             ["Alacritty-v0.17.0.dmg", "Alacritty-v0.17.0-rc2.dmg"],
             ["Alacritty-v0.16.1.dmg", "alacritty.1.gz", "Alacritty-v0.16.1-portable.exe"],
@@ -145,6 +157,9 @@ import Testing
             "app.openmouse.desktop": ["OpenMouse.dmg"],
             "com.example.kazumi": ["Kazumi_macos_2.5.0.dmg"],
             "com.example.oneanime": ["oneAnime_macos_1.4.7.dmg"],
+            "com.asterlink.app": ["asterlink-2.6.0+260-macos-arm64-test.dmg"],
+            "com.zephyr.breeze": ["Breeze-macOS-v3.1.3.dmg"],
+            "com.gstory.cinetry": ["Cinetry_0.8.6+50_macos.dmg"],
             "org.alacritty": ["Alacritty-v0.17.0.dmg", "Alacritty-v0.16.1.dmg"],
             "org.flameshot.Flameshot": ["Flameshot-14.0-macos-arm64.dmg", "Flameshot-13.3.0-artifact-macos-arm64.dmg"],
             "org.darktable": ["darktable-5.6.1-arm64.dmg", "darktable-5.2.1-arm64.dmg", "darktable-5.4.0-arm64.dmg"],

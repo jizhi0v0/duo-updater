@@ -678,11 +678,17 @@ extension UpdateResult {
             && app.buildVersion == rescanned.buildVersion
         let staleNoOffer = remote?.noOfferForInstalledVersion != nil
             && (!sameCopy || app.releaseChannel != rescanned.releaseChannel)
-        var carried = remote
+        // A local switch between GitHub tracks can change the release rule
+        // or leave no applicable rule. Never carry the old track’s offer or
+        // its notes across that switch. A cask preference alone is not one.
+        let switchedTrack = remote?.sourceName == "GitHub"
+            && (app.detectedReleaseChannel ?? .stable) != (rescanned.detectedReleaseChannel ?? .stable)
+        let stale = staleNoOffer || switchedTrack
+        var carried = stale ? nil : remote
         if !sameCopy { carried?.releaseChannel = nil }
         var row = UpdateResult(
-            app: rescanned, remote: staleNoOffer ? nil : carried, status: staleNoOffer ? .unknown : status,
-            provenChannel: proven ?? (sameCopy ? provenChannel : nil))
+            app: rescanned, remote: carried, status: stale ? .unknown : status,
+            provenChannel: proven ?? (sameCopy && !switchedTrack ? provenChannel : nil))
         // Also about the copy, so also only while it is unchanged. A new copy
         // is read again by the next check.
         row.installedLacksTeamIdentifier = sameCopy && installedLacksTeamIdentifier

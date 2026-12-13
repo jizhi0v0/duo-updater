@@ -373,6 +373,14 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Microsoft Freehand**](com-microsoft-freehand.md) · `com.microsoft.freehand` — G + C（Preview，用户允许时按发布摘要一键更新 arm64 DMG）· 2026-12-11
 - [x] [**Quiet**](com-s1dashu-quietmd.md) · `com.s1dashu.quietmd` — G + C（Stable，arm64 ZIP 原地更新）· 2026-12-01
 
+- [x] [**AutoWindow**](nl-carpefuturum-autowindow.md) · `nl.carpefuturum.autowindow` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Bar27**](com-attila-krb-Bar27.md) · `com.attila-krb.Bar27` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**ItsPaint**](com-joshlin-itspaint.md) · `com.joshlin.itspaint` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**SATF**](dev-tranminhkhoi-satf.md) · `dev.tranminhkhoi.satf` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Thrum**](studio-nazaroff-thrum.md) · `studio.nazaroff.thrum` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**TypeCue**](com-alexpo-typecue.md) · `com.alexpo.typecue` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**YummyOrange**](com-yummyorange-app.md) · `com.yummyorange.app` — G · Stable updates, installation and release notes · 2026-12-13
+
 - [x] [**OpenMouse Desktop**](app-openmouse-desktop.md) · `app.openmouse.desktop` — G + C（Stable，arm64 DMG，用户允许时按发布摘要一键更新）
 - [x] [**Cutter**](re-rizin-cutter.md) · `re.rizin.cutter` — G（Stable，ARM64 DMG，结构化日志）· 正式版和手装 RC 均跟踪正式版，只比较三段数字 · 受测 ad-hoc RC 需手动更新 · 2026-11-28
 - [x] [**Gray**](com-zenangst-gray.md) · `com.zenangst.Gray` — G（Stable，VM 实测一键 0.16.0 → 0.17.0，三项结构化日志）· 2026-11-28
@@ -541,6 +549,9 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**MangoDisk**](app-mangodisk-desktop.md) · `app.mangodisk.desktop` — G（正式版，通用 DMG，结构化日志）· 2026-12-10
 - [x] [**Kazumi**](com-example-kazumi.md) · G C · Stable releases, opt-in digest verification and structured notes · 2026-12-13
 - [x] [**oneAnime**](com-example-oneanime.md) · G C · Stable releases, opt-in digest verification and structured notes · 2026-12-13
+- [x] [**AsterLink (文析助手)**](com-asterlink-app.md) · G C · GitHub releases, opt-in digest updates and structured notes · 2026-12-14
+- [x] [**Breeze**](com-zephyr-breeze.md) · G C · GitHub releases, opt-in digest updates and structured notes · 2026-12-14
+- [x] [**Cinetry**](com-gstory-cinetry.md) · G C · GitHub releases, opt-in digest updates and structured notes · 2026-12-14
 
 ## Changelog-only (detection via Sparkle or Homebrew)
 
@@ -621,6 +632,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Dropzone**](com-aptonic-Dropzone4.md) · `com.aptonic.Dropzone4`、`com.aptonic.Dropzone5` — S · 两个大版本的官网正式版与夜间安装包监控 · 2026-12-12
 - [x] [**Spokenly**](app-spokenly.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10
 
+- [x] [**HagimiMonitor**](com-acerola-hagimi-monitor-direct.md) · `com.acerola.hagimi-monitor.direct` — S+G+C · Direct feed, signature checks and history. The original ID distinguishes early GitHub and App Store copies. · 2026-12-14
 - [x] [**Hammerspoon**](org-hammerspoon-Hammerspoon.md) · S+C · 官网 v1 正式版、结构化日志与夜间安装包监控 · 2026-12-10
 - [x] [**KeyCastr**](io-github-keycastr.md) · S+C · 官网正式版与夜间安装包监控 · 2026-12-10
 - [x] [**QLMarkdown**](org-sbarex-QLMarkdown.md) · S · 官网正式版与夜间安装包监控 · 2026-12-10

@@ -155,9 +155,112 @@ struct OneClickGateTests {
         #expect(Set(OneClickGateRegistry.gates.map(\.bundleID))
             == ["com.runningwithcrayons.Alfred", "org.musescore.MuseScore", "com.axosoft.gitkraken", "ai.memoh.desktop", "io.hoppscotch.desktop",
                 "co.zeit.hyper", "com.bilingify.readest", "io.masscode.app", "netdcy.FlowVision", "org.ferdium.ferdium-app", "io.museeks.app", "com.rambox",
+                "com.zephyr.breeze", "com.gstory.cinetry",
                 "com.mucommander.muCommander", "com.bitwarden.desktop", "net.xmind.vana.app", "studio.fireball.OneSwitch",
                 "com.panic.Transmit", "com.jinghaoshe.qspace.pro", "com.github.wox", "com.alibaba.DingTalkMac",
                 "com.syntevo.smartgit", "org.godotengine.godot", "party.mihomo.app"])
+    }
+
+    @Test(arguments: [
+        ("com.zephyr.breeze", "2.12.7", "3.1.3", true),
+        ("com.zephyr.breeze", "3.1.2", "3.1.3", false),
+        ("com.gstory.cinetry", "0.8.5.2", "0.8.6", true),
+        ("com.gstory.cinetry", "0.8.5", "0.8.6", false),
+    ])
+    func githubUpdateRespectsManualMigrationsAndPreviewTracks(
+        bundleID: String, installed: String, latest: String, withheld: Bool
+    ) {
+        let update = RemoteVersion(
+            shortVersion: latest, version: nil,
+            downloadURL: URL(string: "https://example.invalid/App.dmg"), sourceName: "GitHub",
+            vendorInstallerKind: .dmg, expectedSHA256: String(repeating: "a", count: 64),
+            installTrust: .publishedDigestOnly)
+        let copy = app(bundleID, installed)
+        let refusal = OneClickGateRegistry.withholding(copy, offering: update)
+        #expect((refusal != nil) == withheld)
+        let result = UpdateResult(app: copy, remote: update, status: .updateAvailable(latest: latest))
+        for enabled in [true, false] {
+            let settings = UpdateSettings(
+                appStoreUpdateStrategy: .full, vendorInstallPolicy: .alwaysOverwrite,
+                allowsDigestOnlyInstalls: enabled)
+            let note = UpdatePolicy.digestOnlyOffer(result, settings: settings)
+            #expect(note == (withheld ? nil : (enabled ? .offered : .turnedOff)))
+        }
+    }
+
+    @Test(arguments: [
+        ("com.zephyr.breeze", "3.1.2", "3.1.3", "breeze-project-org/Breeze/releases/tag/v3.1.3"),
+        ("com.asterlink.app", "2.4.5", "2.6.0", "z7786/wenxi/releases/tag/v2.6.0%2B260"),
+        ("com.gstory.cinetry", "0.0.4", "0.8.6", "gstory0404/Cinetry/releases/tag/0.8.6"),
+    ])
+    func deferredUpdateLinksToItsGitHubRelease(
+        bundleID: String, installed: String, latest: String, path: String
+    ) {
+        func page(_ url: String) -> URL? {
+            let update = RemoteVersion(
+                shortVersion: latest, version: nil, downloadURL: nil,
+                pageURL: URL(string: url), sourceName: "GitHub")
+            let result = UpdateResult(
+                app: app(bundleID, installed), remote: update, status: .updateAvailable(latest: latest))
+            return UpdatePolicy.releasePageForDeferral(result)
+        }
+        let release = "https://github.com/" + path
+        #expect(page(release)?.absoluteString == release)
+        #expect(page("https://example.invalid/" + path) == nil)
+        #expect(page("http://github.com/" + path) == nil)
+    }
+
+    @Test func cinetryDefersToItsMacUpdaterFromTheVersionThatShippedIt() {
+        let id = "com.gstory.cinetry"
+        #expect(com_gstory_cinetry.needsReleasePage(app(id, "0.7.6")))
+        #expect(!com_gstory_cinetry.needsReleasePage(app(id, "0.7.7")))
+        #expect(!com_gstory_cinetry.needsReleasePage(app(id, "0.8.5")))
+    }
+
+    @Test func breezeMigrationKeepsItsBackupInstructions() {
+        let update = RemoteVersion(
+            shortVersion: "3.1.3", version: nil, downloadURL: nil,
+            pageURL: URL(string: "https://github.com/breeze-project-org/Breeze/releases/tag/v3.1.3"),
+            sourceName: "GitHub")
+        let result = UpdateResult(
+            app: app("com.zephyr.breeze", "2.12.7"), remote: update, status: .updateAvailable(latest: "3.1.3"))
+        let gate = OneClickGateRegistry.withholding(result.app, offering: update)
+        #expect(gate?.reason.contains("back up") == true)
+        #expect(OneClickGateRegistry.versionWarning(for: result.app, offering: update) == gate?.reason)
+        #expect(OneClickGateRegistry.versionWarning(for: app("com.zephyr.breeze", "3.1.2"), offering: update) == nil)
+        #expect(result.nativeUpdaterRequirementReason == nil)
+        #expect(UpdatePolicy.releasePageForDeferral(result) == nil)
+    }
+
+    @Test func aReplacedBundleMustStillMeetItsInstalledVersionGate() throws {
+        let path = try bundle(nil)
+        let copy = app("com.zephyr.breeze", "3.1.2", at: path)
+        let update = RemoteVersion(
+            shortVersion: "3.1.3", version: nil, downloadURL: nil, sourceName: "GitHub")
+        let plist = path.appendingPathComponent("Contents/Info.plist")
+        func replace(with version: String) throws {
+            let data = try PropertyListSerialization.data(
+                fromPropertyList: ["CFBundleShortVersionString": version], format: .binary, options: 0)
+            try data.write(to: plist, options: .atomic)
+        }
+        try replace(with: "3.1.2")
+        #expect(OneClickGateRegistry.mutablePathRefusal(for: copy, offering: update) == nil)
+        try replace(with: "2.12.7")
+        #expect(OneClickGateRegistry.mutablePathRefusal(for: copy, offering: update) != nil)
+        try FileManager.default.removeItem(at: plist)
+        #expect(OneClickGateRegistry.mutablePathRefusal(for: copy, offering: update) != nil)
+    }
+
+    @Test func cinetryPreviewsDoNotUseTheGitHubStableChannel() {
+        let id = "com.gstory.cinetry"
+        func channel(_ id: String, _ version: String) -> ReleaseChannel {
+            ReleaseChannel.detect(name: "Cinetry", bundleID: id, keystoneChannel: nil, version: version)
+        }
+        #expect(channel(id, "0.8.5") == .stable)
+        #expect(channel(id, "0.8.5.2") == .preview)
+        #expect(channel("com.example.other", "0.8.5.2") == .stable)
+        #expect(ChangelogRecipeRegistry.recipe(forBundleID: id, channel: .preview) == nil)
+        #expect(ChangelogRecipeRegistry.recipe(forBundleID: id, channel: .stable) != nil)
     }
 
     @Test func woxPortableDataKeepsOneClickOffEvenWhenItAppearsDuringDownload() throws {

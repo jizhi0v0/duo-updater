@@ -74,20 +74,6 @@ struct ScanRowAssemblyTests {
         #expect(stable.remote?.shortVersion == "0.8.6")
     }
 
-    @Test func breezeManualDownloadExplainsTheBackupRequirementOnlyBeforeMigration() throws {
-        let page = try #require(URL(string: "https://github.com/breeze-project-org/Breeze/releases/tag/v3.1.3"))
-        func hint(_ version: String) -> String {
-            let app = InstalledApp(
-                name: "Breeze", bundleID: "com.zephyr.breeze", shortVersion: version, buildVersion: "2226",
-                path: URL(fileURLWithPath: "/Applications/Breeze.app"), isMASApp: false, sparkleFeedURL: nil)
-            let row = UpdateResult(
-                app: app, remote: remote("3.1.3", channel: .stable), status: .updateAvailable(latest: "3.1.3"))
-            return detectionOnlyHelp(.openPage(page), result: row)
-        }
-        #expect(hint("2.12.7").contains("back up your Breeze data"))
-        #expect(!hint("3.1.2").contains("back up your Breeze data"))
-    }
-
     // MARK: unchecked rows
 
     /// Cold start and the ignored-rows path both build rows for copies nothing

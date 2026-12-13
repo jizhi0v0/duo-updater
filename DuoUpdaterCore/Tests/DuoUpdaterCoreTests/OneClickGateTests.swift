@@ -226,6 +226,8 @@ struct OneClickGateTests {
             app: app("com.zephyr.breeze", "2.12.7"), remote: update, status: .updateAvailable(latest: "3.1.3"))
         let gate = OneClickGateRegistry.withholding(result.app, offering: update)
         #expect(gate?.reason.contains("back up") == true)
+        #expect(OneClickGateRegistry.versionWarning(for: result.app, offering: update) == gate?.reason)
+        #expect(OneClickGateRegistry.versionWarning(for: app("com.zephyr.breeze", "3.1.2"), offering: update) == nil)
         #expect(result.nativeUpdaterRequirementReason == nil)
         #expect(UpdatePolicy.releasePageForDeferral(result) == nil)
     }

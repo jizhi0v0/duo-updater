@@ -153,6 +153,7 @@ public enum AppRecipeIndex {
         com_etiennelescot_openscreen.set,
         com_eusoft_eudic.set,
         com_eusoft_ting_en.set,
+        com_eusoft_ting_fr.set,
         com_exafunction_windsurf.set,
         com_example_kazumi.set,
         com_example_oneanime.set,

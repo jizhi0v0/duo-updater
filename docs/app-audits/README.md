@@ -590,6 +590,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Kimi Code**](com-kimi-code-desktop.md) · `com.kimi.code.desktop` — C（`versionFromTemplate`：每版一个不带版本号的 `changelog.en.md`）· 检测与 zip 一键走 ElectronManifestSource · canary 在私有 GitHub 仓库，不接 · 2026-09-18
 - [x] [**新浪财经**](com-sina-stock-desktop.md) · `com.sina.stock.desktop` — C · Grouped release notes and the embedded Electron feed · 2026-12-14
 - [x] [**每日英语听力**](com-eusoft-ting-en.md) · `com.eusoft.ting.en` — C · Electron 清单、分节日志和 ZIP · 2026-12-12
+- [x] [**每日法语听力**](com-eusoft-ting-fr.md) · `com.eusoft.ting.fr` — C · Stable ZIP and grouped release notes · 2026-12-14
 - [x] [**Qoder CN**](com-qodercn-app.md) · `com.qodercn.app` — C · 检测与 zip 一键走 ElectronManifestSource（`static.qoder.com.cn` 的 `latest-mac.yml`）· 与 `com.qoder.app` 是两个产品：bundle id、Team（`9DFNGU9AK5`）、说明页都分开 · 真包 0.3.4 解包验证 ✓ · 2026-09-22
 - [x] [**Capy**](ai-capy-desktop.md) · `ai.capy.desktop` + `ai.capy.desktop.nightly` — C（stable）· 检测与 zip 一键走 ElectronManifestSource，两个渠道各自的 `latest-mac.yml`（`/stable/`、`/nightly/`）· 真包 0.4.3 / nightly .226 挂载 + zip 解包验证 ✓（Team `9YWUN5FK23`）· 2026-10-04
 - [x] [**Shift**](app-shift.md) · `app.shift` / `app.shift.nightly` — C（Release Please `CHANGELOG.md`）· 2 channels（独立 bundle id）· 检测与 zip 一键走 ElectronManifestSource · Nightly 端到端 ✓ · 2026-10-04

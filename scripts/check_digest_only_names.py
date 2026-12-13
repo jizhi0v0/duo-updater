@@ -36,6 +36,7 @@ MARKER = "only ad-hoc signed"
 ALIASES: dict[str, str] = {
     "nextalone/nagram-qt": "Nagram Desktop",
     "openmouse-project/desktop": "OpenMouse Desktop",
+    "z7786/wenxi": "AsterLink",
 }
 # repository names that are ordinary words in the translations ("app")
 GENERIC = {"app"}

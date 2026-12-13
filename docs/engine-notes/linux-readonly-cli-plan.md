@@ -1,8 +1,29 @@
-# Linux VPS 只读更新检测计划
+# Remote Beta · Linux 只读更新检测计划
 
-首个交付物是独立运行的 Rust 命令行程序 `duo`。在 Ubuntu 或 Debian 上，普通用户可以列出已安装的 deb 包，再查看当前设备的 APT 索引选出的更高候选版本。首版已为 6 种 Linux 架构提供独立静态 musl 产物。本阶段提供本机查询，接下来先打通 Mac 到远端的 SSH 查询，随后再接工作台。
+更新于 2026-12-13。Remote 已随 [Duo Updater 0.5.46（178）稳定版](https://github.com/jizhi0v0/duo-updater/releases/tag/v0.5.46) 发布，功能保留 **Beta** 标记。稳定版支持 Debian 和 Ubuntu 的 APT。开发分支在 D2 多来源协议上增加了 D3 的 Fedora/DNF5 支持，尚未发布。
 
-## 命令与数据契约
+## 当前范围与进度
+
+| 阶段 | 状态 | 交付范围 |
+| --- | --- | --- |
+| A–C2 | 已交付 | Rust CLI、SSH 只读查询、App 内置构建、两台 Mac 并存 |
+| C3 | 已交付 | 同账户共享有效快照、按主机启用后台更新检查 |
+| D1 | 已交付 | 工作台按包管理器分组、按主机筛选、远端过滤自动安装包 |
+| D2 | 已实现，未发布 | 来源发现、按来源查询和隔离失败，兼容现有 APT 客户端 |
+| D3 | 已实现，未发布 | Fedora 43 的 DNF5 清单和离线候选查询 |
+| E | 暂缓 | 远端系统包写操作需要独立提案与授权评审 |
+
+- **只读边界。** 读取主机已有索引，展示候选版本。不刷新系统索引，不安装、升级或删除系统包。可写入 Duo 自己的查询缓存。独立 CLI 默认查询全部包，工作台只展示手动安装包，二者的统计不能直接比较。
+- **主机管理。** 在「设置 → 远程主机」配置 SSH、测试连接、查看 CLI 状态。用户确认后才同步到 `~/.local/share/duo/builds/<ELF SHA-256>/duo`。移除主机默认只删除本机连接，可另选删除已验证的远端 CLI。其他摘要目录保留。见[主机设置](../../App/Sources/Settings/RemoteHostsSettingsPage.swift)。
+- **工作台。** 开发分支按来源分组展示 APT 和 DNF。仅在同一分组包含多台主机的软件包时显示主机名。搜索不改变分组的主机标识，筛选单台主机后省略。主机筛选只影响展示。Remote 搜索框旁的刷新按钮会检查所有已配置的远程主机，不触发本机检查。全局手动检查查询所有已配置主机的 `list` 和 `check`，后台只对启用后台检查的主机执行 `check`。见[工作台模型](../../App/Sources/RemoteLinuxWorkbench.swift)。
+
+## 0.5.46 发布验收
+
+- [发布 PR #2512](https://github.com/jizhi0v0/duo-updater/pull/2512) 合入 Linux CLI 0.3.0。签名 App 的[清单](../../App/LinuxCLI/manifest.json)绑定六份归档，归档来自[六架构 CI](https://github.com/jizhi0v0/duo-updater/actions/runs/49097336134) 的构建 `570b65e83`。已逐项验证架构、构建标识和摘要，并核对公证后 ZIP 内的资源。
+- DMIT Ubuntu x86_64 上显式同步该构建后，Mac CLI 的 `remote check` 返回 124 条候选，索引完整，未解析包为 0。这是当次全量查询结果。下文 12 月 8 日的数量与版本仅记录当时的验收环境。
+- 回归覆盖同摘要并发同步、目标被替换、索引过期证据矛盾，以及 APT 两个工具使用相同或冲突的索引路径。查询中切换配置即使文件列表不变也应拒收结果，避免误报「未发现更新」。
+
+## APT 命令与数据契约
 
 沿用仓库 [Mac CLI 的 list/check 语义和 JSON 入口](../../CLI/Sources/DuoKit/Check.swift)。Linux 的两个命令均离线执行，继承设备的 APT 软件源、架构、pin 和本地目录配置。普通输出面向终端用户，`--json` 供自动化使用。
 
@@ -20,7 +41,7 @@
 3. **解释索引与候选。** 以当前启用的源和索引目标对应本机缓存，读取对应 InRelease 或 Release 元数据，区分缺失、部分可用与已知过期；单独存在 dpkg status 也可能返回与安装版本相等的候选。不要仅按目录中最新文件的时间代表整机，或自行设定统一过期天数。APT 的候选选择和升级求解是两个步骤；分阶段推送时更高候选可能暂缓安装，CLI 只承诺报告候选。[有效期检查](https://github.com/Debian/apt/blob/3.0.3/apt-pkg/acquire-item.cc#L1780-L1791) · [分阶段策略开关](https://github.com/Debian/apt/blob/2.8.2/apt-pkg/policy.cc#L291-L325) · [升级求解](https://github.com/Debian/apt/blob/2.8.2/apt-pkg/upgrade.cc#L39-L64)
 4. **守住离线只读契约。** 直接执行系统查询工具；不调用 sudo、update、upgrade、安装命令或后台服务。apt-cache 在缓存失效且目录可写时可能生成二进制缓存，实施时验证用空的 Dir::Cache::pkgcache 和 Dir::Cache::srcpkgcache 禁用落盘生成，保留系统配置对候选版本的影响。对普通用户及有写权限的调用者都验证系统包状态和索引目录没有变化。[APT 缓存构建](https://github.com/Debian/apt/blob/2.8.2/apt-pkg/pkgcachegen.cc#L1737-L1808)
 
-## 首版交付与验收
+## 首版交付与验收（历史记录）
 
 截至 2026-12-08，`duo 0.1.0` 已在 `plan/linux-readonly-cli` 的提交 `e58ae892e` 完成 Runner 验收。六个作业共通过 26 个架构与发行版组合。每个作业用随后打包上传的同一份 ELF 执行 `list/check`，压缩包保留文件执行权限。产物见 [GitHub Actions](https://github.com/jizhi0v0/duo-updater/actions/runs/48030599976)，各架构对应文件名见 [下载说明](../../LinuxCLI/README.md#standalone-downloads)。
 
@@ -36,12 +57,6 @@
 - 容器验收覆盖 APT 2.x 和 3.x。场景包括 hold、同名多架构、`Architecture: all`、pin 到旧版、同一候选版本的多个来源、索引缺失或过期，以及查询期间输入变化。普通用户在断网和只读挂载下完成两个命令，另在可写环境比较前后的包数据库、索引和缓存。
 - 早期同架构产物已在 DMIT Ubuntu 24.04 x86_64 上核对普通用户和 root 的只读行为。575 条 dpkg 记录中有 568 个已安装包和 7 个 config-files，当时有 18 份本地索引和 0 个更新候选。Git、Certbot 和 Tailscale 的本机候选及来源与 APT 一致，普通用户运行 `list` 约 0.08 秒，`check` 约 2.21 秒。
 - 本次 Runner 的六份产物已下载并核对格式。2026-12-08，最新 CI 的 x86_64 产物在 DMIT 上通过普通用户权限与 Mac SSH 的复验。ARM64 的当前证据来自原生 Runner 容器。
-
-## 下一阶段
-
-1. 从上述 CI 下载 x86_64 产物，在 DMIT 用现有索引复验 `list/check --json`，核对候选和仓库证据。
-2. 打通 Mac 到远端的只读查询。SSH 获取 `uname -m`，选择对应的 `duo` 产物并调用两个命令。解析 schema、包记录和 summary，分别处理有更新、完整检查下的零更新、检查不完整和命令失败。
-3. 远程命令契约验证后接入 Mac 工作台。通知和独立二进制检测沿用后续阶段的范围。
 
 ## 长期接入方案（设计提案，2026-12-08）
 
@@ -111,7 +126,7 @@ VPS 按 ELF 摘要复用托管构建，支持缓存的构建也在同一 SSH 账
 
 - **共享条件。** 将查询快照放在 VPS 的 SSH 账户私有目录中。账户仅有查询所需的读取权限时，仍可现场执行 `list` 和 `check`。缓存目录无法创建或写入时，直接返回本次查询结果。同账户的两个客户端在包管理后端、操作（`list` 或 `check`）、查询语义、输出 schema 和有效查询输入都一致时，可共享同一份快照。首版仅在同一 ELF 摘要下共享。跨构建复用需明确验证候选选择、包身份、完整性语义和输出兼容性，再允许这些构建共享缓存。相同 schema 只说明响应可解析，修复查询逻辑的构建仍可能得出不同结果。每个客户端继续按自己的清单校验并启动对应的 ELF。
 - **并发与失效。** 同一缓存键的并发请求共用一次计算，完成后等待者复用完整结果。查询输入变化时重新计算。APT 的 `list` 依赖有效配置和 dpkg 状态，`check` 还依赖索引、软件源和 pin。复用 `check` 现有的查询前后状态核对逻辑作为起点，补齐缓存命中所需的有效配置和输入校验。仓库跨过 `Valid-Until` 时，即使文件未变也要重新计算过期状态。只发布成功生成的完整响应，其中可包含明确标记为不完整的 APT 检查。输入在查询过程中变化、执行失败或取消时，保留客户端上次成功结果及其时间。
-- **检查频率。** Remote 的自动 **Updates** 检查沿用本机 CLI 使用的 App「检查频率」和后台调度。App 运行期间，每个到期周期通过 SSH 为已配置设备发起只读 `check`，工作台关闭时也适用。将现有 Remote 模型的生命周期提升到 App，后台检查与工作台共用设备配置、并发限制和结果。「仅在我检查时」停用远端自动检查，手动 **Refresh** 和按需读取 **Installed** 继续使用现有入口。远端查询独立完成，本机 CLI 按原有条件结束本轮检查。缺失 ELF 时保留现有的显式同步确认。[本机后台调度](../../App/Sources/AppListModel.swift) · [CLI 后台检查](../../App/Sources/CLIToolsModel.swift)
+- **检查频率。** Remote 的自动 **Updates** 检查沿用本机 CLI 使用的 App「检查频率」和后台调度。App 运行期间，每个到期周期通过 SSH 为启用后台检查的设备发起只读 `check`，工作台关闭时也适用。将现有 Remote 模型的生命周期提升到 App，后台检查与工作台共用设备配置、并发限制和结果。「仅在我检查时」停用远端自动检查，仍可执行全局手动检查。远端查询独立完成，本机 CLI 按原有条件结束本轮检查。缺失 ELF 时保留现有的显式同步确认。[本机后台调度](../../App/Sources/AppListModel.swift) · [CLI 后台检查](../../App/Sources/CLIToolsModel.swift)
 - **更新传播。** 检查频率决定 Mac 何时发起 SSH 请求。VPS 仍按包状态、配置和索引有效期判断缓存是否可复用。VPS 状态改变后，客户端在相应操作下一次成功查询时取得新快照。`check` 命中缓存时保留原始 `checkedAt`，工作台继续区分查询发生时间和本机收到结果的时间。优先验证 VPS 端查询去重。若重复传输全量结果成为主要成本，再加入快照标识与条件读取，客户端缺少基线时获取全量。实时通知需要独立的长连接或推送机制，另行评估。
 
 ### 代码复用与第二种包管理器
@@ -154,28 +169,32 @@ E 的系统包写权限和提权代理需另行评审。授予读取权限的旧
 
 ## D. Remote 分组与第二个查询后端
 
-### 接手基线
-
-`121dab278` 已交付顶层 Remote 页签、逐主机查询、显式同步托管 ELF 和 APT 快照缓存。D1 已在此基础上交付。后台只执行手动安装范围的 `check`，不执行 `list`。
-
 ### D1 · 用现有 APT 数据交付分组（已完成）
 
 - 工作台的 **Remote** 页签默认显示全部主机的 **APT** 分组，也可筛选单台主机。从 Linux CLI 0.3.0 起，工作台请求 `--manual-only`，由远端在检查和传输前排除自动安装包。列表、搜索和统计都只覆盖手动安装包。标记读取失败时按查询失败处理。独立 CLI 默认保留全量查询。已安装版本和可用更新同列显示，多主机时行标明主机，跨主机同名包各自保留。列表支持搜索，并将可更新条目排在前面。同一轮或较新的 `check` 快照可补充清单中尚未出现的候选。
-- 主机添加、SSH 配置、主机身份验证和显式同步集中在主机配置。手动刷新对范围内的每台主机复用一次 SSH 认证和握手，并行查询 `list` 与 `check`，每项完成后独立发布。
+- 主机添加、SSH 配置、主机身份验证和显式同步集中在主机配置。全局手动检查对每台已配置主机复用一次 SSH 认证和握手，并行查询 `list` 与 `check`，每项完成后独立发布。
 - 查询失败或取消时保留对应操作最近一次成功的结果。只有当前范围内各主机最近的有效检查结果均完整、候选总数为零时，才显示「未发现更新」。操作步骤见 [Linux CLI 说明](../../LinuxCLI/README.md)。
-- 2026-12-08 的本机与 Mac mini 工作台验收覆盖双 SSH 主机、同名包独立显示、更新优先、搜索、主机筛选和按范围刷新。专项探针验证单主机失败时另一台仍能完成、取消后保留快照，以及 `MaxSessions=1` 下连续 12 次刷新均返回两项结果。
+- 2026-12-08 的本机与 Mac mini 工作台验收覆盖双 SSH 主机、同名包独立显示、更新优先、搜索、主机筛选和当时的按范围刷新。专项探针验证单主机失败时另一台仍能完成、取消后保留快照，以及 `MaxSessions=1` 下连续 12 次刷新均返回两项结果。
 
-### D2 · 由远端报告查询来源
+### D2 · 由远端报告查询来源（已实现，未发布）
 
-- 在 [`LinuxPackageProtocol.swift`](../../DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/LinuxPackageProtocol.swift) 和 [`LinuxCLI/src/main.rs`](../../LinuxCLI/src/main.rs) 约定带版本的来源目录。远端 CLI 报告当前账户下已探测且受支持的来源、稳定的来源 ID、用于展示的分组、各操作及其 schema。Mac 按分组汇总，主机仍是认证、刷新和错误隔离的单位。
-- 新查询按来源定向，例如 `list|check --source <id> --json --schema 2`。响应注明来源和操作。工作台行键使用设备 UUID、来源 ID 和来源内的条目 ID，快照按设备、来源、操作保存并绑定经过验证的 SSH 主机密钥和账户。各来源负责识别条目、比较版本和选择候选，共享协议只表达名称、已安装版本、候选版本和检查完整性等可共用的语义。APT 的 pin、Release 和索引证据留在 APT 格式中。
-- Swift 客户端先支持旧 APT 和新来源目录。保留握手 v1、明确识别的 0.1.0，以及 APT 无来源选择器的命令和 schema 1。按来源公布 `list` 和 `check` 能力，只支持 `list` 的来源仍可显示清单。手动刷新复用一条认证连接并逐项发布，来源或操作失败时只影响对应结果。继续保留远端 `checkedAt` 和本机 `receivedAt`。
-- [`cache.rs`](../../LinuxCLI/src/cache.rs) 继续执行 APT 输入指纹和过期规则。多来源的缓存区分 ELF、来源、操作和 schema，只有能够可靠核验本机查询输入和有效期的来源才复用快照。
+Linux CLI 0.4.0 保留握手 v1、无选择器的 APT schema 1 和 0.1.0 识别路径。新增的 `directory` v1 按来源提供稳定 ID、分组和各操作支持的 schema。D2 验收时的真实来源只有 APT。Mac 使用 `list|check --source apt --json --schema 2`，检验来源、操作、条数和检查摘要。只有旧端缺少目录字段时才使用旧协议。详见 [CLI 契约](../../LinuxCLI/README.md#capability-negotiation)。
 
-### D3 · 在 Fedora/DNF5 上验证第二个来源
+工作台按分组展示，行键包含设备 UUID、来源 ID 和来源内条目 ID。主机密钥和账户绑定到同一认证连接。各来源独立保存清单和检查结果，失败或取消时保留最近成功快照。后台只请求支持检查的来源。APT 缓存按构建、来源、schema、操作和手动安装范围隔离，沿用输入指纹与有效期校验。
 
-- [`RemoteLinuxClient.selectedBuild`](../../DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/RemoteLinuxClient.swift) 目前把 `dpkg --print-architecture` 作为 ABI 探测的一部分。将启动探测与包管理器分开。先使用经过实机验证的 Linux 用户态架构证据匹配签名清单中的 ELF，保留现有受支持的 64 位内核配 32 位用户态组合，再由启动后的 CLI 探测来源。显式同步仍绑定主机身份、账户和构建摘要。
-- 先在真实 Fedora 上采集已装 RPM、本地仓库缓存的候选和缓存缺失样本，据此提取 APT、DNF 共用的最小查询入口。DNF 保留 RPM epoch、release 和架构，同名同架构的并存版本各有条目 ID。以普通用户离线对照系统工具，确认查询前后的包数据库及系统包管理器缓存一致。指向受支持 DNF 实现的 `yum` 归同一来源。经典 Yum 和 DNF4 按自己的实测结果分别声明支持。[Red Hat 的 Yum 兼容说明](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/managing_software_with_the_dnf_tool/con_software-management-tools-in-red-hat-enterprise-linux-9_managing-software-with-the-dnf-tool)
-- Rust 写端和 Swift 读端共用样本。放行至少覆盖真实 Debian/APT 与 Fedora/DNF5、同主机多来源、跨主机同名条目、仅支持 `list`、无共同 schema、截断、一个查询失败时另一项照常发布，以及后台只检查更新。以窄侧栏和搜索验证分组、主机标识与键盘选择。
+2026-12-13 验证记录：
+
+- [六架构 CI](https://github.com/jizhi0v0/duo-updater/actions/runs/49103656396) 通过。App 归档采用 `cfeb38f79` 产物，逐项核对 ELF 架构、版本、构建标识、长度和 SHA-256。Rust 与 Swift 共用新旧样本，覆盖错误来源、目录损坏、无共同 schema、整行截断和索引不完整。
+- 两个 Debian 12 容器的真实 dpkg/APT 数据上，0.3.0 与 0.4.0 的手动安装范围均为每台 2 个包、0 个候选，索引完整。另用隔离的多架构和 pin 数据对照，均得到 3 个手动安装包，唯一候选为 `duo-shared` 的 `1:2.0-3`，查询前后输入一致。
+- 在 Mac 上用工作台模型和键盘选择逻辑连接上述两个 SSH 端点（`MaxSessions=1`），验证刷新时切换筛选、搜索、同名包选择及取消。另在同一 SSH 主机加入只支持清单的测试来源，第二轮截断其清单，旧结果与时间保留，APT 检查独立完成。命中缓存时 `checkedAt` 不变、`receivedAt` 更新。命令记录显示后台仅握手并查询 APT 更新。此次未做完整窗口交互或发布签名验收。
+
+### D3 · 在 Fedora/DNF5 上验证第二个来源（已实现，未发布）
+
+- SSH 启动探测结合内核、用户态位数与 `/bin/sh` 的 ELF 类别、字节序和机器类型选择构建。ARM 32 位另查硬浮点标记。同步仍校验主机、账户和构建摘要。Debian 32 位 x86 与 armhf 镜像的 shell 头部用于核对 64 位内核配 32 位用户态的选择逻辑。
+- Fedora 使用 `dnf5`，不重复注册 `dnf` 和 `yum` 别名。未接入 DNF4 和经典 Yum。Linux CLI 0.5.0 用私有临时根目录读取 RPM 数据库副本和 DNF 状态。工作台按用户安装范围查询。名称、架构、含 epoch 与 release 的版本共同区分并存实例。候选由 DNF5 选择，架构无法配对时保留其他候选并标记检查不完整。见 [CLI 说明](../../LinuxCLI/README.md#fedora-and-dnf5)。
+- Fedora 43 x86_64 隔离容器中，普通用户断网对照 DNF5 查询，已装 213 个包、16 个候选，手动范围 24 个包、4 个候选。仅有账户缓存时仍能查询，显式过期后标为不完整，缺缓存时失败。核对了 RPM 数据库和辅助文件、DNF 状态及已有缓存的摘要。另在可写的纯净 Fedora 镜像验证排除规则不会隐藏已安装条目。
+- 2026-12-13 在 DigitalOcean Fedora 45 x86_64 VPS（DNF5 5.4.8.0）上以 root 经公网 SSH 同步 Linux CLI 0.5.0（构建 `139ecf93d`）。Mac CLI 全量查询得到 455 个包、53 个更新候选。直接调用远端 CLI 的 `--manual-only` 得到 70 个包、8 个候选。两次检查均完整，包标识与候选版本逐项匹配在数据库和缓存副本上执行的 DNF5 离线查询。查询前后 RPM、DNF 状态和缓存共 43 个文件的路径与 SHA-256 一致，未执行系统升级。
+- 同一 VPS 的 `droplet-agent` 元数据过期后，构建 `3cd667b9e` 的手动范围查询仍返回 8 个候选，标记检查不完整，并在 `dnf5.staleRepositories` 中返回该仓库 ID。检查前后数据库与缓存摘要一致。工作台分组和主机诊断共用说明，架构不匹配时显示 `dnf5.unmatchedPackages` 中的包名。
+- 双 SSH 端点验收使用 Debian 12 和 Fedora 43，后者另放入 Debian 的 APT 工具、数据库和索引以验证同机多来源。通过工作台模型切换主机、搜索和键盘选择。238 pt 离屏侧栏样本中三条同名 `openssh-server` 可按分组与主机区分。隐藏 DNF 仓库元数据后，该来源保留历史快照，同机 APT 仍可完成后台检查。未做完整窗口交互、签名发布或物理 Fedora 主机验收。
 
 远端 Homebrew 和手装工具各自接入已经验证的发现方式和版本来源后，即可复用同一套分组。D 的交付范围为已安装清单和可用更新检查。

@@ -154,14 +154,16 @@ struct LinuxPackageProtocolTests {
         let digest = String(repeating: "a", count: 64)
         try """
             {"manifestVersion":1,"builds":[{"abi":"i686","version":"1","build":"fixture","channel":"test",
-            "size":1,"sha256":"\(digest)","archive":"duo-linux-i686.tar.gz"}]}
+            "size":1,"sha256":"\(digest)","archive":"duo-linux-i686.tar.gz"},
+            {"abi":"armv7","version":"1","build":"fixture","channel":"test",
+            "size":1,"sha256":"\(String(repeating: "b", count: 64))","archive":"duo-linux-armv7.tar.gz"}]}
             """.write(to: url, atomically: true, encoding: .utf8)
         let manifest = try LinuxCLIManifest(contentsOf: url)
         func output(bits: Int, paths: Bool, overrides: String = "") async throws -> Data {
             let script = """
                 uname() { echo 'Linux x86_64'; }
                 getconf() { echo \(bits); }
-                dpkg() { echo i386; }
+                od() { echo 127 69 76 70 1 1 1 0 0 0 0 0 0 0 0 0 3 0 3 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0; }
                 stat() { echo 'No such file or directory'; return 1; }
                 command() { echo /usr/bin/apt; }
                 timeout() { echo "STATUS='/var/lib/dpkg/status'"; echo "LISTS='/var/lib/apt/lists/'"; }
@@ -179,10 +181,21 @@ struct LinuxPackageProtocolTests {
         #expect(try probe.selectedBuild().abi == "i686")
         #expect(probe.verification == "missing\n")
         #expect(probe.paths?.binary == "/usr/bin/apt")
+        // Debian armhf /bin/sh on a 64-bit kernel, then the same ELF marked soft-float.
+        func arm(_ flags: Int) async throws -> Probe {
+            try await Probe(output(bits: 32, paths: false, overrides: """
+                uname() { echo 'Linux aarch64'; }
+                od() { echo 127 69 76 70 1 1 1 0 0 0 0 0 0 0 0 0 3 0 40 0 1 0 0 0 241 33 0 0 52 0 0 0 164 2 2 0 0 \(flags) 0 5; }
+                """), manifest: manifest)
+        }
+        let hardFloat = try await arm(4)
+        #expect(try hardFloat.selectedBuild().abi == "armv7")
+        let softFloat = try await arm(2)
+        #expect(throws: RemoteLinuxError.self) { try softFloat.selectedBuild() }
         let unsupported = try await Probe(output(bits: 64, paths: false), manifest: manifest)
         #expect(unsupported.paths == nil)
         #expect(throws: RemoteLinuxError.self) { try unsupported.selectedBuild() }
-        for override in ["getconf() { echo 32; return 1; }", "dpkg() { echo i386; return 1; }"] {
+        for override in ["getconf() { echo 32; return 1; }", "od() { echo 127 69 76 70; }", "od() { return 1; }"] {
             let failed = try await Probe(output(bits: 32, paths: false, overrides: override), manifest: manifest)
             #expect(throws: RemoteLinuxError.self) { try failed.selectedBuild() }
         }
@@ -357,5 +370,120 @@ struct LinuxPackageProtocolTests {
         #expect(noList.manualOnly == nil)
         #expect(try noList.schema(for: .check) == 1)
         #expect(throws: RemoteLinuxError.self) { try noList.schema(for: .list) }
+    }
+
+    @Test func directedResponsesRequireSourceCountAndCompletion() throws {
+        let caps = try JSONDecoder().decode(LinuxCapabilities.self, from: read("../v2/capabilities.json"))
+        try caps.validate()
+        #expect(caps.directed)
+        #expect(try caps.schema(for: .check) == 1)
+        let apt = try #require(caps.sources.first)
+        #expect(try apt.schema(for: .list, directed: true) == 2)
+        for name in ["list", "updates", "current", "incomplete"] {
+            let operation: LinuxPackageOperation = name == "list" ? .list : .check
+            let data = try read("../v2/\(name).ndjson")
+            let response = LinuxPackageResponse(operation, schema: 2)
+            response.receive(data)
+            let snapshot = try response.finish(cli: legacy, peer: peer)
+            #expect(snapshot.sourceID == "apt")
+            #expect(snapshot.summary?.complete == (operation == .list ? nil : name != "incomplete"))
+            let truncated = LinuxPackageResponse(operation, schema: 2)
+            let end = try #require(data.dropLast().lastIndex(of: 10))
+            truncated.receive(data.prefix(through: end))
+            #expect(throws: RemoteLinuxError.self) { try truncated.finish(cli: legacy, peer: peer) }
+            let wrong = LinuxPackageResponse(operation, schema: 2, sourceID: "other")
+            wrong.receive(data)
+            #expect(throws: RemoteLinuxError.self) { try wrong.finish(cli: legacy, peer: peer) }
+        }
+    }
+
+    @Test func malformedDirectoryNeverFallsBack() throws {
+        let old = try read("capabilities.json")
+        let decoder = JSONDecoder()
+        let legacy = try decoder.decode(LinuxCapabilities.self, from: old)
+        #expect(!legacy.directed)
+        var handshake = try #require(JSONSerialization.jsonObject(with: old) as? [String: Any])
+        let apt: [String: Any] = ["id": "apt", "group": "APT", "operations": ["list": [2]]]
+        let unknown: [String: Any] = ["id": "future", "group": "Tools", "operations": ["history": [2]]]
+        handshake["directory"] = ["version": 1, "sources": [apt, unknown]]
+        let mixed = try decoder.decode(LinuxCapabilities.self, from: JSONSerialization.data(withJSONObject: handshake))
+        try mixed.validate()
+        #expect(mixed.sources.map(\.id) == ["apt"])
+        var invalid = apt
+        invalid["id"] = "apt;echo"
+        let directories: [Any] = [NSNull(), ["version": 1, "sources": []], ["version": 2, "sources": [apt]],
+                                  ["version": 1, "sources": [apt, apt]], ["version": 1, "sources": [invalid]]]
+        for directory in directories {
+            handshake["directory"] = directory
+            let data = try JSONSerialization.data(withJSONObject: handshake)
+            #expect(throws: (any Error).self) { try decoder.decode(LinuxCapabilities.self, from: data).validate() }
+        }
+    }
+
+    @Test func noPackageManagerStillIdentifiesTheCLI() throws {
+        var handshake = try #require(JSONSerialization.jsonObject(with: read("capabilities.json")) as? [String: Any])
+        handshake["backend"] = "none"
+        handshake["operations"] = [String: [Int]]()
+        handshake["directory"] = ["version": 1, "sources": []]
+        let value = try JSONDecoder().decode(LinuxCapabilities.self, from: JSONSerialization.data(withJSONObject: handshake))
+        try value.validate()
+        #expect(value.sources.isEmpty)
+        #expect(LinuxSourceQuery.plan(value.sources, operations: [.list, .check]).isEmpty)
+        handshake.removeValue(forKey: "directory")
+        let malformed = try JSONSerialization.data(withJSONObject: handshake)
+        #expect(throws: RemoteLinuxError.self) { try JSONDecoder().decode(LinuxCapabilities.self, from: malformed).validate() }
+    }
+
+    @Test func independentSourceOperations() throws {
+        let apt = LinuxPackageSource(id: "apt", group: "APT", operations: ["list": [2], "check": [2]])
+        let inventory = LinuxPackageSource(id: "tools", group: "Tools", operations: ["list": [2]])
+        let future = LinuxPackageSource(id: "next", group: "Tools", operations: ["check": [3]])
+        let sources = [apt, inventory, future]
+        let background = LinuxSourceQuery.plan(sources, operations: [.check])
+        #expect(background.map(\.source.id) == ["apt", "next"])
+        #expect(background.allSatisfy { $0.operation == .check })
+        #expect(throws: RemoteLinuxError.self) { try future.schema(for: .check, directed: true) }
+        #expect(try apt.schema(for: .check, directed: true) == 2)
+        #expect(LinuxSourceQuery.plan(sources, operations: [.list, .check]).map(\.source.id) == ["apt", "apt", "tools", "next"])
+        let response = LinuxPackageResponse(.list, schema: 2, sourceID: "tools")
+        response.receive(Data("""
+            {"command":"list","platform":"linux","schemaVersion":2,"rowCount":2,"source":"tools"}
+            {"entryID":"é","name":"duo-independent","installedVersion":"1"}
+            {"entryID":"e\u{301}","name":"duo-independent","installedVersion":"2"}
+
+            """.utf8))
+        let snapshot = try response.finish(cli: legacy, peer: peer)
+        #expect(Set(snapshot.packages.map(\.itemKey)).count == 2)
+        #expect(Set(snapshot.packages.map(\.id)).count == 2)
+    }
+
+    @Test func incompleteDNF5CheckExplainsMissingResults() throws {
+        let wire = try read("../v2/dnf5-incomplete.ndjson")
+        let response = LinuxPackageResponse(.check, schema: 2, sourceID: "dnf5")
+        response.receive(wire)
+        let snapshot = try response.finish(cli: legacy, peer: peer)
+        #expect(snapshot.summary?.complete == false)
+        #expect(snapshot.summary?.dnf5?.staleRepositories == ["droplet-agent"])
+        #expect(snapshot.summary?.dnf5?.unmatchedPackages == ["tool"])
+
+        let contradictory = LinuxPackageResponse(.check, schema: 2, sourceID: "dnf5")
+        contradictory.receive(Data(String(decoding: wire, as: UTF8.self).replacingOccurrences(of: "false", with: "true").utf8))
+        #expect(throws: RemoteLinuxError.self) { try contradictory.finish(cli: legacy, peer: peer) }
+    }
+
+    @Test func fedoraDNF5Response() throws {
+        let wire = try read("../v2/dnf5.ndjson")
+        let response = LinuxPackageResponse(.check, schema: 2, sourceID: "dnf5")
+        response.receive(wire)
+        let snapshot = try response.finish(cli: legacy, peer: peer)
+        #expect(snapshot.summary?.complete == true)
+        let row = try #require(snapshot.packages.first)
+        #expect(row.architecture == "x86_64")
+        #expect(row.installedVersion == "2:9.2.1202-1.fc43")
+        #expect(row.candidateVersion == "2:9.2.1302-3.fc43")
+        let mismatched = LinuxPackageResponse(.check, schema: 2, sourceID: "dnf5")
+        let broken = String(decoding: wire, as: UTF8.self).replacingOccurrences(of: "|x86_64|", with: "|i686|")
+        mismatched.receive(Data(broken.utf8))
+        #expect(throws: RemoteLinuxError.self) { try mismatched.finish(cli: legacy, peer: peer) }
     }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the writer with reviewed v1 fixtures also read by the Swift client."""
+"""Compare the writer with reviewed v1 and v2 fixtures also read by the Swift client."""
 import argparse
 import json
 from pathlib import Path
@@ -65,6 +65,13 @@ def collect(binary, scratch, legacy):
             selected = execute(fixture, command, "--json", "--schema", "1")
             selected.check_returncode()
             assert normalized(selected.stdout) == output[f"{name}.ndjson"], name
+            directed = execute(fixture, command, "--source", "apt", "--json", "--schema", "2")
+            directed.check_returncode()
+            wire = normalized(directed.stdout)
+            header, body = wire.split("\n", 1)
+            assert body == output[f"{name}.ndjson"].split("\n", 1)[1]
+            assert json.loads(header)["rowCount"] == len(body.splitlines()) - (command == "check")
+            output[f"../v2/{name}.ndjson"] = wire
     for name in ("incomplete", "current"):
         header, summary = output[f"{name}.ndjson"].splitlines()
         assert json.loads(header)["command"] == "check"
@@ -83,6 +90,8 @@ def collect(binary, scratch, legacy):
         assert handshake["build"] and handshake["channel"] and handshake["version"]
         for field in ("version", "build", "channel"):
             handshake[field] = "fixture"
+        output["../v2/capabilities.json"] = json.dumps(handshake, separators=(",", ":"), sort_keys=True) + "\n"
+        del handshake["directory"]
         output["capabilities.json"] = json.dumps(handshake, separators=(",", ":"), sort_keys=True) + "\n"
         unsupported = execute(full, "list", "--json", "--schema", "2")
         assert unsupported.returncode == 2 and not unsupported.stdout
@@ -98,8 +107,8 @@ if __name__ == "__main__":
         samples = collect(args.binary.resolve(), Path(directory).resolve(), args.record == "legacy")
     for name, sample in samples.items():
         path = FIXTURES / name
-        if args.record == "legacy" or (args.record == "current" and name == "capabilities.json"):
+        if args.record == "legacy" or (args.record == "current" and name.startswith("../v2/")):
             write(path, sample)
         else:
             assert path.read_text() == sample, name
-    print(f"Linux protocol v1: {len(samples)} fixtures matched")
+    print(f"Linux protocol v1/v2: {len(samples)} fixtures matched")

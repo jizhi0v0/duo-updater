@@ -106,6 +106,9 @@ jobs:
             docker pull --platform "$DOCKER_PLATFORM" "$image"
             python3 tests/apt_integration.py "$binary" "$image" --platform "$DOCKER_PLATFORM"
           done
+      - name: Verify offline Fedora DNF5 inventory and missing metadata
+        if: matrix.arch == 'x86_64' || matrix.arch == 'aarch64'
+        run: python3 tests/dnf_integration.py "target/$RUST_TARGET/release/duo" "$DOCKER_PLATFORM"
       - name: Check the shared protocol fixtures
         if: matrix.arch == 'x86_64'
         run: python3 tests/protocol_fixtures.py "target/$RUST_TARGET/release/duo"

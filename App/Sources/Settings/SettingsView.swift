@@ -256,7 +256,6 @@ private struct SettingsSidebar: View {
         Label {
             HStack(spacing: 6) {
                 Text(section.label)
-                if section == .remoteHosts { ChannelTag.remoteBeta }
                 if prefs.hasPendingSpotlight(in: section) { SpotlightDot(size: 5) }
             }
         } icon: {

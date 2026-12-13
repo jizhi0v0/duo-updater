@@ -35,30 +35,94 @@ final class RemoteLinuxWorkbenchModel {
 
     struct Package: Identifiable {
         let device: Device
+        let source: LinuxPackageSource
         let row: LinuxPackageRow
         let held: Bool
 
         var id: String {
-            let key = row.id
-            return "remote:apt:\(device.id):\(key.architecture):\(key.name)"
+            "remote:\(source.id):\(device.id):\(row.itemKey)"
+        }
+    }
+
+    struct SourceState {
+        var source: LinuxPackageSource
+        var snapshots: [LinuxPackageOperation: LinuxPackageSnapshot] = [:]
+        var queryErrors: [LinuxPackageOperation: String] = [:]
+        var unavailable = false
+
+        // Directory availability is transient. A check-only pass can restore
+        // a source without retrying (or clearing a real error from) its list.
+        var errors: [LinuxPackageOperation: String] {
+            var messages = queryErrors
+            for operation in snapshots.keys {
+                if unavailable {
+                    messages[operation] = String(localized: "The remote package source is unavailable.")
+                } else if !source.supports(operation) {
+                    messages[operation] = String(localized: "Check Incomplete")
+                }
+            }
+            return messages
+        }
+
+        var pending: Set<LinuxPackageOperation> = []
+        var queryRounds: [LinuxPackageOperation: Int] = [:]
+
+        mutating func receive(_ operation: LinuxPackageOperation, round: Int,
+                              outcome: Result<LinuxPackageSnapshot, any Error>) {
+            switch outcome {
+            case .success(let snapshot):
+                snapshots[operation] = snapshot
+                queryRounds[operation] = round
+                queryErrors[operation] = nil
+            case .failure(let error):
+                queryErrors[operation] = RemoteLinuxWorkbenchModel.message(for: error)
+            }
+            pending.remove(operation)
         }
     }
 
     struct DeviceState {
-        var snapshots: [LinuxPackageOperation: LinuxPackageSnapshot] = [:]
-        var errors: [LinuxPackageOperation: String] = [:]
+        var sources = ["apt": SourceState(source: .legacy)]
+        var snapshots: [LinuxPackageSnapshot] { sources.values.flatMap { $0.snapshots.values } }
+        var failed: Bool { sources.values.contains { !$0.errors.isEmpty } }
+        var pending: Bool { sources.values.contains { !$0.pending.isEmpty } }
+
+        mutating func prepare(_ directory: [LinuxPackageSource], operations: [LinuxPackageOperation]) {
+            var next = Dictionary(uniqueKeysWithValues: directory.map { source in
+                var state = sources[source.id] ?? SourceState(source: source)
+                state.source = source
+                state.unavailable = false
+                state.pending = Set(operations.filter(source.supports))
+                return (source.id, state)
+            })
+            // record(_:for:) discards snapshots if the SSH peer changed.
+            for (id, var state) in sources where next[id] == nil && !state.snapshots.isEmpty {
+                state.pending.removeAll()
+                state.unavailable = true
+                next[id] = state
+            }
+            if next.isEmpty {
+                let source = LinuxPackageSource.unavailable
+                var state = SourceState(source: source)
+                state.queryErrors[.list] = String(localized: "No supported package source was detected on this host.")
+                next[source.id] = state
+            }
+            sources = next
+        }
+
+        mutating func finish(error: String? = nil) {
+            for id in sources.keys {
+                if let error {
+                    for op in sources[id]!.pending { sources[id]?.queryErrors[op] = error }
+                }
+                sources[id]?.pending.removeAll()
+            }
+        }
+
         var cli: RemoteCLIRecord?
         var sync: LinuxCLISyncRequest? {
             if case .required(let request) = cli?.status { return request }
             return nil
-        }
-        var pending: Set<LinuxPackageOperation> = []
-        var queryRounds: [LinuxPackageOperation: Int] = [:]
-
-        var checkComplete: Bool {
-            guard case .verified = cli?.status else { return false }
-            return !pending.contains(.check) && errors[.check] == nil
-                && snapshots[.check]?.summary?.complete == true
         }
     }
 
@@ -74,7 +138,17 @@ final class RemoteLinuxWorkbenchModel {
     private(set) var results: [UUID: DeviceState] = [:]
     private(set) var scopedPackages: [Package] = []
     private(set) var visiblePackages: [Package] = []
-    private(set) var candidateCount = 0
+    private(set) var multiHostGroups: Set<String> = []
+    var groups: [String] {
+        Set(scopedDevices.flatMap { (results[$0.id] ?? DeviceState()).sources.values.map(\.source.group) }).sorted()
+    }
+
+    func states(in group: String) -> [(Device, SourceState)] {
+        scopedDevices.flatMap { device in
+            (results[device.id] ?? DeviceState()).sources.values
+                .filter { $0.source.group == group }.sorted { $0.source.id < $1.source.id }.map { (device, $0) }
+        }
+    }
     enum Phase { case verifying, installing, packages }
 
     private struct Query {
@@ -140,40 +214,49 @@ final class RemoteLinuxWorkbenchModel {
 
     private func rebuildPackages() {
         let packages = scopedDevices.flatMap { device -> [Package] in
-            let state = results[device.id]
-            let snapshots = state?.snapshots
-            let listRound = state?.queryRounds[.list] ?? 0
-            let checkRound = state?.queryRounds[.check] ?? 0
-            var packages: [LinuxPackageID: Package] = [:]
-            for row in snapshots?[.list]?.packages ?? [] {
-                packages[row.id] = Package(device: device, row: row, held: row.held)
-            }
-            for row in snapshots?[.check]?.packages ?? [] {
-                // An older check can enrich current inventory but cannot restore
-                // a package that a later list no longer contains.
-                let installed = packages[row.id]
-                if checkRound < listRound && installed == nil { continue }
-                if checkRound <= listRound, let installed {
-                    guard installed.row.installedVersion == row.installedVersion else { continue }
-                    packages[row.id] = Package(device: device, row: row, held: installed.held)
-                } else {
-                    packages[row.id] = Package(device: device, row: row, held: row.held)
+            guard let sources = results[device.id]?.sources else { return [] }
+            return sources.values.flatMap { state -> [Package] in
+                let snapshots = state.snapshots
+                let listRound = state.queryRounds[.list] ?? 0
+                let checkRound = state.queryRounds[.check] ?? 0
+                var packages: [String: Package] = [:]
+                for row in snapshots[.list]?.packages ?? [] {
+                    packages[row.itemKey] = Package(device: device, source: state.source, row: row, held: row.held)
                 }
+                for row in snapshots[.check]?.packages ?? [] {
+                    // An older check can enrich current inventory but cannot restore
+                    // a package that a later list no longer contains.
+                    let installed = packages[row.itemKey]
+                    if checkRound < listRound && installed == nil { continue }
+                    if checkRound <= listRound, let installed {
+                        guard installed.row.installedVersion == row.installedVersion else { continue }
+                        packages[row.itemKey] = Package(device: device, source: state.source, row: row, held: installed.held)
+                    } else {
+                        packages[row.itemKey] = Package(device: device, source: state.source, row: row, held: row.held)
+                    }
+                }
+                return Array(packages.values)
             }
-            return Array(packages.values)
         }.sorted {
-            ($0.row.name, $0.device.host, $0.row.architecture, $0.device.id.uuidString)
-                < ($1.row.name, $1.device.host, $1.row.architecture, $1.device.id.uuidString)
+            ($0.source.group, $0.row.name, $0.device.host, $0.id)
+                < ($1.source.group, $1.row.name, $1.device.host, $1.id)
         }
-        scopedPackages = CLIToolPresentation.outdatedFirst(packages) { $0.row.candidateVersion != nil }
-        candidateCount = scopedPackages.prefix(while: { $0.row.candidateVersion != nil }).count
+        let grouped = Dictionary(grouping: packages, by: { $0.source.group })
+        // Search should not make host labels jump as individual rows disappear.
+        multiHostGroups = Set(grouped.compactMap { group, rows in
+            guard let first = rows.first else { return nil }
+            return rows.contains { $0.device.id != first.device.id } ? group : nil
+        })
+        scopedPackages = grouped.keys.sorted().flatMap { group in
+            CLIToolPresentation.outdatedFirst(grouped[group] ?? []) { $0.row.candidateVersion != nil }
+        }
         filterPackages()
     }
 
     private func filterPackages() {
         let query = SearchMatch.trimmed(searchText)
         visiblePackages = query.isEmpty ? scopedPackages : scopedPackages.filter {
-            SearchMatch.matches(query, in: [$0.row.name, $0.device.host, $0.device.title, $0.row.architecture])
+            SearchMatch.matches(query, in: [$0.source.group, $0.source.id, $0.row.name, $0.device.host, $0.device.title, $0.row.architecture])
         }
     }
 
@@ -231,8 +314,8 @@ final class RemoteLinuxWorkbenchModel {
     func record(_ record: RemoteCLIRecord, for device: Device) {
         guard devices.contains(where: { $0.id == device.id && $0.sameConnection(as: device) }) else { return }
         if let security = record.security, let state = results[device.id],
-           state.snapshots.values.contains(where: { !security.matches($0.peer) }) {
-            results[device.id] = DeviceState(pending: state.pending)
+           state.snapshots.contains(where: { !security.matches($0.peer) }) {
+            results[device.id] = DeviceState()
             rebuildPackages()
         }
         results[device.id, default: DeviceState()].cli = record
@@ -267,13 +350,17 @@ final class RemoteLinuxWorkbenchModel {
             guard manual && !previous.manual else { return }
             previous.task.cancel()
         }
-        results[device.id, default: DeviceState()].pending = Set(operations)
+        var initial = results[device.id] ?? DeviceState()
+        for (id, state) in initial.sources {
+            initial.sources[id]?.pending = Set(operations.filter(state.source.supports))
+        }
+        results[device.id] = initial
         queryRound += 1
         let id = queryRound
         let task = Task {
             defer {
                 if tasks[device.id]?.id == id {
-                    results[device.id]?.pending.removeAll()
+                    results[device.id]?.finish()
                     tasks.removeValue(forKey: device.id)
                 }
             }
@@ -290,47 +377,32 @@ final class RemoteLinuxWorkbenchModel {
                 try Task.checkCancellation()
                 let client = RemoteLinuxClient(destination: try device.destination())
                 try await client.queryManaged(operations, manifest: manifest.get(), approval: approval, manualOnly: true,
-                                              verified: { @MainActor build, security in
+                                              verified: { @MainActor build, security, sources in
                     guard !Task.isCancelled else { return }
                     self.tasks[device.id]?.phase = .packages
                     self.record(.init(status: .verified(build), security: security), for: device)
+                    self.results[device.id]?.prepare(sources, operations: operations)
+                    self.rebuildPackages()
                 }) {
-                    @MainActor operation, outcome in
+                    @MainActor sourceID, operation, outcome in
                     guard !Task.isCancelled else { return }
-                    var state = self.results[device.id] ?? DeviceState()
-                    switch outcome {
-                    case .success(let snapshot):
-                        if let prior = state.snapshots.values.first, prior.peer != snapshot.peer {
-                            state.snapshots.removeAll()
-                            state.queryRounds.removeAll()
-                            state.errors = state.errors.filter { operations.contains($0.key) }
-                        }
-                        state.snapshots[operation] = snapshot
-                        state.queryRounds[operation] = id
-                        state.errors[operation] = nil
-                    case .failure(let error):
-                        state.errors[operation] = Self.message(for: error)
-                    }
-                    state.pending.remove(operation)
-                    self.results[device.id] = state
+                    self.results[device.id]?.sources[sourceID]?.receive(operation, round: id, outcome: outcome)
                     if case .success = outcome { self.rebuildPackages() }
                 }
             } catch RemoteLinuxError.syncRequired(let approval) {
                 guard !Task.isCancelled else { return }
                 record(.init(status: .required(approval), security: approval.security), for: device)
-                for operation in operations { results[device.id]?.errors[operation] = String(localized: "Check Incomplete") }
+                results[device.id]?.finish(error: String(localized: "Check Incomplete"))
             } catch {
                 guard !Task.isCancelled else { return }
                 record(.init(status: .unavailable(Self.message(for: error))), for: device)
-                for operation in operations {
-                    results[device.id, default: DeviceState()].errors[operation] = Self.message(for: error)
-                }
+                results[device.id]?.finish(error: Self.message(for: error))
             }
         }
         tasks[device.id] = Query(phase: approval == nil ? .verifying : .installing, id: id, manual: manual, task: task)
     }
 
-    private static func message(for error: any Error) -> String {
+    nonisolated private static func message(for error: any Error) -> String {
         if let error = error as? RemoteLinuxError { return error.localizedDescription }
         return String(localized: "Could not run the remote Linux query.")
     }
@@ -380,35 +452,31 @@ struct RemoteLinuxSidebar: View {
     @Bindable var model: RemoteLinuxWorkbenchModel
     let packages: [RemoteLinuxWorkbenchModel.Package]
     let searchText: String
-    @Binding var expanded: Bool
+    @Binding var collapsed: Set<String>
     @Binding var selection: String?
     var focus: FocusState<WorkbenchWindowView.SidebarTab?>.Binding
     @Binding var addingHost: Bool
 
-    private let headerID = "remote:apt-header"
+    private func headerID(_ group: String) -> String { "remote:header:" + group }
 
     var body: some View {
         let searching = !SearchMatch.trimmed(searchText).isEmpty
-        let devices = model.scopedDevices
-        let showsAPT = !devices.isEmpty
-        let isExpanded = expanded || searching
-        let order = isExpanded ? packages.map(\.id) : []
+        let groups = model.groups
+        let rows = Dictionary(grouping: packages.filter { searching || !collapsed.contains($0.source.group) },
+                              by: { $0.source.group })
+        let order = groups.flatMap { rows[$0]?.map(\.id) ?? [] }
         SidebarList(selection: $selection, order: order,
                     label: String(localized: "Remote Packages"), focus: focus, focusValue: .remote,
                     isSearching: searching,
-                    fixedHeaders: fixedHeaders(order, showsAPT: showsAPT,
-                                               expanded: isExpanded, searching: searching)) {
-            if showsAPT {
-                groupHeader(expanded: isExpanded, searching: searching, isFixed: false)
-                    .id(headerID)
-                RemoteAPTSummary(model: model)
+                    fixedHeaders: fixedHeaders(groups, rows: rows, searching: searching)) {
+            ForEach(groups, id: \.self) { group in
+                groupHeader(group, searching: searching, isFixed: false).id(headerID(group))
+                RemoteGroupSummary(model: model, group: group)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 4)
-                if isExpanded {
-                    ForEach(packages) { package in
-                        RemotePackageSidebarRow(package: package, showsHost: model.scopedDevices.count > 1)
-                            .sidebarRow(package.id, selection: $selection)
-                    }
+                ForEach(rows[group] ?? []) { package in
+                    RemotePackageSidebarRow(package: package, showsHost: model.multiHostGroups.contains(group))
+                        .sidebarRow(package.id, selection: $selection)
                 }
             }
         }
@@ -418,62 +486,70 @@ struct RemoteLinuxSidebar: View {
         .sheet(isPresented: $addingHost) {
             RemoteHostForm(model: model) { _ in
                 model.searchText = ""
-                expanded = true
+                collapsed.removeAll()
                 model.hostFilter = nil
             }
         }
     }
 
     private func fixedHeaders(
-        _ order: [String], showsAPT: Bool, expanded: Bool, searching: Bool
+        _ groups: [String], rows: [String: [RemoteLinuxWorkbenchModel.Package]], searching: Bool
     ) -> SidebarFixedGroupHeaders {
-        guard showsAPT else { return .ungrouped }
-        let targets = Dictionary(uniqueKeysWithValues: ([headerID] + order).enumerated().map {
-            ($0.element, SidebarFixedGroupHeaders.Target(position: $0.offset, headerID: headerID))
-        })
-        return SidebarFixedGroupHeaders(targets: targets, initialHeaderID: headerID) { _ in
-            AnyView(groupHeader(expanded: expanded, searching: searching, isFixed: true))
+        var targets: [String: SidebarFixedGroupHeaders.Target] = [:]
+        for group in groups {
+            let header = headerID(group)
+            for id in [header] + (rows[group]?.map(\.id) ?? []) {
+                targets[id] = .init(position: targets.count, headerID: header)
+            }
+        }
+        return SidebarFixedGroupHeaders(targets: targets, initialHeaderID: groups.first.map(headerID)) { id in
+            guard let group = groups.first(where: { headerID($0) == id }) else { return nil }
+            return AnyView(groupHeader(group, searching: searching, isFixed: true))
         }
     }
 
-    private func groupHeader(expanded: Bool, searching: Bool, isFixed: Bool) -> some View {
-        HomebrewGroupHeader(title: "APT", scrollID: headerID, isFixed: isFixed,
-                            expanded: expanded, toggleDisabled: searching, toggle: {
+    private func groupHeader(_ group: String, searching: Bool, isFixed: Bool) -> some View {
+        HomebrewGroupHeader(title: group, scrollID: headerID(group), isFixed: isFixed,
+                            expanded: searching || !collapsed.contains(group), toggleDisabled: searching, toggle: {
             var transaction = Transaction()
             transaction.disablesAnimations = true
             transaction.scrollContentOffsetAdjustmentBehavior = .disabled
-            withTransaction(transaction) { self.expanded.toggle() }
+            withTransaction(transaction) { collapsed.formSymmetricDifference([group]) }
         }) {
-            RemoteAPTWarnings(model: model)
-            RemoteAPTInfoButton(model: model)
+            RemoteGroupWarnings(model: model, group: group)
+            if model.states(in: group).contains(where: { $0.1.source.id == "apt" }) { RemoteAPTInfoButton(model: model) }
         }
         .padding(.trailing, 14)
-        .sidebarFixedHeader(inlineID: isFixed ? nil : headerID)
+        .sidebarFixedHeader(inlineID: isFixed ? nil : headerID(group))
     }
 }
 
-private struct RemoteAPTSummary: View {
+private struct RemoteGroupSummary: View {
     let model: RemoteLinuxWorkbenchModel
+    let group: String
 
     var body: some View {
-        let devices = model.scopedDevices
-        let hasList = devices.allSatisfy { model.results[$0.id]?.snapshots[.list] != nil }
-        let complete = devices.allSatisfy {
-            let state = model.results[$0.id]
-            return state?.checkComplete == true && state?.snapshots[.check]?.packages.isEmpty == true
+        let states = model.states(in: group)
+        let packages = model.scopedPackages.filter { $0.source.group == group }
+        let candidates = packages.filter { $0.row.candidateVersion != nil }.count
+        let hasList = states.allSatisfy { $0.1.snapshots[.list] != nil }
+        let complete = states.allSatisfy { device, state in
+            guard case .verified = model.results[device.id]?.cli?.status else { return false }
+            return !state.pending.contains(.check) && state.errors[.check] == nil
+                && state.snapshots[.check]?.summary?.complete == true && state.snapshots[.check]?.packages.isEmpty == true
         }
         HStack(spacing: 6) {
             if hasList {
-                Text("\(model.scopedPackages.count) packages")
+                Text("\(packages.count) packages")
             }
-            if model.candidateCount > 0 {
+            if candidates > 0 {
                 if hasList { Text(verbatim: "·") }
-                Text("\(model.candidateCount) update candidates").foregroundStyle(.tint)
+                Text("\(candidates) update candidates").foregroundStyle(.tint)
             } else if complete {
                 Text("No updates found")
-            } else if devices.contains(where: { model.results[$0.id]?.pending.contains(.check) == true }) {
+            } else if states.contains(where: { $0.1.pending.contains(.check) }) {
                 Text("Checking for updates…")
-            } else {
+            } else if states.contains(where: { $0.1.source.supports(.check) }) {
                 Text("Update results unavailable")
             }
             Spacer(minLength: 0)
@@ -484,37 +560,31 @@ private struct RemoteAPTSummary: View {
     }
 }
 
-private struct RemoteAPTWarnings: View {
+private struct RemoteGroupWarnings: View {
     let model: RemoteLinuxWorkbenchModel
+    let group: String
 
     var body: some View {
-        let devices = model.scopedDevices
-        let failures = devices.compactMap { device -> SummaryDetail? in
-            guard let state = model.results[device.id] else { return nil }
-            if let sync = state.sync {
+        let hosts = Dictionary(grouping: model.states(in: group), by: { $0.0.id })
+        let failures = model.scopedDevices.compactMap { device -> SummaryDetail? in
+            guard let entries = hosts[device.id] else { return nil }
+            if let sync = model.results[device.id]?.sync {
                 return SummaryDetail(title: device.title, message: sync.statusText)
             }
-            guard !state.errors.isEmpty else { return nil }
-            let messages = [state.errors[.list].map { String(localized: "Installed · \($0)") },
-                            state.errors[.check].map { String(localized: "Updates · \($0)") }]
-            return SummaryDetail(title: device.title, message: messages.compactMap { $0 }.joined(separator: "\n"))
+            let messages = entries.compactMap { _, state -> String? in
+                guard !state.errors.isEmpty else { return nil }
+                let list = state.errors[.list].map { String(localized: "Installed · \($0)") }
+                let check = state.errors[.check].map { String(localized: "Updates · \($0)") }
+                return state.source.id + " · " + [list, check].compactMap { $0 }.joined(separator: "\n")
+            }
+            guard !messages.isEmpty else { return nil }
+            return SummaryDetail(title: device.title, message: messages.joined(separator: "\n"))
         }
-        let incomplete = devices.compactMap { device -> SummaryDetail? in
-            guard let state = model.results[device.id], state.sync == nil, state.errors[.check] == nil,
-                  let summary = state.snapshots[.check]?.summary, !summary.complete else { return nil }
-            var reasons = [String(localized: "Check Incomplete")]
-            switch summary.indexCoverage {
-            case .none: reasons.append(String(localized: "No package indexes available"))
-            case .partial: reasons.append(String(localized: "Some package indexes are missing"))
-            case .complete: break
-            }
-            if !summary.unresolvedPackages.isEmpty {
-                reasons.append(String(localized: "\(summary.unresolvedPackages.count) unresolved packages"))
-            }
-            for repo in summary.repositories where repo.expired {
-                reasons.append(repositoryLabel(repo.source) + " · " + String(localized: "Expired"))
-            }
-            return SummaryDetail(title: device.title, message: reasons.joined(separator: "\n"))
+        let incomplete = model.scopedDevices.compactMap { device -> SummaryDetail? in
+            guard model.results[device.id]?.sync == nil, let entries = hosts[device.id] else { return nil }
+            let messages = entries.compactMap { _, state in incompleteMessage(state) }
+            guard !messages.isEmpty else { return nil }
+            return SummaryDetail(title: device.title, message: messages.joined(separator: "\n"))
         }
         HStack(spacing: 6) {
             mark(incomplete, symbol: "questionmark.circle")
@@ -523,12 +593,33 @@ private struct RemoteAPTWarnings: View {
         .font(.caption)
     }
 
+    private func incompleteMessage(_ state: RemoteLinuxWorkbenchModel.SourceState) -> String? {
+        guard state.errors[.check] == nil, let summary = state.snapshots[.check]?.summary,
+              !summary.complete else { return nil }
+        let message = String(localized: "Check Incomplete")
+        if let issues = summary.dnf5 { return dnf5Warning(issues) }
+        guard state.source.id == "apt" else { return state.source.id + " · " + message }
+        var reasons = [message]
+        switch summary.indexCoverage {
+        case .none: reasons.append(String(localized: "No package indexes available"))
+        case .partial: reasons.append(String(localized: "Some package indexes are missing"))
+        case .complete: break
+        }
+        if !summary.unresolvedPackages.isEmpty {
+            reasons.append(String(localized: "\(summary.unresolvedPackages.count) unresolved packages"))
+        }
+        for repo in summary.repositories where repo.expired {
+            reasons.append(repositoryLabel(repo.source) + " · " + String(localized: "Expired"))
+        }
+        return reasons.joined(separator: "\n")
+    }
+
     @ViewBuilder
     private func mark(_ details: [SummaryDetail], symbol: String) -> some View {
         if !details.isEmpty {
             HStack(spacing: 4) {
                 SummaryDetailButton(content: .tools(details), symbol: symbol,
-                                    accessibilityTitle: String(localized: "\(details.count) hosts need attention"))
+                                    accessibilityTitle: String(localized: "Hosts needing attention: \(details.count)"))
                 Text(verbatim: "\(details.count)")
             }
             .fixedSize()
@@ -552,10 +643,10 @@ private struct RemoteAPTInfoButton: View {
     }
 
     var body: some View {
-        let devices = model.scopedDevices
+        let devices = model.scopedDevices.filter { model.results[$0.id]?.sources["apt"] != nil }
         let entries = devices.compactMap { device -> Entry? in
-            guard let state = model.results[device.id], state.sync == nil, state.errors[.list] == nil,
-                  let paths = state.snapshots[.list]?.aptPaths else { return nil }
+            guard let state = model.results[device.id], state.sync == nil, state.sources["apt"]?.errors[.list] == nil,
+                  let paths = state.sources["apt"]?.snapshots[.list]?.aptPaths else { return nil }
             return Entry(id: device.id, host: devices.count > 1 ? device.title : nil, paths: paths)
         }
         if !entries.isEmpty {
@@ -622,6 +713,9 @@ private struct RemotePackageSidebarRow: View {
                     if package.held {
                         Label("Held", systemImage: "lock").labelStyle(.iconOnly).help("Held")
                     }
+                    if package.source.id != "apt" {
+                        Text(verbatim: package.source.id).font(.caption).foregroundStyle(.secondary)
+                    }
                     if showsHost {
                         Text(verbatim: package.device.title).font(.caption).foregroundStyle(.secondary)
                     }
@@ -678,7 +772,7 @@ struct RemoteLinuxDetail: View {
                             } else {
                                 Text(verbatim: installed)
                             }
-                            if devices.count > 1 {
+                            if model.multiHostGroups.contains(package.source.group) {
                                 Text(verbatim: "·")
                                 Text("via \(package.device.title)")
                                     .truncationMode(.middle)
@@ -699,7 +793,7 @@ struct RemoteLinuxDetail: View {
                     Divider()
                 }
             }
-        } else if devices.contains(where: { model.results[$0.id]?.sync != nil || model.results[$0.id]?.errors.isEmpty == false }) {
+        } else if devices.contains(where: { model.results[$0.id]?.sync != nil || model.results[$0.id]?.failed == true }) {
             ContentUnavailableView {
                 Label("Remote Hosts", systemImage: "exclamationmark.triangle")
             } description: {
@@ -719,9 +813,17 @@ struct RemoteLinuxDetail: View {
     private func packageDetail(_ package: RemoteLinuxWorkbenchModel.Package) -> some View {
         let row = package.row
         return Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 8) {
-            GridRow {
-                Text("Architecture").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
-                Text(verbatim: remoteText(row.architecture))
+            if package.source.id != "apt" {
+                GridRow {
+                    Text("Source").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                    Text(verbatim: package.source.group + " · " + package.source.id)
+                }
+            }
+            if !row.architecture.isEmpty {
+                GridRow {
+                    Text("Architecture").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                    Text(verbatim: remoteText(row.architecture))
+                }
             }
             if package.held {
                 GridRow {
@@ -751,7 +853,7 @@ struct RemoteHostConnection: View {
         let state = model.results[device.id]
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                if let snapshot = state?.snapshots.values.max(by: { $0.receivedAt < $1.receivedAt }) {
+                if let snapshot = state?.snapshots.max(by: { $0.receivedAt < $1.receivedAt }) {
                     let info = Bundle.main.infoDictionary ?? [:]
                     let version = info["CFBundleShortVersionString"] as? String ?? ""
                     let build = info["CFBundleVersion"] as? String ?? ""
@@ -764,7 +866,7 @@ struct RemoteHostConnection: View {
                     }
                 }
                 RemoteQueryStatus(state: state)
-                if let summary = state?.snapshots[.check]?.summary { checkEvidence(summary) }
+                if let summary = state?.sources["apt"]?.snapshots[.check]?.summary { checkEvidence(summary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -805,23 +907,28 @@ private struct RemoteQueryStatus: View {
             if let sync = state?.sync {
                 warning(sync.statusText)
             }
-            let listError = state?.sync == nil ? state?.errors[.list] : nil
-            let checkError = state?.sync == nil ? state?.errors[.check] : nil
-            if let listError, listError == checkError {
-                warning(listError)
-            } else {
-                if let listError { warning(String(localized: "Installed · \(listError)")) }
-                if let checkError { warning(String(localized: "Updates · \(checkError)")) }
+            ForEach((state?.sources.values.map { $0 } ?? []).sorted { $0.source.id < $1.source.id }, id: \.source.id) { source in
+                Text(verbatim: source.source.group + " · " + source.source.id).bold()
+                let listError = state?.sync == nil ? source.errors[.list] : nil
+                let checkError = state?.sync == nil ? source.errors[.check] : nil
+                if let listError, listError == checkError {
+                    warning(listError)
+                } else {
+                    if let listError { warning(String(localized: "Installed · \(listError)")) }
+                    if let checkError { warning(String(localized: "Updates · \(checkError)")) }
+                }
+                if let list = source.snapshots[.list] {
+                    Text("\(list.packages.count) installed packages · \(list.receivedAt.formatted())")
+                }
+                if let check = source.snapshots[.check], let summary = check.summary {
+                    Text("Last update result \(check.receivedAt.formatted())")
+                    Text("\(check.packages.count) known update candidates")
+                    if !summary.complete {
+                        warning(summary.dnf5.map(dnf5Warning) ?? String(localized: "Check Incomplete"))
+                    }
+                }
             }
-            if let list = state?.snapshots[.list] {
-                Text("\(list.packages.count) installed packages · \(list.receivedAt.formatted())")
-            }
-            if let check = state?.snapshots[.check], let summary = check.summary {
-                Text("Last update result \(check.receivedAt.formatted())")
-                Text("\(check.packages.count) known update candidates")
-                if !summary.complete { warning(String(localized: "Check Incomplete")) }
-            }
-            if state?.pending.isEmpty == false {
+            if state?.pending == true {
                 Label("Connecting or querying device", systemImage: "arrow.clockwise")
             } else if state == nil {
                 Text("No Package Results")
@@ -834,6 +941,20 @@ private struct RemoteQueryStatus: View {
     private func warning(_ text: String) -> some View {
         Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
     }
+}
+
+private func dnf5Warning(_ issues: LinuxCheckSummary.DNF5Issues) -> String {
+    var reasons = [String(localized: "Check Incomplete")]
+    if !issues.staleRepositories.isEmpty {
+        let repos = issues.staleRepositories.map(remoteText).joined(separator: ", ")
+        reasons.append(String(localized: "Outdated repository metadata: \(repos)"))
+        reasons.append(String(localized: "Refresh DNF metadata on the host, then check again."))
+    }
+    if !issues.unmatchedPackages.isEmpty {
+        let packages = issues.unmatchedPackages.map(remoteText).joined(separator: ", ")
+        reasons.append(String(localized: "No matching installed architecture: \(packages)"))
+    }
+    return reasons.joined(separator: "\n")
 }
 
 private func repositoryLabel(_ source: String) -> String {

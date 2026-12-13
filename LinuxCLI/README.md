@@ -1,10 +1,14 @@
 # Duo for Linux
 
-`duo` runs on Debian and Ubuntu with the system's dpkg and APT tools.
-It reads the local package database and APT indexes, including the configured
+`duo` reads local APT data on Debian and Ubuntu and DNF5 data on Fedora.
+Run it as a normal user. It does not refresh repositories or install packages.
+
+## APT
+
+Commands without a source selector use dpkg and APT.
+They read the local package database and APT indexes, including the configured
 sources, architectures and pins. Both commands use APT's configured dpkg
 database directory, where dpkg expects the database file to be named `status`.
-Run it as a normal user.
 
 ```sh
 duo list
@@ -20,6 +24,34 @@ duo check --json
 - Both commands work offline. APT may use the system temporary directory while
   reading Release files. The package database, indexes and binary caches are
   read-only for these commands.
+
+## Fedora and DNF5
+
+Linux CLI 0.5.0 adds the following queries for Fedora with DNF5.
+
+```sh
+duo list --source dnf5 --json --schema 2
+duo check --source dnf5 --json --schema 2 --manual-only
+```
+
+The inventory uses DNF5's installed packages or its user-installed subset.
+It includes excluded packages. Updates follow DNF5's offline
+`repoquery --upgrades --latest-limit=1` with configured exclusions applied and plugins
+disabled. Each installed name, architecture and epoch-version-release tuple
+has its own entry. Only the newest installed instance of an architecture is
+paired with its upgrade. An unmatched architecture makes the check incomplete.
+
+The reader uses Fedora's standard SQLite RPM database and libdnf5 state
+under `/usr/lib/sysimage`. It rejects custom state paths and checks for configuration changes before returning. It copies inputs into a temporary installroot,
+including repository metadata for checks. Allow temporary space for those
+copies. Account metadata takes precedence over the system copy of the same
+repository. Missing required metadata fails the check. Expired metadata
+can still yield candidates with `complete: false`. Incomplete checks include
+`dnf5.staleRepositories` (repository IDs) and `dnf5.unmatchedPackages`
+(package names with no matching installed architecture). Refresh the affected
+repository metadata on the host before repeating an offline check. DNF5 results are not
+cached by Duo. Fedora's `yum` alias shares the DNF5 source. Classic Yum
+and DNF4 are outside this coverage.
 
 ## JSON output
 
@@ -62,8 +94,8 @@ Each archive contains an executable named `duo`. Extract it and run
 
 | Machine architecture | Archive | Container coverage |
 | --- | --- | --- |
-| `x86_64` | `duo-linux-x86_64.tar.gz` | Debian 12/13, Ubuntu 22.04/24.04/26.04 |
-| `aarch64` | `duo-linux-aarch64.tar.gz` | Debian 12/13, Ubuntu 22.04/24.04/26.04 |
+| `x86_64` | `duo-linux-x86_64.tar.gz` | Debian 12/13, Ubuntu 22.04/24.04/26.04, Fedora 43 |
+| `aarch64` | `duo-linux-aarch64.tar.gz` | Debian 12/13, Ubuntu 22.04/24.04/26.04, Fedora 43 |
 | `i686` | `duo-linux-i686.tar.gz` | Debian 12/13 i386 userland |
 | `armv7l` (armhf) | `duo-linux-armv7.tar.gz` | Debian 12/13, Ubuntu 22.04/24.04/26.04 |
 | `ppc64le` | `duo-linux-powerpc64le.tar.gz` | Debian 12/13, Ubuntu 22.04/24.04/26.04 |
@@ -86,19 +118,20 @@ cargo rustc --release --locked --target x86_64-unknown-linux-musl -- \
   -C linker=rust-lld -C target-feature=+crt-static -C link-self-contained=yes
 python3 tests/apt_integration.py target/x86_64-unknown-linux-musl/release/duo \
   debian:bookworm-slim --platform linux/amd64
+python3 tests/dnf_integration.py target/x86_64-unknown-linux-musl/release/duo linux/amd64
 ```
 
 ## Capability negotiation
 
 Duo 0.2.0 and later support `duo capabilities --json`. On success it emits one UTF-8
-JSON object with `handshakeVersion: 1`, `platform: "linux"`, `backend: "apt"`,
+JSON object with `handshakeVersion: 1`, `platform: "linux"`, `backend` (the default source),
 `version`, `build`, `channel`, and an `operations` object mapping operation
 names to schema numbers. The build pipeline supplies `DUO_LINUX_BUILD` and
 `DUO_LINUX_CHANNEL` at compilation. Local builds default to `development`.
 Product version and build identify a binary. Schema negotiation is per
 operation based on the numbers supported by both ends.
 
-Both operations accept `--json --schema 1`. The existing `--json` commands
+Both APT operations accept `--json --schema 1`. The existing `--json` commands
 continue to emit Linux schema 1. A header must name the requested operation.
 Each line ends in LF, and a check ends with one summary. The consumer must also
 wait for a successful exit before using the result. Missing or expired indexes
@@ -106,6 +139,21 @@ can return a valid but incomplete check. Unknown optional object keys are
 allowed. New row types, incompatible field changes and incompatible coverage
 semantics require a new operation schema. Unknown operations disable only
 that operation.
+
+Starting in 0.4.0, the v1 handshake also includes a version 1 `directory`.
+Its `sources` array gives each detected source an `id`, display `group` and
+per-operation schema arrays. For example, use
+`duo check --source apt --json --schema 2`. The first line adds `source`
+and `rowCount` (excluding the header and check summary). APT keeps its
+existing package and summary fields. Other sources supply an opaque
+`entryID`, `name`, `installedVersion` and, for checks, `candidateVersion`.
+Check summaries require `checkedAt` and `complete`. DNF5 rows also include `architecture`.
+
+With no detected source, the CLI reports `backend: "none"`, an empty source
+directory and no legacy operations. The client can still verify and remove
+the executable. A missing directory selects the legacy APT protocol. An invalid directory
+fails discovery. Unsupported schemas and invalid responses fail the individual
+query. A source advertising only a list is skipped by background checks.
 
 The Mac reader recognizes 0.1.0 by the legacy usage error from the handshake
 command, followed by the exact version response. It validates each requested
@@ -124,6 +172,7 @@ to select a local identity explicitly.
 ```sh
 duo remote list --host linux-host --existing /home/me/bin/duo --json
 duo remote check --host linux-host --manifest App/LinuxCLI/manifest.json --json
+duo remote check --host fedora-host --source dnf5 --manifest App/LinuxCLI/manifest.json --json
 duo remote sync --host linux-host --manifest App/LinuxCLI/manifest.json
 ```
 
@@ -132,7 +181,10 @@ Supply the manifest only from a trusted local checkout or a signed app's
 executes the build named by that manifest. Explicit sync installs it for the
 SSH account under `~/.local/share/duo/builds/<ELF SHA-256>/duo`. A different
 build can remain in its own directory for another client. Package commands
-read the device's existing APT data.
+read the device's existing data. The Mac CLI defaults to APT when present
+and selects DNF5 on DNF5-only hosts. Use `--source` to choose explicitly.
+Managed selection uses the kernel, `getconf LONG_BIT` and the ELF header of
+`/bin/sh` read with `od`. A package manager is not required for this step.
 
 In the Mac workbench, open **Remote** and choose **Add Host…** for the first host.
 Add further hosts in **Settings → Accounts → Remote Hosts**.
@@ -143,7 +195,7 @@ Linux and the bundled CLI before saving. If prompted, use **Install Remote CLI**
 The copy is immediate even if you later cancel the host form. Checks alone
 never upload a CLI. Another build can remain installed alongside this build.
 With multiple hosts, the filter beside search offers **All Hosts**, individual
-hosts and **Manage Hosts…**. The **APT** group shows installed versions and
+hosts and **Manage Hosts…**. The **APT** and **DNF** groups show installed versions and
 available updates together. A manual refresh from the menu bar checks all
 configured hosts regardless of the current filter, using one SSH connection
 per host. Each
@@ -153,7 +205,7 @@ The app's **Check frequency** also schedules remote **Updates** checks while the
 workbench is closed. **Only when I check** leaves Remote refreshes manual.
 
 The workbench requires the `manualOnly` capability added in 0.3.0. It passes
-`--manual-only` as the last argument to both operations. The Linux CLI reads
+`--manual-only` as the last argument to both operations. For APT the Linux CLI reads
 `apt-mark showauto` locally and excludes automatic packages before candidate
 selection and transmission. Counts, search and update completeness refer to
 that scope. A failed mark query fails the read. Standalone `duo list` and
@@ -161,10 +213,10 @@ that scope. A failed mark query fails the read. Standalone `duo list` and
 to reproduce the workbench scope. The APT info button shows manager paths
 after a successful manual refresh when available.
 
-### Shared query snapshots
+### Shared APT query snapshots
 
 For a managed build that advertises `queryCache`, the Mac client requests a cache
-with `--json --schema 1 --cache`. The remote CLI keeps separate snapshots per operation and scope
+with `--cache` after the schema. The remote CLI keeps separate snapshots per source, schema, operation and scope
 in the SSH account's private directory next to that build's executable. Concurrent
 queries reuse a snapshot when the effective APT configuration, dpkg state and
 relevant APT files agree. A repository reaching `Valid-Until` invalidates a
@@ -175,8 +227,8 @@ path overrides.
 
 ### Bundling a verified build
 
-`App/LinuxCLI` is an Xcode folder resource covered by the app signature. The six bundled 0.3.0 archives come from [run 49097336134](https://github.com/jizhi0v0/duo-updater/actions/runs/49097336134)
-at commit `570b65e83165cb75de1a7e277127c1f85a44c6c6`. The manifest identifies each executable by digest.
+`App/LinuxCLI` is an Xcode folder resource covered by the app signature. The six bundled 0.5.0 archives come from [run 49120028125](https://github.com/jizhi0v0/duo-updater/actions/runs/49120028125)
+at commit `40039ae2b7ab266ef90938ece56fa5c233c52b6a`. The manifest identifies each executable by digest.
 For a release, use the verified Linux CLI workflow artifacts,
 replace the selected archives and update their manifest entries together.
 Record the ABI, product version, channel and source commit, and compute

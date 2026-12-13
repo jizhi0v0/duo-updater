@@ -77,7 +77,7 @@ struct WorkbenchWindowView: View {
     /// everything; otherwise rows whose name (or bundle id) contains the query,
     /// case/diacritic-insensitively.
     @State private var searchText = ""
-    @State private var remoteAPTExpanded = true
+    @State private var collapsedRemoteGroups: Set<String> = []
     @State private var addingRemoteHost = false
     /// Which list the sidebar shows. Not persisted: the window always opens on Apps.
     @State private var sidebarTab: SidebarTab = .apps
@@ -894,8 +894,24 @@ struct WorkbenchWindowView: View {
             HStack(spacing: 8) {
                 AppSearchField(text: tab == .remote ? $remote.searchText : $searchText,
                                prompt: tab == .remote ? String(localized: "Search remote packages") : String(localized: "Search apps"))
-                if tab == .remote, remote.devices.count > 1 {
-                    RemoteHostFilter(model: remote, manageHosts: manageRemoteHosts)
+                if tab == .remote, !remote.devices.isEmpty {
+                    if remote.devices.count > 1 {
+                        RemoteHostFilter(model: remote, manageHosts: manageRemoteHosts)
+                    }
+                    let refreshing = remote.devices.contains { remote.isRunning($0) }
+                    Button {
+                        Task { await remote.lane.handle(.manual) }
+                    } label: {
+                        Label("Check all remote hosts", systemImage: "arrow.clockwise")
+                            .labelStyle(.iconOnly)
+                            .opacity(refreshing ? 0 : 1)
+                            .overlay {
+                                if refreshing { ProgressView().controlSize(.small) }
+                            }
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Check all remote hosts")
+                    .disabled(refreshing)
                 }
             }
             .padding(.horizontal, 12)
@@ -921,7 +937,7 @@ struct WorkbenchWindowView: View {
                     }
                     if tab == .remote {
                         RemoteLinuxSidebar(model: model.remoteLinux, packages: remotePackages,
-                                           searchText: remote.searchText, expanded: $remoteAPTExpanded,
+                                           searchText: remote.searchText, collapsed: $collapsedRemoteGroups,
                                            selection: $selection, focus: $listFocus,
                                            addingHost: $addingRemoteHost)
                     }
@@ -1013,10 +1029,9 @@ struct WorkbenchWindowView: View {
             Group {
                 if stacked {
                     VStack(spacing: 2) {
-                        HStack(spacing: tab == .remote ? 2 : 4) {
+                        HStack(spacing: 4) {
                             icon
                             countText
-                            if tab == .remote { ChannelTag.remoteBeta }
                         }
                         Text(title)
                             .font(.caption.weight(.semibold))
@@ -1034,7 +1049,6 @@ struct WorkbenchWindowView: View {
                             .font(.callout.weight(.semibold))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
-                        if tab == .remote { ChannelTag.remoteBeta }
                         countText.opacity(0.75)
                     }
                     .padding(.horizontal, 6)
@@ -1156,8 +1170,8 @@ struct WorkbenchWindowView: View {
                 })
         case .remote:
             let remote = model.remoteLinux
-            return remoteAPTExpanded || !SearchMatch.trimmed(remote.searchText).isEmpty
-                ? remote.visiblePackages.map(\.id) : []
+            let searching = !SearchMatch.trimmed(remote.searchText).isEmpty
+            return remote.visiblePackages.filter { searching || !collapsedRemoteGroups.contains($0.source.group) }.map(\.id)
         case .rollback:
             return lists.rollbackable.map(\.id)
         }

@@ -95,7 +95,7 @@ list / check options:
   so `duo check && …` is usable in a script.
 
 Remote Linux:
-  duo remote list|check --host user@host [--identity FILE] [--json]
+  duo remote list|check --host user@host [--source apt|dnf5] [--identity FILE] [--json]
       Supply --existing /absolute/path for an installed copy or --manifest FILE
       for the exact build selected by the local package manifest.
   duo remote sync --host user@host --manifest FILE [--identity FILE] [--json]
@@ -500,12 +500,13 @@ case "remote":
     let host = args.value("host")
     let identity = args.value("identity").map { URL(fileURLWithPath: $0) }
     let existing = args.value("existing")
+    let source = args.value("source")
     let manifest = args.value("manifest").map { URL(fileURLWithPath: $0) }
     let json = args.has("json")
     if let problem = args.unrecognised() { die("\(problem)", code: 2) }
     guard operands.count == 1, let action = RemoteLinuxCommand.Action(rawValue: operands[0]),
           let host, (existing == nil) != (manifest == nil),
-          action != .sync || manifest != nil else {
+          action != .sync || (manifest != nil && source == nil) else {
         die("use `duo remote list|check --host HOST --existing PATH|--manifest FILE` or `duo remote sync --host HOST --manifest FILE`", code: 2)
     }
     let destination: RemoteLinuxClient.Destination
@@ -516,7 +517,7 @@ case "remote":
     }
     run = {
         await RemoteLinuxCommand.run(action, client: RemoteLinuxClient(destination: destination),
-                                     existing: existing, manifest: manifest, json: json)
+                                     existing: existing, manifest: manifest, source: source, json: json)
     }
 
 case "install":

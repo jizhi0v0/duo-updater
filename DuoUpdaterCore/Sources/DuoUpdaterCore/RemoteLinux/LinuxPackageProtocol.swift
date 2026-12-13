@@ -2,13 +2,12 @@ import Foundation
 
 public enum LinuxPackageOperation: String, Codable, CaseIterable, Sendable {
     case list, check
-
-    static let schema = 1
 }
 
 public struct LinuxPackageID: Codable, Hashable, Sendable {
     public let name: String
     public let architecture: String
+    public internal(set) var entryID: Data? = nil
 }
 
 public struct LinuxPackageRow: Codable, Identifiable, Sendable {
@@ -19,7 +18,10 @@ public struct LinuxPackageRow: Codable, Identifiable, Sendable {
     public let candidateVersion: String?
     public let candidateSources: [String]?
 
-    public var id: LinuxPackageID { LinuxPackageID(name: name, architecture: architecture) }
+    public internal(set) var entryID: Data? = nil
+    public var itemKey: String { entryID?.base64EncodedString() ?? "\(architecture):\(name)" }
+
+    public var id: LinuxPackageID { LinuxPackageID(name: name, architecture: architecture, entryID: entryID) }
 }
 
 public struct LinuxCheckSummary: Codable, Sendable {
@@ -48,6 +50,12 @@ public struct LinuxCheckSummary: Codable, Sendable {
     public let complete: Bool
     public let unresolvedPackages: [LinuxPackageID]
     public let repositories: [Repository]
+
+    public struct DNF5Issues: Codable, Sendable {
+        public let staleRepositories: [String]
+        public let unmatchedPackages: [String]
+    }
+    public let dnf5: DNF5Issues?
 }
 
 public struct LinuxCLIIdentity: Codable, Sendable {
@@ -95,6 +103,7 @@ public struct LinuxAPTPaths: Sendable {
 }
 
 public struct LinuxPackageSnapshot: Sendable {
+    public let sourceID: String
     public internal(set) var aptPaths: LinuxAPTPaths? = nil
     public let peer: LinuxSSHIdentity
     public let operation: LinuxPackageOperation
@@ -104,6 +113,45 @@ public struct LinuxPackageSnapshot: Sendable {
     public let packages: [LinuxPackageRow]
     public let summary: LinuxCheckSummary?
     public let wireOutput: Data?
+}
+
+public struct LinuxPackageSource: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let group: String
+    let operations: [String: [Int]]
+
+    /// A display group for a verified Linux CLI without any package sources.
+    public static let unavailable = Self(id: "linux", group: "Linux", operations: [:])
+    public static let legacy = Self(id: "apt", group: "APT", operations: ["list": [1], "check": [1]])
+
+    public func supports(_ operation: LinuxPackageOperation) -> Bool {
+        operations[operation.rawValue] != nil
+    }
+
+    func schema(for operation: LinuxPackageOperation, directed: Bool) throws -> Int {
+        let offered = operations[operation.rawValue] ?? []
+        let required = directed ? 2 : 1
+        guard offered.contains(required) else {
+            throw RemoteLinuxError.unsupportedSchema(operation, required: required, offered: offered)
+        }
+        return required
+    }
+}
+
+struct LinuxSourceQuery: Sendable {
+    let source: LinuxPackageSource
+    let operation: LinuxPackageOperation
+
+    static func plan(_ sources: [LinuxPackageSource], operations: [LinuxPackageOperation]) -> [Self] {
+        sources.flatMap { source in
+            operations.filter(source.supports).map { Self(source: source, operation: $0) }
+        }
+    }
+}
+
+private struct LinuxSourceDirectory: Decodable {
+    let version: Int
+    let sources: [LinuxPackageSource]
 }
 
 struct LinuxCapabilities: Decodable {
@@ -117,20 +165,57 @@ struct LinuxCapabilities: Decodable {
     let queryCache: Bool?
     let manualOnly: Bool?
 
+    private let directory: LinuxSourceDirectory?
+    var directed: Bool { directory != nil }
+    var sources: [LinuxPackageSource] {
+        advertised.filter { LinuxPackageOperation.allCases.contains(where: $0.supports) }
+    }
+    private var advertised: [LinuxPackageSource] {
+        directory?.sources ?? [.init(id: "apt", group: "APT", operations: operations)]
+    }
+
+    private enum CodingKeys: CodingKey {
+        case handshakeVersion, platform, backend, version, build, channel, operations, queryCache, manualOnly, directory
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        handshakeVersion = try fields.decode(Int.self, forKey: .handshakeVersion)
+        platform = try fields.decode(String.self, forKey: .platform)
+        backend = try fields.decode(String.self, forKey: .backend)
+        version = try fields.decode(String.self, forKey: .version)
+        build = try fields.decode(String.self, forKey: .build)
+        channel = try fields.decode(String.self, forKey: .channel)
+        operations = try fields.decode([String: [Int]].self, forKey: .operations)
+        queryCache = try fields.decodeIfPresent(Bool.self, forKey: .queryCache)
+        manualOnly = try fields.decodeIfPresent(Bool.self, forKey: .manualOnly)
+        // Only absence means a legacy CLI. A present null directory is corrupt.
+        directory = fields.contains(.directory) ? try fields.decode(LinuxSourceDirectory.self, forKey: .directory) : nil
+    }
+
     func validate() throws {
-        guard handshakeVersion == 1, platform == "linux", backend == "apt",
+        guard handshakeVersion == 1, platform == "linux",
               !version.isEmpty, !build.isEmpty, !channel.isEmpty else {
             throw RemoteLinuxError.incompatibleHandshake
         }
+        if backend == "none", directory?.version == 1, advertised.isEmpty, operations.isEmpty {
+            return
+        }
+        guard backend == "apt" || (backend == "dnf5" && directed && sources.contains { $0.id == "dnf5" }),
+              (directory?.version ?? 1) == 1, (1...32).contains(advertised.count), !sources.isEmpty,
+              Set(advertised.map(\.id)).count == advertised.count,
+              advertised.allSatisfy({ source in
+                  source.id.wholeMatch(of: /[a-z][a-z0-9_-]{0,63}/) != nil
+                      && source.group.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9 .+_-]{0,63}/) != nil
+                      && !source.operations.isEmpty
+                      && source.operations.values.allSatisfy { !$0.isEmpty && $0.allSatisfy { $0 > 0 } }
+              }) else { throw RemoteLinuxError.incompatibleHandshake }
     }
 
     func schema(for operation: LinuxPackageOperation) throws -> Int {
         try validate()
-        let offered = operations[operation.rawValue] ?? []
-        guard offered.contains(LinuxPackageOperation.schema) else {
-            throw RemoteLinuxError.unsupportedSchema(operation, offered)
-        }
-        return LinuxPackageOperation.schema
+        let apt = LinuxPackageSource(id: "apt", group: "APT", operations: operations)
+        return try apt.schema(for: operation, directed: false)
     }
 }
 
@@ -166,6 +251,8 @@ enum LinuxWireJSON {
 final class LinuxPackageResponse: @unchecked Sendable {
     private struct Header: Codable {
         let schemaVersion: Int
+        let source: String?
+        let rowCount: Int?
         let platform: String
         let command: LinuxPackageOperation
     }
@@ -191,11 +278,14 @@ final class LinuxPackageResponse: @unchecked Sendable {
     private var failure: RemoteLinuxError?
     private var hasHeader = false
     private var packages: [LinuxPackageRow] = []
-    private var ids: Set<LinuxPackageID> = []
+    private let sourceID: String
+    private var rowCount: Int?
+    private var ids: Set<String> = []
     private var summary: LinuxCheckSummary?
     private var receivedBytes = 0
 
-    init(_ operation: LinuxPackageOperation, schema: Int) {
+    init(_ operation: LinuxPackageOperation, schema: Int, sourceID: String = "apt") {
+        self.sourceID = sourceID
         self.operation = operation
         self.schema = schema
     }
@@ -242,12 +332,37 @@ final class LinuxPackageResponse: @unchecked Sendable {
                   header.schemaVersion == schema else {
                 throw RemoteLinuxError.invalidResponse
             }
+            if schema == 2 {
+                guard header.source == sourceID, let count = header.rowCount, count >= 0 else {
+                    throw RemoteLinuxError.invalidResponse
+                }
+                rowCount = count
+            }
             hasHeader = true
             return
         }
         if let type = try decoder.decode(RecordKind.self, from: pending).type {
             guard operation == .check, type == "summary" else {
                 throw RemoteLinuxError.invalidResponse
+            }
+            if sourceID != "apt" {
+                struct Check: Decodable {
+                    let checkedAt: String
+                    let complete: Bool
+                    let dnf5: LinuxCheckSummary.DNF5Issues?
+                }
+                let value = try decoder.decode(Check.self, from: pending)
+                guard Self.date(value.checkedAt) != nil else { throw RemoteLinuxError.invalidResponse }
+                if let issues = value.dnf5 {
+                    guard sourceID == "dnf5", !value.complete,
+                          !issues.staleRepositories.isEmpty || !issues.unmatchedPackages.isEmpty else {
+                        throw RemoteLinuxError.invalidResponse
+                    }
+                }
+                summary = LinuxCheckSummary(type: type, checkedAt: value.checkedAt, indexCoverage: .none,
+                                            complete: value.complete, unresolvedPackages: [], repositories: [],
+                                            dnf5: value.dnf5)
+                return
             }
             let value = try decoder.decode(LinuxCheckSummary.self, from: pending)
             let indexes = value.repositories.lazy.flatMap(\.indexes)
@@ -269,13 +384,40 @@ final class LinuxPackageResponse: @unchecked Sendable {
             summary = value
             return
         }
+        if sourceID != "apt" {
+            struct Item: Decodable {
+                let entryID: String
+                let architecture: String?
+                let name: String
+                let installedVersion: String
+                let candidateVersion: String?
+            }
+            let item = try decoder.decode(Item.self, from: pending)
+            if sourceID == "dnf5" {
+                guard let arch = item.architecture, !arch.isEmpty,
+                      item.entryID.utf8.elementsEqual("\(item.name)|\(arch)|\(item.installedVersion)".utf8) else {
+                    throw RemoteLinuxError.invalidResponse
+                }
+            }
+            // Swift String equality normalizes Unicode. Source IDs within a response are opaque bytes.
+            let key = Data(item.entryID.utf8)
+            guard !key.isEmpty, !item.name.isEmpty, !item.installedVersion.isEmpty,
+                  operation == .list ? item.candidateVersion == nil : item.candidateVersion?.isEmpty == false,
+                  ids.insert(key.base64EncodedString()).inserted else { throw RemoteLinuxError.invalidResponse }
+            packages.append(LinuxPackageRow(name: item.name, architecture: item.architecture ?? "", installedVersion: item.installedVersion,
+                                            held: false, candidateVersion: item.candidateVersion, candidateSources: nil,
+                                            entryID: key))
+            return
+        }
         let row = try decoder.decode(LinuxPackageRow.self, from: pending)
         if operation == .check, row.candidateVersion == nil || row.candidateSources == nil {
             throw RemoteLinuxError.invalidResponse
         }
-        guard row.architecture.wholeMatch(of: /[a-z0-9][a-z0-9-]*/) != nil,
+        guard row.entryID == nil, !row.installedVersion.isEmpty,
+              operation == .list ? row.candidateVersion == nil : row.candidateVersion?.isEmpty == false,
+              row.architecture.wholeMatch(of: /[a-z0-9][a-z0-9-]*/) != nil,
               row.name.wholeMatch(of: /[a-z0-9][a-z0-9+.-]*/) != nil,
-              ids.insert(row.id).inserted else { throw RemoteLinuxError.invalidResponse }
+              ids.insert(row.itemKey).inserted else { throw RemoteLinuxError.invalidResponse }
         packages.append(row)
     }
 
@@ -287,10 +429,10 @@ final class LinuxPackageResponse: @unchecked Sendable {
     func finish(cli: LinuxCLIIdentity, peer: LinuxSSHIdentity, wireOutput: Data? = nil) throws -> LinuxPackageSnapshot {
         try lock.withLock {
             if let failure { throw failure }
-            guard pending.isEmpty, hasHeader, operation == .list || summary != nil else {
+            guard pending.isEmpty, hasHeader, rowCount == nil || rowCount == packages.count, operation == .list || summary != nil else {
                 throw RemoteLinuxError.invalidResponse
             }
-            return LinuxPackageSnapshot(peer: peer, operation: operation, schema: schema, cli: cli,
+            return LinuxPackageSnapshot(sourceID: sourceID, peer: peer, operation: operation, schema: schema, cli: cli,
                                         receivedAt: .now, packages: packages, summary: summary, wireOutput: wireOutput)
         }
     }

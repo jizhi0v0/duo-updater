@@ -7,7 +7,7 @@ public enum RemoteLinuxCommand {
     }
 
     public static func run(_ action: Action, client: RemoteLinuxClient,
-                           existing: String?, manifest: URL?, json: Bool) async -> Int32 {
+                           existing: String?, manifest: URL?, source: String? = nil, json: Bool) async -> Int32 {
         do {
             if action == .sync, let manifest {
                 let build = try await client.sync(LinuxCLIManifest(contentsOf: manifest))
@@ -29,7 +29,7 @@ public enum RemoteLinuxCommand {
                 return 2
             }
             let operation: LinuxPackageOperation = action == .list ? .list : .check
-            let snapshot = try await client.query(operation, using: selection, captureWireOutput: json)
+            let snapshot = try await client.query(operation, using: selection, sourceID: source, captureWireOutput: json)
             try Task.checkCancellation()
             if let wire = snapshot.wireOutput {
                 do {
@@ -44,7 +44,8 @@ public enum RemoteLinuxCommand {
                           + terminalText(package.installedVersion + candidate) + (package.held ? "  [held]" : ""))
                 }
                 if let summary = snapshot.summary {
-                    print("\(snapshot.packages.count) newer candidate(s). Index coverage: \(summary.indexCoverage.rawValue).")
+                    let evidence = snapshot.sourceID == "apt" ? " Index coverage: \(summary.indexCoverage.rawValue)." : ""
+                    print("\(snapshot.packages.count) newer candidate(s)." + evidence)
                     if !summary.complete { print("The check is incomplete.") }
                 } else {
                     print("\(snapshot.packages.count) installed package(s).")

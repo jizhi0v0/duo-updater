@@ -16,7 +16,8 @@ public enum RemoteLinuxError: LocalizedError {
     case commandFailed(stage: String, status: Int32)
     case timedOut(stage: String)
     case incompatibleHandshake
-    case unsupportedSchema(LinuxPackageOperation, [Int])
+    case unavailableSource
+    case unsupportedSchema(LinuxPackageOperation, required: Int, offered: [Int])
     case invalidResponse
     case outputLimit
     case invalidArchive
@@ -39,9 +40,10 @@ public enum RemoteLinuxError: LocalizedError {
         case .commandFailed(let stage, let status):
             String(localized: "SSH failed during \(stage) (exit \(status)).")
         case .timedOut(let stage): String(localized: "SSH timed out during \(stage).")
+        case .unavailableSource: String(localized: "The remote package source is unavailable.")
         case .incompatibleHandshake: String(localized: "The remote Linux CLI is incompatible with this client or its manifest.")
-        case .unsupportedSchema(let operation, let offered):
-            String(localized: "No common \(operation.rawValue) schema. This client supports 1. The remote supports [\(offered.map(String.init).joined(separator: ", "))].")
+        case .unsupportedSchema(let operation, let required, let offered):
+            String(localized: "No common \(operation.rawValue) schema. This client supports \(String(required)). The remote supports [\(offered.map(String.init).joined(separator: ", "))].")
         case .invalidResponse: String(localized: "The remote Linux CLI returned an invalid or incomplete response.")
         case .outputLimit: String(localized: "The remote command exceeded its output limit.")
         case .invalidArchive: String(localized: "The bundled Linux archive failed verification.")
@@ -235,7 +237,7 @@ public struct RemoteLinuxClient: Sendable {
     }
 
     public func query(
-        _ operation: LinuxPackageOperation, using selection: Selection, captureWireOutput: Bool = false
+        _ operation: LinuxPackageOperation, using selection: Selection, sourceID: String? = nil, captureWireOutput: Bool = false
     ) async throws -> LinuxPackageSnapshot {
         if case .existing(let path) = selection,
            !path.hasPrefix("/") || !path.utf8.allSatisfy({ $0 >= 32 && $0 != 127 }) {
@@ -256,26 +258,33 @@ public struct RemoteLinuxClient: Sendable {
                 expected = build
             }
             let identity = try await identify(executable, expected: expected, on: session)
-            return try await read(operation, executable: executable, identity: identity,
+            let sources = identity.capabilities?.sources ?? [.legacy]
+            let selected = sourceID ?? identity.capabilities?.backend ?? "apt"
+            guard let source = sources.first(where: { $0.id == selected }) else {
+                throw RemoteLinuxError.unavailableSource
+            }
+            return try await read(operation, executable: executable, identity: identity, source: source,
                                   managed: expected != nil, captureWireOutput: captureWireOutput, on: session)
         }
     }
 
     private func read(
         _ operation: LinuxPackageOperation, executable: String, identity: Negotiation,
-        managed: Bool = false, manualOnly: Bool = false, captureWireOutput: Bool = false, reportChannelRefusal: Bool = false,
+        source target: LinuxPackageSource = .legacy, managed: Bool = false, manualOnly: Bool = false, captureWireOutput: Bool = false, reportChannelRefusal: Bool = false,
         on session: SSHSession
     ) async throws -> LinuxPackageSnapshot {
-        let schema = try identity.capabilities?.schema(for: operation) ?? 1
+        let directed = identity.capabilities?.directed == true
+        let schema = try target.schema(for: operation, directed: directed)
+        let sourceFlag = directed ? " --source " + SSHSession.quote(target.id) : ""
         if manualOnly && identity.capabilities?.manualOnly != true {
             throw RemoteLinuxError.incompatibleHandshake
         }
         let scope = manualOnly ? " --manual-only" : ""
-        let response = LinuxPackageResponse(operation, schema: schema)
+        let response = LinuxPackageResponse(operation, schema: schema, sourceID: target.id)
         let selector = identity.capabilities == nil ? "" : " --schema \(schema)"
-        let cache = managed && identity.capabilities?.queryCache == true ? " --cache" : ""
+        let cache = managed && target.id == "apt" && identity.capabilities?.queryCache == true ? " --cache" : ""
         let result = try await session.run(
-            "exec \(executable) \(operation.rawValue) --json\(selector)\(cache)\(scope)",
+            "exec \(executable) \(operation.rawValue)\(sourceFlag) --json\(selector)\(cache)\(scope)",
             stage: operation.rawValue, output: captureWireOutput ? .capture : .discard,
             stdoutLimit: LinuxPackageResponse.maximumBytes, onOutput: { response.receive($0) })
         if reportChannelRefusal, SSHSession.ChannelRefused.matches(result) {
@@ -299,8 +308,8 @@ public struct RemoteLinuxClient: Sendable {
     public func queryManaged(
         _ operations: [LinuxPackageOperation], manifest: LinuxCLIManifest, approval: LinuxCLISyncRequest?,
         manualOnly: Bool = false,
-        verified: @escaping @Sendable (LinuxCLIManifest.Build, Security) async -> Void = { _, _ in },
-        receive: @escaping @Sendable (LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>) async -> Void
+        verified: @escaping @Sendable (LinuxCLIManifest.Build, Security, [LinuxPackageSource]) async -> Void,
+        receive: @escaping @Sendable (String, LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>) async -> Void
     ) async throws {
         try await withSession(manifest, includePaths: operations.contains(.list)) { session in
             let build: LinuxCLIManifest.Build
@@ -311,33 +320,35 @@ public struct RemoteLinuxClient: Sendable {
                 build = try verifiedBuild(on: session)
                 identity = try await identify(build.managedExecutable, expected: build, on: session)
             }
-            await verified(build, session.security)
+            let sources = identity.capabilities?.sources ?? [.legacy]
+            let queries = LinuxSourceQuery.plan(sources, operations: operations)
+            await verified(build, session.security, sources)
             let paths = try session.preflight().paths
             try Task.checkCancellation()
             @Sendable func run(
-                _ operation: LinuxPackageOperation, reportChannelRefusal: Bool
+                _ query: LinuxSourceQuery, reportChannelRefusal: Bool
             ) async -> Result<LinuxPackageSnapshot, any Error> {
                 do {
-                    var snapshot = try await read(operation, executable: build.managedExecutable,
-                                                  identity: identity, managed: true, manualOnly: manualOnly,
+                    var snapshot = try await read(query.operation, executable: build.managedExecutable,
+                                                  identity: identity, source: query.source, managed: true, manualOnly: manualOnly,
                                                   reportChannelRefusal: reportChannelRefusal, on: session)
-                    if operation == .list { snapshot.aptPaths = paths }
+                    if query.operation == .list && query.source.id == "apt" { snapshot.aptPaths = paths }
                     return .success(snapshot)
                 } catch {
                     return .failure(error)
                 }
             }
 
-            let refused = await withTaskGroup(of: (LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>).self) { group in
-                for operation in operations {
-                    group.addTask { (operation, await run(operation, reportChannelRefusal: operations.count > 1)) }
+            let refused = await withTaskGroup(of: (LinuxSourceQuery, Result<LinuxPackageSnapshot, any Error>).self) { group in
+                for query in queries {
+                    group.addTask { (query, await run(query, reportChannelRefusal: queries.count > 1)) }
                 }
-                var refused: [LinuxPackageOperation] = []
-                for await (operation, outcome) in group {
+                var refused: [LinuxSourceQuery] = []
+                for await (query, outcome) in group {
                     if case .failure(let error) = outcome, error is SSHSession.ChannelRefused {
-                        refused.append(operation)
-                    } else {
-                        await receive(operation, outcome)
+                        refused.append(query)
+                    } else if !Task.isCancelled {
+                        await receive(query.source.id, query.operation, outcome)
                     }
                 }
                 return refused
@@ -346,12 +357,12 @@ public struct RemoteLinuxClient: Sendable {
             // server may still be processing the first channel's close when its
             // mux client exits, so give that exchange time on the same connection.
             let delays: [Duration] = [.milliseconds(150), .milliseconds(350), .seconds(1)]
-            for operation in refused {
+            for query in refused {
                 for (index, delay) in delays.enumerated() {
                     try await Task.sleep(for: delay)
-                    let outcome = await run(operation, reportChannelRefusal: index < delays.count - 1)
+                    let outcome = await run(query, reportChannelRefusal: index < delays.count - 1)
                     if case .failure(let error) = outcome, error is SSHSession.ChannelRefused { continue }
-                    await receive(operation, outcome)
+                    if !Task.isCancelled { await receive(query.source.id, query.operation, outcome) }
                     break
                 }
             }
@@ -395,13 +406,14 @@ public struct RemoteLinuxClient: Sendable {
         let paths: LinuxAPTPaths?
         private let build: LinuxCLIManifest.Build?
 
-        // The native dpkg architecture can differ from the running kernel.
+        // /bin/sh supplies the executable class and little-endian e_machine.
+        // A 64-bit kernel can be running a 32-bit userland.
         private static let platforms = [
-            "Linux x86_64 64 amd64": "x86_64", "Linux aarch64 64 arm64": "aarch64",
-            "Linux i686 32 i386": "i686", "Linux x86_64 32 i386": "i686",
-            "Linux armv7l 32 armhf": "armv7", "Linux armv8l 32 armhf": "armv7",
-            "Linux aarch64 32 armhf": "armv7", "Linux ppc64le 64 ppc64el": "powerpc64le",
-            "Linux riscv64 64 riscv64": "riscv64"
+            "Linux x86_64 64 2-62": "x86_64", "Linux aarch64 64 2-183": "aarch64",
+            "Linux i686 32 1-3": "i686", "Linux x86_64 32 1-3": "i686",
+            "Linux armv7l 32 1-40": "armv7", "Linux armv8l 32 1-40": "armv7",
+            "Linux aarch64 32 1-40": "armv7", "Linux ppc64le 64 2-21": "powerpc64le",
+            "Linux riscv64 64 2-243": "riscv64"
         ]
 
         static func command(_ manifest: LinuxCLIManifest, includePaths: Bool) -> String {
@@ -417,10 +429,15 @@ public struct RemoteLinuxClient: Sendable {
                 """ : ""
             return """
                 kernel=$(uname -sm) || exit 1
-                if bits=$(getconf LONG_BIT) && arch=$(dpkg --print-architecture); then
-                    platform="$kernel $bits $arch"
-                else
-                    platform="$kernel unavailable"
+                platform="$kernel unavailable"
+                if bits=$(getconf LONG_BIT) && elf=$(LC_ALL=C od -An -v -tu1 -N40 /bin/sh); then
+                    set -- $elf
+                    if [ "$#" = 40 ] && [ "$1:$2:$3:$4:$6:$7:${20}" = 127:69:76:70:1:1:0 ]; then
+                        # ARM EABI hard-float requires EF_ARM_ABI_FLOAT_HARD.
+                        if [ "${19}" != 40 ] || [ "$(( ${38} & 6 ))" = 4 ]; then
+                            platform="$kernel $bits $5-${19}"
+                        fi
+                    fi
                 fi
                 printf '%s\\000%s\\000' "$kernel" "$platform"
                 if [ -r /etc/os-release ]; then sed -n 's/^PRETTY_NAME=//p' /etc/os-release; fi

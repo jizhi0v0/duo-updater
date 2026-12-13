@@ -104,6 +104,37 @@ import Testing
         }
     }
 
+    /// Use the same genuine source on both paths so the fingerprint gate
+    /// cannot mask a missing Developer ID check on the replacement.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["DUO_MANGODISK_300"] != nil,
+                   "Set DUO_MANGODISK_300 and DUO_MANGODISK_301 to the official app bundles"))
+    func mangoDiskHandoverRejectsForgedDestination() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let source = URL(fileURLWithPath: try #require(env["DUO_MANGODISK_300"]))
+        let genuine = URL(fileURLWithPath: try #require(env["DUO_MANGODISK_301"]))
+        let check = try await SignatureVerifier.verifyInstallArtifact(downloadedApp: genuine, installedApp: source)
+        #expect(check?.pinnedCdhash == "f51338757d73a58cf96f7c9d4cca683252a15b02")
+
+        let dir = try DigestOnlyInstallTests.scratch("mango-destination")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let signer = try await SelfSignedCodeSigner.mint(team: "KN2J5SSSCM", label: "forged", in: dir)
+        let forged = try await SelfSignedCodeSigner.makeSignedApp(
+            at: dir.appendingPathComponent("MangoDisk.app"), identifier: "app.mangodisk.desktop",
+            build: "3.0.1", team: "KN2J5SSSCM", with: signer)
+        try await offCooperativePool {
+            try SignatureVerifier.verifyCodeSignature(appAt: forged)
+            try #require(try SignatureVerifier.teamIdentifier(at: forged) == "KN2J5SSSCM")
+            try SignatureVerifier.verifyBundleIdentifierMatch(installedApp: source, downloadedApp: forged)
+        }
+        await #expect {
+            try await SignatureVerifier.verifyInstallArtifact(downloadedApp: forged, installedApp: source)
+        } throws: {
+            guard case SignatureVerifier.VerifyError.teamIdentifierMismatch("MDQZTEYSXR", "KN2J5SSSCM") = $0
+            else { return false }
+            return true
+        }
+    }
+
     @Test func handoverVerifiesBothSignersAndKeepsTheGate2Pin() async throws {
         let dir = try DigestOnlyInstallTests.scratch("handover-signers")
         defer { try? FileManager.default.removeItem(at: dir) }

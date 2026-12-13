@@ -24,6 +24,14 @@ import Testing
         "app.openmouse.desktop": [
             ["latest.json", "OpenMouse.dmg", "OpenMouseDesktopSetup.exe"],
         ],
+        "com.example.kazumi": [
+            ["Kazumi_windows_2.5.0.zip", "Kazumi_macos_2.5.0-rc.1.dmg",
+             "Kazumi_macos_2.5.0.dmg.sha256", "Kazumi_macos_2.5.0.dmg"],
+        ],
+        "com.example.oneanime": [
+            ["oneAnime_linux_1.4.7.AppImage", "oneAnime_macos_1.4.7-rc.1.dmg",
+             "oneAnime_macos_1.4.7.dmg.sha256", "oneAnime_macos_1.4.7.dmg"],
+        ],
         "org.alacritty": [
             ["Alacritty-v0.17.0.dmg", "Alacritty-v0.17.0-rc2.dmg"],
             ["Alacritty-v0.16.1.dmg", "alacritty.1.gz", "Alacritty-v0.16.1-portable.exe"],
@@ -135,6 +143,8 @@ import Testing
                                "mithka-1.10.3-20261103-macos-universal.zip"],
             "app.Flick.Flick": ["Flick-macOS-arm64.dmg"],
             "app.openmouse.desktop": ["OpenMouse.dmg"],
+            "com.example.kazumi": ["Kazumi_macos_2.5.0.dmg"],
+            "com.example.oneanime": ["oneAnime_macos_1.4.7.dmg"],
             "org.alacritty": ["Alacritty-v0.17.0.dmg", "Alacritty-v0.16.1.dmg"],
             "org.flameshot.Flameshot": ["Flameshot-14.0-macos-arm64.dmg", "Flameshot-13.3.0-artifact-macos-arm64.dmg"],
             "org.darktable": ["darktable-5.6.1-arm64.dmg", "darktable-5.2.1-arm64.dmg", "darktable-5.4.0-arm64.dmg"],

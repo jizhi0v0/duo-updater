@@ -185,6 +185,14 @@ def verify(binary, image, platform, root):
     journal_rows = [json.loads(line) for line in journal_list.splitlines()[1:]]
     assert next(row for row in journal_rows if row["name"] == "duo-pinned")["installedVersion"] == "9.0-1"
 
+    matching = scenario("matching-indexes")
+    (matching / "lists").rename(matching / "other-lists")
+    (matching / "lists").mkdir()
+    with (matching / "apt.conf").open("a") as config:
+        for tool in ("apt-cache", "apt-get"):
+            config.write(f'Binary::{tool}::Dir::State::lists "/fixture/other-lists";\n')
+    assert invoke("check", fixture=matching)[-1]["complete"]
+
     split_indexes = scenario("split-indexes")
     with (split_indexes / "apt.conf").open("a") as config:
         config.write('Binary::apt-cache::Dir::State::lists "/fixture/other-lists";\n')

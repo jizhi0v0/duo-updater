@@ -248,6 +248,7 @@ impl Configuration {
             return Ok(result);
         }
         let dump = apt_text("apt-config", &["dump"])?;
+        let mut index_paths = None;
         for tool in ["apt-cache", "apt-get"] {
             let prefix = format!("binary::{tool}::");
             let mut options = Vec::new();
@@ -282,15 +283,28 @@ impl Configuration {
                 let value = config_value(&output, "VALUE").context("invalid binary APT path")?;
                 options.push(format!("{path}={value}"));
             }
-            if !options.is_empty() {
-                let effective = configuration_with(&options)?;
+            let override_config = (!options.is_empty())
+                .then(|| configuration_with(&options))
+                .transpose()?;
+            let effective = override_config.as_ref().unwrap_or(self);
+            ensure!(
+                effective.status_file == self.status_file,
+                "inconsistent APT package status for {tool}"
+            );
+            let paths = (
+                effective.lists_directory.clone(),
+                effective.source_list.clone(),
+                effective.source_parts.clone(),
+            );
+            if let Some(first) = &index_paths {
                 ensure!(
-                    effective.lists_directory == self.lists_directory
-                        && effective.status_file == self.status_file
-                        && effective.source_list == self.source_list
-                        && effective.source_parts == self.source_parts,
-                    "inconsistent APT index or package paths for {tool}"
+                    first == &paths,
+                    "inconsistent APT index paths between apt-cache and apt-get"
                 );
+            } else {
+                index_paths = Some(paths);
+            }
+            if override_config.is_some() {
                 result.files.extend(effective.snapshot(true, false)?.files);
             }
         }

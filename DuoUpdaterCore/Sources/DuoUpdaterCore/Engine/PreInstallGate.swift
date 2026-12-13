@@ -149,7 +149,8 @@ public enum PreInstallGate {
         // An up-to-date replacement can be on a lower release line. Keeping the
         // old offer in that case would put Next's update on a Classic install.
         if case .upToDate = confirmed.status,
-           !offered.sharesUpdateDistribution(with: confirmed.app, cask: confirmed.homebrewSourceIdentifier) {
+           !offered.sharesUpdateDistribution(
+               with: confirmed.app, owner: confirmed.app.checkedRecipeOwner(cask: confirmed.homebrewSourceIdentifier)) {
             return .alreadyCurrent
         }
         // Hash-shaped builds (see `BuildLineage`): whether the re-check walked

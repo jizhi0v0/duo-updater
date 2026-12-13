@@ -649,16 +649,20 @@ extension UpdateResult {
     /// Cached and rechecked offers can only be compared within a distribution.
     /// A Store receipt can change at the same version. A Classic cask can also
     /// remain at the same path after NipaPlay Next replaces Classic.
-    func sharesUpdateDistribution(with copy: InstalledApp, cask: String?) -> Bool {
+    func sharesUpdateDistribution(with copy: InstalledApp, owner: InstalledApp.RecipeOwner) -> Bool {
         guard app.recipeBundleID == copy.recipeBundleID else { return false }
         if app.bundleID == com_aimessoft_nipaplay.bundleID, app.releaseChannel != copy.releaseChannel {
             return false
         }
         // A failed tap or catalog lookup may have no source answer. Keep its
         // retry available while the scanned receipt still owns the same app.
-        var previousCask = homebrewSourceIdentifier
-        if case .error = status, previousCask == nil { previousCask = app.scannedRecipeCask }
-        if app.recipeOwner(cask: previousCask) == copy.recipeOwner(cask: cask) { return true }
+        let previous: InstalledApp.RecipeOwner
+        if case .error = status, homebrewSourceIdentifier == nil {
+            previous = app.scannedRecipeOwner
+        } else {
+            previous = app.checkedRecipeOwner(cask: homebrewSourceIdentifier)
+        }
+        if previous == owner { return true }
         // A wrapped beta looks like a Store app until the TestFlight inventory
         // arrives. Keep only TestFlight's own verdict through both scan passes.
         return (app.isTestFlightApp || copy.isTestFlightApp)
@@ -693,7 +697,7 @@ extension UpdateResult {
         onto rescanned: InstalledApp, remote: RemoteVersion?, status: UpdateStatus,
         proven: ReleaseChannel?
     ) -> UpdateResult {
-        guard sharesUpdateDistribution(with: rescanned, cask: rescanned.scannedRecipeCask) else {
+        guard sharesUpdateDistribution(with: rescanned, owner: rescanned.scannedRecipeOwner) else {
             var row = UpdateResult(app: rescanned, remote: nil, status: .unknown, provenChannel: proven)
             row.needsDistributionCheck = true
             return row

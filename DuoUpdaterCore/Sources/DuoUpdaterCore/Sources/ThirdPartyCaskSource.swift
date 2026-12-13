@@ -103,12 +103,7 @@ public actor ThirdPartyCaskSource: UpdateSource {
            app.bundleID?.lowercased() == me_saffer_sill_mac.bundleID, app.releaseChannel == .nightly {
             return nil
         }
-        // An old tap receipt can outlive Classic. Neither the original ID
-        // nor a Next Alpha installation at that path belongs to this cask.
-        if owner.qualifiedName.lowercased() == com_aimessoft_nipaplay.classicCask {
-            guard app.bundleID == com_aimessoft_nipaplay.bundleID, app.releaseChannel == .stable
-            else { return nil }
-        }
+        guard app.acceptsCask(owner.qualifiedName) else { return nil }
         for owner in owners { try HomebrewInstaller.validateOwnerPrefix(owner.brewPrefix) }
         let qualified = owner.qualifiedName
         if reads[qualified] == nil {
@@ -173,15 +168,16 @@ public actor ThirdPartyCaskSource: UpdateSource {
 
     /// Reuse the same link and receipt resolution during discovery so a
     /// direct clone cannot hide a cask's app.
-    static func appOwners(for cask: String, in roots: [String]) -> [String: String] {
-        let token = BrewFormulaService.shortName(cask)
-        var owners: [String: String] = [:]
+    static func appOwners(for token: String, in roots: [String]) -> [String: Set<InstalledApp.RecipeCask>] {
+        var owners: [String: Set<InstalledApp.RecipeCask>] = [:]
         for root in roots {
             guard let tap = BrewFormulaService.realCaskReceiptTap(token, caskroomPaths: [root]) else { continue }
             let name = BrewFormulaService.thirdPartyCaskName(token: token, tap: tap) ?? token
             let directory = URL(fileURLWithPath: root).appendingPathComponent(token)
-            for path in appArtifactPaths(in: directory, token: token) where owners[path] == nil {
-                owners[path] = name
+            let prefix = URL(fileURLWithPath: root).deletingLastPathComponent().path
+            let owner = InstalledApp.RecipeCask(name: name.lowercased(), prefix: prefix)
+            for path in appArtifactPaths(in: directory, token: token) {
+                owners[path, default: []].insert(owner)
             }
         }
         return owners

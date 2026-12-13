@@ -278,27 +278,46 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
     /// (sideloaded copies report 0).
     public let appStoreAdamID: Int?
 
-    /// The qualified Classic tap and the official Fluent Reader cask ship
-    /// the same builds as their direct releases. Their receipts own one path.
-    var recipeCask: String? {
-        if bundleID == com_aimessoft_nipaplay.bundleID, releaseChannel == .stable {
-            return com_aimessoft_nipaplay.classicCask
+    /// Only these recipes need a Caskroom lookup to distinguish a managed
+    /// copy from an otherwise identical direct release at a different path.
+    var recipeCaskToken: String? {
+        switch bundleID {
+        case com_aimessoft_nipaplay.bundleID, com_aimessoft_nipaplay.originalID:
+            return BrewFormulaService.shortName(com_aimessoft_nipaplay.classicCask)
+        case me_hyliu_fluentreader.bundleID: return "fluent-reader"
+        default: return nil
         }
-        if bundleID == me_hyliu_fluentreader.bundleID { return "fluent-reader" }
-        return nil
     }
 
-    /// The scanner records the local receipt. A completed check supplies
-    /// its own owner, including when an opted-in fallback answered instead.
-    var scannedRecipeCask: String?
-    enum RecipeOwner: Hashable { case direct, store, homebrew(String) }
+    /// The publisher's cask cannot adopt the original ID or a Next Alpha
+    /// installation that has replaced Classic. Other taps own their own apps.
+    func acceptsCask(_ name: String) -> Bool {
+        name.lowercased() != com_aimessoft_nipaplay.classicCask
+            || (bundleID == com_aimessoft_nipaplay.bundleID && releaseChannel == .stable)
+    }
 
-    func recipeOwner(cask: String?) -> RecipeOwner {
+    struct RecipeCask: Hashable, Sendable {
+        let name: String
+        let prefix: String?
+    }
+    enum RecipeOwner: Hashable { case direct, store, homebrew(Set<RecipeCask>) }
+
+    // Two Homebrew prefixes can own the same qualified name. Only one
+    // prefix can execute an upgrade, so preserve the receipts for each path.
+    var scannedRecipeCasks: Set<RecipeCask> = []
+    var scannedRecipeOwner: RecipeOwner {
         if isMASApp { return .store }
-        guard let recipeCask, let cask = cask?.lowercased(),
-              BrewFormulaService.shortName(cask) == BrewFormulaService.shortName(recipeCask)
-        else { return .direct }
-        return .homebrew(cask)
+        return scannedRecipeCasks.isEmpty ? .direct : .homebrew(scannedRecipeCasks)
+    }
+
+    /// A completed check supplies the owner even when the user opted into
+    /// a non-Homebrew update source for a managed installation.
+    func checkedRecipeOwner(cask: String?) -> RecipeOwner {
+        if isMASApp { return .store }
+        guard let name = cask?.lowercased(), BrewFormulaService.shortName(name) == recipeCaskToken,
+              acceptsCask(name) else { return .direct }
+        let matches = scannedRecipeCasks.filter { $0.name == name }
+        return .homebrew(matches.isEmpty ? [RecipeCask(name: name, prefix: nil)] : matches)
     }
 
     /// The id this copy's vendor probes, GitHub rules and changelog recipes are

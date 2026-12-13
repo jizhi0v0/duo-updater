@@ -307,19 +307,20 @@ public struct AppScanner: Sendable {
             let build: String
             let owner: InstalledApp.RecipeOwner?
         }
-        var caskOwners: [String: [String: String]] = [:]
+        var caskOwners: [String: [String: Set<InstalledApp.RecipeCask>]] = [:]
         var seen = Set<Key>()
         return apps.compactMap { copy in
             guard let bundleID = copy.bundleID else { return copy }
             var app = copy
             var owner: InstalledApp.RecipeOwner?
-            if let cask = app.recipeCask {
-                if caskOwners[cask] == nil {
-                    caskOwners[cask] = ThirdPartyCaskSource.appOwners(for: cask, in: caskroomPaths)
+            if let token = app.recipeCaskToken {
+                if caskOwners[token] == nil {
+                    caskOwners[token] = ThirdPartyCaskSource.appOwners(for: token, in: caskroomPaths)
                 }
                 let path = app.path.standardizedFileURL.resolvingSymlinksInPath().path
-                app.scannedRecipeCask = caskOwners[cask]?[path]
-                owner = app.recipeOwner(cask: app.scannedRecipeCask)
+                let receipts = caskOwners[token]?[path] ?? []
+                app.scannedRecipeCasks = receipts.filter { copy.acceptsCask($0.name) }
+                owner = app.scannedRecipeOwner
             }
             let key = Key(bundleID: bundleID, channel: app.releaseChannel,
                           version: app.shortVersion ?? "", build: app.buildVersion ?? "", owner: owner)

@@ -18,7 +18,7 @@ enum com_zephyr_breeze {
         githubRules: [
             GitHubReleaseRule(
                 bundleID: bundleID, owner: "breeze-project-org", repo: "Breeze",
-                versionPattern: stableTag,
+                versionPattern: stableTag, candidateScope: .highestVersion,
                 installAssetPattern: #"^Breeze-macOS-v[0-9]+(?:\.[0-9]+)+\.dmg$"#,
                 installerKind: .dmg, installTrust: .publishedDigestOnly),
         ],

@@ -191,6 +191,7 @@ struct OneClickGateTests {
     @Test(arguments: [
         ("com.zephyr.breeze", "3.1.2", "3.1.3", "breeze-project-org/Breeze/releases/tag/v3.1.3"),
         ("com.asterlink.app", "2.4.5", "2.6.0", "z7786/wenxi/releases/tag/v2.6.0%2B260"),
+        ("com.gstory.cinetry", "0.0.4", "0.8.6", "gstory0404/Cinetry/releases/tag/0.8.6"),
     ])
     func deferredUpdateLinksToItsGitHubRelease(
         bundleID: String, installed: String, latest: String, path: String
@@ -207,6 +208,13 @@ struct OneClickGateTests {
         #expect(page(release)?.absoluteString == release)
         #expect(page("https://example.invalid/" + path) == nil)
         #expect(page("http://github.com/" + path) == nil)
+    }
+
+    @Test func cinetryDefersToItsMacUpdaterFromTheVersionThatShippedIt() {
+        let id = "com.gstory.cinetry"
+        #expect(com_gstory_cinetry.needsReleasePage(app(id, "0.7.6")))
+        #expect(!com_gstory_cinetry.needsReleasePage(app(id, "0.7.7")))
+        #expect(!com_gstory_cinetry.needsReleasePage(app(id, "0.8.5")))
     }
 
     @Test func breezeMigrationKeepsItsBackupInstructions() {

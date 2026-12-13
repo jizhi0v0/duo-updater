@@ -624,12 +624,13 @@ public enum UpdatePolicy {
     }
 
     /// The web handoff for a result whose installation is already deferred.
-    /// Cutter and Breeze only link to releases on macOS. AsterLink skips
-    /// its Mac test images. A migration must keep its own instructions.
+    /// For GitHub apps that cannot install their own Mac download, link
+    /// to the release. A migration must keep its own instructions.
     public static func releasePageForDeferral(_ result: UpdateResult) -> URL? {
         guard result.nativeUpdaterRequirementReason == nil,
               let id = result.app.bundleID,
-              [re_rizin_cutter.bundleID, com_zephyr_breeze.bundleID, com_asterlink_app.bundleID].contains(id),
+              [re_rizin_cutter.bundleID, com_zephyr_breeze.bundleID, com_asterlink_app.bundleID].contains(id)
+                || com_gstory_cinetry.needsReleasePage(result.app),
               result.remote?.sourceName == "GitHub",
               let url = result.remote?.pageURL,
               url.scheme == "https", url.host == "github.com" else { return nil }

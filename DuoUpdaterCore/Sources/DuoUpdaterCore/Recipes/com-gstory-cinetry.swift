@@ -4,6 +4,13 @@ enum com_gstory_cinetry {
     static let bundleID = "com.gstory.cinetry"
     private static let stableTag = #"^([0-9]+(?:\.[0-9]+){2})$"#
 
+    // The vendor added a Mac updater in 0.7.7. Older releases can
+    // only hand a deferred update to the download page.
+    static func needsReleasePage(_ app: InstalledApp) -> Bool {
+        guard app.bundleID == bundleID, let version = app.shortVersion else { return false }
+        return VersionComparator.compare(version, "0.7.7") == .orderedAscending
+    }
+
     // History: docs/app-audits/com-gstory-cinetry.md#历史与实测
     // The build following + appears in the DMG name but not in the tag.
     static let set = AppRecipeSet(
@@ -18,7 +25,7 @@ enum com_gstory_cinetry {
         githubRules: [
             GitHubReleaseRule(
                 bundleID: bundleID, owner: "gstory0404", repo: "Cinetry",
-                versionPattern: stableTag,
+                versionPattern: stableTag, candidateScope: .highestVersion,
                 installAssetPattern: #"^Cinetry_[0-9]+(?:\.[0-9]+){2}\+[0-9]+_macos\.dmg$"#,
                 installerKind: .dmg, installTrust: .publishedDigestOnly),
         ],

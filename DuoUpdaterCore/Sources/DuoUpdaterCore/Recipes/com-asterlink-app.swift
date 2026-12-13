@@ -19,7 +19,7 @@ enum com_asterlink_app {
         githubRules: [
             GitHubReleaseRule(
                 bundleID: bundleID, owner: "z7786", repo: "wenxi",
-                versionPattern: stableTag,
+                versionPattern: stableTag, candidateScope: .highestVersion,
                 installAssetPattern: #"^asterlink-[0-9]+(?:\.[0-9]+)+\+[0-9]+-macos-arm64-test\.dmg$"#,
                 installerKind: .dmg, installTrust: .publishedDigestOnly),
         ])

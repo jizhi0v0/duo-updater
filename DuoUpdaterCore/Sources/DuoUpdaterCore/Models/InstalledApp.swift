@@ -278,6 +278,48 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
     /// (sideloaded copies report 0).
     public let appStoreAdamID: Int?
 
+    /// Only these recipes need a Caskroom lookup to distinguish a managed
+    /// copy from an otherwise identical direct release at a different path.
+    var recipeCaskToken: String? {
+        switch bundleID {
+        case com_aimessoft_nipaplay.bundleID, com_aimessoft_nipaplay.originalID:
+            return BrewFormulaService.shortName(com_aimessoft_nipaplay.classicCask)
+        case me_hyliu_fluentreader.bundleID: return "fluent-reader"
+        default: return nil
+        }
+    }
+
+    /// The publisher's cask cannot adopt the original ID or a Next Alpha
+    /// installation that has replaced Classic. Other taps own their own apps.
+    func acceptsCask(_ name: String) -> Bool {
+        name.lowercased() != com_aimessoft_nipaplay.classicCask
+            || (bundleID == com_aimessoft_nipaplay.bundleID && releaseChannel == .stable)
+    }
+
+    struct RecipeCask: Hashable, Sendable {
+        let name: String
+        let prefix: String?
+    }
+    enum RecipeOwner: Hashable { case direct, store, homebrew(Set<RecipeCask>) }
+
+    // Two Homebrew prefixes can own the same qualified name. Only one
+    // prefix can execute an upgrade, so preserve the receipts for each path.
+    var scannedRecipeCasks: Set<RecipeCask> = []
+    var scannedRecipeOwner: RecipeOwner {
+        if isMASApp { return .store }
+        return scannedRecipeCasks.isEmpty ? .direct : .homebrew(scannedRecipeCasks)
+    }
+
+    /// A completed check supplies the owner even when the user opted into
+    /// a non-Homebrew update source for a managed installation.
+    func checkedRecipeOwner(cask: String?) -> RecipeOwner {
+        if isMASApp { return .store }
+        guard let name = cask?.lowercased(), BrewFormulaService.shortName(name) == recipeCaskToken,
+              acceptsCask(name) else { return .direct }
+        let matches = scannedRecipeCasks.filter { $0.name == name }
+        return .homebrew(matches.isEmpty ? [RecipeCask(name: name, prefix: nil)] : matches)
+    }
+
     /// The id this copy's vendor probes, GitHub rules and changelog recipes are
     /// filed under: `bundleID`, unless the vendor has since renamed the app and this copy is
     /// still on the old id (`BundleIDMigration`). Only recipe lookups use it.
@@ -287,6 +329,12 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
         // Mixxx snapshots share the stable bundle ID and plist versions. A
         // missing executable verdict must not make one eligible for stable recipes.
         guard bundleID != MixxxBuild.bundleID || channelIsAuthoritative else { return nil }
+        // Before 4.x this ID belonged to a different cloud drive client.
+        if bundleID == com_xbyboxplayer_app.originalID {
+            guard let shortVersion, shortVersion.range(
+                of: #"\A4\.[0-9]+\.[0-9]+(?:-beta)?\z"#, options: [.regularExpression, .caseInsensitive]) != nil
+            else { return nil }
+        }
         // FinalShell uses the short ID "st"; its original bundle name identifies the copy.
         guard bundleID != finalshell.bundleID || metadataName == "FinalShell" else { return nil }
         return bundleID.map { BundleIDMigration.recipeBundleID(for: $0, installedVersion: shortVersion) }

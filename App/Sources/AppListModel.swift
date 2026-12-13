@@ -6470,6 +6470,16 @@ final class AppListModel {
                     installing[id] = nil
                     return .notInstalled
                 }
+                // The Store route runs outside InstallCoordinator. A direct copy
+                // can replace a receipt-bearing app at the same version while
+                // the row waits for a permit or for the Store query above.
+                if let gate = OneClickGateRegistry.withholding(result.app, offering: result.remote, fresh: true) {
+                    Log.install.notice("App Store install skipped: \(gate.reason, privacy: .public)")
+                    reopenAfterQuit[id] = nil
+                    await refreshRow(result)
+                    installing[id] = nil
+                    return .notInstalled
+                }
                 if result.remote?.appStore?.isRegionMismatch == true {
                     // Region-locked app (listed in a storefront other than the signed-in
                     // account's). mas can't fetch it (wrong storefront) and its product

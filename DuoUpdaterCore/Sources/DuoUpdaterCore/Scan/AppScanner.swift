@@ -297,15 +297,34 @@ public struct AppScanner: Sendable {
     /// version match too means those all survive, while a true clone — nothing to
     /// distinguish it but its path — folds into one row. First one wins, so scan
     /// order (`/Applications` before `~/Applications`) decides the keeper.
-    static func dedupeIdenticalInstalls(_ apps: [InstalledApp]) -> [InstalledApp] {
-        var seen = Set<String>()
-        return apps.filter { app in
-            guard let bundleID = app.bundleID else { return true }
-            let key = [
-                bundleID, app.releaseChannel.rawValue,
-                app.shortVersion ?? "", app.buildVersion ?? ""
-            ].joined(separator: "|")
-            return seen.insert(key).inserted
+    static func dedupeIdenticalInstalls(
+        _ apps: [InstalledApp], caskroomPaths: [String] = BrewLocalInventory.defaultCaskroomPaths
+    ) -> [InstalledApp] {
+        struct Key: Hashable {
+            let bundleID: String
+            let channel: ReleaseChannel
+            let version: String
+            let build: String
+            let owner: InstalledApp.RecipeOwner?
+        }
+        var caskOwners: [String: [String: Set<InstalledApp.RecipeCask>]] = [:]
+        var seen = Set<Key>()
+        return apps.compactMap { copy in
+            guard let bundleID = copy.bundleID else { return copy }
+            var app = copy
+            var owner: InstalledApp.RecipeOwner?
+            if let token = app.recipeCaskToken {
+                if caskOwners[token] == nil {
+                    caskOwners[token] = ThirdPartyCaskSource.appOwners(for: token, in: caskroomPaths)
+                }
+                let path = app.path.standardizedFileURL.resolvingSymlinksInPath().path
+                let receipts = caskOwners[token]?[path] ?? []
+                app.scannedRecipeCasks = receipts.filter { copy.acceptsCask($0.name) }
+                owner = app.scannedRecipeOwner
+            }
+            let key = Key(bundleID: bundleID, channel: app.releaseChannel,
+                          version: app.shortVersion ?? "", build: app.buildVersion ?? "", owner: owner)
+            return seen.insert(key).inserted ? app : nil
         }
     }
 

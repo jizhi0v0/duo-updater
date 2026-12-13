@@ -576,6 +576,29 @@ public struct GitHubReleaseRule: Sendable {
     }
 
     var slug: String { "\(owner)/\(repo)" }
+
+    /// These releases carry the version in both the tag and the image name.
+    /// Discovery and the notes pane must accept the same set of images.
+    var taggedMacImageNames: ((String) -> [String])? {
+        switch bundleID {
+        case com_aimessoft_nipaplay.bundleID, com_aimessoft_nipaplay.originalID:
+            { ["NipaPlay_\($0)_macOS_Universal.dmg"] }
+        case com_xbyboxplayer_app.bundleID, com_xbyboxplayer_app.originalID:
+            { ["boxplayer-\($0)-mac-arm64.dmg", "boxplayer-\($0)-mac-universal.dmg"] }
+        case me_hyliu_fluentreader.bundleID:
+            { ["Fluent.Reader.\($0).dmg"] }
+        default: nil
+        }
+    }
+
+    func taggedMacImages(in release: GitHubReleasesSource.Release) -> [(name: String, url: URL, size: Int64?)] {
+        guard let names = taggedMacImageNames, release.tag.hasPrefix("v") else { return [] }
+        let files = names(String(release.tag.dropFirst()))
+        return release.assets.filter { asset in
+            files.contains(asset.name) && asset.url == URL(
+                string: "https://github.com/\(slug)/releases/download/\(release.tag)/\(asset.name)")
+        }
+    }
 }
 
 extension GitHubReleaseRule {
@@ -1798,6 +1821,8 @@ public struct GitHubReleasesSource: UpdateSource {
         let isCleanClip = rule.bundleID == com_antiless_cleanclip_mac.bundleID
         let isFreehand = rule.bundleID == com_microsoft_freehand.bundleID
         let isRune = rule.bundleID == ci_not_rune.bundleID
+        let isNipaPlayNext = rule.bundleID == com_aimessoft_nipaplay.bundleID && rule.channel == .alpha
+        let hasTaggedImages = rule.taggedMacImageNames != nil
         let isCutter = rule.bundleID == re_rizin_cutter.bundleID
         let isNagram = xyz_nextalone_nagram.matchesBundleID(rule.bundleID)
         let isNagramDesktop = rule.bundleID == xyz_nextalone_nagram_desktop.bundleID
@@ -1814,10 +1839,12 @@ public struct GitHubReleasesSource: UpdateSource {
             || rule.bundleID == dev_aoyama_changes.changesBundleID
             || rule.bundleID == dev_aoyama_changes.tempoBundleID
             || rule.bundleID == io_github_nuttyartist_notes.bundleID
+            || hasTaggedImages
         let pinsDMGToTag = isZeaburDesktop || isCleanClip || isRune || isFreehand
+            || hasTaggedImages
             || rule.bundleID == com_burakgon_openscreens.bundleID
 
-        // These publishers generate exactly one Mac DMG named from the tag.
+        // These publishers name Mac images from the tag.
         // A signed DMG from another release cannot establish this version.
         func eligibleAssets(in release: Release) -> [(name: String, url: URL, size: Int64?)] {
             if isNagramDesktop {
@@ -1840,6 +1867,7 @@ public struct GitHubReleasesSource: UpdateSource {
                 return release.assets.filter { $0.name == file && $0.url == url }
             }
             guard release.tag.hasPrefix("v") else { return [] }
+            if hasTaggedImages { return rule.taggedMacImages(in: release) }
             if isFreehand {
                 let file = "Freehand-\(release.tag.dropFirst())-arm64.dmg"
                 let url = URL(string: "https://github.com/\(rule.slug)/releases/download/\(release.tag)/\(file)")
@@ -1868,8 +1896,14 @@ public struct GitHubReleasesSource: UpdateSource {
         // v2rayN's ZIPs contain loose binaries. Only a native DMG ships the
         // app, even though the user must install it manually.
         let isV2rayN = rule.bundleID == _2dust_v2rayN.bundleID
-        let requiredAssetPattern = isV2rayN
-            ? _2dust_v2rayN.diskImagePattern(for: hostArch) : rule.installAssetPattern
+        // Manual migrations also require the matching Mac image, without
+        // making that image an automatic installer for the older product.
+        let requiredAssetPattern: String? = switch rule.bundleID {
+        case _2dust_v2rayN.bundleID: _2dust_v2rayN.diskImagePattern(for: hostArch)
+        case com_aimessoft_nipaplay.originalID: com_aimessoft_nipaplay.classicImage
+        case com_xbyboxplayer_app.originalID, com_xbyboxplayer_app.bundleID: com_xbyboxplayer_app.macImage
+        default: rule.installAssetPattern
+        }
 
         // A rule that names a macOS installer asks a stricter question than "what
         // is the newest tag": **which release shipped this app for macOS.** Those
@@ -2022,6 +2056,10 @@ public struct GitHubReleasesSource: UpdateSource {
                 if isNagram {
                     offeredBuild = xyz_nextalone_nagram.build(forTag: release.tag)
                 }
+                if isNipaPlayNext {
+                    offered = version.replacingOccurrences(of: "-alpha.", with: ".")
+                    offeredBuild = offered
+                }
                 if isRune {
                     // Release tags are user-facing SemVer. Both bundle fields
                     // use Flutter's version and must match the installer.
@@ -2045,9 +2083,9 @@ public struct GitHubReleasesSource: UpdateSource {
                     ? URL(string: "\(releasesPage)/tag/\(release.tag)")
                     : release.htmlURL ?? URL(string: releasesPage)
                 let body = release.body.flatMap { $0.isEmpty ? nil : $0 }
-                // Rune's notes and skipped releases use tags; its bundle
-                // version orders installs, not releases on GitHub.
-                let releaseVersion = isRune ? version : offered
+                // Rune and NipaPlay Next use public tags for release notes
+                // and skipped releases, and numeric bundle versions for installs.
+                let releaseVersion = isRune || isNipaPlayNext ? version : offered
                 let structured = body.flatMap { notes -> Changelog? in
                     if let parsed = GitHubMarkdownParser.parse(
                         body: notes, version: releaseVersion, date: release.publishedAt) {
@@ -2110,7 +2148,7 @@ public struct GitHubReleasesSource: UpdateSource {
                     changelogURL: page,
                     publishedAt: publishedFields.publishedAt,
                     vendorDay: publishedFields.vendorDay,
-                    publisherVersion: isRune ? releaseVersion : nil,
+                    publisherVersion: isRune || isNipaPlayNext ? releaseVersion : nil,
                     releaseHistory: history,
                     releaseChannel: rule.channel
                 ), tags: releases.map(\.tag), archIncompatible: false,

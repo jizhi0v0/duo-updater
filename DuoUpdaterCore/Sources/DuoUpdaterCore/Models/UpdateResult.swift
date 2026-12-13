@@ -646,6 +646,35 @@ extension UpdateResult {
         remote?.releaseChannel ?? provenChannel ?? caskChannel ?? app.releaseChannel
     }
 
+    /// Cached and rechecked offers can only be compared within a distribution.
+    /// A Store receipt can change at the same version. A Classic cask can also
+    /// remain at the same path after NipaPlay Next replaces Classic.
+    func sharesUpdateDistribution(with copy: InstalledApp, owner: InstalledApp.RecipeOwner) -> Bool {
+        guard app.recipeBundleID == copy.recipeBundleID else { return false }
+        if app.bundleID == com_aimessoft_nipaplay.bundleID, app.releaseChannel != copy.releaseChannel {
+            return false
+        }
+        // A failed tap or catalog lookup may have no source answer. Keep its
+        // retry available while the scanned receipt still owns the same app.
+        let previous: InstalledApp.RecipeOwner
+        if case .error = status, homebrewSourceIdentifier == nil {
+            previous = app.scannedRecipeOwner
+        } else {
+            previous = app.checkedRecipeOwner(cask: homebrewSourceIdentifier)
+        }
+        if case .homebrew(let checked) = previous, case .homebrew(let current) = owner {
+            // A network check names the selected tap. A local rescan sees all
+            // receipts at this path. Keep the answer only while the full set
+            // is unchanged and the selected owner still matches.
+            return app.scannedRecipeCasks == copy.scannedRecipeCasks && checked.isSubset(of: current)
+        }
+        if previous == owner { return true }
+        // A wrapped beta looks like a Store app until the TestFlight inventory
+        // arrives. Keep only TestFlight's own verdict through both scan passes.
+        return (app.isTestFlightApp || copy.isTestFlightApp)
+            && (remote?.sourceName == "TestFlight" || status == .testFlightManaged || status == .testFlightIncompatible)
+    }
+
     /// Move this row onto a freshly-scanned copy at the same path.
     ///
     /// Exists because a rescan re-derives a row's VERDICT while its IDENTITY has
@@ -674,6 +703,11 @@ extension UpdateResult {
         onto rescanned: InstalledApp, remote: RemoteVersion?, status: UpdateStatus,
         proven: ReleaseChannel?
     ) -> UpdateResult {
+        guard sharesUpdateDistribution(with: rescanned, owner: rescanned.scannedRecipeOwner) else {
+            var row = UpdateResult(app: rescanned, remote: nil, status: .unknown, provenChannel: proven)
+            row.needsDistributionCheck = true
+            return row
+        }
         let sameCopy = app.shortVersion == rescanned.shortVersion
             && app.buildVersion == rescanned.buildVersion
         let staleNoOffer = remote?.noOfferForInstalledVersion != nil
@@ -698,6 +732,7 @@ extension UpdateResult {
         if sameCopy, caskChannel != nil {
             row.caskChannel = rescanned.followingCaskChannel(channel: caskChannel).caskReleaseChannel
         }
+        row.needsDistributionCheck = needsDistributionCheck
         row.homebrewSourceIdentifier = homebrewSourceIdentifier
         row.homebrewSelfUpdating = homebrewSelfUpdating
         row.brewFallbackWithheldForSigning = sameCopy && brewFallbackWithheldForSigning
@@ -1025,6 +1060,10 @@ public struct UpdateResult: Sendable, Identifiable, Equatable {
     /// Homebrew because another source's build is signed by someone else
     /// (`BrewFallbackPolicy`): seen before download, or refused at install.
     public var brewFallbackWithheldForSigning = false
+
+    /// A rescan discarded the previous distribution's answer. Until the
+    /// replacement is checked, its unknown status cannot authorize a cask.
+    var needsDistributionCheck = false
 
     /// The brew owner is an official cask marked `auto_updates`, retained like
     /// `homebrewSourceIdentifier`: without a per-copy choice it checks other

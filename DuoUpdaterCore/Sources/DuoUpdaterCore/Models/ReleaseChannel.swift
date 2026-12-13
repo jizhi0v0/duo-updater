@@ -524,6 +524,18 @@ public enum ReleaseChannel: String, Codable, Sendable, Hashable, CaseIterable {
             return .alpha
         }
 
+        // The BoxPlayer 4 betas retained a bare -beta suffix across their ID change.
+        if bundleID == com_xbyboxplayer_app.originalID || bundleID == com_xbyboxplayer_app.bundleID,
+           let version, fullyMatches(#"4\.[0-9]+\.[0-9]+-beta"#, version.lowercased()) {
+            return .beta
+        }
+
+        // NipaPlay Next 2.x signs both version fields as 2.x.y.N for Alpha N.
+        if bundleID == com_aimessoft_nipaplay.bundleID, let version,
+           fullyMatches(com_aimessoft_nipaplay.nextBundleVersion, version) {
+            return .alpha
+        }
+
         // Cinetry distributes its four-part previews separately. Its GitHub
         // releases use three components and cannot answer for that track.
         if bundleID == com_gstory_cinetry.bundleID, let version,

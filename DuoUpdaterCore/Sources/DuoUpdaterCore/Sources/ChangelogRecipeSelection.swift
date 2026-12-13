@@ -60,6 +60,9 @@ public enum ChangelogRecipeSelection {
 
     /// Version written on the vendor's release page for this installed copy.
     public static func installedTargetVersion(bundleID: String?, shortVersion: String?, buildVersion: String?) -> String? {
+        if bundleID == com_aimessoft_nipaplay.bundleID {
+            return com_aimessoft_nipaplay.publisherVersion(shortVersion)
+        }
         if com_yourcompany_AmneziaVPN.matches(bundleID) {
             return com_yourcompany_AmneziaVPN.releaseTag(version: shortVersion, build: buildVersion)
         }
@@ -68,6 +71,11 @@ public enum ChangelogRecipeSelection {
 
     /// Lookup, fetching and caching must all use the same version window.
     public static func targetVersion(for result: UpdateResult) -> String? {
+        if result.app.recipeBundleID == com_aimessoft_nipaplay.bundleID {
+            if result.hasUpdate, let version = result.remote?.publisherVersion { return version }
+            let version = result.hasUpdate ? result.remote?.displayVersion : result.app.shortVersion
+            return com_aimessoft_nipaplay.publisherVersion(version)
+        }
         if com_yourcompany_AmneziaVPN.matches(result.app.recipeBundleID) {
             if case .updateAvailable(let latest) = result.status {
                 return com_yourcompany_AmneziaVPN.releaseTag(

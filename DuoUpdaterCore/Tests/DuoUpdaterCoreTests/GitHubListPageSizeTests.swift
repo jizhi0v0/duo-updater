@@ -50,6 +50,9 @@ struct GitHubListPageSizeTests {
         // Rune's 2.x Alpha releases are consecutive. Alpha.6 shipped no macOS
         // package, so the adjacent Alpha.5 brought the maximum depth to two.
         "ci.not.rune/alpha": 2,
+        // The eight NipaPlay Next alpha tags interleave with at most one
+        // Classic release in the latest hundred GitHub releases.
+        "com.aimessoft.nipaplay/alpha": 2,
         // Tinycast Beta: newest 100 releases on 2026-09-17 (94 exist), 56 beta
         // tags; worst gap 5 (v0.9.6-beta.53 → v0.9.2-beta.49), so the floor is 6.
         "com.tinycast.app.beta/beta": 6,

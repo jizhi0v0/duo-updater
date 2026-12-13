@@ -55,6 +55,9 @@ public struct BrewAppCask: Sendable, Equatable {
         for cask in casks where !cask.isSuite && !cask.appPaths.isEmpty {
             let found = cask.appPaths.compactMap { byPath[$0] }
             guard found.count == cask.appPaths.count,
+                  // A newly detected Store copy has no cached offer yet, but
+                  // its receipt still rules out the cask that used this path.
+                  found.allSatisfy({ !$0.needsDistributionCheck && !$0.app.isMASApp && !$0.app.isTestFlightApp }),
                   found.allSatisfy({ $0.remote == nil && $0.status == .unknown && !isIgnored($0.app) }),
                   found.allSatisfy({ isAtRecord($0.app, cask.row.installedVersion) })
             else { continue }
@@ -89,11 +92,16 @@ public struct BrewAppCask: Sendable, Equatable {
     /// (`BundleLayout.infoPlistURL`, `VersionSide.plistVersionField`), or a
     /// value the scan reads as the record would never match here.
     public static func bundleShortVersion(_ path: String) -> String? {
+        bundleIdentity(path)?.version
+    }
+
+    static func bundleIdentity(_ path: String) -> (bundleID: String?, version: String?)? {
         let plist = BundleLayout.infoPlistURL(for: URL(fileURLWithPath: path))
         guard let data = try? Data(contentsOf: plist),
               let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         else { return nil }
-        return VersionSide.plistVersionField(info["CFBundleShortVersionString"])
+        return (info["CFBundleIdentifier"] as? String,
+                VersionSide.plistVersionField(info["CFBundleShortVersionString"]))
     }
 
     /// The bundle's version is the one Homebrew recorded, cut at `,`/`:` as the

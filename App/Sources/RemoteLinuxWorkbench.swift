@@ -138,6 +138,7 @@ final class RemoteLinuxWorkbenchModel {
     private(set) var results: [UUID: DeviceState] = [:]
     private(set) var scopedPackages: [Package] = []
     private(set) var visiblePackages: [Package] = []
+    private(set) var multiHostGroups: Set<String> = []
     var groups: [String] {
         Set(scopedDevices.flatMap { (results[$0.id] ?? DeviceState()).sources.values.map(\.source.group) }).sorted()
     }
@@ -241,6 +242,11 @@ final class RemoteLinuxWorkbenchModel {
                 < ($1.source.group, $1.row.name, $1.device.host, $1.id)
         }
         let grouped = Dictionary(grouping: packages, by: { $0.source.group })
+        // Search should not make host labels jump as individual rows disappear.
+        multiHostGroups = Set(grouped.compactMap { group, rows in
+            guard let first = rows.first else { return nil }
+            return rows.contains { $0.device.id != first.device.id } ? group : nil
+        })
         scopedPackages = grouped.keys.sorted().flatMap { group in
             CLIToolPresentation.outdatedFirst(grouped[group] ?? []) { $0.row.candidateVersion != nil }
         }
@@ -469,7 +475,7 @@ struct RemoteLinuxSidebar: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 4)
                 ForEach(rows[group] ?? []) { package in
-                    RemotePackageSidebarRow(package: package, showsHost: model.scopedDevices.count > 1)
+                    RemotePackageSidebarRow(package: package, showsHost: model.multiHostGroups.contains(group))
                         .sidebarRow(package.id, selection: $selection)
                 }
             }
@@ -637,7 +643,7 @@ private struct RemoteAPTInfoButton: View {
     }
 
     var body: some View {
-        let devices = model.scopedDevices
+        let devices = model.scopedDevices.filter { model.results[$0.id]?.sources["apt"] != nil }
         let entries = devices.compactMap { device -> Entry? in
             guard let state = model.results[device.id], state.sync == nil, state.sources["apt"]?.errors[.list] == nil,
                   let paths = state.sources["apt"]?.snapshots[.list]?.aptPaths else { return nil }
@@ -766,7 +772,7 @@ struct RemoteLinuxDetail: View {
                             } else {
                                 Text(verbatim: installed)
                             }
-                            if devices.count > 1 {
+                            if model.multiHostGroups.contains(package.source.group) {
                                 Text(verbatim: "·")
                                 Text("via \(package.device.title)")
                                     .truncationMode(.middle)

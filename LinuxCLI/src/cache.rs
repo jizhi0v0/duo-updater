@@ -98,7 +98,12 @@ fn inputs(
                 .next()
                 .unwrap_or("")
                 .to_ascii_lowercase();
-            key.starts_with("binary::apt-get::dir") || key.starts_with("binary::apt-cache::dir")
+            key.starts_with("binary::apt-get::dir")
+                || key.starts_with("binary::apt-cache::dir")
+                || matches!(
+                    key.as_str(),
+                    "binary::apt-get::rootdir" | "binary::apt-cache::rootdir"
+                )
         })
     {
         return Ok(None);

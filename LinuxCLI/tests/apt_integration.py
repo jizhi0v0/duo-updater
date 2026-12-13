@@ -387,10 +387,15 @@ def verify(binary, image, platform, root):
         ("changed-source", "sources.list", sources.splitlines()[0] + "\n", "mv"),
         ("changed-pin", "preferences", (full / "preferences").read_text().replace(
              "Pin-Priority: 1001", "Pin-Priority: 1"), "cat"),
+        ("changed-binary-pin", "alternate-pins", "", "cat"),
         ("changed-status", "dpkg/status", (full / "dpkg/status").read_text() +
          package("duo-newly-installed", native, "1.0-1", "install ok installed"), "mv"),
     ):
         changing = scenario(name)
+        if name == "changed-binary-pin":
+            with (changing / "apt.conf").open("a") as config:
+                config.write('Binary::apt-cache::Dir::Etc::preferences "/fixture/alternate-pins";\n')
+            shutil.copyfile(changing / "preferences", changing / "alternate-pins")
         (changing / "bin").mkdir()
         write(changing / "replacement", replacement)
         policy = changing / "bin/apt-cache"

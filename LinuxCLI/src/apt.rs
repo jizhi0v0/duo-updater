@@ -239,6 +239,56 @@ pub struct Snapshot {
 }
 
 impl Configuration {
+    /// APT applies Binary::<tool> after reading global configuration. Ask
+    /// apt-config to resolve those paths with the same parents and RootDir.
+    pub fn live_snapshot(&self, check: bool, manual: bool) -> Result<Snapshot> {
+        let mut result = self.snapshot(check, manual)?;
+        if !check {
+            return Ok(result);
+        }
+        let dump = apt_text("apt-config", &["dump"])?;
+        for tool in ["apt-cache", "apt-get"] {
+            let prefix = format!("binary::{tool}::");
+            let mut options = Vec::new();
+            for line in dump.lines() {
+                let Some((key, raw)) = line.split_once(' ') else {
+                    continue;
+                };
+                let key = key.to_ascii_lowercase();
+                let Some(path) = key.strip_prefix(&prefix) else {
+                    continue;
+                };
+                if !matches!(
+                    path,
+                    "dir"
+                        | "dir::etc"
+                        | "dir::state"
+                        | "dir::state::status"
+                        | "dir::state::lists"
+                        | "dir::etc::sourcelist"
+                        | "dir::etc::sourceparts"
+                        | "dir::etc::preferences"
+                        | "dir::etc::preferencesparts"
+                        | "rootdir"
+                ) {
+                    continue;
+                }
+                // Intermediate nodes in the dump are empty containers.
+                if raw == "\"\";" && matches!(path, "dir" | "dir::etc" | "dir::state") {
+                    continue;
+                }
+                let output = tool_text("apt-config", &["shell", "VALUE", &key])?;
+                let value = config_value(&output, "VALUE").context("invalid binary APT path")?;
+                options.push(format!("{path}={value}"));
+            }
+            if !options.is_empty() {
+                let effective = configuration_with(&options)?;
+                result.files.extend(effective.snapshot(true, false)?.files);
+            }
+        }
+        Ok(result)
+    }
+
     pub fn snapshot(&self, check: bool, manual: bool) -> Result<Snapshot> {
         let status = Path::new(&self.status_file);
         let mut paths = vec![status.to_owned()];
@@ -379,40 +429,48 @@ fn snapshot_files(
     Ok(())
 }
 
+fn config_value(config: &str, name: &str) -> Option<String> {
+    config
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix(name)?
+                .strip_prefix("='")?
+                .strip_suffix('\'')
+        })
+        .map(|value| value.replace("'\\''", "'"))
+}
+
 pub fn configuration() -> Result<Configuration> {
-    let config = tool_text(
-        "apt-config",
-        &[
-            "shell",
-            "ARCH",
-            "APT::Architecture",
-            "STATUS",
-            "Dir::State::status/f",
-            "EXTENDED",
-            "Dir::State::extended_states/f",
-            "LISTS",
-            "Dir::State::lists/d",
-            "SOURCES",
-            "Dir::Etc::sourcelist/f",
-            "SOURCE_PARTS",
-            "Dir::Etc::sourceparts/d",
-            "PREFERENCES",
-            "Dir::Etc::preferences/f",
-            "PREFERENCE_PARTS",
-            // The /d suffix can turn an empty value into "/".
-            "Dir::Etc::preferencesparts/f",
-        ],
-    )?;
-    let value = |name: &str| {
-        config
-            .lines()
-            .find_map(|line| {
-                line.strip_prefix(name)?
-                    .strip_prefix("='")?
-                    .strip_suffix('\'')
-            })
-            .map(|value| value.replace("'\\''", "'"))
-    };
+    configuration_with(&[])
+}
+
+fn configuration_with(options: &[String]) -> Result<Configuration> {
+    let mut args = Vec::new();
+    for option in options {
+        args.extend(["-o", option.as_str()]);
+    }
+    args.extend([
+        "shell",
+        "ARCH",
+        "APT::Architecture",
+        "STATUS",
+        "Dir::State::status/f",
+        "EXTENDED",
+        "Dir::State::extended_states/f",
+        "LISTS",
+        "Dir::State::lists/d",
+        "SOURCES",
+        "Dir::Etc::sourcelist/f",
+        "SOURCE_PARTS",
+        "Dir::Etc::sourceparts/d",
+        "PREFERENCES",
+        "Dir::Etc::preferences/f",
+        "PREFERENCE_PARTS",
+        // The /d suffix can turn an empty value into "/".
+        "Dir::Etc::preferencesparts/f",
+    ]);
+    let config = tool_text("apt-config", &args)?;
+    let value = |name: &str| config_value(&config, name);
     let required =
         |name: &str| value(name).ok_or_else(|| anyhow!("missing {name} in apt-config output"));
     Ok(Configuration {

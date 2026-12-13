@@ -98,7 +98,7 @@ fn run(command: &str, json: bool, cache: bool, manual: bool, mut out: impl Write
     let config = apt::configuration()?;
     let now = SystemTime::now().into();
     let before = (command == "check" || manual)
-        .then(|| config.snapshot(command == "check", manual))
+        .then(|| config.live_snapshot(command == "check", manual))
         .transpose()?;
     let packages = apt::installed_packages(&config, before.as_ref())?;
     write_query(
@@ -128,7 +128,7 @@ fn write_query(
         .transpose()?;
     if let Some(before) = before {
         anyhow::ensure!(
-            *before == config.snapshot(command == "check", before.manual_only())?,
+            *before == config.live_snapshot(command == "check", before.manual_only())?,
             "APT inputs changed during the {command}; rerun duo {command}"
         );
     }

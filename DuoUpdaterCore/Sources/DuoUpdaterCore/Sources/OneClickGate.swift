@@ -339,7 +339,15 @@ public enum OneClickGateRegistry {
                 if !gate.admits(app, offering: remote) {
                     return Withheld(appName: app.name, reason: gate.reason)
                 }
-            case .installedVersion, .migratedMajor, .asarEntry, .executableContains, .executableLacks:
+            case .installedVersion:
+                // An older copy may have replaced the one scanned before the download.
+                // Re-evaluate its version against the same gate before exchanging bundles.
+                var current = app
+                current.shortVersion = BrewAppCask.bundleShortVersion(app.path.path)
+                if !gate.admits(current, offering: remote) {
+                    return Withheld(appName: app.name, reason: gate.reason)
+                }
+            case .migratedMajor, .asarEntry, .executableContains, .executableLacks:
                 continue
             }
         }

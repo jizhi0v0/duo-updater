@@ -26,7 +26,7 @@ enum com_zephyr_breeze {
             // The developer requires a data backup before the 2.x to 3.x migration.
             OneClickGate(
                 bundleID: bundleID,
-                requirement: .migratedMajor(source: "GitHub", firstMajor: 3),
+                requirement: .installedVersion(pattern: #"\A(?:[3-9]|[1-9][0-9]+)(?:\.[0-9]+)+\z"#),
                 reason: "back up your Breeze data before updating from version 2 to 3 on the release page"),
         ])
 }

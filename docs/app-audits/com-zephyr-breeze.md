@@ -8,7 +8,7 @@ The official 2.12.7 package also used `com.zephyr.breeze`. None of the three dec
 
 The [Mac client](https://github.com/breeze-project-org/Breeze/blob/v3.1.2/lib/service/update/check_update.dart) tries the [project endpoint](https://api.windy-78.site/breeze), a CDN, then GitHub. Both the project endpoint and GitHub returned v3.1.3. The Mac prompt opens the release page. Only Android exposes an install button. The deferred route therefore offers a link to GitHub for a running 3.x installation. The custom-issue-246 prerelease had only Android assets.
 
-The [migration instructions](https://github.com/breeze-project-org/Breeze/releases/tag/v3.0.15) ask users to back up their data before moving from v2 to v3. The [migration](https://github.com/breeze-project-org/Breeze/blob/v3.1.3/lib/object_box/migration/migration_v1_to_v2.dart) clears download tasks. A bundle backup cannot restore those records. Older copies retain detection and the backup instruction instead of one-click installation or a prompt to enable digest installs.
+The [migration instructions](https://github.com/breeze-project-org/Breeze/releases/tag/v3.0.15) ask users to back up their data before moving from v2 to v3. The [migration](https://github.com/breeze-project-org/Breeze/blob/v3.1.3/lib/object_box/migration/migration_v1_to_v2.dart) clears download tasks. A bundle backup cannot restore those records. Duo rechecks the installed version before exchanging bundles. Older copies retain detection and the backup instruction instead of one-click installation or a prompt to enable digest installs.
 
 Compare the marketing version because both the installed and offered bundles carry build 2226. Select the versioned Mac DMG only.
 

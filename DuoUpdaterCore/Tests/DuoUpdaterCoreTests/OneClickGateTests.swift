@@ -224,8 +224,29 @@ struct OneClickGateTests {
             sourceName: "GitHub")
         let result = UpdateResult(
             app: app("com.zephyr.breeze", "2.12.7"), remote: update, status: .updateAvailable(latest: "3.1.3"))
-        #expect(result.nativeUpdaterRequirementReason?.contains("back up") == true)
+        let gate = OneClickGateRegistry.withholding(result.app, offering: update)
+        #expect(gate?.reason.contains("back up") == true)
+        #expect(result.nativeUpdaterRequirementReason == nil)
         #expect(UpdatePolicy.releasePageForDeferral(result) == nil)
+    }
+
+    @Test func aReplacedBundleMustStillMeetItsInstalledVersionGate() throws {
+        let path = try bundle(nil)
+        let copy = app("com.zephyr.breeze", "3.1.2", at: path)
+        let update = RemoteVersion(
+            shortVersion: "3.1.3", version: nil, downloadURL: nil, sourceName: "GitHub")
+        let plist = path.appendingPathComponent("Contents/Info.plist")
+        func replace(with version: String) throws {
+            let data = try PropertyListSerialization.data(
+                fromPropertyList: ["CFBundleShortVersionString": version], format: .binary, options: 0)
+            try data.write(to: plist, options: .atomic)
+        }
+        try replace(with: "3.1.2")
+        #expect(OneClickGateRegistry.mutablePathRefusal(for: copy, offering: update) == nil)
+        try replace(with: "2.12.7")
+        #expect(OneClickGateRegistry.mutablePathRefusal(for: copy, offering: update) != nil)
+        try FileManager.default.removeItem(at: plist)
+        #expect(OneClickGateRegistry.mutablePathRefusal(for: copy, offering: update) != nil)
     }
 
     @Test func cinetryPreviewsDoNotUseTheGitHubStableChannel() {

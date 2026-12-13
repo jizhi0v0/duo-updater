@@ -627,10 +627,10 @@ public enum UpdatePolicy {
     /// For GitHub apps that cannot install their own Mac download, link
     /// to the release. A migration must keep its own instructions.
     public static func releasePageForDeferral(_ result: UpdateResult) -> URL? {
-        guard result.nativeUpdaterRequirementReason == nil,
-              let id = result.app.bundleID,
+        guard let id = result.app.bundleID,
               [re_rizin_cutter.bundleID, com_zephyr_breeze.bundleID, com_asterlink_app.bundleID].contains(id)
                 || com_gstory_cinetry.needsReleasePage(result.app),
+              OneClickGateRegistry.withholding(result.app, offering: result.remote) == nil,
               result.remote?.sourceName == "GitHub",
               let url = result.remote?.pageURL,
               url.scheme == "https", url.host == "github.com" else { return nil }

@@ -181,6 +181,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**语雀**](com-yuque-app.md) · `com.yuque.app` — P · 官网正式版通用 DMG，排除旧系统下载链接 · 2026-12-12
 - [x] [**中国移动云盘**](com-cmic-mcloudformacosv2.md) · `com.cmic.mcloudForMacOSV2` — P · 官网 Mac 下载页的 Apple 芯片版 DMG · 2026-12-12
 
+- [x] [**闪念贝壳 (ideaShell for China)**](com-rrd-ideashell.md) · `com.rrd.ideashell` — P · China release feed and arm64 ZIP · 2026-12-14
 - [x] [**SimpleMind Pro**](com-modelmakertools-simplemindosx.md) · `com.modelmakertools.simplemindosx` — P+C · 官网正式版构建号检测、公证 DMG 与结构化日志 · 2026-12-10
 
 - [x] [**Apipost 8**](com-apipost-apipost-fe-desctop-cn-8-x.md) · 官网 Apple 芯片版检测、DMG 和分组日志 · 2026-12-12
@@ -548,6 +549,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**有道云笔记**](ynote-desktop.md) · `ynote-desktop` — C · 官网 Apple Silicon 正式版使用 Electron 的 latest-arm64 清单，保留当版日志分组 · 2026-12-12
 - [x] [**Kimi**](com-moonshot-kimichat.md) · `com.moonshot.kimichat` — C · 检测走 ElectronManifestSource · manifest 要带 `noCache` 查询串才过得了 CDN 边缘副本 · 官网 DMG 是安装器 · 2026-09-11
 - [x] [**Kimi Code**](com-kimi-code-desktop.md) · `com.kimi.code.desktop` — C（`versionFromTemplate`：每版一个不带版本号的 `changelog.en.md`）· 检测与 zip 一键走 ElectronManifestSource · canary 在私有 GitHub 仓库，不接 · 2026-09-18
+- [x] [**新浪财经**](com-sina-stock-desktop.md) · `com.sina.stock.desktop` — C · Grouped release notes and the embedded Electron feed · 2026-12-14
 - [x] [**每日英语听力**](com-eusoft-ting-en.md) · `com.eusoft.ting.en` — C · Electron 清单、分节日志和 ZIP · 2026-12-12
 - [x] [**Qoder CN**](com-qodercn-app.md) · `com.qodercn.app` — C · 检测与 zip 一键走 ElectronManifestSource（`static.qoder.com.cn` 的 `latest-mac.yml`）· 与 `com.qoder.app` 是两个产品：bundle id、Team（`9DFNGU9AK5`）、说明页都分开 · 真包 0.3.4 解包验证 ✓ · 2026-09-22
 - [x] [**Capy**](ai-capy-desktop.md) · `ai.capy.desktop` + `ai.capy.desktop.nightly` — C（stable）· 检测与 zip 一键走 ElectronManifestSource，两个渠道各自的 `latest-mac.yml`（`/stable/`、`/nightly/`）· 真包 0.4.3 / nightly .226 挂载 + zip 解包验证 ✓（Team `9YWUN5FK23`）· 2026-10-04

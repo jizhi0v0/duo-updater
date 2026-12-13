@@ -160,6 +160,7 @@ private let raycastChangelogFixture = #"""
             "vendor:com.netease.163music:stable",
             "vendor:com.tencent.meeting:stable",
             "vendor:com.tencent.WeWorkMac:stable",
+            "vendor:com.rrd.ideashell:stable",
             "vendor:com.sigil-ebook.Sigil.app:stable",
             "vendor:org.mixxx.mixxx:stable:arm64",
             "vendor:org.mixxx.mixxx:stable:legacy-intel",

@@ -55,7 +55,9 @@ impl Query {
             .find_map(|line| line.strip_prefix("varsdir = "))
             .context("missing DNF varsdir")?;
         for dir in dirs.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-            let path = Path::new(dir).join("releasever");
+            // --use-host-config resolves relative variable directories from /,
+            // independent of the SSH login directory and the private installroot.
+            let path = Path::new("/").join(dir).join("releasever");
             if path.try_exists()? {
                 self.release = fs::read_to_string(path)?
                     .lines()

@@ -69,6 +69,8 @@ enum ChangelogCoverage {
             "one DevMate page per build, and the newest section names the release by build only (its marketing version is nowhere on the page); older sections are labelled with marketing versions, so a recipe would list every release except the one the probe offers",
         "com.macpaw.site.theunarchiver":
             "feasible but low value: regex on the DevMate notes page; the app has not shipped since 4.3.9",
+        "com.mubu.desktop":
+            "the shared document loads through JavaScript, and the public summary provides only the title without versioned notes",
         "com.microsoft.teams2":
             "monthly cross-platform what's-new with no client version per entry",
         "com.nssurge.surge-mac":

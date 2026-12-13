@@ -178,6 +178,9 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — VendorProbe + optional Changelog
 
+- [x] [**幕布**](com-mubu-desktop.md) · `com.mubu.desktop` — P · Desktop version API and arm64 DMG · 2026-12-14
+- [x] [**CAD 快速看图**](com-glodonyuntu-cadreadermac.md) · `com.glodonyuntu.cadreadermac` — P+C · Four-part builds, universal DMG and grouped notes · 2026-12-14
+
 - [x] [**语雀**](com-yuque-app.md) · `com.yuque.app` — P · 官网正式版通用 DMG，排除旧系统下载链接 · 2026-12-12
 - [x] [**中国移动云盘**](com-cmic-mcloudformacosv2.md) · `com.cmic.mcloudForMacOSV2` — P · 官网 Mac 下载页的 Apple 芯片版 DMG · 2026-12-12
 

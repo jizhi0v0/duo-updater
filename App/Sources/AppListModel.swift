@@ -258,6 +258,10 @@ final class AppListModel {
     /// imply the old running process had already been replaced. The value is the
     /// pre-install display version used for the running → installed line.
     private(set) var pendingBatchRestart: [String: String] = [:]
+
+    /// A native updater already attempted the relaunch. A recovery warning
+    /// must not cause Update All to send a second, ordinary quit.
+    @ObservationIgnored private var batchManualRecovery: Set<String> = []
     /// App ids whose own Squirrel updater has already downloaded and staged a
     /// newer build (in the ShipIt cache) but not yet swapped it in — the app's
     /// "Relaunch to update" state. We surface a Relaunch action for these instead
@@ -6206,6 +6210,7 @@ final class AppListModel {
             // Login-item agents the recipe restarts after the swap that did not
             // come back (`LoginItemAgentRestart`); said once the swap is read back.
             var agentsNotRestarted: [String] = []
+            var needsManualRecovery = false
             let verifiedInstall: (applied: Bool?, version: VersionSide?, app: InstalledApp?)?
             let beforeInstall: VersionSide
 
@@ -6286,6 +6291,8 @@ final class AppListModel {
                 applied = outcome.applied
                 agentsNotRestarted = outcome.agentsNotRestarted
                 if let name = outcome.appNotRestored {
+                    needsManualRecovery = true
+                    if deferBookkeeping { batchManualRecovery.insert(id) }
                     let note = String(localized: "The update finished. Reopen \(name) manually.")
                     installNotes[id] = [installNotes[id], note].compactMap { $0 }.joined(separator: "\n")
                     UpdateNotifier.agentsNotRestarted(app: result.app.name, body: note, rowID: id)
@@ -6727,7 +6734,7 @@ final class AppListModel {
                 // whole set once at the end (so parallel installs don't quit apps out
                 // from under each other mid-run). `restart()` is graceful — it honors
                 // save prompts and leaves the badge if the app won't quit.
-                if !AutomaticInstall.active, prefs.autoRestartAfterUpdate, !deferBookkeeping {
+                if !needsManualRecovery, !AutomaticInstall.active, prefs.autoRestartAfterUpdate, !deferBookkeeping {
                     await restart(updated)
                 }
             case .complete:
@@ -10245,6 +10252,7 @@ final class AppListModel {
         let targets = installAllTargets()
         guard !targets.isEmpty else { return }
         isInstallingAll = true
+        defer { batchManualRecovery.removeAll() }
         appManagementPermissionPrompt.reset()
         helperApprovalPrompt.reset()
         // Claim every target `.queued` up front so each row shows a queued spinner
@@ -10350,7 +10358,7 @@ final class AppListModel {
         // same as the single-app flow. Done after the shared sweep above so
         // `needsRestart` is current.
         if prefs.autoRestartAfterUpdate {
-            for target in targets where needsRestart.contains(target.id) {
+            for target in targets where needsRestart.contains(target.id) && !batchManualRecovery.contains(target.id) {
                 if Task.isCancelled { break }
                 await restart(target)
             }
@@ -10369,7 +10377,7 @@ final class AppListModel {
             // `pendingSelfUpdate` and the prefs are read live per row.
             // Held for the whole walk: see `batchRelaunchInFlight`.
             batchRelaunchInFlight = true
-            for result in results where UpdatePolicy.batchRelaunchesStaged(
+            for result in results where !batchManualRecovery.contains(result.id) && UpdatePolicy.batchRelaunchesStaged(
                 result,
                 staged: pendingSelfUpdate[result.id],
                 isIgnored: prefs.isIgnored(result.app),

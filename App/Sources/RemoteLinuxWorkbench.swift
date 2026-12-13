@@ -47,7 +47,23 @@ final class RemoteLinuxWorkbenchModel {
     struct SourceState {
         var source: LinuxPackageSource
         var snapshots: [LinuxPackageOperation: LinuxPackageSnapshot] = [:]
-        var errors: [LinuxPackageOperation: String] = [:]
+        var queryErrors: [LinuxPackageOperation: String] = [:]
+        var unavailable = false
+
+        // Directory availability is transient. A check-only pass can restore
+        // a source without retrying (or clearing a real error from) its list.
+        var errors: [LinuxPackageOperation: String] {
+            var messages = queryErrors
+            for operation in snapshots.keys {
+                if unavailable {
+                    messages[operation] = String(localized: "The remote package source is unavailable.")
+                } else if !source.supports(operation) {
+                    messages[operation] = String(localized: "Check Incomplete")
+                }
+            }
+            return messages
+        }
+
         var pending: Set<LinuxPackageOperation> = []
         var queryRounds: [LinuxPackageOperation: Int] = [:]
 
@@ -57,9 +73,9 @@ final class RemoteLinuxWorkbenchModel {
             case .success(let snapshot):
                 snapshots[operation] = snapshot
                 queryRounds[operation] = round
-                errors[operation] = nil
+                queryErrors[operation] = nil
             case .failure(let error):
-                errors[operation] = RemoteLinuxWorkbenchModel.message(for: error)
+                queryErrors[operation] = RemoteLinuxWorkbenchModel.message(for: error)
             }
             pending.remove(operation)
         }
@@ -75,26 +91,20 @@ final class RemoteLinuxWorkbenchModel {
             var next = Dictionary(uniqueKeysWithValues: directory.map { source in
                 var state = sources[source.id] ?? SourceState(source: source)
                 state.source = source
-                // A temporary probe failure can remove an operation from the directory.
-                // Preserve its last success, but never present it as a fresh zero.
-                for operation in LinuxPackageOperation.allCases where !source.supports(operation) {
-                    state.errors[operation] = state.snapshots[operation] == nil ? nil : String(localized: "Check Incomplete")
-                }
+                state.unavailable = false
                 state.pending = Set(operations.filter(source.supports))
                 return (source.id, state)
             })
             // record(_:for:) discards snapshots if the SSH peer changed.
             for (id, var state) in sources where next[id] == nil && !state.snapshots.isEmpty {
                 state.pending.removeAll()
-                for operation in state.snapshots.keys {
-                    state.errors[operation] = String(localized: "The remote package source is unavailable.")
-                }
+                state.unavailable = true
                 next[id] = state
             }
             if next.isEmpty {
                 let source = LinuxPackageSource.unavailable
                 var state = SourceState(source: source)
-                state.errors[.list] = String(localized: "No supported package source was detected on this host.")
+                state.queryErrors[.list] = String(localized: "No supported package source was detected on this host.")
                 next[source.id] = state
             }
             sources = next
@@ -103,7 +113,7 @@ final class RemoteLinuxWorkbenchModel {
         mutating func finish(error: String? = nil) {
             for id in sources.keys {
                 if let error {
-                    for op in sources[id]!.pending { sources[id]?.errors[op] = error }
+                    for op in sources[id]!.pending { sources[id]?.queryErrors[op] = error }
                 }
                 sources[id]?.pending.removeAll()
             }
@@ -335,8 +345,8 @@ final class RemoteLinuxWorkbenchModel {
             previous.task.cancel()
         }
         var initial = results[device.id] ?? DeviceState()
-        for id in initial.sources.keys {
-            initial.sources[id]?.pending = Set(operations)
+        for (id, state) in initial.sources {
+            initial.sources[id]?.pending = Set(operations.filter(state.source.supports))
         }
         results[device.id] = initial
         queryRound += 1

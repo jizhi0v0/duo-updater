@@ -1142,8 +1142,7 @@ public struct VendorProbeSource: UpdateSource {
                     publishedAt: publishedFields.publishedAt, vendorDay: publishedFields.vendorDay,
                     deltas: deltas, myGoSignature: myGoSignature,
                     bundle: bundleVersion, lineage: lineage)
-                // A recipe that names a checksum pattern but no longer matches one
-                // still installs — unverified. Silent today; flag it.
+                // Flag a missing digest even when the recipe can still install.
                 if spec.checksumPattern != nil, plan.checksum == nil {
                     warnings.append(.checksumPatternNoMatch)
                 }
@@ -1840,7 +1839,14 @@ public struct VendorProbeSource: UpdateSource {
             recipe.downloadURL
         }
 
-        if let spec, let plan, spec.installerApp == nil || plan.checksum != nil {
+        let sha512: String? = switch spec?.checksumFormat {
+        case .sha512Base64: plan?.checksum
+        case .sha512Hex: plan?.checksum.flatMap(SHA512Checksum.base64(fromHex:))
+        case .sha256Hex, nil: nil
+        }
+        if let spec, let plan,
+           spec.installerApp == nil || plan.checksum != nil,
+           spec.checksumFormat != .sha512Hex || sha512 != nil {
             return RemoteVersion(
                 shortVersion: shortVersion,
                 version: buildVersion,
@@ -1856,7 +1862,7 @@ public struct VendorProbeSource: UpdateSource {
                 vendorInstallerKind: spec.kind,
                 vendorInstallerApp: spec.installerApp,
                 requiresExactPackageVersion: requiresExactPackageVersion,
-                expectedSHA512: spec.checksumFormat == .sha512Base64 ? plan.checksum : nil,
+                expectedSHA512: sha512,
                 expectedSHA256: spec.checksumFormat == .sha256Hex ? plan.checksum : nil,
                 myGoSignature: myGoSignature,
                 nestedArchivePath: spec.nestedArchivePath,

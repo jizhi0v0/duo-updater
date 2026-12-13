@@ -242,25 +242,10 @@ public struct ElectronManifestSource: UpdateSource {
             downloadSize: file?.size,
             sourceName: name,
             vendorInstallerKind: Self.kind(of: file?.url),
-            expectedSHA512: file?.sha512.map(Self.base64Checksum),
+            expectedSHA512: file?.sha512.map { SHA512Checksum.base64(fromHex: $0) ?? $0 },
             downloadHeaders: headers,
             publishedAt: fields.publishedAt,
             vendorDay: fields.vendorDay), httpStatus: (response as? HTTPURLResponse)?.statusCode)
-    }
-
-    /// Alibaba's updater writes SHA-512 as 128 hex digits. All install and stash
-    /// callers compare against base64, the usual electron-builder representation.
-    static func base64Checksum(_ checksum: String) -> String {
-        guard checksum.count == 128, checksum.allSatisfy(\.isHexDigit) else { return checksum }
-        var bytes = Data()
-        var index = checksum.startIndex
-        while index != checksum.endIndex {
-            let end = checksum.index(index, offsetBy: 2)
-            guard let byte = UInt8(checksum[index..<end], radix: 16) else { return checksum }
-            bytes.append(byte)
-            index = end
-        }
-        return bytes.base64EncodedString()
     }
 
     /// A bundle id when the scanner found one, the manifest address otherwise

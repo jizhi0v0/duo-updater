@@ -214,6 +214,7 @@ pub fn check<'a>(
     })
 }
 
+#[derive(PartialEq, Eq)]
 pub struct Configuration {
     native_architecture: String,
     status_file: String,
@@ -283,6 +284,13 @@ impl Configuration {
             }
             if !options.is_empty() {
                 let effective = configuration_with(&options)?;
+                ensure!(
+                    effective.lists_directory == self.lists_directory
+                        && effective.status_file == self.status_file
+                        && effective.source_list == self.source_list
+                        && effective.source_parts == self.source_parts,
+                    "inconsistent APT index or package paths for {tool}"
+                );
                 result.files.extend(effective.snapshot(true, false)?.files);
             }
         }

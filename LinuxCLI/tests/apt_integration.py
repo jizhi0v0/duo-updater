@@ -185,6 +185,12 @@ def verify(binary, image, platform, root):
     journal_rows = [json.loads(line) for line in journal_list.splitlines()[1:]]
     assert next(row for row in journal_rows if row["name"] == "duo-pinned")["installedVersion"] == "9.0-1"
 
+    split_indexes = scenario("split-indexes")
+    with (split_indexes / "apt.conf").open("a") as config:
+        config.write('Binary::apt-cache::Dir::State::lists "/fixture/other-lists";\n')
+    (split_indexes / "other-lists").mkdir()
+    assert "inconsistent APT" in run("/duo", "check", "--json", fixture=split_indexes, failure=True)
+
     binary_pins = scenario("binary-pins")
     with (binary_pins / "apt.conf").open("a") as config:
         config.write('Binary::apt-cache::Dir::Etc::preferences "/fixture/alternate-pins";\n')
@@ -387,6 +393,8 @@ def verify(binary, image, platform, root):
         ("changed-source", "sources.list", sources.splitlines()[0] + "\n", "mv"),
         ("changed-pin", "preferences", (full / "preferences").read_text().replace(
              "Pin-Priority: 1001", "Pin-Priority: 1"), "cat"),
+        ("changed-config", "apt.conf", (full / "apt.conf").read_text() +
+         'Dir::Etc::preferences "/fixture/alternate-pins";\n', "cat"),
         ("changed-binary-pin", "alternate-pins", "", "cat"),
         ("changed-status", "dpkg/status", (full / "dpkg/status").read_text() +
          package("duo-newly-installed", native, "1.0-1", "install ok installed"), "mv"),

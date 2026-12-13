@@ -128,7 +128,8 @@ fn write_query(
         .transpose()?;
     if let Some(before) = before {
         anyhow::ensure!(
-            *before == config.live_snapshot(command == "check", before.manual_only())?,
+            apt::configuration()? == *config
+                && *before == config.live_snapshot(command == "check", before.manual_only())?,
             "APT inputs changed during the {command}; rerun duo {command}"
         );
     }

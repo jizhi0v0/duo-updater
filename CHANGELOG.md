@@ -25,6 +25,17 @@ commit summaries, implementation details and changes invisible to users.
 Translate those same benefits and category headings for each supported language.
 Keep already published entries in their original wording.
 
+## 0.5.47
+
+### Added
+
+- Check for DNF5 updates on Fedora hosts over SSH in Remote (Beta). Workbench groups manually installed packages by package manager.
+- Refresh all remote hosts from Workbench without checking this Mac. If repository metadata is outdated, Remote shows which DNF5 repositories need attention and keeps known updates visible.
+
+### Changed
+
+- For existing hosts, open Settings → Remote Hosts and confirm the Duo CLI update when prompted. Checks remain read-only.
+
 ## 0.5.46
 
 ### Added

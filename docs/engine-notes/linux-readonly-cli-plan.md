@@ -1,6 +1,6 @@
 # Remote Beta · Linux 更新检测与远端操作计划
 
-更新于 2026-12-13。Remote 已随 [Duo Updater 0.5.46（178）稳定版](https://github.com/jizhi0v0/duo-updater/releases/tag/v0.5.46) 发布，功能保留 **Beta** 标记。稳定版支持 Debian 和 Ubuntu 的 APT。D2 多来源协议和 D3 Fedora/DNF5 支持已通过 [PR #2514](https://github.com/jizhi0v0/duo-updater/pull/2514) 合入 `main`（`e612c3a6c`），尚未发布。
+更新于 2026-12-13。Remote 已随 [Duo Updater 0.5.46（178）稳定版](https://github.com/jizhi0v0/duo-updater/releases/tag/v0.5.46) 发布，功能保留 **Beta** 标记。0.5.46 支持 Debian 和 Ubuntu 的 APT。D2 多来源协议和 D3 Fedora/DNF5 支持已通过 [PR #2514](https://github.com/jizhi0v0/duo-updater/pull/2514) 合入 `main`（`e612c3a6c`），纳入 0.5.47（179）。
 
 **下一步先做 [E0 授权设计](#e0-授权与执行边界)，评审通过后再做 [E1 手动刷新软件源](#e1-手动刷新软件源)。** 普通检查继续只读。
 
@@ -11,8 +11,8 @@
 | A–C2 | 已交付 | Rust CLI、SSH 只读查询、App 内置构建、两台 Mac 并存 |
 | C3 | 已交付 | 同账户共享有效快照、按主机启用后台更新检查 |
 | D1 | 已交付 | 工作台按包管理器分组、按主机筛选、远端过滤自动安装包 |
-| D2 | 已合并，未发布 | 来源发现、按来源查询和隔离失败，兼容现有 APT 客户端 |
-| D3 | 已合并，未发布 | DNF5 清单和离线候选查询，已验收 Fedora 43 容器和 Fedora 45 VPS |
+| D2 | 已合并，0.5.47 | 来源发现、按来源查询和隔离失败，兼容现有 APT 客户端 |
+| D3 | 已合并，0.5.47 | DNF5 清单和离线候选查询，已验收 Fedora 43 容器和 Fedora 45 VPS |
 | E0 | P0 · 待评审 | 定义远端授权、操作确认和请求状态协议 |
 | E1 | P0 · 待 E0 通过 | 在指定主机手动刷新 APT 或 DNF5 元数据，完成后复查 |
 | E2 | P1 · 规划中 | 预览并确认单个软件包的升级事务 |
@@ -182,7 +182,7 @@ VPS 按 ELF 摘要复用托管构建，支持缓存的构建也在同一 SSH 账
 - 查询失败或取消时保留对应操作最近一次成功的结果。只有当前范围内各主机最近的有效检查结果均完整、候选总数为零时，才显示「未发现更新」。操作步骤见 [Linux CLI 说明](../../LinuxCLI/README.md)。
 - 2026-12-08 的本机与 Mac mini 工作台验收覆盖双 SSH 主机、同名包独立显示、更新优先、搜索、主机筛选和当时的按范围刷新。专项探针验证单主机失败时另一台仍能完成、取消后保留快照，以及 `MaxSessions=1` 下连续 12 次刷新均返回两项结果。
 
-### D2 · 由远端报告查询来源（已合并，未发布）
+### D2 · 由远端报告查询来源（已合并，0.5.47）
 
 Linux CLI 0.4.0 保留握手 v1、无选择器的 APT schema 1 和 0.1.0 识别路径。新增的 `directory` v1 按来源提供稳定 ID、分组和各操作支持的 schema。D2 验收时的真实来源只有 APT。Mac 使用 `list|check --source apt --json --schema 2`，检验来源、操作、条数和检查摘要。只有旧端缺少目录字段时才使用旧协议。详见 [CLI 契约](../../LinuxCLI/README.md#capability-negotiation)。
 
@@ -194,7 +194,7 @@ Linux CLI 0.4.0 保留握手 v1、无选择器的 APT schema 1 和 0.1.0 识别�
 - 两个 Debian 12 容器的真实 dpkg/APT 数据上，0.3.0 与 0.4.0 的手动安装范围均为每台 2 个包、0 个候选，索引完整。另用隔离的多架构和 pin 数据对照，均得到 3 个手动安装包，唯一候选为 `duo-shared` 的 `1:2.0-3`，查询前后输入一致。
 - 在 Mac 上用工作台模型和键盘选择逻辑连接上述两个 SSH 端点（`MaxSessions=1`），验证刷新时切换筛选、搜索、同名包选择及取消。另在同一 SSH 主机加入只支持清单的测试来源，第二轮截断其清单，旧结果与时间保留，APT 检查独立完成。命中缓存时 `checkedAt` 不变、`receivedAt` 更新。命令记录显示后台仅握手并查询 APT 更新。此次未做完整窗口交互或发布签名验收。
 
-### D3 · 在 Fedora/DNF5 上验证第二个来源（已合并，未发布）
+### D3 · 在 Fedora/DNF5 上验证第二个来源（已合并，0.5.47）
 
 - SSH 启动探测结合内核、用户态位数与 `/bin/sh` 的 ELF 类别、字节序和机器类型选择构建。ARM 32 位另查硬浮点标记。同步仍校验主机、账户和构建摘要。Debian 32 位 x86 与 armhf 镜像的 shell 头部用于核对 64 位内核配 32 位用户态的选择逻辑。
 - Fedora 使用 `dnf5`，不重复注册 `dnf` 和 `yum` 别名。未接入 DNF4 和经典 Yum。Linux CLI 0.5.0 用私有临时根目录读取 RPM 数据库副本和 DNF 状态。工作台按用户安装范围查询。名称、架构、含 epoch 与 release 的版本共同区分并存实例。候选由 DNF5 选择，架构无法配对时保留其他候选并标记检查不完整。见 [CLI 说明](../../LinuxCLI/README.md#fedora-and-dnf5)。

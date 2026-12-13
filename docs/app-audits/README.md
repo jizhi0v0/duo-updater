@@ -112,6 +112,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Multi-channel families (audit covers all channels)
 
+- [x] [**MusicFree**](fun-upup-musicfree.md) · G C · GitHub releases, opt-in digest updates and structured notes with manual beta upgrades · 2026-12-14
 - [x] [**Screen Studio**](com-timpler-screenstudio.md) · `com.timpler.screenstudio` — P+C · Electron stable 与 Native beta 同 ID、分轨更新 · 2026-12-10
 - [x] [**Recordly**](dev-recordly-app.md) · G(stable/beta) · 官网 ARM64 DMG、更新检测与结构化日志 · 2026-12-05
 - [x] [**Wox**](com-github-wox.md) · P(stable/beta) C · 官方 ARM64 DMG、结构化日志，便携数据换包受保护 · 2026-12-05
@@ -608,6 +609,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
+- [x] [**YesPlayMusic**](com-0xtangerine-yesplaymusic.md) · S C · Sparkle feed, signed updates and structured notes with a manual migration notice for Electron · 2026-12-14
 - [x] [**CleanMyMac X 中国版**](com-macpaw-zh-CleanMyMac4.md) · `com.macpaw.zh.CleanMyMac4` — S · 补足中国版更新源、结构化日志与整包夜扫 · 2026-12-12
 - [x] [**网易有道翻译**](com-youdao-YoudaoDict.md) · `com.youdao.YoudaoDict` — S · 官方 DMG 夜扫 · 2026-12-12
 - [x] [**Rockshot**](ai-qiaomu-rockshot.md) · `ai.qiaomu.rockshot` — S+C · Embedded Sparkle feeds, archive verification and release history · 2026-12-14

@@ -193,6 +193,7 @@ struct OneClickGateTests {
         ("com.zephyr.breeze", "3.1.2", "3.1.3", "breeze-project-org/Breeze/releases/tag/v3.1.3"),
         ("com.asterlink.app", "2.4.5", "2.6.0", "z7786/wenxi/releases/tag/v2.6.0%2B260"),
         ("com.gstory.cinetry", "0.0.4", "0.8.6", "gstory0404/Cinetry/releases/tag/0.8.6"),
+        ("fun.upup.musicfree", "1.0.0", "1.0.1", "maotoumao/MusicFreeDesktop/releases/tag/v1.0.1"),
     ])
     func deferredUpdateLinksToItsGitHubRelease(
         bundleID: String, installed: String, latest: String, path: String

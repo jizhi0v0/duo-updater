@@ -44,6 +44,10 @@ import Testing
             ["Cinetry_0.8.6+50_windows.zip", "Cinetry_0.8.6+50_macos.dmg.sha256",
              "Cinetry_0.8.5.2+49_macos.dmg", "Cinetry_0.8.6-beta+50_macos.dmg", "Cinetry_0.8.6+50_macos.dmg"],
         ],
+        "fun.upup.musicfree": [
+            ["MusicFree-1.0.1-darwin-x64.dmg", "MusicFree-1.0.1-darwin-x64-legacy.dmg",
+             "MusicFree-1.0.0-beta.4-darwin-arm64.dmg", "MusicFree-1.0.1-darwin-arm64.dmg"],
+        ],
         "org.alacritty": [
             ["Alacritty-v0.17.0.dmg", "Alacritty-v0.17.0-rc2.dmg"],
             ["Alacritty-v0.16.1.dmg", "alacritty.1.gz", "Alacritty-v0.16.1-portable.exe"],
@@ -160,6 +164,7 @@ import Testing
             "com.asterlink.app": ["asterlink-2.6.0+260-macos-arm64-test.dmg"],
             "com.zephyr.breeze": ["Breeze-macOS-v3.1.3.dmg"],
             "com.gstory.cinetry": ["Cinetry_0.8.6+50_macos.dmg"],
+            "fun.upup.musicfree": ["MusicFree-1.0.1-darwin-arm64.dmg"],
             "org.alacritty": ["Alacritty-v0.17.0.dmg", "Alacritty-v0.16.1.dmg"],
             "org.flameshot.Flameshot": ["Flameshot-14.0-macos-arm64.dmg", "Flameshot-13.3.0-artifact-macos-arm64.dmg"],
             "org.darktable": ["darktable-5.6.1-arm64.dmg", "darktable-5.2.1-arm64.dmg", "darktable-5.4.0-arm64.dmg"],

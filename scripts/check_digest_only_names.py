@@ -34,6 +34,7 @@ XCSTRINGS = ROOT / "App/Resources/Localizable.xcstrings"
 MARKER = "only ad-hoc signed"
 # repository owner/name (lowercase) -> the name the Settings text uses
 ALIASES: dict[str, str] = {
+    "maotoumao/musicfreedesktop": "MusicFree",
     "nextalone/nagram-qt": "Nagram Desktop",
     "openmouse-project/desktop": "OpenMouse Desktop",
     "z7786/wenxi": "AsterLink",

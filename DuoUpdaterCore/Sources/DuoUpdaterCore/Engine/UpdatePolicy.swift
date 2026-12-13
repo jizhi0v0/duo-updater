@@ -628,7 +628,8 @@ public enum UpdatePolicy {
     /// to the release. A migration must keep its own instructions.
     public static func releasePageForDeferral(_ result: UpdateResult) -> URL? {
         guard let id = result.app.bundleID,
-              [re_rizin_cutter.bundleID, com_zephyr_breeze.bundleID, com_asterlink_app.bundleID].contains(id)
+              [re_rizin_cutter.bundleID, com_zephyr_breeze.bundleID, com_asterlink_app.bundleID,
+               fun_upup_musicfree.bundleID].contains(id)
                 || com_gstory_cinetry.needsReleasePage(result.app),
               OneClickGateRegistry.withholding(result.app, offering: result.remote) == nil,
               result.remote?.sourceName == "GitHub",

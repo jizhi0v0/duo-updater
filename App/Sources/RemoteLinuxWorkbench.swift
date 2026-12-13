@@ -77,8 +77,8 @@ final class RemoteLinuxWorkbenchModel {
                 state.source = source
                 // A temporary probe failure can remove an operation from the directory.
                 // Preserve its last success, but never present it as a fresh zero.
-                for operation in state.snapshots.keys where !source.supports(operation) {
-                    state.errors[operation] = String(localized: "Check Incomplete")
+                for operation in LinuxPackageOperation.allCases where !source.supports(operation) {
+                    state.errors[operation] = state.snapshots[operation] == nil ? nil : String(localized: "Check Incomplete")
                 }
                 state.pending = Set(operations.filter(source.supports))
                 return (source.id, state)

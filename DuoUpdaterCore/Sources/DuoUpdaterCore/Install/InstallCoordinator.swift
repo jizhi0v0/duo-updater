@@ -87,6 +87,7 @@ public actor InstallCoordinator {
         /// after the swap (`LoginItemAgentRestart`) that are not confirmed
         /// running from the new bundle. Empty for every app that declares none.
         public let agentsNotRestarted: [String]
+        public internal(set) var appNotRestored: String?
 
         public init(
             bytesDownloaded: Int64,
@@ -500,6 +501,7 @@ public actor InstallCoordinator {
         route: Route,
         installedPopulation: [InstalledApp]?,
         digestOnlyAllowed: Bool,
+        allowsNativeRelaunch: @MainActor @Sendable () -> Bool = { false },
         quitPrompt: QuitPromptChannel = .none,
         brewPassword: SudoPasswordPrompt? = nil,
         progress: @Sendable @escaping (InstallStage) -> Void,
@@ -544,7 +546,32 @@ public actor InstallCoordinator {
             // Zed" is one query across both the socket rows and the ledger row.
             let outcome = try await RequestAttribution.withApp(result.app.id) {
                 try await withSpaceReserved(result, route: route) { toApply in
-                    try await performRoute(
+                    if route == .sparkle, !AutomaticInstall.active,
+                       result.app.bundleID == SurgeChannel.bundleID, await allowsNativeRelaunch(),
+                       let native = try await SurgeNativeUpgrade.prepare(result) {
+                        defer { native.cleanUp() }
+                        let dashboardPID: pid_t?
+                        do {
+                            try await permits.waitForDownloadOrCancel()
+                            defer { permits.signalDownload() }
+                            try await permits.waitForApplyOrCancel()
+                            defer { permits.signalApply() }
+                            try Task.checkCancellation()
+                            try checkRunningProcesses(result)
+                            if toApply > 0 {
+                                let key = BackupStore.key(bundleID: result.app.bundleID, path: result.app.path)
+                                try await DiskSpaceGuard.ensureRoom(for: toApply, sparing: key)
+                            }
+                            progress(.installing)
+                            dashboardPID = try await native.run(stillAllowed: allowsNativeRelaunch)
+                        }
+                        await releaseAfterDownload()
+                        // Surge owns both phases and does not expose transfer accounting.
+                        var outcome = Outcome(bytesDownloaded: 0, finalHost: nil, stagedPackageURL: nil, applied: true)
+                        outcome.appNotRestored = await Task { await native.recover(dashboardPID: dashboardPID) }.value
+                        return outcome
+                    }
+                    return try await performRoute(
                         result, route: route, installedPopulation: installedPopulation,
                         digestOnlyAllowed: digestOnlyAllowed,
                         quitPrompt: quitPrompt,

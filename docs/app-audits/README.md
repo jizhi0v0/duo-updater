@@ -351,16 +351,16 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Changes 与 Tempo**](dev-aoyama-changes.md) · `dev.aoyama.changes` / `dev.aoyama.tempo` — G（各自正式版，通用 ZIP，结构化日志）· 2026-12-05
 - [x] [**Notes Better**](io-github-nuttyartist-notes.md) · `io.github.nuttyartist.notes` — G（正式版，通用 DMG，结构化日志）· 旧模板 ID 副本手动换包 · 2026-12-05
 
-- [x] [**AInnotator**](de-leonschwahn-ainnotator.md) · `de.leonschwahn.ainnotator` — G · 正式版检测、安装与发布说明 · 2026-12-13
-- [x] [**Coincide**](com-apoorvdarshan-coincide.md) · `com.apoorvdarshan.coincide` — G · 正式版检测、安装与发布说明 · 2026-12-13
-- [x] [**fob**](dev-fob-app.md) · `dev.fob.app` — G · 正式版检测、安装与发布说明 · 2026-12-13
-- [x] [**Live Translator**](com-livetranslator-app.md) · `com.livetranslator.app` — G · 正式版检测、安装与发布说明 · 2026-12-13
-- [x] [**MacPad**](com-nkshub-macpad.md) · `com.nkshub.macpad` — G · 正式版检测、安装与发布说明 · 2026-12-13
-- [x] [**Pesty**](com-greycorelabs-pesty.md) · `com.greycorelabs.pesty` — G · 正式版检测、安装与发布说明 · 2026-12-13
-- [x] [**Rilmazafone**](glass-kagerou-rilmazafone.md) · `glass.kagerou.rilmazafone` — G · 正式版检测、安装与发布说明 · 2026-12-13
-- [x] [**Screenshots**](click-ciromaciel-screenshots.md) · `click.ciromaciel.screenshots` — G · 正式版检测、安装与发布说明 · 2026-12-13
-- [x] [**Timbre**](studio-nazaroff-timbre.md) · `studio.nazaroff.timbre` — G · 正式版检测、安装与发布说明 · 2026-12-13
-- [x] [**Typeset**](com-deeflect-typeset.md) · `com.deeflect.typeset` — G · 正式版检测、安装与发布说明 · 2026-12-13
+- [x] [**AInnotator**](de-leonschwahn-ainnotator.md) · `de.leonschwahn.ainnotator` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Coincide**](com-apoorvdarshan-coincide.md) · `com.apoorvdarshan.coincide` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**fob**](dev-fob-app.md) · `dev.fob.app` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Live Translator**](com-livetranslator-app.md) · `com.livetranslator.app` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**MacPad**](com-nkshub-macpad.md) · `com.nkshub.macpad` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Pesty**](com-greycorelabs-pesty.md) · `com.greycorelabs.pesty` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Rilmazafone**](glass-kagerou-rilmazafone.md) · `glass.kagerou.rilmazafone` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Screenshots**](click-ciromaciel-screenshots.md) · `click.ciromaciel.screenshots` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Timbre**](studio-nazaroff-timbre.md) · `studio.nazaroff.timbre` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Typeset**](com-deeflect-typeset.md) · `com.deeflect.typeset` — G · Stable updates, installation and release notes · 2026-12-13
 
 - [x] [**DeskPort**](io-github-keithxc-DeskPort.md) · `io.github.keithxc.DeskPort` — G + C（Stable，macOS 26.0 起，arm64 ZIP 原地更新，Homebrew 副本由 tap 托管）· 2026-12-03
 - [x] [**Flick**](app-Flick-Flick.md) · `app.Flick.Flick` — G + C（Stable，macOS 26.0 起，用户允许时按发布摘要一键更新 arm64 DMG）· 2026-12-01

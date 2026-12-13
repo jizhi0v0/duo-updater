@@ -1,26 +1,29 @@
 # Rilmazafone
 
-## 更新检测
+## Update detection
 
-[官方发布页](https://github.com/kageroumado/rilmazafone/releases) 的直装版使用 `glass.kagerou.rilmazafone`。GitHub 版包含 CLI 和发布功能，[商店版](https://github.com/kageroumado/rilmazafone/blob/HEAD/REFERENCE.md#build-variants) 功能不同。商店收据副本由 App Store 处理。首版使用 1.0，之后出现 v2.9 和 v2.11.0，接受两段和三段版本，不选择调试符号。
-仅匹配正式版，保留 Homebrew 托管副本和 App Store 收据的既有分流。
+The [direct release](https://github.com/kageroumado/rilmazafone/releases) uses `glass.kagerou.rilmazafone`. The direct edition includes CLI and publishing features that differ from the [store variant](https://github.com/kageroumado/rilmazafone/blob/HEAD/REFERENCE.md#build-variants). The first release used `1.0`, followed by tags such as `v2.9` and `v2.11.0`. Accept two or three version components and exclude debug symbols.
+
+The rule matches stable releases. Homebrew-managed copies and apps with a Mac App Store receipt keep their usual update sources.
 
 ## 历史与实测
 
-抽查版本最早为 1.0（1）。上一版 2.10.0（17） 与当前版 2.11.0（18） 的 ID 和 Team `52K336H235` 一致。当前主程序架构为 `arm64`，最低系统 26.0。两版均未声明 SUFeedURL。
+The earliest sample was 1.0 (build 1). The previous release 2.10.0 (build 17) and current release 2.11.0 (build 18) share the bundle ID and Team ID `52K336H235`. Neither declares `SUFeedURL`. The current executable supports `arm64` and requires macOS 26.0 or later.
 
-接入前，2.10.0 的检测结果为 unknown。在 Apple Silicon macOS 27.2 VM 上，channel-verify 命中 GitHub，签名 Release CLI 将关闭的 2.10.0 原位更新到 2.11.0。目录 inode 改变，磁盘版本及构建号符合预期，Team 保持不变。两端均通过严格验签与 Gatekeeper，复检为最新。
+Before this change, Duo returned `unknown` for 2.10.0.
 
-在 2.10.0 运行时重复升级，执行 `duo restart` 后旧进程退出，新进程持续运行 10 秒后，复查磁盘版本和构建号，未见回退。
+In an Apple Silicon VM running macOS 27.2, `channel-verify` selected GitHub. With the app closed, the signed Release CLI upgraded 2.10.0 to 2.11.0 in place. The bundle directory inode changed. The installed version and build matched the expected release, the Team ID stayed the same, and both copies passed strict signature and Gatekeeper checks. Duo then reported the app as up to date.
 
-## 一键安装
+With 2.10.0 running, I repeated the upgrade. After `duo restart`, the old process had exited and the new process was still running 10 seconds later. The installed version and build remained unchanged during that interval.
 
-[本次整包](https://github.com/kageroumado/rilmazafone/releases/download/v2.11.0/Rilmazafone-2.11.0.dmg) 由 GitHub 发布，沿用签名与公证检查。未验证复用应用已下载的包。
+## One-click installation
+
+Duo uses the [GitHub release asset](https://github.com/kageroumado/rilmazafone/releases/download/v2.11.0/Rilmazafone-2.11.0.dmg) with the existing signature and notarization checks. This run did not test reuse of downloads staged by the app.
 
 ## Changelog
 
-用 channel-verify 核对更新日志面板。GitHub 当前发布说明共显示 1 个版本，2.11.0 有 2 条。本版没有单独显示的分节标题。
+The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 2 items for 2.11.0. The pane showed no separate headings for this release.
 
-## 夜扫覆盖
+## Nightly monitoring
 
-正式版检测 `github:kageroumado/rilmazafone:stable`，整包 `install:github:kageroumado/rilmazafone:stable`。本次 `duo verify` 通过，`duo verify-install --full` 整包检查通过，属于首次观测。
+The stable release check is `github:kageroumado/rilmazafone:stable` and the archive check is `install:github:kageroumado/rilmazafone:stable`. `duo verify` and `duo verify-install --full` passed. This was the first archive observation.

@@ -1,26 +1,29 @@
 # Typeset
 
-## 更新检测
+## Update detection
 
-[官方发布页](https://github.com/deeflect/typeset/releases) 的直装版使用 `com.deeflect.typeset`。上游另有商店发行计划，本规则仅处理无商店收据的直装 DMG。版本来自正式 tag。
-仅匹配正式版，保留 Homebrew 托管副本和 App Store 收据的既有分流。
+The [direct release](https://github.com/deeflect/typeset/releases) uses `com.deeflect.typeset`. The publisher has also described plans for a store edition. The rule takes the release version from the stable tag and selects the direct DMG.
+
+The rule matches stable releases. Homebrew-managed copies and apps with a Mac App Store receipt keep their usual update sources.
 
 ## 历史与实测
 
-抽查版本最早为 1.0.1（2）。上一版 1.1.0（3） 与当前版 1.1.1（4） 的 ID 和 Team `TU4GDL7YN2` 一致。当前主程序架构为 `x86_64 arm64`，最低系统 26.0。两版均未声明 SUFeedURL。
+The earliest sample was 1.0.1 (build 2). The previous release 1.1.0 (build 3) and current release 1.1.1 (build 4) share the bundle ID and Team ID `TU4GDL7YN2`. Neither declares `SUFeedURL`. The current executable supports `x86_64 arm64` and requires macOS 26.0 or later.
 
-接入前，1.1.0 的检测结果为 unknown。在 Apple Silicon macOS 27.2 VM 上，channel-verify 命中 GitHub，签名 Release CLI 将关闭的 1.1.0 原位更新到 1.1.1。目录 inode 改变，磁盘版本及构建号符合预期，Team 保持不变。两端均通过严格验签与 Gatekeeper，复检为最新。
+Before this change, Duo returned `unknown` for 1.1.0.
 
-在 1.1.0 运行时重复升级，执行 `duo restart` 后旧进程退出，新进程持续运行 10 秒后，复查磁盘版本和构建号，未见回退。
+In an Apple Silicon VM running macOS 27.2, `channel-verify` selected GitHub. With the app closed, the signed Release CLI upgraded 1.1.0 to 1.1.1 in place. The bundle directory inode changed. The installed version and build matched the expected release, the Team ID stayed the same, and both copies passed strict signature and Gatekeeper checks. Duo then reported the app as up to date.
 
-## 一键安装
+With 1.1.0 running, I repeated the upgrade. After `duo restart`, the old process had exited and the new process was still running 10 seconds later. The installed version and build remained unchanged during that interval.
 
-[本次整包](https://github.com/deeflect/typeset/releases/download/v1.1.1/Typeset-1.1.1.dmg) 由 GitHub 发布，沿用签名与公证检查。未验证复用应用已下载的包。
+## One-click installation
+
+Duo uses the [GitHub release asset](https://github.com/deeflect/typeset/releases/download/v1.1.1/Typeset-1.1.1.dmg) with the existing signature and notarization checks. This run did not test reuse of downloads staged by the app.
 
 ## Changelog
 
-用 channel-verify 核对更新日志面板。GitHub 当前发布说明共显示 1 个版本，1.1.1 有 11 条。分节标题包括「Fixed」「Changed」「Install」。
+The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 11 items for 1.1.1. Section headings included “Fixed”, “Changed”, “Install”.
 
-## 夜扫覆盖
+## Nightly monitoring
 
-正式版检测 `github:deeflect/typeset:stable`，整包 `install:github:deeflect/typeset:stable`。本次 `duo verify` 通过，`duo verify-install --full` 整包检查通过，属于首次观测。
+The stable release check is `github:deeflect/typeset:stable` and the archive check is `install:github:deeflect/typeset:stable`. `duo verify` and `duo verify-install --full` passed. This was the first archive observation.

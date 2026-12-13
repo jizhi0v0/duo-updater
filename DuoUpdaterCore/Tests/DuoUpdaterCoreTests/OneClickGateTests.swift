@@ -172,9 +172,36 @@ struct OneClickGateTests {
     ) {
         let update = RemoteVersion(
             shortVersion: latest, version: nil,
-            downloadURL: URL(string: "https://example.invalid/App.dmg"), sourceName: "GitHub")
-        let refusal = OneClickGateRegistry.withholding(app(bundleID, installed), offering: update)
+            downloadURL: URL(string: "https://example.invalid/App.dmg"), sourceName: "GitHub",
+            vendorInstallerKind: .dmg, expectedSHA256: String(repeating: "a", count: 64),
+            installTrust: .publishedDigestOnly)
+        let copy = app(bundleID, installed)
+        let refusal = OneClickGateRegistry.withholding(copy, offering: update)
         #expect((refusal != nil) == withheld)
+        let result = UpdateResult(app: copy, remote: update, status: .updateAvailable(latest: latest))
+        for enabled in [true, false] {
+            let settings = UpdateSettings(
+                appStoreUpdateStrategy: .full, vendorInstallPolicy: .alwaysOverwrite,
+                allowsDigestOnlyInstalls: enabled)
+            let note = UpdatePolicy.digestOnlyOffer(result, settings: settings)
+            #expect(note == (withheld ? nil : (enabled ? .offered : .turnedOff)))
+        }
+    }
+
+    @Test func deferredBreezeUpdateLinksToItsGitHubRelease() {
+        let breeze = app("com.zephyr.breeze", "3.1.2")
+        func page(_ url: String) -> URL? {
+            let update = RemoteVersion(
+                shortVersion: "3.1.3", version: nil, downloadURL: nil,
+                pageURL: URL(string: url), sourceName: "GitHub")
+            let result = UpdateResult(
+                app: breeze, remote: update, status: .updateAvailable(latest: "3.1.3"))
+            return UpdatePolicy.releasePageForDeferral(result)
+        }
+        let release = "https://github.com/breeze-project-org/Breeze/releases/tag/v3.1.3"
+        #expect(page(release)?.absoluteString == release)
+        #expect(page("https://example.invalid/releases/tag/v3.1.3") == nil)
+        #expect(page("http://github.com/breeze-project-org/Breeze/releases/tag/v3.1.3") == nil)
     }
 
     @Test func woxPortableDataKeepsOneClickOffEvenWhenItAppearsDuringDownload() throws {

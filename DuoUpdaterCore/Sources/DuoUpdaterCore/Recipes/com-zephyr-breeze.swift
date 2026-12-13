@@ -1,7 +1,7 @@
 import Foundation
 
 enum com_zephyr_breeze {
-    private static let bundleID = "com.zephyr.breeze"
+    static let bundleID = "com.zephyr.breeze"
     private static let stableTag = #"^v([0-9]+(?:\.[0-9]+)+)$"#
 
     // History: docs/app-audits/com-zephyr-breeze.md#历史与实测

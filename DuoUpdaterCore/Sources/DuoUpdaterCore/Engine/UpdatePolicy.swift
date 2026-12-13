@@ -365,7 +365,10 @@ public enum UpdatePolicy {
         let published: Bool
         switch remote.installTrust {
         case .developerID: return nil
-        case .publishedDigestOnly: published = remote.expectedSHA256 != nil
+        case .publishedDigestOnly:
+            // Enabling digest installs cannot unlock a manual migration or another track.
+            guard OneClickGateRegistry.withholding(result.app, offering: remote) == nil else { return nil }
+            published = remote.expectedSHA256 != nil
         case .myGoSignatureOnly:
             return remote.myGoSignature?.signature != nil ? .offered : .noPublishedDigest
         }
@@ -621,9 +624,9 @@ public enum UpdatePolicy {
     }
 
     /// The web handoff for a result whose installation is already deferred.
-    /// Cutter's own checker only links to its release page.
+    /// Cutter and Breeze on macOS link to the release page instead of installing.
     public static func releasePageForDeferral(_ result: UpdateResult) -> URL? {
-        guard result.app.bundleID == re_rizin_cutter.bundleID,
+        guard result.app.bundleID == re_rizin_cutter.bundleID || result.app.bundleID == com_zephyr_breeze.bundleID,
               result.remote?.sourceName == "GitHub",
               let url = result.remote?.pageURL,
               url.scheme == "https", url.host == "github.com" else { return nil }

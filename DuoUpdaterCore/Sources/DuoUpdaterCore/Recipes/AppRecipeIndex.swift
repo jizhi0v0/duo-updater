@@ -447,6 +447,10 @@ public enum AppRecipeIndex {
         io_github_wickenico_wailbrew.set,
         io_hoppscotch_desktop.set,
         io_lapce.set,
+        io_liriliri_aya.set,
+        io_liriliri_echo.set,
+        io_liriliri_rem.set,
+        io_liriliri_tinker.set,
         io_masscode_app.set,
         io_museeks_app.set,
         io_nekohasekai_screensharing.set,
@@ -576,6 +580,7 @@ public enum AppRecipeIndex {
         xyz_chatboxapp_app.set,
         xyz_nextalone_nagram.set,
         xyz_nextalone_nagram_desktop.set,
+        xyz_yetone_apps_openai_translator.set,
         ynote_desktop.set,
     ]
 }

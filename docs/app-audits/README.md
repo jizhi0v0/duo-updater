@@ -345,6 +345,12 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — GitHub Releases
 
+- [x] [**AYA**](io-liriliri-aya.md) · `io.liriliri.aya` — G（正式版 arm64 DMG，旧 ID 仅检测）· 2026-12-13
+- [x] [**ECHO**](io-liriliri-echo.md) · `io.liriliri.echo` — G（正式版 arm64 DMG，旧 ID 仅检测）· 2026-12-13
+- [x] [**REM**](io-liriliri-rem.md) · `io.liriliri.rem` — G（正式版 arm64 DMG，旧 ID 仅检测）· 2026-12-13
+- [x] [**TINKER**](io-liriliri-tinker.md) · `io.liriliri.tinker` — G（正式版 arm64 DMG）· 2026-12-13
+- [x] [**NextAI Translator**](xyz-yetone-apps-openai-translator.md) · `xyz.yetone.apps.openai-translator` — G（正式版 arm64 DMG）· 2026-12-13
+
 - [x] [**LobsterAI**](com-lobsterai-app.md) · `com.lobsterai.app` — G · 官方 arm64 DMG、发布说明 · 2026-12-10
 - [x] [**Nagram for macOS**](xyz-nextalone-nagram.md) · Swift 直装测试版及旧 ID — G（按构建号检测、结构化日志、手动更新）· 2026-12-05
 - [x] [**Nagram Desktop**](xyz-nextalone-nagram-desktop.md) · Qt Stable / Beta — G（结构化发布说明、允许摘要更新后可原位安装）· 2026-12-05

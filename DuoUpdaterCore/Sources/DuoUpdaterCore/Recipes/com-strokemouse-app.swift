@@ -15,5 +15,14 @@ enum com_strokemouse_app {
         // The app constructs its architecture-specific URL at runtime.
         sparkleFeeds: [
             "com.strokemouse.app": URL(string: "https://github.com/Licoy/StrokeMouse/releases/latest/download/appcast-arm64.xml")!,
+        ],
+        // 0.0.40 switched from the self-signed certificate to Developer ID.
+        // Earlier builds share the Sparkle key but cannot cross this boundary.
+        oneClickGates: [
+            OneClickGate(
+                bundleID: "com.strokemouse.app",
+                requirement: .installedVersion(
+                    pattern: #"^(?:0\.0\.(?:[4-9][0-9]|[1-9][0-9]{2,})|0\.[1-9][0-9]*\.[0-9]+|[1-9][0-9]*\.[0-9]+\.[0-9]+)$"#),
+                reason: "Install StrokeMouse 0.0.40 or later manually once to switch to its Developer ID signature."),
         ])
 }

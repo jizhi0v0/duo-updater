@@ -55,7 +55,8 @@ and passed strict code signing and notarization checks. No new installer appeare
 inspected cache or application support folders during the running test.
 Each upgrade downloaded 121,662,834 bytes.
 
-For both 274 → 275 attempts, the VM install log reported a source hash mismatch while applying
-the patch. Duo retried with the full signed disk image and installed it successfully. A separate 273 → 275 test needed only the 97,168,784-byte DMG. The original 2.9.10
+The 274 → 275 transfer included both the patch and full image. VM logs for this upgrade recorded
+a source hash mismatch while applying the patch followed by a successful full archive retry.
+A separate 273 → 275 test needed only the 97,168,784-byte DMG. The original 2.9.10
 disk image had a stapled ticket, and the nested app relied on Gatekeeper to resolve its
 notarization. The original DMG and its mounted app were assessed separately before installation.

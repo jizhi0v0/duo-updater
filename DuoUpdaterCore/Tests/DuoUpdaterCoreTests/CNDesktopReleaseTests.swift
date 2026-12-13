@@ -42,4 +42,19 @@ struct CNDesktopReleaseTests {
         let feed = SparkleFeedCatalog.feed(forBundleID: "com.strokemouse.app")
         #expect(feed?.lastPathComponent == "appcast-arm64.xml")
     }
+
+    @Test(arguments: [
+        ("0.0.1", true), ("0.0.39", true), ("0.0.40", false), ("0.0.99", false),
+        ("0.0.100", false), ("0.1.0", false), ("1.0.0", false),
+    ])
+    func strokeMouseSigningBoundary(version: String, manual: Bool) {
+        let app = InstalledApp(
+            name: "StrokeMouse", bundleID: "com.strokemouse.app",
+            shortVersion: version, buildVersion: nil,
+            path: URL(fileURLWithPath: "/Applications/ZZFixture-StrokeMouse.app"),
+            isMASApp: false, sparkleFeedURL: nil,
+            sparkleEdPublicKey: "r7wkJJQQ3KKQsRGN0vpjpyEXfgHvDNmnHQZs1odzULc=", releaseChannel: .stable)
+        let refusal = OneClickGateRegistry.withholding(app, offering: nil)
+        #expect((refusal != nil) == manual)
+    }
 }

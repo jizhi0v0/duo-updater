@@ -17,12 +17,31 @@ struct THSMacProbeTests {
         #expect(VendorProbeRecipe.extractVersion(from: other, pattern: download) == nil)
     }
 
-    @Test func tingNotesKeepEarlierImprovementsSeparate() throws {
-        let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "com.eusoft.ting.en"))
+    @Test func frenchListeningKeepsItsOwnFeedAndImprovementSection() throws {
+        let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "com.eusoft.ting.fr"))
+        #expect(recipe.source.absoluteString == "https://static.frdic.com/pkg/ting_fr/latest-mac.yml")
+        let manifest = """
+        version: 26.9.1
+        files:
+          - url: ting_fr.zip?v=1789022633236
+        releaseNotes: |-
+          ### 改进
+          - 视频资源可以导出为音频格式
+        releaseDate: '2026-09-10T06:43:53.228Z'
+        """
+        let entry = try #require(ChangelogService.parse(recipe, body: manifest)?.entries.first)
+        #expect(entry.version == "26.9.1")
+        #expect(entry.items == ["视频资源可以导出为音频格式"])
+        #expect(entry.content.contains(.heading("改进")))
+    }
+
+    @Test(arguments: ["en", "fr"])
+    func tingNotesKeepEarlierImprovementsSeparate(language: String) throws {
+        let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "com.eusoft.ting.\(language)"))
         let manifest = """
         version: 26.11.2
         files:
-          - url: ting_en.zip
+          - url: ting_\(language).zip
         releaseNotes: |-
           26.11.2
           - 全新 三种夜间主题

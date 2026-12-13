@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.5.47] - 2026-12-13
+
+### Ajouté
+
+- Recherchez les mises à jour DNF5 sur les hôtes Fedora via SSH avec Distant (bêta). L’espace de travail regroupe les paquets installés manuellement par gestionnaire de paquets.
+- Vérifiez tous les hôtes distants depuis l’espace de travail sans vérifier ce Mac. Si les métadonnées sont obsolètes, Distant indique les dépôts DNF5 concernés et garde les mises à jour connues visibles.
+
+### Modifié
+
+- Pour les hôtes déjà configurés, ouvrez Réglages → Hôtes distants et confirmez la mise à jour de Duo CLI lorsque vous y êtes invité. Les vérifications restent en lecture seule.
+
 ## [0.5.46] - 2026-12-13
 
 ### Ajouté

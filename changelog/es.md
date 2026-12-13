@@ -2,6 +2,17 @@
 
 Esta es la traducción al español del archivo CHANGELOG.md. La versión en inglés es la autoridad en caso de discrepancias. Los números de versión no incluidos aquí se mostrarán automáticamente en inglés en la ventana de Novedades.
 
+## 0.5.47
+
+### Añadido
+
+- Busca actualizaciones de DNF5 en equipos Fedora mediante SSH con Remoto (Beta). El área de trabajo agrupa los paquetes instalados manualmente por gestor de paquetes.
+- Comprueba todos los equipos remotos desde el área de trabajo sin comprobar este Mac. Si los metadatos están desactualizados, Remoto indica los repositorios DNF5 afectados y mantiene visibles las actualizaciones conocidas.
+
+### Cambiado
+
+- Para los equipos ya configurados, abre Ajustes → Equipos remotos y confirma la actualización de Duo CLI cuando se solicite. Las comprobaciones siguen siendo de solo lectura.
+
 ## 0.5.46
 
 ### Añadido

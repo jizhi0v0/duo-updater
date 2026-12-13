@@ -2,6 +2,17 @@
 
 Questa è la traduzione di `CHANGELOG.md`. In caso di differenze fa fede la versione inglese. Le versioni non elencate qui vengono mostrate automaticamente in inglese.
 
+## 0.5.47
+
+### Aggiunto
+
+- Cerca aggiornamenti DNF5 sugli host Fedora tramite SSH con Remoto (Beta). L’area di lavoro raggruppa i pacchetti installati manualmente per gestore di pacchetti.
+- Controlla tutti gli host remoti dall’area di lavoro senza controllare questo Mac. Se i metadati sono obsoleti, Remoto indica i repository DNF5 interessati e mantiene visibili gli aggiornamenti noti.
+
+### Modificato
+
+- Per gli host già configurati, apri Impostazioni → Host remoti e conferma l’aggiornamento di Duo CLI quando richiesto. I controlli restano in sola lettura.
+
 ## 0.5.46
 
 ### Aggiunto

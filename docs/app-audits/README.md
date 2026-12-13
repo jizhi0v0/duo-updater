@@ -345,11 +345,28 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — GitHub Releases
 
+- [x] [**AYA**](io-liriliri-aya.md) · `io.liriliri.aya` — G（正式版 arm64 DMG，旧 ID 仅检测）· 2026-12-13
+- [x] [**ECHO**](io-liriliri-echo.md) · `io.liriliri.echo` — G（正式版 arm64 DMG，旧 ID 仅检测）· 2026-12-13
+- [x] [**REM**](io-liriliri-rem.md) · `io.liriliri.rem` — G（正式版 arm64 DMG，旧 ID 仅检测）· 2026-12-13
+- [x] [**TINKER**](io-liriliri-tinker.md) · `io.liriliri.tinker` — G（正式版 arm64 DMG）· 2026-12-13
+- [x] [**NextAI Translator**](xyz-yetone-apps-openai-translator.md) · `xyz.yetone.apps.openai-translator` — G（正式版 arm64 DMG）· 2026-12-13
+
 - [x] [**LobsterAI**](com-lobsterai-app.md) · `com.lobsterai.app` — G · 官方 arm64 DMG、发布说明 · 2026-12-10
 - [x] [**Nagram for macOS**](xyz-nextalone-nagram.md) · Swift 直装测试版及旧 ID — G（按构建号检测、结构化日志、手动更新）· 2026-12-05
 - [x] [**Nagram Desktop**](xyz-nextalone-nagram-desktop.md) · Qt Stable / Beta — G（结构化发布说明、允许摘要更新后可原位安装）· 2026-12-05
 - [x] [**Changes 与 Tempo**](dev-aoyama-changes.md) · `dev.aoyama.changes` / `dev.aoyama.tempo` — G（各自正式版，通用 ZIP，结构化日志）· 2026-12-05
 - [x] [**Notes Better**](io-github-nuttyartist-notes.md) · `io.github.nuttyartist.notes` — G（正式版，通用 DMG，结构化日志）· 旧模板 ID 副本手动换包 · 2026-12-05
+
+- [x] [**AInnotator**](de-leonschwahn-ainnotator.md) · `de.leonschwahn.ainnotator` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Coincide**](com-apoorvdarshan-coincide.md) · `com.apoorvdarshan.coincide` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**fob**](dev-fob-app.md) · `dev.fob.app` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Live Translator**](com-livetranslator-app.md) · `com.livetranslator.app` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**MacPad**](com-nkshub-macpad.md) · `com.nkshub.macpad` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Pesty**](com-greycorelabs-pesty.md) · `com.greycorelabs.pesty` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Rilmazafone**](glass-kagerou-rilmazafone.md) · `glass.kagerou.rilmazafone` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Screenshots**](click-ciromaciel-screenshots.md) · `click.ciromaciel.screenshots` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Timbre**](studio-nazaroff-timbre.md) · `studio.nazaroff.timbre` — G · Stable updates, installation and release notes · 2026-12-13
+- [x] [**Typeset**](com-deeflect-typeset.md) · `com.deeflect.typeset` — G · Stable updates, installation and release notes · 2026-12-13
 
 - [x] [**DeskPort**](io-github-keithxc-DeskPort.md) · `io.github.keithxc.DeskPort` — G + C（Stable，macOS 26.0 起，arm64 ZIP 原地更新，Homebrew 副本由 tap 托管）· 2026-12-03
 - [x] [**Flick**](app-Flick-Flick.md) · `app.Flick.Flick` — G + C（Stable，macOS 26.0 起，用户允许时按发布摘要一键更新 arm64 DMG）· 2026-12-01
@@ -549,6 +566,9 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 - [x] [**Apifox**](cn-apifox-app.md) · 正式版、Alpha 和分轨日志 · 2026-12-08
 - [x] [**Alibaba Cloud Client**](com-alibaba-cloud-client.md) · `com.alibaba-cloud.client` · Electron 运行时按服务器、语言和架构取清单；清单中的十六进制 SHA-512 已与签名 ZIP 核对 · 2026-12-01
+- [x] [**为知笔记**](cn-wiznote-desktop.md) · `cn.wiznote.desktop` — 官网 Electron 正式版与 Apple Silicon ZIP，清单无更新说明 · 2026-12-13
+- [x] [**我来 wolai**](com-wolai-app.md) · `com.wolai.app` — 官网 Electron 正式版与历史 Beta 独立清单，均无更新说明 · 2026-12-13
+- [x] [**智谱清言**](com-zhipu-chatglm.md) · `com.zhipu.chatglm` — 官网 Electron 正式版与 Universal ZIP，清单无更新说明 · 2026-12-13
 - [x] [**石墨文档**](com-shimo-desktop-main.md) · `com.shimo.desktop.main` — 官网 Apple Silicon 正式版使用 Electron 的 shimo 清单，无版本说明 · 2026-12-12
 - [x] [**有道云笔记**](ynote-desktop.md) · `ynote-desktop` — C · 官网 Apple Silicon 正式版使用 Electron 的 latest-arm64 清单，保留当版日志分组 · 2026-12-12
 - [x] [**Kimi**](com-moonshot-kimichat.md) · `com.moonshot.kimichat` — C · 检测走 ElectronManifestSource · manifest 要带 `noCache` 查询串才过得了 CDN 边缘副本 · 官网 DMG 是安装器 · 2026-09-11

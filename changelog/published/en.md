@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.46] - 2026-12-13
+
+### Added
+
+- Check for APT updates on Debian and Ubuntu hosts over SSH with Remote (Beta). Add a host in Settings → Remote Hosts, then browse manually installed packages in Workbench and filter by host. DuoUpdater asks before copying Duo CLI and never installs or upgrades system packages.
+
 ## [0.5.45] - 2026-12-13
 
 ### Added

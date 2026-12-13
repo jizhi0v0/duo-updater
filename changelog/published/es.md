@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.46] - 2026-12-13
+
+### Añadido
+
+- Con Remote (beta), busca actualizaciones de APT por SSH en equipos con Debian o Ubuntu. Añade un equipo en Ajustes → Equipos remotos y filtra los paquetes instalados manualmente por equipo en Workbench. DuoUpdater pide confirmación antes de copiar Duo CLI y nunca instala ni actualiza paquetes del sistema.
+
 ## [0.5.45] - 2026-12-13
 
 ### Añadido

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.46] - 2026-12-13
+
+### Eklenenler
+
+- Remote (Beta) ile Debian ve Ubuntu makinelerinde SSH üzerinden APT güncellemelerini denetleyin. Ayarlar → Uzak Makineler bölümünden bir makine ekleyin, ardından Workbench’te elle yüklenen paketleri makineye göre filtreleyin. DuoUpdater, Duo CLI’ı kopyalamadan önce onayınızı ister ve sistem paketlerini yüklemez veya güncellemez.
+
 ## [0.5.45] - 2026-12-13
 
 ### Eklenenler

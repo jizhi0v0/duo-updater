@@ -42,7 +42,7 @@ has its own entry. Only the newest installed instance of an architecture is
 paired with its upgrade. An unmatched architecture makes the check incomplete.
 
 The reader uses Fedora's standard SQLite RPM database and libdnf5 state
-under `/usr/lib/sysimage`. It copies inputs into a temporary installroot,
+under `/usr/lib/sysimage`. It rejects custom state paths and checks for configuration changes before returning. It copies inputs into a temporary installroot,
 including repository metadata for checks. Allow temporary space for those
 copies. Account metadata takes precedence over the system copy of the same
 repository. Missing required metadata fails the check. Expired metadata
@@ -149,7 +149,9 @@ existing package and summary fields. Other sources supply an opaque
 `entryID`, `name`, `installedVersion` and, for checks, `candidateVersion`.
 Check summaries require `checkedAt` and `complete`. DNF5 rows also include `architecture`.
 
-A missing directory selects the legacy APT protocol. An invalid directory
+With no detected source, the CLI reports `backend: "none"`, an empty source
+directory and no legacy operations. The client can still verify and remove
+the executable. A missing directory selects the legacy APT protocol. An invalid directory
 fails discovery. Unsupported schemas and invalid responses fail the individual
 query. A source advertising only a list is skipped by background checks.
 
@@ -225,8 +227,8 @@ path overrides.
 
 ### Bundling a verified build
 
-`App/LinuxCLI` is an Xcode folder resource covered by the app signature. The six bundled 0.5.0 archives come from [run 49118683794](https://github.com/jizhi0v0/duo-updater/actions/runs/49118683794)
-at commit `3cd667b9e0f4f1c0f0c50a56c2d913d0ab7f8d4f`. The manifest identifies each executable by digest.
+`App/LinuxCLI` is an Xcode folder resource covered by the app signature. The six bundled 0.5.0 archives come from [run 49120028125](https://github.com/jizhi0v0/duo-updater/actions/runs/49120028125)
+at commit `40039ae2b7ab266ef90938ece56fa5c233c52b6a`. The manifest identifies each executable by digest.
 For a release, use the verified Linux CLI workflow artifacts,
 replace the selected archives and update their manifest entries together.
 Record the ABI, product version, channel and source commit, and compute

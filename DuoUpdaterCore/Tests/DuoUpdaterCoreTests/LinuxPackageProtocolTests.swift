@@ -420,6 +420,20 @@ struct LinuxPackageProtocolTests {
         }
     }
 
+    @Test func noPackageManagerStillIdentifiesTheCLI() throws {
+        var handshake = try #require(JSONSerialization.jsonObject(with: read("capabilities.json")) as? [String: Any])
+        handshake["backend"] = "none"
+        handshake["operations"] = [String: [Int]]()
+        handshake["directory"] = ["version": 1, "sources": []]
+        let value = try JSONDecoder().decode(LinuxCapabilities.self, from: JSONSerialization.data(withJSONObject: handshake))
+        try value.validate()
+        #expect(value.sources.isEmpty)
+        #expect(LinuxSourceQuery.plan(value.sources, operations: [.list, .check]).isEmpty)
+        handshake.removeValue(forKey: "directory")
+        let malformed = try JSONSerialization.data(withJSONObject: handshake)
+        #expect(throws: RemoteLinuxError.self) { try JSONDecoder().decode(LinuxCapabilities.self, from: malformed).validate() }
+    }
+
     @Test func independentSourceOperations() throws {
         let apt = LinuxPackageSource(id: "apt", group: "APT", operations: ["list": [2], "check": [2]])
         let inventory = LinuxPackageSource(id: "tools", group: "Tools", operations: ["list": [2]])

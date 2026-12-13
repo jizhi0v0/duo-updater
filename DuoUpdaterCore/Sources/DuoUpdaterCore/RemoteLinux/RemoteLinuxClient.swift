@@ -16,6 +16,7 @@ public enum RemoteLinuxError: LocalizedError {
     case commandFailed(stage: String, status: Int32)
     case timedOut(stage: String)
     case incompatibleHandshake
+    case unavailableSource
     case unsupportedSchema(LinuxPackageOperation, required: Int, offered: [Int])
     case invalidResponse
     case outputLimit
@@ -39,6 +40,7 @@ public enum RemoteLinuxError: LocalizedError {
         case .commandFailed(let stage, let status):
             String(localized: "SSH failed during \(stage) (exit \(status)).")
         case .timedOut(let stage): String(localized: "SSH timed out during \(stage).")
+        case .unavailableSource: String(localized: "The remote package source is unavailable.")
         case .incompatibleHandshake: String(localized: "The remote Linux CLI is incompatible with this client or its manifest.")
         case .unsupportedSchema(let operation, let required, let offered):
             String(localized: "No common \(operation.rawValue) schema. This client supports \(String(required)). The remote supports [\(offered.map(String.init).joined(separator: ", "))].")
@@ -259,7 +261,7 @@ public struct RemoteLinuxClient: Sendable {
             let sources = identity.capabilities?.sources ?? [.legacy]
             let selected = sourceID ?? identity.capabilities?.backend ?? "apt"
             guard let source = sources.first(where: { $0.id == selected }) else {
-                throw RemoteLinuxError.incompatibleHandshake
+                throw RemoteLinuxError.unavailableSource
             }
             return try await read(operation, executable: executable, identity: identity, source: source,
                                   managed: expected != nil, captureWireOutput: captureWireOutput, on: session)

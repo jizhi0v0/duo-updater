@@ -120,6 +120,8 @@ public struct LinuxPackageSource: Decodable, Identifiable, Sendable {
     public let group: String
     let operations: [String: [Int]]
 
+    /// A display group for a verified Linux CLI without any package sources.
+    public static let unavailable = Self(id: "linux", group: "Linux", operations: [:])
     public static let legacy = Self(id: "apt", group: "APT", operations: ["list": [1], "check": [1]])
 
     public func supports(_ operation: LinuxPackageOperation) -> Bool {
@@ -193,11 +195,14 @@ struct LinuxCapabilities: Decodable {
 
     func validate() throws {
         guard handshakeVersion == 1, platform == "linux",
-              backend == "apt" || (backend == "dnf5" && directed && sources.contains { $0.id == "dnf5" }),
               !version.isEmpty, !build.isEmpty, !channel.isEmpty else {
             throw RemoteLinuxError.incompatibleHandshake
         }
-        guard (directory?.version ?? 1) == 1, (1...32).contains(advertised.count), !sources.isEmpty,
+        if backend == "none", directory?.version == 1, advertised.isEmpty, operations.isEmpty {
+            return
+        }
+        guard backend == "apt" || (backend == "dnf5" && directed && sources.contains { $0.id == "dnf5" }),
+              (directory?.version ?? 1) == 1, (1...32).contains(advertised.count), !sources.isEmpty,
               Set(advertised.map(\.id)).count == advertised.count,
               advertised.allSatisfy({ source in
                   source.id.wholeMatch(of: /[a-z][a-z0-9_-]{0,63}/) != nil

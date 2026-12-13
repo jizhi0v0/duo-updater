@@ -72,7 +72,7 @@ final class RemoteLinuxWorkbenchModel {
         var pending: Bool { sources.values.contains { !$0.pending.isEmpty } }
 
         mutating func prepare(_ directory: [LinuxPackageSource], operations: [LinuxPackageOperation]) {
-            sources = Dictionary(uniqueKeysWithValues: directory.map { source in
+            var next = Dictionary(uniqueKeysWithValues: directory.map { source in
                 var state = sources[source.id] ?? SourceState(source: source)
                 state.source = source
                 // A temporary probe failure can remove an operation from the directory.
@@ -83,6 +83,21 @@ final class RemoteLinuxWorkbenchModel {
                 state.pending = Set(operations.filter(source.supports))
                 return (source.id, state)
             })
+            // record(_:for:) discards snapshots if the SSH peer changed.
+            for (id, var state) in sources where next[id] == nil && !state.snapshots.isEmpty {
+                state.pending.removeAll()
+                for operation in state.snapshots.keys {
+                    state.errors[operation] = String(localized: "The remote package source is unavailable.")
+                }
+                next[id] = state
+            }
+            if next.isEmpty {
+                let source = LinuxPackageSource.unavailable
+                var state = SourceState(source: source)
+                state.errors[.list] = String(localized: "No supported package source was detected on this host.")
+                next[source.id] = state
+            }
+            sources = next
         }
 
         mutating func finish(error: String? = nil) {
@@ -320,7 +335,9 @@ final class RemoteLinuxWorkbenchModel {
             previous.task.cancel()
         }
         var initial = results[device.id] ?? DeviceState()
-        initial.prepare(initial.sources.values.map(\.source), operations: operations)
+        for id in initial.sources.keys {
+            initial.sources[id]?.pending = Set(operations)
+        }
         results[device.id] = initial
         queryRound += 1
         let id = queryRound

@@ -258,6 +258,16 @@ import Testing
         }
     }
 
+    @Test func yesPlayMusicUsesItsSignedAppleSiliconFeed() throws {
+        let bundleID = "com.0xtangerine.yesplaymusic"
+        let details = try #require(entry(bundleID, trackID: "stable").flatMap(sparkleDetails))
+        #expect(details.feed.absoluteString ==
+            "https://github.com/qier222/YesPlayMusic/releases/latest/download/appcast-macos.xml")
+        #expect(details.publicKey == "kszgacVkHhM83zL9mwuPcWoFUbbGWtO0+P77AQPYV/s=")
+        #expect(SparkleFeedCatalog.feed(forBundleID: "com.electron.yesplaymusic") == nil)
+        #expect(SparkleFeedCatalog.feed(forBundleID: "app.r3play") == nil)
+    }
+
     @Test func dockDoorUsesTheSameSignedFeedForBothPreferences() throws {
         let bundleID = "com.ethanbills.DockDoor"
         let targets = InstallVerify.auditedTargets(only: [bundleID])

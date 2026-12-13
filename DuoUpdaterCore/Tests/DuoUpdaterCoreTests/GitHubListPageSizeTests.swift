@@ -192,6 +192,8 @@ struct GitHubListPageSizeTests {
         // 2026-12-12: all 20 Clash Mi tags carried the universal DMG.
         // Of 100 v2rayN releases, 98 had the arm64 DMG, with at most
         // one missing between matches. Both highest versions were first.
+        // The first release is the stable successor to all four MusicFree betas.
+        "fun.upup.musicfree/beta": 1,
         "com.nebula.clashmi/beta": 1,
         "2dust.v2rayN/beta": 2,
     ]

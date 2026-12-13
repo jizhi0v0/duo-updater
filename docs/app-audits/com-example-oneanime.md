@@ -39,6 +39,13 @@ Duo 读取 [GitHub 最新正式版](https://api.github.com/repos/Predidit/oneAni
 
 两份正式版在 Apple Silicon macOS 27.2 虚拟机中都由 GitHub 应答。1.4.6 显示可更新到 1.4.7，1.4.7 显示已是最新。
 
+| 起始状态 | 版本与构建 | 安装耗时 | 下载字节 | inode | 结果 |
+| --- | --- | --- | --- | --- | --- |
+| 关闭 | 1.4.6 (10406) → 1.4.7 (10407) | 0m19.305s | 52,415,356 | 1143272 → 1144324 | 保持关闭，关闭摘要更新时拒绝写入 |
+| 运行 | 1.4.6 (10406) → 1.4.7 (10407) | 0m18.680s | 52,415,356 | 1145445 → 1146701 | 重启后 PID 16811 → 16982 |
+
+签名 Release CLI 在两轮中均完成原位替换，报告 `applied=true`，备份记录含旧副本。运行中的应用随后用 `duo restart` 重新打开。替换后严格签名校验通过，重新检测均为最新。独立的 Gatekeeper 评估拒绝未公证的包。测试结束后清理了测试副本、备份并恢复原设置。
+
 ## 如何复验
 
 用 `channel-verify` 分别检查两份 DMG。将旧版复制到隔离的 macOS 虚拟机，用签名 Release CLI 运行 `duo check com.example.oneanime`。分别在应用关闭和运行时执行 `duo install com.example.oneanime --yes`，核对文件标识、两段版本和 `codesign --verify --deep --strict`，再运行同一检查确认升级结果。

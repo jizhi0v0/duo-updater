@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.5.47] - 2026-12-13
+
+### Adicionado
+
+- Verifique atualizações do DNF5 em hosts Fedora via SSH com o Remoto (Beta). A área de trabalho agrupa os pacotes instalados manualmente por gerenciador de pacotes.
+- Verifique todos os hosts remotos na área de trabalho sem verificar este Mac. Se os metadados estiverem desatualizados, o Remoto indica os repositórios DNF5 afetados e mantém visíveis as atualizações conhecidas.
+
+### Alterado
+
+- Para hosts já configurados, abra Ajustes → Hosts remotos e confirme a atualização do Duo CLI quando solicitado. As verificações continuam sendo somente leitura.
+
 ## [0.5.46] - 2026-12-13
 
 ### Adicionado

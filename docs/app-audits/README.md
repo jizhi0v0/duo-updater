@@ -522,6 +522,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**electerm**](org-electerm-electerm.md) · `org.electerm.electerm` — G · 5.10.0→5.11.8 一键 DMG ✓（停用/运行中）· 结构化日志（双语分节）✓ · 2026-11-16
 - [x] [**Ftop**](dev-ftop-app.md) · `dev.ftop.app` — G · 正式版检测、安装包夜扫与结构化日志 · 2026-12-12
 - [x] [**MangoDisk**](app-mangodisk-desktop.md) · `app.mangodisk.desktop` — G（正式版，通用 DMG，结构化日志）· 2026-12-10
+- [x] [**Kazumi**](com-example-kazumi.md) · G C，正式版检测、按发布摘要更新及结构化日志 · 2026-12-13
+- [x] [**oneAnime**](com-example-oneanime.md) · G C，正式版检测、按发布摘要更新及结构化日志 · 2026-12-13
 
 ## Changelog-only (detection via Sparkle or Homebrew)
 

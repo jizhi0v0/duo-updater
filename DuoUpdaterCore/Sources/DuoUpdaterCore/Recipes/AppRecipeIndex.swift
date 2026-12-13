@@ -145,6 +145,8 @@ public enum AppRecipeIndex {
         com_eusoft_eudic.set,
         com_eusoft_ting_en.set,
         com_exafunction_windsurf.set,
+        com_example_kazumi.set,
+        com_example_oneanime.set,
         com_extraheadroom_headroom.set,
         com_federicoterzi_espanso.set,
         com_figma_Desktop.set,

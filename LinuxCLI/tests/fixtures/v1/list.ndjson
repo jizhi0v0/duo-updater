@@ -1,0 +1,6 @@
+{"command":"list","platform":"linux","schemaVersion":1}
+{"name":"duo-independent","architecture":"all","installedVersion":"1.0-1","held":false}
+{"name":"duo-pinned","architecture":"amd64","installedVersion":"2.0-1","held":false}
+{"name":"duo-shared","architecture":"amd64","installedVersion":"1:2.0~rc1-3","held":true}
+{"name":"duo-shared","architecture":"i386","installedVersion":"1:2.0~rc1-3","held":false}
+{"name":"duo-unavailable","architecture":"amd64","installedVersion":"1.0-1","held":false}

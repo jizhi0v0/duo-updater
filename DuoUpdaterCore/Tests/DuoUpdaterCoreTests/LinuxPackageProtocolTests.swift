@@ -391,6 +391,11 @@ struct LinuxPackageProtocolTests {
         #expect(!legacy.directed)
         var handshake = try #require(JSONSerialization.jsonObject(with: old) as? [String: Any])
         let apt: [String: Any] = ["id": "apt", "group": "APT", "operations": ["list": [2]]]
+        let unknown: [String: Any] = ["id": "future", "group": "Tools", "operations": ["history": [2]]]
+        handshake["directory"] = ["version": 1, "sources": [apt, unknown]]
+        let mixed = try decoder.decode(LinuxCapabilities.self, from: JSONSerialization.data(withJSONObject: handshake))
+        try mixed.validate()
+        #expect(mixed.sources.map(\.id) == ["apt"])
         var invalid = apt
         invalid["id"] = "apt;echo"
         let directories: [Any] = [NSNull(), ["version": 1, "sources": []], ["version": 2, "sources": [apt]],
@@ -416,11 +421,12 @@ struct LinuxPackageProtocolTests {
         let response = LinuxPackageResponse(.list, schema: 2, sourceID: "tools")
         response.receive(Data("""
             {"command":"list","platform":"linux","schemaVersion":2,"rowCount":2,"source":"tools"}
-            {"entryID":"a","name":"duo-independent","installedVersion":"1"}
-            {"entryID":"b","name":"duo-independent","installedVersion":"2"}
+            {"entryID":"é","name":"duo-independent","installedVersion":"1"}
+            {"entryID":"e\u{301}","name":"duo-independent","installedVersion":"2"}
 
             """.utf8))
         let snapshot = try response.finish(cli: legacy, peer: peer)
-        #expect(snapshot.packages.map(\.itemKey) == ["a", "b"])
+        #expect(Set(snapshot.packages.map(\.itemKey)).count == 2)
+        #expect(Set(snapshot.packages.map(\.id)).count == 2)
     }
 }

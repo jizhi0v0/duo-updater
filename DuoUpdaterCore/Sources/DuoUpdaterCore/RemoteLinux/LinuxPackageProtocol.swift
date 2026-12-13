@@ -7,7 +7,7 @@ public enum LinuxPackageOperation: String, Codable, CaseIterable, Sendable {
 public struct LinuxPackageID: Codable, Hashable, Sendable {
     public let name: String
     public let architecture: String
-    public internal(set) var entryID: String? = nil
+    public internal(set) var entryID: Data? = nil
 }
 
 public struct LinuxPackageRow: Codable, Identifiable, Sendable {
@@ -18,8 +18,8 @@ public struct LinuxPackageRow: Codable, Identifiable, Sendable {
     public let candidateVersion: String?
     public let candidateSources: [String]?
 
-    public internal(set) var entryID: String? = nil
-    public var itemKey: String { entryID ?? "\(architecture):\(name)" }
+    public internal(set) var entryID: Data? = nil
+    public var itemKey: String { entryID?.base64EncodedString() ?? "\(architecture):\(name)" }
 
     public var id: LinuxPackageID { LinuxPackageID(name: name, architecture: architecture, entryID: entryID) }
 }
@@ -124,8 +124,7 @@ public struct LinuxPackageSource: Decodable, Identifiable, Sendable {
         let offered = operations[operation.rawValue] ?? []
         let required = directed ? 2 : 1
         guard offered.contains(required) else {
-            if directed { throw RemoteLinuxError.incompatibleHandshake }
-            throw RemoteLinuxError.unsupportedSchema(operation, offered)
+            throw RemoteLinuxError.unsupportedSchema(operation, required: required, offered: offered)
         }
         return required
     }
@@ -161,6 +160,9 @@ struct LinuxCapabilities: Decodable {
     private let directory: LinuxSourceDirectory?
     var directed: Bool { directory != nil }
     var sources: [LinuxPackageSource] {
+        advertised.filter { LinuxPackageOperation.allCases.contains(where: $0.supports) }
+    }
+    private var advertised: [LinuxPackageSource] {
         directory?.sources ?? [.init(id: "apt", group: "APT", operations: operations)]
     }
 
@@ -188,12 +190,12 @@ struct LinuxCapabilities: Decodable {
               !version.isEmpty, !build.isEmpty, !channel.isEmpty else {
             throw RemoteLinuxError.incompatibleHandshake
         }
-        guard (directory?.version ?? 1) == 1, (1...32).contains(sources.count),
-              Set(sources.map(\.id)).count == sources.count,
-              sources.allSatisfy({ source in
+        guard (directory?.version ?? 1) == 1, (1...32).contains(advertised.count), !sources.isEmpty,
+              Set(advertised.map(\.id)).count == advertised.count,
+              advertised.allSatisfy({ source in
                   source.id.wholeMatch(of: /[a-z][a-z0-9_-]{0,63}/) != nil
                       && source.group.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9 .+_-]{0,63}/) != nil
-                      && LinuxPackageOperation.allCases.contains(where: source.supports)
+                      && !source.operations.isEmpty
                       && source.operations.values.allSatisfy { !$0.isEmpty && $0.allSatisfy { $0 > 0 } }
               }) else { throw RemoteLinuxError.incompatibleHandshake }
     }
@@ -367,12 +369,14 @@ final class LinuxPackageResponse: @unchecked Sendable {
                 let candidateVersion: String?
             }
             let item = try decoder.decode(Item.self, from: pending)
-            guard !item.entryID.isEmpty, !item.name.isEmpty, !item.installedVersion.isEmpty,
+            // Swift String equality normalizes Unicode. Source IDs within a response are opaque bytes.
+            let key = Data(item.entryID.utf8)
+            guard !key.isEmpty, !item.name.isEmpty, !item.installedVersion.isEmpty,
                   operation == .list ? item.candidateVersion == nil : item.candidateVersion?.isEmpty == false,
-                  ids.insert(item.entryID).inserted else { throw RemoteLinuxError.invalidResponse }
+                  ids.insert(key.base64EncodedString()).inserted else { throw RemoteLinuxError.invalidResponse }
             packages.append(LinuxPackageRow(name: item.name, architecture: "", installedVersion: item.installedVersion,
                                             held: false, candidateVersion: item.candidateVersion, candidateSources: nil,
-                                            entryID: item.entryID))
+                                            entryID: key))
             return
         }
         let row = try decoder.decode(LinuxPackageRow.self, from: pending)

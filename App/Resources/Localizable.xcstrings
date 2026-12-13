@@ -4353,66 +4353,66 @@
         }
       }
     },
-    "No common %@ schema. This client supports 1. The remote supports [%@].": {
+    "No common %@ schema. This client supports %@. The remote supports [%@].": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kein gemeinsames Schema für %@. Dieser Client unterstützt 1, der Host [%@]."
+            "value": "Kein gemeinsames Schema für %@. Dieser Client unterstützt %@, der Host [%@]."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No hay un esquema común para %@. Este cliente admite 1 y el equipo remoto admite [%@]."
+            "value": "No hay un esquema común para %@. Este cliente admite %@ y el equipo remoto admite [%@]."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucun schéma commun pour %@. Ce client prend en charge 1 et l’hôte distant [%@]."
+            "value": "Aucun schéma commun pour %@. Ce client prend en charge %@ et l’hôte distant [%@]."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nessuno schema comune per %@. Questo client supporta 1 e l’host remoto [%@]."
+            "value": "Nessuno schema comune per %@. Questo client supporta %@ e l’host remoto [%@]."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ に共通のスキーマがありません。このクライアントは 1、リモートは [%@] に対応しています。"
+            "value": "%@ に共通のスキーマがありません。このクライアントは %@、リモートは [%@] に対応しています。"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nenhum esquema comum para %@. Este cliente aceita 1 e o host remoto aceita [%@]."
+            "value": "Nenhum esquema comum para %@. Este cliente aceita %@ e o host remoto aceita [%@]."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Нет общей схемы для %@. Этот клиент поддерживает 1, удалённый хост — [%@]."
+            "value": "Нет общей схемы для %@. Этот клиент поддерживает %@, удалённый хост — [%@]."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ için ortak şema yok. Bu istemci 1, uzak makine [%@] destekliyor."
+            "value": "%@ için ortak şema yok. Bu istemci %@, uzak makine [%@] destekliyor."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有共同支持的 %@ 架构版本。本客户端支持 1，远程 CLI 支持 [%@]。"
+            "value": "没有共同支持的 %@ 架构版本。本客户端支持 %@，远程 CLI 支持 [%@]。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "沒有共同支援的 %@ 結構版本。本用戶端支援 1，遠端 CLI 支援 [%@]。"
+            "value": "沒有共同支援的 %@ 結構版本。本用戶端支援 %@，遠端 CLI 支援 [%@]。"
           }
         }
       }

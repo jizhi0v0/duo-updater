@@ -16,7 +16,7 @@ public enum RemoteLinuxError: LocalizedError {
     case commandFailed(stage: String, status: Int32)
     case timedOut(stage: String)
     case incompatibleHandshake
-    case unsupportedSchema(LinuxPackageOperation, [Int])
+    case unsupportedSchema(LinuxPackageOperation, required: Int, offered: [Int])
     case invalidResponse
     case outputLimit
     case invalidArchive
@@ -40,8 +40,8 @@ public enum RemoteLinuxError: LocalizedError {
             String(localized: "SSH failed during \(stage) (exit \(status)).")
         case .timedOut(let stage): String(localized: "SSH timed out during \(stage).")
         case .incompatibleHandshake: String(localized: "The remote Linux CLI is incompatible with this client or its manifest.")
-        case .unsupportedSchema(let operation, let offered):
-            String(localized: "No common \(operation.rawValue) schema. This client supports 1. The remote supports [\(offered.map(String.init).joined(separator: ", "))].")
+        case .unsupportedSchema(let operation, let required, let offered):
+            String(localized: "No common \(operation.rawValue) schema. This client supports \(String(required)). The remote supports [\(offered.map(String.init).joined(separator: ", "))].")
         case .invalidResponse: String(localized: "The remote Linux CLI returned an invalid or incomplete response.")
         case .outputLimit: String(localized: "The remote command exceeded its output limit.")
         case .invalidArchive: String(localized: "The bundled Linux archive failed verification.")

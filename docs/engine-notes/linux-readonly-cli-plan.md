@@ -1,6 +1,6 @@
 # Remote Beta · Linux 只读更新检测计划
 
-更新于 2026-12-13。Remote 已随 [Duo Updater 0.5.46（178）稳定版](https://github.com/jizhi0v0/duo-updater/releases/tag/v0.5.46) 发布，功能保留 **Beta** 标记。当前支持 Debian 和 Ubuntu 的 APT。下一步是 D2，先用现有 APT 验证多来源协议，再接入 D3 的 Fedora/DNF5。
+更新于 2026-12-13。Remote 已随 [Duo Updater 0.5.46（178）稳定版](https://github.com/jizhi0v0/duo-updater/releases/tag/v0.5.46) 发布，功能保留 **Beta** 标记。当前支持 Debian 和 Ubuntu 的 APT。D2 已在开发分支完成，尚未发布。下一步是 D3 的 Fedora/DNF5 验证。
 
 ## 当前范围与进度
 
@@ -9,8 +9,8 @@
 | A–C2 | 已交付 | Rust CLI、SSH 只读查询、App 内置构建、两台 Mac 并存 |
 | C3 | 已交付 | 同账户共享有效快照、按主机启用后台更新检查 |
 | D1 | 已交付 | 工作台按包管理器分组、按主机筛选、远端过滤自动安装包 |
-| D2 | 下一步 | 来源发现、按来源查询和隔离失败，兼容现有 APT 客户端 |
-| D3 | 待 D2 验证 | 用真实 Fedora/DNF5 验证第二个来源 |
+| D2 | 已实现，未发布 | 来源发现、按来源查询和隔离失败，兼容现有 APT 客户端 |
+| D3 | 下一步 | 用真实 Fedora/DNF5 验证第二个来源 |
 | E | 暂缓 | 远端系统包写操作需要独立提案与授权评审 |
 
 - **只读边界。** 读取主机已有索引，展示候选版本。不刷新系统索引，不安装、升级或删除系统包。可写入 Duo 自己的查询缓存。独立 CLI 默认查询全部包，工作台只展示手动安装包，二者的统计不能直接比较。
@@ -176,20 +176,19 @@ E 的系统包写权限和提权代理需另行评审。授予读取权限的旧
 - 查询失败或取消时保留对应操作最近一次成功的结果。只有当前范围内各主机最近的有效检查结果均完整、候选总数为零时，才显示「未发现更新」。操作步骤见 [Linux CLI 说明](../../LinuxCLI/README.md)。
 - 2026-12-08 的本机与 Mac mini 工作台验收覆盖双 SSH 主机、同名包独立显示、更新优先、搜索、主机筛选和当时的按范围刷新。专项探针验证单主机失败时另一台仍能完成、取消后保留快照，以及 `MaxSessions=1` 下连续 12 次刷新均返回两项结果。
 
-### D2 · 由远端报告查询来源（下一步）
+### D2 · 由远端报告查询来源（已实现，未发布）
 
-先以 APT 为唯一真实来源，按以下顺序验收。下文的来源目录、选择器和 schema 2 均为提案。
+Linux CLI 0.4.0 保留握手 v1、无选择器的 APT schema 1 和 0.1.0 识别路径。新增的 `directory` v1 按来源提供稳定 ID、分组和各操作支持的 schema。当前真实来源只有 APT。Mac 使用 `list|check --source apt --json --schema 2`，检验来源、操作、条数和检查摘要。只有旧端缺少目录字段时才使用旧协议。详见 [CLI 契约](../../LinuxCLI/README.md#capability-negotiation)。
 
-1. 用同一组 Rust 与 Swift 样本验证旧客户端查询新版 APT，以及新客户端读取旧端。来源目录损坏、响应截断或没有共同 schema 时，显示失败，不得当作零更新。
-2. 用两个测试来源验证同名包、仅支持清单的来源、单来源失败和取消。一个来源失效时，其他来源仍能更新，失败来源保留带时间的上次成功结果。
-3. 在真实 Debian 或 Ubuntu 上对照现有版本的手动安装包与候选结果。刷新中切换主机筛选、搜索和键盘选择，确认结果不会串到另一台主机，后台不读取清单。
+工作台按分组展示，行键包含设备 UUID、来源 ID 和来源内条目 ID。主机密钥和账户绑定到同一认证连接。各来源独立保存清单和检查结果，失败或取消时保留最近成功快照。后台只请求支持检查的来源。APT 缓存按构建、来源、schema、操作和手动安装范围隔离，沿用输入指纹与有效期校验。
 
-- 在 [`LinuxPackageProtocol.swift`](../../DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/LinuxPackageProtocol.swift) 和 [`LinuxCLI/src/main.rs`](../../LinuxCLI/src/main.rs) 约定带版本的来源目录。远端 CLI 报告当前账户下已探测且受支持的来源、稳定的来源 ID、用于展示的分组、各操作及其 schema。Mac 按分组汇总，主机仍是认证、刷新和错误隔离的单位。
-- 新查询按来源定向，例如 `list|check --source <id> --json --schema 2`。响应注明来源和操作。工作台行键使用设备 UUID、来源 ID 和来源内的条目 ID，快照按设备、来源、操作保存并绑定经过验证的 SSH 主机密钥和账户。各来源负责识别条目、比较版本和选择候选，共享协议只表达名称、已安装版本、候选版本和检查完整性等可共用的语义。APT 的 pin、Release 和索引证据留在 APT 格式中。
-- Swift 客户端先支持旧 APT 和新来源目录。保留握手 v1、明确识别的 0.1.0，以及 APT 无来源选择器的命令和 schema 1。按来源公布 `list` 和 `check` 能力，只支持 `list` 的来源仍可显示清单。手动刷新复用一条认证连接并逐项发布，来源或操作失败时只影响对应结果。继续保留远端 `checkedAt` 和本机 `receivedAt`。
-- [`cache.rs`](../../LinuxCLI/src/cache.rs) 继续执行 APT 输入指纹和过期规则。多来源的缓存区分 ELF、来源、操作和 schema，只有能够可靠核验本机查询输入和有效期的来源才复用快照。
+2026-12-13 验证记录：
 
-### D3 · 在 Fedora/DNF5 上验证第二个来源（待 D2 验证）
+- [六架构 CI](https://github.com/jizhi0v0/duo-updater/actions/runs/49103656396) 通过。App 归档采用 `cfeb38f79` 产物，逐项核对 ELF 架构、版本、构建标识、长度和 SHA-256。Rust 与 Swift 共用新旧样本，覆盖错误来源、目录损坏、无共同 schema、整行截断和索引不完整。
+- 两个 Debian 12 容器的真实 dpkg/APT 数据上，0.3.0 与 0.4.0 的手动安装范围均为每台 2 个包、0 个候选，索引完整。另用隔离的多架构和 pin 数据对照，均得到 3 个手动安装包，唯一候选为 `duo-shared` 的 `1:2.0-3`，查询前后输入一致。
+- 在 Mac 上用工作台模型和键盘选择逻辑连接上述两个 SSH 端点（`MaxSessions=1`），验证刷新时切换筛选、搜索、同名包选择及取消。另在同一 SSH 主机加入只支持清单的测试来源，第二轮截断其清单，旧结果与时间保留，APT 检查独立完成。命中缓存时 `checkedAt` 不变、`receivedAt` 更新。命令记录显示后台仅握手并查询 APT 更新。此次未做完整窗口交互或发布签名验收。
+
+### D3 · 在 Fedora/DNF5 上验证第二个来源（下一步）
 
 - [`RemoteLinuxClient.selectedBuild`](../../DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/RemoteLinuxClient.swift) 目前把 `dpkg --print-architecture` 作为 ABI 探测的一部分。将启动探测与包管理器分开。先使用经过实机验证的 Linux 用户态架构证据匹配签名清单中的 ELF，保留现有受支持的 64 位内核配 32 位用户态组合，再由启动后的 CLI 探测来源。显式同步仍绑定主机身份、账户和构建摘要。
 - 先在真实 Fedora 上采集已装 RPM、本地仓库缓存的候选和缓存缺失样本，据此提取 APT、DNF 共用的最小查询入口。DNF 保留 RPM epoch、release 和架构，同名同架构的并存版本各有条目 ID。以普通用户离线对照系统工具，确认查询前后的包数据库及系统包管理器缓存一致。指向受支持 DNF 实现的 `yum` 归同一来源。经典 Yum 和 DNF4 按自己的实测结果分别声明支持。[Red Hat 的 Yum 兼容说明](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/managing_software_with_the_dnf_tool/con_software-management-tools-in-red-hat-enterprise-linux-9_managing-software-with-the-dnf-tool)

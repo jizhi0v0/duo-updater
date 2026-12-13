@@ -75,9 +75,11 @@ final class RemoteLinuxWorkbenchModel {
             sources = Dictionary(uniqueKeysWithValues: directory.map { source in
                 var state = sources[source.id] ?? SourceState(source: source)
                 state.source = source
-                state.snapshots = state.snapshots.filter { source.supports($0.key) }
-                state.errors = state.errors.filter { source.supports($0.key) }
-                state.queryRounds = state.queryRounds.filter { source.supports($0.key) }
+                // A temporary probe failure can remove an operation from the directory.
+                // Preserve its last success, but never present it as a fresh zero.
+                for operation in state.snapshots.keys where !source.supports(operation) {
+                    state.errors[operation] = String(localized: "Check Incomplete")
+                }
                 state.pending = Set(operations.filter(source.supports))
                 return (source.id, state)
             })
@@ -530,39 +532,52 @@ private struct RemoteGroupWarnings: View {
     let group: String
 
     var body: some View {
-        let states = model.states(in: group)
-        let failures = states.compactMap { device, state -> SummaryDetail? in
+        let hosts = Dictionary(grouping: model.states(in: group), by: { $0.0.id })
+        let failures = model.scopedDevices.compactMap { device -> SummaryDetail? in
+            guard let entries = hosts[device.id] else { return nil }
             if let sync = model.results[device.id]?.sync {
                 return SummaryDetail(title: device.title, message: sync.statusText)
             }
-            guard !state.errors.isEmpty else { return nil }
-            let messages = [state.errors[.list].map { String(localized: "Installed · \($0)") },
-                            state.errors[.check].map { String(localized: "Updates · \($0)") }]
-            return SummaryDetail(title: device.title + " · " + state.source.id, message: messages.compactMap { $0 }.joined(separator: "\n"))
+            let messages = entries.compactMap { _, state -> String? in
+                guard !state.errors.isEmpty else { return nil }
+                let list = state.errors[.list].map { String(localized: "Installed · \($0)") }
+                let check = state.errors[.check].map { String(localized: "Updates · \($0)") }
+                return state.source.id + " · " + [list, check].compactMap { $0 }.joined(separator: "\n")
+            }
+            guard !messages.isEmpty else { return nil }
+            return SummaryDetail(title: device.title, message: messages.joined(separator: "\n"))
         }
-        let incomplete = states.compactMap { device, state -> SummaryDetail? in
-            guard model.results[device.id]?.sync == nil, state.errors[.check] == nil,
-                  let summary = state.snapshots[.check]?.summary, !summary.complete else { return nil }
-            var reasons = [String(localized: "Check Incomplete")]
-            if state.source.id != "apt" { return SummaryDetail(title: device.title + " · " + state.source.id, message: reasons[0]) }
-            switch summary.indexCoverage {
-            case .none: reasons.append(String(localized: "No package indexes available"))
-            case .partial: reasons.append(String(localized: "Some package indexes are missing"))
-            case .complete: break
-            }
-            if !summary.unresolvedPackages.isEmpty {
-                reasons.append(String(localized: "\(summary.unresolvedPackages.count) unresolved packages"))
-            }
-            for repo in summary.repositories where repo.expired {
-                reasons.append(repositoryLabel(repo.source) + " · " + String(localized: "Expired"))
-            }
-            return SummaryDetail(title: device.title, message: reasons.joined(separator: "\n"))
+        let incomplete = model.scopedDevices.compactMap { device -> SummaryDetail? in
+            guard model.results[device.id]?.sync == nil, let entries = hosts[device.id] else { return nil }
+            let messages = entries.compactMap { _, state in incompleteMessage(state) }
+            guard !messages.isEmpty else { return nil }
+            return SummaryDetail(title: device.title, message: messages.joined(separator: "\n"))
         }
         HStack(spacing: 6) {
             mark(incomplete, symbol: "questionmark.circle")
             mark(failures, symbol: "exclamationmark.triangle")
         }
         .font(.caption)
+    }
+
+    private func incompleteMessage(_ state: RemoteLinuxWorkbenchModel.SourceState) -> String? {
+        guard state.errors[.check] == nil, let summary = state.snapshots[.check]?.summary,
+              !summary.complete else { return nil }
+        let message = String(localized: "Check Incomplete")
+        guard state.source.id == "apt" else { return state.source.id + " · " + message }
+        var reasons = [message]
+        switch summary.indexCoverage {
+        case .none: reasons.append(String(localized: "No package indexes available"))
+        case .partial: reasons.append(String(localized: "Some package indexes are missing"))
+        case .complete: break
+        }
+        if !summary.unresolvedPackages.isEmpty {
+            reasons.append(String(localized: "\(summary.unresolvedPackages.count) unresolved packages"))
+        }
+        for repo in summary.repositories where repo.expired {
+            reasons.append(repositoryLabel(repo.source) + " · " + String(localized: "Expired"))
+        }
+        return reasons.joined(separator: "\n")
     }
 
     @ViewBuilder

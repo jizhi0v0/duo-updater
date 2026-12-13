@@ -18,7 +18,9 @@ With 0.17.4 running, I repeated the upgrade. After `duo restart`, the old proces
 
 ## One-click installation
 
-Duo uses the [GitHub release asset](https://github.com/olivierzol/fob/releases/download/v0.17.5/fob-0.17.5.zip) with the existing signature and notarization checks. This run did not test reuse of downloads staged by the app.
+Duo uses the [GitHub release asset](https://github.com/olivierzol/fob/releases/download/v0.17.5/fob-0.17.5.zip) and verifies the code signature and matching Team ID. I checked notarization separately with Gatekeeper in the VM.
+
+Duo downloaded the full 1,351,256-byte archive in both the closed and running trials. That size matched the independent archive check. The channel verifier reported no delta. This run did not test reuse of downloads staged by the app.
 
 ## Changelog
 

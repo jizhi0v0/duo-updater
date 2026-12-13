@@ -18,7 +18,9 @@ With 1.1.0 running, I repeated the upgrade. After `duo restart`, the old process
 
 ## One-click installation
 
-Duo uses the [GitHub release asset](https://github.com/deeflect/typeset/releases/download/v1.1.1/Typeset-1.1.1.dmg) with the existing signature and notarization checks. This run did not test reuse of downloads staged by the app.
+Duo uses the [GitHub release asset](https://github.com/deeflect/typeset/releases/download/v1.1.1/Typeset-1.1.1.dmg) and verifies the code signature and matching Team ID. I checked notarization separately with Gatekeeper in the VM.
+
+Duo downloaded the full 26,497,505-byte archive in both the closed and running trials. That size matched the independent archive check. The channel verifier reported no delta. This run did not test reuse of downloads staged by the app.
 
 ## Changelog
 

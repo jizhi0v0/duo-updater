@@ -18,7 +18,9 @@ With 0.3.5 running, I repeated the upgrade. After `duo restart`, the old process
 
 ## One-click installation
 
-Duo uses the [GitHub release asset](https://github.com/ciro-maciel/screenshots/releases/download/v0.3.6/Screenshots-0.3.6-macos.dmg) with the existing signature and notarization checks. This run did not test reuse of downloads staged by the app.
+Duo uses the [GitHub release asset](https://github.com/ciro-maciel/screenshots/releases/download/v0.3.6/Screenshots-0.3.6-macos.dmg) and verifies the code signature and matching Team ID. I checked notarization separately with Gatekeeper in the VM.
+
+Duo downloaded the full 1,471,163-byte archive in both the closed and running trials. That size matched the independent archive check. The channel verifier reported no delta. This run did not test reuse of downloads staged by the app.
 
 ## Changelog
 

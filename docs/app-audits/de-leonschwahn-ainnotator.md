@@ -18,7 +18,9 @@ With 0.1.0 running, I repeated the upgrade. After `duo restart`, the old process
 
 ## One-click installation
 
-Duo uses the [GitHub release asset](https://github.com/porco-rs/ainnotator/releases/download/v0.2.0/AInnotator.dmg) with the existing signature and notarization checks. This run did not test reuse of downloads staged by the app.
+Duo uses the [GitHub release asset](https://github.com/porco-rs/ainnotator/releases/download/v0.2.0/AInnotator.dmg) and verifies the code signature and matching Team ID. I checked notarization separately with Gatekeeper in the VM.
+
+Duo downloaded the full 1,372,053-byte archive in both the closed and running trials. That size matched the independent archive check. The channel verifier reported no delta. This run did not test reuse of downloads staged by the app.
 
 ## Changelog
 

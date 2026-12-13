@@ -18,7 +18,9 @@ With 1.0.13 running, I repeated the upgrade. After `duo restart`, the old proces
 
 ## One-click installation
 
-Duo uses the [GitHub release asset](https://github.com/furqan4545/yummyorange/releases/download/v1.0.14/YummyOrange.dmg) with the existing signature and notarization checks. This run did not test reuse of downloads staged by the app.
+Duo uses the [GitHub release asset](https://github.com/furqan4545/yummyorange/releases/download/v1.0.14/YummyOrange.dmg) and verifies the code signature and matching Team ID. I checked notarization separately with Gatekeeper in the VM.
+
+Duo downloaded the full 4,799,635-byte archive in both the closed and running trials. That size matched the independent archive check. The channel verifier reported no delta. This run did not test reuse of downloads staged by the app.
 
 ## Changelog
 

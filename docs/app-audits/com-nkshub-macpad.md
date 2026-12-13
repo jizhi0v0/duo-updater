@@ -18,7 +18,9 @@ With 0.2.1 running, I repeated the upgrade. After `duo restart`, the old process
 
 ## One-click installation
 
-Duo uses the [GitHub release asset](https://github.com/nks-hub/nks-macpad/releases/download/v0.2.2/MacPad-0.2.2-arm64-f5e3ad69aa15.zip) with the existing signature and notarization checks. This run did not test reuse of downloads staged by the app.
+Duo uses the [GitHub release asset](https://github.com/nks-hub/nks-macpad/releases/download/v0.2.2/MacPad-0.2.2-arm64-f5e3ad69aa15.zip) and verifies the code signature and matching Team ID. I checked notarization separately with Gatekeeper in the VM.
+
+Duo downloaded the full 554,362-byte archive in both the closed and running trials. That size matched the independent archive check. The channel verifier reported no delta. This run did not test reuse of downloads staged by the app.
 
 ## Changelog
 

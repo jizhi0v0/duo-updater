@@ -33,3 +33,18 @@ for flag, scope in [([], "--installed"), (["--manual-only"], "--userinstalled")]
 # The stock image has no repository metadata. Never publish a false empty check.
 run("/duo", "check", "--source", "dnf5", "--json", "--schema", "2", success=False)
 print("Fedora 43 DNF5 inventory, manual scope, aliases and missing cache passed")
+
+# A read-only mount alone would mask SQLite writes by a privileged caller.
+# Test an excluded, manually installed RPM on a disposable writable filesystem.
+subprocess.run([
+    "docker", "run", "--rm", "--platform", platform, "--network", "none",
+    "-v", f"{binary}:/duo:ro", "fedora:43", "sh", "-ec", """
+        cd /usr/lib/sysimage/rpm
+        printf '\\nexclude=dnf5\\n' >> /etc/dnf/dnf.conf
+        before=$(sha256sum rpmdb.sqlite*)
+        /duo capabilities --json >/dev/null
+        /duo list --source dnf5 --json --schema 2 --manual-only > /tmp/list
+        grep -q '"name":"dnf5"' /tmp/list
+        test "$before" = "$(sha256sum rpmdb.sqlite*)"
+    """
+], check=True, timeout=90)

@@ -1,12 +1,16 @@
 use crate::{line, source_header};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Write,
     process::Command,
     time::SystemTime,
+};
+use std::{
+    fs,
+    path::{Path, PathBuf},
 };
 
 const FORMAT: &str = r"%{name}|%{arch}|%{evr}\n";
@@ -20,12 +24,25 @@ pub fn available() -> bool {
 
 struct Query {
     scratch: tempfile::TempDir,
+    release: String,
 }
 
 impl Query {
     fn new() -> Result<Self> {
+        // DNF even opens the host rpmdb to determine releasever for --version.
+        // Supply Fedora's release explicitly before running any DNF command.
+        let os = fs::read_to_string("/etc/os-release")?;
+        let field = |key: &str| {
+            os.lines()
+                .find_map(|line| line.strip_prefix(key))
+                .map(|s| s.trim_matches('"'))
+        };
+        ensure!(field("ID=") == Some("fedora"), "expected Fedora");
+        let release = field("VERSION_ID=").context("missing Fedora version")?;
+        ensure!(!release.is_empty(), "empty Fedora version");
         Ok(Self {
             scratch: tempfile::tempdir()?,
+            release: release.into(),
         })
     }
 
@@ -46,7 +63,12 @@ impl Query {
                 "--setopt=*.skip_if_unavailable=False",
                 "--setopt=build_cache=False",
             ])
-            .arg(format!("--setopt=cachedir={dir}"))
+            .arg("--use-host-config")
+            .arg(format!("--releasever={}", self.release))
+            .arg(format!("--installroot={dir}"))
+            .args(
+                (args != ["--dump-main-config"]).then(|| format!("--setopt=cachedir={dir}/cache")),
+            )
             .arg(format!("--setopt=logdir={dir}"))
             .args(args)
             .output()
@@ -65,12 +87,76 @@ impl Query {
         } else {
             "--installed"
         };
-        parse(&self.run(&["repoquery", scope, "--queryformat", FORMAT])?)
+        parse(&self.run(&[
+            "--setopt=disable_excludes=*",
+            "repoquery",
+            scope,
+            "--queryformat",
+            FORMAT,
+        ])?)
     }
 
-    fn candidates(&self) -> Result<BTreeMap<Package, String>> {
-        let repos: Vec<serde_json::Value> =
-            serde_json::from_str(&self.run(&["repo", "list", "--enabled", "--json"])?)?;
+    // Use the account's repository metadata first, then the system copy for
+    // repositories absent from the user cache. Leave generated solv files behind.
+    fn stage_metadata(&self) -> Result<BTreeSet<String>> {
+        let config = self.run(&["--dump-main-config"])?;
+        let mut expired = BTreeSet::new();
+        for key in ["cachedir = ", "system_cachedir = "] {
+            let configured = config
+                .lines()
+                .find_map(|line| line.strip_prefix(key))
+                .context("missing DNF cache path")?;
+            let live =
+                Path::new("/").join(Path::new(configured).strip_prefix(self.scratch.path())?);
+            if !live.try_exists()? {
+                continue;
+            }
+            for entry in fs::read_dir(live)? {
+                let entry = entry?;
+                let name = entry
+                    .file_name()
+                    .into_string()
+                    .map_err(|_| anyhow::anyhow!("invalid cache name"))?;
+                let Some((id, _)) = name.rsplit_once('-') else {
+                    continue;
+                };
+                let from = entry.path().join("repodata");
+                let to = self
+                    .scratch
+                    .path()
+                    .join("cache")
+                    .join(&name)
+                    .join("repodata");
+                if !entry.file_type()?.is_dir()
+                    || to.exists()
+                    || !from.join("repomd.xml").try_exists()?
+                {
+                    continue;
+                }
+                if entry.path().join("attrs/expired").try_exists()? {
+                    expired.insert(id.to_owned());
+                }
+                fs::create_dir_all(&to)?;
+                for file in fs::read_dir(from)? {
+                    let file = file?;
+                    if !file.file_type()?.is_file() {
+                        continue;
+                    }
+                    let target = to.join(file.file_name());
+                    let mut input = fs::File::open(file.path())?;
+                    let mut output = fs::File::create(target)?;
+                    std::io::copy(&mut input, &mut output)?;
+                    output.set_modified(input.metadata()?.modified()?)?;
+                }
+            }
+        }
+        Ok(expired)
+    }
+
+    fn candidates(&self) -> Result<Candidates> {
+        let expired = self.stage_metadata()?;
+        let repos: Vec<Repository> =
+            serde_json::from_str(&self.run(&["repo", "info", "--enabled", "--json"])?)?;
         ensure!(!repos.is_empty(), "no enabled DNF5 repositories");
         let upgrades = parse(&self.run(&[
             "repoquery",
@@ -88,7 +174,12 @@ impl Query {
             "--queryformat",
             FORMAT,
         ])?)?;
-        pair(latest, upgrades)
+        let mut result = pair(latest, upgrades)?;
+        let now: DateTime<Utc> = SystemTime::now().into();
+        result.complete &= repos
+            .iter()
+            .all(|repo| !expired.contains(&repo.id) && repo.fresh(now.timestamp()));
+        Ok(result)
     }
 }
 
@@ -123,19 +214,70 @@ fn parse(text: &str) -> Result<BTreeSet<Package>> {
         .collect()
 }
 
-fn pair(
-    latest: BTreeSet<Package>,
-    upgrades: BTreeSet<Package>,
-) -> Result<BTreeMap<Package, String>> {
+#[derive(Deserialize)]
+struct Repository {
+    id: String,
+    timestamp: i64,
+    metadata_expire: i64,
+}
+
+impl Repository {
+    fn fresh(&self, now: i64) -> bool {
+        self.timestamp > 0
+            && self.timestamp <= now
+            && (self.metadata_expire == -1 || now - self.timestamp < self.metadata_expire)
+    }
+}
+
+#[derive(Default)]
+struct Candidates {
+    versions: BTreeMap<Package, String>,
+    complete: bool,
+}
+
+// SQLite may write its shared memory and WAL files even for a read. Work
+// against a private installroot, and reject changes while copying or querying.
+fn state_files() -> Result<BTreeMap<PathBuf, SystemTime>> {
+    let mut files = BTreeMap::new();
+    for dir in ["usr/lib/sysimage/rpm", "usr/lib/sysimage/libdnf5"] {
+        for file in fs::read_dir(Path::new("/").join(dir))? {
+            let file = file?;
+            let path = Path::new(dir).join(file.file_name());
+            let name = file.file_name();
+            if name == "rpmdb.sqlite"
+                || name == "rpmdb.sqlite-wal"
+                || path.extension().is_some_and(|ext| ext == "toml")
+            {
+                ensure!(file.file_type()?.is_file(), "invalid RPM input");
+                files.insert(path, file.metadata()?.modified()?);
+            }
+        }
+    }
+    ensure!(
+        files.contains_key(Path::new("usr/lib/sysimage/rpm/rpmdb.sqlite")),
+        "missing RPM database"
+    );
+    Ok(files)
+}
+
+fn pair(latest: BTreeSet<Package>, upgrades: BTreeSet<Package>) -> Result<Candidates> {
     let installed: BTreeMap<_, _> = latest.iter().map(|p| ((&p.name, &p.arch), p)).collect();
     ensure!(installed.len() == latest.len(), "ambiguous installed RPM");
-    let mut result = BTreeMap::new();
+    let mut result = Candidates {
+        complete: true,
+        ..Default::default()
+    };
     for update in upgrades {
-        let current = installed
-            .get(&(&update.name, &update.arch))
-            .context("unmatched DNF5 upgrade")?;
+        let Some(current) = installed.get(&(&update.name, &update.arch)) else {
+            // A noarch to native transition may offer multiple architectures.
+            result.complete = false;
+            continue;
+        };
         ensure!(
-            result.insert((*current).clone(), update.evr).is_none(),
+            result
+                .versions
+                .insert((*current).clone(), update.evr)
+                .is_none(),
             "ambiguous DNF5 upgrade"
         );
     }
@@ -156,26 +298,30 @@ struct Row {
 
 pub fn run(command: &str, manual: bool, mut out: impl Write) -> Result<()> {
     let query = Query::new()?;
+    let inputs = state_files()?;
+    for path in inputs.keys() {
+        let to = query.scratch.path().join(path);
+        fs::create_dir_all(to.parent().unwrap())?;
+        fs::copy(Path::new("/").join(path), to)?;
+    }
     let packages = query.installed(manual)?;
-    let check = command == "check";
     let checked_at: DateTime<Utc> = SystemTime::now().into();
-    let candidates = if check {
-        let results = query.candidates()?;
-        ensure!(
-            query.installed(manual)? == packages,
-            "installed RPMs changed during check"
-        );
-        results
+    let candidates = if command == "check" {
+        query.candidates()?
     } else {
-        BTreeMap::new()
+        Candidates::default()
     };
+    ensure!(
+        inputs == state_files()?,
+        "installed RPMs changed during query"
+    );
     write_response(command, packages, candidates, checked_at, &mut out)
 }
 
 fn write_response(
     command: &str,
     packages: BTreeSet<Package>,
-    mut candidates: BTreeMap<Package, String>,
+    mut candidates: Candidates,
     checked_at: DateTime<Utc>,
     mut out: impl Write,
 ) -> Result<()> {
@@ -183,7 +329,7 @@ fn write_response(
     let rows: Vec<_> = packages
         .into_iter()
         .filter_map(|pkg| {
-            let candidate_version = candidates.remove(&pkg);
+            let candidate_version = candidates.versions.remove(&pkg);
             if check && candidate_version.is_none() {
                 return None;
             }
@@ -203,7 +349,7 @@ fn write_response(
     if check {
         line(
             &mut out,
-            &serde_json::json!({"type":"summary", "checkedAt":checked_at, "complete":true}),
+            &serde_json::json!({"type":"summary", "checkedAt":checked_at, "complete":candidates.complete}),
         )?;
     }
     out.flush()?;
@@ -213,6 +359,20 @@ fn write_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repository_expiration() {
+        let mut repo = Repository {
+            id: "updates".into(),
+            timestamp: 100,
+            metadata_expire: 60,
+        };
+        assert!(repo.fresh(159));
+        assert!(!repo.fresh(160));
+        assert!(!repo.fresh(99));
+        repo.metadata_expire = -1;
+        assert!(repo.fresh(999));
+    }
 
     #[test]
     fn shared_fedora_response() {
@@ -236,10 +396,11 @@ mod tests {
         let all = parse("kernel|x86_64|1-1\nkernel|x86_64|2-1\nkernel|i686|2-1\n").unwrap();
         assert_eq!(all.len(), 3);
         let latest = parse("kernel|x86_64|2-1\nkernel|i686|2-1\n").unwrap();
-        let upgrades = parse("kernel|x86_64|1:1-3\n").unwrap();
+        let upgrades = parse("kernel|x86_64|1:1-3\nother|i686|1-1\n").unwrap();
         let pairs = pair(latest, upgrades).unwrap();
-        assert_eq!(pairs.len(), 1);
-        let (pkg, evr) = pairs.first_key_value().unwrap();
+        assert!(!pairs.complete);
+        assert_eq!(pairs.versions.len(), 1);
+        let (pkg, evr) = pairs.versions.first_key_value().unwrap();
         assert_eq!((&*pkg.arch, &*pkg.evr, &**evr), ("x86_64", "2-1", "1:1-3"));
         assert!(parse("kernel|x86_64|2-").is_err());
     }

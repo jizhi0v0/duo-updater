@@ -401,6 +401,7 @@ def verify(binary, image, platform, root):
         ("changed-source", "sources.list", sources.splitlines()[0] + "\n", "mv"),
         ("changed-pin", "preferences", (full / "preferences").read_text().replace(
              "Pin-Priority: 1001", "Pin-Priority: 1"), "cat"),
+        ("changed-empty-paths", "apt.conf", (full / "apt.conf").read_text(), "cat"),
         ("changed-config", "apt.conf", (full / "apt.conf").read_text() +
          'Dir::Etc::preferences "/fixture/alternate-pins";\n', "cat"),
         ("changed-binary-pin", "alternate-pins", "", "cat"),
@@ -408,6 +409,11 @@ def verify(binary, image, platform, root):
          package("duo-newly-installed", native, "1.0-1", "install ok installed"), "mv"),
     ):
         changing = scenario(name)
+        if name == "changed-empty-paths":
+            (changing / "empty-parts").mkdir()
+            with (changing / "apt.conf").open("a") as config:
+                for tool in ("apt-cache", "apt-get"):
+                    config.write(f'Binary::{tool}::Dir::Etc::sourceparts "/fixture/empty-parts";\n')
         if name == "changed-binary-pin":
             with (changing / "apt.conf").open("a") as config:
                 config.write('Binary::apt-cache::Dir::Etc::preferences "/fixture/alternate-pins";\n')

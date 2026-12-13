@@ -235,6 +235,8 @@ struct FileStamp {
 
 #[derive(Eq, PartialEq)]
 pub struct Snapshot {
+    // Empty override directories can change the selection without adding files.
+    tool_paths: BTreeMap<String, Configuration>,
     files: BTreeMap<PathBuf, Option<FileStamp>>,
     automatic: Option<BTreeSet<String>>,
 }
@@ -304,8 +306,9 @@ impl Configuration {
             } else {
                 index_paths = Some(paths);
             }
-            if override_config.is_some() {
-                result.files.extend(effective.snapshot(true, false)?.files);
+            if let Some(config) = override_config {
+                result.files.extend(config.snapshot(true, false)?.files);
+                result.tool_paths.insert(tool.to_owned(), config);
             }
         }
         Ok(result)
@@ -385,7 +388,11 @@ impl Configuration {
         } else {
             None
         };
-        Ok(Snapshot { files, automatic })
+        Ok(Snapshot {
+            files,
+            automatic,
+            tool_paths: BTreeMap::new(),
+        })
     }
 }
 

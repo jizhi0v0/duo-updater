@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.45] - 2026-12-13
+
+### Aggiunto
+
+- Controlla gli aggiornamenti di altre app per Mac, tra cui MuMu Player Pro, Clash Party, Ximalaya e uTools.
+
+### Modificato
+
+- Gli aggiornamenti automatici escono dalla fase beta. Puoi attivarli in Impostazioni → Aggiornamenti automatici.
+
+### Corretto
+
+- DSH Desktop trova di nuovo gli aggiornamenti stabili anche quando le ultime versioni sono tutte NEXT o beta.
+- Con il riavvio automatico attivo, aggiornando Surge in esecuzione dall’app viene usato il programma di aggiornamento di Surge se supportato. Dopo il riavvio, la Dashboard si riapre se era aperta.
+- Le edizioni pubblica e beta di JS Design ora controllano i rispettivi canali di aggiornamento.
+
 ## [0.5.44] - 2026-12-11
 
 ### Aggiunto

@@ -8,7 +8,12 @@ struct SurgeNativeUpgrade: Sendable {
     let from: String
     let target: String
     let channel: ReleaseChannel
-    private var cli: String { bundle.appendingPathComponent("Contents/Applications/surge-cli").path }
+    private let directory: URL
+    private var cli: String { directory.appendingPathComponent("surge-cli").path }
+
+    func cleanUp() {
+        try? FileManager.default.removeItem(at: directory)
+    }
 
     struct Failure: LocalizedError {
         let errorDescription: String?
@@ -48,10 +53,28 @@ struct SurgeNativeUpgrade: Sendable {
               let old = Int(from), let new = Int(target), new > old else {
             throw Failure("Check for Surge updates again to confirm the target build.")
         }
-        let upgrade = Self(bundle: bundle, pid: pid, from: from, target: target, channel: result.effectiveReleaseChannel)
-        try await upgrade.verify()
-        let help = try await upgrade.query("-h")
-        return supportsUpgrade(help) ? upgrade : nil
+        // A bundle swap can replace a previously verified executable while
+        // the install waits for a permit. Run only our private, verified copy.
+        let source = bundle.appendingPathComponent("Contents/Applications/surge-cli")
+        guard source.resolvingSymlinksInPath().path == source.path else {
+            throw Failure("Could not verify Surge’s signature.")
+        }
+        let fm = FileManager.default
+        let directory = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let upgrade = Self(bundle: bundle, pid: pid, from: from, target: target,
+                           channel: result.effectiveReleaseChannel, directory: directory)
+        do {
+            try fm.copyItem(atPath: source.path, toPath: upgrade.cli)
+            try await upgrade.verify()
+            let help = try await upgrade.query("-h")
+            if supportsUpgrade(help) { return upgrade }
+            upgrade.cleanUp()
+            return nil
+        } catch {
+            upgrade.cleanUp()
+            throw error
+        }
     }
 
     private func verify() async throws {
@@ -84,20 +107,21 @@ struct SurgeNativeUpgrade: Sendable {
             .first { $0.bundleURL?.path == dashboard.path }?.processIdentifier
     }
 
-    @MainActor private func restoreDashboard(_ oldPID: pid_t) async throws {
+    @MainActor func restoreDashboard(_ oldPID: pid_t) async -> Bool {
         if let old = NSRunningApplication(processIdentifier: oldPID),
            old.bundleIdentifier == "com.nssurge.surge-dashboard",
            old.bundleURL.map({ UpdatePolicy.runtimeBundlePath($0) }) == dashboard.path {
             old.terminate()
             for _ in 0..<150 where !old.isTerminated {
-                try await Task.sleep(for: .milliseconds(200))
+                try? await Task.sleep(for: .milliseconds(200))
             }
-            guard old.isTerminated else { return }
+            guard old.isTerminated else { return false }
         }
-        await AppRestarter.reopenQuitNestedApps([dashboard])
+        if dashboardPID() != nil { return true }
+        return await AppRestarter.launchApp(dashboard, activates: false)
     }
 
-    func run(stillAllowed: @MainActor @Sendable () -> Bool) async throws {
+    func run(stillAllowed: @MainActor @Sendable () -> Bool) async throws -> pid_t? {
         // The command cannot pin a build or override Surge's own channel.
         // Recheck after waiting for both permits.
         try await verify()
@@ -124,7 +148,6 @@ struct SurgeNativeUpgrade: Sendable {
                    let newPID = try await Self.runningPID(at: bundle), newPID != pid {
                     try await verify()
                     if let status = try? await query("status"), Self.reports(actual, status: status) {
-                        if let dashboardPID { try await restoreDashboard(dashboardPID) }
                         return
                     }
                 }
@@ -132,5 +155,6 @@ struct SurgeNativeUpgrade: Sendable {
             }
             throw Failure("Could not confirm the new Surge build and restart.")
         }
+        return dashboardPID
     }
 }

@@ -87,6 +87,7 @@ public actor InstallCoordinator {
         /// after the swap (`LoginItemAgentRestart`) that are not confirmed
         /// running from the new bundle. Empty for every app that declares none.
         public let agentsNotRestarted: [String]
+        public internal(set) var nestedAppNotRestored: String?
 
         public init(
             bytesDownloaded: Int64,
@@ -548,21 +549,30 @@ public actor InstallCoordinator {
                     if route == .sparkle, !AutomaticInstall.active,
                        result.app.bundleID == SurgeChannel.bundleID, await allowsNativeRelaunch(),
                        let native = try await SurgeNativeUpgrade.prepare(result) {
-                        try await permits.waitForDownloadOrCancel()
-                        defer { permits.signalDownload() }
-                        try await permits.waitForApplyOrCancel()
-                        defer { permits.signalApply() }
-                        try Task.checkCancellation()
-                        try checkRunningProcesses(result)
-                        if toApply > 0 {
-                            let key = BackupStore.key(bundleID: result.app.bundleID, path: result.app.path)
-                            try await DiskSpaceGuard.ensureRoom(for: toApply, sparing: key)
+                        defer { native.cleanUp() }
+                        let dashboardPID: pid_t?
+                        do {
+                            try await permits.waitForDownloadOrCancel()
+                            defer { permits.signalDownload() }
+                            try await permits.waitForApplyOrCancel()
+                            defer { permits.signalApply() }
+                            try Task.checkCancellation()
+                            try checkRunningProcesses(result)
+                            if toApply > 0 {
+                                let key = BackupStore.key(bundleID: result.app.bundleID, path: result.app.path)
+                                try await DiskSpaceGuard.ensureRoom(for: toApply, sparing: key)
+                            }
+                            progress(.installing)
+                            dashboardPID = try await native.run(stillAllowed: allowsNativeRelaunch)
                         }
-                        progress(.installing)
-                        try await native.run(stillAllowed: allowsNativeRelaunch)
                         await releaseAfterDownload()
                         // Surge owns both phases and does not expose transfer accounting.
-                        return Outcome(bytesDownloaded: 0, finalHost: nil, stagedPackageURL: nil, applied: true)
+                        var outcome = Outcome(bytesDownloaded: 0, finalHost: nil, stagedPackageURL: nil, applied: true)
+                        if let dashboardPID {
+                            let restored = await Task { await native.restoreDashboard(dashboardPID) }.value
+                            if !restored { outcome.nestedAppNotRestored = "Surge Dashboard" }
+                        }
+                        return outcome
                     }
                     return try await performRoute(
                         result, route: route, installedPopulation: installedPopulation,

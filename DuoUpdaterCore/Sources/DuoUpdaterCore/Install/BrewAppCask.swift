@@ -92,11 +92,16 @@ public struct BrewAppCask: Sendable, Equatable {
     /// (`BundleLayout.infoPlistURL`, `VersionSide.plistVersionField`), or a
     /// value the scan reads as the record would never match here.
     public static func bundleShortVersion(_ path: String) -> String? {
+        bundleIdentity(path)?.version
+    }
+
+    static func bundleIdentity(_ path: String) -> (bundleID: String?, version: String?)? {
         let plist = BundleLayout.infoPlistURL(for: URL(fileURLWithPath: path))
         guard let data = try? Data(contentsOf: plist),
               let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         else { return nil }
-        return VersionSide.plistVersionField(info["CFBundleShortVersionString"])
+        return (info["CFBundleIdentifier"] as? String,
+                VersionSide.plistVersionField(info["CFBundleShortVersionString"]))
     }
 
     /// The bundle's version is the one Homebrew recorded, cut at `,`/`:` as the

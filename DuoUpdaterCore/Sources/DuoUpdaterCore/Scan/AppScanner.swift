@@ -300,23 +300,29 @@ public struct AppScanner: Sendable {
     static func dedupeIdenticalInstalls(
         _ apps: [InstalledApp], caskroomPaths: [String] = BrewLocalInventory.defaultCaskroomPaths
     ) -> [InstalledApp] {
-        var caskPaths: [String: Set<String>] = [:]
-        var seen = Set<String>()
+        struct Key: Hashable {
+            let bundleID: String
+            let channel: ReleaseChannel
+            let version: String
+            let build: String
+            let owner: InstalledApp.RecipeOwner?
+        }
+        var caskOwners: [String: [String: String]] = [:]
+        var seen = Set<Key>()
         return apps.compactMap { copy in
             guard let bundleID = copy.bundleID else { return copy }
             var app = copy
-            var key = [
-                bundleID, app.releaseChannel.rawValue,
-                app.shortVersion ?? "", app.buildVersion ?? ""
-            ].joined(separator: "|")
+            var owner: InstalledApp.RecipeOwner?
             if let cask = app.recipeCask {
-                if caskPaths[cask] == nil {
-                    caskPaths[cask] = ThirdPartyCaskSource.appPaths(for: cask, in: caskroomPaths)
+                if caskOwners[cask] == nil {
+                    caskOwners[cask] = ThirdPartyCaskSource.appOwners(for: cask, in: caskroomPaths)
                 }
                 let path = app.path.standardizedFileURL.resolvingSymlinksInPath().path
-                app.scannedRecipeCask = caskPaths[cask]?.contains(path) == true ? cask : nil
-                key += "|" + app.recipeOwner(cask: app.scannedRecipeCask).rawValue
+                app.scannedRecipeCask = caskOwners[cask]?[path]
+                owner = app.recipeOwner(cask: app.scannedRecipeCask)
             }
+            let key = Key(bundleID: bundleID, channel: app.releaseChannel,
+                          version: app.shortVersion ?? "", build: app.buildVersion ?? "", owner: owner)
             return seen.insert(key).inserted ? app : nil
         }
     }

@@ -291,12 +291,14 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
     /// The scanner records the local receipt. A completed check supplies
     /// its own owner, including when an opted-in fallback answered instead.
     var scannedRecipeCask: String?
-    enum RecipeOwner: String { case direct, store, homebrew }
+    enum RecipeOwner: Hashable { case direct, store, homebrew(String) }
 
     func recipeOwner(cask: String?) -> RecipeOwner {
         if isMASApp { return .store }
-        if let recipeCask, cask?.lowercased() == recipeCask { return .homebrew }
-        return .direct
+        guard let recipeCask, let cask = cask?.lowercased(),
+              BrewFormulaService.shortName(cask) == BrewFormulaService.shortName(recipeCask)
+        else { return .direct }
+        return .homebrew(cask)
     }
 
     /// The id this copy's vendor probes, GitHub rules and changelog recipes are

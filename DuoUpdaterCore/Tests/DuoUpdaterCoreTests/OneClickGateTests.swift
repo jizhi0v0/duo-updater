@@ -239,6 +239,21 @@ struct OneClickGateTests {
         #expect(UpdatePolicy.releasePageForDeferral(result) == nil)
     }
 
+    @Test func alfredHomebrewUpgradeAcceptsOnlyTheScannedBundleAfterFetch() throws {
+        let path = try bundle(nil)
+        let copy = app(AlfredChannel.bundleID, "6.0.1", at: path)
+        let offer = remote(source: "Homebrew", package: "alfred")
+        func replace(_ id: String) throws {
+            try PropertyListSerialization.data(
+                fromPropertyList: ["CFBundleIdentifier": id, "CFBundleShortVersionString": "6.0.1"],
+                format: .binary, options: 0).write(to: path.appendingPathComponent("Contents/Info.plist"))
+        }
+        try replace(AlfredChannel.bundleID)
+        #expect(OneClickGateRegistry.mutablePathRefusal(for: copy, offering: offer) == nil)
+        try replace("org.example.other")
+        #expect(OneClickGateRegistry.mutablePathRefusal(for: copy, offering: offer) != nil)
+    }
+
     @Test func aReplacedBundleMustStillMeetItsInstalledVersionGate() throws {
         let path = try bundle(nil)
         let copy = app("com.zephyr.breeze", "3.1.2", at: path)

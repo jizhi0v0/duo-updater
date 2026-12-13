@@ -153,11 +153,20 @@ import Testing
         try FileManager.default.createDirectory(at: receipt.deletingLastPathComponent(), withIntermediateDirectories: true)
         let plist = path.appendingPathComponent("Contents/Info.plist")
         let classic = app("1.11.12")
-        try PropertyListSerialization.data(
-            fromPropertyList: ["CFBundleShortVersionString": "1.11.12"], format: .xml, options: 0).write(to: plist)
+        func replaceCopy(_ bundleID: String, version: String) throws {
+            try PropertyListSerialization.data(
+                fromPropertyList: ["CFBundleIdentifier": bundleID, "CFBundleShortVersionString": version],
+                format: .xml, options: 0).write(to: plist)
+        }
+        try replaceCopy(com_aimessoft_nipaplay.bundleID, version: "1.11.12")
         for offer in [tap("aimessoft"), stable] {
             #expect(OneClickGateRegistry.mutablePathRefusal(for: classic, offering: offer) == nil)
         }
+        try replaceCopy(com_aimessoft_nipaplay.originalID, version: "0.0.1")
+        #expect(OneClickGateRegistry.mutablePathRefusal(for: classic, offering: tap("aimessoft")) != nil)
+        try replaceCopy(com_aimessoft_nipaplay.originalID, version: "1.11.12")
+        #expect(OneClickGateRegistry.mutablePathRefusal(for: classic, offering: tap("aimessoft")) != nil)
+        try replaceCopy(com_aimessoft_nipaplay.bundleID, version: "1.11.12")
         try Data([1]).write(to: receipt)
         for offer in [tap("aimessoft"), stable] {
             #expect(OneClickGateRegistry.mutablePathRefusal(for: classic, offering: offer) != nil)

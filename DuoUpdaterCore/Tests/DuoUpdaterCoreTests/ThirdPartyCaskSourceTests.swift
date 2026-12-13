@@ -82,8 +82,19 @@ import Testing
         #expect(results.first { $0.app.path == managed.path }?.remote?.sourceName == "Homebrew")
         let receipt = root.appendingPathComponent("Caskroom/nipaplay-reload/.metadata/INSTALL_RECEIPT.json")
         try Data(#"{"source":{"tap":"other/nipaplay-reload"}}"#.utf8).write(to: receipt)
-        #expect(AppScanner.dedupeIdenticalInstalls([direct, managed], caskroomPaths: roots)
-            .map(\.path) == [direct.path])
+        let otherCopies = AppScanner.dedupeIdenticalInstalls([managed, direct, clone], caskroomPaths: roots)
+        #expect(otherCopies.map(\.path) == [managed.path, direct.path])
+        let otherSource = ThirdPartyCaskSource(caskroomPaths: roots) { _ in
+            (0, Data(#"{"casks":[{"token":"nipaplay-reload","tap":"other/nipaplay-reload","version":"1.11.13","artifacts":[{"app":["NipaPlay.app"]}]}]}"#.utf8))
+        }
+        let otherRows = await UpdateChecker(sources: [otherSource, Vendor()]).check(otherCopies)
+        #expect(otherRows.first { $0.app.path == direct.path }?.remote?.sourceName == "GitHub")
+        let other = try #require(otherRows.first { $0.app.path == managed.path })
+        #expect(other.homebrewSourceIdentifier == "other/nipaplay-reload/nipaplay-reload")
+        #expect(OneClickGateRegistry.withholding(other.app, offering: other.remote) != nil)
+        let vendor = try #require(results.first { $0.app.path == managed.path })
+        #expect(vendor.carriedForward(onto: other.app, remote: vendor.remote, status: vendor.status, proven: nil).remote == nil)
+        #expect(other.carriedForward(onto: managed, remote: other.remote, status: other.status, proven: nil).remote == nil)
     }
 
     @Test(arguments: [

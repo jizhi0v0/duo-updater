@@ -351,10 +351,14 @@ public enum OneClickGateRegistry {
                     return Withheld(appName: app.name, reason: gate.reason)
                 }
             case .installedVersion:
-                // An older copy may have replaced the one scanned before the download.
-                // Re-evaluate its version against the same gate before exchanging bundles.
+                // A different bundle can also match the version pattern. Brew
+                // checks its prefix but does not validate our scanned bundle ID.
+                let live = BrewAppCask.bundleIdentity(app.path.path)
+                if remote?.sourceName == "Homebrew", live?.bundleID != app.bundleID {
+                    return Withheld(appName: app.name, reason: gate.reason)
+                }
                 var current = app
-                current.shortVersion = BrewAppCask.bundleShortVersion(app.path.path)
+                current.shortVersion = live?.version
                 if !gate.admits(current, offering: remote) {
                     return Withheld(appName: app.name, reason: gate.reason)
                 }

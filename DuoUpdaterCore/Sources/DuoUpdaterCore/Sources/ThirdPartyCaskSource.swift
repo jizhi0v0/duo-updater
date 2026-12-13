@@ -173,17 +173,18 @@ public actor ThirdPartyCaskSource: UpdateSource {
 
     /// Reuse the same link and receipt resolution during discovery so a
     /// direct clone cannot hide a cask's app.
-    static func appPaths(for cask: String, in roots: [String]) -> Set<String> {
+    static func appOwners(for cask: String, in roots: [String]) -> [String: String] {
         let token = BrewFormulaService.shortName(cask)
-        var paths = Set<String>()
+        var owners: [String: String] = [:]
         for root in roots {
             guard let tap = BrewFormulaService.realCaskReceiptTap(token, caskroomPaths: [root]) else { continue }
             let name = BrewFormulaService.thirdPartyCaskName(token: token, tap: tap) ?? token
-            guard name.lowercased() == cask else { continue }
             let directory = URL(fileURLWithPath: root).appendingPathComponent(token)
-            paths.formUnion(appArtifactPaths(in: directory, token: token))
+            for path in appArtifactPaths(in: directory, token: token) where owners[path] == nil {
+                owners[path] = name
+            }
         }
-        return paths
+        return owners
     }
 
     private static func appArtifactPaths(in directory: URL, token: String) -> Set<String> {

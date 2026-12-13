@@ -436,6 +436,9 @@ enum AuditedUpdateFeeds {
         electron("有道云笔记", "ynote-desktop", .stable,
                  url: "https://artifact.lx.netease.com/download/ynote-electron", channel: "latest-arm64",
                  audit: "docs/app-audits/ynote-desktop.md"),
+        electron("新浪财经", "com.sina.stock.desktop", .stable,
+                 url: "https://wap.cj.sina.cn/sf_pc_version_control", channel: "latest",
+                 audit: "docs/app-audits/com-sina-stock-desktop.md"),
         // Audit: docs/app-audits/com-moonshot-kimichat.md
         electron("Kimi", "com.moonshot.kimichat", .stable,
                  url: "https://kimi-img.moonshot.cn/app/upgrade/", channel: "latest",

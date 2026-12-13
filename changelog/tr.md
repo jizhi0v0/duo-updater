@@ -2,6 +2,17 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## 0.5.47
+
+### Eklenenler
+
+- Uzak (Beta) ile Fedora makinelerindeki DNF5 güncellemelerini SSH üzerinden denetleyin. Çalışma alanı, elle yüklenen paketleri paket yöneticisine göre gruplar.
+- Bu Mac’i denetlemeden tüm uzak makineleri çalışma alanından denetleyin. Üst veriler güncel değilse etkilenen DNF5 depoları belirtilir ve bilinen güncellemeler görünür kalır.
+
+### Değişenler
+
+- Mevcut makineler için Ayarlar → Uzak Makineler bölümünü açın ve istendiğinde Duo CLI güncellemesini onaylayın. Denetimler salt okunur olarak yapılmaya devam eder.
+
 ## 0.5.46
 
 ### Eklenenler

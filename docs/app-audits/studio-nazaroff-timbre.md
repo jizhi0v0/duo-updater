@@ -1,0 +1,29 @@
+# Timbre
+
+## Update detection
+
+The [direct release](https://github.com/aonetimeusername/timbre/releases) uses `studio.nazaroff.timbre`. Select the versioned DMG. Ignore the fixed-name DMG and the checksum file published alongside it.
+
+The rule matches stable releases. Homebrew-managed copies and apps with a Mac App Store receipt keep their usual update sources.
+
+## 历史与实测
+
+The earliest sample was 1.0.0 (build 38). The previous release 1.0.0 (build 38) and current release 1.1.0 (build 64) share the bundle ID and Team ID `PJC7K6A3U5`. Neither declares `SUFeedURL`. The current executable supports `x86_64 arm64` and requires macOS 14.2 or later.
+
+Before this change, Duo returned `unknown` for 1.0.0.
+
+In an Apple Silicon VM running macOS 27.2, `channel-verify` selected GitHub. With the app closed, the signed Release CLI upgraded 1.0.0 to 1.1.0 in place. The bundle directory inode changed. The installed version and build matched the expected release, the Team ID stayed the same, and both copies passed strict signature and Gatekeeper checks. Duo then reported the app as up to date.
+
+With 1.0.0 running, I repeated the upgrade. After `duo restart`, the old process had exited and the new process was still running 10 seconds later. The installed version and build remained unchanged during that interval.
+
+## One-click installation
+
+Duo uses the [GitHub release asset](https://github.com/aonetimeusername/timbre/releases/download/v1.1.0/Timbre-1.1.0.dmg) with the existing signature and notarization checks. This run did not test reuse of downloads staged by the app.
+
+## Changelog
+
+The changelog pane in `channel-verify` showed 1 version from the current GitHub release, with 1 item for 1.1.0. The pane showed no separate headings for this release.
+
+## Nightly monitoring
+
+The stable release check is `github:aonetimeusername/timbre:stable` and the archive check is `install:github:aonetimeusername/timbre:stable`. `duo verify` and `duo verify-install --full` passed. This was the first archive observation.

@@ -235,7 +235,7 @@ public struct RemoteLinuxClient: Sendable {
     }
 
     public func query(
-        _ operation: LinuxPackageOperation, using selection: Selection, captureWireOutput: Bool = false
+        _ operation: LinuxPackageOperation, using selection: Selection, sourceID: String? = nil, captureWireOutput: Bool = false
     ) async throws -> LinuxPackageSnapshot {
         if case .existing(let path) = selection,
            !path.hasPrefix("/") || !path.utf8.allSatisfy({ $0 >= 32 && $0 != 127 }) {
@@ -256,19 +256,22 @@ public struct RemoteLinuxClient: Sendable {
                 expected = build
             }
             let identity = try await identify(executable, expected: expected, on: session)
-            return try await read(operation, executable: executable, identity: identity,
+            let sources = identity.capabilities?.sources ?? [.legacy]
+            let selected = sourceID ?? identity.capabilities?.backend ?? "apt"
+            guard let source = sources.first(where: { $0.id == selected }) else {
+                throw RemoteLinuxError.incompatibleHandshake
+            }
+            return try await read(operation, executable: executable, identity: identity, source: source,
                                   managed: expected != nil, captureWireOutput: captureWireOutput, on: session)
         }
     }
 
     private func read(
         _ operation: LinuxPackageOperation, executable: String, identity: Negotiation,
-        source: LinuxPackageSource? = nil, managed: Bool = false, manualOnly: Bool = false, captureWireOutput: Bool = false, reportChannelRefusal: Bool = false,
+        source target: LinuxPackageSource = .legacy, managed: Bool = false, manualOnly: Bool = false, captureWireOutput: Bool = false, reportChannelRefusal: Bool = false,
         on session: SSHSession
     ) async throws -> LinuxPackageSnapshot {
         let directed = identity.capabilities?.directed == true
-        let target = source ?? identity.capabilities?.sources.first { $0.id == "apt" }
-        guard let target = target ?? (directed ? nil : .legacy) else { throw RemoteLinuxError.incompatibleHandshake }
         let schema = try target.schema(for: operation, directed: directed)
         let sourceFlag = directed ? " --source " + SSHSession.quote(target.id) : ""
         if manualOnly && identity.capabilities?.manualOnly != true {
@@ -277,7 +280,7 @@ public struct RemoteLinuxClient: Sendable {
         let scope = manualOnly ? " --manual-only" : ""
         let response = LinuxPackageResponse(operation, schema: schema, sourceID: target.id)
         let selector = identity.capabilities == nil ? "" : " --schema \(schema)"
-        let cache = managed && identity.capabilities?.queryCache == true ? " --cache" : ""
+        let cache = managed && target.id == "apt" && identity.capabilities?.queryCache == true ? " --cache" : ""
         let result = try await session.run(
             "exec \(executable) \(operation.rawValue)\(sourceFlag) --json\(selector)\(cache)\(scope)",
             stage: operation.rawValue, output: captureWireOutput ? .capture : .discard,
@@ -401,13 +404,14 @@ public struct RemoteLinuxClient: Sendable {
         let paths: LinuxAPTPaths?
         private let build: LinuxCLIManifest.Build?
 
-        // The native dpkg architecture can differ from the running kernel.
+        // /bin/sh supplies the executable class and little-endian e_machine.
+        // A 64-bit kernel can be running a 32-bit userland.
         private static let platforms = [
-            "Linux x86_64 64 amd64": "x86_64", "Linux aarch64 64 arm64": "aarch64",
-            "Linux i686 32 i386": "i686", "Linux x86_64 32 i386": "i686",
-            "Linux armv7l 32 armhf": "armv7", "Linux armv8l 32 armhf": "armv7",
-            "Linux aarch64 32 armhf": "armv7", "Linux ppc64le 64 ppc64el": "powerpc64le",
-            "Linux riscv64 64 riscv64": "riscv64"
+            "Linux x86_64 64 2-62": "x86_64", "Linux aarch64 64 2-183": "aarch64",
+            "Linux i686 32 1-3": "i686", "Linux x86_64 32 1-3": "i686",
+            "Linux armv7l 32 1-40": "armv7", "Linux armv8l 32 1-40": "armv7",
+            "Linux aarch64 32 1-40": "armv7", "Linux ppc64le 64 2-21": "powerpc64le",
+            "Linux riscv64 64 2-243": "riscv64"
         ]
 
         static func command(_ manifest: LinuxCLIManifest, includePaths: Bool) -> String {
@@ -423,10 +427,15 @@ public struct RemoteLinuxClient: Sendable {
                 """ : ""
             return """
                 kernel=$(uname -sm) || exit 1
-                if bits=$(getconf LONG_BIT) && arch=$(dpkg --print-architecture); then
-                    platform="$kernel $bits $arch"
-                else
-                    platform="$kernel unavailable"
+                platform="$kernel unavailable"
+                if bits=$(getconf LONG_BIT) && elf=$(LC_ALL=C od -An -v -tu1 -N40 /bin/sh); then
+                    set -- $elf
+                    if [ "$#" = 40 ] && [ "$1:$2:$3:$4:$6:$7:${20}" = 127:69:76:70:1:1:0 ]; then
+                        # ARM EABI hard-float requires EF_ARM_ABI_FLOAT_HARD.
+                        if [ "${19}" != 40 ] || [ "$(( ${38} & 6 ))" = 4 ]; then
+                            platform="$kernel $bits $5-${19}"
+                        fi
+                    fi
                 fi
                 printf '%s\\000%s\\000' "$kernel" "$platform"
                 if [ -r /etc/os-release ]; then sed -n 's/^PRETTY_NAME=//p' /etc/os-release; fi

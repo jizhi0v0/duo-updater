@@ -186,7 +186,8 @@ struct LinuxCapabilities: Decodable {
     }
 
     func validate() throws {
-        guard handshakeVersion == 1, platform == "linux", backend == "apt",
+        guard handshakeVersion == 1, platform == "linux",
+              backend == "apt" || (backend == "dnf5" && directed && sources.contains { $0.id == "dnf5" }),
               !version.isEmpty, !build.isEmpty, !channel.isEmpty else {
             throw RemoteLinuxError.incompatibleHandshake
         }
@@ -364,17 +365,24 @@ final class LinuxPackageResponse: @unchecked Sendable {
         if sourceID != "apt" {
             struct Item: Decodable {
                 let entryID: String
+                let architecture: String?
                 let name: String
                 let installedVersion: String
                 let candidateVersion: String?
             }
             let item = try decoder.decode(Item.self, from: pending)
+            if sourceID == "dnf5" {
+                guard let arch = item.architecture, !arch.isEmpty,
+                      item.entryID.utf8.elementsEqual("\(item.name)|\(arch)|\(item.installedVersion)".utf8) else {
+                    throw RemoteLinuxError.invalidResponse
+                }
+            }
             // Swift String equality normalizes Unicode. Source IDs within a response are opaque bytes.
             let key = Data(item.entryID.utf8)
             guard !key.isEmpty, !item.name.isEmpty, !item.installedVersion.isEmpty,
                   operation == .list ? item.candidateVersion == nil : item.candidateVersion?.isEmpty == false,
                   ids.insert(key.base64EncodedString()).inserted else { throw RemoteLinuxError.invalidResponse }
-            packages.append(LinuxPackageRow(name: item.name, architecture: "", installedVersion: item.installedVersion,
+            packages.append(LinuxPackageRow(name: item.name, architecture: item.architecture ?? "", installedVersion: item.installedVersion,
                                             held: false, candidateVersion: item.candidateVersion, candidateSources: nil,
                                             entryID: key))
             return

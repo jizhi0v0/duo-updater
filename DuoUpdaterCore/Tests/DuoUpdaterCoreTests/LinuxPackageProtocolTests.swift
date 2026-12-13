@@ -161,7 +161,7 @@ struct LinuxPackageProtocolTests {
             let script = """
                 uname() { echo 'Linux x86_64'; }
                 getconf() { echo \(bits); }
-                dpkg() { echo i386; }
+                od() { echo 127 69 76 70 1 1 1 0 0 0 0 0 0 0 0 0 3 0 3 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0; }
                 stat() { echo 'No such file or directory'; return 1; }
                 command() { echo /usr/bin/apt; }
                 timeout() { echo "STATUS='/var/lib/dpkg/status'"; echo "LISTS='/var/lib/apt/lists/'"; }
@@ -182,7 +182,7 @@ struct LinuxPackageProtocolTests {
         let unsupported = try await Probe(output(bits: 64, paths: false), manifest: manifest)
         #expect(unsupported.paths == nil)
         #expect(throws: RemoteLinuxError.self) { try unsupported.selectedBuild() }
-        for override in ["getconf() { echo 32; return 1; }", "dpkg() { echo i386; return 1; }"] {
+        for override in ["getconf() { echo 32; return 1; }", "od() { echo 127 69 76 70; }", "od() { return 1; }"] {
             let failed = try await Probe(output(bits: 32, paths: false, overrides: override), manifest: manifest)
             #expect(throws: RemoteLinuxError.self) { try failed.selectedBuild() }
         }
@@ -428,5 +428,21 @@ struct LinuxPackageProtocolTests {
         let snapshot = try response.finish(cli: legacy, peer: peer)
         #expect(Set(snapshot.packages.map(\.itemKey)).count == 2)
         #expect(Set(snapshot.packages.map(\.id)).count == 2)
+    }
+
+    @Test func fedoraDNF5Response() throws {
+        let wire = try read("../v2/dnf5.ndjson")
+        let response = LinuxPackageResponse(.check, schema: 2, sourceID: "dnf5")
+        response.receive(wire)
+        let snapshot = try response.finish(cli: legacy, peer: peer)
+        #expect(snapshot.summary?.complete == true)
+        let row = try #require(snapshot.packages.first)
+        #expect(row.architecture == "x86_64")
+        #expect(row.installedVersion == "2:9.2.1202-1.fc43")
+        #expect(row.candidateVersion == "2:9.2.1302-3.fc43")
+        let mismatched = LinuxPackageResponse(.check, schema: 2, sourceID: "dnf5")
+        let broken = String(decoding: wire, as: UTF8.self).replacingOccurrences(of: "|x86_64|", with: "|i686|")
+        mismatched.receive(Data(broken.utf8))
+        #expect(throws: RemoteLinuxError.self) { try mismatched.finish(cli: legacy, peer: peer) }
     }
 }

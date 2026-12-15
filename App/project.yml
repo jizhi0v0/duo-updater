@@ -23,6 +23,8 @@ settings:
   ARCHS: arm64
 
 packages:
+  AccessGuide:
+    path: Packages/AccessGuide
   DuoUpdaterCore:
     path: ../DuoUpdaterCore
   # The CLI's library half. Built here as well as by SwiftPM because the
@@ -183,6 +185,7 @@ targets:
     dependencies:
       - package: DuoUpdaterCore
         product: DuoUpdaterCore
+      - package: AccessGuide
       - package: Sparkle
         product: Sparkle
       # Build the privileged helper first (ordering); the executable + LaunchDaemon

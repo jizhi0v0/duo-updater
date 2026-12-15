@@ -19,6 +19,7 @@ struct WelcomeView: View {
     static let windowID = "welcome"
 
     @Bindable var model: AppListModel
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openWindow) private var openWindow
     @Environment(\.controlActiveState) private var controlActiveState
@@ -77,30 +78,31 @@ struct WelcomeView: View {
         }
     }
 
-    /// A self-contained dark "aurora" gradient — like the macOS setup assistant's
-    /// backdrop. Crucially it gives the Liquid Glass tiles/button something to refract
-    /// (over a flat gray window they'd look invisible), and doesn't depend on whatever
-    /// happens to be behind the window.
+    /// Keep the backdrop in the same appearance as the system text and glass.
     private var auroraBackground: some View {
-        ZStack {
+        let dark = colorScheme == .dark
+        return ZStack {
             LinearGradient(
-                colors: [Color(red: 0.16, green: 0.17, blue: 0.26),
-                         Color(red: 0.08, green: 0.09, blue: 0.14)],
+                colors: dark
+                    ? [Color(red: 0.16, green: 0.17, blue: 0.26),
+                       Color(red: 0.08, green: 0.09, blue: 0.14)]
+                    : [Color(red: 0.94, green: 0.95, blue: 1.00),
+                       Color(red: 0.97, green: 0.97, blue: 1.00)],
                 startPoint: .topLeading, endPoint: .bottomTrailing
             )
             // Top-left indigo + right teal blooms — the colour the glass refracts.
             RadialGradient(
-                colors: [Color(red: 0.38, green: 0.36, blue: 0.92).opacity(0.55), .clear],
+                colors: [Color(red: 0.38, green: 0.36, blue: 0.92).opacity(dark ? 0.55 : 0.18), .clear],
                 center: UnitPoint(x: 0.12, y: -0.05), startRadius: 0, endRadius: 480
             )
             RadialGradient(
-                colors: [Color(red: 0.20, green: 0.58, blue: 0.66).opacity(0.50), .clear],
+                colors: [Color(red: 0.20, green: 0.58, blue: 0.66).opacity(dark ? 0.50 : 0.13), .clear],
                 center: UnitPoint(x: 1.02, y: 0.88), startRadius: 0, endRadius: 500
             )
             // A glow directly behind the button so its glass has real brightness to
             // refract — that's what reads as "translucent" rather than a dark pill.
             RadialGradient(
-                colors: [Color(red: 0.52, green: 0.32, blue: 0.74).opacity(0.46), .clear],
+                colors: [Color(red: 0.52, green: 0.32, blue: 0.74).opacity(dark ? 0.46 : 0.14), .clear],
                 center: UnitPoint(x: 0.5, y: 1.10), startRadius: 0, endRadius: 380
             )
         }

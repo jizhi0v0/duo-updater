@@ -1,4 +1,5 @@
 #if os(macOS)
+import AccessGuide
 import AppKit
 import Combine
 import SwiftUI
@@ -31,6 +32,7 @@ public final class PermissionFlowController: ObservableObject {
     private let configuration: PermissionFlowConfiguration
     private let tracker = SettingsWindowTracker()
 
+    private var guide: GuidePresenter?
     private var manualAlert: NSAlert?
     private var panel: FloatingDropPanel?
     private var panelPresentationFallback: Timer?
@@ -71,7 +73,7 @@ public final class PermissionFlowController: ObservableObject {
         sourceFrameInScreen: CGRect? = nil
     ) {
         closeOtherActivePanelIfNeeded()
-        if manualAlert != nil { closePanel() }
+        if manualAlert != nil || guide != nil { closePanel() }
 
         // Reset per-flow presentation state — this controller is long-lived and
         // can be re-authorized without an intervening closePanel().
@@ -85,35 +87,17 @@ public final class PermissionFlowController: ObservableObject {
         pendingLaunchSourceFrame = sourceFrameInScreen
         mergeDroppedApps(with: suggestedAppURLs)
         if #available(macOS 27.3, *), let appURL = preferredAppURL {
-            let instructions: String
             switch pane {
-            case .fullDiskAccess:
-                instructions = String(localized: "In Privacy & Security, open Full Disk Access and turn on DuoUpdater.")
-            case .appManagement:
-                instructions = String(localized: "In Privacy & Security, open App Management and turn on DuoUpdater.")
-            case .accessibility:
-                instructions = String(localized: "On the permission page, select DuoUpdater and review its access to control the App Store.")
-            default:
-                instructions = ""
-            }
-            if !instructions.isEmpty {
-                let alert = NSAlert()
-                alert.messageText = String(localized: "Grant access in System Settings")
-                let addApp = String(localized: "If DuoUpdater is missing, click + and choose the app at this path:")
-                alert.informativeText = "\(instructions)\n\n\(addApp)\n\(appURL.path)"
-                let open = alert.addButton(withTitle: String(localized: "Open System Settings"))
-                open.target = self
-                open.action = #selector(openManualSettings)
-                let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
-                cancel.target = self
-                cancel.action = #selector(cancelManualSettings)
-                manualAlert = alert
-                Self.activeController = self
-                NSApp.activate()
-                alert.layout()
-                alert.window.center()
-                alert.window.makeKeyAndOrderFront(nil)
+            case .fullDiskAccess, .appManagement:
+                startGuide(pane, appURL: appURL)
                 return
+            case .accessibility:
+                // An install fallback can reach this path without a Grant click.
+                // Request accessibility only after the user chooses Open System Settings.
+                showManualInstructions(for: pane, appURL: appURL)
+                return
+            default:
+                break
             }
         }
         SystemSettings.open(url: pane.settingsURL)
@@ -214,9 +198,66 @@ public final class PermissionFlowController: ObservableObject {
         presentPanel(panel, for: frame)
     }
 
+    private func startGuide(_ pane: PermissionFlowPane, appURL: URL) {
+        let presenter = GuidePresenter(strings: GuideStrings(language: localeIdentifier))
+        guide = presenter
+        Self.activeController = self
+        let onEnd: (GuideEnd) -> Void = { [weak self, weak presenter] result in
+            guard let self, let presenter, self.guide === presenter else { return }
+            self.guide = nil
+            if result == .unavailable && pane != .accessibility {
+                self.showManualInstructions(for: pane, appURL: appURL)
+            } else {
+                self.closePanel(returnToPreviousApp: result == .dismissed || result == .finished)
+                if result == .unavailable { SystemSettings.open(url: pane.settingsURL) }
+            }
+        }
+        if pane == .accessibility {
+            presenter.presentAppControl(for: "App Store", onEnd: onEnd)
+        } else {
+            presenter.present(pane == .fullDiskAccess ? .fullDiskAccess : .appManagement, onEnd: onEnd)
+        }
+    }
+
+    private func showManualInstructions(for pane: PermissionFlowPane, appURL: URL) {
+        let instructions: String
+        switch pane {
+        case .fullDiskAccess:
+            instructions = String(localized: "In Privacy & Security, open Full Disk Access and turn on DuoUpdater.")
+        case .appManagement:
+            instructions = String(localized: "In Privacy & Security, open App Management and turn on DuoUpdater.")
+        case .accessibility:
+            instructions = String(localized: "On the permission page, select DuoUpdater and review its access to control the App Store.")
+        default:
+            instructions = ""
+        }
+        if !instructions.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = String(localized: "Grant access in System Settings")
+            let addApp = String(localized: "If DuoUpdater is missing, click + and choose the app at this path:")
+            alert.informativeText = "\(instructions)\n\n\(addApp)\n\(appURL.path)"
+            let open = alert.addButton(withTitle: String(localized: "Open System Settings"))
+            open.target = self
+            open.action = #selector(openManualSettings)
+            let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
+            cancel.target = self
+            cancel.action = #selector(cancelManualSettings)
+            manualAlert = alert
+            Self.activeController = self
+            NSApp.activate()
+            alert.layout()
+            alert.window.center()
+            alert.window.makeKeyAndOrderFront(nil)
+        }
+    }
+
     @objc private func openManualSettings() {
         guard let pane = currentPane else { return }
         closePanel()
+        if pane == .accessibility, let appURL = preferredAppURL {
+            startGuide(pane, appURL: appURL)
+            return
+        }
         SystemSettings.open(url: pane.settingsURL)
     }
 
@@ -225,6 +266,9 @@ public final class PermissionFlowController: ObservableObject {
     }
 
     public func closePanel(returnToPreviousApp: Bool = false) {
+        let activeGuide = guide
+        guide = nil
+        activeGuide?.dismiss()
         tracker.stopTracking()
         panelPresentationFallback?.invalidate()
         panelPresentationFallback = nil

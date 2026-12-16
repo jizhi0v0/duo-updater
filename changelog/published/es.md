@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.48] - 2026-12-16
+
+### Añadido
+
+- Busca actualizaciones de más apps de Mac, como Mubu, CADReader, Daily French Listening, PicList, MusicFree, YesPlayMusic, NipaPlay y Fluent Reader.
+- Consulta las notas de versión de más apps directamente en DuoUpdater.
+
+### Cambiado
+
+- Al cambiar de pestaña en el espacio de trabajo, la selección de la barra lateral y la lista cambian a la vez. Al volver a CLI, se muestra la última herramienta seleccionada.
+- La búsqueda de actualizaciones de MusicFree, YesPlayMusic y NipaPlay respeta la generación y el canal de la versión instalada.
+
+### Corregido
+
+- Vuelve a funcionar la búsqueda de actualizaciones de Yuque, Xmind, TaskPaper, Raspberry Pi Imager y Diri.
+
 ## [0.5.47] - 2026-12-13
 
 ### Añadido

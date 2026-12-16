@@ -32,7 +32,7 @@ enum net_xmind_vana_app {
                 source: releases,
                 entryPattern: #"(?:<section\b[^>]*data-platform-column="desktop"[^>]*>\s*<h2>Desktop</h2>\s*<div[^>]*>\s*<ol class="changelog-entries">|(?!\A)\G)"#
                     + #"(?:(?!</?section\b).)*?<li class="changelog-entry"[^>]*>\s*<time\b[^>]*>(?<date>[^<]+)</time>\s*<h3>Xmind (?<version>\#(version))</h3>"#
-                    + #"\s*<div class="collection-prose">(?<body>(?:(?!</?section\b|<li class="changelog-entry").)*?)</div>"#,
+                    + #"\s*<div class="collection-prose">(?<body>(?:(?!</?section\b|</div>|<li class="changelog-entry").)*?)</div>\s*</li>"#,
                 itemPatterns: [#"<li\b[^>]*>(?<item>.*?)</li>"#],
                 channel: .stable,
                 excludedChannels: [.beta],

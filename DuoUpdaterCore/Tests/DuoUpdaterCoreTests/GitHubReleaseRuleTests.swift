@@ -1137,6 +1137,9 @@ private func matches(
     #expect(extract("v2.0.11", "com.raspberrypi.rpi-imager") == "v2.0.11")
     // A release candidate tag must not read as stable.
     #expect(extract("v2.0.11-rc1", "com.raspberrypi.rpi-imager") == nil)
+    #expect(matches("imager_2.1.0.dmg", "com.raspberrypi.rpi-imager"))
+    #expect(!matches("imager_2.1.0-rc3.dmg", "com.raspberrypi.rpi-imager"))
+    #expect(!matches("imager_2.1.0.dmg.cdx.json", "com.raspberrypi.rpi-imager"))
     #expect(matches("rpi-imager-v2.0.11.dmg", "com.raspberrypi.rpi-imager"))
 }
 

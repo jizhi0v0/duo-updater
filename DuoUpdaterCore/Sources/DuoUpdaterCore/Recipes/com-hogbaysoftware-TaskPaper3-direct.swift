@@ -16,7 +16,7 @@ enum com_hogbaysoftware_TaskPaper3_direct {
 
     private static let stableItem = #"(?s)<item>(?:(?!<sparkle:channel\b|</item>).)*?<sparkle:shortVersionString>"#
     private static let enclosure = #"</sparkle:shortVersionString>(?:(?!<sparkle:channel\b|</item>).)*?<enclosure url=""#
-    private static let dmg = #"https://www\.hogbaysoftware\.com/taskpaper/releases/[0-9]+\.dmg"#
+    private static let dmg = #"https://downloads\.hogbaysoftware\.com/taskpaper/releases/[0-9]+\.dmg"#
     private static let itemEnd = #""(?:(?!<sparkle:channel\b|</item>).)*</item>"#
 
     // History: docs/app-audits/com-hogbaysoftware-TaskPaper3-direct.md#历史与实测
@@ -42,7 +42,7 @@ enum com_hogbaysoftware_TaskPaper3_direct {
             ChangelogRecipe(
                 bundleID: bundleID,
                 source: releases,
-                entryPattern: #"<a class="releaselist-download" href="[0-9]+\.dmg" download="TaskPaper-(?<version>\#(version))-[0-9]+\.dmg"[^>]*>[^<]*</a>"#
+                entryPattern: #"<a class="releaselist-download" href="\#(dmg)">TaskPaper (?<version>\#(version)) \([0-9]+\)</a>"#
                     + #"\s*<time\b[^>]*>(?<date>[^<]+)</time>(?<body>.*?)(?=<li class="releaselist-item"|</main>)"#,
                 itemPatterns: [#"<li\b[^>]*>(?<item>.*?)</li>"#],
                 excludedChannels: [.preview]),

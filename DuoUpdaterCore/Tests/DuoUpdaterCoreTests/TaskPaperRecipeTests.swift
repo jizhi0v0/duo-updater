@@ -18,7 +18,7 @@ import Testing
         let remote = try #require(offered)
         #expect(remote.shortVersion == "3.9.4")
         #expect(remote.downloadURL?.absoluteString ==
-            "https://www.hogbaysoftware.com/taskpaper/releases/487.dmg")
+            "https://downloads.hogbaysoftware.com/taskpaper/releases/487.dmg")
         #expect(remote.vendorInstallerKind == .dmg)
 
         // A mislabeled Preview copy with the direct ID must still miss the stable probe.
@@ -104,7 +104,7 @@ import Testing
           <sparkle:shortVersionString>3.10</sparkle:shortVersionString>
           <sparkle:minimumSystemVersion>27.0</sparkle:minimumSystemVersion>
           <sparkle:releaseNotesLink>https://www.hogbaysoftware.com/taskpaper/releases/488.html</sparkle:releaseNotesLink>
-          <enclosure url="https://www.hogbaysoftware.com/taskpaper/releases/488.dmg" length="5924230" type="application/octet-stream"/>
+          <enclosure url="https://downloads.hogbaysoftware.com/taskpaper/releases/488.dmg" length="5924230" type="application/octet-stream"/>
         </item>
         """#
 
@@ -116,7 +116,7 @@ import Testing
           <sparkle:version>487</sparkle:version>
           <sparkle:shortVersionString>3.9.4</sparkle:shortVersionString>
           <sparkle:minimumSystemVersion>11.5</sparkle:minimumSystemVersion>
-          <enclosure url="https://www.hogbaysoftware.com/taskpaper/releases/487.dmg" length="4740572" type="application/octet-stream"/>
+          <enclosure url="https://downloads.hogbaysoftware.com/taskpaper/releases/487.dmg" length="4740572" type="application/octet-stream"/>
         </item>
         </channel>
         </rss>
@@ -125,7 +125,7 @@ import Testing
     // Trimmed release list and linked history from the current Hog Bay site.
     private static let preview = #"""
         <li class="releaselist-item" data-sparkle-version="488">
-          <a class="releaselist-download" href="488.dmg" download="TaskPaper-3.10-Preview-488.dmg">TaskPaper 3.10 (Preview) (488)</a>
+          <a class="releaselist-download" href="https://downloads.hogbaysoftware.com/taskpaper/releases/488.dmg">TaskPaper 3.10 (Preview) (488)</a>
           <time class="releaselist-date" datetime="2026-12-07">07 Dec 2026</time>
           <ul><li>Added file attachments with optional previews</li></ul>
         </li>
@@ -137,7 +137,7 @@ import Testing
         <ul reversed class="releaselist icon-list">
         \(preview)
         <li class="releaselist-item" data-sparkle-version="487">
-          <a class="releaselist-download" href="487.dmg" download="TaskPaper-3.9.4-487.dmg">TaskPaper 3.9.4 (487)</a>
+          <a class="releaselist-download" href="https://downloads.hogbaysoftware.com/taskpaper/releases/487.dmg">TaskPaper 3.9.4 (487)</a>
           <time class="releaselist-date" datetime="2025-11-06">06 Nov 2025</time>
           <ul><li>Require macOS 11</li><li>Fixed crash on macOS 26.1</li></ul>
         </li>

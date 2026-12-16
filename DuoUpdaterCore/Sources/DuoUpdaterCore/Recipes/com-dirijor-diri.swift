@@ -28,10 +28,10 @@ enum com_dirijor_diri {
             owner: "cristicretu", repo: "diri",
             versionPattern: #"^v([0-9]+(?:\.[0-9]+)+)$"#,
             installAssetPattern: #"^diri-[0-9.]+-universal\.zip$"#,
-            installerKind: .zip),
+            installerKind: .zip, tagRefPrefix: "v0."),
         // The bridge builds embed the second feed's filename. appcast-v2.json
-        // offers them the same Mac zip as the new Sparkle builds. GitHub's
-        // /latest stays on the legacy train, so read stable Odin tags directly.
+        // offers them the same Mac zip as the new Sparkle builds. New v2 tags
+        // lack the universal zip. Resolve each train by its own tag prefix.
         // History: docs/app-audits/com-dirijor-diri.md#历史与实测
         GitHubReleaseRule(
             bundleID: "com.dirijor.diri",

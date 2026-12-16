@@ -134,3 +134,7 @@ swift run --package-path application-test channel-verify <0.9.0 解包>/diri.app
   0.12.0。0.12.0 主程序含该标记，进入第二阶段。2.0.1 由 Sparkle 接管。
 - 第二阶段 GitHub 规则按 `odin-v` 标签找正式版，只选 Mac zip。日志保留旧 `v` 和新 `odin-v`
   两种正式版，排除 feed 标签与预览版。0.12.0 正文只有产品介绍与安装说明。
+
+### 2026-12-16 · 旧版升级入口
+
+普通 v2 标签只提供 universal DMG，挤出了默认查询窗口中的旧版 ZIP。旧版按 v0. 标签查找，v0.12.0 仍提供 universal ZIP，第二阶段仍按 odin-v 标签查找 Mac ZIP。

@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.48] - 2026-12-16
+
+### 追加
+
+- Mubu、CADReader、Daily French Listening、PicList、MusicFree、YesPlayMusic、NipaPlay、Fluent Reader など、さらに多くの Mac アプリのアップデートを確認できます。
+- より多くのアプリのリリースノートを DuoUpdater で直接読めるようになりました。
+
+### 変更
+
+- ワークベンチでタブを切り替えると、サイドバーの選択表示とリストが同時に切り替わります。CLI タブに戻ると、前回選択したツールまで自動でスクロールします。
+- MusicFree、YesPlayMusic、NipaPlay では、インストール済みの世代と配信チャンネルに合わせてアップデートを確認します。
+
+### 修正
+
+- 語雀（Yuque）、Xmind、TaskPaper、Raspberry Pi Imager、Diri のアップデートを再び確認できるようになりました。
+
 ## [0.5.47] - 2026-12-13
 
 ### 追加

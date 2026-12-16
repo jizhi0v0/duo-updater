@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.48] - 2026-12-16
+
+### Added
+
+- Check for updates to more Mac apps, including Mubu, CADReader, Daily French Listening, PicList, MusicFree, YesPlayMusic, NipaPlay and Fluent Reader.
+- View release notes directly in DuoUpdater for more apps.
+
+### Changed
+
+- When you switch tabs in Workbench, the sidebar highlight and list now change together. Returning to the CLI tab brings the previously selected tool back into view.
+- MusicFree, YesPlayMusic and NipaPlay now check for updates that match the installed generation and release channel.
+
+### Fixed
+
+- Update checks work again for Yuque, Xmind, TaskPaper, Raspberry Pi Imager and Diri.
+
 ## [0.5.47] - 2026-12-13
 
 ### Added

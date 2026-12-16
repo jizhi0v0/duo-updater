@@ -20,6 +20,37 @@
           private, and are not carried over.
         -->
         <item>
+            <title>0.5.48</title>
+            <pubDate>Wed, 16 Dec 2026 19:00:55 +0800</pubDate>
+            <link>https://github.com/jizhi0v0/duo-updater/releases/tag/v0.5.48</link>
+            <sparkle:version>180</sparkle:version>
+            <sparkle:shortVersionString>0.5.48</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[### Added
+
+- Check for updates to more Mac apps, including Mubu, CADReader, Daily French Listening, PicList, MusicFree, YesPlayMusic, NipaPlay and Fluent Reader.
+- View release notes directly in DuoUpdater for more apps.
+
+### Changed
+
+- When you switch tabs in Workbench, the sidebar highlight and list now change together. Returning to the CLI tab brings the previously selected tool back into view.
+- MusicFree, YesPlayMusic and NipaPlay now check for updates that match the installed generation and release channel.
+
+### Fixed
+
+- Update checks work again for Yuque, Xmind, TaskPaper, Raspberry Pi Imager and Diri.
+]]></description>
+            <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.48/DuoUpdater-0.5.48-macos.zip" length="31864567" type="application/octet-stream" sparkle:edSignature="ojjGSt/KU5rVa6SRqCMM0HUXIHyTJlqi48YcCn1ltYvqE0G5lLAzGPJIf6PYO+t0kpLX+ebIjX2yQhDXbH8cBA=="/>
+            <sparkle:deltas>
+                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.48/DuoUpdater180-179.delta" sparkle:deltaFrom="179" length="3734002" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="gGh8cKcYcn2Y457FlLSU60CaZRendodRP+slf1liCpk9CHw/lJq+ryCKD1RtAVPPtnMZjJq0BckoCG6gpyVtCw=="/>
+                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.48/DuoUpdater180-178.delta" sparkle:deltaFrom="178" length="7635030" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="axM2hYW8nT/BK8pidD4QCjTyF8anSySG0mNI6XP1Qk8mKzcvWT5deGsGUv+mWIhGd2bWWQfcBnymFT10L1NcDA=="/>
+                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.48/DuoUpdater180-177.delta" sparkle:deltaFrom="177" length="8240554" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="F8MC0YaW7YlJdqd47+rltKsXtIzOQwYoX0nO+A19DNCvNbXP46/kTxKtL2KBba3Sm80Dg5biumlh59WkNrasCA=="/>
+                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.48/DuoUpdater180-176.delta" sparkle:deltaFrom="176" length="9945494" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="XrmOMsrhFOWX+07shCSu/tpS7KvFlYcsi1dS8kxTC6vxtxHIM3Si2+ODt17USBPPboLQ4FSlDm1qcGfwtQCbCA=="/>
+                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.48/DuoUpdater180-175.delta" sparkle:deltaFrom="175" length="10431850" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="n2k8R5BE1bQM5r+EGM0tHhiphn7cz5xb22YrF8wYrtlQznmJ0h/pWRVCKePutIlxxpVfGHKQNiVsr8ECdvh0BA=="/>
+            </sparkle:deltas>
+        </item>
+        <item>
             <title>0.5.47</title>
             <pubDate>Mon, 14 Dec 2026 01:10:59 +0800</pubDate>
             <link>https://github.com/jizhi0v0/duo-updater/releases/tag/v0.5.47</link>
@@ -27,15 +58,6 @@
             <sparkle:shortVersionString>0.5.47</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[### Added
-
-- Check for DNF5 updates on Fedora hosts over SSH in Remote (Beta). Workbench groups manually installed packages by package manager.
-- Refresh all remote hosts from Workbench without checking this Mac. If repository metadata is outdated, Remote shows which DNF5 repositories need attention and keeps known updates visible.
-
-### Changed
-
-- For existing hosts, open Settings → Remote Hosts and confirm the Duo CLI update when prompted. Checks remain read-only.
-]]></description>
             <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.47/DuoUpdater-0.5.47-macos.zip" length="32519072" type="application/octet-stream" sparkle:edSignature="KoF0Tngj7n5d6WyYrgHZt7S7QnANUevZrvexqjeM2vVOfj42UeFIXjro8m54bOgs4HTXUYfdaIxfvdmsyHaoBg=="/>
             <sparkle:deltas>
                 <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.47/DuoUpdater179-178.delta" sparkle:deltaFrom="178" length="6496882" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="ICkRN4wMCC5qK8/tMhO7oxQBm1J18BDWVa/n5Tv+yX9XygeFq/k2IMH2NHHVKTwk7xzNRLpBXjXJLwvrbHbaAA=="/>
@@ -94,23 +116,6 @@
                 <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.44/DuoUpdater176-173.delta" sparkle:deltaFrom="173" length="4690410" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="0y57iQk//al/ZH/z7LENGMuswfra5ay/l+eWGbO0m9bVea+cFNfc0KDpp3R1yU5Vs1eVNNyV4N9k83XoJ7OFBQ=="/>
                 <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.44/DuoUpdater176-172.delta" sparkle:deltaFrom="172" length="4864894" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="Wq8mNCxIbulkzPIHCbJk5oqxJCVZzYgdvG+/HXjQ2yGPPXAaZgANbUGbEZfQbSn6BQ+HXc+unFtSGHJW071MDw=="/>
                 <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.44/DuoUpdater176-171.delta" sparkle:deltaFrom="171" length="5229194" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="3CdcBa4ga2VSmhzlVWUTJLuKqn+WelqBK8DeYbNUaYw+Ib4A5aL4sJ1pG2Gwoqtzk2w3r9ZysB3tvaUg17rvAQ=="/>
-            </sparkle:deltas>
-        </item>
-        <item>
-            <title>0.5.43</title>
-            <pubDate>Thu, 10 Dec 2026 17:41:52 +0800</pubDate>
-            <link>https://github.com/jizhi0v0/duo-updater/releases/tag/v0.5.43</link>
-            <sparkle:version>175</sparkle:version>
-            <sparkle:shortVersionString>0.5.43</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.43/DuoUpdater-0.5.43-macos.zip" length="27763169" type="application/octet-stream" sparkle:edSignature="ufgLNpmYhj5ofmOYuyreQNoNClIhYsxTXrvsGC9g7La9dKkO1ZRRsOp4dovDL9WQcUc1LQ+zXoeY49yw+yV/AA=="/>
-            <sparkle:deltas>
-                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.43/DuoUpdater175-174.delta" sparkle:deltaFrom="174" length="3393054" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="J4LP5MfLcg4UCfofcwcTI6x91y7jdx9BII3C8s6tZc+SheDNDb4OUrKSuYmStRbLAVN+AZk8SJEvWA/hdVZIDg=="/>
-                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.43/DuoUpdater175-173.delta" sparkle:deltaFrom="173" length="3935678" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="TYWB2CzEPUdkJWpXyhe9jm++kHcB4IilAnre4+rez25Sa81uORNvrx5cYBqRuBuY2VVCET2Xof73gcqawD4zDQ=="/>
-                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.43/DuoUpdater175-172.delta" sparkle:deltaFrom="172" length="4137214" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="Rw3GbUlVGMsjYiMGprxctFGUqoOaMI1lqolMhRLejMOWmB1PvWpAiTgydSbTdRzehgURDfgp/EeC+XIoNtb7Dg=="/>
-                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.43/DuoUpdater175-171.delta" sparkle:deltaFrom="171" length="4538494" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="8g8T7GUM9Ld1gYNMbOjHKaCU/5txSxOA54SaPC8+JsmAIE2z+8WH/2u17PCwdD0/paquYWqTGts90tKCdb7YDA=="/>
-                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.43/DuoUpdater175-170.delta" sparkle:deltaFrom="170" length="4673122" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="cH6OsSnJWGnjoXwT7x8DPRcTuHOvKJXJx6HsOBbn26IKJy5YG8/wmTx9wpB05vzdWeO8h1kCuBt88Kr6sZ/gBw=="/>
             </sparkle:deltas>
         </item>
         <item>

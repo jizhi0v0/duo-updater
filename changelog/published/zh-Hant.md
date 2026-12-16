@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.48] - 2026-12-16
+
+### 新增
+
+- 支援檢查更多 Mac 應用程式的更新，包括幕布、CAD 快速看圖、每日法語聽力、PicList、MusicFree、YesPlayMusic、NipaPlay 和 Fluent Reader 等。
+- 更多應用程式可直接查看版本更新說明。
+
+### 變更
+
+- 切換工作台分頁時，側邊欄的選取狀態與列表內容會同步切換。返回 CLI 分頁時，會自動捲動到上次選取的工具。
+- MusicFree、YesPlayMusic 和 NipaPlay 會依安裝的版本和發行管道檢查更新。
+
+### 修正
+
+- 恢復語雀、Xmind、TaskPaper、Raspberry Pi Imager 和 Diri 的更新檢查。
+
 ## [0.5.47] - 2026-12-13
 
 ### 新增

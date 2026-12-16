@@ -6,7 +6,7 @@
 
 ### 追加
 
-- 幕布、CAD 看图王、每日法语听力、PicList、MusicFree、YesPlayMusic、NipaPlay、Fluent Reader など、さらに多くの Mac アプリのアップデートを確認できます。
+- Mubu、CADReader、Daily French Listening、PicList、MusicFree、YesPlayMusic、NipaPlay、Fluent Reader など、さらに多くの Mac アプリのアップデートを確認できます。
 - より多くのアプリのリリースノートを DuoUpdater で直接読めるようになりました。
 
 ### 変更

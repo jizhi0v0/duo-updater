@@ -4,7 +4,7 @@
 
 ### 新增
 
-- 支持检查更多 Mac 应用的更新，包括幕布、CAD 看图王、每日法语听力、PicList、MusicFree、YesPlayMusic、NipaPlay 和 Fluent Reader 等。
+- 支持检查更多 Mac 应用的更新，包括幕布、CAD 快速看图、每日法语听力、PicList、MusicFree、YesPlayMusic、NipaPlay 和 Fluent Reader 等。
 - 更多应用支持直接查看版本更新说明。
 
 ### 变更

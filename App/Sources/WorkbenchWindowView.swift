@@ -126,10 +126,10 @@ struct WorkbenchWindowView: View {
     @State private var appRevealRequest = 0
     @State private var appRevealHandled = 0
     @State private var appRevealTarget: String?
-    /// The header the latest request scrolls to.
+    /// The header or row the latest request scrolls to.
     @State private var cliRevealTarget = Self.homebrewHeaderID
     /// Where that target lands: a header at the list's top, a tool's row in its
-    /// middle, with its group's header above it.
+    /// middle. A nil anchor marks a one-time tab restoration.
     @State private var cliRevealAnchor: UnitPoint? = .top
     /// Whether the user keeps the CLI tab's Homebrew group open. Remembered across
     /// launches, like the changelog layout; closed until they open it. What else
@@ -887,7 +887,7 @@ struct WorkbenchWindowView: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 9)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
-            .animation(.snappy(duration: 0.22), value: draggedTab ?? tab)
+            .animation(.snappy(duration: 0.22), value: draggedTab)
             .padding(.horizontal, 10)
             .padding(.top, 8)
 
@@ -1908,6 +1908,13 @@ struct WorkbenchWindowView: View {
                     }
                 }
             }
+            // Restore the row as the list appears. A live scrollPosition
+            // binding would keep adjusting the viewport on inventory changes.
+            .onChange(of: cliRevealRequest, initial: true) { _, request in
+                guard request != cliRevealHandled, cliRevealAnchor == nil else { return }
+                proxy.scrollTo(cliRevealTarget, anchor: .center)
+                cliRevealHandled = request
+            }
             .overlay {
                 if cliItemCount(lists) == 0, !searchQuery.isEmpty {
                     ContentUnavailableView.search(text: searchText)
@@ -1953,12 +1960,12 @@ struct WorkbenchWindowView: View {
                 proxy.scrollTo(target, anchor: .center)
             }
             .task(id: cliRevealRequest) {
-                guard cliRevealRequest != cliRevealHandled else { return }
-                proxy.scrollTo(cliRevealTarget, anchor: cliRevealAnchor)
+                guard cliRevealRequest != cliRevealHandled, let anchor = cliRevealAnchor else { return }
+                proxy.scrollTo(cliRevealTarget, anchor: anchor)
                 try? await Task.sleep(for: .milliseconds(16))
                 guard !Task.isCancelled else { return }
                 cliRevealHandled = cliRevealRequest
-                proxy.scrollTo(cliRevealTarget, anchor: cliRevealAnchor)
+                proxy.scrollTo(cliRevealTarget, anchor: anchor)
             }
         }
     }

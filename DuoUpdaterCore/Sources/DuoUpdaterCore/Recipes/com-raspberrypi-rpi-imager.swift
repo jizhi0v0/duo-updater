@@ -16,7 +16,7 @@ enum com_raspberrypi_rpi_imager {
             bundleID: "com.raspberrypi.rpi-imager",
             owner: "raspberrypi", repo: "rpi-imager",
             versionPattern: #"^(v[0-9]+(?:\.[0-9]+)+)$"#,
-            installAssetPattern: #"^rpi-imager-v[0-9.]+\.dmg$"#,
+            installAssetPattern: #"^(?:rpi-imager-v|imager_)[0-9]+(?:\.[0-9]+)+\.dmg$"#,
             installerKind: .dmg),
         ])
 }

@@ -16,7 +16,7 @@ probes[0].url = URL("https://www.hogbaysoftware.com/taskpaper/releases/index.xml
 probes[0].identities = Array(count: 0)
 probes[0].track = nil
 probes[0].mode = .responseBody
-probes[0].versionPattern = "(?s)<item>(?:(?!<sparkle:channel\\b|</item>).)*?<sparkle:shortVersionString>(3(?:\\.[0-9]+)*)</sparkle:shortVersionString>(?:(?!<sparkle:channel\\b|</item>).)*?<enclosure url=\"https://www\\.hogbaysoftware\\.com/taskpaper/releases/[0-9]+\\.dmg\"(?:(?!<sparkle:channel\\b|</item>).)*</item>"
+probes[0].versionPattern = "(?s)<item>(?:(?!<sparkle:channel\\b|</item>).)*?<sparkle:shortVersionString>(3(?:\\.[0-9]+)*)</sparkle:shortVersionString>(?:(?!<sparkle:channel\\b|</item>).)*?<enclosure url=\"https://downloads\\.hogbaysoftware\\.com/taskpaper/releases/[0-9]+\\.dmg\"(?:(?!<sparkle:channel\\b|</item>).)*</item>"
 probes[0].transientBodyPattern = nil
 probes[0].trackClosedPattern = nil
 probes[0].downloadURL? = URL("https://www.hogbaysoftware.com/taskpaper/releases/")
@@ -32,7 +32,7 @@ probes[0].maximumSystemVersionPattern = nil
 probes[0].entryStartPattern = nil
 probes[0].install? = struct VendorInstallSpec
 probes[0].install?.urlSource = .bodyPattern(_:)
-probes[0].install?.urlSource.0 = "(?s)<item>(?:(?!<sparkle:channel\\b|</item>).)*?<sparkle:shortVersionString>3(?:\\.[0-9]+)*</sparkle:shortVersionString>(?:(?!<sparkle:channel\\b|</item>).)*?<enclosure url=\"(https://www\\.hogbaysoftware\\.com/taskpaper/releases/[0-9]+\\.dmg)\"(?:(?!<sparkle:channel\\b|</item>).)*</item>"
+probes[0].install?.urlSource.0 = "(?s)<item>(?:(?!<sparkle:channel\\b|</item>).)*?<sparkle:shortVersionString>3(?:\\.[0-9]+)*</sparkle:shortVersionString>(?:(?!<sparkle:channel\\b|</item>).)*?<enclosure url=\"(https://downloads\\.hogbaysoftware\\.com/taskpaper/releases/[0-9]+\\.dmg)\"(?:(?!<sparkle:channel\\b|</item>).)*</item>"
 probes[0].install?.kind = .dmg
 probes[0].install?.installerApp = nil
 probes[0].install?.checksumPattern = nil
@@ -52,7 +52,7 @@ changelogs[0].source = URL("https://www.hogbaysoftware.com/taskpaper/releases/")
 changelogs[0].sourceTemplate = nil
 changelogs[0].versionFromTemplate = false
 changelogs[0].mode = .html
-changelogs[0].entryPattern = "<a class=\"releaselist-download\" href=\"[0-9]+\\.dmg\" download=\"TaskPaper-(?<version>3(?:\\.[0-9]+)*)-[0-9]+\\.dmg\"[^>]*>[^<]*</a>\\s*<time\\b[^>]*>(?<date>[^<]+)</time>(?<body>.*?)(?=<li class=\"releaselist-item\"|</main>)"
+changelogs[0].entryPattern = "<a class=\"releaselist-download\" href=\"https://downloads\\.hogbaysoftware\\.com/taskpaper/releases/[0-9]+\\.dmg\">TaskPaper (?<version>3(?:\\.[0-9]+)*) \\([0-9]+\\)</a>\\s*<time\\b[^>]*>(?<date>[^<]+)</time>(?<body>.*?)(?=<li class=\"releaselist-item\"|</main>)"
 changelogs[0].itemPatterns = Array(count: 1)
 changelogs[0].itemPatterns[0] = "<li\\b[^>]*>(?<item>.*?)</li>"
 changelogs[0].stripTags = true

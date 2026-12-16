@@ -21,6 +21,9 @@ import Testing
 @Test func diriOffersOnlyStableOdinMacZips() throws {
     let rules = GitHubReleaseRegistry.rules.filter { $0.bundleID == "com.dirijor.diri" }
     let legacy = try #require(rules.first { $0.installedExecutableMarker == nil })
+    let prefix = try #require(legacy.tagRefPrefix)
+    #expect("v0.12.0".hasPrefix(prefix))
+    #expect(!"v2.0.8".hasPrefix(prefix))
     #expect(VendorProbeRecipe.extractVersion(from: "v0.12.0", pattern: legacy.versionPattern) == "0.12.0")
     #expect(VendorProbeRecipe.extractVersion(from: "odin-v2.0.1", pattern: legacy.versionPattern) == nil)
     let rule = try #require(rules.first { $0.installedExecutableMarker == "appcast-v2.json" })

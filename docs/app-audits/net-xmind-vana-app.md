@@ -33,3 +33,5 @@
 Quick Entry 是包内 `Contents/PlugIns/Xmind QuickEntry.app`（`net.xmind.vana.app.QuickEntry`），可独立随登录启动。若 Quick Entry 仍在运行，DuoUpdater 会先挡住换包。退出该副本的 Quick Entry 后再重试。 [Quick Entry 官方说明](https://xmind.com/user-guide/quick-entry-for-mac-new)
 
 官网历史版 XMind 8 Update 9（`8_Update_9` / `3.7.9.201912052356`）的 DMG 使用 `org.xmind.cathy.application`，与现行产品的 bundle ID 分开。 [Classic 安装包](https://www.xmind.app/xmind/downloads/xmind-8-update9-macosx.dmg)
+
+2026-12-16 官网日志改为按平台分栏。Desktop 首条为 27.01.05089，Web、iOS、Android 使用相同的条目标记，仅解析 Desktop 列表。

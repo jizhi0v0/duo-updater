@@ -30,3 +30,5 @@
 实查 3.5（275）、3.5.1（276）和 3.6（285）旧官网下载仍使用相同 direct ID 和 Team，包为 pre-notarization 的 x86_64 Developer ID 签名。3.3.2（219）的官网包使用旧 ID `com.hogbaysoftware.TaskPaper3`。3.5 的发布说明把手工重新下载列为旧版变更 ID 后的迁移方式。 [厂商历史记录](https://www.taskpaper.com/releases/)
 
 2026-11-28，在 Apple Silicon、macOS 27.3 上用签名 Release CLI 验证 3.9.3 → 3.9.4。官网下载 4,740,572 字节，停用副本实际原地替换成功。升级后复查为最新，bundle ID、原厂 Team、严格签名和公证均通过。生产日志路径读出 40 个版本，3.9.4 有 4 条原厂说明。已用官网 3.9.4 Preview 真包复查，识别为 Preview，正式轨未给出更新和日志。
+
+2026-12-16，官网列表和 appcast 的 DMG 均迁至 downloads.hogbaysoftware.com，列表改用链接文本标注版本和构建号。稳定版仍为 3.9.4（487），跳过 3.10 Preview（488）。

@@ -25,15 +25,14 @@ enum net_xmind_vana_app {
                   channel: .beta, version: betaVersion),
         ],
         changelogs: [
-            // The Desktop cards put each labeled date and Xmind version next
-            // to a rich text container. Read that container alone so unrelated
-            // lists and the next version's notes do not fill gaps in this one.
+            // Mobile and Web use identical markup. Start at the Desktop list,
+            // then continue only at the end of the previous card (ICU \G).
             ChangelogRecipe(
                 bundleID: bundleID,
                 source: releases,
-                entryPattern: #"<div\b[^>]*\bdata-framer-name="Publish date"[^>]*>\s*<p\b[^>]*>\s*(?<date>[^<]+?)\s*</p>"#
-                    + #"(?:\s*</div>){1,3}\s*<div\b[^>]*>\s*<h2\b[^>]*>\s*Xmind\s+(?<version>\#(version))\s*</h2>"#
-                    + #"(?:\s*</div>){1,4}\s*<div\b[^>]*\bdata-framer-component-type="RichTextContainer"[^>]*>(?<body>.*?)</div>"#,
+                entryPattern: #"(?:<section\b[^>]*data-platform-column="desktop"[^>]*>\s*<h2>Desktop</h2>\s*<div[^>]*>\s*<ol class="changelog-entries">|(?!\A)\G)"#
+                    + #"(?:(?!</?section\b).)*?<li class="changelog-entry"[^>]*>\s*<time\b[^>]*>(?<date>[^<]+)</time>\s*<h3>Xmind (?<version>\#(version))</h3>"#
+                    + #"\s*<div class="collection-prose">(?<body>(?:(?!</?section\b|</div>|<li class="changelog-entry").)*?)</div>\s*</li>"#,
                 itemPatterns: [#"<li\b[^>]*>(?<item>.*?)</li>"#],
                 channel: .stable,
                 excludedChannels: [.beta],

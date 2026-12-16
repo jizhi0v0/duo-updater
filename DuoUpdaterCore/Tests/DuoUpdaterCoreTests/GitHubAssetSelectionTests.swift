@@ -307,6 +307,9 @@ struct GitHubAssetSelectionTests {
         (#"^(?:Etcher|balenaEtcher)-[0-9.]+-arm64\.dmg$"#,
          ["balenaEtcher-2.1.9-arm64.dmg", "Etcher-2.1.12-arm64.dmg"],
          "2.1.12 renamed the arm64 DMG. Each tag has only one arm64 DMG"),
+        (#"^(?:rpi-imager-v|imager_)[0-9]+(?:\.[0-9]+)+\.dmg$"#,
+         ["rpi-imager-v2.0.12.dmg", "imager_2.1.0.dmg"],
+         "Imager renamed the Mac disk image between these tags. Each release has one DMG"),
         (#"^(?:Herdr|Sheprd)-[0-9]{8}\.[0-9]+-universal-apple-darwin\.dmg$"#,
          // Not a listing: the rename spans releases, with one macOS dmg each.
          ["Herdr-20261103.1-universal-apple-darwin.dmg",

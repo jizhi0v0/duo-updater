@@ -93,9 +93,14 @@ import Testing
                                       version: "25.10.03031-beta") == .stable)
     }
 
-    @Test func notesKeepDatesAndSectionsWithoutCrossingCardsOrDuplicatingResponsiveMarkup() throws {
+    @Test func notesKeepDatesAndSectionsWithinDesktop() throws {
         let recipe = try #require(net_xmind_vana_app.set.changelogs.first)
-        let releases = Self.newestEntry + Self.previousEntry + Self.newestEntry + Self.previousEntry
+        let releases = Self.desktop + Self.newestEntry + "<!-- divider -->" + Self.previousEntry
+            + Self.newestEntry.replacingOccurrences(of: "</div></li>", with: "</li>")
+                .replacingOccurrences(of: "05089", with: "05086")
+            + "</ol ></div></section >"
+            + Self.desktop.replacingOccurrences(of: "desktop", with: "ios")
+            + Self.newestEntry.replacingOccurrences(of: "05089", with: "05105")
         let entries = try #require(ChangelogExtractor.extract(from: releases, using: recipe)).entries
 
         #expect(recipe.excludedChannels.contains(.beta))
@@ -151,30 +156,23 @@ import Testing
         #expect(gate.admits(installed) == (releaseType == "vana_macosx"))
     }
 
-    // Trimmed desktop cards from the public page. The extra list is page chrome
-    // outside the RichTextContainer, and the test repeats the responsive copy.
+    private static let desktop = #"""
+        <section class="changelog-column" id="platform-desktop" data-platform-column="desktop"><h2>Desktop</h2><div data-load-more data-page-size="3"><ol class="changelog-entries">
+        """#
+
     private static let newestEntry = #"""
-        <div data-framer-name="Publish date" data-framer-component-type="RichTextContainer">
-          <p class="framer-text">Nov 17, 2026</p>
-        </div></div><div data-framer-component-type="RichTextContainer">
-          <h2 class="framer-text">Xmind 27.01.05089</h2>
-        </div></div></div><div data-framer-component-type="RichTextContainer">
-          <h3 dir="auto" class="framer-text">Fixes</h3>
-          <ul><li data-preset-tag="p"><p>Fixed other known issues.</p></li></ul>
-        </div>
-        <ul><li>Desktop</li></ul>
+        <li class="changelog-entry" data-load-more-item><time datetime="2026-11-17">Nov 17, 2026</time><h3>Xmind 27.01.05089</h3><div class="collection-prose">
+          <h3>Fixes</h3>
+          <ol><li><p>Fixed other known issues.</p></li></ol>
+        </div></li>
         """#
 
     private static let previousEntry = #"""
-        <div data-framer-name="Publish date" data-framer-component-type="RichTextContainer">
-          <p class="framer-text">Nov 4, 2026</p>
-        </div></div><div data-framer-component-type="RichTextContainer">
-          <h2 class="framer-text">Xmind 27.01.05087</h2>
-        </div></div></div><div data-framer-component-type="RichTextContainer">
-          <h3 dir="auto" class="framer-text">Major Updates</h3>
-          <ul><li data-preset-tag="p"><p><strong>Link Previews and Embeds:</strong> Display web preview cards and embedded content directly on your map;</p></li></ul>
-          <h3 dir="auto" class="framer-text">Improvements</h3>
-          <ul><li data-preset-tag="p"><p>Added support for dot grid backgrounds;</p></li></ul>
-        </div>
+        <li class="changelog-entry" data-load-more-item><time datetime="2026-11-04">Nov 4, 2026</time><h3>Xmind 27.01.05087</h3><div class="collection-prose">
+          <h3>Major Updates</h3>
+          <ul><li><p><strong>Link Previews and Embeds:</strong> Display web preview cards and embedded content directly on your map;</p></li></ul>
+          <h3>Improvements</h3>
+          <ul><li><p>Added support for dot grid backgrounds;</p></li></ul>
+        </div></li>
         """#
 }

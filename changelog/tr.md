@@ -2,6 +2,22 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## 0.5.48
+
+### Eklenenler
+
+- Mubu, CADReader, Daily French Listening, PicList, MusicFree, YesPlayMusic, NipaPlay ve Fluent Reader dahil daha fazla Mac uygulaması için güncellemeleri denetleyin.
+- Daha fazla uygulamanın sürüm notlarını doğrudan DuoUpdater’da okuyun.
+
+### Değişenler
+
+- Çalışma alanında sekme değiştirirken kenar çubuğundaki seçim ve liste aynı anda değişir. CLI sekmesine döndüğünüzde son seçtiğiniz araç yeniden görünür.
+- MusicFree, YesPlayMusic ve NipaPlay güncellemeleri, yüklü sürümün nesline ve yayın kanalına göre denetlenir.
+
+### Düzeltilenler
+
+- Yuque, Xmind, TaskPaper, Raspberry Pi Imager ve Diri için güncelleme denetimi yeniden çalışıyor.
+
 ## 0.5.47
 
 ### Eklenenler

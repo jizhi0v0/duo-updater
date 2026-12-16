@@ -2,6 +2,22 @@
 
 Ceci est la traduction de `CHANGELOG.md`. La version anglaise fait autorité. Les versions non énumérées ici reviennent automatiquement à l’anglais.
 
+## 0.5.48
+
+### Ajouté
+
+- Recherchez les mises à jour de davantage d’apps Mac, dont Mubu, CADReader, Daily French Listening, PicList, MusicFree, YesPlayMusic, NipaPlay et Fluent Reader.
+- Consultez les notes de version de davantage d’apps directement dans DuoUpdater.
+
+### Modifié
+
+- Dans l’espace de travail, la sélection de la barre latérale et la liste changent en même temps lors du passage à un autre onglet. En revenant à l’onglet CLI, vous retrouvez le dernier outil sélectionné à l’écran.
+- La recherche de mises à jour de MusicFree, YesPlayMusic et NipaPlay tient compte de la génération et du canal de diffusion de la version installée.
+
+### Corrigé
+
+- La recherche de mises à jour fonctionne à nouveau pour Yuque, Xmind, TaskPaper, Raspberry Pi Imager et Diri.
+
 ## 0.5.47
 
 ### Ajouté

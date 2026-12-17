@@ -216,6 +216,7 @@ to select a local identity explicitly.
 duo remote list --host linux-host --existing /home/me/bin/duo --json
 duo remote check --host linux-host --manifest App/LinuxCLI/manifest.json --json
 duo remote check --host fedora-host --source dnf5 --manifest App/LinuxCLI/manifest.json --json
+duo remote list --host linux-host --source fingerprints --manifest App/LinuxCLI/manifest.json
 duo remote sync --host linux-host --manifest App/LinuxCLI/manifest.json
 ```
 
@@ -241,9 +242,8 @@ With multiple hosts, the filter beside search offers **All Hosts**, individual
 hosts and **Manage Hosts…**. The **APT** and **DNF** groups show installed versions and
 available updates together. A manual refresh from the menu bar checks all
 configured hosts regardless of the current filter, using one SSH connection
-per host. Each
-query publishes when it completes. Failed and canceled queries retain their
-last successful result during the app session.
+per host. Each query publishes when it completes. Failed and canceled package
+manager queries retain their last successful result during the app session.
 The app's **Check frequency** also schedules remote **Updates** checks while the
 workbench is closed. **Only when I check** leaves Remote refreshes manual.
 
@@ -255,6 +255,34 @@ that scope. A failed mark query fails the read. Standalone `duo list` and
 `duo check` still include dependencies by default. Use `duo check --manual-only`
 to reproduce the workbench scope. The APT info button shows manager paths
 after a successful manual refresh when available.
+
+### Signed release inventory
+
+On supported hosts a manual refresh also lists exact matches under the SSH
+account's `~/.local/bin`. The **CLI** group shows the release name, version,
+architecture and publisher, even when the file has been renamed. Copy numbers
+distinguish separate files. The installer is unknown. These rows offer no
+update action. If a manual inventory fails, its old rows are cleared. A failed
+manager query does not erase a successful inventory, or vice versa.
+
+The Mac CLI requests this source only with `remote list --source fingerprints`.
+Saving a host, checking a connection, syncing a build or running a scheduled
+package check never asks Linux for a fingerprint list. The default Mac CLI
+selection continues to use package managers.
+
+The Mac refreshes the signed [public catalog](https://github.com/jizhi0v0/duo-cli-fingerprints)
+over HTTPS as needed during an inventory request. It verifies a pinned TUF
+root, version and expiry metadata, the release manifest and both indexes.
+The distribution service receives requests for common public files. Local
+filenames, package lists and file hashes stay out of those requests. Linux
+receives the selected index through SSH and needs no catalog connection.
+
+When a refresh fails, the client marks the result offline and can reuse a
+verified index. The previous slot is identified explicitly. On first use the
+signed app and `--manifest` can fall back to the pinned r4 file alongside the
+manifest. With `--existing` a fresh machine needs the network. A corrupt
+cache or an unusable index can make this source unavailable. The Mac CLI
+keeps freshness warnings on stderr in JSON mode.
 
 ### Shared APT query snapshots
 

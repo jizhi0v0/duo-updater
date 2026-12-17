@@ -19,9 +19,50 @@ public struct LinuxPackageRow: Codable, Identifiable, Sendable {
     public let candidateSources: [String]?
 
     public internal(set) var entryID: Data? = nil
+    public internal(set) var fingerprint: LinuxReleaseFingerprint? = nil
+    /// Local display ordinal for copies of the same release. Never a selection key.
+    public internal(set) var fingerprintCopyLabel: String? = nil
     public var itemKey: String { entryID?.base64EncodedString() ?? "\(architecture):\(name)" }
 
     public var id: LinuxPackageID { LinuxPackageID(name: name, architecture: architecture, entryID: entryID) }
+}
+
+/// A file match has no installer or update authority. Multiple copies may share the same digest.
+public struct LinuxReleaseFingerprint: Codable, Equatable, Sendable {
+    public let publisher: String
+    public let sha256: String
+    public let size: Int
+    let name: String
+    let architecture: String
+    let installedVersion: String
+    let installation: String
+
+    func validate() throws {
+        guard installation == "unknown", ["x86_64", "aarch64"].contains(architecture),
+              LinuxCLIManifest.isSHA256(sha256), (64...512 * 1024 * 1024).contains(size),
+              name.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9 .+_-]{0,63}/) != nil,
+              installedVersion.wholeMatch(of: /[0-9][A-Za-z0-9.\-]{0,63}/) != nil,
+              publisher.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,99})?/) != nil
+        else { throw RemoteLinuxError.invalidResponse }
+    }
+}
+
+public struct LinuxFingerprintInventory: Decodable, Sendable {
+    public enum IndexState: String, Decodable, Sendable {
+        case current, previous, unavailable
+    }
+    public let indexState: IndexState
+    public let indexRevision: Int?
+    public let unmatched: Int
+    /// Local transport state only. A remote response cannot assert a successful refresh.
+    public internal(set) var offline = false
+    private enum CodingKeys: String, CodingKey { case indexState, indexRevision, unmatched }
+
+    func validate(rowCount: Int) throws {
+        guard (0...4096).contains(unmatched), rowCount <= 4096 - unmatched,
+              indexState == .unavailable ? indexRevision == nil && rowCount == 0 : (indexRevision ?? 0) > 0
+        else { throw RemoteLinuxError.invalidResponse }
+    }
 }
 
 public struct LinuxCheckSummary: Codable, Sendable {
@@ -105,6 +146,7 @@ public struct LinuxAPTPaths: Sendable {
 public struct LinuxPackageSnapshot: Sendable {
     public let sourceID: String
     public internal(set) var aptPaths: LinuxAPTPaths? = nil
+    public internal(set) var fingerprints: LinuxFingerprintInventory? = nil
     public let peer: LinuxSSHIdentity
     public let operation: LinuxPackageOperation
     public let schema: Int
@@ -124,13 +166,16 @@ public struct LinuxPackageSource: Decodable, Identifiable, Sendable {
     public static let unavailable = Self(id: "linux", group: "Linux", operations: [:])
     public static let legacy = Self(id: "apt", group: "APT", operations: ["list": [1], "check": [1]])
 
+    public var isFingerprintSource: Bool { id == "fingerprints" }
+
     public func supports(_ operation: LinuxPackageOperation) -> Bool {
-        operations[operation.rawValue] != nil
+        (!isFingerprintSource || operation == .list) && operations[operation.rawValue] != nil
     }
 
     func schema(for operation: LinuxPackageOperation, directed: Bool) throws -> Int {
         let offered = operations[operation.rawValue] ?? []
-        let required = directed ? 2 : 1
+        if isFingerprintSource && (!directed || operation != .list) { throw RemoteLinuxError.unavailableSource }
+        let required = isFingerprintSource ? 3 : (directed ? 2 : 1)
         guard offered.contains(required) else {
             throw RemoteLinuxError.unsupportedSchema(operation, required: required, offered: offered)
         }
@@ -142,8 +187,9 @@ struct LinuxSourceQuery: Sendable {
     let source: LinuxPackageSource
     let operation: LinuxPackageOperation
 
-    static func plan(_ sources: [LinuxPackageSource], operations: [LinuxPackageOperation]) -> [Self] {
-        sources.flatMap { source in
+    static func plan(_ sources: [LinuxPackageSource], operations: [LinuxPackageOperation],
+                     includeFingerprints: Bool = false) -> [Self] {
+        sources.filter { includeFingerprints || !$0.isFingerprintSource }.flatMap { source in
             operations.filter(source.supports).map { Self(source: source, operation: $0) }
         }
     }
@@ -164,18 +210,35 @@ struct LinuxCapabilities: Decodable {
     let operations: [String: [Int]]
     let queryCache: Bool?
     let manualOnly: Bool?
+    let fingerprintIndexStdin: Bool?
+    #if DUO_FINGERPRINT_PREVIEW
+    let previewIndexStdin: Bool?
+    #endif
+
+    var indexFlag: String? {
+        guard directed, channel == "ci" || channel == "development" else { return nil }
+        if fingerprintIndexStdin == true { return "--index-stdin" }
+        #if DUO_FINGERPRINT_PREVIEW
+        if channel == "development", previewIndexStdin == true,
+           ProcessInfo.processInfo.environment["DUO_VERIFIED_INDEX_CACHE"] != nil { return "--preview-index" }
+        #endif
+        return nil
+    }
 
     private let directory: LinuxSourceDirectory?
     var directed: Bool { directory != nil }
     var sources: [LinuxPackageSource] {
-        advertised.filter { LinuxPackageOperation.allCases.contains(where: $0.supports) }
+        advertised.filter { source in
+            (!source.isFingerprintSource || (indexFlag != nil && source.operations == ["list": [3]]))
+                && LinuxPackageOperation.allCases.contains(where: source.supports)
+        }
     }
     private var advertised: [LinuxPackageSource] {
         directory?.sources ?? [.init(id: "apt", group: "APT", operations: operations)]
     }
 
     private enum CodingKeys: CodingKey {
-        case handshakeVersion, platform, backend, version, build, channel, operations, queryCache, manualOnly, directory
+        case handshakeVersion, platform, backend, version, build, channel, operations, queryCache, manualOnly, directory, previewIndexStdin, fingerprintIndexStdin
     }
 
     init(from decoder: Decoder) throws {
@@ -189,6 +252,10 @@ struct LinuxCapabilities: Decodable {
         operations = try fields.decode([String: [Int]].self, forKey: .operations)
         queryCache = try fields.decodeIfPresent(Bool.self, forKey: .queryCache)
         manualOnly = try fields.decodeIfPresent(Bool.self, forKey: .manualOnly)
+        fingerprintIndexStdin = try fields.decodeIfPresent(Bool.self, forKey: .fingerprintIndexStdin)
+        #if DUO_FINGERPRINT_PREVIEW
+        previewIndexStdin = try fields.decodeIfPresent(Bool.self, forKey: .previewIndexStdin)
+        #endif
         // Only absence means a legacy CLI. A present null directory is corrupt.
         directory = fields.contains(.directory) ? try fields.decode(LinuxSourceDirectory.self, forKey: .directory) : nil
     }
@@ -201,8 +268,13 @@ struct LinuxCapabilities: Decodable {
         if backend == "none", directory?.version == 1, advertised.isEmpty, operations.isEmpty {
             return
         }
-        guard backend == "apt" || (backend == "dnf5" && directed && sources.contains { $0.id == "dnf5" }),
-              (directory?.version ?? 1) == 1, (1...32).contains(advertised.count), !sources.isEmpty,
+        // A future optional inventory capability must not invalidate an otherwise empty host.
+        let inventoryOnly = directed && operations.isEmpty && (
+            (backend == "none" && sources.isEmpty && advertised.contains(where: \.isFingerprintSource))
+                || ((backend == "none" || backend == "fingerprints") && sources.count == 1 && sources[0].isFingerprintSource)
+        )
+        guard backend == "apt" || (backend == "dnf5" && directed && sources.contains { $0.id == "dnf5" }) || inventoryOnly,
+              (directory?.version ?? 1) == 1, (1...32).contains(advertised.count), inventoryOnly || !sources.isEmpty,
               Set(advertised.map(\.id)).count == advertised.count,
               advertised.allSatisfy({ source in
                   source.id.wholeMatch(of: /[a-z][a-z0-9_-]{0,63}/) != nil
@@ -210,6 +282,12 @@ struct LinuxCapabilities: Decodable {
                       && !source.operations.isEmpty
                       && source.operations.values.allSatisfy { !$0.isEmpty && $0.allSatisfy { $0 > 0 } }
               }) else { throw RemoteLinuxError.incompatibleHandshake }
+    }
+
+    func source(_ id: String?) throws -> LinuxPackageSource {
+        guard let source = sources.first(where: { $0.id == (id ?? backend) }),
+              !source.isFingerprintSource || id != nil else { throw RemoteLinuxError.unavailableSource }
+        return source
     }
 
     func schema(for operation: LinuxPackageOperation) throws -> Int {
@@ -281,6 +359,8 @@ final class LinuxPackageResponse: @unchecked Sendable {
     private let sourceID: String
     private var rowCount: Int?
     private var ids: Set<String> = []
+    private var fingerprints: LinuxFingerprintInventory?
+    private var releases: [String: LinuxReleaseFingerprint] = [:]
     private var summary: LinuxCheckSummary?
     private var receivedBytes = 0
 
@@ -329,14 +409,20 @@ final class LinuxPackageResponse: @unchecked Sendable {
         if !hasHeader {
             let header = try decoder.decode(Header.self, from: pending)
             guard header.platform == "linux", header.command == operation,
-                  header.schemaVersion == schema else {
+                  header.schemaVersion == schema, (sourceID == "fingerprints") == (schema == 3) else {
                 throw RemoteLinuxError.invalidResponse
             }
-            if schema == 2 {
+            if schema == 2 || schema == 3 {
                 guard header.source == sourceID, let count = header.rowCount, count >= 0 else {
                     throw RemoteLinuxError.invalidResponse
                 }
                 rowCount = count
+                if schema == 3 {
+                    guard operation == .list else { throw RemoteLinuxError.invalidResponse }
+                    let inventory = try decoder.decode(LinuxFingerprintInventory.self, from: pending)
+                    try inventory.validate(rowCount: count)
+                    fingerprints = inventory
+                }
             }
             hasHeader = true
             return
@@ -385,6 +471,10 @@ final class LinuxPackageResponse: @unchecked Sendable {
             return
         }
         if sourceID != "apt" {
+            if sourceID == "fingerprints" {
+                try readFingerprint()
+                return
+            }
             struct Item: Decodable {
                 let entryID: String
                 let architecture: String?
@@ -413,7 +503,7 @@ final class LinuxPackageResponse: @unchecked Sendable {
         if operation == .check, row.candidateVersion == nil || row.candidateSources == nil {
             throw RemoteLinuxError.invalidResponse
         }
-        guard row.entryID == nil, !row.installedVersion.isEmpty,
+        guard row.entryID == nil, row.fingerprint == nil, row.fingerprintCopyLabel == nil, !row.installedVersion.isEmpty,
               operation == .list ? row.candidateVersion == nil : row.candidateVersion?.isEmpty == false,
               row.architecture.wholeMatch(of: /[a-z0-9][a-z0-9-]*/) != nil,
               row.name.wholeMatch(of: /[a-z0-9][a-z0-9+.-]*/) != nil,
@@ -421,9 +511,47 @@ final class LinuxPackageResponse: @unchecked Sendable {
         packages.append(row)
     }
 
+    private func readFingerprint() throws {
+        struct Copy: Decodable {
+            let entryID: String
+            let candidateVersion: String?
+            let candidateSources: [String]?
+            let held: Bool?
+        }
+        let copy = try decoder.decode(Copy.self, from: pending)
+        let release = try decoder.decode(LinuxReleaseFingerprint.self, from: pending)
+        try release.validate()
+        guard fingerprints != nil, LinuxCLIManifest.isSHA256(copy.entryID), ids.insert(copy.entryID).inserted,
+              copy.candidateVersion == nil, copy.candidateSources == nil, copy.held == nil,
+              releases[release.sha256].map({ $0 == release }) ?? true
+        else { throw RemoteLinuxError.invalidResponse }
+        releases[release.sha256] = release
+        packages.append(LinuxPackageRow(name: release.name, architecture: release.architecture,
+            installedVersion: release.installedVersion, held: false, candidateVersion: nil, candidateSources: nil,
+            entryID: Data(copy.entryID.utf8), fingerprint: release))
+    }
+
     private static func date(_ value: String) -> Date? {
         (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value))
             ?? (try? Date.ISO8601FormatStyle().parse(value))
+    }
+
+    // Never relay unknown remote fields through the CLI's JSON output.
+    private func inventoryWire(_ inventory: LinuxFingerprintInventory) throws -> Data {
+        func line(_ object: [String: Any]) throws -> Data {
+            try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]) + Data([10])
+        }
+        var data = try line(["platform": "linux", "source": sourceID, "command": operation.rawValue,
+                             "schemaVersion": schema, "rowCount": packages.count, "unmatched": inventory.unmatched,
+                             "indexState": inventory.indexState.rawValue, "indexRevision": inventory.indexRevision as Any])
+        for row in packages {
+            guard let item = row.fingerprint, let entry = row.entryID else { throw RemoteLinuxError.invalidResponse }
+            data += try line(["entryID": String(decoding: entry, as: UTF8.self), "name": item.name,
+                              "architecture": item.architecture, "installedVersion": item.installedVersion,
+                              "installation": item.installation, "publisher": item.publisher,
+                              "sha256": item.sha256, "size": item.size])
+        }
+        return data
     }
 
     func finish(cli: LinuxCLIIdentity, peer: LinuxSSHIdentity, wireOutput: Data? = nil) throws -> LinuxPackageSnapshot {
@@ -432,8 +560,19 @@ final class LinuxPackageResponse: @unchecked Sendable {
             guard pending.isEmpty, hasHeader, rowCount == nil || rowCount == packages.count, operation == .list || summary != nil else {
                 throw RemoteLinuxError.invalidResponse
             }
-            return LinuxPackageSnapshot(sourceID: sourceID, peer: peer, operation: operation, schema: schema, cli: cli,
-                                        receivedAt: .now, packages: packages, summary: summary, wireOutput: wireOutput)
+            var output = wireOutput
+            if let fingerprints {
+                if wireOutput != nil { output = try inventoryWire(fingerprints) }
+                let copies = Dictionary(grouping: packages.indices) { packages[$0].fingerprint?.sha256 }
+                for group in copies.values where group.count > 1 {
+                    let ordered = group.sorted { packages[$0].itemKey < packages[$1].itemKey }
+                    for (offset, index) in ordered.enumerated() {
+                        packages[index].fingerprintCopyLabel = "#\(offset + 1)"
+                    }
+                }
+            }
+            return LinuxPackageSnapshot(sourceID: sourceID, fingerprints: fingerprints, peer: peer, operation: operation, schema: schema, cli: cli,
+                                        receivedAt: .now, packages: packages, summary: summary, wireOutput: output)
         }
     }
 }

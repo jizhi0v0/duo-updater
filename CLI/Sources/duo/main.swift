@@ -95,9 +95,12 @@ list / check options:
   so `duo check && …` is usable in a script.
 
 Remote Linux:
-  duo remote list|check --host user@host [--source apt|dnf5] [--identity FILE] [--json]
+  duo remote list --host user@host [--source apt|dnf5|fingerprints] [--identity FILE] [--json]
+  duo remote check --host user@host [--source apt|dnf5] [--identity FILE] [--json]
       Supply --existing /absolute/path for an installed copy or --manifest FILE
       for the exact build selected by the local package manifest.
+      Use list --source fingerprints to match files in the remote ~/.local/bin
+      against a signed release catalog. The installer remains unknown.
   duo remote sync --host user@host --manifest FILE [--identity FILE] [--json]
       Upload and verify only the CLI selected by the manifest.
 
@@ -508,6 +511,9 @@ case "remote":
           let host, (existing == nil) != (manifest == nil),
           action != .sync || (manifest != nil && source == nil) else {
         die("use `duo remote list|check --host HOST --existing PATH|--manifest FILE` or `duo remote sync --host HOST --manifest FILE`", code: 2)
+    }
+    if source == "fingerprints" && action != .list {
+        die("use `duo remote list --source fingerprints` to list matching files", code: 2)
     }
     let destination: RemoteLinuxClient.Destination
     do {

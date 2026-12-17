@@ -31,9 +31,6 @@ private enum MenuLayoutMetrics {
 
 struct MenuContentView: View {
     private static let placeholderHeight: CGFloat = 150
-    // Keep room for the native magnifier when the search title wraps.
-    private static let searchPlaceholderHeight: CGFloat = 200
-
     @Environment(\.colorSchemeContrast) private var contrast
     @ScaledMetric(relativeTo: .body) private var hintSize: CGFloat = 14
     @State private var statusHeight: CGFloat = MenuContentView.placeholderHeight
@@ -312,8 +309,7 @@ struct MenuContentView: View {
             // placeholder changes its word and nothing else.
             placeholder(String(localized: "Checking…"), systemImage: "magnifyingglass")
         case .noMatches:
-            ContentUnavailableView.search(text: searchText)
-                .frame(height: Self.searchPlaceholderHeight)
+            placeholder(String(localized: "No matching apps"), systemImage: "magnifyingglass")
         case .noUpdatesFound:
             // Same rule as `statusLine`: with unanswered rows this is not a
             // "clean run" screen, and the seal is the strongest success signal
@@ -432,9 +428,7 @@ struct MenuContentView: View {
     /// its own.
     private var toolsPageHeight: CGFloat {
         let count = visible.apps.count
-        if count == 0 {
-            return isSearching && !model.results.isEmpty ? Self.searchPlaceholderHeight : statusHeight
-        }
+        if count == 0 { return statusHeight }
         if listOverflows(count) { return Self.maxListHeight }
         return min(Self.maxListHeight, listContentHeight == 0 ? 54 : listContentHeight)
     }

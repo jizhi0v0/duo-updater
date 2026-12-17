@@ -31,7 +31,7 @@ private enum MenuLayoutMetrics {
 
 struct MenuContentView: View {
     private static let placeholderHeight: CGFloat = 150
-    // The native search view can render blank at 150 pt when the query wraps.
+    // Keep room for the native magnifier when the search title wraps.
     private static let searchPlaceholderHeight: CGFloat = 200
 
     @Bindable var model: AppListModel

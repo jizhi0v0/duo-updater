@@ -31,6 +31,8 @@ private enum MenuLayoutMetrics {
 
 struct MenuContentView: View {
     private static let placeholderHeight: CGFloat = 150
+    // The native search view can render blank at 150 pt when the query wraps.
+    private static let searchPlaceholderHeight: CGFloat = 200
 
     @Bindable var model: AppListModel
     @State private var showAll = false
@@ -307,7 +309,7 @@ struct MenuContentView: View {
             placeholder(String(localized: "Checking…"), systemImage: "magnifyingglass")
         case .noMatches:
             ContentUnavailableView.search(text: searchText)
-                .frame(height: Self.placeholderHeight)
+                .frame(height: Self.searchPlaceholderHeight)
         case .noUpdatesFound:
             // Same rule as `statusLine`: with unanswered rows this is not a
             // "clean run" screen, and the seal is the strongest success signal
@@ -421,7 +423,9 @@ struct MenuContentView: View {
     /// its own.
     private var toolsPageHeight: CGFloat {
         let count = visible.apps.count
-        if count == 0 { return Self.placeholderHeight }
+        if count == 0 {
+            return isSearching && !model.results.isEmpty ? Self.searchPlaceholderHeight : Self.placeholderHeight
+        }
         if listOverflows(count) { return Self.maxListHeight }
         return min(Self.maxListHeight, listContentHeight == 0 ? 54 : listContentHeight)
     }

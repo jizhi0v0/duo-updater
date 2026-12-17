@@ -269,6 +269,11 @@ import CryptoKit
                 withKnownIssue("vendor outage on a recipe the nightly sweep resolved on \(lastGoodAt) — see excusesVendorOutage") {
                     Issue.record(Comment(rawValue: message))
                 }
+            } else if let outcome, lastGood[outcome.recipeID] != nil,
+                      blenderDailyOutage(outcome.failure, url: byKey[key]?.url, channel: key.channel) {
+                withKnownIssue("Blender daily listing unavailable (503), until 2026-12-19 16:00 UTC") {
+                    Issue.record(Comment(rawValue: message))
+                }
             } else {
                 Issue.record(Comment(rawValue: message))
             }
@@ -510,6 +515,30 @@ private func committedLastGoodDates() -> [String: Date] {
     else { return [:] }
     let iso = ISO8601DateFormatter()
     return entries.compactMapValues { ($0["lastGoodAt"] as? String).flatMap(iso.date(from:)) }
+}
+
+// Beta and RC can be dormant longer than the five-day freshness window.
+// Only the shared listing's 503 is excused during the December 17 outage.
+private func blenderDailyOutage(
+    _ failure: ProbeFailure?, url: URL?, channel: ReleaseChannel, now: Date = Date()
+) -> Bool {
+    guard case .httpStatus(503)? = failure else { return false }
+    return (channel == .beta || channel == .rc)
+        && url?.absoluteString == "https://builder.blender.org/download/daily/?format=json&v=1"
+        && now < Date(timeIntervalSince1970: 1_797_696_000) // 2026-12-19 16:00 UTC
+}
+
+@Test func blenderDailyOutageIsScopedAndExpires() {
+    let url = URL(string: "https://builder.blender.org/download/daily/?format=json&v=1")
+    let end = Date(timeIntervalSince1970: 1_797_696_000)
+    let before = end.addingTimeInterval(-1)
+    for channel in [ReleaseChannel.beta, .rc] {
+        #expect(blenderDailyOutage(.httpStatus(503), url: url, channel: channel, now: before))
+        #expect(!blenderDailyOutage(.httpStatus(503), url: url, channel: channel, now: end))
+        #expect(!blenderDailyOutage(.httpStatus(404), url: url, channel: channel, now: before))
+        #expect(!blenderDailyOutage(.httpStatus(503), url: URL(string: "https://example.org"), channel: channel, now: before))
+    }
+    #expect(!blenderDailyOutage(.httpStatus(503), url: url, channel: .stable, now: before))
 }
 
 @Test func vendorOutageIsExcusedOnlyForARecipeThatRecentlyWorked() {

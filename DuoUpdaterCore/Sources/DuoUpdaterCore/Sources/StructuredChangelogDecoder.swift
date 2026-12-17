@@ -38,6 +38,8 @@ public enum StructuredChangelogDecoder {
             return decodeTypeless(body, maxEntries: maxEntries)
         case .weChatDevToolsLog:
             return decodeWeChatDevTools(body)
+        case .raycastAgents:
+            return decodeRaycastAgents(body, maxEntries: maxEntries)
         case .chatwiseReleases:
             return decodeChatWise(body, maxEntries: maxEntries)
         case .orayVisitorRelease:
@@ -350,6 +352,32 @@ public enum StructuredChangelogDecoder {
         s = s.replacingOccurrences(
             of: #"^`[^`]{1,4}`\s*"#, with: "", options: .regularExpression)
         return bulletItems(from: s).first
+    }
+
+    private struct AgentsFeed: Decodable {
+        struct Release: Decodable {
+            let version: String?
+            let created_at: String?
+            let changelog: String?
+        }
+        let releases: [Release]
+    }
+
+    static func decodeRaycastAgents(_ body: String, maxEntries: Int?) -> Changelog? {
+        guard let feed = try? JSONDecoder().decode(AgentsFeed.self, from: Data(body.utf8))
+        else { return nil }
+        var entries: [Changelog.Entry] = []
+        for release in feed.releases {
+            guard let version = release.version, !version.isEmpty else { continue }
+            let items = bulletItems(from: release.changelog).map {
+                $0.replacingOccurrences(of: #"^#{1,6}\s+"#, with: "", options: .regularExpression)
+                    .replacingOccurrences(of: #"\*\*(.+?)\*\*"#, with: "$1", options: .regularExpression)
+            }
+            guard !items.isEmpty else { continue }
+            entries.append(.init(version: version, date: isoDay(release.created_at), items: items))
+            if let maxEntries, entries.count >= maxEntries { break }
+        }
+        return entries.isEmpty ? nil : Changelog(entries: entries)
     }
 
     // MARK: - ChatWise (releases.chatwise.app/releases)

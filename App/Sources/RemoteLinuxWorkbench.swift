@@ -67,6 +67,16 @@ final class RemoteLinuxWorkbenchModel {
         var pending: Set<LinuxPackageOperation> = []
         var queryRounds: [LinuxPackageOperation: Int] = [:]
 
+        mutating func fail(_ operation: LinuxPackageOperation, message: String) {
+            queryErrors[operation] = message
+            // Keep the selection during a refresh, but never present a failed file
+            // inventory as evidence that an earlier match is still on disk.
+            if source.isFingerprintSource {
+                snapshots[operation] = nil
+                queryRounds[operation] = nil
+            }
+        }
+
         mutating func receive(_ operation: LinuxPackageOperation, round: Int,
                               outcome: Result<LinuxPackageSnapshot, any Error>) {
             switch outcome {
@@ -75,7 +85,7 @@ final class RemoteLinuxWorkbenchModel {
                 queryRounds[operation] = round
                 queryErrors[operation] = nil
             case .failure(let error):
-                queryErrors[operation] = RemoteLinuxWorkbenchModel.message(for: error)
+                fail(operation, message: RemoteLinuxWorkbenchModel.message(for: error))
             }
             pending.remove(operation)
         }
@@ -87,16 +97,17 @@ final class RemoteLinuxWorkbenchModel {
         var failed: Bool { sources.values.contains { !$0.errors.isEmpty } }
         var pending: Bool { sources.values.contains { !$0.pending.isEmpty } }
 
-        mutating func prepare(_ directory: [LinuxPackageSource], operations: [LinuxPackageOperation]) {
-            var next = Dictionary(uniqueKeysWithValues: directory.map { source in
+        mutating func prepare(_ directory: [LinuxPackageSource], operations: [LinuxPackageOperation], includeFingerprints: Bool) {
+            let visible = directory.filter { !$0.isFingerprintSource || includeFingerprints || sources[$0.id] != nil }
+            var next = Dictionary(uniqueKeysWithValues: visible.map { source in
                 var state = sources[source.id] ?? SourceState(source: source)
                 state.source = source
                 state.unavailable = false
-                state.pending = Set(operations.filter(source.supports))
+                state.pending = source.isFingerprintSource && !includeFingerprints ? [] : Set(operations.filter(source.supports))
                 return (source.id, state)
             })
             // record(_:for:) discards snapshots if the SSH peer changed.
-            for (id, var state) in sources where next[id] == nil && !state.snapshots.isEmpty {
+            for (id, var state) in sources where next[id] == nil && !state.snapshots.isEmpty && !state.source.isFingerprintSource {
                 state.pending.removeAll()
                 state.unavailable = true
                 next[id] = state
@@ -113,7 +124,7 @@ final class RemoteLinuxWorkbenchModel {
         mutating func finish(error: String? = nil) {
             for id in sources.keys {
                 if let error {
-                    for op in sources[id]!.pending { sources[id]?.queryErrors[op] = error }
+                    for op in sources[id]!.pending { sources[id]?.fail(op, message: error) }
                 }
                 sources[id]?.pending.removeAll()
             }
@@ -155,6 +166,7 @@ final class RemoteLinuxWorkbenchModel {
         var phase: Phase
         let id: Int
         let manual: Bool
+        let includesInventory: Bool
         let task: Task<Void, Never>
     }
 
@@ -177,10 +189,25 @@ final class RemoteLinuxWorkbenchModel {
         work: { [weak self] in await self?.refreshAll() })
 
     private func refreshAll() async {
-        // A filter only changes presentation. Start all reads before awaiting any host.
-        for device in devices { refresh(device) }
-        let reads = tasks.values.map(\.task)
-        for read in reads { await read.value }
+        // The filter only changes presentation. A busy host must not delay other hosts.
+        await withTaskGroup(of: Void.self) { group in
+            for device in devices {
+                group.addTask { await self.refreshInventory(device) }
+            }
+        }
+    }
+
+    private func refreshInventory(_ device: Device) async {
+        // A save or an approved install reads only package managers. Let it finish
+        // before the explicit inventory, and never redirect that intent to an edited host.
+        while let current = tasks[device.id], current.manual {
+            await current.task.value
+            if current.includesInventory || Task.isCancelled { return }
+        }
+        guard !Task.isCancelled,
+              devices.contains(where: { $0.id == device.id && $0.sameConnection(as: device) }) else { return }
+        refresh(device, operations: [.list, .check], manual: true, includeFingerprints: true)
+        await tasks[device.id]?.task.value
     }
 
     func beginInspection(_ device: Device) -> Bool {
@@ -256,7 +283,9 @@ final class RemoteLinuxWorkbenchModel {
     private func filterPackages() {
         let query = SearchMatch.trimmed(searchText)
         visiblePackages = query.isEmpty ? scopedPackages : scopedPackages.filter {
-            SearchMatch.matches(query, in: [$0.source.group, $0.source.id, $0.row.name, $0.device.host, $0.device.title, $0.row.architecture])
+            SearchMatch.matches(query, in: [$0.source.group, $0.source.id, $0.row.name, $0.device.host,
+                                            $0.device.title, $0.row.architecture, $0.row.fingerprint?.publisher,
+                                            $0.row.fingerprintCopyLabel])
         }
     }
 
@@ -276,7 +305,8 @@ final class RemoteLinuxWorkbenchModel {
         if let index { devices[index] = device } else { devices.append(device) }
         save()
         rebuildPackages()
-        if reconnect { refresh(device) }
+        // Saving a host checks the package managers. Only an explicit inventory refresh reads CLI files.
+        if reconnect { refresh(device, operations: [.list, .check], manual: true) }
     }
 
     enum HostError: LocalizedError {
@@ -337,12 +367,13 @@ final class RemoteLinuxWorkbenchModel {
         }
     }
 
-    func refresh(_ device: Device, approval: LinuxCLISyncRequest? = nil) {
+    func refresh(_ device: Device, approval: LinuxCLISyncRequest) {
         refresh(device, operations: [.list, .check], manual: true, approval: approval)
     }
 
     private func refresh(
-        _ device: Device, operations: [LinuxPackageOperation], manual: Bool, approval: LinuxCLISyncRequest? = nil
+        _ device: Device, operations: [LinuxPackageOperation], manual: Bool,
+        includeFingerprints: Bool = false, approval: LinuxCLISyncRequest? = nil
     ) {
         guard !uninstalling.contains(device.id), manual || !inspecting.contains(device.id) else { return }
         let previous = tasks[device.id]
@@ -352,6 +383,7 @@ final class RemoteLinuxWorkbenchModel {
         }
         var initial = results[device.id] ?? DeviceState()
         for (id, state) in initial.sources {
+            if state.source.isFingerprintSource && !includeFingerprints { continue }
             initial.sources[id]?.pending = Set(operations.filter(state.source.supports))
         }
         results[device.id] = initial
@@ -377,29 +409,36 @@ final class RemoteLinuxWorkbenchModel {
                 try Task.checkCancellation()
                 let client = RemoteLinuxClient(destination: try device.destination())
                 try await client.queryManaged(operations, manifest: manifest.get(), approval: approval, manualOnly: true,
+                                              includeFingerprints: includeFingerprints,
                                               verified: { @MainActor build, security, sources in
                     guard !Task.isCancelled else { return }
                     self.tasks[device.id]?.phase = .packages
                     self.record(.init(status: .verified(build), security: security), for: device)
-                    self.results[device.id]?.prepare(sources, operations: operations)
+                    self.results[device.id]?.prepare(sources, operations: operations, includeFingerprints: includeFingerprints)
                     self.rebuildPackages()
                 }) {
                     @MainActor sourceID, operation, outcome in
                     guard !Task.isCancelled else { return }
                     self.results[device.id]?.sources[sourceID]?.receive(operation, round: id, outcome: outcome)
-                    if case .success = outcome { self.rebuildPackages() }
+                    self.rebuildPackages()
                 }
             } catch RemoteLinuxError.syncRequired(let approval) {
                 guard !Task.isCancelled else { return }
                 record(.init(status: .required(approval), security: approval.security), for: device)
+                // Sync approval is package-only. Do not carry its temporary
+                // preflight error into the next verified inventory.
+                if includeFingerprints { results[device.id]?.sources.removeValue(forKey: "fingerprints") }
                 results[device.id]?.finish(error: String(localized: "Check Incomplete"))
+                if includeFingerprints { rebuildPackages() }
             } catch {
                 guard !Task.isCancelled else { return }
                 record(.init(status: .unavailable(Self.message(for: error))), for: device)
                 results[device.id]?.finish(error: Self.message(for: error))
+                if includeFingerprints { rebuildPackages() }
             }
         }
-        tasks[device.id] = Query(phase: approval == nil ? .verifying : .installing, id: id, manual: manual, task: task)
+        tasks[device.id] = Query(phase: approval == nil ? .verifying : .installing, id: id, manual: manual,
+                                 includesInventory: includeFingerprints, task: task)
     }
 
     nonisolated private static func message(for error: any Error) -> String {
@@ -524,6 +563,23 @@ struct RemoteLinuxSidebar: View {
     }
 }
 
+private func fingerprintCounts(matched: Int, unmatched: Int) -> String {
+    String(localized: "\(matched) matched · \(unmatched) unmatched")
+}
+
+private extension LinuxFingerprintInventory {
+    var warning: String? {
+        let status: String? = switch indexState {
+        case .current: nil
+        case .previous: String(localized: "Using the previous fingerprint index")
+        case .unavailable: String(localized: "Fingerprint index unavailable")
+        }
+        guard offline else { return status }
+        let failure = String(localized: "Couldn’t refresh the fingerprint index.")
+        return [failure, status].compactMap { $0 }.joined(separator: " ")
+    }
+}
+
 private struct RemoteGroupSummary: View {
     let model: RemoteLinuxWorkbenchModel
     let group: String
@@ -533,13 +589,16 @@ private struct RemoteGroupSummary: View {
         let packages = model.scopedPackages.filter { $0.source.group == group }
         let candidates = packages.filter { $0.row.candidateVersion != nil }.count
         let hasList = states.allSatisfy { $0.1.snapshots[.list] != nil }
+        let inventories = states.compactMap { $0.1.snapshots[.list]?.fingerprints }
         let complete = states.allSatisfy { device, state in
             guard case .verified = model.results[device.id]?.cli?.status else { return false }
             return !state.pending.contains(.check) && state.errors[.check] == nil
                 && state.snapshots[.check]?.summary?.complete == true && state.snapshots[.check]?.packages.isEmpty == true
         }
         HStack(spacing: 6) {
-            if hasList {
+            if !inventories.isEmpty && inventories.count == states.count {
+                Text(verbatim: fingerprintCounts(matched: packages.count, unmatched: inventories.reduce(0) { $0 + $1.unmatched }))
+            } else if hasList {
                 Text("\(packages.count) packages")
             }
             if candidates > 0 {
@@ -573,6 +632,7 @@ private struct RemoteGroupWarnings: View {
             }
             let messages = entries.compactMap { _, state -> String? in
                 guard !state.errors.isEmpty else { return nil }
+                if state.source.isFingerprintSource { return state.errors[.list] }
                 let list = state.errors[.list].map { String(localized: "Installed · \($0)") }
                 let check = state.errors[.check].map { String(localized: "Updates · \($0)") }
                 return state.source.id + " · " + [list, check].compactMap { $0 }.joined(separator: "\n")
@@ -594,6 +654,9 @@ private struct RemoteGroupWarnings: View {
     }
 
     private func incompleteMessage(_ state: RemoteLinuxWorkbenchModel.SourceState) -> String? {
+        if let inventory = state.snapshots[.list]?.fingerprints {
+            return state.errors[.list] == nil ? inventory.warning : nil
+        }
         guard state.errors[.check] == nil, let summary = state.snapshots[.check]?.summary,
               !summary.complete else { return nil }
         let message = String(localized: "Check Incomplete")
@@ -713,7 +776,10 @@ private struct RemotePackageSidebarRow: View {
                     if package.held {
                         Label("Held", systemImage: "lock").labelStyle(.iconOnly).help("Held")
                     }
-                    if package.source.id != "apt" {
+                    if row.fingerprint != nil {
+                        let label = row.architecture + (row.fingerprintCopyLabel.map { " " + $0 } ?? "")
+                        Text(verbatim: label).font(.caption).foregroundStyle(.secondary)
+                    } else if package.source.id != "apt" {
                         Text(verbatim: package.source.id).font(.caption).foregroundStyle(.secondary)
                     }
                     if showsHost {
@@ -813,7 +879,39 @@ struct RemoteLinuxDetail: View {
     private func packageDetail(_ package: RemoteLinuxWorkbenchModel.Package) -> some View {
         let row = package.row
         return Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 8) {
-            if package.source.id != "apt" {
+            if let fingerprint = row.fingerprint {
+                GridRow {
+                    Text("Release source").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                    Text(verbatim: fingerprint.publisher)
+                }
+                GridRow {
+                    Text("Installed by").foregroundStyle(.secondary)
+                    Text("Unknown")
+                }
+                GridRow {
+                    Text(verbatim: "SHA-256").foregroundStyle(.secondary)
+                    // Avoid automatic hyphens in the digest at narrow detail widths.
+                    HStack(alignment: .firstTextBaseline) {
+                        let digest = fingerprint.sha256
+                        ViewThatFits(in: .horizontal) {
+                            Text(verbatim: digest).fixedSize()
+                            Text(verbatim: "\(digest.prefix(32))\n\(digest.suffix(32))")
+                                .lineLimit(2).minimumScaleFactor(0.7)
+                        }
+                        .font(.callout.monospaced())
+                        .accessibilityLabel(Text(verbatim: digest))
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(digest, forType: .string)
+                        } label: {
+                            Label("Copy “\(digest)”", systemImage: "doc.on.doc")
+                                .labelStyle(.iconOnly)
+                        }
+                        .buttonStyle(.borderless)
+                        .help(String(localized: "Copy “\(digest)”"))
+                    }
+                }
+            } else if package.source.id != "apt" {
                 GridRow {
                     Text("Source").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
                     Text(verbatim: package.source.group + " · " + package.source.id)
@@ -908,17 +1006,29 @@ private struct RemoteQueryStatus: View {
                 warning(sync.statusText)
             }
             ForEach((state?.sources.values.map { $0 } ?? []).sorted { $0.source.id < $1.source.id }, id: \.source.id) { source in
-                Text(verbatim: source.source.group + " · " + source.source.id).bold()
+                if source.source.isFingerprintSource {
+                    Text("Release fingerprints").bold()
+                } else {
+                    Text(verbatim: source.source.group + " · " + source.source.id).bold()
+                }
                 let listError = state?.sync == nil ? source.errors[.list] : nil
                 let checkError = state?.sync == nil ? source.errors[.check] : nil
                 if let listError, listError == checkError {
                     warning(listError)
                 } else {
-                    if let listError { warning(String(localized: "Installed · \(listError)")) }
+                    if let listError {
+                        warning(source.source.isFingerprintSource ? listError : String(localized: "Installed · \(listError)"))
+                    }
                     if let checkError { warning(String(localized: "Updates · \(checkError)")) }
                 }
                 if let list = source.snapshots[.list] {
-                    Text("\(list.packages.count) installed packages · \(list.receivedAt.formatted())")
+                    if let inventory = list.fingerprints {
+                        let counts = fingerprintCounts(matched: list.packages.count, unmatched: inventory.unmatched)
+                        Text(verbatim: counts + " · " + list.receivedAt.formatted())
+                        if let message = inventory.warning { warning(message) }
+                    } else {
+                        Text("\(list.packages.count) installed packages · \(list.receivedAt.formatted())")
+                    }
                 }
                 if let check = source.snapshots[.check], let summary = check.summary {
                     Text("Last update result \(check.receivedAt.formatted())")

@@ -149,8 +149,8 @@ existing package and summary fields. Other sources supply an opaque
 `entryID`, `name`, `installedVersion` and, for checks, `candidateVersion`.
 Check summaries require `checkedAt` and `complete`. DNF5 rows also include `architecture`.
 
-With no detected source, the CLI reports `backend: "none"`, an empty source
-directory and no legacy operations. The client can still verify and remove
+Without APT or DNF5 the CLI reports `backend: "none"` and no legacy
+operations. The directory can still offer a manual CLI inventory. The client can still verify and remove
 the executable. A missing directory selects the legacy APT protocol. An invalid directory
 fails discovery. Unsupported schemas and invalid responses fail the individual
 query. A source advertising only a list is skipped by background checks.
@@ -161,6 +161,49 @@ legacy operation against the same Linux schema 1. The shared fixture files
 were captured from the x86_64 CI artifact from run 48030599976 using synthetic
 APT data and normalized timestamps. `tests/protocol_fixtures.py` compares the
 current writer, including explicit schema selection, against those fixtures.
+
+## Read-only release matches
+
+Starting with 0.6.0 the Linux x86_64 and AArch64 builds on the `ci` and
+`development` channels advertise `fingerprintIndexStdin: true` and a CLI
+directory source named `fingerprints`. It supports only explicit schema 3
+lists. Existing APT and DNF5 selection and operations stay unchanged.
+
+The caller authenticates the catalog, selects a verified current or previous
+index and supplies that slot's lowercase SHA-256 and exact bytes. The digest
+checks transport integrity only. When testing, use a disposable home and
+a reviewed input with an independently known digest.
+
+```sh
+HOME=/path/to/test-home ./duo list --source fingerprints --json --schema 3 \
+  --index-stdin current "$DIGEST" < current.json
+python3 tests/fingerprint_integration.py ./duo
+```
+
+No index ships inside the probe. It reads at most 8 MiB plus one byte
+from stdin and requires EOF. Use compact key-sorted JSON with unescaped
+printable ASCII and one trailing LF. It rejects a malformed index, digest mismatch
+or duplicate executable hash. The client must check the returned slot and
+revision. A failed request emits no inventory for the client to accept.
+The command has no check, cache or update operation.
+
+Only regular files with an execute bit directly under `$HOME/.local/bin`
+are considered. The reader skips symlinks, nested files and extra hard links.
+Paths to the directory must be free of symlinks. The scan needs procfs, allows
+up to 4,096 directory entries and budgets 2 GiB for hashing candidates.
+An executable that cannot be opened for lack of permission counts as
+unmatched. Other I/O errors abort the list. The probe never runs a sample.
+
+The schema 3 [fixture](tests/fixtures/v3/fingerprints.ndjson) shows the wire
+format. The header carries the selected revision, `indexState`, matched
+`rowCount` and an `unmatched` count. The probe checks the
+ELF architecture and size before computing the complete executable SHA-256.
+It repeats the identification and rechecks the directory and candidate
+metadata before writing any rows. This is a best-effort point-in-time list.
+Each matched copy has an opaque `entryID`. Paths, filenames and unknown
+digests stay on the host. The release repository or download host in
+`publisher` names the reference bytes. Installation remains `unknown`.
+An exact byte match does not establish ownership or authorize execution.
 
 ## Query a Linux device from macOS
 
@@ -173,6 +216,7 @@ to select a local identity explicitly.
 duo remote list --host linux-host --existing /home/me/bin/duo --json
 duo remote check --host linux-host --manifest App/LinuxCLI/manifest.json --json
 duo remote check --host fedora-host --source dnf5 --manifest App/LinuxCLI/manifest.json --json
+duo remote list --host linux-host --source fingerprints --manifest App/LinuxCLI/manifest.json
 duo remote sync --host linux-host --manifest App/LinuxCLI/manifest.json
 ```
 
@@ -198,9 +242,8 @@ With multiple hosts, the filter beside search offers **All Hosts**, individual
 hosts and **Manage Hosts…**. The **APT** and **DNF** groups show installed versions and
 available updates together. A manual refresh from the menu bar checks all
 configured hosts regardless of the current filter, using one SSH connection
-per host. Each
-query publishes when it completes. Failed and canceled queries retain their
-last successful result during the app session.
+per host. Each query publishes when it completes. Failed and canceled package
+manager queries retain their last successful result during the app session.
 The app's **Check frequency** also schedules remote **Updates** checks while the
 workbench is closed. **Only when I check** leaves Remote refreshes manual.
 
@@ -212,6 +255,34 @@ that scope. A failed mark query fails the read. Standalone `duo list` and
 `duo check` still include dependencies by default. Use `duo check --manual-only`
 to reproduce the workbench scope. The APT info button shows manager paths
 after a successful manual refresh when available.
+
+### Signed release inventory
+
+On supported hosts a manual refresh also lists exact matches under the SSH
+account's `~/.local/bin`. The **CLI** group shows the release name, version,
+architecture and publisher, even when the file has been renamed. Copy numbers
+distinguish separate files. The installer is unknown. These rows offer no
+update action. If a manual inventory fails, its old rows are cleared. A failed
+manager query does not erase a successful inventory, or vice versa.
+
+The Mac CLI requests this source only with `remote list --source fingerprints`.
+Saving a host, checking a connection, syncing a build or running a scheduled
+package check never asks Linux for a fingerprint list. The default Mac CLI
+selection continues to use package managers.
+
+The Mac refreshes the signed [public catalog](https://github.com/jizhi0v0/duo-cli-fingerprints)
+over HTTPS as needed during an inventory request. It verifies a pinned TUF
+root, version and expiry metadata, the release manifest and both indexes.
+The distribution service receives requests for common public files. Local
+filenames, package lists and file hashes stay out of those requests. Linux
+receives the selected index through SSH and needs no catalog connection.
+
+When a refresh fails, the client marks the result offline and can reuse a
+verified index. The previous slot is identified explicitly. On first use the
+signed app and `--manifest` can fall back to the pinned r4 file alongside the
+manifest. With `--existing` a fresh machine needs the network. A corrupt
+cache or an unusable index can make this source unavailable. The Mac CLI
+keeps freshness warnings on stderr in JSON mode.
 
 ### Shared APT query snapshots
 
@@ -227,8 +298,7 @@ path overrides.
 
 ### Bundling a verified build
 
-`App/LinuxCLI` is an Xcode folder resource covered by the app signature. The six bundled 0.5.0 archives come from [run 49120028125](https://github.com/jizhi0v0/duo-updater/actions/runs/49120028125)
-at commit `40039ae2b7ab266ef90938ece56fa5c233c52b6a`. The manifest identifies each executable by digest.
+`App/LinuxCLI` is an Xcode folder resource covered by the app signature. The bundled manifest identifies each executable by digest.
 For a release, use the verified Linux CLI workflow artifacts,
 replace the selected archives and update their manifest entries together.
 Record the ABI, product version, channel and source commit, and compute

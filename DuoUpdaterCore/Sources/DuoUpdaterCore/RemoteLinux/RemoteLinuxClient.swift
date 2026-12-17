@@ -258,40 +258,59 @@ public struct RemoteLinuxClient: Sendable {
                 expected = build
             }
             let identity = try await identify(executable, expected: expected, on: session)
-            let sources = identity.capabilities?.sources ?? [.legacy]
-            let selected = sourceID ?? identity.capabilities?.backend ?? "apt"
-            guard let source = sources.first(where: { $0.id == selected }) else {
-                throw RemoteLinuxError.unavailableSource
-            }
+            let source = try identity.capabilities?.source(sourceID) ?? LinuxPackageSource.legacy
+            guard sourceID == nil || sourceID == source.id else { throw RemoteLinuxError.unavailableSource }
             return try await read(operation, executable: executable, identity: identity, source: source,
-                                  managed: expected != nil, captureWireOutput: captureWireOutput, on: session)
+                                  managed: expected != nil, catalogDirectory: manifest?.directory, captureWireOutput: captureWireOutput, on: session)
         }
     }
 
     private func read(
         _ operation: LinuxPackageOperation, executable: String, identity: Negotiation,
-        source target: LinuxPackageSource = .legacy, managed: Bool = false, manualOnly: Bool = false, captureWireOutput: Bool = false, reportChannelRefusal: Bool = false,
+        source target: LinuxPackageSource = .legacy, managed: Bool = false, catalogDirectory: URL? = nil,
+        manualOnly: Bool = false, captureWireOutput: Bool = false, reportChannelRefusal: Bool = false,
         on session: SSHSession
     ) async throws -> LinuxPackageSnapshot {
         let directed = identity.capabilities?.directed == true
         let schema = try target.schema(for: operation, directed: directed)
         let sourceFlag = directed ? " --source " + SSHSession.quote(target.id) : ""
-        if manualOnly && identity.capabilities?.manualOnly != true {
+        // Release matches report files only. There is no package installation mark to filter.
+        let filterPackages = manualOnly && !target.isFingerprintSource
+        if filterPackages && identity.capabilities?.manualOnly != true {
             throw RemoteLinuxError.incompatibleHandshake
         }
-        let scope = manualOnly ? " --manual-only" : ""
+        let scope = filterPackages ? " --manual-only" : ""
         let response = LinuxPackageResponse(operation, schema: schema, sourceID: target.id)
         let selector = identity.capabilities == nil ? "" : " --schema \(schema)"
         let cache = managed && target.id == "apt" && identity.capabilities?.queryCache == true ? " --cache" : ""
+        var command = "exec \(executable) \(operation.rawValue)\(sourceFlag) --json\(selector)\(cache)\(scope)"
+        var index: FingerprintPreview?
+        defer { try? index?.input.close() }
+        var releases: [String: LinuxReleaseFingerprint] = [:]
+        var offline = false
+        if target.isFingerprintSource {
+            guard let flag = identity.capabilities?.indexFlag else { throw RemoteLinuxError.unavailableSource }
+            let selected = try await FingerprintRepository.selectForQuery(directory: catalogDirectory, flag: flag)
+            index = selected.snapshot
+            offline = selected.stale
+            releases = try selected.snapshot.releases()
+            command += " \(flag) \(selected.snapshot.slot.rawValue) \(selected.snapshot.digest)"
+        }
         let result = try await session.run(
-            "exec \(executable) \(operation.rawValue)\(sourceFlag) --json\(selector)\(cache)\(scope)",
-            stage: operation.rawValue, output: captureWireOutput ? .capture : .discard,
+            command, stage: operation.rawValue, input: index?.input, output: captureWireOutput ? .capture : .discard,
             stdoutLimit: LinuxPackageResponse.maximumBytes, onOutput: { response.receive($0) })
         if reportChannelRefusal, SSHSession.ChannelRefused.matches(result) {
             throw SSHSession.ChannelRefused()
         }
         try session.requireSuccess(result, stage: operation.rawValue)
-        return try response.finish(cli: identity.cli, peer: session.peer, wireOutput: captureWireOutput ? result.standardOutput : nil)
+        let snapshot = try response.finish(cli: identity.cli, peer: session.peer, wireOutput: captureWireOutput ? result.standardOutput : nil)
+        try index?.verify(snapshot, releases: releases)
+        if offline {
+            var cached = snapshot
+            cached.fingerprints?.offline = true
+            return cached
+        }
+        return snapshot
     }
 
     /// Publishes remote bytes after the user has selected Sync for this host and build.
@@ -307,7 +326,7 @@ public struct RemoteLinuxClient: Sendable {
 
     public func queryManaged(
         _ operations: [LinuxPackageOperation], manifest: LinuxCLIManifest, approval: LinuxCLISyncRequest?,
-        manualOnly: Bool = false,
+        manualOnly: Bool = false, includeFingerprints: Bool = false,
         verified: @escaping @Sendable (LinuxCLIManifest.Build, Security, [LinuxPackageSource]) async -> Void,
         receive: @escaping @Sendable (String, LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>) async -> Void
     ) async throws {
@@ -321,7 +340,7 @@ public struct RemoteLinuxClient: Sendable {
                 identity = try await identify(build.managedExecutable, expected: build, on: session)
             }
             let sources = identity.capabilities?.sources ?? [.legacy]
-            let queries = LinuxSourceQuery.plan(sources, operations: operations)
+            let queries = LinuxSourceQuery.plan(sources, operations: operations, includeFingerprints: includeFingerprints)
             await verified(build, session.security, sources)
             let paths = try session.preflight().paths
             try Task.checkCancellation()
@@ -330,7 +349,8 @@ public struct RemoteLinuxClient: Sendable {
             ) async -> Result<LinuxPackageSnapshot, any Error> {
                 do {
                     var snapshot = try await read(query.operation, executable: build.managedExecutable,
-                                                  identity: identity, source: query.source, managed: true, manualOnly: manualOnly,
+                                                  identity: identity, source: query.source, managed: true,
+                                                  catalogDirectory: manifest.directory, manualOnly: manualOnly,
                                                   reportChannelRefusal: reportChannelRefusal, on: session)
                     if query.operation == .list && query.source.id == "apt" { snapshot.aptPaths = paths }
                     return .success(snapshot)

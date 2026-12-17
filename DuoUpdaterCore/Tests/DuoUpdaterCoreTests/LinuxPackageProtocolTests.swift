@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import DuoUpdaterCore
@@ -455,6 +456,191 @@ struct LinuxPackageProtocolTests {
         let snapshot = try response.finish(cli: legacy, peer: peer)
         #expect(Set(snapshot.packages.map(\.itemKey)).count == 2)
         #expect(Set(snapshot.packages.map(\.id)).count == 2)
+    }
+
+    @Test func responseMustMatchTheSelectedReleaseCatalog() throws {
+        let wire = String(decoding: try read("../v3/fingerprints.ndjson"), as: UTF8.self)
+        let snapshot = try fingerprintList(wire)
+        let release = try #require(snapshot.packages.first?.fingerprint)
+        let catalog = [release.sha256: release]
+        let selection = FingerprintPreview(slot: .current, revision: 2, digest: "", input: .nullDevice)
+        try selection.verify(snapshot, releases: catalog)
+        let forged = wire.replacingOccurrences(of: #""indexState":"current""#, with: #""indexState":"current","offline":true"#)
+        #expect(try fingerprintList(forged).fingerprints?.offline == false)
+        for (old, new) in [("example/tool", "other/tool"), ("1.2.3", "1.2.4"), ("Example CLI", "Other CLI"),
+                           ("x86_64", "aarch64"), ("71}", "72}"), ("7bdb5f8e", "8bdb5f8e"),
+                           ("current", "previous"), (#""indexRevision":2"#, #""indexRevision":3"#)] {
+            let other = try fingerprintList(wire.replacingOccurrences(of: old, with: new))
+            #expect(throws: RemoteLinuxError.self) { try selection.verify(other, releases: catalog) }
+        }
+    }
+
+    @Test func verifiedIndexRefreshAndFallback() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let release = FingerprintTrust.Entry(arch: "x86_64", name: "Example", publisher: "example/cli",
+                                             sha256: String(repeating: "a", count: 64), size: 128, version: "1")
+        let old = try FingerprintTrust.canonical(FingerprintTrust.Index(schema: 1, revision: 3, entries: [release])) + Data([10])
+        let new = try FingerprintTrust.canonical(FingerprintTrust.Index(schema: 1, revision: 4, entries: [release])) + Data([10])
+        let first = FingerprintTrust.hash(old)
+        let second = FingerprintTrust.hash(new)
+        let bootstrap = FingerprintRepository.Bootstrap(root: "fixture", revision: 3, pin: "fixture", current: first, count: 1)
+        let files = try FingerprintFiles(directory.path)
+        func activate(_ revision: Int, _ current: String, _ previous: String) throws {
+            let state = try JSONSerialization.data(withJSONObject: ["revision": revision, "pin": "fixture", "current": current,
+                                                                     "previous": previous])
+            try files.store(state, as: "state.json")
+        }
+        try files.store(old, as: first)
+        try activate(3, first, second)
+        let prior = try FingerprintPreview.load(directory.path, bootstrap: bootstrap)
+        try files.store(new, as: second)
+        try activate(4, second, first)
+        let latest = try FingerprintPreview.load(directory.path, bootstrap: bootstrap)
+        try files.store(old, as: second)
+        #expect(try latest.input.readToEnd() == new)
+        #expect(try prior.input.readToEnd() == old)
+        let fallback = try FingerprintPreview.load(directory.path, bootstrap: bootstrap)
+        #expect(fallback.slot == .previous && fallback.revision == 3)
+        try FileManager.default.removeItem(at: directory.appendingPathComponent(first))
+        #expect(throws: RemoteLinuxError.self) { try FingerprintPreview.load(directory.path, bootstrap: bootstrap) }
+    }
+
+    @Test func fingerprintSourceIsInventoryOnly() throws {
+        let list = LinuxPackageSource(id: "fingerprints", group: "CLI", operations: ["list": [3], "check": [3]])
+        let sources = [LinuxPackageSource.legacy, list]
+        #expect(try list.schema(for: .list, directed: true) == 3)
+        #expect(throws: RemoteLinuxError.self) { try list.schema(for: .check, directed: true) }
+        #expect(throws: RemoteLinuxError.self) { try list.schema(for: .list, directed: false) }
+        #expect(LinuxSourceQuery.plan(sources, operations: [.check]).map(\.source.id) == ["apt"])
+        #expect(LinuxSourceQuery.plan(sources, operations: [.list, .check]).map(\.source.id) == ["apt", "apt"])
+        let manual = LinuxSourceQuery.plan(sources, operations: [.list, .check], includeFingerprints: true)
+        #expect(manual.map(\.source.id) == ["apt", "apt", "fingerprints"])
+        let unsupported = LinuxPackageSource(id: "fingerprints", group: "CLI", operations: ["list": [2]])
+        #expect(throws: RemoteLinuxError.self) { try unsupported.schema(for: .list, directed: true) }
+        let shared = String(decoding: try read("../v2/capabilities.json"), as: UTF8.self)
+        let decoder = JSONDecoder()
+        let fixture = try decoder.decode(LinuxCapabilities.self, from: Data(shared.utf8))
+        #expect(fixture.fingerprintIndexStdin == true)
+        #expect(fixture.sources.map(\.id) == ["apt"])
+        for channel in ["ci", "development"] {
+            let wire = shared.replacingOccurrences(of: #""channel":"fixture""#, with: #""channel":"\#(channel)""#)
+            let caps = try decoder.decode(LinuxCapabilities.self, from: Data(wire.utf8))
+            try caps.validate()
+            #expect(caps.sources.map(\.id) == ["apt", "fingerprints"])
+            #expect(caps.indexFlag == "--index-stdin")
+            #expect(try caps.source(nil).id == "apt")
+            #expect(try caps.source("fingerprints").isFingerprintSource)
+            for invalid in [wire.replacingOccurrences(of: "fingerprintIndexStdin", with: "ignored"),
+                            wire.replacingOccurrences(of: #""list":[3]"#, with: #""list":[3],"check":[3]"#),
+                            wire.replacingOccurrences(of: #""list":[3]"#, with: #""list":[2]"#)] {
+                let other = try decoder.decode(LinuxCapabilities.self, from: Data(invalid.utf8))
+                try other.validate()
+                #expect(other.sources.map(\.id) == ["apt"])
+            }
+        }
+        for backend in ["none", "fingerprints"] {
+            let only = Data("""
+                {"handshakeVersion":1,"platform":"linux","backend":"\(backend)","version":"fixture",
+                 "build":"fixture","channel":"ci","operations":{},"fingerprintIndexStdin":true,
+                 "directory":{"version":1,"sources":[{"id":"fingerprints","group":"CLI","operations":{"list":[3]}}]}}
+                """.utf8)
+            let caps = try decoder.decode(LinuxCapabilities.self, from: only)
+            try caps.validate()
+            #expect(throws: RemoteLinuxError.self) { try caps.source(nil) }
+            #expect(try caps.source("fingerprints").isFingerprintSource)
+            let extra = String(decoding: only, as: UTF8.self).replacingOccurrences(
+                of: #""sources":["#, with: #""sources":[{"id":"future","group":"CLI","operations":{"unknown":[1]}},"#)
+            let extended = try decoder.decode(LinuxCapabilities.self, from: Data(extra.utf8))
+            try extended.validate()
+            #expect(extended.sources.map(\.id) == ["fingerprints"])
+            if backend == "none" {
+                let future = String(decoding: only, as: UTF8.self).replacingOccurrences(of: #""list":[3]"#, with: #""list":[4]"#)
+                let empty = try decoder.decode(LinuxCapabilities.self, from: Data(future.utf8))
+                try empty.validate()
+                #expect(empty.sources.isEmpty)
+                #expect(throws: RemoteLinuxError.self) { try empty.source("fingerprints") }
+            }
+        }
+    }
+
+    @Test func inventoryWireDoesNotRelayUnknownRemoteFields() throws {
+        let clean = try read("../v3/fingerprints.ndjson")
+        let wire = String(decoding: clean, as: UTF8.self)
+            .replacingOccurrences(of: "{", with: #"{"privatePath":"sensitive","#)
+        let response = LinuxPackageResponse(.list, schema: 3, sourceID: "fingerprints")
+        response.receive(Data(wire.utf8))
+        let snapshot = try response.finish(cli: legacy, peer: peer, wireOutput: Data(wire.utf8))
+        #expect(snapshot.wireOutput == clean)
+    }
+
+    private func fingerprintList(_ text: String) throws -> LinuxPackageSnapshot {
+        let response = LinuxPackageResponse(.list, schema: 3, sourceID: "fingerprints")
+        for byte in text.utf8 { response.receive(Data([byte])) }
+        return try response.finish(cli: legacy, peer: peer)
+    }
+
+    @Test func releaseMatchAndFallbackCarryNoUpdateOrInstaller() throws {
+        let wire = String(decoding: try read("../v3/fingerprints.ndjson"), as: UTF8.self)
+        let value = try fingerprintList(wire)
+        #expect(value.sourceID == "fingerprints")
+        #expect(value.fingerprints?.indexState == .current)
+        #expect(value.fingerprints?.indexRevision == 2)
+        #expect(value.fingerprints?.unmatched == 2)
+        #expect(value.summary == nil)
+        let row = try #require(value.packages.first)
+        #expect(row.name == "Example CLI")
+        #expect(row.architecture == "x86_64")
+        #expect(row.installedVersion == "1.2.3")
+        #expect(row.candidateVersion == nil && row.candidateSources == nil && !row.held)
+        #expect(row.fingerprint?.publisher == "example/tool")
+        #expect(row.fingerprintCopyLabel == nil)
+        #expect(row.fingerprint?.installation == "unknown")
+        #expect(row.fingerprint?.size == 71)
+        #expect(row.fingerprint?.sha256 == "7bdb5f8e70b3dfe9b936f054bffd67b5cb8865259f0869f1bfe299d1cbc8665d")
+        let previous = wire.replacingOccurrences(of: "current", with: "previous")
+        #expect(try fingerprintList(previous).fingerprints?.indexState == .previous)
+        let unavailable = """
+            {"command":"list","indexRevision":null,"indexState":"unavailable","platform":"linux",
+            "rowCount":0,"schemaVersion":3,"source":"fingerprints","unmatched":3}
+            """.replacingOccurrences(of: "\n", with: "") + "\n"
+        let unknown = try fingerprintList(unavailable)
+        #expect(unknown.packages.isEmpty && unknown.fingerprints?.unmatched == 3)
+        #expect(unknown.fingerprints?.indexState == .unavailable)
+    }
+
+    @Test func rejectsInconsistentFingerprintEvidence() throws {
+        let wire = String(decoding: try read("../v3/fingerprints.ndjson"), as: UTF8.self)
+        let legacyResponse = LinuxPackageResponse(.list, schema: 1, sourceID: "fingerprints")
+        legacyResponse.receive(Data("{\"schemaVersion\":1,\"platform\":\"linux\",\"command\":\"list\"}\n".utf8))
+        #expect(throws: RemoteLinuxError.self) { try legacyResponse.finish(cli: legacy, peer: peer) }
+        for (from, to) in [
+            ("unknown", "manual"), ("example/tool", "user@private.invalid"),
+            ("example/tool", "example/\u{202e}tool"), ("x86_64", "amd64"),
+            ("current", "unavailable"), ("current", "unverified"),
+            (#""indexRevision":2"#, #""indexRevision":null"#),
+            (#""unmatched":2"#, #""unmatched":-1"#),
+            (#""rowCount":1"#, #""rowCount":0"#),
+            (#""size":71"#, #""size":71,"candidateVersion":"9""#),
+            ("7bdb5f", "7bdb5"), ("fingerprints", "dnf5"), ("schemaVersion\":3", "schemaVersion\":2")
+        ] {
+            let changed = wire.replacingOccurrences(of: from, with: to)
+            #expect(changed != wire)
+            #expect(throws: RemoteLinuxError.self) { try fingerprintList(changed) }
+        }
+        let parts = wire.components(separatedBy: "\n")
+        let two = parts[0].replacingOccurrences(of: #""rowCount":1"#, with: #""rowCount":2"#) + "\n" + parts[1] + "\n"
+        let copy = parts[1].replacingOccurrences(of: String(repeating: "a", count: 64), with: String(repeating: "a", count: 63) + "b")
+        let copies = try fingerprintList(two + copy + "\n").packages
+        #expect(Set(copies.map(\.itemKey)).count == 2)
+        #expect(Set(copies.compactMap(\.fingerprintCopyLabel)) == ["#1", "#2"])
+        #expect(throws: RemoteLinuxError.self) { try fingerprintList(two) }
+        #expect(throws: RemoteLinuxError.self) { try fingerprintList(two + parts[1] + "\n") }
+        #expect(throws: RemoteLinuxError.self) {
+            try fingerprintList(two + copy.replacingOccurrences(of: "1.2.3", with: "1.2.4") + "\n")
+        }
     }
 
     @Test func incompleteDNF5CheckExplainsMissingResults() throws {

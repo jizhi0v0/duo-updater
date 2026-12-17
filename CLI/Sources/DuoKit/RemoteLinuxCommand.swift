@@ -32,6 +32,8 @@ public enum RemoteLinuxCommand {
             let snapshot = try await client.query(operation, using: selection, sourceID: source, captureWireOutput: json)
             try Task.checkCancellation()
             if let wire = snapshot.wireOutput {
+                // Keep the schema 3 stream machine-readable. Freshness comes from the Mac.
+                if snapshot.fingerprints?.offline == true { report("Failed to refresh the fingerprint index.") }
                 do {
                     try FileHandle.standardOutput.write(contentsOf: wire)
                 } catch {
@@ -39,11 +41,22 @@ public enum RemoteLinuxCommand {
                 }
             } else {
                 for package in snapshot.packages {
+                    if let release = package.fingerprint {
+                        let copy = package.fingerprintCopyLabel.map { "  " + $0 } ?? ""
+                        print(terminalText("\(package.name):\(package.architecture)  \(package.installedVersion)\(copy)"
+                                           + "  release: \(release.publisher)  installed by: unknown  SHA-256: \(release.sha256)"))
+                        continue
+                    }
                     let candidate = package.candidateVersion.map { " → " + $0 } ?? ""
                     print("\(terminalText(package.name)):\(terminalText(package.architecture))  "
                           + terminalText(package.installedVersion + candidate) + (package.held ? "  [held]" : ""))
                 }
-                if let summary = snapshot.summary {
+                if let inventory = snapshot.fingerprints {
+                    let revision = inventory.indexRevision.map { " r\($0)" } ?? ""
+                    print("\(snapshot.packages.count) matched, \(inventory.unmatched) unmatched."
+                          + " Fingerprint index: \(inventory.indexState.rawValue)\(revision).")
+                    if inventory.offline { print("Failed to refresh the fingerprint index.") }
+                } else if let summary = snapshot.summary {
                     let evidence = snapshot.sourceID == "apt" ? " Index coverage: \(summary.indexCoverage.rawValue)." : ""
                     print("\(snapshot.packages.count) newer candidate(s)." + evidence)
                     if !summary.complete { print("The check is incomplete.") }

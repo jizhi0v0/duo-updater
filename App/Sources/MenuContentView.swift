@@ -34,6 +34,10 @@ struct MenuContentView: View {
     // Keep room for the native magnifier when the search title wraps.
     private static let searchPlaceholderHeight: CGFloat = 200
 
+    @Environment(\.colorSchemeContrast) private var contrast
+    @ScaledMetric(relativeTo: .body) private var hintSize: CGFloat = 14
+    @State private var statusHeight: CGFloat = MenuContentView.placeholderHeight
+
     @Bindable var model: AppListModel
     @State private var showAll = false
     @State private var appMenu: AppMenuTracking?
@@ -335,18 +339,22 @@ struct MenuContentView: View {
             Image(systemName: systemImage)
                 .resizable().scaledToFit().frame(width: 41, height: 41)
                 .accessibilityHidden(true)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(contrast == .increased ? .primary : .secondary)
             VStack(spacing: 6) {
                 Text(verbatim: title)
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(.primary)
-                description?.font(.body).foregroundStyle(.primary.opacity(0.62))
+                description?
+                    .font(.system(size: hintSize))
+                    .foregroundStyle(.primary.opacity(contrast == .increased ? 1 : 0.72))
             }
             .multilineTextAlignment(.center)
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
-        .frame(height: Self.placeholderHeight)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(minHeight: Self.placeholderHeight)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { statusHeight = $0 }
     }
 
     private func rowList(_ matches: SearchMatch.AppMatches<UpdateResult>) -> some View {
@@ -424,7 +432,7 @@ struct MenuContentView: View {
     private var toolsPageHeight: CGFloat {
         let count = visible.apps.count
         if count == 0 {
-            return isSearching && !model.results.isEmpty ? Self.searchPlaceholderHeight : Self.placeholderHeight
+            return isSearching && !model.results.isEmpty ? Self.searchPlaceholderHeight : statusHeight
         }
         if listOverflows(count) { return Self.maxListHeight }
         return min(Self.maxListHeight, listContentHeight == 0 ? 54 : listContentHeight)

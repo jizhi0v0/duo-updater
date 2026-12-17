@@ -2,7 +2,7 @@
 
 ## 覆盖矩阵
 
-独立 macOS 客户端，按 com.raycast.agents 匹配。官网 [Agents](https://www.raycast.com/agents)
+独立 macOS 客户端，按 `com.raycast.agents` 匹配。官网 [Agents](https://www.raycast.com/agents)
 提供 Apple Silicon DMG。实测 0.11 与 0.12 均要求 macOS 26，按营销版本比较，排除
 旧系统、Intel 和独立的 Raycast 启动器。未验证更早的内测包、其他签名或私有通道。
 

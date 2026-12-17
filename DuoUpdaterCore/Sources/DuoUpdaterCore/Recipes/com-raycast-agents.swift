@@ -1,6 +1,7 @@
 import Foundation
 
 enum com_raycast_agents {
+    // History: docs/app-audits/com-raycast-agents.md#历史与实测
     static let bundleID = "com.raycast.agents"
     static let set = AppRecipeSet(
         family: "com-raycast-agents",

@@ -425,6 +425,9 @@ public struct ChangelogRecipe: Codable, Sendable {
         /// lost its last bullet). Decoding the JSON hands us real newlines and
         /// retires that whole class of bug.
         case chatwiseReleases
+
+        /// Raycast Agents wraps Markdown releases in a releases array.
+        case raycastAgents
         /// SunLogin/AweSun's `client-webapi.oray.com/softwares/…` API — the same
         /// endpoint the `VendorProbeRecipe` reads for the version number. Its
         /// top-level `logs` array holds one object per release, already

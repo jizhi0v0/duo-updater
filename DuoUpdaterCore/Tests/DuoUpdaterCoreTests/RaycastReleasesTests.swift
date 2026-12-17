@@ -116,6 +116,8 @@ private let raycastChangelogFixture = #"""
         #expect(Set(restricted.map(\.recipeID)) == [
             // Raycast v2: arm64 + macOS 26, with v1 as the fallback train.
             "vendor:com.raycast.macos:stable:v2",
+            // Agents ships separately and requires macOS 26.
+            "vendor:com.raycast.agents:stable",
             // Screen Studio Native beta uses the macOS 27 download.
             "vendor:com.timpler.screenstudio:beta",
             // Time Out: the current line requires Tahoe. The older probe serves pre-Tahoe hosts.

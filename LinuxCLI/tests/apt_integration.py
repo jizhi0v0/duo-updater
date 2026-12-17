@@ -152,6 +152,14 @@ def verify(binary, image, platform, root):
         assert completed.returncode == 0, completed
         return completed.stdout
 
+    caps = json.loads(run("/duo", "capabilities", "--json"))
+    ids = [source["id"] for source in caps["directory"]["sources"]]
+    assert caps["backend"] == "apt" and ids[0] == "apt"
+    if native in {"amd64", "arm64"}:
+        assert caps["fingerprintIndexStdin"] is True and ids[-1] == "fingerprints"
+    else:
+        assert "fingerprintIndexStdin" not in caps and "fingerprints" not in ids
+
     def invoke(command, **kwargs):
         rows = [json.loads(line) for line in run("/duo", command, "--json", **kwargs).splitlines()]
         assert rows.pop(0) == {"schemaVersion": 1, "platform": "linux", "command": command}

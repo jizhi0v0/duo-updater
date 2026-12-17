@@ -149,8 +149,8 @@ existing package and summary fields. Other sources supply an opaque
 `entryID`, `name`, `installedVersion` and, for checks, `candidateVersion`.
 Check summaries require `checkedAt` and `complete`. DNF5 rows also include `architecture`.
 
-With no detected source, the CLI reports `backend: "none"`, an empty source
-directory and no legacy operations. The client can still verify and remove
+Without APT or DNF5 the CLI reports `backend: "none"` and no legacy
+operations. The directory can still offer a manual CLI inventory. The client can still verify and remove
 the executable. A missing directory selects the legacy APT protocol. An invalid directory
 fails discovery. Unsupported schemas and invalid responses fail the individual
 query. A source advertising only a list is skipped by background checks.
@@ -161,6 +161,49 @@ legacy operation against the same Linux schema 1. The shared fixture files
 were captured from the x86_64 CI artifact from run 48030599976 using synthetic
 APT data and normalized timestamps. `tests/protocol_fixtures.py` compares the
 current writer, including explicit schema selection, against those fixtures.
+
+## Read-only release matches
+
+Starting with 0.6.0 the Linux x86_64 and AArch64 builds on the `ci` and
+`development` channels advertise `fingerprintIndexStdin: true` and a CLI
+directory source named `fingerprints`. It supports only explicit schema 3
+lists. Existing APT and DNF5 selection and operations stay unchanged.
+
+The caller authenticates the catalog, selects a verified current or previous
+index and supplies that slot's lowercase SHA-256 and exact bytes. The digest
+checks transport integrity only. When testing, use a disposable home and
+a reviewed input with an independently known digest.
+
+```sh
+HOME=/path/to/test-home ./duo list --source fingerprints --json --schema 3 \
+  --index-stdin current "$DIGEST" < current.json
+python3 tests/fingerprint_integration.py ./duo
+```
+
+No index ships inside the probe. It reads at most 8 MiB plus one byte
+from stdin and requires EOF. Use compact key-sorted JSON with unescaped
+printable ASCII and one trailing LF. It rejects a malformed index, digest mismatch
+or duplicate executable hash. The client must check the returned slot and
+revision. A failed request emits no inventory for the client to accept.
+The command has no check, cache or update operation.
+
+Only regular files with an execute bit directly under `$HOME/.local/bin`
+are considered. The reader skips symlinks, nested files and extra hard links.
+Paths to the directory must be free of symlinks. The scan needs procfs, allows
+up to 4,096 directory entries and budgets 2 GiB for hashing candidates.
+An executable that cannot be opened for lack of permission counts as
+unmatched. Other I/O errors abort the list. The probe never runs a sample.
+
+The schema 3 [fixture](tests/fixtures/v3/fingerprints.ndjson) shows the wire
+format. The header carries the selected revision, `indexState`, matched
+`rowCount` and an `unmatched` count. The probe checks the
+ELF architecture and size before computing the complete executable SHA-256.
+It repeats the identification and rechecks the directory and candidate
+metadata before writing any rows. This is a best-effort point-in-time list.
+Each matched copy has an opaque `entryID`. Paths, filenames and unknown
+digests stay on the host. The release repository or download host in
+`publisher` names the reference bytes. Installation remains `unknown`.
+An exact byte match does not establish ownership or authorize execution.
 
 ## Query a Linux device from macOS
 
@@ -227,8 +270,7 @@ path overrides.
 
 ### Bundling a verified build
 
-`App/LinuxCLI` is an Xcode folder resource covered by the app signature. The six bundled 0.5.0 archives come from [run 49120028125](https://github.com/jizhi0v0/duo-updater/actions/runs/49120028125)
-at commit `40039ae2b7ab266ef90938ece56fa5c233c52b6a`. The manifest identifies each executable by digest.
+`App/LinuxCLI` is an Xcode folder resource covered by the app signature. The bundled manifest identifies each executable by digest.
 For a release, use the verified Linux CLI workflow artifacts,
 replace the selected archives and update their manifest entries together.
 Record the ABI, product version, channel and source commit, and compute

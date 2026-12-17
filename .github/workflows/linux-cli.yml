@@ -98,6 +98,9 @@ jobs:
           binary="target/$RUST_TARGET/release/duo"
           file "$binary" | grep -E 'ELF .* (static-pie linked|statically linked), .*stripped'
           readelf -h "$binary" | grep -E "Machine:[[:space:]]+$ELF_MACHINE$"
+      - name: Check native read-only CLI matches with local fixtures
+        if: matrix.arch == 'x86_64' || matrix.arch == 'aarch64'
+        run: python3 tests/fingerprint_integration.py "target/$RUST_TARGET/release/duo"
       - name: Exercise the release binary against real dpkg and APT
         run: |
           binary="target/$RUST_TARGET/release/duo"

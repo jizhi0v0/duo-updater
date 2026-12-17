@@ -358,12 +358,11 @@ struct FingerprintRepositoryTests {
             defer { f.cleanup() }
             try await f.repo.refresh()
             let target = directory ? f.folder : f.folder.appending(path: "state.json")
-            let command = Process()
-            command.executableURL = URL(filePath: "/bin/chmod")
-            command.arguments = ["+a", directory ? "everyone allow list" : "everyone allow read", target.path]
-            try command.run()
-            command.waitUntilExit()
-            try #require(command.terminationStatus == 0)
+            let result = try await ChildProcess.run(
+                "/bin/chmod",
+                ["+a", directory ? "everyone allow list" : "everyone allow read", target.path],
+                onCancel: .runToCompletion)
+            try #require(result.succeeded)
             await #expect(throws: (any Error).self) { try await f.repo.select() }
         }
     }

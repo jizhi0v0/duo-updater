@@ -30,6 +30,10 @@ private enum MenuLayoutMetrics {
 }
 
 struct MenuContentView: View {
+    private static let placeholderHeight: CGFloat = 150
+    // Keep room for the native magnifier when the search title wraps.
+    private static let searchPlaceholderHeight: CGFloat = 200
+
     @Bindable var model: AppListModel
     @State private var showAll = false
     @State private var appMenu: AppMenuTracking?
@@ -48,7 +52,7 @@ struct MenuContentView: View {
     @State private var toolsPageOpen = false
     /// The page's height, taken as it opens (`setToolsPage`) and held while
     /// it is open, so its search filters rows without resizing the popover.
-    @State private var toolsPageOpenHeight: CGFloat = 200
+    @State private var toolsPageOpenHeight: CGFloat = MenuContentView.placeholderHeight
     /// What the page's own rows need (`ToolsPageHeightKey`), measured while it
     /// waits off to the side.
     @State private var toolsPageContentHeight: CGFloat = 0
@@ -122,7 +126,7 @@ struct MenuContentView: View {
                     // which lands *before* `computeRestartInfo`'s lsappinfo sweep has
                     // granted it a restart ticket. For a single pending update that
                     // empties the list, so the "Everything is up to date" placeholder
-                    // and its fixed 200pt frame flash in for the length of that sweep
+                    // and its fixed-height frame flash in for the length of that sweep
                     // before the row jumps back as "Relaunching…".
                     || model.installDisplay.rows[$0.id] != nil
                     || model.relaunching.contains($0.id)
@@ -305,7 +309,7 @@ struct MenuContentView: View {
             placeholder(String(localized: "Checking…"), systemImage: "magnifyingglass")
         case .noMatches:
             ContentUnavailableView.search(text: searchText)
-                .frame(height: 200)
+                .frame(height: Self.searchPlaceholderHeight)
         case .noUpdatesFound:
             // Same rule as `statusLine`: with unanswered rows this is not a
             // "clean run" screen, and the seal is the strongest success signal
@@ -326,16 +330,23 @@ struct MenuContentView: View {
     /// (rendered at 370 × 200, 2026-10-24). In a 41 pt box each measures
     /// 39–40, the seal as before.
     private func placeholder(_ title: String, systemImage: String, description: Text? = nil) -> some View {
-        ContentUnavailableView {
-            Label {
+        // ContentUnavailableView drops its icon at 150 pt on macOS 27.
+        VStack(spacing: 16) {
+            Image(systemName: systemImage)
+                .resizable().scaledToFit().frame(width: 41, height: 41)
+                .accessibilityHidden(true)
+                .foregroundStyle(.secondary)
+            VStack(spacing: 6) {
                 Text(verbatim: title)
-            } icon: {
-                Image(systemName: systemImage).resizable().scaledToFit().frame(width: 41, height: 41)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(.primary)
+                description?.font(.body).foregroundStyle(.primary.opacity(0.62))
             }
-        } description: {
-            description
+            .multilineTextAlignment(.center)
         }
-        .frame(height: 200)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.placeholderHeight)
     }
 
     private func rowList(_ matches: SearchMatch.AppMatches<UpdateResult>) -> some View {
@@ -407,12 +418,14 @@ struct MenuContentView: View {
     /// Tallest the list gets before it scrolls.
     private static let maxListHeight: CGFloat = 380
 
-    /// The app list's height as it stands — its placeholders' 200, or the
+    /// The app list's height as it stands — the placeholder height, or the
     /// rows' measured height up to the cap: the page's until it has measured
     /// its own.
     private var toolsPageHeight: CGFloat {
         let count = visible.apps.count
-        if count == 0 { return 200 }
+        if count == 0 {
+            return isSearching && !model.results.isEmpty ? Self.searchPlaceholderHeight : Self.placeholderHeight
+        }
         if listOverflows(count) { return Self.maxListHeight }
         return min(Self.maxListHeight, listContentHeight == 0 ? 54 : listContentHeight)
     }

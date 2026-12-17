@@ -352,6 +352,7 @@ struct MenuContentView: View {
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
         .fixedSize(horizontal: false, vertical: true)
         .frame(minHeight: Self.placeholderHeight)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { statusHeight = $0 }

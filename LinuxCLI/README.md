@@ -275,10 +275,10 @@ Updating the app updates the available release matches. Neither host
 downloads a catalog or needs a separate signing service.
 
 With `--manifest`, keep `fingerprints-r4.json` beside the manifest. With
-`--existing`, the Mac CLI reads the matching DuoUpdater.app in
-`/Applications` or `~/Applications`. If the app is absent or has a different
-index, use `--manifest` as shown above. A missing or invalid index makes the fingerprint inventory unavailable
-without affecting package manager queries.
+`--existing`, the Mac CLI looks for the matching index in DuoUpdater.app
+under `/Applications`, then `~/Applications`. If neither copy has a matching
+index, use `--manifest` as shown above. A missing or invalid index makes
+the fingerprint inventory unavailable without affecting package manager queries.
 
 ### Shared APT query snapshots
 

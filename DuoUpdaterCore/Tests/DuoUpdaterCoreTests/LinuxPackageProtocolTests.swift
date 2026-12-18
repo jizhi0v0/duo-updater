@@ -484,12 +484,19 @@ struct LinuxPackageProtocolTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appending(path: bundle.lastPathComponent)
-        #expect(throws: RemoteLinuxError.self) { try BundledFingerprintIndex.load(from: directory) }
+        #expect(throws: RemoteLinuxError.self) { try BundledFingerprintIndex.load(from: [directory]) }
         try data.write(to: file)
-        let index = try BundledFingerprintIndex.load(from: directory)
+        let index = try BundledFingerprintIndex.load(from: [directory])
         #expect(index.releases.count == 231)
         try (data + Data([10])).write(to: file)
-        #expect(throws: RemoteLinuxError.self) { try BundledFingerprintIndex.load(from: directory) }
+        for candidates in [[], [directory]] {
+            do {
+                _ = try BundledFingerprintIndex.load(from: candidates)
+                Issue.record("Accepted a missing or damaged index")
+            } catch RemoteLinuxError.invalidFingerprintIndex {}
+        }
+        let next = try BundledFingerprintIndex.load(from: [directory, bundle.deletingLastPathComponent()])
+        #expect(try next.input.readToEnd() == data)
         #expect(try index.input.readToEnd() == data)
     }
 

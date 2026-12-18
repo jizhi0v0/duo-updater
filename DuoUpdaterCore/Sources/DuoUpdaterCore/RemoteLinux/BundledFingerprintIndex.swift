@@ -10,10 +10,17 @@ struct BundledFingerprintIndex {
     let input: FileHandle
     let releases: [String: LinuxReleaseFingerprint]
 
-    static func load(from directory: URL) throws -> Self {
+    static func load(from directories: [URL]) throws -> Self {
+        for directory in directories {
+            if let index = try? loadCandidate(directory) { return index }
+        }
+        throw RemoteLinuxError.invalidFingerprintIndex
+    }
+
+    private static func loadCandidate(_ directory: URL) throws -> Self {
         let url = directory.appending(path: "fingerprints-r\(revision).json")
         let fd = open(url.path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW)
-        guard fd >= 0 else { throw RemoteLinuxError.invalidManifest }
+        guard fd >= 0 else { throw RemoteLinuxError.invalidFingerprintIndex }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? file.close() }
         var info = stat()
@@ -21,18 +28,18 @@ struct BundledFingerprintIndex {
               info.st_size > 0, info.st_size <= indexLimit,
               let data = try file.read(upToCount: indexLimit + 1), data.count == info.st_size,
               SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest
-        else { throw RemoteLinuxError.invalidManifest }
+        else { throw RemoteLinuxError.invalidFingerprintIndex }
         let index = try JSONDecoder().decode(Index.self, from: data)
         guard index.schema == 1, index.revision == revision, !index.entries.isEmpty,
               Set(index.entries.map(\.sha256)).count == index.entries.count
-        else { throw RemoteLinuxError.invalidManifest }
+        else { throw RemoteLinuxError.invalidFingerprintIndex }
         for entry in index.entries { try entry.release.validate() }
 
         // An anonymous copy binds SSH input to the bytes checked above.
-        guard let file = tmpfile() else { throw RemoteLinuxError.invalidManifest }
+        guard let file = tmpfile() else { throw RemoteLinuxError.invalidFingerprintIndex }
         defer { fclose(file) }
         let copy = dup(fileno(file))
-        guard copy >= 0 else { throw RemoteLinuxError.invalidManifest }
+        guard copy >= 0 else { throw RemoteLinuxError.invalidFingerprintIndex }
         let input = FileHandle(fileDescriptor: copy, closeOnDealloc: true)
         try input.write(contentsOf: data)
         try input.seek(toOffset: 0)

@@ -29,16 +29,14 @@ public enum RemoteLinuxCommand {
                 return 2
             }
             let operation: LinuxPackageOperation = action == .list ? .list : .check
-            var catalogDirectory: URL?
+            var catalogDirectories: [URL] = []
             if existing != nil && source == "fingerprints" {
-                guard let app = Doctor.installedAppPath() else {
-                    report("Install DuoUpdater.app in /Applications or ~/Applications for fingerprint matching, or use --manifest.")
-                    return 1
+                catalogDirectories = Doctor.appCandidates.map {
+                    URL(fileURLWithPath: $0).appending(path: "Contents/Resources/LinuxCLI")
                 }
-                catalogDirectory = URL(fileURLWithPath: app).appending(path: "Contents/Resources/LinuxCLI")
             }
             let snapshot = try await client.query(operation, using: selection, sourceID: source,
-                                                  captureWireOutput: json, catalogDirectory: catalogDirectory)
+                                                  captureWireOutput: json, catalogDirectories: catalogDirectories)
             try Task.checkCancellation()
             if let wire = snapshot.wireOutput {
                 do {
@@ -78,7 +76,7 @@ public enum RemoteLinuxCommand {
             let reason = request.damaged ? "failed verification" : "is missing"
             report("Linux CLI \(terminalText(build.version)) \(reason). Run `duo remote sync` to deploy the selected build.")
             return 1
-        } catch RemoteLinuxError.invalidManifest where existing != nil && source == "fingerprints" {
+        } catch RemoteLinuxError.invalidFingerprintIndex where existing != nil {
             report("Could not verify the bundled fingerprint index. Install the matching DuoUpdater.app or use --manifest.")
             return 1
         } catch let error as RemoteLinuxError {

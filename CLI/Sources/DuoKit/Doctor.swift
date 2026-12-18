@@ -216,12 +216,10 @@ public enum Doctor {
             .succeeded ?? false
     }
 
-    static var appCandidates: [String] {
-        ["/Applications/DuoUpdater.app", NSHomeDirectory() + "/Applications/DuoUpdater.app"]
-    }
-
     static func installedAppPath() -> String? {
-        appCandidates.first { FileManager.default.fileExists(atPath: $0) }
+        let candidates = ["/Applications/DuoUpdater.app",
+                          NSHomeDirectory() + "/Applications/DuoUpdater.app"]
+        return candidates.first { FileManager.default.fileExists(atPath: $0) }
     }
 
     static func tokenDescription(_ settings: Settings) -> String {

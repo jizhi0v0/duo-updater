@@ -1,11 +1,6 @@
 mod apt;
 mod cache;
 mod dnf;
-#[cfg(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
-mod fingerprints;
 mod indexes;
 
 use anyhow::{Context, Result};
@@ -36,13 +31,6 @@ const CLI_CHANNEL: &str = match option_env!("DUO_LINUX_CHANNEL") {
 
 const USAGE: &str = "Usage: duo <list|check> [--json [--schema 1]] [--manual-only]\n       duo <list|check> --source <apt|dnf5> --json --schema 2 [--manual-only]\n       duo capabilities --json\n\n  list   List installed packages (default: APT).\n  check  Show newer candidates from local repository metadata.\n\n  --manual-only  Query only manually installed packages.\n  --json  Write newline-delimited JSON.";
 
-fn fingerprint_index_stdin() -> bool {
-    cfg!(all(
-        target_os = "linux",
-        any(target_arch = "x86_64", target_arch = "aarch64")
-    )) && matches!(CLI_CHANNEL, "development" | "ci")
-}
-
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let args: Vec<_> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
@@ -61,63 +49,25 @@ fn main() -> ExitCode {
         if dnf::available() {
             sources.push(serde_json::json!({"id":"dnf5","group":"DNF","operations":{"list":[2],"check":[2]}}));
         }
-        let backend = if apt {
-            "apt"
-        } else if sources.is_empty() {
-            "none"
-        } else {
-            "dnf5"
-        };
-        if fingerprint_index_stdin() {
-            sources.push(
-                serde_json::json!({"id":"fingerprints","group":"CLI","operations":{"list":[3]}}),
-            );
-        }
         let legacy = if apt {
             serde_json::json!({"list":[SCHEMA_VERSION],"check":[SCHEMA_VERSION]})
         } else {
             serde_json::json!({})
         };
-        let mut capabilities = serde_json::json!({
-            "handshakeVersion": 1,
-            "platform": "linux",
-            "directory": {"version":1,"sources":sources},
-            "backend": backend,
-            "version": env!("CARGO_PKG_VERSION"),
-            "build": CLI_BUILD,
-            "channel": CLI_CHANNEL,
-            "queryCache": apt,
-            "manualOnly": true,
-            "operations": legacy
-        });
-        if fingerprint_index_stdin() {
-            capabilities["fingerprintIndexStdin"] = true.into();
-        }
-        return report(line(&mut io::stdout().lock(), &capabilities));
-    }
-
-    #[cfg(all(
-        target_os = "linux",
-        any(target_arch = "x86_64", target_arch = "aarch64")
-    ))]
-    if fingerprint_index_stdin()
-        && let [
-            "list",
-            "--source",
-            "fingerprints",
-            "--json",
-            "--schema",
-            "3",
-            "--index-stdin",
-            slot @ ("current" | "previous"),
-            digest,
-        ] = args.as_slice()
-    {
-        return report(fingerprints::from_stream(
-            io::stdin().lock(),
-            io::stdout().lock(),
-            slot,
-            digest,
+        return report(line(
+            &mut io::stdout().lock(),
+            &serde_json::json!({
+                "handshakeVersion": 1,
+                "platform": "linux",
+                "directory": {"version":1,"sources":sources},
+                "backend": if apt { "apt" } else if sources.is_empty() { "none" } else { "dnf5" },
+                "version": env!("CARGO_PKG_VERSION"),
+                "build": CLI_BUILD,
+                "channel": CLI_CHANNEL,
+                "queryCache": apt,
+                "manualOnly": true,
+                "operations": legacy
+            }),
         ));
     }
 
@@ -158,7 +108,7 @@ fn main() -> ExitCode {
             "--schema",
             "2",
             rest @ ..,
-        ] if rest.is_empty() || rest == ["--cache"] => {
+        ] if rest.is_empty() || rest == &["--cache"] => {
             if *source == "dnf5" {
                 return report(dnf::run(command, manual, io::stdout().lock()));
             }

@@ -1,2 +1,0 @@
-{"command":"list","indexRevision":2,"indexState":"current","platform":"linux","rowCount":1,"schemaVersion":3,"source":"fingerprints","unmatched":2}
-{"architecture":"x86_64","entryID":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","installation":"unknown","installedVersion":"1.2.3","name":"Example CLI","publisher":"example/tool","sha256":"7bdb5f8e70b3dfe9b936f054bffd67b5cb8865259f0869f1bfe299d1cbc8665d","size":71}

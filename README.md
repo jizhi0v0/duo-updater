@@ -574,7 +574,7 @@ the one on your PATH: they fetch a pinned, SHA-256-checked XcodeGen into
 `~/Library/Caches/duo-updater` through `scripts/pinned-xcodegen.sh` (network the
 first time). `DuoUpdaterCore/` and `CLI/`
 are plain Swift packages: `swift build` and `swift test` need nothing extra
-beyond network access the first time, to fetch swift-subprocess (whose manifest
+beyond network access the first time, to fetch zstd and swift-subprocess (whose manifest
 needs Swift 6.2 or later — the Swift 6.4 requirement above already implies it).
 
 ### Building under your own Developer ID
@@ -649,6 +649,7 @@ Useful overrides:
 | --- | --- | --- |
 | [Sparkle](https://github.com/sparkle-project/Sparkle) 2.11.0 | SPM dependency, used to install other apps' Sparkle updates and to update this app | MIT |
 | [swift-subprocess](https://github.com/swiftlang/swift-subprocess) 1.0.3 | SPM dependency of `DuoUpdaterCore`, runs every child process (`ChildProcess`) | Apache 2.0 |
+| [zstd](https://github.com/facebook/zstd) 1.6.0 | SPM dependency of `DuoUpdaterCore` for NSH incremental updates | BSD-3-Clause |
 | [swift-system](https://github.com/apple/swift-system) 1.8.1 | SPM dependency of swift-subprocess, fetched and pinned in `Package.resolved` but compiled only off macOS (Apple platforms use the OS's `System`), so not in the shipped binaries | Apache 2.0 |
 | [`mas`](https://github.com/mas-cli/mas) | `App/Resources/mas`, a prebuilt universal binary invoked for Mac App Store installs | MIT |
 | PermissionFlow | `App/Sources/Vendor/PermissionFlow/` (vendored source) | MIT — see the `LICENSE` and `NOTICE.md` in that directory |

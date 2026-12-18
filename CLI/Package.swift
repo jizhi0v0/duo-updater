@@ -16,7 +16,7 @@ import PackageDescription
 // behaving correctly.
 //
 // No external dependencies of its own — argument parsing is hand-rolled in
-// `ArgParser.swift`. It does inherit the core package's one: swift-subprocess,
+// `ArgParser.swift`. It does inherit the core package's zstd and swift-subprocess,
 // which every child process goes through — see `ChildProcess` in the core
 // package.
 let package = Package(

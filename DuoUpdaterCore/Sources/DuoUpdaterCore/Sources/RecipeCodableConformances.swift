@@ -733,6 +733,7 @@ extension InstallTrust: Codable {
         case .developerID: return "developerID"
         case .publishedDigestOnly: return "publishedDigestOnly"
         case .myGoSignatureOnly: return "myGoSignatureOnly"
+        case .nshSignatureOnly: return "nshSignatureOnly"
         }
     }
 

@@ -181,9 +181,13 @@ exit 1
     def result(self, query, folder, custom=None):
         def correct():
             words = self.sidebar()
-            if not any(query in w["text"] and abs(w["y"] - self.search_box[1]) < 8 for w in words):
+            # OCR may join the magnifying glass to the query as "Q ".
+            # A narrower search can hide a stale row during live removal.
+            if not any(w["text"] in (query, "Q " + query)
+                       and abs(w["y"] - self.search_box[1]) < 8 for w in words):
                 return False
-            empty = any(w["text"].startswith("No Results") and query in w["text"] for w in words)
+            empty = any(w["text"] in (f'No Results for "{query}"', f'No Results for “{query}”')
+                        for w in words)
             if not folder:
                 return empty
 
@@ -341,8 +345,8 @@ JSON.stringify(paths === undefined ? null : paths)
 JS"""))
 
     def cleanup(self):
-        # A concurrent change can introduce other paths. Remove just our
-        # temporary entry and never interpolate user data into shell code.
+        # Even a broken picker can save another directory in our scratch
+        # tree. Preserve unrelated paths, including similar prefixes.
         self.shell(f"""
 if test -s {self.root}/pid && test "$(ps -p "$(cat {self.root}/pid)" -o comm=)" = "{self.executable}"; then
     echo "Guest test app is still running. Preserving its files." >&2
@@ -356,7 +360,8 @@ const key = 'CustomScanPaths'
 const current = ObjC.deepUnwrap(prefs.objectForKey(key))
 if (current != null && !Array.isArray(current)) throw Error('Unexpected scan folder preference')
 const paths = current || []
-const remaining = paths.filter(path => path !== '{self.folder}')
+const roots = ['{self.root}', '/private{self.root}']
+const remaining = paths.filter(path => !roots.some(root => path === root || path.startsWith(root + '/')))
 if (!remaining.length && {str(self.prior is None).lower()}) prefs.removeObjectForKey(key)
 else if (current == null || remaining.length !== paths.length) prefs.setObjectForKey($(remaining), key)
 if (!prefs.synchronize) throw Error('Could not restore the scan folder preference')

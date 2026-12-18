@@ -126,6 +126,19 @@ class WorkbenchObservationTests(unittest.TestCase):
         self.assertEqual(matches("2", guest.version), [False])
         self.assertEqual(matches("1", "891.2.3"), [False])
 
+    def test_filtering_out_the_custom_row_cannot_certify_removal(self):
+        guest = runpy.run_path(str(Path(__file__).parent / "scan-folders/vm.py"))["Guest"]("test", 0)
+        guest.version = "891.12345678.3"
+        guest.search_box, guest.cli_button = (50, 118), (80, 89)
+        for text, expected in (("Q Trial/", True), ("Trial/", True),
+                               ("Q Trial/Control", False), ("otherTrial/", False)):
+            words = [(text, 118), ("Leaf", 188), ("…/Control/leaf", 215), (guest.version, 227), ("1", 78)]
+            guest.sidebar = lambda: [{"text": t, "x": 85, "y": y} for t, y in words]
+            observed = []
+            with patch.dict(guest.result.__globals__, wait_for=lambda _, check, seconds: observed.append(check())):
+                guest.result("Trial/", "Control", custom=False)
+            self.assertEqual(observed, [expected], text)
+
     def test_dead_client_does_not_skip_guest_shutdown(self):
         guest = runpy.run_path(str(Path(__file__).parent / "scan-folders/vm.py"))["Guest"]("test", 0)
         guest.root, guest.executable = "/tmp/fixture", "/tmp/fixture/TestApp"

@@ -94,10 +94,13 @@ private func run(_ build: URL) throws -> Bool {
     var launched: Process?
     defer {
         stop(launched)
-        // If a check fails mid-run remove only our temporary entry. Never
-        // restore an entire defaults domain over concurrent user changes.
+        // The picker may have saved the wrong directory. Drop only entries
+        // inside the private fixture, leaving concurrent user changes alone.
         if let paths = preferences.stringArray(forKey: key) {
-            let rest = paths.filter { $0 != folder.path }
+            let roots = [root.path, "/private" + root.path]
+            let rest = paths.filter { path in
+                !roots.contains { path == $0 || path.hasPrefix($0 + "/") }
+            }
             if prior == nil && rest.isEmpty { preferences.removeObject(forKey: key) }
             else if paths != rest { preferences.set(rest, forKey: key) }
         } else if let prior, preferences.object(forKey: key) == nil {
@@ -226,11 +229,11 @@ do {
     guard CommandLine.arguments.count == 2 else { throw Failure("usage: scan-folders <Release directory>") }
     let build = URL(fileURLWithPath: CommandLine.arguments[1])
     let prior = preferences.stringArray(forKey: key)
-    let passed = try run(build)
+    let result = Result { try run(build) }
     guard preferences.synchronize(), preferences.stringArray(forKey: key) == prior else {
         throw Failure("Scan folder cleanup failed")
     }
-    guard passed else { exit(1) }
+    guard try result.get() else { exit(1) }
     note("PASS scan folders")
 } catch {
     note("ERROR \(error)")

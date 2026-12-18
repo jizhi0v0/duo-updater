@@ -512,6 +512,19 @@ repositories across every cask, has Haiku search the week's news, and files a
 lead it finds no end date for is labelled `sunset-lead-undated` too. A lead is checked
 on the vendor's own page before any `sunsets` entry is written.
 
+## CLI recognition roadmap
+
+We plan to improve how DuoUpdater recognizes command-line tools on your Mac
+and on Linux hosts you connect over SSH. The goal is to recognize more tools
+automatically, even after you rename or move them within the folders you
+allow DuoUpdater to scan. If a tool remains unknown, you’ll be able to tell
+DuoUpdater which product it belongs to.
+
+Matching won’t require internet access. You’ll also be able to opt in to downloading
+new recognition data. That service won’t receive your filenames, file contents,
+hashes or list of installed tools. Recognizing a tool alone won’t authorize
+DuoUpdater to run or update it.
+
 ## Project layout
 
 - `DuoUpdaterCore/` — Swift Package with the detection engine and install

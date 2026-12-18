@@ -54,9 +54,6 @@ public struct LinuxFingerprintInventory: Decodable, Sendable {
     public let indexState: IndexState
     public let indexRevision: Int?
     public let unmatched: Int
-    /// Local transport state only. A remote response cannot assert a successful refresh.
-    public internal(set) var offline = false
-    private enum CodingKeys: String, CodingKey { case indexState, indexRevision, unmatched }
 
     func validate(rowCount: Int) throws {
         guard (0...4096).contains(unmatched), rowCount <= 4096 - unmatched,
@@ -211,17 +208,10 @@ struct LinuxCapabilities: Decodable {
     let queryCache: Bool?
     let manualOnly: Bool?
     let fingerprintIndexStdin: Bool?
-    #if DUO_FINGERPRINT_PREVIEW
-    let previewIndexStdin: Bool?
-    #endif
 
     var indexFlag: String? {
         guard directed, channel == "ci" || channel == "development" else { return nil }
         if fingerprintIndexStdin == true { return "--index-stdin" }
-        #if DUO_FINGERPRINT_PREVIEW
-        if channel == "development", previewIndexStdin == true,
-           ProcessInfo.processInfo.environment["DUO_VERIFIED_INDEX_CACHE"] != nil { return "--preview-index" }
-        #endif
         return nil
     }
 
@@ -238,7 +228,7 @@ struct LinuxCapabilities: Decodable {
     }
 
     private enum CodingKeys: CodingKey {
-        case handshakeVersion, platform, backend, version, build, channel, operations, queryCache, manualOnly, directory, previewIndexStdin, fingerprintIndexStdin
+        case handshakeVersion, platform, backend, version, build, channel, operations, queryCache, manualOnly, directory, fingerprintIndexStdin
     }
 
     init(from decoder: Decoder) throws {
@@ -253,9 +243,6 @@ struct LinuxCapabilities: Decodable {
         queryCache = try fields.decodeIfPresent(Bool.self, forKey: .queryCache)
         manualOnly = try fields.decodeIfPresent(Bool.self, forKey: .manualOnly)
         fingerprintIndexStdin = try fields.decodeIfPresent(Bool.self, forKey: .fingerprintIndexStdin)
-        #if DUO_FINGERPRINT_PREVIEW
-        previewIndexStdin = try fields.decodeIfPresent(Bool.self, forKey: .previewIndexStdin)
-        #endif
         // Only absence means a legacy CLI. A present null directory is corrupt.
         directory = fields.contains(.directory) ? try fields.decode(LinuxSourceDirectory.self, forKey: .directory) : nil
     }

@@ -460,52 +460,44 @@ struct LinuxPackageProtocolTests {
 
     @Test func responseMustMatchTheSelectedReleaseCatalog() throws {
         let wire = String(decoding: try read("../v3/fingerprints.ndjson"), as: UTF8.self)
+            .replacingOccurrences(of: #""indexRevision":2"#, with: #""indexRevision":4"#)
         let snapshot = try fingerprintList(wire)
         let release = try #require(snapshot.packages.first?.fingerprint)
         let catalog = [release.sha256: release]
-        let selection = FingerprintPreview(slot: .current, revision: 2, digest: "", input: .nullDevice)
-        try selection.verify(snapshot, releases: catalog)
-        let forged = wire.replacingOccurrences(of: #""indexState":"current""#, with: #""indexState":"current","offline":true"#)
-        #expect(try fingerprintList(forged).fingerprints?.offline == false)
+        let selection = BundledFingerprintIndex(input: .nullDevice, releases: catalog)
+        try selection.verify(snapshot)
         for (old, new) in [("example/tool", "other/tool"), ("1.2.3", "1.2.4"), ("Example CLI", "Other CLI"),
                            ("x86_64", "aarch64"), ("71}", "72}"), ("7bdb5f8e", "8bdb5f8e"),
-                           ("current", "previous"), (#""indexRevision":2"#, #""indexRevision":3"#)] {
+                           ("current", "previous"), (#""indexRevision":4"#, #""indexRevision":3"#)] {
             let other = try fingerprintList(wire.replacingOccurrences(of: old, with: new))
-            #expect(throws: RemoteLinuxError.self) { try selection.verify(other, releases: catalog) }
+            #expect(throws: RemoteLinuxError.self) { try selection.verify(other) }
         }
     }
 
-    @Test func verifiedIndexRefreshAndFallback() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
-                                                attributes: [.posixPermissions: 0o700])
+    @Test func bundledFingerprintInputBindsTheVerifiedBytes() throws {
+        let bundle = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "App/LinuxCLI/fingerprints-r4.json")
+        let data = try Data(contentsOf: bundle)
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let release = FingerprintTrust.Entry(arch: "x86_64", name: "Example", publisher: "example/cli",
-                                             sha256: String(repeating: "a", count: 64), size: 128, version: "1")
-        let old = try FingerprintTrust.canonical(FingerprintTrust.Index(schema: 1, revision: 3, entries: [release])) + Data([10])
-        let new = try FingerprintTrust.canonical(FingerprintTrust.Index(schema: 1, revision: 4, entries: [release])) + Data([10])
-        let first = FingerprintTrust.hash(old)
-        let second = FingerprintTrust.hash(new)
-        let bootstrap = FingerprintRepository.Bootstrap(root: "fixture", revision: 3, pin: "fixture", current: first, count: 1)
-        let files = try FingerprintFiles(directory.path)
-        func activate(_ revision: Int, _ current: String, _ previous: String) throws {
-            let state = try JSONSerialization.data(withJSONObject: ["revision": revision, "pin": "fixture", "current": current,
-                                                                     "previous": previous])
-            try files.store(state, as: "state.json")
+        let file = directory.appending(path: bundle.lastPathComponent)
+        #expect(throws: RemoteLinuxError.self) { try BundledFingerprintIndex.load(from: [directory]) }
+        try data.write(to: file)
+        let index = try BundledFingerprintIndex.load(from: [directory])
+        #expect(index.releases.count == 231)
+        try (data + Data([10])).write(to: file)
+        for candidates in [[], [directory]] {
+            do {
+                _ = try BundledFingerprintIndex.load(from: candidates)
+                Issue.record("Accepted a missing or damaged index")
+            } catch RemoteLinuxError.invalidFingerprintIndex {}
         }
-        try files.store(old, as: first)
-        try activate(3, first, second)
-        let prior = try FingerprintPreview.load(directory.path, bootstrap: bootstrap)
-        try files.store(new, as: second)
-        try activate(4, second, first)
-        let latest = try FingerprintPreview.load(directory.path, bootstrap: bootstrap)
-        try files.store(old, as: second)
-        #expect(try latest.input.readToEnd() == new)
-        #expect(try prior.input.readToEnd() == old)
-        let fallback = try FingerprintPreview.load(directory.path, bootstrap: bootstrap)
-        #expect(fallback.slot == .previous && fallback.revision == 3)
-        try FileManager.default.removeItem(at: directory.appendingPathComponent(first))
-        #expect(throws: RemoteLinuxError.self) { try FingerprintPreview.load(directory.path, bootstrap: bootstrap) }
+        let next = try BundledFingerprintIndex.load(from: [directory, bundle.deletingLastPathComponent()])
+        #expect(try next.input.readToEnd() == data)
+        #expect(try index.input.readToEnd() == data)
     }
 
     @Test func fingerprintSourceIsInventoryOnly() throws {

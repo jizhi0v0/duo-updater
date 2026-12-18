@@ -567,19 +567,6 @@ private func fingerprintCounts(matched: Int, unmatched: Int) -> String {
     String(localized: "\(matched) matched · \(unmatched) unmatched")
 }
 
-private extension LinuxFingerprintInventory {
-    var warning: String? {
-        let status: String? = switch indexState {
-        case .current: nil
-        case .previous: String(localized: "Using the previous fingerprint index")
-        case .unavailable: String(localized: "Fingerprint index unavailable")
-        }
-        guard offline else { return status }
-        let failure = String(localized: "Couldn’t refresh the fingerprint index.")
-        return [failure, status].compactMap { $0 }.joined(separator: " ")
-    }
-}
-
 private struct RemoteGroupSummary: View {
     let model: RemoteLinuxWorkbenchModel
     let group: String
@@ -654,9 +641,6 @@ private struct RemoteGroupWarnings: View {
     }
 
     private func incompleteMessage(_ state: RemoteLinuxWorkbenchModel.SourceState) -> String? {
-        if let inventory = state.snapshots[.list]?.fingerprints {
-            return state.errors[.list] == nil ? inventory.warning : nil
-        }
         guard state.errors[.check] == nil, let summary = state.snapshots[.check]?.summary,
               !summary.complete else { return nil }
         let message = String(localized: "Check Incomplete")
@@ -1025,7 +1009,6 @@ private struct RemoteQueryStatus: View {
                     if let inventory = list.fingerprints {
                         let counts = fingerprintCounts(matched: list.packages.count, unmatched: inventory.unmatched)
                         Text(verbatim: counts + " · " + list.receivedAt.formatted())
-                        if let message = inventory.warning { warning(message) }
                     } else {
                         Text("\(list.packages.count) installed packages · \(list.receivedAt.formatted())")
                     }

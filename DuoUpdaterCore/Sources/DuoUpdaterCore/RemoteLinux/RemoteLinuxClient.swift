@@ -5,6 +5,7 @@ public enum RemoteLinuxError: LocalizedError {
     case invalidDestination
     case invalidExecutablePath
     case invalidManifest
+    case invalidFingerprintIndex
     case unsupportedABI
     case syncRequired(LinuxCLISyncRequest)
     case syncVerificationFailed
@@ -27,6 +28,7 @@ public enum RemoteLinuxError: LocalizedError {
         case .invalidDestination: String(localized: "Enter an SSH alias or a destination such as user@host.")
         case .invalidExecutablePath: String(localized: "Enter the absolute path to the Linux CLI.")
         case .invalidManifest: String(localized: "The Linux CLI manifest is invalid.")
+        case .invalidFingerprintIndex: String(localized: "Fingerprint index unavailable")
         case .unsupportedABI: String(localized: "This client has no Linux CLI for the device’s user-space ABI.")
         case .syncRequired(let request):
             request.damaged ? String(localized: "The remote Linux CLI failed verification.")
@@ -237,7 +239,8 @@ public struct RemoteLinuxClient: Sendable {
     }
 
     public func query(
-        _ operation: LinuxPackageOperation, using selection: Selection, sourceID: String? = nil, captureWireOutput: Bool = false
+        _ operation: LinuxPackageOperation, using selection: Selection, sourceID: String? = nil,
+        captureWireOutput: Bool = false, catalogDirectories: [URL] = []
     ) async throws -> LinuxPackageSnapshot {
         if case .existing(let path) = selection,
            !path.hasPrefix("/") || !path.utf8.allSatisfy({ $0 >= 32 && $0 != 127 }) {
@@ -261,13 +264,14 @@ public struct RemoteLinuxClient: Sendable {
             let source = try identity.capabilities?.source(sourceID) ?? LinuxPackageSource.legacy
             guard sourceID == nil || sourceID == source.id else { throw RemoteLinuxError.unavailableSource }
             return try await read(operation, executable: executable, identity: identity, source: source,
-                                  managed: expected != nil, catalogDirectory: manifest?.directory, captureWireOutput: captureWireOutput, on: session)
+                                  managed: expected != nil, catalogDirectories: manifest.map { [$0.directory] } ?? catalogDirectories,
+                                  captureWireOutput: captureWireOutput, on: session)
         }
     }
 
     private func read(
         _ operation: LinuxPackageOperation, executable: String, identity: Negotiation,
-        source target: LinuxPackageSource = .legacy, managed: Bool = false, catalogDirectory: URL? = nil,
+        source target: LinuxPackageSource = .legacy, managed: Bool = false, catalogDirectories: [URL] = [],
         manualOnly: Bool = false, captureWireOutput: Bool = false, reportChannelRefusal: Bool = false,
         on session: SSHSession
     ) async throws -> LinuxPackageSnapshot {
@@ -284,17 +288,14 @@ public struct RemoteLinuxClient: Sendable {
         let selector = identity.capabilities == nil ? "" : " --schema \(schema)"
         let cache = managed && target.id == "apt" && identity.capabilities?.queryCache == true ? " --cache" : ""
         var command = "exec \(executable) \(operation.rawValue)\(sourceFlag) --json\(selector)\(cache)\(scope)"
-        var index: FingerprintPreview?
+        var index: BundledFingerprintIndex?
         defer { try? index?.input.close() }
-        var releases: [String: LinuxReleaseFingerprint] = [:]
-        var offline = false
         if target.isFingerprintSource {
-            guard let flag = identity.capabilities?.indexFlag else { throw RemoteLinuxError.unavailableSource }
-            let selected = try await FingerprintRepository.selectForQuery(directory: catalogDirectory, flag: flag)
-            index = selected.snapshot
-            offline = selected.stale
-            releases = try selected.snapshot.releases()
-            command += " \(flag) \(selected.snapshot.slot.rawValue) \(selected.snapshot.digest)"
+            guard let flag = identity.capabilities?.indexFlag else {
+                throw RemoteLinuxError.unavailableSource
+            }
+            index = try BundledFingerprintIndex.load(from: catalogDirectories)
+            command += " \(flag) current \(BundledFingerprintIndex.digest)"
         }
         let result = try await session.run(
             command, stage: operation.rawValue, input: index?.input, output: captureWireOutput ? .capture : .discard,
@@ -304,12 +305,7 @@ public struct RemoteLinuxClient: Sendable {
         }
         try session.requireSuccess(result, stage: operation.rawValue)
         let snapshot = try response.finish(cli: identity.cli, peer: session.peer, wireOutput: captureWireOutput ? result.standardOutput : nil)
-        try index?.verify(snapshot, releases: releases)
-        if offline {
-            var cached = snapshot
-            cached.fingerprints?.offline = true
-            return cached
-        }
+        try index?.verify(snapshot)
         return snapshot
     }
 
@@ -350,7 +346,7 @@ public struct RemoteLinuxClient: Sendable {
                 do {
                     var snapshot = try await read(query.operation, executable: build.managedExecutable,
                                                   identity: identity, source: query.source, managed: true,
-                                                  catalogDirectory: manifest.directory, manualOnly: manualOnly,
+                                                  catalogDirectories: [manifest.directory], manualOnly: manualOnly,
                                                   reportChannelRefusal: reportChannelRefusal, on: session)
                     if query.operation == .list && query.source.id == "apt" { snapshot.aptPaths = paths }
                     return .success(snapshot)

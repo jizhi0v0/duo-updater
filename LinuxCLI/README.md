@@ -169,14 +169,14 @@ Starting with 0.6.0 the Linux x86_64 and AArch64 builds on the `ci` and
 directory source named `fingerprints`. It supports only explicit schema 3
 lists. Existing APT and DNF5 selection and operations stay unchanged.
 
-The caller authenticates the catalog, selects a verified current or previous
-index and supplies that slot's lowercase SHA-256 and exact bytes. The digest
-checks transport integrity only. When testing, use a disposable home and
-a reviewed input with an independently known digest.
+The Mac client verifies the bundled index against its pinned SHA-256 and
+supplies the `current` slot, lowercase digest and exact bytes. The probe uses
+that digest to check transport integrity. For a direct probe test, use a
+disposable home and a reviewed input with an independently known digest.
 
 ```sh
 HOME=/path/to/test-home ./duo list --source fingerprints --json --schema 3 \
-  --index-stdin current "$DIGEST" < current.json
+  --index-stdin current "$DIGEST" < fingerprints-r4.json
 python3 tests/fingerprint_integration.py ./duo
 ```
 
@@ -256,7 +256,7 @@ that scope. A failed mark query fails the read. Standalone `duo list` and
 to reproduce the workbench scope. The APT info button shows manager paths
 after a successful manual refresh when available.
 
-### Signed release inventory
+### Bundled release inventory
 
 On supported hosts a manual refresh also lists exact matches under the SSH
 account's `~/.local/bin`. The **CLI** group shows the release name, version,
@@ -270,19 +270,15 @@ Saving a host, checking a connection, syncing a build or running a scheduled
 package check never asks Linux for a fingerprint list. The default Mac CLI
 selection continues to use package managers.
 
-The Mac refreshes the signed [public catalog](https://github.com/jizhi0v0/duo-cli-fingerprints)
-over HTTPS as needed during an inventory request. It verifies a pinned TUF
-root, version and expiry metadata, the release manifest and both indexes.
-The distribution service receives requests for common public files. Local
-filenames, package lists and file hashes stay out of those requests. Linux
-receives the selected index through SSH and needs no catalog connection.
+The Mac sends the bundled index over SSH on each inventory request.
+Updating the app updates the available release matches. Neither host
+downloads a catalog or needs a separate signing service.
 
-When a refresh fails, the client marks the result offline and can reuse a
-verified index. The previous slot is identified explicitly. On first use the
-signed app and `--manifest` can fall back to the pinned r4 file alongside the
-manifest. With `--existing` a fresh machine needs the network. A corrupt
-cache or an unusable index can make this source unavailable. The Mac CLI
-keeps freshness warnings on stderr in JSON mode.
+With `--manifest`, keep `fingerprints-r4.json` beside the manifest. With
+`--existing`, the Mac CLI looks for the matching index in DuoUpdater.app
+under `/Applications`, then `~/Applications`. If neither copy has a matching
+index, use `--manifest` as shown above. A missing or invalid index makes
+the fingerprint inventory unavailable without affecting package manager queries.
 
 ### Shared APT query snapshots
 

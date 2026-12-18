@@ -84,11 +84,12 @@ class ScanFoldersTests(unittest.TestCase):
         self.assertTrue(self.allows(body, statuses=[{"context": "another job"}] + previous))
 
     def test_scope_and_incomplete_files(self):
-        def check(name, old=None, count=1, head=HEAD, after=HEAD, body=PROSE):
+        def check(name, old=None, count=1, head=HEAD, after=HEAD, body=PROSE, returned=1):
             data = {"body": body, "head": {"sha": head, "ref": "release/example"}, "changed_files": count,
                     "base": {"repo": {"owner": {"id": 1}}}}
             records = "\n".join(json.dumps(s) for s in self.statuses())
-            with patch.object(gate, "gh", side_effect=[json.dumps(data), json.dumps([name, old]), after, records]):
+            files = "\n".join(json.dumps([name, old]) for _ in range(returned))
+            with patch.object(gate, "gh", side_effect=[json.dumps(data), files, after, records]):
                 return gate.check(REPO, PR, HEAD)[0]
 
         self.assertTrue(check("docs/two words.md"))
@@ -98,12 +99,32 @@ class ScanFoldersTests(unittest.TestCase):
         self.assertFalse(check("docs/new name", old=DISCOVERY))
         self.assertFalse(check("scripts/scan-folders/main.swift"))
         self.assertFalse(check(".github/workflows/real-machine.yml"))
-        self.assertFalse(check("README.md", count=3001))
+        self.assertTrue(check("README.md", count=3000, returned=3000))
+        self.assertFalse(check("README.md", count=3001, returned=3000))
         self.assertFalse(check("README.md", head="0" * 40))
         self.assertFalse(check("README.md", after="0" * 40))
 
 
 class WorkbenchObservationTests(unittest.TestCase):
+    def test_removal_requires_the_fixture_and_its_own_button(self):
+        guest = runpy.run_path(str(Path(__file__).parent / "scan-folders/vm.py"))["Guest"]("test", 0)
+        guest.folder, guest.settings_id = "/tmp/fixture", 14
+        label = {"text": guest.folder, "x": 400, "y": 381}
+        button = {"text": "Remove", "x": 550, "y": 375}
+        clicks = []
+        guest.act = lambda xy, wait: clicks.append(xy)
+        for paths, words in ((["other"], [label, button]), ([guest.folder], [button]),
+                             ([guest.folder], [label, dict(button, y=410)]),
+                             ([guest.folder], [label, button, dict(button, y=410)])):
+            guest.paths = lambda: paths
+            guest.visible = lambda window: words
+            with self.assertRaises(RuntimeError):
+                guest.remove_fixture()
+        self.assertEqual(clicks, [])
+        guest.visible = lambda window: [label, button] if window == 14 else []
+        guest.remove_fixture()
+        self.assertEqual(clicks, [(550, 375)])
+
     def test_only_visible_text_in_the_launched_workbench_sidebar(self):
         guest = runpy.run_path(str(Path(__file__).parent / "scan-folders/vm.py"))["Guest"]("test", 0)
         guest.workbench_id = 12
@@ -130,7 +151,14 @@ class SupervisorTests(unittest.TestCase):
         directory = Path(__file__).parent / "scan-folders"
         with patch.object(sys, "path", [str(directory), *sys.path]):
             self.accept = runpy.run_path(str(directory / "run.py"))["accept"]
-        self.preflight = ["0", HEAD, "", HEAD, "jizhi0v0", "81", '[10,"failure"]']
+        self.gate = "Require signed Mac and VM results for scan folders"
+        self.preflight = ["0", HEAD, "", HEAD, "jizhi0v0", "81", json.dumps([10, "failure", [self.gate]])]
+
+    def test_failed_checkout_is_not_a_gate_rejection(self):
+        answers = iter([*self.preflight[:-1], '[10,"failure",["Check out"]]'])
+        with patch.dict(self.accept.__globals__, output=lambda *args: next(answers)):
+            with self.assertRaisesRegex(RuntimeError, "outside"):
+                self.accept(SimpleNamespace(pr=PR), None)
 
     def test_pr_edit_cannot_reopen_a_successful_or_active_attempt(self):
         for history in ("success\npending", "failure\nsuccess\npending", "pending\nfailure"):
@@ -141,7 +169,7 @@ class SupervisorTests(unittest.TestCase):
 
     def test_failure_revokes_before_build_and_never_publishes_success(self):
         events = []
-        answers = iter([*self.preflight, "failure\npending", "", "81", '[11,"failure"]', HEAD])
+        answers = iter([*self.preflight, "failure\npending", "", "81", json.dumps([11, "failure", [self.gate]]), HEAD])
 
         def output(*args):
             if args[:2] == ("gh", "api") and "/statuses/" in args[2]:

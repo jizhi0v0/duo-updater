@@ -26,7 +26,6 @@ private func prepare() throws {
         try (file.lastPathComponent == "luvus" ? Data("unrelated\n".utf8) : banner).write(to: file)
         try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
     }
-    try files.createDirectory(at: appChoice, withIntermediateDirectories: false)
 }
 
 private func process(_ binary: URL, _ arguments: [String]) -> Process {
@@ -158,6 +157,9 @@ private func run(_ build: URL) throws -> Bool {
     let direct = try ui.add(folder, folder: folder)
     if !direct {
         note("FAIL folder selected but Add disabled. Trying the app inside to check discovery independently")
+        // An app inside the directory would also add its parent. Do not
+        // create one until direct selection has already failed.
+        try files.createDirectory(at: appChoice, withIntermediateDirectories: false)
         guard try ui.add(appChoice, folder: folder) else { throw Failure("Cannot select app either") }
     } else {
         note("PASS direct folder selection")
@@ -188,6 +190,9 @@ private func run(_ build: URL) throws -> Bool {
     try waitFor("Removal control missing") {
         ui.hasCount(cold ? 2 : 1, query: root.path) && ui.hasRow(control.path, version: version) &&
         (!cold || ui.hasRow(selected.path, version: version)) ? () : nil
+    }
+    guard preferences.synchronize(), preferences.stringArray(forKey: key) == withFixture else {
+        throw Failure("Scan folders changed before removal")
     }
     try ui.remove(folder)
     try waitFor("Folder preference not removed") {

@@ -2,11 +2,11 @@
 
 import json
 import re
+import secrets
 import subprocess
 import time
 
 VMPAL = "/Applications/VMPal.app/Contents/Helpers/VMPalMachine.app/Contents/MacOS/VMPalMachine"
-VERSION = "891.2.3"
 
 
 def wait_for(description, check, timeout=30, interval=0.4):
@@ -180,7 +180,7 @@ test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
 
             def row(directory):
                 return any(path["text"].endswith(directory + "/leaf") and
-                           any(v["text"] == VERSION and 0 < v["y"] - path["y"] < 24 for v in words)
+                           any(v["text"] == self.version and 0 < v["y"] - path["y"] < 24 for v in words)
                            for path in words)
 
             if empty or not any(w["text"] == "Leaf" for w in words) or not row(folder):
@@ -236,11 +236,24 @@ test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
         rows = [json.loads(line) for line in output.splitlines()]
         inventory = [(r["path"], r.get("tool"), r.get("installedVersion")) for r in rows
                      if r.get("path", "").startswith(self.root + "/Trial/")]
-        expected = [(self.root + "/Trial/Control/leaf", "leaf", VERSION)]
+        expected = [(self.root + "/Trial/Control/leaf", "leaf", self.version)]
         if added:
-            expected.append((self.folder + "/leaf", "leaf", VERSION))
+            expected.append((self.folder + "/leaf", "leaf", self.version))
         if sorted(inventory) != expected:
             raise RuntimeError("VM CLI returned the wrong set of paths or versions")
+
+    def remove_fixture(self):
+        if self.paths() != [self.folder]:
+            raise RuntimeError("VM scan folders changed before removal")
+        # Match the full path and its own button in the same frame. A
+        # Remove button from another row must never be a fallback.
+        words = self.visible(self.settings_id)
+        labels = [w for w in words if w["text"] == self.folder]
+        buttons = [w for w in words if w["text"] == "Remove"]
+        if (len(labels) != 1 or len(buttons) != 1 or buttons[0]["x"] <= labels[0]["x"]
+                or abs(buttons[0]["y"] - labels[0]["y"]) > 12):
+            raise RuntimeError("Cannot identify the VM fixture's Remove button")
+        self.act((buttons[0]["x"], buttons[0]["y"]), 0.4)
 
     def exercise(self):
         self.cli(False)
@@ -260,6 +273,7 @@ test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
             # Diagnose the second failure in #2460 even when direct folder
             # selection failed. The fallback can never make this run pass.
             print("FAIL VM Add left the folder picker open", flush=True)
+            self.shell(f'mkdir "{self.folder}/Choice.app"')
             self.active()
             self.act("cmd+shift+g", 0.4, {"action": "type", "text": self.folder + "/Choice.app"},
                      0.5, "Return", 0.6)
@@ -294,8 +308,7 @@ test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
         self.search("Trial/", "Control", custom=True)
         self.settings()
         self.find(re.escape(self.folder), self.settings_id)
-        self.active()
-        self.act(self.find("Remove", self.settings_id), 0.4)
+        self.remove_fixture()
         self.find("No extra folders yet.", self.settings_id)
         self.cli(False)
         self.result("Trial/", "Control", custom=False)
@@ -304,7 +317,7 @@ test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
         self.search("Trial/Control", "Control")
         self.search("Trial/My Tools")
         self.stop()
-        self.shell(f'test -x "{self.folder}/leaf" && printf "leaf {VERSION}\\n" | cmp - "{self.folder}/leaf"')
+        self.shell(f'test -x "{self.folder}/leaf" && printf "leaf {self.version}\\n" | cmp - "{self.folder}/leaf"')
         if self.paths() != []:
             raise RuntimeError("VM folder returned at quit")
         self.cli(False)
@@ -348,6 +361,9 @@ JS
         if not re.fullmatch(r"/tmp/DuoScan\.[A-Za-z0-9]{8}", self.root):
             raise RuntimeError("Invalid VM scratch directory")
         self.folder = self.root + "/Trial/My Tools"
+        # The sidebar truncates the unique directory in the middle of
+        # the path. A fresh version distinguishes this run's two copies.
+        self.version = f"891.{10000000 + secrets.randbelow(90000000)}.3"
         self.env = f"""cd {self.root}
 export LEAF_INSTALL_DIR="$PWD/Trial/Control" DUO_STATE_DIR="$PWD/State"
 """
@@ -361,8 +377,8 @@ ditto -x -k pair.zip .
 printf '%s\\n' '{app_hash}  DuoUpdater.app/Contents/MacOS/DuoUpdater' '{cli_hash}  duo' | shasum -a 256 -c -
 codesign --verify --deep --strict DuoUpdater.app
 codesign --verify --strict duo
-mkdir -p 'Trial/My Tools/Nested' 'Trial/My Tools/Choice.app' Trial/Control
-printf 'leaf {VERSION}\\n' > Trial/Control/leaf
+mkdir -p 'Trial/My Tools/Nested' Trial/Control
+printf 'leaf {self.version}\\n' > Trial/Control/leaf
 cp Trial/Control/leaf 'Trial/My Tools/leaf'
 cp Trial/Control/leaf 'Trial/My Tools/Nested/leaf'
 printf 'unrelated\\n' > 'Trial/My Tools/luvus'

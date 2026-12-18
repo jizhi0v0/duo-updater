@@ -16,6 +16,7 @@ from vm import Guest, wait_for
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 REPO = "jizhi0v0/duo-updater"
+GATE = "Require signed Mac and VM results for scan folders"
 
 
 def output(*args, **kwargs):
@@ -83,9 +84,14 @@ def accept(args, scratch):
         run = output("gh", "api", checks, "--jq", latest)
         if not run.isdecimal():
             return None, None
-        return json.loads(output("gh", "api", f"repos/{REPO}/actions/runs/{run}/jobs?filter=latest",
-                                 "--jq", '.jobs | map(select(.name == "real-machine")) | max_by(.id)'
-                                         ' | [.id, .conclusion]'))
+        job, conclusion, failed = json.loads(output(
+            "gh", "api", f"repos/{REPO}/actions/runs/{run}/jobs?filter=latest",
+            "--jq", '.jobs | map(select(.name == "real-machine")) | max_by(.id)'
+                    ' | [.id, .conclusion, [.steps[]? | select(.conclusion == "failure") | .name]]'
+        ))
+        if conclusion == "failure" and failed != [GATE]:
+            raise RuntimeError("The job failed outside the scan-folder check")
+        return job, conclusion
 
     job, outcome = latest_job()
     if outcome != "failure":

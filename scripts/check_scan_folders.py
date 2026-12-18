@@ -104,10 +104,10 @@ def check(repo, pr, head):
     if data["head"]["sha"] != head:
         return False, "The pull request head changed"
     # JSON lines preserve spaces, tabs and newlines. Include the old side of
-    # renames and fail closed on GitHub's 3,000-file limit or a concurrent push.
+    # renames and fail closed on a truncated list or a concurrent push.
     rows = gh("--paginate", path + "/files", "--jq", ".[] | [.filename, .previous_filename] | @json")
     files = [json.loads(row) for row in rows.split("\n") if row]
-    if len(files) >= 3000 or len(files) != data["changed_files"] or gh(path, "--jq", ".head.sha").strip() != head:
+    if len(files) != data["changed_files"] or gh(path, "--jq", ".head.sha").strip() != head:
         return False, "Incomplete or stale pull request file list"
     if not any(name in OWNERS or name.startswith("scripts/scan-folders/")
                for change in files for name in change if name):

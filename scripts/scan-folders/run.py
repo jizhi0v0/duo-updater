@@ -4,13 +4,14 @@
 import argparse
 import base64
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 
-from vm import Guest
+from vm import Guest, wait_for
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -73,8 +74,13 @@ def accept(args, scratch):
     # revision would leave the required check green until its next rerun.
     checks = f"repos/{REPO}/commits/{revision}/check-runs?check_name=real-machine&per_page=100"
     latest = ('.check_runs | map(select(.app.slug == "github-actions" and '
-              f'any(.pull_requests[]; .number == {args.pr}))) | max_by(.id) | .conclusion')
-    if output("gh", "api", checks, "--jq", latest) != "failure":
+              f'any(.pull_requests[]; .number == {args.pr}))) | max_by(.id) | [.id, .conclusion]')
+
+    def latest_job():
+        return json.loads(output("gh", "api", checks, "--jq", latest))
+
+    job, outcome = latest_job()
+    if outcome != "failure":
         raise RuntimeError("Remove old receipts and wait for real-machine to fail before testing")
 
     def publish(state, description):
@@ -90,6 +96,16 @@ def accept(args, scratch):
     public = subprocess.check_output(["openssl", "pkey", "-pubout", "-outform", "DER"], input=private)
     attempt = publish("pending", "Mac + VM " + base64.b64encode(public).decode("ascii"))
     try:
+        # Receipts could have been restored between preflight and publishing
+        # pending. Require a fresh blocked job after revoking earlier attempts.
+        output("gh", "api", "--silent", "--method", "POST", f"repos/{REPO}/actions/jobs/{job}/rerun")
+
+        def blocked():
+            current, result = latest_job()
+            return current > job and result == "failure"
+
+        wait_for("a blocked real-machine rerun", blocked, timeout=180, interval=5)
+        check_head()
         exercise(args, scratch, revision, f"{int(attempt):032x}", check_head, private)
     except BaseException:
         publish("failure", "Incomplete Mac or VM acceptance")

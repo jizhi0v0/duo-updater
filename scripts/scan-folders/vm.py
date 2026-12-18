@@ -9,14 +9,14 @@ VMPAL = "/Applications/VMPal.app/Contents/Helpers/VMPalMachine.app/Contents/MacO
 VERSION = "891.2.3"
 
 
-def wait_for(description, check, timeout=30):
+def wait_for(description, check, timeout=30, interval=0.4):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         result = check()
         if result:
             return result
-        time.sleep(0.4)
-    raise RuntimeError("VM timed out waiting for " + description)
+        time.sleep(interval)
+    raise RuntimeError("Timed out waiting for " + description)
 
 
 class Guest:
@@ -64,9 +64,18 @@ p=$(cat pid)
 test "$(ps -p "$p" -o comm=)" = "{self.executable}"
 osascript -l JavaScript -e "
 ObjC.import('AppKit'); ObjC.import('CoreGraphics')
-const list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))
+const size = $.NSScreen.mainScreen.frame.size
+// Dock and Notification Center install non-sharing display-sized event
+// surfaces above normal windows. Keep any actual panel or notification.
+const list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0))).filter(w => {{
+    const b = w.kCGWindowBounds
+    if (w.kCGWindowSharingState !== 0 || w.kCGWindowLayer <= 0 || b.X !== 0 || b.Y !== 0 ||
+        b.Width !== size.width || b.Height !== size.height) return true
+    const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(w.kCGWindowOwnerPID)
+    return !['com.apple.dock', 'com.apple.notificationcenterui'].includes(ObjC.unwrap(app.bundleIdentifier))
+}})
 JSON.stringify([$.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == $p,
-    $.NSScreen.mainScreen.frame.size.width,
+    size.width,
     list.map(w => ({{owned: w.kCGWindowOwnerPID == $p, id: w.kCGWindowNumber,
                    layer: w.kCGWindowLayer, box: w.kCGWindowBounds}}))])
 " """)
@@ -102,7 +111,6 @@ JSON.stringify([$.NSWorkspace.sharedWorkspace.frontmostApplication.processIdenti
         self.process = subprocess.Popen(self.exec + [self.env + f"""
 echo $$ > pid
 exec {self.executable} -AppleLanguages '(en)' -ApplePersistenceIgnoreState YES \
--NotifyOnUpdates NO -NotifyOnCLIToolUpdates NO -NotifyOnHomebrewUpdates NO \
 -CheckFrequency manual -AutomaticUpdates NO -SUEnableAutomaticChecks NO \
 -SUAutomaticallyUpdate NO -hasCompletedOnboarding YES > /dev/null 2>&1
 """], stdout=subprocess.DEVNULL)
@@ -111,6 +119,7 @@ exec {self.executable} -AppleLanguages '(en)' -ApplePersistenceIgnoreState YES \
         time.sleep(2)
         self.workbench()
         cli = self.find(r"CLI( \d+)?", self.workbench_id)
+        self.cli_button = cli
         self.active()
         self.act(cli, 0.4)
         self.search_box = self.find(r".*Search apps.*", self.workbench_id)
@@ -178,6 +187,13 @@ test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
                 return False
             if custom is None:
                 return True
+            # Require positive evidence of the filtered count. OCR missing
+            # a stale path must not look like removal.
+            count = "2" if custom else "1"
+            if not any(w["text"] in (count, "CLI " + count)
+                       and abs(w["x"] - self.cli_button[0]) < 30
+                       and abs(w["y"] - self.cli_button[1]) < 23 for w in words):
+                return False
             if custom:
                 return row("My Tools")
             return not any(w["text"].endswith("My Tools/leaf") for w in words)
@@ -213,7 +229,7 @@ test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
             x = round((box["X"] + box["Width"] - 90) * scale)
             y = round((box["Y"] + 17) * scale)
             self.act({"action": "left_click_drag", "start_coordinate": [x, y],
-                      "coordinate": [x + shift, y], "duration": 0.4}, 0.4)
+                      "coordinate": [x + shift, y], "durationMs": 400}, 0.4)
 
     def cli(self, added):
         output = self.shell(self.env + "./duo list --json")
@@ -288,7 +304,19 @@ test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
         self.search("Trial/Control", "Control")
         self.search("Trial/My Tools")
         self.shell(f'test -x "{self.folder}/leaf"')
+        self.stop()
+        if self.paths() != []:
+            raise RuntimeError("VM folder returned at quit")
+        self.cli(False)
         print("PASS VM relaunch and removal with control and fixture intact", flush=True)
+
+    def paths(self):
+        return json.loads(self.shell("""osascript -l JavaScript <<'JS'
+ObjC.import('Foundation')
+const prefs = $.NSUserDefaults.alloc.initWithSuiteName('com.duoupdater.app')
+const paths = ObjC.deepUnwrap(prefs.objectForKey('CustomScanPaths'))
+JSON.stringify(paths === undefined ? null : paths)
+JS"""))
 
     def cleanup(self):
         # A concurrent change can introduce other paths. Remove just our
@@ -301,19 +329,19 @@ const prefs = $.NSUserDefaults.alloc.initWithSuiteName('com.duoupdater.app')
 const key = 'CustomScanPaths'
 const paths = ObjC.deepUnwrap(prefs.arrayForKey(key)) || []
 const remaining = paths.filter(path => path !== '{self.folder}')
-if (!remaining.length) prefs.removeObjectForKey(key)
+if (!remaining.length && {str(self.prior is None).lower()}) prefs.removeObjectForKey(key)
 else if (remaining.length !== paths.length) prefs.setObjectForKey($(remaining), key)
 if (!prefs.synchronize) throw Error('Could not restore the scan folder preference')
 JS
-! defaults read com.duoupdater.app CustomScanPaths >/dev/null 2>&1
 """)
+        if self.paths() != self.prior:
+            raise RuntimeError("VM scan folder preferences changed during the run")
 
     def run(self, release, app_hash, cli_hash):
-        self.shell("""test "$(sysctl -n kern.hv_vmm_present)" = 1
-if defaults read com.duoupdater.app CustomScanPaths >/dev/null 2>&1; then
-    echo 'Use a test VM with no custom scan paths' >&2
-    exit 1
-fi""")
+        self.shell('test "$(sysctl -n kern.hv_vmm_present)" = 1')
+        self.prior = self.paths()
+        if self.prior not in (None, []):
+            raise RuntimeError("Use a test VM with no custom scan paths")
         # Establish a readable screen before launching or sending input.
         self.words()
         self.root = self.shell("mktemp -d /tmp/DuoScan.XXXXXXXX")

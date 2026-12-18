@@ -131,7 +131,7 @@ class SupervisorTests(unittest.TestCase):
         with patch.object(sys, "path", [str(directory), *sys.path]):
             accept = runpy.run_path(str(directory / "run.py"))["accept"]
         events = []
-        answers = iter(["0", HEAD, "", HEAD, "jizhi0v0", "failure"])
+        answers = iter(["0", HEAD, "", HEAD, "jizhi0v0", '[10,"failure"]', "", '[11,"failure"]', HEAD])
 
         def output(*args):
             if args[:2] == ("gh", "api") and "/statuses/" in args[2]:

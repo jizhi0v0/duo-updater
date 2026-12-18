@@ -26,8 +26,9 @@ layout or fixture selection is ambiguous, fix the environment and rerun.
 Use the personal repository owner's authenticated `gh` session. The runner
 posts a pending commit status to that PR head before building, then a success
 or failure status. First remove any earlier receipt lines from the description
-and wait for the required `real-machine` check to fail on this head. This
-keeps the PR blocked throughout a retry. Run only one attempt at a time.
+and wait for the required `real-machine` check to fail on this head. After
+registering a new attempt the runner reruns that job and verifies the block
+again before it builds. Run only one attempt at a time.
 
 ```sh
 python3 scripts/scan-folders/run.py --pr "$PR" --vm "$VM" --menu-x "$MENU_X"
@@ -36,9 +37,10 @@ python3 scripts/scan-folders/run.py --pr "$PR" --vm "$VM" --menu-x "$MENU_X"
 The runner exports the commit, builds once, checks signatures, and verifies
 the executable hashes again in the guest. It uses isolated state directories
 and a temporary entry in the real Settings preference. Workbench still
-checks for updates on first open and may write the last check time and
-caches. The runner disables automatic installation and update notifications
-for its own process. Leave the controls alone until it exits.
+checks for updates on first open. This can change the last check time,
+caches and notification history, and can send update notifications.
+The runner disables automatic installation for its own process. Leave the
+controls alone until it exits.
 Both lanes require the default-location control, the
 actual folder picker, CLI inventory, Workbench search, exclusions, window
 reopen, process restart and removal with the executable left intact. The

@@ -42,6 +42,16 @@ private func process(_ binary: URL, _ arguments: [String]) -> Process {
     return p
 }
 
+private func stop(_ process: Process?) {
+    guard let process, process.isRunning else { return }
+    process.terminate()
+    if (try? waitFor("Test process failed to stop", seconds: 10, { process.isRunning ? nil : true })) == nil,
+       process.isRunning {
+        kill(process.processIdentifier, SIGKILL)
+        process.waitUntilExit()
+    }
+}
+
 private func checkCLI(_ build: URL, added: Bool) throws {
     let output = root.appendingPathComponent("inventory")
     defer { try? files.removeItem(at: output) }
@@ -51,7 +61,7 @@ private func checkCLI(_ build: URL, added: Bool) throws {
     let cli = process(build.appendingPathComponent("duo"), ["list", "--json"])
     cli.standardOutput = handle
     try cli.run()
-    defer { if cli.isRunning { cli.terminate() } }
+    defer { stop(cli) }
     try waitFor("CLI timed out", seconds: 90) { cli.isRunning ? nil : () }
     guard cli.terminationStatus == 0 else { throw Failure("CLI list failed") }
     let lines = try Data(contentsOf: output).split(separator: 10)
@@ -84,27 +94,20 @@ private func run(_ build: URL) throws -> Bool {
     try prepare()
     var launched: Process?
     defer {
-        if let app = launched, app.isRunning {
-            app.terminate()
-            if (try? waitFor("Test process failed to stop", seconds: 10, { app.isRunning ? nil : true })) == nil,
-               app.isRunning {
-                kill(app.processIdentifier, SIGKILL)
-                app.waitUntilExit()
-            }
-        }
+        stop(launched)
         // If a check fails mid-run remove only our temporary entry. Never
         // restore an entire defaults domain over concurrent user changes.
         if let paths = preferences.stringArray(forKey: key) {
             let rest = paths.filter { $0 != folder.path }
             if prior == nil && rest.isEmpty { preferences.removeObject(forKey: key) }
             else if paths != rest { preferences.set(rest, forKey: key) }
+            if !preferences.synchronize() { note("ERROR Could not flush scan folder cleanup") }
         }
     }
 
     func start() throws -> Interface {
         let app = process(build.appendingPathComponent("DuoUpdater.app/Contents/MacOS/DuoUpdater"), [
             "-AppleLanguages", "(en)", "-ApplePersistenceIgnoreState", "YES",
-            "-NotifyOnUpdates", "NO", "-NotifyOnCLIToolUpdates", "NO", "-NotifyOnHomebrewUpdates", "NO",
             "-CheckFrequency", "manual", "-AutomaticUpdates", "NO", "-SUEnableAutomaticChecks", "NO",
             "-SUAutomaticallyUpdate", "NO", "-hasCompletedOnboarding", "YES"
         ])
@@ -194,6 +197,10 @@ private func run(_ build: URL) throws -> Bool {
     guard files.isExecutableFile(atPath: selected.path) else { throw Failure("Remove deleted an executable") }
     try ui.quit()
     try waitFor("Final quit timed out") { launched?.isRunning == false ? () : nil }
+    guard preferences.synchronize(), preferences.stringArray(forKey: key) == original else {
+        throw Failure("Folder returned at quit")
+    }
+    try checkCLI(build, added: false)
     note("PASS removal with fixture still on disk")
     return direct && live && cold
 }
@@ -203,7 +210,9 @@ do {
     let build = URL(fileURLWithPath: CommandLine.arguments[1])
     let prior = preferences.stringArray(forKey: key)
     let passed = try run(build)
-    guard preferences.stringArray(forKey: key) == prior else { throw Failure("Scan folder cleanup failed") }
+    guard preferences.synchronize(), preferences.stringArray(forKey: key) == prior else {
+        throw Failure("Scan folder cleanup failed")
+    }
     guard passed else { exit(1) }
     note("PASS scan folders")
 } catch {

@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 REPO = "jizhi0v0/duo-updater"
 GATE = "Require signed Mac and VM results for scan folders"
+MISSING = "Missing scan-folder acceptance on mac, vm"
 
 
 def output(*args, **kwargs):
@@ -89,8 +90,13 @@ def accept(args, scratch):
             "--jq", '.jobs | map(select(.name == "real-machine")) | max_by(.id)'
                     ' | [.id, .conclusion, [.steps[]? | select(.conclusion == "failure") | .name]]'
         ))
-        if conclusion == "failure" and failed != [GATE]:
-            raise RuntimeError("The job failed outside the scan-folder check")
+        if conclusion == "failure":
+            if failed != [GATE]:
+                raise RuntimeError("The job failed outside the scan-folder check")
+            annotation = output("gh", "api", f"repos/{REPO}/check-runs/{job}/annotations",
+                                "--jq", '.[] | select(.title == "Scan-folder acceptance") | .message')
+            if annotation != MISSING:
+                raise RuntimeError("Missing evidence of the negative control. Remove both receipts and rerun")
         return job, conclusion
 
     job, outcome = latest_job()

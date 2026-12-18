@@ -126,4 +126,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     passed, reason = check(os.environ["GITHUB_REPOSITORY"], args.pr, args.head)
     print("PASS" if passed else "FAIL", reason)
+    if not passed and reason == "Missing scan-folder acceptance on mac, vm":
+        # Distinguish the intended negative control from a network error
+        # or a broken verifier in this same step.
+        print("::error title=Scan-folder acceptance::" + reason)
     sys.exit(0 if passed else 1)

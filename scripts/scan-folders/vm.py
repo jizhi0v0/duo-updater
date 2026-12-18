@@ -128,25 +128,34 @@ exec {self.executable} -AppleLanguages '(en)' -ApplePersistenceIgnoreState YES \
     def stop(self):
         if self.process is None:
             return
-        if self.process.poll() is not None:
-            self.process = None
-            raise RuntimeError("VM app exited before quit")
+        client, self.process = self.process, None
+        premature = client.poll() is not None
         guard = f"""cd {self.root}
 test -s pid || exit 0
 p=$(cat pid)
-test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
+is_test_app() {{ test "$(ps -p "$p" -o comm=)" = "{self.executable}"; }}
+is_test_app || exit 0
 """
+        clean = False
         try:
             self.shell(guard + """osascript -l JavaScript -e "ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier($p).terminate" """)
-            if self.process.wait(timeout=20) != 0:
+            if premature:
+                raise RuntimeError("VM execution client exited before quit")
+            if client.wait(timeout=20) != 0:
                 raise RuntimeError("Unexpected VM app exit status")
+            self.shell(guard + "exit 1")
+            clean = True
         finally:
-            if self.process.poll() is None:
-                # A modal dialog can decline a normal quit. Verify the exact
-                # temporary executable again immediately before stopping it.
-                self.shell(guard + 'kill -KILL "$p"')
-                self.process.wait(timeout=10)
-            self.process = None
+            if not clean:
+                # A dead VMPal client does not establish that the guest quit.
+                # Check only the exact test process before any forced cleanup.
+                self.shell(guard + """
+for i in {1..20}; do sleep 0.1; is_test_app || exit 0; done
+is_test_app && kill -KILL "$p"
+for i in {1..20}; do is_test_app || exit 0; sleep 0.1; done
+exit 1
+""")
+                client.wait(timeout=10)
 
     def visible(self, window_id):
         words = self.words()
@@ -335,6 +344,10 @@ JS"""))
         # A concurrent change can introduce other paths. Remove just our
         # temporary entry and never interpolate user data into shell code.
         self.shell(f"""
+if test -s {self.root}/pid && test "$(ps -p "$(cat {self.root}/pid)" -o comm=)" = "{self.executable}"; then
+    echo "Guest test app is still running. Preserving its files." >&2
+    exit 1
+fi
 trap 'rm -R -- {self.root}' EXIT
 osascript -l JavaScript <<'JS'
 ObjC.import('Foundation')

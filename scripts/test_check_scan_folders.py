@@ -106,6 +106,19 @@ class ScanFoldersTests(unittest.TestCase):
 
 
 class WorkbenchObservationTests(unittest.TestCase):
+    def test_dead_client_does_not_skip_guest_shutdown(self):
+        guest = runpy.run_path(str(Path(__file__).parent / "scan-folders/vm.py"))["Guest"]("test", 0)
+        guest.root, guest.executable = "/tmp/fixture", "/tmp/fixture/TestApp"
+        guest.process = SimpleNamespace(poll=lambda: 1, wait=lambda timeout: 1)
+        commands = []
+        guest.shell = commands.append
+        with self.assertRaisesRegex(RuntimeError, "client exited"):
+            guest.stop()
+        self.assertIsNone(guest.process)
+        self.assertIn(".terminate", commands[0])
+        self.assertIn("is_test_app", commands[-1])
+        self.assertTrue(all(guest.executable in command for command in commands))
+
     def test_removal_requires_the_fixture_and_its_own_button(self):
         guest = runpy.run_path(str(Path(__file__).parent / "scan-folders/vm.py"))["Guest"]("test", 0)
         guest.folder, guest.settings_id = "/tmp/fixture", 14
@@ -152,12 +165,20 @@ class SupervisorTests(unittest.TestCase):
         with patch.object(sys, "path", [str(directory), *sys.path]):
             self.accept = runpy.run_path(str(directory / "run.py"))["accept"]
         self.gate = "Require signed Mac and VM results for scan folders"
-        self.preflight = ["0", HEAD, "", HEAD, "jizhi0v0", "81", json.dumps([10, "failure", [self.gate]])]
+        self.missing = "Missing scan-folder acceptance on mac, vm"
+        self.preflight = ["0", HEAD, "", HEAD, "jizhi0v0", "81", json.dumps([10, "failure", [self.gate]]),
+                          self.missing]
 
     def test_failed_checkout_is_not_a_gate_rejection(self):
-        answers = iter([*self.preflight[:-1], '[10,"failure",["Check out"]]'])
+        answers = iter([*self.preflight[:-2], '[10,"failure",["Check out"]]'])
         with patch.dict(self.accept.__globals__, output=lambda *args: next(answers)):
             with self.assertRaisesRegex(RuntimeError, "outside"):
+                self.accept(SimpleNamespace(pr=PR), None)
+
+    def test_verifier_error_is_not_a_gate_rejection(self):
+        answers = iter([*self.preflight[:-1], ""])
+        with patch.dict(self.accept.__globals__, output=lambda *args: next(answers)):
+            with self.assertRaisesRegex(RuntimeError, "negative control"):
                 self.accept(SimpleNamespace(pr=PR), None)
 
     def test_pr_edit_cannot_reopen_a_successful_or_active_attempt(self):
@@ -169,7 +190,8 @@ class SupervisorTests(unittest.TestCase):
 
     def test_failure_revokes_before_build_and_never_publishes_success(self):
         events = []
-        answers = iter([*self.preflight, "failure\npending", "", "81", json.dumps([11, "failure", [self.gate]]), HEAD])
+        answers = iter([*self.preflight, "failure\npending", "", "81",
+                        json.dumps([11, "failure", [self.gate]]), self.missing, HEAD])
 
         def output(*args):
             if args[:2] == ("gh", "api") and "/statuses/" in args[2]:

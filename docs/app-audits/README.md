@@ -561,6 +561,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**MangoDisk**](app-mangodisk-desktop.md) · `app.mangodisk.desktop` — G（正式版，通用 DMG，结构化日志）· 2026-12-10
 - [x] [**Kazumi**](com-example-kazumi.md) · G C · Stable releases, opt-in digest verification and structured notes · 2026-12-13
 - [x] [**oneAnime**](com-example-oneanime.md) · G C · Stable releases, opt-in digest verification and structured notes · 2026-12-13
+- [x] [**Retty**](com-retty-app.md) · G · macOS arm64，摘要校验需手动开启，日志仅比较链接 · 2026-12-18
 - [x] [**AsterLink (文析助手)**](com-asterlink-app.md) · G C · GitHub releases, opt-in digest updates and structured notes · 2026-12-14
 - [x] [**Breeze**](com-zephyr-breeze.md) · G C · GitHub releases, opt-in digest updates and structured notes · 2026-12-14
 - [x] [**Cinetry**](com-gstory-cinetry.md) · G C · GitHub releases, opt-in digest updates and structured notes · 2026-12-14

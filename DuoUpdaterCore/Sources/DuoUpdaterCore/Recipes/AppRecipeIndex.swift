@@ -329,6 +329,7 @@ public enum AppRecipeIndex {
         com_rclone_ui.set,
         com_readdle_PDFExpert_Mac.set,
         com_reqable_macosx.set,
+        com_retty_app.set,
         com_rlxone_equinox.set,
         com_robinebers_openusage.set,
         RogueAmoebaAppcast.set,

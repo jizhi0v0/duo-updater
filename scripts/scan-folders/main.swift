@@ -17,7 +17,6 @@ private func note(_ text: String) {
 }
 
 private func prepare() throws {
-    try files.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     // Leaf reads this version banner without executing the file. Control is
     // always discoverable, even in a VM with no other command-line tools.
     for file in [control, selected, folder.appendingPathComponent("Nested/leaf"),
@@ -74,17 +73,25 @@ private func checkCLI(_ build: URL, added: Bool) throws {
 
 private func run(_ build: URL) throws -> Bool {
     guard AXIsProcessTrusted() else { throw Failure("Accessibility permission is required for the test driver") }
-    guard preferences.object(forKey: key) == nil || preferences.stringArray(forKey: key) != nil else {
-        throw Failure("Unexpected prior scan folder preference")
+    guard preferences.object(forKey: key) == nil || preferences.stringArray(forKey: key) == [] else {
+        throw Failure("Use a test account with no custom scan paths")
     }
     let prior = preferences.stringArray(forKey: key)
     let original = prior ?? []
     let withFixture = original + [folder.path]
-    try prepare()
+    try files.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     defer { try? files.removeItem(at: root) }
+    try prepare()
     var launched: Process?
     defer {
-        if let app = launched, app.isRunning { app.terminate(); app.waitUntilExit() }
+        if let app = launched, app.isRunning {
+            app.terminate()
+            if (try? waitFor("Test process failed to stop", seconds: 10, { app.isRunning ? nil : true })) == nil,
+               app.isRunning {
+                kill(app.processIdentifier, SIGKILL)
+                app.waitUntilExit()
+            }
+        }
         // If a check fails mid-run remove only our temporary entry. Never
         // restore an entire defaults domain over concurrent user changes.
         if let paths = preferences.stringArray(forKey: key) {
@@ -97,6 +104,7 @@ private func run(_ build: URL) throws -> Bool {
     func start() throws -> Interface {
         let app = process(build.appendingPathComponent("DuoUpdater.app/Contents/MacOS/DuoUpdater"), [
             "-AppleLanguages", "(en)", "-ApplePersistenceIgnoreState", "YES",
+            "-NotifyOnUpdates", "NO", "-NotifyOnCLIToolUpdates", "NO", "-NotifyOnHomebrewUpdates", "NO",
             "-CheckFrequency", "manual", "-AutomaticUpdates", "NO", "-SUEnableAutomaticChecks", "NO",
             "-SUAutomaticallyUpdate", "NO", "-hasCompletedOnboarding", "YES"
         ])
@@ -172,6 +180,8 @@ private func run(_ build: URL) throws -> Bool {
     try ui.workbench()
     try ui.search(control.path)
     try waitFor("Control disappeared after removal") { ui.hasRow(control.path, version: version) ? () : nil }
+    // A transient empty inventory while rescanning is insufficient.
+    try checkAbsent(ui, folder.path)
     guard files.isExecutableFile(atPath: selected.path) else { throw Failure("Remove deleted an executable") }
     try ui.quit()
     try waitFor("Final quit timed out") { launched?.isRunning == false ? () : nil }

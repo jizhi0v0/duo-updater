@@ -8,8 +8,9 @@ missing result here.
 
 ## Run a reviewed revision
 
-Use a dedicated macOS test account, a physical Apple Silicon Mac and a running
-macOS VMPal guest. Review the exact PR revision, including the build scripts,
+Use a dedicated macOS test account with no custom scan paths, a physical
+Apple Silicon Mac and a running macOS VMPal guest. Review the exact PR
+revision, including the build scripts,
 before executing it. This builds signed Release products on the Mac. Never
 run arbitrary PR code on a signing machine. Run from the clean PR head with
 the project's normal signing team set in `DUO_TEAM_ID`. Use an
@@ -28,8 +29,11 @@ python3 scripts/scan-folders/run.py --pr "$PR" --vm "$VM" --menu-x "$MENU_X"
 
 The runner exports the commit, builds once, checks signatures, and verifies
 the executable hashes again in the guest. It uses isolated state directories
-and a temporary entry in the real Settings preference. Leave the controls
-alone until it exits. Both lanes require the default-location control, the
+and a temporary entry in the real Settings preference. Workbench still
+checks for updates on first open and may write the last check time and
+caches. The runner disables automatic installation and update notifications
+for its own process. Leave the controls alone until it exits.
+Both lanes require the default-location control, the
 actual folder picker, CLI inventory, Workbench search, exclusions, window
 reopen, process restart and removal with the executable left intact. The
 fixture contains version banners that the scanners read without executing.

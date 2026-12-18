@@ -3,6 +3,7 @@
 
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import tempfile
 import unittest
@@ -45,6 +46,7 @@ class ScanFoldersTests(unittest.TestCase):
     def test_two_current_results_required_even_with_prose(self):
         mac, vm = self.receipt("mac"), self.receipt("vm")
         self.assertTrue(self.allows(PROSE + vm + mac))
+        self.assertIn("on vm", gate.evaluate(REPO, PR, HEAD, mac, "")[1])
         for invalid in ("", mac, vm, mac + mac, mac + vm + vm, mac + self.receipt("vm", result="fail"),
                         mac + self.receipt("vm", sha="2" * 40), mac + vm[:-6], mac + vm.replace("vm", "other")):
             self.assertFalse(self.allows(PROSE + invalid))
@@ -77,6 +79,28 @@ class ScanFoldersTests(unittest.TestCase):
         self.assertFalse(check("README.md", count=3001))
         self.assertFalse(check("README.md", head="0" * 40))
         self.assertFalse(check("README.md", after="0" * 40))
+
+
+class WorkbenchObservationTests(unittest.TestCase):
+    def test_only_visible_text_in_the_launched_workbench_sidebar(self):
+        guest = runpy.run_path(str(Path(__file__).parent / "scan-folders/vm.py"))["Guest"]("test", 0)
+        guest.workbench_id = 12
+        guest.sidebar_right = 400
+
+        def window(number, owned, x, y, width, height):
+            return {"id": number, "owned": owned,
+                    "box": {"X": x, "Y": y, "Width": width, "Height": height}}
+
+        # Coordinates returned by OCR are at half the guest's logical width.
+        windows = [window(10, False, 200, 200, 160, 80),  # another instance
+                   window(11, True, 400, 200, 160, 80),   # Settings
+                   window(12, True, 160, 180, 1800, 800)]
+        guest.words = lambda: [{"text": "Leaf", "x": x, "y": 120} for x in (45, 125, 240, 310, 600)]
+        guest.windows = lambda: (True, 2560, windows)
+        self.assertEqual([w["x"] for w in guest.sidebar()], [310])
+        guest.windows = lambda: (False, 2560, windows)
+        with self.assertRaisesRegex(RuntimeError, "focus"):
+            guest.sidebar()
 
 
 if __name__ == "__main__":

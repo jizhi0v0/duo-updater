@@ -45,7 +45,7 @@ def verify(key, message, signature):
 
 
 def evaluate(repo, pr, head, body, key):
-    lanes = set()
+    lanes = {}
     pair = None
     for line in body.splitlines():
         line = line.strip()
@@ -65,15 +65,16 @@ def evaluate(repo, pr, head, body, key):
         if lane in lanes or (pair and pair != (run, app, cli)):
             return False, "Duplicate lane or inconsistent run and builds"
         pair = run, app, cli
-        lanes.add(lane)
-        if not re.fullmatch(r"[0-9a-f]{182}", key):
-            return False, "No trusted scan-folder public key configured"
         message = f"duo-scan-folders-v1 {repo} {pr} {payload.rsplit(' ', 1)[0]}"
-        if not verify(key, message.encode(), signature):
-            return False, "Untrusted scan-folder receipt for " + lane
-    missing = {"mac", "vm"} - lanes
+        lanes[lane] = message.encode(), signature
+    missing = {"mac", "vm"} - lanes.keys()
     if missing:
         return False, "Missing scan-folder acceptance on " + ", ".join(sorted(missing))
+    if not re.fullmatch(r"[0-9a-f]{182}", key):
+        return False, "No trusted scan-folder public key configured"
+    for lane, (message, signature) in lanes.items():
+        if not verify(key, message, signature):
+            return False, "Untrusted scan-folder receipt for " + lane
     return True, f"Verified Mac and VM scan-folder acceptance for {head}"
 
 

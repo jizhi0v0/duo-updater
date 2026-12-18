@@ -30,7 +30,7 @@ def build(scratch, revision):
     subprocess.run(["git", "-C", ROOT, "archive", "-o", archive, revision], check=True)
     subprocess.run(["tar", "-xf", archive, "-C", source], check=True)
     project = source / "App/DuoUpdater.xcodeproj"
-    generator = output(ROOT / "scripts/pinned-xcodegen.sh")
+    generator = output(source / "scripts/pinned-xcodegen.sh")
     subprocess.run([generator, "generate"], cwd=project.parent, check=True)
     pin = project / "project.xcworkspace/xcshareddata/swiftpm"
     pin.mkdir(parents=True, exist_ok=True)
@@ -45,7 +45,7 @@ def build(scratch, revision):
         src = derived / "Build/Products/Release" / product
         target = release / name
         subprocess.run(["ditto", src, target], check=True)
-        subprocess.run([ROOT / "scripts/verify-signature.sh", target], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([source / "scripts/verify-signature.sh", target], check=True, stdout=subprocess.DEVNULL)
         subprocess.run(["codesign", "--verify", "--deep", "--strict", target], check=True)
     return release
 
@@ -71,7 +71,8 @@ def accept(args, scratch):
     release = build(scratch, revision)
     app, cli = hashes(release)
     driver = scratch / "driver"
-    subprocess.run(["xcrun", "swiftc", HERE / "Interface.swift", HERE / "main.swift", "-o", driver], check=True)
+    tests = scratch / "source/scripts/scan-folders"
+    subprocess.run(["xcrun", "swiftc", tests / "Interface.swift", tests / "main.swift", "-o", driver], check=True)
     # A single-use proof key. Only the supervisor needs the private part.
     private = subprocess.check_output(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout"])
     public = subprocess.check_output(["openssl", "pkey", "-pubout", "-outform", "DER"], input=private)
@@ -80,7 +81,9 @@ def accept(args, scratch):
     for lane in ("mac", "vm"):
         check_head()
         if lane == "mac":
-            subprocess.run([driver, release], check=True, timeout=600)
+            # The driver bounds its own waits and restores the real preference
+            # on failure. A forced outer timeout would bypass its defers.
+            subprocess.run([driver, release], check=True)
         else:
             Guest(args.vm, args.menu_x).run(release, app, cli)
         if hashes(release) != (app, cli):

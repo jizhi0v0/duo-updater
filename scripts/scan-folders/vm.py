@@ -42,7 +42,7 @@ class Guest:
             return item
 
         subprocess.run(self.ui + ["act", json.dumps([action(a) for a in actions]), "--observe", "none"],
-                       check=True, capture_output=True, timeout=45)
+                       check=True, stdout=subprocess.DEVNULL, timeout=45)
 
     def words(self):
         screen = json.loads(subprocess.check_output(self.ui + ["observe", "--text", "--json"], timeout=15))
@@ -66,7 +66,9 @@ osascript -l JavaScript -e "
 ObjC.import('AppKit'); ObjC.import('CoreGraphics')
 const list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))
 JSON.stringify([$.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == $p,
-                $.NSScreen.mainScreen.frame.size.width, list.filter(w => w.kCGWindowOwnerPID == $p)])
+    $.NSScreen.mainScreen.frame.size.width,
+    list.map(w => ({{owned: w.kCGWindowOwnerPID == $p, id: w.kCGWindowNumber,
+                   layer: w.kCGWindowLayer, box: w.kCGWindowBounds}}))])
 " """)
         return json.loads(info)
 
@@ -77,7 +79,7 @@ JSON.stringify([$.NSWorkspace.sharedWorkspace.frontmostApplication.processIdenti
     def workbench(self):
         self.act((self.menu_x, 10), 0.3)
         active, width, windows = self.windows()
-        popover = [w["kCGWindowBounds"] for w in windows if w["kCGWindowLayer"] == 101]
+        popover = [w["box"] for w in windows if w["owned"] and w["layer"] == 101]
         if not active or len(popover) != 1:
             raise RuntimeError("Menu click did not open the test app")
         box = popover[0]
@@ -89,11 +91,18 @@ JSON.stringify([$.NSWorkspace.sharedWorkspace.frontmostApplication.processIdenti
         self.active()
         self.act(icon, 0.5)
         self.find(r"CLI( \d+)?")
+        _, _, windows = self.windows()
+        normal = [w for w in windows if w["owned"] and w["layer"] == 0]
+        if len(normal) != 1:
+            raise RuntimeError("Cannot identify the VM Workbench")
+        self.workbench_id = normal[0]["id"]
+        self.sidebar_right = self.find("Restore")[0] + 38
 
     def start(self):
         self.process = subprocess.Popen(self.exec + [self.env + f"""
 echo $$ > pid
 exec {self.executable} -AppleLanguages '(en)' -ApplePersistenceIgnoreState YES \
+-NotifyOnUpdates NO -NotifyOnCLIToolUpdates NO -NotifyOnHomebrewUpdates NO \
 -CheckFrequency manual -AutomaticUpdates NO -SUEnableAutomaticChecks NO \
 -SUAutomaticallyUpdate NO -hasCompletedOnboarding YES > /dev/null 2>&1
 """], stdout=subprocess.DEVNULL)
@@ -108,24 +117,60 @@ exec {self.executable} -AppleLanguages '(en)' -ApplePersistenceIgnoreState YES \
         self.search("Trial/Control", "Control")
 
     def stop(self):
-        if self.process and self.process.poll() is None:
-            self.shell(f"""cd {self.root}
+        if self.process is None:
+            return
+        if self.process.poll() is not None:
+            self.process = None
+            raise RuntimeError("VM app exited before quit")
+        guard = f"""cd {self.root}
+test -s pid || exit 0
 p=$(cat pid)
-test "$(ps -p "$p" -o comm=)" = "{self.executable}"
-osascript -l JavaScript -e "ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier($p).terminate"
-""")
-            self.process.wait(timeout=20)
-        self.process = None
+test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
+"""
+        try:
+            self.shell(guard + """osascript -l JavaScript -e "ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier($p).terminate" """)
+            if self.process.wait(timeout=20) != 0:
+                raise RuntimeError("Unexpected VM app exit status")
+        finally:
+            if self.process.poll() is None:
+                # A modal dialog can decline a normal quit. Verify the exact
+                # temporary executable again immediately before stopping it.
+                self.shell(guard + 'kill -KILL "$p"')
+                self.process.wait(timeout=10)
+            self.process = None
+
+    def sidebar(self):
+        words = self.words()
+        active, width, windows = self.windows()
+        if not active:
+            raise RuntimeError("Lost focus while reading Workbench")
+
+        def visible(word):
+            if word["x"] > self.sidebar_right:
+                return False
+            x, y = word["x"] * width / 1280, word["y"] * width / 1280
+            # WindowServer returns front to back. Discard occluded text.
+            for window in windows:
+                box = window["box"]
+                if (box["X"] <= x < box["X"] + box["Width"]
+                        and box["Y"] <= y < box["Y"] + box["Height"]):
+                    return window["owned"] and window["id"] == self.workbench_id
+            return False
+
+        return [w for w in words if visible(w)]
 
     def result(self, query, folder):
         def correct():
-            words = [w["text"] for w in self.words()]
-            if not any(query in word for word in words):
+            words = self.sidebar()
+            if not any(query in w["text"] and abs(w["y"] - self.search_box[1]) < 8 for w in words):
                 return False
+            empty = any(w["text"].startswith("No Results") and query in w["text"] for w in words)
             if not folder:
-                return any(word.startswith("No Results") and query in word for word in words)
-            return ("Leaf" in words and VERSION in words
-                    and any(word.endswith(folder + "/leaf") for word in words))
+                return empty
+            return (not empty and any(w["text"] == "Leaf" for w in words)
+                    and any(path["text"].endswith(folder + "/leaf") and
+                            any(v["text"] == VERSION and 0 < v["y"] - path["y"] < 24 for v in words)
+                            for path in words))
         wait_for("Workbench " + query, correct, 60)
 
     def search(self, query, folder=None):
@@ -140,6 +185,20 @@ osascript -l JavaScript -e "ObjC.import('AppKit'); $.NSRunningApplication.runnin
         self.active()
         self.act(folders, 0.4)
         self.find("Folders to scan")
+        # Keep the query and result visible while Settings is still in
+        # front. Closing Settings would trigger a separate focus refresh.
+        active, width, windows = self.windows()
+        others = [w["box"] for w in windows if w["owned"] and w["layer"] == 0 and w["id"] != self.workbench_id]
+        if not active or len(others) != 1:
+            raise RuntimeError("Cannot place Settings next to Workbench")
+        box = others[0]
+        scale = 1280 / width
+        shift = round(self.sidebar_right + 12 - box["X"] * scale)
+        if shift > 0:
+            x = round((box["X"] + box["Width"] - 90) * scale)
+            y = round((box["Y"] + 17) * scale)
+            self.act({"action": "left_click_drag", "start_coordinate": [x, y],
+                      "coordinate": [x + shift, y], "duration": 0.4}, 0.4)
 
     def cli(self, added):
         output = self.shell(self.env + "./duo list --json")
@@ -177,18 +236,18 @@ osascript -l JavaScript -e "ObjC.import('AppKit'); $.NSRunningApplication.runnin
             self.act(self.find("Add"), 0.4)
         self.find(re.escape(self.folder))
         self.cli(True)
-        self.active()
-        self.act("cmd+w", 0.4)
         if stuck:
-            self.search("Trial/Control", "Control")
-            self.search("Trial/My Tools", "My Tools")
+            if any(w["text"].startswith("No Results") and "Trial/My Tools" in w["text"] for w in self.sidebar()):
+                raise RuntimeError("VM Add failed and Workbench missed the CLI-confirmed copy")
             raise RuntimeError("VM accepted the app but not its enclosing folder")
         self.result("Trial/My Tools", "My Tools")
+        self.active()
+        self.act("cmd+w", 0.4)
         self.search("Tools/Nested")
         self.search("My Tools/luvus")
         self.search("Trial/My Tools", "My Tools")
         self.act("cmd+w", 0.4)
-        if any(w["kCGWindowLayer"] == 0 for w in self.windows()[2]):
+        if any(w["owned"] and w["layer"] == 0 for w in self.windows()[2]):
             raise RuntimeError("VM Workbench did not close")
         self.workbench()
         self.result("Trial/My Tools", "My Tools")
@@ -202,10 +261,11 @@ osascript -l JavaScript -e "ObjC.import('AppKit'); $.NSRunningApplication.runnin
         self.act(self.find("Remove"), 0.4)
         self.find("No extra folders yet.")
         self.cli(False)
+        self.result("Trial/My Tools", None)
         self.active()
         self.act("cmd+w", 0.4)
-        self.result("Trial/My Tools", None)
         self.search("Trial/Control", "Control")
+        self.search("Trial/My Tools")
         self.shell(f'test -x "{self.folder}/leaf"')
         print("PASS VM relaunch and removal with control and fixture intact", flush=True)
 
@@ -215,6 +275,8 @@ if defaults read com.duoupdater.app CustomScanPaths >/dev/null 2>&1; then
     echo 'Use a test VM with no custom scan paths' >&2
     exit 1
 fi""")
+        # Establish a readable screen before launching or sending input.
+        self.words()
         self.root = self.shell("mktemp -d /tmp/DuoScan.XXXXXXXX")
         if not re.fullmatch(r"/tmp/DuoScan\.[A-Za-z0-9]{8}", self.root):
             raise RuntimeError("Invalid VM scratch directory")
@@ -241,8 +303,10 @@ chmod 755 Trial/Control/leaf 'Trial/My Tools/'{{leaf,luvus,Nested/leaf}}
 """)
             self.exercise()
         finally:
-            self.stop()
-            self.shell(f"""
+            try:
+                self.stop()
+            finally:
+                self.shell(f"""
 paths=$(defaults read com.duoupdater.app CustomScanPaths 2>/dev/null || true)
 if [[ "$paths" = "$(/usr/bin/printf '(\\n    \\"{self.folder}\\"\\n)')" || "$paths" = "$(/usr/bin/printf '(\\n)')" ]]; then
     defaults delete com.duoupdater.app CustomScanPaths

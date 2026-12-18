@@ -135,21 +135,30 @@ struct Interface {
             }
         }
         try key(36, flags: [], panel: panel)
-        let button = try waitFor("Picker did not select the intended folder") { () -> AXUIElement? in
-            guard panel.find("AXSheet", { _ in true }) == nil,
-                  panel.find("AXPopUpButton", { $0.string("AXIdentifier") == "where popup" })?
-                    .string("AXValue") == folder.lastPathComponent else { return nil }
-            return panel.find("AXButton") { $0.string("AXIdentifier") == "OKButton" }
+        func selection() throws -> (button: AXUIElement, enabled: Bool) {
+            try waitFor("Cannot read the picker selection and Add state") {
+                guard panel.find("AXSheet", { _ in true }) == nil,
+                      panel.find("AXPopUpButton", { $0.string("AXIdentifier") == "where popup" })?
+                        .string("AXValue") == folder.lastPathComponent,
+                      let button = panel.find("AXButton", { $0.string("AXIdentifier") == "OKButton" }),
+                      let enabled = button.value("AXEnabled") as? Bool else { return nil }
+                return (button, enabled)
+            }
         }
-        if !button.flag("AXEnabled") {
+        var selected = try selection()
+        if !selected.enabled {
             Thread.sleep(forTimeInterval: 0.5)
-            if !button.flag("AXEnabled") {
-                try panel.find("AXButton") { $0.string("AXIdentifier") == "CancelButton" }?.press()
+            selected = try selection()
+            if !selected.enabled {
+                guard let cancel = panel.find("AXButton", { $0.string("AXIdentifier") == "CancelButton" }) else {
+                    throw Failure("No Cancel button on disabled picker")
+                }
+                try cancel.press()
                 try waitFor("Picker did not cancel") { window("open-panel") == nil ? () : nil }
                 return false
             }
         }
-        try button.press()
+        try selected.button.press()
         try waitFor("Settings did not show the selected path") {
             page.find("AXStaticText") { $0.string("AXValue") == folder.path }
         }
@@ -210,6 +219,19 @@ struct Interface {
         window("workbench")?.find("AXStaticText") {
             $0.string("AXHelp") == path && (version == nil || $0.string("AXValue") == version)
         } != nil
+    }
+
+    /// Require the visible CLI tab's filtered count as well as the rows.
+    /// Failure to read the removed row alone is not evidence of removal.
+    func hasCount(_ count: Int, query: String) -> Bool {
+        guard let workbench = window("workbench"),
+              workbench.find("AXTextField", {
+                  $0.string("AXSubrole") == "AXSearchField" && $0.string("AXValue") == query
+              }) != nil,
+              let cli = workbench.find("AXButton", { $0.string("AXHelp") == "CLI" }) else { return false }
+        return ["AXDescription", "AXTitle"].contains { key in
+            cli.string(key).split(whereSeparator: { !$0.isNumber }).map(String.init) == [String(count)]
+        }
     }
 
     func noResults(_ query: String) -> Bool {

@@ -72,21 +72,37 @@ def accept(args, scratch):
         raise RuntimeError("The owner of this personal repository must supervise the run")
     # Start only on a blocked revision. Starting another run on a green
     # revision would leave the required check green until its next rerun.
-    checks = f"repos/{REPO}/commits/{revision}/check-runs?check_name=real-machine&per_page=100"
-    latest = ('.check_runs | map(select(.app.slug == "github-actions" and '
-              f'any(.pull_requests[]; .number == {args.pr}))) | max_by(.id) | [.id, .conclusion]')
+    # GitHub leaves check_run.pull_requests empty for fork branches.
+    # The workflow's run-name includes the PR number even for forks.
+    checks = (f"repos/{REPO}/actions/workflows/real-machine.yml/runs"
+              f"?event=pull_request&head_sha={revision}&per_page=100")
+    latest = (f'.workflow_runs | map(select(.display_title == "Real-machine record for PR #{args.pr}"))'
+              ' | max_by(.run_number) | .id')
 
     def latest_job():
-        return json.loads(output("gh", "api", checks, "--jq", latest))
+        run = output("gh", "api", checks, "--jq", latest)
+        if not run.isdecimal():
+            return None, None
+        return json.loads(output("gh", "api", f"repos/{REPO}/actions/runs/{run}/jobs?filter=latest",
+                                 "--jq", '.jobs | map(select(.name == "real-machine")) | max_by(.id)'
+                                         ' | [.id, .conclusion]'))
 
     job, outcome = latest_job()
     if outcome != "failure":
         raise RuntimeError("Remove old receipts and wait for real-machine to fail before testing")
+    # A PR edit can restore a green check while a rerun is being queued.
+    # A commit status alone cannot invalidate that check. Never start over
+    # on a revision for which valid receipts could already exist.
+    context = f"duo/scan-folders/pr-{args.pr}"
+    history = output("gh", "api", "--paginate", f"repos/{REPO}/commits/{revision}/statuses",
+                     "--jq", f'.[] | select((.context | ascii_downcase) == "{context}") | .state')
+    if "success" in history.splitlines() or history.splitlines()[:1] == ["pending"]:
+        raise RuntimeError("This head already passed or has an active attempt. Use a new revision to start over")
 
     def publish(state, description):
         return output(
             "gh", "api", f"repos/{REPO}/statuses/{revision}", "--jq", ".id",
-            "-f", f"context=duo/scan-folders/pr-{args.pr}", "-f", f"state={state}",
+            "-f", f"context={context}", "-f", f"state={state}",
             "-f", f"description={description}", "-f", f"target_url=https://github.com/{REPO}/pull/{args.pr}"
         )
 
@@ -96,13 +112,13 @@ def accept(args, scratch):
     public = subprocess.check_output(["openssl", "pkey", "-pubout", "-outform", "DER"], input=private)
     attempt = publish("pending", "Mac + VM " + base64.b64encode(public).decode("ascii"))
     try:
-        # Receipts could have been restored between preflight and publishing
-        # pending. Require a fresh blocked job after revoking earlier attempts.
+        # Check that the live required job actually blocks this attempt
+        # before beginning either acceptance lane.
         output("gh", "api", "--silent", "--method", "POST", f"repos/{REPO}/actions/jobs/{job}/rerun")
 
         def blocked():
             current, result = latest_job()
-            return current > job and result == "failure"
+            return current is not None and current > job and result == "failure"
 
         wait_for("a blocked real-machine rerun", blocked, timeout=180, interval=5)
         check_head()

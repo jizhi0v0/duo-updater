@@ -303,8 +303,8 @@ test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
         self.act("cmd+w", 0.4)
         self.search("Trial/Control", "Control")
         self.search("Trial/My Tools")
-        self.shell(f'test -x "{self.folder}/leaf"')
         self.stop()
+        self.shell(f'test -x "{self.folder}/leaf" && printf "leaf {VERSION}\\n" | cmp - "{self.folder}/leaf"')
         if self.paths() != []:
             raise RuntimeError("VM folder returned at quit")
         self.cli(False)

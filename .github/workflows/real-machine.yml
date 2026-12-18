@@ -12,6 +12,7 @@
 # The script reads the description and the file list from the API when it
 # runs, not from the event payload, so a re-run sees the current description.
 name: Real-machine record
+run-name: "Real-machine record for PR #${{ github.event.pull_request.number }}"
 
 on:
   pull_request:

@@ -10,6 +10,7 @@ private let folder = root.appendingPathComponent("My Tools")
 private let selected = folder.appendingPathComponent("leaf")
 private let appChoice = folder.appendingPathComponent("Choice.app")
 private let version = "891.2.3"
+private let banner = Data("leaf \(version)\n".utf8)
 
 private func note(_ text: String) {
     print(text)
@@ -22,8 +23,7 @@ private func prepare() throws {
     for file in [control, selected, folder.appendingPathComponent("Nested/leaf"),
                  folder.appendingPathComponent("luvus")] {
         try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let text = file.lastPathComponent == "luvus" ? "unrelated\n" : "leaf \(version)\n"
-        try Data(text.utf8).write(to: file)
+        try (file.lastPathComponent == "luvus" ? Data("unrelated\n".utf8) : banner).write(to: file)
         try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
     }
     try files.createDirectory(at: appChoice, withIntermediateDirectories: false)
@@ -123,6 +123,15 @@ private func run(_ build: URL) throws -> Bool {
         return ui
     }
 
+    func quit(_ ui: Interface) throws {
+        guard let app = launched, app.processIdentifier == ui.pid else { throw Failure("Wrong test process") }
+        try ui.quit()
+        try waitFor("Quit timed out") { app.isRunning ? nil : () }
+        guard app.terminationReason == .exit, app.terminationStatus == 0 else {
+            throw Failure("Test app exited abnormally during quit")
+        }
+    }
+
     func checkAbsent(_ ui: Interface, _ path: String) throws {
         try ui.search(path)
         try waitFor("Unexpected Workbench match", seconds: 45) { ui.noResults(path) ? () : nil }
@@ -169,8 +178,7 @@ private func run(_ build: URL) throws -> Bool {
         guard try checkPresent(ui) else { throw Failure("Lost custom row after reopening") }
         note("PASS nested and unrelated exclusions, window reopen")
     }
-    try ui.quit()
-    try waitFor("Quit timed out") { launched?.isRunning == false ? () : nil }
+    try quit(ui)
     ui = try start()
     try ui.search(folder.path)
     let cold = try checkPresent(ui)
@@ -178,7 +186,7 @@ private func run(_ build: URL) throws -> Bool {
     // removal. Focusing Workbench again may cause an independent refresh.
     try ui.search(root.path)
     try waitFor("Removal control missing") {
-        ui.hasRow(control.path, version: version) &&
+        ui.hasCount(cold ? 2 : 1, query: root.path) && ui.hasRow(control.path, version: version) &&
         (!cold || ui.hasRow(selected.path, version: version)) ? () : nil
     }
     try ui.remove(folder)
@@ -187,16 +195,18 @@ private func run(_ build: URL) throws -> Bool {
     }
     try checkCLI(build, added: false)
     try waitFor("Removal did not refresh Workbench", seconds: 45) {
-        ui.hasRow(control.path, version: version) && !ui.hasRow(selected.path) ? () : nil
+        ui.hasCount(1, query: root.path) && ui.hasRow(control.path, version: version) &&
+        !ui.hasRow(selected.path) ? () : nil
     }
     try ui.workbench()
     try ui.search(control.path)
     try waitFor("Control disappeared after removal") { ui.hasRow(control.path, version: version) ? () : nil }
     // A transient empty inventory while rescanning is insufficient.
     try checkAbsent(ui, folder.path)
-    guard files.isExecutableFile(atPath: selected.path) else { throw Failure("Remove deleted an executable") }
-    try ui.quit()
-    try waitFor("Final quit timed out") { launched?.isRunning == false ? () : nil }
+    try quit(ui)
+    guard files.isExecutableFile(atPath: selected.path), try Data(contentsOf: selected) == banner else {
+        throw Failure("Remove changed the executable")
+    }
     guard preferences.synchronize(), preferences.stringArray(forKey: key) == original else {
         throw Failure("Folder returned at quit")
     }

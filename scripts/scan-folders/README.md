@@ -28,7 +28,11 @@ posts a pending commit status to that PR head before building, then a success
 or failure status. First remove any earlier receipt lines from the description
 and wait for the required `real-machine` check to fail on this head. After
 registering a new attempt the runner reruns that job and verifies the block
-again before it builds. Run only one attempt at a time.
+again before it builds. Run only one attempt at a time. You can retry a
+failed attempt on this head. After a success, reuse its two receipts or
+push a new revision to test again. An interrupted attempt stuck in pending
+also requires a new revision. Posting a status cannot revoke an already
+green Actions job.
 
 ```sh
 python3 scripts/scan-folders/run.py --pr "$PR" --vm "$VM" --menu-x "$MENU_X"

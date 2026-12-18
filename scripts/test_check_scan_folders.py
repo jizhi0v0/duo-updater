@@ -126,12 +126,22 @@ class WorkbenchObservationTests(unittest.TestCase):
 
 
 class SupervisorTests(unittest.TestCase):
-    def test_failure_revokes_before_build_and_never_publishes_success(self):
+    def setUp(self):
         directory = Path(__file__).parent / "scan-folders"
         with patch.object(sys, "path", [str(directory), *sys.path]):
-            accept = runpy.run_path(str(directory / "run.py"))["accept"]
+            self.accept = runpy.run_path(str(directory / "run.py"))["accept"]
+        self.preflight = ["0", HEAD, "", HEAD, "jizhi0v0", "81", '[10,"failure"]']
+
+    def test_pr_edit_cannot_reopen_a_successful_or_active_attempt(self):
+        for history in ("success\npending", "failure\nsuccess\npending", "pending\nfailure"):
+            answers = iter([*self.preflight, history])
+            with patch.dict(self.accept.__globals__, output=lambda *args: next(answers)):
+                with self.assertRaisesRegex(RuntimeError, "new revision"):
+                    self.accept(SimpleNamespace(pr=PR), None)
+
+    def test_failure_revokes_before_build_and_never_publishes_success(self):
         events = []
-        answers = iter(["0", HEAD, "", HEAD, "jizhi0v0", '[10,"failure"]', "", '[11,"failure"]', HEAD])
+        answers = iter([*self.preflight, "failure\npending", "", "81", '[11,"failure"]', HEAD])
 
         def output(*args):
             if args[:2] == ("gh", "api") and "/statuses/" in args[2]:
@@ -143,9 +153,9 @@ class SupervisorTests(unittest.TestCase):
             events.append("build")
             raise RuntimeError("Build failed")
 
-        with patch.dict(accept.__globals__, output=output, build=broken):
+        with patch.dict(self.accept.__globals__, output=output, build=broken):
             with self.assertRaisesRegex(RuntimeError, "Build failed"):
-                accept(SimpleNamespace(pr=PR), None)
+                self.accept(SimpleNamespace(pr=PR), None)
         self.assertEqual(events, ["state=pending", "build", "state=failure"])
 
 

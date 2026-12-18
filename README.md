@@ -525,6 +525,8 @@ new recognition data. That service won’t receive your filenames, file contents
 hashes or list of installed tools. Recognizing a tool alone won’t authorize
 DuoUpdater to run or update it.
 
+See the [CLI identity roadmap](docs/engine-notes/cli-identity-roadmap.md) for the design, milestones and acceptance criteria.
+
 ## Project layout
 
 - `DuoUpdaterCore/` — Swift Package with the detection engine and install

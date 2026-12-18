@@ -2,6 +2,17 @@
 
 Ceci est la traduction de `CHANGELOG.md`. La version anglaise fait autorité. Les versions non énumérées ici reviennent automatiquement à l’anglais.
 
+## 0.5.49
+
+### Ajouté
+
+- Recherchez les mises à jour de Raycast Agents et de Retty. Vous pouvez aussi consulter les notes de version de Raycast Agents et le mettre à jour en un clic.
+- Mettez à jour les apps Mac compatibles qui utilisent NSH. Si un correctif plus léger est disponible, DuoUpdater peut télécharger uniquement les modifications.
+
+### Modifié
+
+- Le panneau de la barre des menus prend moins de place quand il est vide. Les indications d’état sont plus lisibles avec le contraste renforcé.
+
 ## 0.5.48
 
 ### Ajouté

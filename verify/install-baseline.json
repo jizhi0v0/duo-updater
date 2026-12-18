@@ -122,9 +122,10 @@
     },
     "install:electron:com.sina.stock.desktop:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-18T22:18:02Z",
+      "sweepsSinceComment" : 1
     },
     "install:electron:com.wolai.app:beta" : {
       "consecutiveActionable" : 0,
@@ -1363,24 +1364,24 @@
       "sweepsSinceComment" : 0
     },
     "install:github:nickustinov\/itsypad-macos:stable" : {
-      "consecutiveActionable" : 12,
+      "consecutiveActionable" : 13,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 2539,
       "lastCommentedAt" : "2026-12-14T03:38:29Z",
       "lastSignature" : "identityChanged: Sparkle key none → V6gz",
       "previousSignature" : "identityChanged: Sparkle key none → V6gz",
-      "sweepsSinceComment" : 10
+      "sweepsSinceComment" : 11
     },
     "install:github:nickustinov\/itsytv-macos:stable" : {
-      "consecutiveActionable" : 12,
+      "consecutiveActionable" : 13,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 2540,
       "lastCommentedAt" : "2026-12-14T03:38:31Z",
       "lastSignature" : "identityChanged: Sparkle key none → PyW5",
       "previousSignature" : "identityChanged: Sparkle key none → PyW5",
-      "sweepsSinceComment" : 10
+      "sweepsSinceComment" : 11
     },
     "install:github:nks-hub\/nks-macpad:stable" : {
       "consecutiveActionable" : 0,
@@ -1527,11 +1528,14 @@
       "sweepsSinceComment" : 0
     },
     "install:github:qiudaomao\/Retty:stable" : {
-      "consecutiveActionable" : 1,
+      "consecutiveActionable" : 2,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
+      "issueNumber" : 2614,
+      "lastCommentedAt" : "2026-12-18T22:18:06Z",
       "lastSignature" : "identityChanged: Team none → SGZE33W2XX ",
-      "sweepsSinceComment" : 1
+      "previousSignature" : "identityChanged: Team none → SGZE33W2XX ",
+      "sweepsSinceComment" : 0
     },
     "install:github:ramboxapp\/download:stable" : {
       "consecutiveActionable" : 0,
@@ -2175,9 +2179,10 @@
     },
     "install:sparkle:com.apptorium.SideNotes-paddle:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-18T22:18:02Z",
+      "sweepsSinceComment" : 1
     },
     "install:sparkle:com.aptonic.Dropzone4:stable" : {
       "consecutiveActionable" : 0,
@@ -2267,17 +2272,17 @@
     },
     "install:sparkle:com.colliderli.iina:beta" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 3,
+      "consecutiveInfra" : 4,
       "consecutiveInstallTransient" : 0,
       "infraSince" : "2026-12-18T03:42:28Z",
-      "sweepsSinceComment" : 3
+      "sweepsSinceComment" : 4
     },
     "install:sparkle:com.colliderli.iina:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 3,
+      "consecutiveInfra" : 4,
       "consecutiveInstallTransient" : 0,
       "infraSince" : "2026-12-18T03:42:28Z",
-      "sweepsSinceComment" : 3
+      "sweepsSinceComment" : 4
     },
     "install:sparkle:com.crisp.app:stable" : {
       "consecutiveActionable" : 0,
@@ -2341,15 +2346,17 @@
     },
     "install:sparkle:com.fournova.Tower3:beta" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-18T22:18:02Z",
+      "sweepsSinceComment" : 1
     },
     "install:sparkle:com.fournova.Tower3:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-18T22:18:02Z",
+      "sweepsSinceComment" : 1
     },
     "install:sparkle:com.gifox.gifox2:stable" : {
       "consecutiveActionable" : 0,
@@ -2460,35 +2467,35 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:com.lemonmojo.RoyalTSX.App:stable" : {
-      "consecutiveActionable" : 9,
+      "consecutiveActionable" : 10,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 2547,
       "lastCommentedAt" : "2026-12-15T00:25:20Z",
       "lastSignature" : "install.resolve",
       "previousSignature" : "install.resolve",
-      "sweepsSinceComment" : 9
+      "sweepsSinceComment" : 10
     },
     "install:sparkle:com.literatureandlatte.scapple:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 3,
+      "consecutiveInfra" : 4,
       "consecutiveInstallTransient" : 0,
       "infraSince" : "2026-12-18T03:42:28Z",
-      "sweepsSinceComment" : 3
+      "sweepsSinceComment" : 4
     },
     "install:sparkle:com.literatureandlatte.scapple:stable:legacy-dsa" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 3,
+      "consecutiveInfra" : 4,
       "consecutiveInstallTransient" : 0,
       "infraSince" : "2026-12-18T03:42:28Z",
-      "sweepsSinceComment" : 3
+      "sweepsSinceComment" : 4
     },
     "install:sparkle:com.literatureandlatte.scapple:stable:legacy-feed" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 3,
+      "consecutiveInfra" : 4,
       "consecutiveInstallTransient" : 0,
       "infraSince" : "2026-12-18T03:42:28Z",
-      "sweepsSinceComment" : 3
+      "sweepsSinceComment" : 4
     },
     "install:sparkle:com.loon.Loon:stable" : {
       "consecutiveActionable" : 0,
@@ -2540,19 +2547,21 @@
     },
     "install:sparkle:com.macpaw.zh.CleanMyMac4:stable" : {
       "consecutiveActionable" : 3,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
+      "infraSince" : "2026-12-18T22:18:02Z",
       "issueNumber" : 2585,
       "lastCommentedAt" : "2026-12-17T22:56:57Z",
       "lastSignature" : "sparkleArchiveSignatureChanged: the arch",
       "previousSignature" : "sparkleArchiveSignatureChanged: the arch",
-      "sweepsSinceComment" : 3
+      "sweepsSinceComment" : 4
     },
     "install:sparkle:com.macpaw.zh.CleanMyMac4:stable:legacy-no-key" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-18T22:18:02Z",
+      "sweepsSinceComment" : 1
     },
     "install:sparkle:com.masonchen.Tactile:stable" : {
       "consecutiveActionable" : 0,
@@ -2610,10 +2619,10 @@
     },
     "install:sparkle:com.panic.Transmit:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 3,
+      "consecutiveInfra" : 4,
       "consecutiveInstallTransient" : 0,
       "infraSince" : "2026-12-18T03:42:28Z",
-      "sweepsSinceComment" : 3
+      "sweepsSinceComment" : 4
     },
     "install:sparkle:com.pantafive.stenografista:stable" : {
       "consecutiveActionable" : 0,
@@ -2772,14 +2781,14 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:com.supercmd.SuperCmd.beta:beta" : {
-      "consecutiveActionable" : 14,
+      "consecutiveActionable" : 15,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 2457,
       "lastCommentedAt" : "2026-12-18T12:37:09Z",
       "lastSignature" : "install.download",
       "previousSignature" : "install.download",
-      "sweepsSinceComment" : 1
+      "sweepsSinceComment" : 2
     },
     "install:sparkle:com.supercmd.SuperCmd:stable" : {
       "consecutiveActionable" : 0,
@@ -3023,22 +3032,24 @@
     },
     "install:sparkle:io.getpurge.app:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-18T22:18:02Z",
+      "sweepsSinceComment" : 1
     },
     "install:sparkle:io.getpurge.app:stable:legacy-no-key" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-18T22:18:02Z",
+      "sweepsSinceComment" : 1
     },
     "install:sparkle:io.github.fzlzjerry.ohmyshot:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 3,
+      "consecutiveInfra" : 4,
       "consecutiveInstallTransient" : 0,
       "infraSince" : "2026-12-18T03:42:28Z",
-      "sweepsSinceComment" : 3
+      "sweepsSinceComment" : 4
     },
     "install:sparkle:io.github.gitemre.devicehubpro:stable" : {
       "consecutiveActionable" : 0,
@@ -3323,14 +3334,14 @@
       "sweepsSinceComment" : 0
     },
     "install:vendor:app.getmoshi.desktop.tauri:stable" : {
-      "consecutiveActionable" : 75,
+      "consecutiveActionable" : 76,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "issueNumber" : 1167,
       "lastCommentedAt" : "2026-12-14T03:38:32Z",
       "lastSignature" : "inventoryEntryMissing: a previously trac",
       "previousSignature" : "inventoryEntryMissing: a previously trac",
-      "sweepsSinceComment" : 10
+      "sweepsSinceComment" : 11
     },
     "install:vendor:app.getmoshi.desktop:stable" : {
       "consecutiveActionable" : 0,
@@ -3897,9 +3908,10 @@
     },
     "install:vendor:com.macpaw.CleanMyMac5:stable" : {
       "consecutiveActionable" : 0,
-      "consecutiveInfra" : 0,
+      "consecutiveInfra" : 1,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "infraSince" : "2026-12-18T22:18:02Z",
+      "sweepsSinceComment" : 1
     },
     "install:vendor:com.macpaw.site.Gemini2:stable" : {
       "consecutiveActionable" : 0,
@@ -4977,5 +4989,5 @@
     }
   },
   "schemaVersion" : 1,
-  "updatedAt" : "2026-12-18T17:54:45Z"
+  "updatedAt" : "2026-12-18T22:18:06Z"
 }

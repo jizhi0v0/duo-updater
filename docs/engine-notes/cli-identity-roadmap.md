@@ -2,6 +2,10 @@
 
 2026-12-18 确立。面向 macOS 本机和通过 SSH 管理的 Linux 主机。本文是两端共用的开发基线，M1–M5 均待实施。现有系统包查询、远端授权和发布条件见 [Linux Remote 计划](linux-readonly-cli-plan.md)。
 
+## 开发入口
+
+从 [feature/cli-identity](https://github.com/jizhi0v0/duo-updater/tree/feature/cli-identity) 分支的 [M1 起点](https://github.com/jizhi0v0/duo-updater/blob/feature/cli-identity/docs/engine-notes/cli-identity-roadmap.md#从-m1-开始) 继续开发。主线保留 Linux CLI 0.5.0 的 APT 和 DNF5 查询。以下 Linux 指纹识别基线和 schema 3 均属于开发分支，尚未随 App 发布。
+
 ## 里程碑与进度
 
 先让离线识别和历史管理独立可用。M1 → M2 → M3 → M4 按顺序验收。M5 在 M1 定义数据接口后可独立推进，前四阶段不依赖在线服务。
@@ -38,7 +42,7 @@
 
 以下是 2026-12-18 对 [纯内置版本](https://github.com/jizhi0v0/duo-updater/pull/2587) 的一次性核对，数量仅对应当时的 r4。下文第三节起描述目标设计。
 
-| 项目 | 当前实现 |
+| 项目 | 开发分支基线 |
 |---|---|
 | macOS | fx 按约定路径、用户指定路径和授权目录中的命令名发现，验证产品专属签名，排除 App 内部副本，受隔离限制时不执行版本查询 |
 | Linux | 0.6.0 仅 x86_64、aarch64 支持 schema 3 手动指纹清单 |
@@ -50,14 +54,14 @@
 
 主要源码依据：
 
-- [FxInstall.swift](../../DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/FxInstall.swift)
-- [CLIScanFolders.swift](../../DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/CLIScanFolders.swift)
-- [fingerprints.rs](../../LinuxCLI/src/fingerprints.rs)
-- [BundledFingerprintIndex.swift](../../DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/BundledFingerprintIndex.swift)
-- [RemoteLinuxClient.swift](../../DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/RemoteLinuxClient.swift)
-- [RemoteLinuxWorkbench.swift](../../App/Sources/RemoteLinuxWorkbench.swift)
+- [FxInstall.swift](https://github.com/jizhi0v0/duo-updater/blob/66048a62d7a3bd504aeb2b6b278d96c668d3a73e/DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/FxInstall.swift)
+- [CLIScanFolders.swift](https://github.com/jizhi0v0/duo-updater/blob/66048a62d7a3bd504aeb2b6b278d96c668d3a73e/DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/CLIScanFolders.swift)
+- [fingerprints.rs](https://github.com/jizhi0v0/duo-updater/blob/66048a62d7a3bd504aeb2b6b278d96c668d3a73e/LinuxCLI/src/fingerprints.rs)
+- [BundledFingerprintIndex.swift](https://github.com/jizhi0v0/duo-updater/blob/66048a62d7a3bd504aeb2b6b278d96c668d3a73e/DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/BundledFingerprintIndex.swift)
+- [RemoteLinuxClient.swift](https://github.com/jizhi0v0/duo-updater/blob/66048a62d7a3bd504aeb2b6b278d96c668d3a73e/DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/RemoteLinuxClient.swift)
+- [RemoteLinuxWorkbench.swift](https://github.com/jizhi0v0/duo-updater/blob/66048a62d7a3bd504aeb2b6b278d96c668d3a73e/App/Sources/RemoteLinuxWorkbench.swift)
 
-当前 Linux 的 `entryID` 由设备号、inode 和文件 SHA-256 共同计算。原地修改会改变 ID，改名则可能完全不可见。未命中还可能包含无读取权限的文件。
+开发分支 Linux 的 `entryID` 由设备号、inode 和文件 SHA-256 共同计算。原地修改会改变 ID，改名则可能完全不可见。未命中还可能包含无读取权限的文件。
 
 因此，**schema 3 可以证明某个发布物本次命中，无法可靠证明旧实例已经消失。** 即使连续多次扫描成功且未再命中，也不能据此启动卸载计时。
 

@@ -21,8 +21,7 @@ def run(*args, success=True):
 
 
 caps = json.loads(run("/duo", "capabilities", "--json"))
-assert [s["id"] for s in caps["directory"]["sources"]] == ["dnf5", "fingerprints"]
-assert caps["backend"] == "dnf5" and caps["fingerprintIndexStdin"] is True
+assert [s["id"] for s in caps["directory"]["sources"]] == ["dnf5"]
 assert caps["operations"] == {} and not caps["queryCache"]
 for flag, scope in [([], "--installed"), (["--manual-only"], "--userinstalled")]:
     expected = run("dnf5", "--no-plugins", "-q", "-C", "repoquery", scope,
@@ -66,6 +65,6 @@ subprocess.run([
         check_rejected
         PATH=/nonexistent /duo capabilities --json >/tmp/empty
         grep -q '"backend":"none"' /tmp/empty
-        grep -q '"id":"fingerprints"' /tmp/empty
+        grep -q '"sources":\\[\\]' /tmp/empty
     """
 ], check=True, timeout=90)

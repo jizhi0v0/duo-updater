@@ -831,6 +831,11 @@ public struct UpdateChecker: Sendable {
     public static func evaluate(
         installed: InstalledApp, remote: RemoteVersion
     ) -> UpdateStatus {
+        if remote.sourceName == NSHUpdateSource.sourceName {
+            guard let raw = remote.shortVersion, let offered = NSHVersion(raw),
+                  let local = installed.shortVersion, let current = NSHVersion(local) else { return .unknown }
+            return offered > current ? .updateAvailable(latest: raw) : .upToDate
+        }
         if let version = remote.noOfferForInstalledVersion {
             return installed.shortVersion == version ? .upToDate : .unknown
         }

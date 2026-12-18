@@ -4244,7 +4244,7 @@ final class AppListModel {
         // A MyGo app is checked against its developer's own update signature
         // (`InstallTrust.myGoSignatureOnly`), not a GitHub hash, and is not behind
         // the setting: its own words, and never the "turned off" state.
-        if result.remote?.installTrust == .myGoSignatureOnly {
+        if result.remote?.installTrust == .myGoSignatureOnly || result.remote?.installTrust == .nshSignatureOnly {
             switch UpdatePolicy.digestOnlyOffer(result, settings: policySettings) {
             case nil, .turnedOff?:
                 return nil
@@ -10161,7 +10161,7 @@ final class AppListModel {
         guard !requiresInstaller(result) else { return false }
         guard appManagementStatus == .granted else { return false }
         switch result.remote?.sourceName {
-        case "Sparkle", "Vendor", "GitHub", "Electron", MyGoUpdateSource.sourceName:
+        case "Sparkle", "Vendor", "GitHub", "Electron", MyGoUpdateSource.sourceName, NSHUpdateSource.sourceName:
             return true
         default:
             return false

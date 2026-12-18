@@ -151,7 +151,8 @@ public actor VendorInstaller {
         guard let remote = result.remote,
               remote.sourceName == "Vendor" || remote.sourceName == "GitHub"
                 || remote.sourceName == "Electron"
-                || remote.sourceName == MyGoUpdateSource.sourceName else {
+                || remote.sourceName == MyGoUpdateSource.sourceName
+                || remote.sourceName == NSHUpdateSource.sourceName else {
             throw InstallError.notVendorUpdate
         }
         guard let downloadURL = remote.downloadURL else {
@@ -179,7 +180,7 @@ public actor VendorInstaller {
         // to verify or unpack (`LocalStashFailure`): the same file would be picked
         // again until the app's own updater replaced it.
         let digestOnly = remote.installTrust == .publishedDigestOnly
-        let stash = digestOnly || !useLocalStash
+        let stash = digestOnly || remote.sourceName == NSHUpdateSource.sourceName || !useLocalStash
             ? nil : await SelfUpdaterStash.resolve(
                 for: result, population: population, cachesDirectory: stashCachesDirectory,
                 applicationSupportDirectory: stashApplicationSupportDirectory)
@@ -259,6 +260,11 @@ public actor VendorInstaller {
                             patch?.url ?? downloadURL, headers: remote.downloadHeaders)
                     }
                 }
+            } catch Downloader.DownloadError.httpStatus(let code)
+                where patch?.format == .nsh && (code == 404 || code == 410) {
+                // NSH publishes the optional patch separately from the full release.
+                throw DeltaRouteFailure(
+                    underlying: Downloader.DownloadError.httpStatus(code), bytesSpent: bytesDownloaded)
             } catch InstallError.htmlInsteadOfArchive where patch != nil {
                 // Only this content failure earns a full-archive fallback.
                 // Cancellation, transport and trust failures retain their type.
@@ -384,14 +390,39 @@ public actor VendorInstaller {
         // origin, so it runs before anything is extracted — and only if the user
         // still allows this route now. See `InstallTrust.publishedDigestOnly`.
         var trust: SignatureVerifier.ArtifactTrust = .developerID
-        if remote.installTrust == .publishedDigestOnly {
-            guard digestOnlyAllowed else { throw InstallError.digestOnlyNotAllowed }
-            guard download.localStash == nil, download.appliedPatch == nil else {
+        if remote.sourceName == NSHUpdateSource.sourceName {
+            let file = download.archiveURL
+            if let patch = download.appliedPatch {
+                guard patch.format == .nsh, patch.nshHashes != nil, patch.size != nil,
+                      patch.nshHashes == remote.nshArchive?.deltaHashes,
+                      patch == DeltaApplier.patch(for: result.app, in: remote),
+                      patch.toVersion == remote.shortVersion else { throw InstallError.checksumMismatch }
+            }
+            guard download.localStash == nil,
+                  let offer = remote.nshArchive, offer.digest == remote.expectedSHA256,
+                  offer.version == remote.shortVersion, let size = download.appliedPatch?.size ?? remote.downloadSize,
+                  try await offCooperativePool({
+                      let actual = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                      let installed = NSHUpdateSource.Config.read(result.app)
+                      // Canonically equivalent Unicode strings can be distinct HTTP paths.
+                      return actual.map { Int64($0) } == size
+                          && installed == offer.config && installed?.feed == offer.config.feed
+                  }) else { throw InstallError.checksumMismatch }
+        }
+        if remote.installTrust == .publishedDigestOnly || remote.installTrust == .nshSignatureOnly {
+            if remote.installTrust == .nshSignatureOnly {
+                guard remote.sourceName == NSHUpdateSource.sourceName,
+                      remote.nshArchive?.config.publicKey != nil else { throw InstallError.checksumMismatch }
+            } else if !digestOnlyAllowed {
+                throw InstallError.digestOnlyNotAllowed
+            }
+            guard download.localStash == nil,
+                  download.appliedPatch == nil || remote.installTrust == .nshSignatureOnly else {
                 throw InstallError.digestOnlyNeedsTheAsset
             }
             onStage(.verifyingSignature)
             let archive = download.archiveURL
-            let expected = remote.expectedSHA256
+            let expected = download.appliedPatch?.nshHashes?.patch ?? remote.expectedSHA256
             let proof = try await offCooperativePool {
                 try SignatureVerifier.verifyPublishedDigest(of: archive, expected: expected)
             }

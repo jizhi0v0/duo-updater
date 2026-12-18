@@ -138,6 +138,7 @@ public struct DeltaPatch: Sendable, Hashable {
     /// the installed `CFBundleVersion`, which is what Sparkle cut the patch
     /// against; a marketing-version match would be wrong on any app whose two
     /// numbers differ.
+    /// NSH uses the packaged SemVer instead, independently of CFBundleVersion.
     public let fromBuild: String
     public let url: URL
     /// `length` — patch size in bytes, when declared.
@@ -154,6 +155,7 @@ public struct DeltaPatch: Sendable, Hashable {
     /// Which tool can read the patch. Decides how `DeltaApplier` applies it and
     /// whether this build can at all (Sparkle's needs the bundled `BinaryDelta`).
     public let format: DeltaFormat
+    var nshHashes: NSHDelta.Hashes?
     /// The version the patch builds, for formats that state it inside the patch
     /// (MyGo's index does): applying refuses a patch that builds anything else.
     /// Nil for Sparkle, whose `BinaryDelta` checks the result's hash itself.
@@ -195,6 +197,8 @@ public enum DeltaFormat: String, Sendable, Hashable {
     /// MyGo's `mygo delta 1` (`github.com/egoist/mygo`, `internal/update/delta.go`),
     /// applied natively by `MyGoDelta`.
     case myGo
+    /// NSH zstd prefix patch from a canonical tar to the new release tar.
+    case nsh
 }
 
 /// What a downloaded build's trust rests on, as declared by the rule that
@@ -223,6 +227,8 @@ public enum InstallTrust: Sendable, Hashable, CaseIterable {
     /// (and as for a Sparkle app without a Team ID, `SparkleInstaller`'s key-only
     /// route). Followed by the same ad-hoc identity gates as `publishedDigestOnly`.
     case myGoSignatureOnly
+    /// Ad-hoc NSH bundle. Its packaged key authenticated the manifest's archive digest.
+    case nshSignatureOnly
 }
 
 /// What a single update source reports as the newest available release.
@@ -377,6 +383,7 @@ public struct RemoteVersion: Sendable, Hashable {
     /// before unpacking, ON TOP of the Team-ID gate, and a nil `signature` inside
     /// is refused: a stated key means every archive is signed.
     public let myGoSignature: MyGoSignature?
+    var nshArchive: NSHUpdateSource.Archive?
 
     /// Path inside the unpacked download of a second archive holding the real
     /// app, for vendors who ship an installer stub. See

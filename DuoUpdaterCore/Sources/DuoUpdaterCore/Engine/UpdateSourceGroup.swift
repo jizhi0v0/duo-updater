@@ -63,7 +63,7 @@ public enum UpdateSourceGroup: String, CaseIterable, Sendable, Identifiable {
         switch sourceName {
         case "Sparkle": self = .sparkle
         case "GitHub": self = .gitHub
-        case "Electron", MyGoUpdateSource.sourceName: self = .appFeed
+        case "Electron", MyGoUpdateSource.sourceName, NSHUpdateSource.sourceName: self = .appFeed
         case "Vendor": self = .vendor
         case "Homebrew": self = .homebrew
         case "App Store": self = .appStore

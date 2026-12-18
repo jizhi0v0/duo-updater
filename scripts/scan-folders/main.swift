@@ -138,8 +138,8 @@ private func run(_ build: URL) throws -> Bool {
 
     func checkPresent(_ ui: Interface) throws -> Bool {
         do {
-            try waitFor("Custom CLI row missing", seconds: 45) {
-                ui.hasRow(selected.path, version: version) ? () : nil
+            try waitFor("Expected one matching custom CLI row", seconds: 45) {
+                ui.hasCount(1, query: folder.path) && ui.hasRow(selected.path, version: version) ? () : nil
             }
             note("PASS Workbench exact path and version")
             return true

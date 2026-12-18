@@ -18,6 +18,7 @@ OWNERS = {
     "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/CLIScanFolders.swift",
     ".github/workflows/real-machine.yml",
     "scripts/check_scan_folders.py",
+    "scripts/test_check_scan_folders.py",
 }
 PREFIX = "<!-- duo-scan-folders-v1 "
 # Both lanes must be from one run of the same signed app and CLI. The protocol

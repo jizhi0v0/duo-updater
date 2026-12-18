@@ -98,6 +98,7 @@ class ScanFoldersTests(unittest.TestCase):
         self.assertFalse(check(DISCOVERY))
         self.assertFalse(check("docs/new name", old=DISCOVERY))
         self.assertFalse(check("scripts/scan-folders/main.swift"))
+        self.assertFalse(check("scripts/test_check_scan_folders.py"))
         self.assertFalse(check(".github/workflows/real-machine.yml"))
         self.assertTrue(check("README.md", count=3000, returned=3000))
         self.assertFalse(check("README.md", count=3001, returned=3000))
@@ -106,6 +107,24 @@ class ScanFoldersTests(unittest.TestCase):
 
 
 class WorkbenchObservationTests(unittest.TestCase):
+    def test_live_custom_result_rejects_duplicates_and_stale_versions(self):
+        guest = runpy.run_path(str(Path(__file__).parent / "scan-folders/vm.py"))["Guest"]("test", 0)
+        guest.version = "891.12345678.3"
+        guest.search_box, guest.cli_button = (50, 118), (80, 89)
+
+        def matches(count, version):
+            visible = [("Trial/My Tools", 118), ("Leaf", 188), ("…/My Tools/leaf", 215),
+                       (version, 227), (count, 78)]
+            guest.sidebar = lambda: [{"text": text, "x": 85, "y": y} for text, y in visible]
+            observed = []
+            with patch.dict(guest.result.__globals__, wait_for=lambda _, check, seconds: observed.append(check())):
+                guest.result("Trial/My Tools", "My Tools")
+            return observed
+
+        self.assertEqual(matches("1", guest.version), [True])
+        self.assertEqual(matches("2", guest.version), [False])
+        self.assertEqual(matches("1", "891.2.3"), [False])
+
     def test_dead_client_does_not_skip_guest_shutdown(self):
         guest = runpy.run_path(str(Path(__file__).parent / "scan-folders/vm.py"))["Guest"]("test", 0)
         guest.root, guest.executable = "/tmp/fixture", "/tmp/fixture/TestApp"

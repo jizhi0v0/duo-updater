@@ -194,15 +194,15 @@ exit 1
 
             if empty or not any(w["text"] == "Leaf" for w in words) or not row(folder):
                 return False
-            if custom is None:
-                return True
-            # Require positive evidence of the filtered count. OCR missing
-            # a stale path must not look like removal.
+            # Single-copy searches must not match a duplicate. A missing
+            # OCR path must not make a stale row look like removal either.
             count = "2" if custom else "1"
             if not any(w["text"] in (count, "CLI " + count)
                        and abs(w["x"] - self.cli_button[0]) < 30
                        and abs(w["y"] - self.cli_button[1]) < 23 for w in words):
                 return False
+            if custom is None:
+                return True
             if custom:
                 return row("My Tools")
             return not any(w["text"].endswith("My Tools/leaf") for w in words)

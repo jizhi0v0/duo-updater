@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import tempfile
 
@@ -141,6 +142,25 @@ def accept(args, scratch):
     publish("success", "Passed Mac + VM attempt " + attempt)
 
 
+def run_mac(driver, release):
+    # The fixture uses the app's real preference domain. Let the bounded
+    # Swift driver restore it before reporting cancellation to the caller.
+    interrupted = False
+
+    def cancel(signum, frame):
+        nonlocal interrupted
+        interrupted = True
+
+    previous = {sig: signal.signal(sig, cancel) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        subprocess.run([driver, release], start_new_session=True, check=True)
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+    if interrupted:
+        raise KeyboardInterrupt
+
+
 def exercise(args, scratch, revision, run, check_head, private):
     print("Building", revision, flush=True)
     release = build(scratch, revision)
@@ -151,9 +171,7 @@ def exercise(args, scratch, revision, run, check_head, private):
     for lane in ("mac", "vm"):
         check_head()
         if lane == "mac":
-            # The driver bounds its own waits and restores the real preference
-            # on failure. A forced outer timeout would bypass its defers.
-            subprocess.run([driver, release], check=True)
+            run_mac(driver, release)
         else:
             Guest(args.vm, args.menu_x).run(release, app, cli)
         if hashes(release) != (app, cli):

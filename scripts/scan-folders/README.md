@@ -44,7 +44,8 @@ and a temporary entry in the real Settings preference. Workbench still
 checks for updates on first open. This can change the last check time,
 caches and notification history, and can send update notifications.
 The runner disables automatic installation for its own process. Leave the
-controls alone until it exits.
+controls alone until it exits. If interrupted during the physical Mac
+lane, the supervisor waits for the driver to clean up and rejects the run.
 Both lanes require the default-location control, the
 actual folder picker, CLI inventory, Workbench search, exclusions, window
 reopen, process restart and removal with the executable left intact. The

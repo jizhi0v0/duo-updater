@@ -353,10 +353,12 @@ osascript -l JavaScript <<'JS'
 ObjC.import('Foundation')
 const prefs = $.NSUserDefaults.alloc.initWithSuiteName('com.duoupdater.app')
 const key = 'CustomScanPaths'
-const paths = ObjC.deepUnwrap(prefs.arrayForKey(key)) || []
+const current = ObjC.deepUnwrap(prefs.objectForKey(key))
+if (current != null && !Array.isArray(current)) throw Error('Unexpected scan folder preference')
+const paths = current || []
 const remaining = paths.filter(path => path !== '{self.folder}')
 if (!remaining.length && {str(self.prior is None).lower()}) prefs.removeObjectForKey(key)
-else if (remaining.length !== paths.length) prefs.setObjectForKey($(remaining), key)
+else if (current == null || remaining.length !== paths.length) prefs.setObjectForKey($(remaining), key)
 if (!prefs.synchronize) throw Error('Could not restore the scan folder preference')
 JS
 """)

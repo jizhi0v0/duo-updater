@@ -5,6 +5,7 @@ import base64
 import json
 from pathlib import Path
 import runpy
+import signal
 import subprocess
 import sys
 import tempfile
@@ -179,6 +180,22 @@ class WorkbenchObservationTests(unittest.TestCase):
 
 
 class SupervisorTests(unittest.TestCase):
+    def test_interrupt_waits_for_cleanup_and_cannot_sign(self):
+        run_mac = self.accept.__globals__["run_mac"]
+        cleaned = []
+        prior = signal.getsignal(signal.SIGINT)
+
+        def driver(command, *, start_new_session, check):
+            self.assertTrue(start_new_session)
+            signal.raise_signal(signal.SIGINT)
+            cleaned.append(True)
+
+        with patch.object(subprocess, "run", side_effect=driver):
+            with self.assertRaises(KeyboardInterrupt):
+                run_mac("fixture", "release")
+        self.assertEqual(cleaned, [True])
+        self.assertIs(signal.getsignal(signal.SIGINT), prior)
+
     def setUp(self):
         directory = Path(__file__).parent / "scan-folders"
         with patch.object(sys, "path", [str(directory), *sys.path]):

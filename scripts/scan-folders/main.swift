@@ -100,8 +100,10 @@ private func run(_ build: URL) throws -> Bool {
             let rest = paths.filter { $0 != folder.path }
             if prior == nil && rest.isEmpty { preferences.removeObject(forKey: key) }
             else if paths != rest { preferences.set(rest, forKey: key) }
-            if !preferences.synchronize() { note("ERROR Could not flush scan folder cleanup") }
+        } else if let prior, preferences.object(forKey: key) == nil {
+            preferences.set(prior, forKey: key)
         }
+        if !preferences.synchronize() { note("ERROR Could not flush scan folder cleanup") }
     }
 
     func start() throws -> Interface {

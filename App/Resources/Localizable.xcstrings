@@ -1,66 +1,66 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Remote Linux is in beta. It lists manually installed APT and DNF5 packages and checks for updates over SSH. It never installs or upgrades system packages.\n\nOn supported hosts, a manual refresh also matches files in ~/.local/bin against the public release catalog. Your Mac downloads the catalog. Filenames and unmatched hashes stay on the host.\n\nAfter confirmation, Duo CLI is copied to the SSH account at ~/.local/share/duo/builds/<SHA-256>/duo. To uninstall, choose Remove Host and select the verified CLI, or delete only the corresponding duo file on the host. Use a non-root account when possible.": {
+    "Remote Linux is in beta. It lists manually installed APT and DNF5 packages and checks for updates over SSH. It never installs or upgrades system packages.\n\nOn supported hosts, a manual refresh also matches files in ~/.local/bin against the release catalog included with Duo Updater. Filenames and unmatched hashes stay on the host.\n\nAfter confirmation, Duo CLI is copied to the SSH account at ~/.local/share/duo/builds/<SHA-256>/duo. To uninstall, choose Remove Host and select the verified CLI, or delete only the corresponding duo file on the host. Use a non-root account when possible.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux ist in der Betaphase. Es listet manuell installierte APT- und DNF5-Pakete per SSH auf, sucht nach Updates und installiert oder aktualisiert keine Systempakete.\n\nAuf unterstützten Hosts gleicht eine manuelle Aktualisierung auch Dateien in ~/.local/bin mit dem öffentlichen Versionskatalog ab. Dein Mac lädt den Katalog. Dateinamen und nicht erkannte Hashwerte bleiben auf dem Host.\n\nNach Bestätigung wird Duo CLI im SSH-Konto unter ~/.local/share/duo/builds/<SHA-256>/duo gespeichert. Wähle beim Entfernen des Hosts die geprüfte CLI aus oder lösche nur die entsprechende duo-Datei auf dem Host. Nutze möglichst ein Konto ohne Root-Rechte."
+            "value": "Remote Linux ist in der Betaphase. Es listet manuell installierte APT- und DNF5-Pakete per SSH auf, sucht nach Updates und installiert oder aktualisiert keine Systempakete.\n\nAuf unterstützten Hosts gleicht eine manuelle Aktualisierung auch Dateien in ~/.local/bin mit dem in Duo Updater enthaltenen Versionskatalog ab. Dateinamen und nicht erkannte Hashwerte bleiben auf dem Host.\n\nNach Bestätigung wird Duo CLI im SSH-Konto unter ~/.local/share/duo/builds/<SHA-256>/duo gespeichert. Wähle beim Entfernen des Hosts die geprüfte CLI aus oder lösche nur die entsprechende duo-Datei auf dem Host. Nutze möglichst ein Konto ohne Root-Rechte."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux está en beta. Muestra los paquetes APT y DNF5 instalados manualmente y busca actualizaciones por SSH. No instala ni actualiza paquetes del sistema.\n\nEn equipos compatibles, una actualización manual también compara los archivos de ~/.local/bin con el catálogo público de versiones. El Mac descarga el catálogo. Los nombres de archivo y los hashes sin coincidencia permanecen en el equipo remoto.\n\nTras confirmar, Duo CLI se copia en ~/.local/share/duo/builds/<SHA-256>/duo en la cuenta SSH. Al eliminar el equipo, selecciona la CLI verificada o borra solo el archivo duo correspondiente del equipo. Si es posible, usa una cuenta sin privilegios de root."
+            "value": "Remote Linux está en beta. Muestra los paquetes APT y DNF5 instalados manualmente y busca actualizaciones por SSH. No instala ni actualiza paquetes del sistema.\n\nEn equipos compatibles, una actualización manual también compara los archivos de ~/.local/bin con el catálogo de versiones incluido en Duo Updater. Los nombres de archivo y los hashes sin coincidencia permanecen en el equipo remoto.\n\nTras confirmar, Duo CLI se copia en ~/.local/share/duo/builds/<SHA-256>/duo en la cuenta SSH. Al eliminar el equipo, selecciona la CLI verificada o borra solo el archivo duo correspondiente del equipo. Si es posible, usa una cuenta sin privilegios de root."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux est en bêta. Les paquets APT et DNF5 installés manuellement sont répertoriés et leurs mises à jour sont recherchées via SSH. Aucun paquet système n’est installé ni mis à jour.\n\nSur les hôtes compatibles, une actualisation manuelle compare aussi les fichiers de ~/.local/bin au catalogue public des versions. Le Mac télécharge le catalogue. Les noms de fichiers et les empreintes sans correspondance restent sur l’hôte.\n\nAprès confirmation, Duo CLI est copié dans ~/.local/share/duo/builds/<SHA-256>/duo sur le compte SSH. Pour le désinstaller, sélectionnez la CLI vérifiée lors du retrait de l’hôte ou supprimez uniquement le fichier duo correspondant sur l’hôte. Évitez si possible le compte root."
+            "value": "Remote Linux est en bêta. Les paquets APT et DNF5 installés manuellement sont répertoriés et leurs mises à jour sont recherchées via SSH. Aucun paquet système n’est installé ni mis à jour.\n\nSur les hôtes compatibles, une actualisation manuelle compare aussi les fichiers de ~/.local/bin au catalogue des versions inclus dans Duo Updater. Les noms de fichiers et les empreintes sans correspondance restent sur l’hôte.\n\nAprès confirmation, Duo CLI est copié dans ~/.local/share/duo/builds/<SHA-256>/duo sur le compte SSH. Pour le désinstaller, sélectionnez la CLI vérifiée lors du retrait de l’hôte ou supprimez uniquement le fichier duo correspondant sur l’hôte. Évitez si possible le compte root."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux è in beta. Elenca i pacchetti APT e DNF5 installati manualmente e verifica gli aggiornamenti tramite SSH, senza installare o aggiornare pacchetti di sistema.\n\nSugli host compatibili, l’aggiornamento manuale confronta anche i file in ~/.local/bin con il catalogo pubblico delle versioni. Il Mac scarica il catalogo. I nomi dei file e gli hash senza corrispondenza restano sull’host.\n\nDopo la conferma, Duo CLI viene copiato in ~/.local/share/duo/builds/<SHA-256>/duo nell’account SSH. Per disinstallarlo, seleziona la CLI verificata quando rimuovi l’host o elimina solo il relativo file duo sull’host. Se possibile, usa un account non root."
+            "value": "Remote Linux è in beta. Elenca i pacchetti APT e DNF5 installati manualmente e verifica gli aggiornamenti tramite SSH, senza installare o aggiornare pacchetti di sistema.\n\nSugli host compatibili, l’aggiornamento manuale confronta anche i file in ~/.local/bin con il catalogo delle versioni incluso in Duo Updater. I nomi dei file e gli hash senza corrispondenza restano sull’host.\n\nDopo la conferma, Duo CLI viene copiato in ~/.local/share/duo/builds/<SHA-256>/duo nell’account SSH. Per disinstallarlo, seleziona la CLI verificata quando rimuovi l’host o elimina solo il relativo file duo sull’host. Se possibile, usa un account non root."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux はベータ版です。SSH 経由で手動インストールした APT と DNF5 パッケージを一覧表示し、更新を確認します。システムパッケージのインストールや更新は行いません。\n\n対応ホストでは、手動更新時に ~/.local/bin 内のファイルも公開リリースのカタログと照合します。カタログは Mac がダウンロードします。ファイル名と一致しなかったハッシュはホストに残ります。\n\n確認後、SSH アカウントの ~/.local/share/duo/builds/<SHA-256>/duo に Duo CLI をコピーします。ホストを削除する際に検証済み CLI を選択するか、ホスト上の該当する duo ファイルのみを削除してください。可能なら root 以外のアカウントを使用してください。"
+            "value": "Remote Linux はベータ版です。SSH 経由で手動インストールした APT と DNF5 パッケージを一覧表示し、更新を確認します。システムパッケージのインストールや更新は行いません。\n\n対応ホストでは、手動更新時に ~/.local/bin 内のファイルもDuo Updater に同梱されたリリースカタログと照合します。ファイル名と一致しなかったハッシュはホストに残ります。\n\n確認後、SSH アカウントの ~/.local/share/duo/builds/<SHA-256>/duo に Duo CLI をコピーします。ホストを削除する際に検証済み CLI を選択するか、ホスト上の該当する duo ファイルのみを削除してください。可能なら root 以外のアカウントを使用してください。"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Remote Linux está em fase beta. Ele lista os pacotes APT e DNF5 instalados manualmente e verifica se há atualizações via SSH, sem instalar ou atualizar pacotes do sistema.\n\nEm hosts compatíveis, a atualização manual também compara os arquivos de ~/.local/bin com o catálogo público de versões. O Mac baixa o catálogo. Os nomes dos arquivos e os hashes sem correspondência permanecem no host.\n\nApós a confirmação, a Duo CLI é copiada para ~/.local/share/duo/builds/<SHA-256>/duo na conta SSH. Para desinstalar, selecione a CLI verificada ao remover o host ou exclua apenas o arquivo duo correspondente no host. Se possível, use uma conta sem privilégios de root."
+            "value": "O Remote Linux está em fase beta. Ele lista os pacotes APT e DNF5 instalados manualmente e verifica se há atualizações via SSH, sem instalar ou atualizar pacotes do sistema.\n\nEm hosts compatíveis, a atualização manual também compara os arquivos de ~/.local/bin com o catálogo de versões incluído no Duo Updater. Os nomes dos arquivos e os hashes sem correspondência permanecem no host.\n\nApós a confirmação, a Duo CLI é copiada para ~/.local/share/duo/builds/<SHA-256>/duo na conta SSH. Para desinstalar, selecione a CLI verificada ao remover o host ou exclua apenas o arquivo duo correspondente no host. Se possível, use uma conta sem privilégios de root."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux находится в бета-тестировании. Через SSH запрашивается список установленных вручную пакетов APT и DNF5 и проверяются доступные обновления. Системные пакеты не устанавливаются и не обновляются.\n\nПри ручном обновлении на поддерживаемых хостах файлы из ~/.local/bin также сверяются с открытым каталогом выпусков. Каталог загружается на Mac. Имена файлов и хеши без совпадений остаются на хосте.\n\nПосле подтверждения Duo CLI копируется в ~/.local/share/duo/builds/<SHA-256>/duo учётной записи SSH. При удалении хоста выберите проверенный CLI или удалите на хосте только соответствующий файл duo. По возможности не используйте root."
+            "value": "Remote Linux находится в бета-тестировании. Через SSH запрашивается список установленных вручную пакетов APT и DNF5 и проверяются доступные обновления. Системные пакеты не устанавливаются и не обновляются.\n\nПри ручном обновлении на поддерживаемых хостах файлы из ~/.local/bin также сверяются с каталогом выпусков, входящим в состав Duo Updater. Имена файлов и хеши без совпадений остаются на хосте.\n\nПосле подтверждения Duo CLI копируется в ~/.local/share/duo/builds/<SHA-256>/duo учётной записи SSH. При удалении хоста выберите проверенный CLI или удалите на хосте только соответствующий файл duo. По возможности не используйте root."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux beta aşamasındadır. SSH üzerinden elle yüklenen APT ve DNF5 paketlerini listeler ve güncellemeleri denetler. Sistem paketlerini yüklemez veya güncellemez.\n\nDesteklenen sunucularda elle yenileme, ~/.local/bin içindeki dosyaları herkese açık sürüm kataloğuyla da karşılaştırır. Kataloğu Mac’iniz indirir. Dosya adları ve eşleşmeyen özetler sunucuda kalır.\n\nOnayınızla Duo CLI, SSH hesabında ~/.local/share/duo/builds/<SHA-256>/duo konumuna kopyalanır. Kaldırmak için sunucuyu silerken doğrulanmış CLI’ı seçin veya yalnızca ilgili duo dosyasını sunucudan silin. Mümkünse root olmayan bir hesap kullanın."
+            "value": "Remote Linux beta aşamasındadır. SSH üzerinden elle yüklenen APT ve DNF5 paketlerini listeler ve güncellemeleri denetler. Sistem paketlerini yüklemez veya güncellemez.\n\nDesteklenen sunucularda elle yenileme, ~/.local/bin içindeki dosyaları Duo Updater ile birlikte gelen sürüm kataloğuyla da karşılaştırır. Dosya adları ve eşleşmeyen özetler sunucuda kalır.\n\nOnayınızla Duo CLI, SSH hesabında ~/.local/share/duo/builds/<SHA-256>/duo konumuna kopyalanır. Kaldırmak için sunucuyu silerken doğrulanmış CLI’ı seçin veya yalnızca ilgili duo dosyasını sunucudan silin. Mümkünse root olmayan bir hesap kullanın."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "远程 Linux 功能目前处于 Beta 阶段。通过 SSH 列出手动安装的 APT 和 DNF5 软件包并检查更新，不会安装或升级系统软件包。\n\n在支持的主机上，手动刷新还会将 ~/.local/bin 中的文件与公开发布目录比对。Mac 负责下载目录，文件名和未命中的摘要留在远端。\n\n确认后，Duo CLI 会复制到 SSH 账户的 ~/.local/share/duo/builds/<SHA-256>/duo。卸载时，在「移除主机」中勾选一并删除已验证的 CLI，也可在远端仅删除对应的 duo 文件。建议使用普通账户。"
+            "value": "远程 Linux 功能目前处于 Beta 阶段。通过 SSH 列出手动安装的 APT 和 DNF5 软件包并检查更新，不会安装或升级系统软件包。\n\n在支持的主机上，手动刷新还会将 ~/.local/bin 中的文件与Duo Updater 内置的发布指纹库比对。文件名和未命中的摘要留在远端。\n\n确认后，Duo CLI 会复制到 SSH 账户的 ~/.local/share/duo/builds/<SHA-256>/duo。卸载时，在「移除主机」中勾选一并删除已验证的 CLI，也可在远端仅删除对应的 duo 文件。建议使用普通账户。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "遠端 Linux 功能目前處於 Beta 階段。透過 SSH 列出手動安裝的 APT 和 DNF5 套件並檢查更新，不會安裝或升級系統套件。\n\n在支援的主機上，手動重新整理也會將 ~/.local/bin 中的檔案與公開發佈目錄比對。Mac 負責下載目錄，檔名和未比對成功的雜湊值會留在遠端。\n\n確認後，Duo CLI 會複製到 SSH 帳號的 ~/.local/share/duo/builds/<SHA-256>/duo。解除安裝時，在「移除主機」中勾選一併刪除已驗證的 CLI，也可在遠端僅刪除對應的 duo 檔案。建議使用一般帳號。"
+            "value": "遠端 Linux 功能目前處於 Beta 階段。透過 SSH 列出手動安裝的 APT 和 DNF5 套件並檢查更新，不會安裝或升級系統套件。\n\n在支援的主機上，手動重新整理也會將 ~/.local/bin 中的檔案與Duo Updater 內建的發佈指紋庫比對。檔名和未比對成功的雜湊值會留在遠端。\n\n確認後，Duo CLI 會複製到 SSH 帳號的 ~/.local/share/duo/builds/<SHA-256>/duo。解除安裝時，在「移除主機」中勾選一併刪除已驗證的 CLI，也可在遠端僅刪除對應的 duo 檔案。建議使用一般帳號。"
           }
         }
       }
@@ -48550,71 +48550,6 @@
         }
       }
     },
-    "Couldn’t refresh the fingerprint index.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Fingerabdruckindex konnte nicht aktualisiert werden."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo actualizar el índice de huellas."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible d’actualiser l’index des empreintes."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossibile aggiornare l’indice delle impronte."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "フィンガープリントのインデックスを更新できませんでした。"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível atualizar o índice de impressões digitais."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Не удалось обновить индекс отпечатков."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parmak izi dizini güncellenemedi."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法刷新指纹索引。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "無法重新整理指紋索引。"
-          }
-        }
-      }
-    },
     "Couldn’t take the install lock: %@": {
       "extractionState": "manual",
       "localizations": {
@@ -53650,71 +53585,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "只顯示此主機"
-          }
-        }
-      }
-    },
-    "Fingerprint index unavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fingerabdruckindex nicht verfügbar"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Índice de huellas no disponible"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Index des empreintes indisponible"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Indice delle impronte non disponibile"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "フィンガープリントのインデックスを利用できません"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Índice de impressões digitais indisponível"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Индекс отпечатков недоступен"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parmak izi dizini kullanılamıyor"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "指纹索引不可用"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "指紋索引無法使用"
           }
         }
       }
@@ -98660,71 +98530,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "使用 GitHub CLI 的登入"
-          }
-        }
-      }
-    },
-    "Using the previous fingerprint index": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der vorherige Fingerabdruckindex wird verwendet"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se está usando el índice de huellas anterior"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Utilisation de l’index des empreintes précédent"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "È in uso l’indice delle impronte precedente"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "前のフィンガープリントインデックスを使用中です"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usando o índice de impressões digitais anterior"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Используется предыдущий индекс отпечатков"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Önceki parmak izi dizini kullanılıyor"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在使用上一版指纹索引"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在使用上一版指紋索引"
           }
         }
       }

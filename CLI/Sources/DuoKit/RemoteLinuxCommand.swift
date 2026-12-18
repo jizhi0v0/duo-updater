@@ -29,11 +29,18 @@ public enum RemoteLinuxCommand {
                 return 2
             }
             let operation: LinuxPackageOperation = action == .list ? .list : .check
-            let snapshot = try await client.query(operation, using: selection, sourceID: source, captureWireOutput: json)
+            var catalogDirectory: URL?
+            if existing != nil && source == "fingerprints" {
+                guard let app = Doctor.installedAppPath() else {
+                    report("Install DuoUpdater.app in /Applications or ~/Applications for fingerprint matching, or use --manifest.")
+                    return 1
+                }
+                catalogDirectory = URL(fileURLWithPath: app).appending(path: "Contents/Resources/LinuxCLI")
+            }
+            let snapshot = try await client.query(operation, using: selection, sourceID: source,
+                                                  captureWireOutput: json, catalogDirectory: catalogDirectory)
             try Task.checkCancellation()
             if let wire = snapshot.wireOutput {
-                // Keep the schema 3 stream machine-readable. Freshness comes from the Mac.
-                if snapshot.fingerprints?.offline == true { report("Failed to refresh the fingerprint index.") }
                 do {
                     try FileHandle.standardOutput.write(contentsOf: wire)
                 } catch {
@@ -55,7 +62,6 @@ public enum RemoteLinuxCommand {
                     let revision = inventory.indexRevision.map { " r\($0)" } ?? ""
                     print("\(snapshot.packages.count) matched, \(inventory.unmatched) unmatched."
                           + " Fingerprint index: \(inventory.indexState.rawValue)\(revision).")
-                    if inventory.offline { print("Failed to refresh the fingerprint index.") }
                 } else if let summary = snapshot.summary {
                     let evidence = snapshot.sourceID == "apt" ? " Index coverage: \(summary.indexCoverage.rawValue)." : ""
                     print("\(snapshot.packages.count) newer candidate(s)." + evidence)
@@ -71,6 +77,9 @@ public enum RemoteLinuxCommand {
             let build = request.build
             let reason = request.damaged ? "failed verification" : "is missing"
             report("Linux CLI \(terminalText(build.version)) \(reason). Run `duo remote sync` to deploy the selected build.")
+            return 1
+        } catch RemoteLinuxError.invalidManifest where existing != nil && source == "fingerprints" {
+            report("Could not verify the bundled fingerprint index. Install the matching DuoUpdater.app or use --manifest.")
             return 1
         } catch let error as RemoteLinuxError {
             report(error.localizedDescription)

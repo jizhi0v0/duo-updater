@@ -237,7 +237,8 @@ public struct RemoteLinuxClient: Sendable {
     }
 
     public func query(
-        _ operation: LinuxPackageOperation, using selection: Selection, sourceID: String? = nil, captureWireOutput: Bool = false
+        _ operation: LinuxPackageOperation, using selection: Selection, sourceID: String? = nil,
+        captureWireOutput: Bool = false, catalogDirectory: URL? = nil
     ) async throws -> LinuxPackageSnapshot {
         if case .existing(let path) = selection,
            !path.hasPrefix("/") || !path.utf8.allSatisfy({ $0 >= 32 && $0 != 127 }) {
@@ -261,7 +262,8 @@ public struct RemoteLinuxClient: Sendable {
             let source = try identity.capabilities?.source(sourceID) ?? LinuxPackageSource.legacy
             guard sourceID == nil || sourceID == source.id else { throw RemoteLinuxError.unavailableSource }
             return try await read(operation, executable: executable, identity: identity, source: source,
-                                  managed: expected != nil, catalogDirectory: manifest?.directory, captureWireOutput: captureWireOutput, on: session)
+                                  managed: expected != nil, catalogDirectory: manifest?.directory ?? catalogDirectory,
+                                  captureWireOutput: captureWireOutput, on: session)
         }
     }
 
@@ -284,17 +286,14 @@ public struct RemoteLinuxClient: Sendable {
         let selector = identity.capabilities == nil ? "" : " --schema \(schema)"
         let cache = managed && target.id == "apt" && identity.capabilities?.queryCache == true ? " --cache" : ""
         var command = "exec \(executable) \(operation.rawValue)\(sourceFlag) --json\(selector)\(cache)\(scope)"
-        var index: FingerprintPreview?
+        var index: BundledFingerprintIndex?
         defer { try? index?.input.close() }
-        var releases: [String: LinuxReleaseFingerprint] = [:]
-        var offline = false
         if target.isFingerprintSource {
-            guard let flag = identity.capabilities?.indexFlag else { throw RemoteLinuxError.unavailableSource }
-            let selected = try await FingerprintRepository.selectForQuery(directory: catalogDirectory, flag: flag)
-            index = selected.snapshot
-            offline = selected.stale
-            releases = try selected.snapshot.releases()
-            command += " \(flag) \(selected.snapshot.slot.rawValue) \(selected.snapshot.digest)"
+            guard let flag = identity.capabilities?.indexFlag, let catalogDirectory else {
+                throw RemoteLinuxError.unavailableSource
+            }
+            index = try BundledFingerprintIndex.load(from: catalogDirectory)
+            command += " \(flag) current \(BundledFingerprintIndex.digest)"
         }
         let result = try await session.run(
             command, stage: operation.rawValue, input: index?.input, output: captureWireOutput ? .capture : .discard,
@@ -304,12 +303,7 @@ public struct RemoteLinuxClient: Sendable {
         }
         try session.requireSuccess(result, stage: operation.rawValue)
         let snapshot = try response.finish(cli: identity.cli, peer: session.peer, wireOutput: captureWireOutput ? result.standardOutput : nil)
-        try index?.verify(snapshot, releases: releases)
-        if offline {
-            var cached = snapshot
-            cached.fingerprints?.offline = true
-            return cached
-        }
+        try index?.verify(snapshot)
         return snapshot
     }
 

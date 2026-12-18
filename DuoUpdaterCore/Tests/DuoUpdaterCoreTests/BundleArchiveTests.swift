@@ -326,6 +326,16 @@ import Testing
         }
     }
 
+    @Test func streamedDigestIncludesTheFinalPartialChunk() throws {
+        let url = scratch()
+        defer { try? FileManager.default.removeItem(at: url) }
+        var bytes = Data(repeating: 0x61, count: 2 << 20)
+        bytes.append(contentsOf: [0x00, 0xff, 0x42])
+        try bytes.write(to: url)
+        let expected = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        #expect(try BundleArchive.sha256(of: url) == expected)
+    }
+
     /// A truncated or altered archive must be detectable without unpacking it —
     /// this digest is the integrity gate for the copy that lives on the
     /// destination, where a tree-walking comparison is exactly what we cannot do.

@@ -75,15 +75,14 @@ public struct MyGoUpdateConfig: Sendable, Hashable {
     /// section; nil when the section cannot be read or holds no single feed and
     /// key.
     public static func read(binaryAt url: URL, rodata: MachOImports.FileRange) -> MyGoUpdateConfig? {
-        guard rodata.size > 0, rodata.size <= maxSectionBytes,
-              let handle = try? FileHandle(forReadingFrom: url)
-        else { return nil }
-        defer { try? handle.close() }
-        guard (try? handle.seek(toOffset: rodata.offset)) != nil,
-              let bytes = try? handle.read(upToCount: Int(rodata.size)),
-              bytes.count == Int(rodata.size)
-        else { return nil }
-        return find(in: bytes)
+        guard rodata.size > 0, rodata.size <= maxSectionBytes else { return nil }
+        var candidates = Candidates()
+        // Each NUL belongs to one chunk. Carry enough to check the whole
+        // preceding URL or the key and the byte before it.
+        let complete = ExecutableBytes.readSection(rodata, of: url, overlap: feedLimit) { bytes, carried in
+            candidates.read(bytes, startingAt: carried)
+        }
+        return complete ? candidates.config : nil
     }
 
     /// The config of the bundle's main executable, when Go linked MyGo into it —
@@ -104,21 +103,34 @@ public struct MyGoUpdateConfig: Sendable, Hashable {
     /// The section's bytes → config. Split out so the rules can be tested
     /// without a MyGo binary on disk.
     static func find(in data: Data) -> MyGoUpdateConfig? {
-        let bytes = [UInt8](data)
+        var candidates = Candidates()
+        data.withUnsafeBytes { candidates.read($0, startingAt: 0) }
+        return candidates.config
+    }
+
+    private static let feedLimit = 2048
+
+    private struct Candidates {
         var feeds: Set<String> = []
         var keys: Set<String> = []
-        for end in bytes.indices where bytes[end] == 0 {
-            if let key = key(endingAt: end, in: bytes) { keys.insert(key) }
-            if let feed = feed(endingAt: end, in: bytes) { feeds.insert(feed) }
+
+        mutating func read(_ bytes: UnsafeRawBufferPointer, startingAt first: Int) {
+            for end in first..<bytes.count where bytes[end] == 0 {
+                if let value = key(endingAt: end, in: bytes) { keys.insert(value) }
+                if let value = feed(endingAt: end, in: bytes) { feeds.insert(value) }
+            }
         }
-        guard feeds.count == 1, keys.count == 1,
-              let feed = feeds.first, let key = keys.first
-        else { return nil }
-        return MyGoUpdateConfig(feed: feed, publicKey: key)
+
+        var config: MyGoUpdateConfig? {
+            guard feeds.count == 1, keys.count == 1,
+                  let feed = feeds.first, let key = keys.first
+            else { return nil }
+            return MyGoUpdateConfig(feed: feed, publicKey: key)
+        }
     }
 
     /// A key ending right before the NUL at `end`.
-    private static func key(endingAt end: Int, in bytes: [UInt8]) -> String? {
+    private static func key(endingAt end: Int, in bytes: UnsafeRawBufferPointer) -> String? {
         let length = 44
         let start = end - length
         guard start >= 0, bytes[end - 1] == UInt8(ascii: "=") else { return nil }
@@ -134,11 +146,11 @@ public struct MyGoUpdateConfig: Sendable, Hashable {
     /// A feed ending right before the NUL at `end`: the printable run before
     /// it, from its last `https://`, shaped like a MyGo manifest of a darwin
     /// target.
-    private static func feed(endingAt end: Int, in bytes: [UInt8]) -> String? {
+    private static func feed(endingAt end: Int, in bytes: UnsafeRawBufferPointer) -> String? {
         // `update-darwin-x.json` is the shortest tail worth looking at.
         guard end >= 30, bytes[end - 1] == UInt8(ascii: "n") else { return nil }
         var start = end
-        while start > 0, (0x21...0x7e).contains(bytes[start - 1]), end - start < 2048 {
+        while start > 0, (0x21...0x7e).contains(bytes[start - 1]), end - start < feedLimit {
             start -= 1
         }
         let run = String(decoding: bytes[start..<end], as: UTF8.self)

@@ -234,8 +234,11 @@ public actor GitHubConditionalCache {
         // the whole network receive buffers behind it. Measured 2026-09-28:
         // 4.8 MB of bodies held 19.3 MB in the running app; a standalone fetch
         // kept 4.11x the body as-returned vs 1.01x copied.
+        // Copy from the contiguous bytes directly. Staging a list response
+        // through an Array allocates another entire body during a refresh.
+        let copy = body.withUnsafeBytes { Data($0) }
         entries[endpoint] = Entry(
-            etag: etag, lastModified: lastModified, body: Data(Array(body)),
+            etag: etag, lastModified: lastModified, body: copy,
             authFingerprint: authFingerprint, storedAt: now())
         dirty = true
         scheduleFlush()

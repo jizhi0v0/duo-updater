@@ -27,6 +27,35 @@ struct MyGoUpdateConfigTests {
         return Data(bytes + Array("trailing literal".utf8))
     }
 
+    @Test func sectionReadsBothBoundariesAndRejectsIncompleteOrAmbiguousEvidence() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let chunk = ExecutableBytes.sectionChunkSize
+        let start = 29
+        var bytes = Data(repeating: 0xff, count: start + chunk - 12)
+        bytes.append(contentsOf: Self.feed.utf8)
+        bytes.append(0)
+        bytes.append(Data(repeating: 0xff, count: start + 2 * chunk - 44 - bytes.count))
+        bytes.append(contentsOf: Self.key.utf8)
+        bytes.append(0) // The NUL is the first byte of the next window.
+        let end = bytes.count
+        let second = Data(repeating: 4, count: 32).base64EncodedString()
+        bytes.append(contentsOf: second.utf8)
+        bytes.append(0)
+        try bytes.write(to: file)
+        func read(through limit: Int) -> MyGoUpdateConfig? {
+            MyGoUpdateConfig.read(binaryAt: file, rodata: .init(offset: UInt64(start), size: UInt64(limit - start)))
+        }
+        #expect(read(through: end) == MyGoUpdateConfig(feed: Self.feed, publicKey: Self.key))
+        #expect(read(through: end - 1) == nil)
+        #expect(read(through: bytes.count) == nil)
+        try bytes.prefix(end).write(to: file)
+        #expect(read(through: end + 1) == nil)
+        bytes[start + 2 * chunk - 45] = UInt8(ascii: "Q")
+        try bytes.prefix(end).write(to: file)
+        #expect(read(through: end) == nil)
+    }
+
     @Test func findsTheFeedAndKeyMyGoLinked() {
         let config = MyGoUpdateConfig.find(in: Self.rodata([Self.feed, Self.key]))
         #expect(config == MyGoUpdateConfig(feed: Self.feed, publicKey: Self.key))

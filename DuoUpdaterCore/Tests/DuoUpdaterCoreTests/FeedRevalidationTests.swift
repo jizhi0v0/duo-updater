@@ -87,12 +87,12 @@ struct FeedRevalidationTests {
         func stop() { listener.cancel() }
     }
 
-    /// A session shaped like `URLSession.updates`: private on-disk-capable
+    /// A session shaped like `URLSession.updates`: private memory-only
     /// `URLCache`, default request policy. The cache is what makes the bug
     /// possible, so the test must have one.
     private static func cachingSession() -> URLSession {
         let config = URLSessionConfiguration.default
-        config.urlCache = URLCache(memoryCapacity: 4 * 1024 * 1024, diskCapacity: 0)
+        config.urlCache = UpdateResponseCache(memoryCapacity: 4 * 1024 * 1024, diskCapacity: 0)
         config.requestCachePolicy = .useProtocolCachePolicy
         return URLSession(configuration: config)
     }

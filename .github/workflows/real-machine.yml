@@ -1,11 +1,12 @@
 # A pull request that changes product code must carry a real-machine record in
 # its description, or a `Real-machine: not needed — <reason>` line. The rule,
 # its exemptions and what it cannot see: scripts/check_real_machine_record.py.
+# The scan-folder pilot additionally requires signed results for the PR head.
 #
 # Its own workflow, not a job in ci.yml, because it must run again when the
 # description is edited (`edited`), and ci.yml must not: that would rebuild and
 # retest everything and, through its cancel-in-progress group, cancel the build
-# already running. Linux, a sparse checkout and two API reads, so it takes none
+# already running. Linux, sparse checkouts and API reads, so it takes none
 # of the five macOS slots and waits on nothing.
 #
 # The script reads the description and the file list from the API when it
@@ -32,8 +33,32 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: scripts/check_real_machine_record.py
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/check_real_machine_record.py
+            scripts/check_scan_folders.py
           sparse-checkout-cone-mode: false
+
+      - name: Read the scan-folder verifier from the base revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          persist-credentials: false
+          sparse-checkout: scripts/check_scan_folders.py
+          sparse-checkout-cone-mode: false
+
+      - name: Require signed Mac and VM results for scan folders
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DUO_SCAN_FOLDERS_PUBLIC_KEY: ${{ vars.DUO_SCAN_FOLDERS_PUBLIC_KEY }}
+        run: |
+          # Bootstrap the first PR while the verifier is absent on main.
+          verifier=trusted/scripts/check_scan_folders.py
+          if [[ ! -f "$verifier" ]]; then verifier=scripts/check_scan_folders.py; fi
+          python3 -I "$verifier" --pr "$PR" --head "$HEAD_SHA"
 
       - name: Description has a real-machine record
         env:

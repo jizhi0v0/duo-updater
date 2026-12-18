@@ -2,10 +2,10 @@
 """Run locally from a reviewed checkout. Never run unattended on pull requests."""
 
 import argparse
+import base64
 import hashlib
 import os
 from pathlib import Path
-import secrets
 import shutil
 import subprocess
 import tempfile
@@ -67,17 +67,43 @@ def accept(args, scratch):
             raise RuntimeError("Checkout and PR head differ")
 
     check_head()
+    if output("gh", "api", "user", "--jq", ".login") != REPO.split("/")[0]:
+        raise RuntimeError("The owner of this personal repository must supervise the run")
+    # Start only on a blocked revision. Starting another run on a green
+    # revision would leave the required check green until its next rerun.
+    checks = f"repos/{REPO}/commits/{revision}/check-runs?check_name=real-machine&per_page=100"
+    latest = ('.check_runs | map(select(.app.slug == "github-actions" and '
+              f'any(.pull_requests[]; .number == {args.pr}))) | max_by(.id) | .conclusion')
+    if output("gh", "api", checks, "--jq", latest) != "failure":
+        raise RuntimeError("Remove old receipts and wait for real-machine to fail before testing")
+
+    def publish(state, description):
+        return output(
+            "gh", "api", f"repos/{REPO}/statuses/{revision}", "--jq", ".id",
+            "-f", f"context=duo/scan-folders/pr-{args.pr}", "-f", f"state={state}",
+            "-f", f"description={description}", "-f", f"target_url=https://github.com/{REPO}/pull/{args.pr}"
+        )
+
+    # GitHub issues an immutable ID for this attempt. Register the single-use
+    # public key before any build or test. Only the supervisor needs the private part.
+    private = subprocess.check_output(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout"])
+    public = subprocess.check_output(["openssl", "pkey", "-pubout", "-outform", "DER"], input=private)
+    attempt = publish("pending", "Mac + VM " + base64.b64encode(public).decode("ascii"))
+    try:
+        exercise(args, scratch, revision, f"{int(attempt):032x}", check_head, private)
+    except BaseException:
+        publish("failure", "Incomplete Mac or VM acceptance")
+        raise
+    publish("success", "Passed Mac + VM attempt " + attempt)
+
+
+def exercise(args, scratch, revision, run, check_head, private):
     print("Building", revision, flush=True)
     release = build(scratch, revision)
     app, cli = hashes(release)
     driver = scratch / "driver"
     tests = scratch / "source/scripts/scan-folders"
     subprocess.run(["xcrun", "swiftc", tests / "Interface.swift", tests / "main.swift", "-o", driver], check=True)
-    # A single-use proof key. Only the supervisor needs the private part.
-    private = subprocess.check_output(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout"])
-    public = subprocess.check_output(["openssl", "pkey", "-pubout", "-outform", "DER"], input=private)
-    print("DUO_SCAN_FOLDERS_PUBLIC_KEY=" + public.hex(), flush=True)
-    run = secrets.token_hex(16)
     for lane in ("mac", "vm"):
         check_head()
         if lane == "mac":

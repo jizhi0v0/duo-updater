@@ -206,9 +206,9 @@ struct Interface {
         try waitFor("Workbench did not accept query") { field.string("AXValue") == query ? () : nil }
     }
 
-    func hasRow(_ path: String, version: String) -> Bool {
+    func hasRow(_ path: String, version: String? = nil) -> Bool {
         window("workbench")?.find("AXStaticText") {
-            $0.string("AXHelp") == path && $0.string("AXValue") == version
+            $0.string("AXHelp") == path && (version == nil || $0.string("AXValue") == version)
         } != nil
     }
 

@@ -2,6 +2,7 @@
 """Verify the scan-folder pilot independently of the prose real-machine check."""
 
 import argparse
+import base64
 import json
 import os
 from pathlib import Path
@@ -29,7 +30,7 @@ RECEIPT = re.compile(
 
 def verify(key, message, signature):
     # DER SubjectPublicKeyInfo for the supervisor's P-256 public key.
-    # Only the repository configuration supplies it, never the PR body.
+    # Only an owner-authored commit status supplies it, never the PR body.
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         public = root / "public.der"
@@ -44,7 +45,7 @@ def verify(key, message, signature):
         ], capture_output=True).returncode == 0
 
 
-def evaluate(repo, pr, head, body, key):
+def evaluate(repo, pr, head, body, owner, statuses):
     lanes = {}
     pair = None
     for line in body.splitlines():
@@ -70,8 +71,23 @@ def evaluate(repo, pr, head, body, key):
     missing = {"mac", "vm"} - lanes.keys()
     if missing:
         return False, "Missing scan-folder acceptance on " + ", ".join(sorted(missing))
-    if not re.fullmatch(r"[0-9a-f]{182}", key):
-        return False, "No trusted scan-folder public key configured"
+    # GitHub returns statuses newest first. A new attempt revokes the
+    # previous pair before any build or interaction can fail. Never skip
+    # an untrusted or failed status to find an earlier passing one.
+    context = f"duo/scan-folders/pr-{pr}"
+    latest = [s for s in statuses() if s["context"].casefold() == context][:2]
+    if len(latest) < 2 or not owner or any((s["creator"] or {}).get("id") != owner for s in latest):
+        return False, "Missing trusted scan-folder attempt"
+    result, start = latest
+    if result["state"] != "success" or start["state"] != "pending":
+        return False, "Latest scan-folder attempt has not passed"
+    if (result["description"] != f"Passed Mac + VM attempt {start['id']}"
+            or pair[0] != f"{start['id']:032x}"):
+        return False, "Scan-folder results are from another attempt"
+    match = re.fullmatch(r"Mac \+ VM ([A-Za-z0-9+/]{122}==)", start["description"] or "")
+    if not match:
+        return False, "Missing trusted scan-folder public key"
+    key = base64.b64decode(match[1], validate=True).hex()
     for lane, (message, signature) in lanes.items():
         if not verify(key, message, signature):
             return False, "Untrusted scan-folder receipt for " + lane
@@ -82,7 +98,7 @@ def gh(*args):
     return subprocess.check_output(["gh", "api", *args], text=True)
 
 
-def check(repo, pr, head, key):
+def check(repo, pr, head):
     path = f"repos/{repo}/pulls/{pr}"
     data = json.loads(gh(path))
     if data["head"]["sha"] != head:
@@ -90,13 +106,17 @@ def check(repo, pr, head, key):
     # JSON lines preserve spaces, tabs and newlines. Include the old side of
     # renames and fail closed on GitHub's 3,000-file limit or a concurrent push.
     rows = gh("--paginate", path + "/files", "--jq", ".[] | [.filename, .previous_filename] | @json")
-    files = [json.loads(row) for row in rows.splitlines()]
-    if len(files) != data["changed_files"] or gh(path, "--jq", ".head.sha").strip() != head:
+    files = [json.loads(row) for row in rows.split("\n") if row]
+    if len(files) >= 3000 or len(files) != data["changed_files"] or gh(path, "--jq", ".head.sha").strip() != head:
         return False, "Incomplete or stale pull request file list"
     if not any(name in OWNERS or name.startswith("scripts/scan-folders/")
                for change in files for name in change if name):
         return True, "Outside the scan-folder pilot"
-    return evaluate(repo, pr, head, data.get("body") or "", key)
+    def statuses():
+        rows = gh("--paginate", f"repos/{repo}/commits/{head}/statuses", "--jq", ".[] | @json")
+        return [json.loads(row) for row in rows.split("\n") if row]
+
+    return evaluate(repo, pr, head, data.get("body") or "", data["base"]["repo"]["owner"]["id"], statuses)
 
 
 if __name__ == "__main__":
@@ -104,7 +124,6 @@ if __name__ == "__main__":
     parser.add_argument("--pr", type=int, required=True)
     parser.add_argument("--head", required=True)
     args = parser.parse_args()
-    passed, reason = check(os.environ["GITHUB_REPOSITORY"], args.pr, args.head,
-                           os.environ.get("DUO_SCAN_FOLDERS_PUBLIC_KEY", ""))
+    passed, reason = check(os.environ["GITHUB_REPOSITORY"], args.pr, args.head)
     print("PASS" if passed else "FAIL", reason)
     sys.exit(0 if passed else 1)

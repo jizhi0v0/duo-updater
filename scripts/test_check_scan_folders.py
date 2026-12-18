@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Real signatures and simulated PR responses for the scan-folder gate."""
 
+import base64
 import json
 from pathlib import Path
 import runpy
 import subprocess
+import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -28,7 +31,7 @@ class ScanFoldersTests(unittest.TestCase):
     def setUpClass(cls):
         cls.key = subprocess.check_output(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout"])
         der = subprocess.check_output(["openssl", "pkey", "-pubout", "-outform", "DER"], input=cls.key)
-        cls.public = der.hex()
+        cls.public = base64.b64encode(der).decode("ascii")
 
     def receipt(self, lane, sha=HEAD, run="a" * 32, app="b" * 64, cli="c" * 64, result="pass"):
         payload = f"{lane} {sha} {run} {app} {cli} {result}"
@@ -40,13 +43,20 @@ class ScanFoldersTests(unittest.TestCase):
             ], input=self.key)
         return f"<!-- duo-scan-folders-v1 {payload} {sig.hex()} -->\n"
 
-    def allows(self, body, repo=REPO, pr=PR, key=None):
-        return gate.evaluate(repo, pr, HEAD, body, self.public if key is None else key)[0]
+    def statuses(self, key=None, owner=1, run="a" * 32):
+        author = {"creator": {"id": owner}, "context": f"duo/scan-folders/pr-{PR}"}
+        return [dict(author, state="success", description=f"Passed Mac + VM attempt {int(run, 16)}"),
+                dict(author, state="pending", id=int(run, 16),
+                     description="Mac + VM " + (self.public if key is None else key))]
+
+    def allows(self, body, repo=REPO, pr=PR, key=None, statuses=None):
+        records = self.statuses(key) if statuses is None else statuses
+        return gate.evaluate(repo, pr, HEAD, body, 1, lambda: records)[0]
 
     def test_two_current_results_required_even_with_prose(self):
         mac, vm = self.receipt("mac"), self.receipt("vm")
         self.assertTrue(self.allows(PROSE + vm + mac))
-        self.assertIn("on vm", gate.evaluate(REPO, PR, HEAD, mac, "")[1])
+        self.assertIn("on vm", gate.evaluate(REPO, PR, HEAD, mac, 1, self.statuses)[1])
         for invalid in ("", mac, vm, mac + mac, mac + vm + vm, mac + self.receipt("vm", result="fail"),
                         mac + self.receipt("vm", sha="2" * 40), mac + vm[:-6], mac + vm.replace("vm", "other")):
             self.assertFalse(self.allows(PROSE + invalid))
@@ -56,18 +66,30 @@ class ScanFoldersTests(unittest.TestCase):
         self.assertFalse(self.allows(both, repo="another/updater"))
         self.assertFalse(self.allows(both, pr=PR + 1))
         self.assertFalse(self.allows(both, key=""))
-        self.assertFalse(self.allows(both, key="d" * 182))
+        self.assertFalse(self.allows(both, key="d" * 122 + "=="))
         self.assertFalse(self.allows(both.replace("c" * 64, "d" * 64)))
         failed = self.receipt("vm", result="fail")
         self.assertFalse(self.allows(self.receipt("mac") + failed.replace("fail", "pass")))
         for mismatch in (dict(app="0" * 64), dict(cli="0" * 64), dict(run="0" * 32)):
             self.assertFalse(self.allows(self.receipt("mac") + self.receipt("vm", **mismatch)))
 
+    def test_new_attempt_revokes_previous_success(self):
+        body = self.receipt("mac") + self.receipt("vm")
+        previous = self.statuses()
+        done, start = self.statuses(run="b" * 32)
+        for latest in ([start], [dict(done, state="failure"), start], [done, start],
+                       self.statuses(owner=2), [previous[0], start]):
+            self.assertFalse(self.allows(body, statuses=latest + previous))
+        self.assertFalse(self.allows(body, statuses=[]))
+        self.assertTrue(self.allows(body, statuses=[{"context": "another job"}] + previous))
+
     def test_scope_and_incomplete_files(self):
         def check(name, old=None, count=1, head=HEAD, after=HEAD, body=PROSE):
-            data = {"body": body, "head": {"sha": head, "ref": "release/example"}, "changed_files": count}
-            with patch.object(gate, "gh", side_effect=[json.dumps(data), json.dumps([name, old]), after]):
-                return gate.check(REPO, PR, HEAD, self.public)[0]
+            data = {"body": body, "head": {"sha": head, "ref": "release/example"}, "changed_files": count,
+                    "base": {"repo": {"owner": {"id": 1}}}}
+            records = "\n".join(json.dumps(s) for s in self.statuses())
+            with patch.object(gate, "gh", side_effect=[json.dumps(data), json.dumps([name, old]), after, records]):
+                return gate.check(REPO, PR, HEAD)[0]
 
         self.assertTrue(check("docs/two words.md"))
         self.assertTrue(check(PICKER, body=self.receipt("mac") + self.receipt("vm")))
@@ -101,6 +123,30 @@ class WorkbenchObservationTests(unittest.TestCase):
         guest.windows = lambda: (False, 2560, windows)
         with self.assertRaisesRegex(RuntimeError, "focus"):
             guest.sidebar()
+
+
+class SupervisorTests(unittest.TestCase):
+    def test_failure_revokes_before_build_and_never_publishes_success(self):
+        directory = Path(__file__).parent / "scan-folders"
+        with patch.object(sys, "path", [str(directory), *sys.path]):
+            accept = runpy.run_path(str(directory / "run.py"))["accept"]
+        events = []
+        answers = iter(["0", HEAD, "", HEAD, "jizhi0v0", "failure"])
+
+        def output(*args):
+            if args[:2] == ("gh", "api") and "/statuses/" in args[2]:
+                events.extend(a for a in args if a.startswith("state="))
+                return "42"
+            return next(answers)
+
+        def broken(*args):
+            events.append("build")
+            raise RuntimeError("Build failed")
+
+        with patch.dict(accept.__globals__, output=output, build=broken):
+            with self.assertRaisesRegex(RuntimeError, "Build failed"):
+                accept(SimpleNamespace(pr=PR), None)
+        self.assertEqual(events, ["state=pending", "build", "state=failure"])
 
 
 if __name__ == "__main__":

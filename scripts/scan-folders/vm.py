@@ -50,9 +50,9 @@ class Guest:
             raise RuntimeError("Expected VMPal's default 1280-wide coordinate space")
         return screen["text"]
 
-    def find(self, pattern):
+    def find(self, pattern, window=None):
         def locate():
-            matches = [(w["x"], w["y"]) for w in self.words() if re.fullmatch(pattern, w["text"])]
+            matches = [(w["x"], w["y"]) for w in self.visible(window) if re.fullmatch(pattern, w["text"])]
             return matches[0] if len(matches) == 1 else None
         return wait_for(pattern, locate)
 
@@ -79,12 +79,12 @@ JSON.stringify([$.NSWorkspace.sharedWorkspace.frontmostApplication.processIdenti
     def workbench(self):
         self.act((self.menu_x, 10), 0.3)
         active, width, windows = self.windows()
-        popover = [w["box"] for w in windows if w["owned"] and w["layer"] == 101]
+        popover = [w for w in windows if w["owned"] and w["layer"] == 101]
         if not active or len(popover) != 1:
             raise RuntimeError("Menu click did not open the test app")
-        box = popover[0]
+        box = popover[0]["box"]
         scale = 1280 / width
-        self.find(r"Show all.*")
+        self.find(r"Show all.*", popover[0]["id"])
         # The window icon immediately to the left of Quit has no text.
         icon = (round((box["X"] + box["Width"] - 42) * scale),
                 round((box["Y"] + box["Height"] - 15) * scale))
@@ -96,7 +96,7 @@ JSON.stringify([$.NSWorkspace.sharedWorkspace.frontmostApplication.processIdenti
         if len(normal) != 1:
             raise RuntimeError("Cannot identify the VM Workbench")
         self.workbench_id = normal[0]["id"]
-        self.sidebar_right = self.find("Restore")[0] + 38
+        self.sidebar_right = self.find("Restore", self.workbench_id)[0] + 38
 
     def start(self):
         self.process = subprocess.Popen(self.exec + [self.env + f"""
@@ -110,10 +110,10 @@ exec {self.executable} -AppleLanguages '(en)' -ApplePersistenceIgnoreState YES \
             f"cd {self.root}; test -s pid && ps -p $(cat pid) -o comm= || true") == self.executable)
         time.sleep(2)
         self.workbench()
-        cli = self.find(r"CLI( \d+)?")
+        cli = self.find(r"CLI( \d+)?", self.workbench_id)
         self.active()
         self.act(cli, 0.4)
-        self.search_box = self.find(r".*Search apps.*")
+        self.search_box = self.find(r".*Search apps.*", self.workbench_id)
         self.search("Trial/Control", "Control")
 
     def stop(self):
@@ -139,27 +139,28 @@ test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
                 self.process.wait(timeout=10)
             self.process = None
 
-    def sidebar(self):
+    def visible(self, window_id):
         words = self.words()
         active, width, windows = self.windows()
         if not active:
-            raise RuntimeError("Lost focus while reading Workbench")
+            raise RuntimeError("Lost focus while reading the test app")
 
         def visible(word):
-            if word["x"] > self.sidebar_right:
-                return False
             x, y = word["x"] * width / 1280, word["y"] * width / 1280
             # WindowServer returns front to back. Discard occluded text.
             for window in windows:
                 box = window["box"]
                 if (box["X"] <= x < box["X"] + box["Width"]
                         and box["Y"] <= y < box["Y"] + box["Height"]):
-                    return window["owned"] and window["id"] == self.workbench_id
+                    return window["owned"] and (window_id is None or window["id"] == window_id)
             return False
 
         return [w for w in words if visible(w)]
 
-    def result(self, query, folder):
+    def sidebar(self):
+        return [w for w in self.visible(self.workbench_id) if w["x"] <= self.sidebar_right]
+
+    def result(self, query, folder, custom=None):
         def correct():
             words = self.sidebar()
             if not any(query in w["text"] and abs(w["y"] - self.search_box[1]) < 8 for w in words):
@@ -167,28 +168,42 @@ test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
             empty = any(w["text"].startswith("No Results") and query in w["text"] for w in words)
             if not folder:
                 return empty
-            return (not empty and any(w["text"] == "Leaf" for w in words)
-                    and any(path["text"].endswith(folder + "/leaf") and
-                            any(v["text"] == VERSION and 0 < v["y"] - path["y"] < 24 for v in words)
-                            for path in words))
+
+            def row(directory):
+                return any(path["text"].endswith(directory + "/leaf") and
+                           any(v["text"] == VERSION and 0 < v["y"] - path["y"] < 24 for v in words)
+                           for path in words)
+
+            if empty or not any(w["text"] == "Leaf" for w in words) or not row(folder):
+                return False
+            if custom is None:
+                return True
+            if custom:
+                return row("My Tools")
+            return not any(w["text"].endswith("My Tools/leaf") for w in words)
         wait_for("Workbench " + query, correct, 60)
 
-    def search(self, query, folder=None):
+    def search(self, query, folder=None, custom=None):
         self.active()
         self.act(self.search_box, "cmd+a", {"action": "type", "text": query}, 0.4)
-        self.result(query, folder)
+        self.result(query, folder, custom)
 
     def settings(self):
         self.active()
         self.act("cmd+,", 0.5)
-        folders = self.find("Folders")
+        _, _, windows = self.windows()
+        ids = [w["id"] for w in windows if w["owned"] and w["layer"] == 0 and w["id"] != self.workbench_id]
+        if len(ids) != 1:
+            raise RuntimeError("Cannot identify the VM Settings window")
+        self.settings_id = ids[0]
+        folders = self.find("Folders", self.settings_id)
         self.active()
         self.act(folders, 0.4)
-        self.find("Folders to scan")
+        self.find("Folders to scan", self.settings_id)
         # Keep the query and result visible while Settings is still in
         # front. Closing Settings would trigger a separate focus refresh.
         active, width, windows = self.windows()
-        others = [w["box"] for w in windows if w["owned"] and w["layer"] == 0 and w["id"] != self.workbench_id]
+        others = [w["box"] for w in windows if w["owned"] and w["id"] == self.settings_id]
         if not active or len(others) != 1:
             raise RuntimeError("Cannot place Settings next to Workbench")
         box = others[0]
@@ -216,14 +231,14 @@ test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
         self.start()
         self.search("Trial/My Tools")
         self.settings()
-        self.act(self.find(r".*Add Folder.*"), 0.5)
+        self.act(self.find(r".*Add Folder.*", self.settings_id), 0.5)
         self.find(r"Choose a folder containing apps or command-line tools.")
         self.active()
         self.act("cmd+shift+g", 0.4, {"action": "type", "text": self.folder}, 0.5, "Return", 0.7)
         self.find(r".{0,3}My Tools")
         self.active()
         self.act(self.find("Add"), 1.0)
-        screen = {w["text"] for w in self.words()}
+        screen = {w["text"] for w in self.visible(None)}
         stuck = {"Add", "Cancel", "Choose a folder containing apps or command-line tools."} <= screen
         if stuck:
             # Diagnose the second failure in #2460 even when direct folder
@@ -234,11 +249,16 @@ test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
                      0.5, "Return", 0.6)
             self.active()
             self.act(self.find("Add"), 0.4)
-        self.find(re.escape(self.folder))
+        self.find(re.escape(self.folder), self.settings_id)
         self.cli(True)
         if stuck:
-            if any(w["text"].startswith("No Results") and "Trial/My Tools" in w["text"] for w in self.sidebar()):
-                raise RuntimeError("VM Add failed and Workbench missed the CLI-confirmed copy")
+            try:
+                self.result("Trial/My Tools", "My Tools")
+            except RuntimeError:
+                if any(w["text"].startswith("No Results") and "Trial/My Tools" in w["text"]
+                       for w in self.sidebar()):
+                    raise RuntimeError("VM Add failed and Workbench missed the CLI-confirmed copy")
+                raise
             raise RuntimeError("VM accepted the app but not its enclosing folder")
         self.result("Trial/My Tools", "My Tools")
         self.active()
@@ -255,19 +275,38 @@ test "$(ps -p "$p" -o comm=)" = "{self.executable}" || exit 0
         self.stop()
         self.start()
         self.search("Trial/My Tools", "My Tools")
+        self.search("Trial/", "Control", custom=True)
         self.settings()
-        self.find(re.escape(self.folder))
+        self.find(re.escape(self.folder), self.settings_id)
         self.active()
-        self.act(self.find("Remove"), 0.4)
-        self.find("No extra folders yet.")
+        self.act(self.find("Remove", self.settings_id), 0.4)
+        self.find("No extra folders yet.", self.settings_id)
         self.cli(False)
-        self.result("Trial/My Tools", None)
+        self.result("Trial/", "Control", custom=False)
         self.active()
         self.act("cmd+w", 0.4)
         self.search("Trial/Control", "Control")
         self.search("Trial/My Tools")
         self.shell(f'test -x "{self.folder}/leaf"')
         print("PASS VM relaunch and removal with control and fixture intact", flush=True)
+
+    def cleanup(self):
+        # A concurrent change can introduce other paths. Remove just our
+        # temporary entry and never interpolate user data into shell code.
+        self.shell(f"""
+trap 'rm -R -- {self.root}' EXIT
+osascript -l JavaScript <<'JS'
+ObjC.import('Foundation')
+const prefs = $.NSUserDefaults.alloc.initWithSuiteName('com.duoupdater.app')
+const key = 'CustomScanPaths'
+const paths = ObjC.deepUnwrap(prefs.arrayForKey(key)) || []
+const remaining = paths.filter(path => path !== '{self.folder}')
+if (!remaining.length) prefs.removeObjectForKey(key)
+else if (remaining.length !== paths.length) prefs.setObjectForKey($(remaining), key)
+if (!prefs.synchronize) throw Error('Could not restore the scan folder preference')
+JS
+! defaults read com.duoupdater.app CustomScanPaths >/dev/null 2>&1
+""")
 
     def run(self, release, app_hash, cli_hash):
         self.shell("""test "$(sysctl -n kern.hv_vmm_present)" = 1
@@ -306,11 +345,4 @@ chmod 755 Trial/Control/leaf 'Trial/My Tools/'{{leaf,luvus,Nested/leaf}}
             try:
                 self.stop()
             finally:
-                self.shell(f"""
-paths=$(defaults read com.duoupdater.app CustomScanPaths 2>/dev/null || true)
-if [[ "$paths" = "$(/usr/bin/printf '(\\n    \\"{self.folder}\\"\\n)')" || "$paths" = "$(/usr/bin/printf '(\\n)')" ]]; then
-    defaults delete com.duoupdater.app CustomScanPaths
-fi
-rm -R -- {self.root}
-! defaults read com.duoupdater.app CustomScanPaths >/dev/null 2>&1
-""")
+                self.cleanup()

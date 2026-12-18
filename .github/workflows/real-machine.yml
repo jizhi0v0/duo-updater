@@ -20,6 +20,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  statuses: read
 
 concurrency:
   group: real-machine-${{ github.event.pull_request.number }}
@@ -53,7 +54,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          DUO_SCAN_FOLDERS_PUBLIC_KEY: ${{ vars.DUO_SCAN_FOLDERS_PUBLIC_KEY }}
         run: |
           # Bootstrap the first PR while the verifier is absent on main.
           verifier=trusted/scripts/check_scan_folders.py

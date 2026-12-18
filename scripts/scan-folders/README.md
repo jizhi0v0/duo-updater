@@ -10,8 +10,8 @@ missing result here.
 
 Use a dedicated macOS test account with no custom scan paths, a physical
 Apple Silicon Mac and a running macOS VMPal guest. Review the exact PR
-revision, including the build scripts,
-before executing it. This builds signed Release products on the Mac. Never
+revision, including the build scripts, before executing it. This builds
+signed Release products on the Mac. Never
 run arbitrary PR code on a signing machine. Run from the clean PR head with
 the project's normal signing team set in `DUO_TEAM_ID`. Use an
 Accessibility-enabled terminal on the Mac and reserve both screens. No guest
@@ -22,6 +22,12 @@ to show the sidebar and the Folders page unobstructed. Set the X coordinate
 of the test app's menu extra in VMPal's default 1280-wide view. The runner
 checks popover ownership before using the window button. If OCR, focus,
 layout or fixture selection is ambiguous, fix the environment and rerun.
+
+Use the personal repository owner's authenticated `gh` session. The runner
+posts a pending commit status to that PR head before building, then a success
+or failure status. First remove any earlier receipt lines from the description
+and wait for the required `real-machine` check to fail on this head. This
+keeps the PR blocked throughout a retry. Run only one attempt at a time.
 
 ```sh
 python3 scripts/scan-folders/run.py --pr "$PR" --vm "$VM" --menu-x "$MENU_X"
@@ -40,20 +46,23 @@ fixture contains version banners that the scanners read without executing.
 Choosing an app to diagnose a disabled Add button cannot turn a failure into
 a pass.
 
-## Register a run
+## Submit the results
 
-The operator reads the single-use public key directly from the trusted local
-run. A repository administrator sets the Actions variable
-`DUO_SCAN_FOLDERS_PUBLIC_KEY` to that key. Never source it from a PR. Only
-copy the two signed HTML comment lines to the PR, alongside a dated summary.
-Keep build logs, machine details and screenshots private. Replacing the
-variable invalidates previous runs on recheck. This pilot supports one
-registered run at a time. A new head or failed retry needs a fresh pair.
+After both lanes pass, copy only the two signed HTML comment lines to the PR,
+alongside a dated summary. Keep build logs, machine details and screenshots
+private. Editing the description reruns the required check. A new head or a
+failed retry needs a fresh pair.
 
-The verifier checks the repository, PR number, head, run ID, executables,
-lane and outcome. It reads the base revision's verifier once present. The
-initial PR exercises the candidate verifier. The repository variable and
-the workflow are trust boundaries. This pilot cannot stop an administrator
-from replacing the key or a PR from rewriting its own workflow. Protecting
-the verifier independently would require a separately controlled required
-check. The pilot does not certify other features.
+The verifier reads the two latest commit statuses for this PR's context. Both
+must come from the repository owner. The first registers a single-use public
+key, and GitHub assigns its ID to the attempt. The second must confirm that
+same attempt passed. Both signed results must match the repository, PR, head,
+attempt, app and CLI. An incomplete or failed attempt supersedes earlier
+success. The workflow only reads statuses.
+
+The verifier comes from the base revision once present. The initial PR
+exercises the candidate verifier. This pilot trusts the repository owner,
+the reviewed runner and the workflow. It cannot prevent an owner from
+forging results or a PR from rewriting its own workflow. Independent
+enforcement would require a separately controlled required check.
+The pilot does not certify other features.

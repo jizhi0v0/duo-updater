@@ -171,12 +171,21 @@ private func run(_ build: URL) throws -> Bool {
     ui = try start()
     try ui.search(folder.path)
     let cold = try checkPresent(ui)
+    // Keep both copies visible so an empty list cannot pass for a live
+    // removal. Focusing Workbench again may cause an independent refresh.
+    try ui.search(root.path)
+    try waitFor("Removal control missing") {
+        ui.hasRow(control.path, version: version) &&
+        (!cold || ui.hasRow(selected.path, version: version)) ? () : nil
+    }
     try ui.remove(folder)
     try waitFor("Folder preference not removed") {
         preferences.stringArray(forKey: key) == original ? () : nil
     }
     try checkCLI(build, added: false)
-    try waitFor("Removal did not refresh Workbench", seconds: 45) { ui.noResults(folder.path) ? () : nil }
+    try waitFor("Removal did not refresh Workbench", seconds: 45) {
+        ui.hasRow(control.path, version: version) && !ui.hasRow(selected.path) ? () : nil
+    }
     try ui.workbench()
     try ui.search(control.path)
     try waitFor("Control disappeared after removal") { ui.hasRow(control.path, version: version) ? () : nil }

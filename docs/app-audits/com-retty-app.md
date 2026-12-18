@@ -19,3 +19,9 @@ v0.1.0 到 v0.1.8 共九个正式版，每版仅一个 macOS 资产 `Retty-macos
 ## 夜扫
 
 GitHub 注册表自动枚举 `github:qiudaomao/Retty:stable`，安装资产规则同时进入 `install:github:qiudaomao/Retty:stable`，无需单列通用 feed。
+
+## macOS 27.2 虚拟机验证（2026-12-18）
+
+签名 Release CLI，旧版 0.1.0 (1) → 0.1.8 (1)。默认设置拒绝安装且目录 inode 不变。临时开启摘要安装后，关闭时升级耗时 3.7 秒，运行时升级耗时 4.1 秒。两次均下载 12,673,056 字节，目录 inode 改变，备份列表可见旧版，严格深度验签通过，复查已最新。运行中升级前无待安装包，升级后旧进程保留，执行 `duo restart com.retty.app` 后新版启动且 PID 改变。测试后已恢复默认选项。
+
+两版均被 `spctl -a -vv -t exec` 拒绝，摘要校验不能代替 Apple 公证。未验证带隔离属性的首次启动、Workbench 按钮或远端连接。

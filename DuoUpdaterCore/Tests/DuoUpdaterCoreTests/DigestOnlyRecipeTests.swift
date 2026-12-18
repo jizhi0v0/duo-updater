@@ -32,6 +32,10 @@ import Testing
             ["oneAnime_linux_1.4.7.AppImage", "oneAnime_macos_1.4.7-rc.1.dmg",
              "oneAnime_macos_1.4.7.dmg.sha256", "oneAnime_macos_1.4.7.dmg"],
         ],
+        "com.retty.app": [
+            ["Retty-linux-x86_64.tar.gz", "Retty-macos-x86_64.tar.gz",
+             "Retty-macos-arm64.tar.gz.sha256", "Retty-macos-arm64.tar.gz"],
+        ],
         "com.asterlink.app": [
             ["asterlink-2.6.0+260-macos-arm64-test.zip", "asterlink-2.6.0+260-macos-x64-test.dmg",
              "asterlink-2.6.0+260-macos-arm64.dmg", "asterlink-2.6.0+260-macos-arm64-test.dmg"],
@@ -161,6 +165,7 @@ import Testing
             "app.openmouse.desktop": ["OpenMouse.dmg"],
             "com.example.kazumi": ["Kazumi_macos_2.5.0.dmg"],
             "com.example.oneanime": ["oneAnime_macos_1.4.7.dmg"],
+            "com.retty.app": ["Retty-macos-arm64.tar.gz"],
             "com.asterlink.app": ["asterlink-2.6.0+260-macos-arm64-test.dmg"],
             "com.zephyr.breeze": ["Breeze-macOS-v3.1.3.dmg"],
             "com.gstory.cinetry": ["Cinetry_0.8.6+50_macos.dmg"],

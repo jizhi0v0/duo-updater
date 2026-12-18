@@ -449,6 +449,14 @@ PY
     # exact: the new feed holds everything the old one had plus this version,
     # clipped to the window, and nothing else is acceptable. There is one window
     # per minimum macOS — see `appcast_edit.check_regenerated`.
+    local sparkle_bin bundle_id public_key
+    sparkle_bin="$(dirname "$generate_appcast")"
+    bundle_id="$(unzip -p "$ASSET_ZIP" "$zip_info" | plutil -extract CFBundleIdentifier raw -)"
+    public_key="$(unzip -p "$ASSET_ZIP" "$zip_info" | plutil -extract SUPublicEDKey raw -)"
+    [ -n "$public_key" ] && [ "$("$sparkle_bin/generate_keys" --account "$SPARKLE_KEY_ACCOUNT" -p)" = "$public_key" ] \
+        || die "Sparkle signing account does not match the packaged app"
+
+    BUNDLE_ID="$bundle_id" \
     OLD_APPCAST="$appcast_clone_dir/appcast.xml" NEW_APPCAST="$appcast_archives_dir/appcast.xml" \
         NEW_VERSION="$version" NEW_BUILD="$build" ASSET_ZIP="$ASSET_ZIP" \
         MAX_VERSIONS="$APPCAST_MAX_VERSIONS" REPO_ROOT="$REPO_ROOT" RELEASE_CHANNEL="$RELEASE_CHANNEL" \
@@ -488,13 +496,20 @@ if problems:
              + f"\n  before: {', '.join(old) or '(empty)'}"
              + f"\n  after:  {', '.join(new) or '(empty)'}")
 
-new_path.write_text(appcast_edit.merge_channel(all_channels, new_text, channel))
+merged = appcast_edit.merge_channel(all_channels, new_text, channel)
+appcast_edit.check_feed_identity(merged, os.environ["BUNDLE_ID"])
+new_path.write_text(merged)
 
 lost = [v for v in old if v not in new]
 if lost:
     print(f"  appcast: {', '.join(lost)} rolled off the end of a {os.environ['MAX_VERSIONS']}-entry window")
 print(f"  appcast: {len(old)} -> {len(new)} entries, {os.environ['NEW_VERSION']} present, enclosure {size} bytes")
 PY
+
+    # URL restoration and channel merging invalidate generate_appcast's signature.
+    # Sign the exact bytes push_sparkle_appcast will copy, before publishing assets.
+    "$sparkle_bin/sign_update" --account "$SPARKLE_KEY_ACCOUNT" --disable-signing-warning "$appcast_archives_dir/appcast.xml"
+    "$sparkle_bin/sign_update" --account "$SPARKLE_KEY_ACCOUNT" --verify "$appcast_archives_dir/appcast.xml"
 }
 
 # Commit and push the appcast prepared above. Split from the preparation so

@@ -2,6 +2,7 @@
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
         <title>DuoUpdater</title>
+        <sparkle:bundleIdentifier>com.duoupdater.app</sparkle:bundleIdentifier>
         <!--
           The Sparkle feed. `scripts/publish-release.sh` regenerates this file on
           every release and pushes it here. The app reads it through
@@ -293,4 +294,7 @@
             </sparkle:deltas>
         </item>
     </channel>
-</rss>
+</rss><!-- sparkle-signatures:
+edSignature: 3ubxPpY5gFz/6biBDssNhg4dxxejjjroHkW2D13hYckvTA8MXQAOnMPHSbbCQaf3YVO5poPNUVyTmbNPOb1QAQ==
+length: 44648
+-->

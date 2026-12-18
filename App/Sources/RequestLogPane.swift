@@ -66,7 +66,6 @@ struct RequestLogPane: View {
     /// run when a renderer draws this on its own.
     var initialText = ""
 
-    @State private var hovered: UUID?
     /// The store changed while a row was selected. Refreshing under the reader
     /// would move the row they are reading out from under the pointer, so the
     /// list is held still and this offers the update instead.
@@ -629,13 +628,11 @@ struct RequestLogPane: View {
     }
 
     private var log: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(events) { event in
-                    if let request = event.request {
-                        row(event.id, request, at: event.date)
-                        Divider().opacity(0.4)
-                    }
+        HistoryTable(entries: events, estimatedHeight: 24) { event in
+            if let request = event.request {
+                VStack(spacing: 0) {
+                    row(event.id, request, at: event.date)
+                    Divider().opacity(0.4)
                 }
             }
         }
@@ -705,10 +702,9 @@ struct RequestLogPane: View {
         }
         .padding(.horizontal, NetworkPaneMetrics.gutter)
         .padding(.vertical, 4)
-        .background(rowBackground(id))
+        .modifier(RowHighlight(selected: selection == id))
         .contentShape(Rectangle())
         .onTapGesture { select(selection == id ? nil : id) }
-        .onHover { hovered = $0 ? id : (hovered == id ? nil : hovered) }
         .contextMenu {
             // Selecting on right-click as well as on left: a menu that acts on a
             // row you cannot see selected is a menu you have to guess about.
@@ -730,10 +726,17 @@ struct RequestLogPane: View {
         if id == nil, heldBack { heldBack = false; refresh = UUID() }
     }
 
-    private func rowBackground(_ id: UUID) -> Color {
-        if selection == id { return Color.accentColor.opacity(0.20) }
-        if hovered == id { return Color.primary.opacity(0.06) }
-        return .clear
+    // Moving the pointer should update only the two rows it crosses.
+    private struct RowHighlight: ViewModifier {
+        let selected: Bool
+        @State private var hovered = false
+
+        func body(content: Content) -> some View {
+            content
+                .background(selected ? Color.accentColor.opacity(0.20)
+                            : hovered ? Color.primary.opacity(0.06) : Color.clear)
+                .onHover { hovered = $0 }
+        }
     }
 
     /// What used to be a multi-line tooltip.

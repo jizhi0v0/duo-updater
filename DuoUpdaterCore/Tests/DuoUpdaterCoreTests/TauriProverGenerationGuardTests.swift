@@ -42,7 +42,7 @@ import Foundation
     /// forces them to be edited in the same commit), but keeping them next to
     /// each other means a reviewer scanning this file sees both move together.
     @Test func pinnedGeneration() {
-        #expect(TauriProofStore.proverGeneration == 1)
+        #expect(TauriProofStore.proverGeneration == 2)
     }
 
     @Test func aPlainCratePathIsFound() {

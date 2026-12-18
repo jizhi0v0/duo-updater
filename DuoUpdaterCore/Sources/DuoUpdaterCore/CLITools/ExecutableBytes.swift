@@ -28,7 +28,7 @@ enum ExecutableBytes {
     /// many as are left), in file order. nil when the file cannot be read.
     /// Blocking.
     static func windows(
-        in url: URL, marker: Data, before: Int, after: Int, chunkSize: Int = 4 << 20
+        in url: URL, marker: Data, before: Int, after: Int, chunkSize: Int = 128 << 10
     ) -> [Data]? {
         guard !marker.isEmpty, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
@@ -41,7 +41,10 @@ enum ExecutableBytes {
         while !reachedEnd {
             let chunk: Data
             do {
-                chunk = try handle.read(upToCount: chunkSize) ?? Data()
+                // FileHandle also autoreleases the bridged NSData. Without a
+                // pool here the worker retains the entire executable, one
+                // chunk at a time, even after we have dropped its window.
+                chunk = try autoreleasepool { try handle.read(upToCount: chunkSize) ?? Data() }
             } catch {
                 return nil
             }
@@ -114,11 +117,33 @@ enum ExecutableBytes {
     /// The default chunk size of ``forEachChunk(of:overlap:chunkSize:_:)``.
     static let defaultChunkSize = 4 << 20
 
+    /// Every window of exactly this section. Never accept a partial result
+    /// from a short file, or borrow bytes from the next section to complete
+    /// a match. A section can be tens of MiB even in a warm inventory scan.
+    static let sectionChunkSize = 256 << 10
+
+    static func readSection(
+        _ range: MachOImports.FileRange, of url: URL, overlap: Int,
+        _ body: (UnsafeRawBufferPointer, Int) -> Void
+    ) -> Bool {
+        guard let size = Int(exactly: range.size), size > 0,
+              let file = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? file.close() }
+        guard (try? file.seek(toOffset: range.offset)) != nil else { return false }
+        return forEachChunk(
+            ofDescriptor: file.fileDescriptor, overlap: overlap,
+            chunkSize: min(size, sectionChunkSize), length: size
+        ) { bytes, carried, _ in
+            body(bytes, carried)
+            return true
+        }
+    }
+
     /// ``forEachChunk(of:overlap:chunkSize:_:)`` on a descriptor the caller
     /// opened (and checked) itself, read from its current offset. The caller
     /// closes it.
     static func forEachChunk(
-        ofDescriptor descriptor: Int32, overlap: Int, chunkSize: Int = defaultChunkSize,
+        ofDescriptor descriptor: Int32, overlap: Int, chunkSize: Int = defaultChunkSize, length: Int? = nil,
         _ body: (_ buffer: UnsafeRawBufferPointer, _ carried: Int, _ isLast: Bool) -> Bool
     ) -> Bool {
         precondition(overlap >= 0 && chunkSize > 0)
@@ -126,20 +151,24 @@ enum ExecutableBytes {
         defer { buffer.deallocate() }
         let base = buffer.baseAddress!
         var carried = 0
+        var remaining = length
         while true {
+            let requested = min(remaining ?? chunkSize, chunkSize)
             var filled = 0
-            while filled < chunkSize {
-                let n = read(descriptor, base + carried + filled, chunkSize - filled)
+            while filled < requested {
+                let n = read(descriptor, base + carried + filled, requested - filled)
                 if n > 0 {
                     filled += n
                 } else if n == 0 {
+                    if remaining != nil { return false }
                     break
                 } else if errno != EINTR {
                     return false
                 }
             }
             let count = carried + filled
-            let isLast = filled < chunkSize
+            if let left = remaining { remaining = left - filled }
+            let isLast = remaining == 0 || filled < chunkSize
             guard body(UnsafeRawBufferPointer(start: base, count: count), carried, isLast), !isLast else {
                 return true
             }

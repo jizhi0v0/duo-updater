@@ -453,9 +453,10 @@ public actor HomebrewCaskCatalog {
     static func index(
         fromCatalogJSON data: Data, platformTag: String? = hostPlatformTag()
     ) throws -> CaskIndex {
-        // artifacts is a heterogeneous array, so walk the JSON manually rather
-        // than fighting Codable over its shape.
-        guard let casks = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+        // Keep the Foundation dictionaries while collecting canonical tokens.
+        // Bridging the whole array to [[String: Any]] would keep a second
+        // representation of every cask alive until indexing finishes.
+        guard let casks = try JSONSerialization.jsonObject(with: data) as? [NSDictionary] else {
             throw CaskError.malformed
         }
 
@@ -463,7 +464,8 @@ public actor HomebrewCaskCatalog {
         var byApp: [String: [CaskEntry]] = [:]
         var allByBundle: [String: [CaskEntry]] = [:]
         var byToken: [String: CaskEntry] = [:]
-        for base in casks {
+        for object in casks {
+            guard let base = object as? [String: Any] else { throw CaskError.malformed }
             // api.merge_variations uses a shallow merge, including explicit nulls.
             // Resolve once before reading any field so version, URL, dependencies
             // and artifacts always describe the same platform-specific cask.

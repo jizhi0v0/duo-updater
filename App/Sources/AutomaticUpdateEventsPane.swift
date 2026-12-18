@@ -55,16 +55,18 @@ struct AutomaticUpdateEventsPane: View {
         let rows = active.map { f in allRows.filter { AttemptStatus($0.status) == f } } ?? allRows
         let days = Dictionary(grouping: rows) { Calendar.current.startOfDay(for: $0.last) }
             .sorted { $0.key > $1.key }
-        // A stack, not a List: the table under a List kept a row's old height
-        // when its diagnostics opened or closed — squeezing the row, then
-        // leaving a blank gap — until the next scroll re-measured it.
+        // Keep one view per item, including its divider, so the lazy stack
+        // can skip offscreen rows. A List kept a row's old height when its
+        // diagnostics opened or closed until the next scroll.
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 if !holds.isEmpty {
                     Section {
                         ForEach(Array(holds.enumerated()), id: \.element.id) { index, hold in
-                            if index > 0 { Divider().padding(.leading, 44) }
-                            HoldRow(hold: hold)
+                            VStack(alignment: .leading, spacing: 0) {
+                                if index > 0 { Divider().padding(.leading, 44) }
+                                HoldRow(hold: hold)
+                            }
                         }
                     } header: {
                         sectionHeading(Text("Current automatic update holds"))
@@ -73,10 +75,12 @@ struct AutomaticUpdateEventsPane: View {
                 ForEach(days, id: \.key) { day, rows in
                     Section {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                            if index > 0 { Divider().padding(.leading, 44) }
-                            ActivityRow(row: row, expanded: Binding(
-                                get: { expanded.contains(row.id) },
-                                set: { if $0 { expanded.insert(row.id) } else { expanded.remove(row.id) } }))
+                            VStack(alignment: .leading, spacing: 0) {
+                                if index > 0 { Divider().padding(.leading, 44) }
+                                ActivityRow(row: row, expanded: Binding(
+                                    get: { expanded.contains(row.id) },
+                                    set: { if $0 { expanded.insert(row.id) } else { expanded.remove(row.id) } }))
+                            }
                         }
                     } header: {
                         sectionHeading(Text(DayLabel.string(for: day)))

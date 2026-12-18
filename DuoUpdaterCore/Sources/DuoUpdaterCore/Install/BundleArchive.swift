@@ -215,8 +215,16 @@ public enum BundleArchive {
             throw ArchiveError.unreadable(file.path)
         }
         defer { try? handle.close() }
+        return try sha256(reading: handle)
+    }
+
+    /// Read from the caller's open descriptor to EOF. The Electron cache
+    /// must hash the exact file it checked, without reopening its path.
+    static func sha256(reading handle: FileHandle) throws -> String {
         var hasher = SHA256()
-        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+        // Drain each bridged NSData even on a worker with a long-lived pool.
+        while let chunk = try autoreleasepool(invoking: { try handle.read(upToCount: 128 << 10) }),
+              !chunk.isEmpty {
             hasher.update(data: chunk)
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()

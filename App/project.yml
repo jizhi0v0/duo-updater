@@ -60,6 +60,10 @@ targets:
       - path: Tests
       - path: Sources/ScanRowAssembly.swift
       - path: Sources/RequestCoverageHonesty.swift
+      # The Release Log's shared timeline and heatmap data. Foundation + Core only.
+      - path: Sources/ReleaseLogSnapshot.swift
+      # Identities and ordering of the Downloads list.
+      - path: Sources/TrafficLedgerLine.swift
       # How the workbench's CLI tab words a Claude Code install. Foundation only.
       - path: Sources/ClaudeCodePresentation.swift
       # How it words an install of any other tool. Foundation only.

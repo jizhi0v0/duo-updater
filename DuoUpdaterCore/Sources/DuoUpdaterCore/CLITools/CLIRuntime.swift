@@ -374,10 +374,34 @@ public enum CLIRuntimeDetector {
     static func readBytes(_ url: URL, _ offset: UInt64, _ count: Int) -> Data? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
-        guard (try? handle.seek(toOffset: offset)) != nil,
-              let data = try? handle.read(upToCount: count), data.count == count
+        guard (try? handle.seek(toOffset: offset)) != nil else { return nil }
+        if count < 1 << 20 {
+            guard let data = try? handle.read(upToCount: count), data.count == count else { return nil }
+            return data
+        }
+
+        // A scan reads several 10–15 MiB sections. malloc can keep their
+        // storage dirty long after the scan ends. Give each large read its
+        // own anonymous pages, released with the Data. The file itself is
+        // still only read, never mapped.
+        var address: vm_address_t = 0
+        guard vm_allocate(mach_task_self_, &address, vm_size_t(count), VM_FLAGS_ANYWHERE) == KERN_SUCCESS,
+              let storage = UnsafeMutableRawPointer(bitPattern: address)
         else { return nil }
-        return data
+        var data = Data(bytesNoCopy: storage, count: count, deallocator: .virtualMemory)
+        let complete = data.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) in
+            var filled = 0
+            while filled < count {
+                let n = Darwin.read(handle.fileDescriptor, bytes.baseAddress! + filled, count - filled)
+                if n > 0 {
+                    filled += n
+                } else if n == 0 || errno != EINTR {
+                    return false
+                }
+            }
+            return true
+        }
+        return complete ? data : nil
     }
 
     // MARK: - Scripts

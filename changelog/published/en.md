@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.5.49] - 2026-12-18
+
+### Added
+
+- Check for updates to Raycast Agents and Retty. You can also read Raycast Agents release notes and update it in one click.
+- Update compatible Mac apps that use NSH. When a smaller patch is available, DuoUpdater can download just the changes.
+
+### Changed
+
+- The menu bar panel uses less space when there’s nothing to show. Status hints are easier to read with Increase Contrast enabled.
+
 ## [0.5.48] - 2026-12-16
 
 ### Added

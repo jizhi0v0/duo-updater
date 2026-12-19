@@ -7,14 +7,15 @@ Each passing case is paired with the nearest one that must fail, so a rule
 that stopped firing cannot pass both.
 """
 
+import json
 import pathlib
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import check_adversarial_review as ar  # noqa: E402
 
-BRANCH = "cli-managers-d15"
 STOP = "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/Managed/ManagedStop.swift"
 UPDATER = "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/HelmUpdater.swift"
 PLAIN = "App/Sources/WorkbenchView.swift"
@@ -41,8 +42,8 @@ def nothing_after(sha):
     return [] if sha == REVIEWED else None
 
 
-def check(body, changed=STOP_CHANGE, compare=nothing_after, head_ref=BRANCH):
-    return ar.evaluate(body, head_ref, changed, compare)[0]
+def check(body, changed=STOP_CHANGE, compare=nothing_after):
+    return ar.evaluate(body, changed, compare)[0]
 
 
 class RiskTests(unittest.TestCase):
@@ -147,9 +148,33 @@ class OptOutTests(unittest.TestCase):
 
 
 class BranchTests(unittest.TestCase):
-    def test_exempt_branches_pass(self):
-        self.assertTrue(check("", head_ref="release/0.5.16"))
-        self.assertFalse(check("", head_ref="releases-notes"))
+    def test_a_rename_preserves_unread_changes_but_only_adds_lines_to_its_destination(self):
+        outgoing = {"filename": "docs/example.swift", "previous_filename": PLAIN}
+        self.assertEqual(ar.risks(ar._pairs([dict(outgoing, patch="")])), {})
+        internal = dict(outgoing, filename="App/Sources/OtherView.swift", changes=0)
+        self.assertIn("unread-diff", ar.risks(ar._pairs([internal])))
+        self.assertIn("unread-diff", ar.risks(ar._pairs([dict(outgoing, changes=5000)])))
+        incoming = {"filename": PLAIN, "previous_filename": "docs/example.swift", "patch": "+// minor edit"}
+        self.assertIn("unread-diff", ar.risks(ar._pairs([incoming])))
+
+    def test_risk_requires_review_even_on_automated_branches(self):
+        for ref in ("release/0.5.16", "verify/install-20261104T230100Z", "recipe-autofix/x", "bench/run"):
+            def accepts(entry, body="", later=None):
+                meta = {"head": {"ref": ref, "sha": "a" * 40}, "changed_files": 1, "body": body}
+                compare = {"status": "ahead", "ahead_by": 1, "files": later or []}
+                answers = [json.dumps(obj) for obj in (meta, entry, compare)]
+                with patch.object(ar, "_gh", side_effect=answers):
+                    return ar.evaluate(*ar.fetch("example/updater", 1))[0]
+
+            risky = {"filename": STOP, "patch": "+change"}
+            moved = {"filename": "docs/former code", "previous_filename": STOP, "patch": ""}
+            self.assertTrue(accepts({"filename": "verify/identities.json"}), ref)
+            self.assertTrue(accepts({"filename": "docs/example.swift", "previous_filename": PLAIN,
+                                     "patch": "+ killpg(g, SIGTERM)"}), ref)
+            self.assertFalse(accepts(risky), ref)
+            self.assertFalse(accepts(moved), ref)
+            self.assertTrue(accepts(risky, RECORD), ref)
+            self.assertFalse(accepts(risky, RECORD, [moved]), ref)
 
 
 if __name__ == "__main__":

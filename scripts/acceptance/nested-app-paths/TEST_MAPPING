@@ -1,15 +1,22 @@
 {
-  "paths": ["DuoUpdaterCore/Sources/DuoUpdaterCore/Install/NestedAppGuard.swift"],
+  "paths": [
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/NestedAppGuard.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/io-github-keithxc-DeskPort.swift"
+  ],
   "presubmit": [
     "independent-relaunch",
     "install-preflight",
     "declared-service",
     "linked-bundle-agents",
     "deskport-copy",
+    "deskport-removed-copy",
     "service-child",
     "host-child",
     "sibling-boundary",
     "saved-launch-path",
+    "unlinked-service",
+    "unlinked-invalid-declaration",
+    "unlinked-missing-parent",
     "external-service-target",
     "missing-component",
     "broken-link",
@@ -18,6 +25,8 @@
     "physical-traversal",
     "refreshed-declaration",
     "lost-service-link",
+    "lost-service-public-api",
+    "private-path-boundaries",
     "alias-comparisons",
     "relaunch-roles",
     "cleanup"

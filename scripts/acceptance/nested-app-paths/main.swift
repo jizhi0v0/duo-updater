@@ -92,6 +92,7 @@ struct Fixture {
         try require(posix_spawnattr_setflags(&attrs, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT)) == 0
             && posix_spawn_file_actions_adddup2(&actions, input.fileHandleForReading.fileDescriptor, STDIN_FILENO) == 0
             && posix_spawn_file_actions_adddup2(&actions, output.fileHandleForWriting.fileDescriptor, STDOUT_FILENO) == 0
+            && posix_spawn_file_actions_addinherit_np(&actions, STDERR_FILENO) == 0
             && posix_spawn_file_actions_addchdir_np(&actions, root.path) == 0, "cannot isolate sample")
         var argv = [strdup(executable.path), strdup(argument), nil]
         var env = [strdup("HOME=" + root.path), strdup("TMPDIR=" + root.path), strdup("DUO_NESTED_ROLE=" + mode), nil]
@@ -202,7 +203,7 @@ struct Fixture {
         try observe(worker, argument: "--service") { service in
             for bundle in bundles {
                 let declarations = Guard.launchAgents(inBundle: bundle.path)
-                try require(declarations == [.init(program: worker.resolvingSymlinksInPath().path,
+                try require(Array(declarations) == [.init(program: worker.resolvingSymlinksInPath().path,
                                                     arguments: ["Worker", "--service"])],
                             "linked service declaration was lost")
                 try require(Guard.refusal(bundle, appName: "Fixture") { [service] } == nil,
@@ -224,19 +225,19 @@ struct Fixture {
         }
         print("CASE sibling-boundary")
         try checkDeclarations()
-        try observe(worker, argument: "--independent") { running in
-            // The sample stays alive on its pipe. Supply the saved launch
-            // record explicitly, without enumerating any unrelated processes.
-            try FileManager.default.removeItem(at: worker)
-            try require(!FileManager.default.fileExists(atPath: worker.path), "fixture was not unlinked")
-            let saved = Sample(pid: running.pid, parentPID: running.parentPID, executablePath: nil,
-                               launchedPath: worker.path, isRegularApp: false, arguments: running.arguments)
-            try require(Guard.refusal(linked, appName: "Fixture") { [saved] }?.blockers.map(\.pid) == [running.pid],
-                        "saved launch path disappeared")
-        }
-        print("CASE saved-launch-path")
         try checkAliases()
         print("CASE alias-comparisons")
+        for folder in ["Applications", "various", "tmp2", "etcetera"] {
+            let plain = "/\(folder)/Example.app"
+            let prefixed = "/private" + plain
+            for (own, other) in [(plain, prefixed), (prefixed, plain)] {
+                let sample = Sample(pid: 503, parentPID: 1, executablePath: own + "/" + helper, isRegularApp: false)
+                try require(Guard.blockers(bundlePath: own, processes: [sample]).map(\.pid) == [503]
+                    && Guard.blockers(bundlePath: other, processes: [sample]).isEmpty,
+                    "unrelated private directory was treated as a system alias")
+            }
+        }
+        print("CASE private-path-boundaries")
         try checkRelaunchRoles()
         print("CASE relaunch-roles")
     }
@@ -285,35 +286,53 @@ struct Fixture {
             try fm.copyItem(at: worker, to: file)
         }
         try fm.createSymbolicLink(at: alias, withDestinationURL: target)
-        try observe(target.appendingPathComponent(executable), argument: "--desk") { running in
-            let saved = Sample(pid: running.pid, parentPID: running.parentPID, executablePath: nil,
-                               launchedPath: running.executablePath, isRegularApp: false)
-            let logical = URL(fileURLWithPath: String(target.path.dropFirst("/private".count)))
-            for bundle in [target, logical, alias, other] {
-                func refusal(_ from: String, _ to: String, _ process: Sample, source: String = "GitHub")
-                    -> (any LocalizedError)? {
-                    let app = InstalledApp(name: "DeskPort", bundleID: "io.github.keithxc.DeskPort",
-                                           shortVersion: from, buildVersion: nil, path: bundle,
-                                           isMASApp: false, sparkleFeedURL: nil)
-                    let release = RemoteVersion(shortVersion: to, version: nil, downloadURL: nil, sourceName: source)
-                    let row = UpdateResult(app: app, remote: release, status: .updateAvailable(latest: to))
-                    return InstallCoordinator.processRefusal(for: row, route: .vendor) { [process] }
-                }
-                for process in [running, saved] {
-                    let error = refusal("0.4.4", "0.4.5", process)
-                    if bundle == other {
-                        try require(error == nil, "DeskPort sibling blocked")
-                    } else {
-                        try require((error as? AppMustQuitBeforeUpdate)?.appName == "DeskPort",
-                                    "DeskPort protocol change missed a running copy")
+        func refusal(_ bundle: URL, _ process: Sample, from: String = "0.4.4", to: String = "0.4.5",
+                     source: String = "GitHub") -> (any LocalizedError)? {
+            let app = InstalledApp(name: "DeskPort", bundleID: "io.github.keithxc.DeskPort",
+                                   shortVersion: from, buildVersion: nil, path: bundle,
+                                   isMASApp: false, sparkleFeedURL: nil)
+            let release = RemoteVersion(shortVersion: to, version: nil, downloadURL: nil, sourceName: source)
+            let row = UpdateResult(app: app, remote: release, status: .updateAvailable(latest: to))
+            return InstallCoordinator.processRefusal(for: row, route: .vendor) { [process] }
+        }
+        let logical = URL(fileURLWithPath: String(target.path.dropFirst("/private".count)))
+        for copy in [other, target] {
+            let file = copy.appendingPathComponent(executable)
+            try observe(file, argument: "--desk") { running in
+                let saved = Sample(pid: running.pid, parentPID: running.parentPID, executablePath: nil,
+                                   launchedPath: running.executablePath, isRegularApp: false)
+                let short = Sample(pid: running.pid, parentPID: running.parentPID, executablePath: nil,
+                                   launchedPath: String(file.path.dropFirst("/private".count)), isRegularApp: false)
+                for bundle in [target, logical, alias, other] {
+                    for process in [running, saved, short] {
+                        let error = refusal(bundle, process)
+                        if (copy == other) != (bundle == other) {
+                            try require(error == nil, "DeskPort sibling blocked")
+                        } else {
+                            try require((error as? AppMustQuitBeforeUpdate)?.appName == "DeskPort",
+                                        "DeskPort protocol change missed a running copy")
+                        }
                     }
+                    try require(refusal(bundle, running, from: "0.4.5", to: "2.0.0") == nil
+                        && refusal(bundle, running, from: "0.4.0", to: "0.4.4") == nil
+                        && refusal(bundle, running, source: "Sparkle") == nil,
+                        "DeskPort version or source exception changed")
                 }
-                try require(refusal("0.4.5", "2.0.0", running) == nil
-                    && refusal("0.4.0", "0.4.4", running) == nil
-                    && refusal("0.4.4", "0.4.5", running, source: "Sparkle") == nil,
-                    "DeskPort version or source exception changed")
+                // A saved launch path can survive removal of the entire bundle.
+                try fm.removeItem(at: copy)
+                try require(!fm.fileExists(atPath: copy.path), "DeskPort copy still present")
+                for process in [saved, short] {
+                    try require(refusal(copy, process) is AppMustQuitBeforeUpdate,
+                                "missing bundle lost its DeskPort process")
+                    try require(refusal(copy == other ? target : other, process) == nil,
+                                "unlinked DeskPort matched a sibling")
+                    try require(refusal(copy, process, from: "0.4.5", to: "2.0.0") == nil
+                        && refusal(copy, process, source: "Homebrew") == nil,
+                        "missing bundle changed the DeskPort protocol or source rule")
+                }
             }
         }
+        print("CASE deskport-removed-copy")
     }
 
     // Keep a real worker running and change just the installed declaration.
@@ -414,18 +433,84 @@ struct Fixture {
         let agent = "Contents/Helpers/Agent"
         try Data().write(to: host.appendingPathComponent(agent), options: .withoutOverwriting)
         try declare("Link/../" + agent)
-        func children(_ argument: String) -> [pid_t] {
+        func children(_ argument: String, expected: [pid_t]) throws {
             let parent = Sample(pid: 801, parentPID: 1, executablePath: host.path + "/" + agent,
                                 isRegularApp: false, arguments: ["Agent", argument])
             let child = Sample(pid: 802, parentPID: 801, executablePath: worker.path, isRegularApp: false)
-            return Guard.refusal(host, appName: "Fixture") { [parent, child] }?.blockers.map(\.pid) ?? []
+            for bundle in [host, linked] {
+                let refusal = Guard.refusal(bundle, appName: "Fixture") { [parent, child] }
+                let declarations = Guard.launchAgents(inBundle: bundle.path)
+                let direct = Guard.blockers(bundlePath: host.path, processes: [parent, child], launchAgents: declarations)
+                try require((refusal?.blockers.map(\.pid) ?? []) == expected, "service child decision changed")
+                try require(direct.map(\.pid) == expected, "public declaration reader lost the child decision")
+            }
         }
-        try require(children("--service") == [802] && children("--other").isEmpty,
-                    "service and ordinary parent were not distinguished")
+        try children("--service", expected: [802])
+        try children("--other", expected: [])
         try fm.removeItem(at: directory)
-        try require(children("--service") == [802] && children("--other").isEmpty,
-                    "lost service link changed the child decision")
+        try children("--service", expected: [802])
+        try children("--other", expected: [])
         print("CASE lost-service-link")
+        print("CASE lost-service-public-api")
+
+        // Keep both real copies alive while only their executable disappears.
+        // Supply saved paths and an unreadable-argv variant explicitly. The
+        // child record models the known service's independent nested helper.
+        try declare(helper)
+        try observe(worker, argument: "--service") { service in
+            try observe(worker, argument: "--independent") { independent in
+                func verify(_ samples: [Sample], _ expected: [pid_t]) throws {
+                    for bundle in [host, linked] {
+                        let declarations = Guard.launchAgents(inBundle: bundle.path)
+                        let direct = Guard.blockers(bundlePath: host.path, processes: samples, launchAgents: declarations)
+                        let refused = Guard.refusal(bundle, appName: "Fixture") { samples }
+                        try require(direct.map(\.pid) == expected && (refused?.blockers.map(\.pid) ?? []) == expected,
+                                    "service identity or child changed across unlink")
+                    }
+                }
+                func check(_ agent: Sample, _ other: Sample) throws {
+                    let unreadable = Sample(pid: other.pid, parentPID: other.parentPID,
+                                            executablePath: other.executablePath, launchedPath: other.launchedPath,
+                                            isRegularApp: false)
+                    let child = Sample(pid: 875, parentPID: agent.pid,
+                                       executablePath: host.path + "/Contents/Helpers/Child.app/Contents/MacOS/Child",
+                                       isRegularApp: false)
+                    try verify([agent], [])
+                    try verify([other], [other.pid])
+                    try verify([unreadable], [unreadable.pid])
+                    try verify([agent, child], [child.pid])
+                }
+                try check(service, independent)
+                try fm.removeItem(at: worker)
+                try require(!fm.fileExists(atPath: worker.path), "fixture was not unlinked")
+                func saved(_ sample: Sample) -> Sample {
+                    Sample(pid: sample.pid, parentPID: sample.parentPID, executablePath: nil,
+                           launchedPath: worker.path, isRegularApp: false, arguments: sample.arguments)
+                }
+                let retained = saved(service)
+                try check(retained, saved(independent))
+                // The snapshot taken before unlink has no saved path. The
+                // missing-file exception needs the kernel's saved identity.
+                try verify([service], [service.pid])
+                print("CASE saved-launch-path")
+                print("CASE unlinked-service")
+                for invalid in ["Missing/../", "Broken/../", "File/../"] {
+                    try declare(invalid + helper)
+                    for bundle in [host, linked] {
+                        try require(Guard.launchAgents(inBundle: bundle.path).isEmpty,
+                                    "invalid service published after unlink")
+                    }
+                    try verify([retained], [retained.pid])
+                }
+                print("CASE unlinked-invalid-declaration")
+                try declare(helper)
+                try fm.createSymbolicLink(at: worker, withDestinationURL: absent)
+                try verify([retained], [retained.pid])
+                try fm.removeItem(at: worker.deletingLastPathComponent())
+                try verify([retained], [retained.pid])
+                print("CASE unlinked-missing-parent")
+            }
+        }
     }
 
     func checkAliases() throws {
@@ -446,12 +531,15 @@ struct Fixture {
 }
 
 func run() throws {
-    switch ProcessInfo.processInfo.environment["DUO_NESTED_ROLE"] {
-    case "observe":
+    func report(_ data: Data) throws {
         let output = FileHandle.standardOutput
-        try output.write(contentsOf: JSONEncoder().encode(Observation()))
+        try output.write(contentsOf: data)
         try output.close()
         _ = FileHandle.standardInput.readDataToEndOfFile()
+    }
+    switch ProcessInfo.processInfo.environment["DUO_NESTED_ROLE"] {
+    case "observe":
+        try report(JSONEncoder().encode(Observation()))
     case "parent":
         guard let path = realpath(".", nil) else { throw Failure("fixture root unavailable") }
         defer { free(path) }
@@ -459,7 +547,7 @@ func run() throws {
         try require(directory.range(of: "^/private/tmp/duo-nested-[A-Za-z0-9]{8}$", options: .regularExpression) != nil,
                     "unexpected fixture directory")
         try Fixture(root: URL(fileURLWithPath: directory)).inspectChild()
-        print("observed child")
+        try report(Data("observed child\n".utf8))
     case nil:
         var template = Array("/private/tmp/duo-nested-XXXXXXXX".utf8CString)
         guard let path = mkdtemp(&template) else { throw Failure("temporary directory unavailable") }
@@ -482,6 +570,6 @@ do {
     try run()
 } catch {
     let reason = (error as? Failure)?.reason ?? "fixture setup, transfer or cleanup failed"
-    FileHandle.standardError.write(Data("FAIL \(reason)\n".utf8))
+    try? FileHandle.standardError.write(contentsOf: Data("FAIL \(reason)\n".utf8))
     exit(1)
 }

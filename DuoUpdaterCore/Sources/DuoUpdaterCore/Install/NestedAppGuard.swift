@@ -273,6 +273,12 @@ public enum NestedAppGuard {
         /// or — when it names nothing — where the process was launched from.
         /// Empty when neither, which no bundle claims.
         var path: String { comparisonPath(executablePath ?? launchedPath ?? "") }
+
+        // Foundation may retain /private if the bundle disappeared after
+        // discovery. Always compare both paths using the same spelling.
+        func matchesExecutable(_ executable: String) -> Bool {
+            path == comparisonPath(executable)
+        }
     }
 
     /// One plist in the bundle's own `Contents/Library/LaunchAgents/`.
@@ -291,7 +297,7 @@ public enum NestedAppGuard {
         /// Whether `process` is an instance of this agent: the same executable,
         /// and the same argv after `argv[0]`.
         func isInstance(_ process: RunningProcess) -> Bool {
-            guard process.path == comparisonPath(program), let argv = process.arguments else { return false }
+            guard process.matchesExecutable(program), let argv = process.arguments else { return false }
             return argv.dropFirst().elementsEqual(arguments.dropFirst())
         }
     }
@@ -311,21 +317,22 @@ public enum NestedAppGuard {
         public var needsHostRunning: Bool = false
     }
 
+    /// For callers supplying an explicit list of known service declarations.
+    public static func blockers(
+        bundlePath: String, processes: [RunningProcess], launchAgents: [LaunchAgent] = []
+    ) -> [Blocker] {
+        blockers(bundlePath: bundlePath, processes: processes, launchAgents: LaunchAgents(verified: launchAgents))
+    }
+
     /// The nested apps that block replacing the bundle at `bundlePath`, in pid
     /// order. Empty when the swap may go ahead. Pure.
     ///
     /// `bundlePath` is the installed bundle as the kernel reports paths, so
     /// symlinks are resolved. Containment is checked by path component, so
-    /// `Foo.app` never claims `Foo.app.old/…`. `launchAgents` is what
-    /// `launchAgents(inBundle:)` read from that bundle.
+    /// `Foo.app` never claims `Foo.app.old/…`. Pass the entire snapshot
+    /// from `launchAgents(inBundle:)` so disappearing files cannot hide a child.
     public static func blockers(
-        bundlePath: String, processes: [RunningProcess], launchAgents: [LaunchAgent] = []
-    ) -> [Blocker] {
-        blockers(bundlePath: bundlePath, processes: processes, agents: Declarations(verified: launchAgents))
-    }
-
-    private static func blockers(
-        bundlePath: String, processes: [RunningProcess], agents: Declarations
+        bundlePath: String, processes: [RunningProcess], launchAgents agents: LaunchAgents
     ) -> [Blocker] {
         let root = comparisonPath(bundlePath)
         let prefix = root.hasSuffix("/") ? root : root + "/"
@@ -336,7 +343,7 @@ public enum NestedAppGuard {
         let fromThisBundle = Set(processes.lazy
             .filter { $0.path.hasPrefix(prefix) }
             .filter { process in
-                !agents.verified.contains(where: { $0.isInstance(process) })
+                !agents.matches(process)
                     && !agents.unresolved.contains(where: { $0.isInstance(process) })
                     && !neverBlocks(process, insideBundle: prefix)
                     && !replacedOnLaunch(executablePath: process.path, insideBundle: prefix)
@@ -349,7 +356,7 @@ public enum NestedAppGuard {
             .compactMap { process -> Blocker? in
                 let path = process.path
                 guard !process.isRegularApp, !fromThisBundle.contains(process.parentPID),
-                      !agents.verified.contains(where: { $0.isInstance(process) }),
+                      !agents.matches(process),
                       !neverBlocks(process, insideBundle: prefix),
                       !(hostIsRunning && exitsWithHost(executablePath: path, insideBundle: prefix)),
                       !(hostIsRunning && replacedOnLaunch(executablePath: path, insideBundle: prefix)),
@@ -472,26 +479,33 @@ public enum NestedAppGuard {
         return nil
     }
 
-    /// The agents the bundle's own `Contents/Library/LaunchAgents/*.plist`
-    /// describe with a `BundleProgram`, symlinks resolved as `proc_pidpath`
-    /// resolves them. Only those that stay inside the bundle count. Unreadable
-    /// plists are skipped, which leaves their agents refused.
-    public static func launchAgents(inBundle bundlePath: String) -> [LaunchAgent] {
-        declarations(inBundle: bundlePath).verified
-    }
+    /// Iteration yields programs resolved inside the bundle. Keep the snapshot
+    /// intact for `blockers`: it also carries the evidence needed when a
+    /// running service has lost its program or an intermediate link.
+    public struct LaunchAgents: RandomAccessCollection, Sendable {
+        fileprivate var verified: [LaunchAgent] = []
+        public var startIndex: Int { verified.startIndex }
+        public var endIndex: Int { verified.endIndex }
+        public subscript(index: Int) -> LaunchAgent { verified[index] }
 
-    private struct Declarations {
-        var verified: [LaunchAgent] = []
+        fileprivate var unlinked: [LaunchAgent] = []
         // A link can disappear after the service started. Preserve the old
         // path + argv test for excluding that parent from the host rule, but
         // never grant the program itself an exemption on this evidence.
-        var unresolved: [LaunchAgent] = []
+        fileprivate var unresolved: [LaunchAgent] = []
+
+        fileprivate func matches(_ process: RunningProcess) -> Bool {
+            verified.contains { $0.isInstance(process) }
+                || (process.executablePath == nil && unlinked.contains { $0.isInstance(process) })
+        }
     }
 
-    private static func declarations(inBundle bundlePath: String) -> Declarations {
+    /// The agents the bundle's own `Contents/Library/LaunchAgents/*.plist`
+    /// declare. Unreadable plists are skipped, which leaves their agents refused.
+    public static func launchAgents(inBundle bundlePath: String) -> LaunchAgents {
         let root = comparisonPath(URL(fileURLWithPath: bundlePath).resolvingSymlinksInPath().path)
         let directory = root + "/Contents/Library/LaunchAgents"
-        var agents = Declarations()
+        var agents = LaunchAgents()
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory) else { return agents }
         for name in names.sorted() where name.hasSuffix(".plist") {
             guard let data = FileManager.default.contents(atPath: directory + "/" + name),
@@ -521,7 +535,17 @@ public enum NestedAppGuard {
             } else {
                 let path = comparisonPath(URL(fileURLWithPath: raw).resolvingSymlinksInPath().path)
                 guard path.hasPrefix(root + "/") else { continue }
-                agents.unresolved.append(LaunchAgent(program: path, arguments: arguments))
+                let declaration = LaunchAgent(program: path, arguments: arguments)
+                agents.unresolved.append(declaration)
+                // A service can outlive the direct executable named in its
+                // plist. Only a missing leaf at that exact path can match the
+                // kernel's saved path. A dangling symlink, a missing parent
+                // or a folded traversal cannot establish that identity.
+                if raw == path, lstat(raw, &info) != 0, errno == ENOENT,
+                   stat((raw as NSString).deletingLastPathComponent, &info) == 0,
+                   info.st_mode & S_IFMT == S_IFDIR {
+                    agents.unlinked.append(declaration)
+                }
             }
         }
         return agents
@@ -732,7 +756,7 @@ public enum NestedAppGuard {
         let path = bundle.resolvingSymlinksInPath().path
         let found = blockers(
             bundlePath: path, processes: processes(),
-            agents: declarations(inBundle: path))
+            launchAgents: launchAgents(inBundle: path))
         return found.isEmpty ? nil : NestedAppRunningError(appName: appName, blockers: found)
     }
 

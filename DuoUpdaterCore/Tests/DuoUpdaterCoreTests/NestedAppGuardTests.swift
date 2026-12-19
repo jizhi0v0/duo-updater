@@ -371,7 +371,7 @@ import Testing
         try FileManager.default.createSymbolicLink(
             atPath: resources + "/Linked.app", withDestinationPath: resources + "/Real.app")
 
-        #expect(NestedAppGuard.launchAgents(inBundle: bundle) == [
+        #expect(Array(NestedAppGuard.launchAgents(inBundle: bundle)) == [
             .init(program: bundle + "/" + Self.agentProgram,
                   arguments: ["ZZFixtureWallpaper", "--wallpaper-agent"]),
             .init(program: resources + "/Real.app/Contents/MacOS/ZZFixtureLinked", arguments: []),
@@ -393,7 +393,7 @@ import Testing
         let saved = NestedAppGuard.RunningProcess(pid: 831, parentPID: 1, executablePath: nil,
             launchedPath: root + "/" + executable, isRegularApp: false)
         let other = Self.process(832, executable, bundle: root + ".old.app")
-        for path in [original, URL(fileURLWithPath: root), alias] {
+        func check(_ path: URL) {
             func refusal(_ installed: String, _ offered: String, _ process: NestedAppGuard.RunningProcess,
                          source: String = "GitHub") -> (any LocalizedError)? {
                 let app = InstalledApp(name: "DeskPort", bundleID: "io.github.keithxc.DeskPort",
@@ -410,6 +410,12 @@ import Testing
             #expect(refusal("0.4.5", "2.0.0", running) == nil)
             #expect(refusal("0.4.4", "0.4.5", running, source: "Sparkle") == nil)
         }
+        let physical = URL(fileURLWithPath: root)
+        for path in [original, physical, alias] { check(path) }
+        // An earlier swap can have removed the bundle by the next check.
+        // Foundation then preserves /private even for a system alias.
+        try FileManager.default.removeItem(at: original)
+        for path in [original, physical] { check(path) }
     }
 
     @Test func aProgramWithAnEmbeddedNulCannotExemptItsPrefix() throws {
@@ -478,6 +484,57 @@ import Testing
         }
     }
 
+    @Test func unrelatedPrivatePathsAreNotSystemAliases() {
+        for component in ["Applications", "various", "tmp2", "etcetera"] {
+            let plain = "/\(component)/Example.app"
+            let prefixed = "/private" + plain
+            for (own, other) in [(plain, prefixed), (prefixed, plain)] {
+                let worker = Self.process(866, Self.agentProgram, bundle: own)
+                #expect(NestedAppGuard.blockers(bundlePath: own, processes: [worker]).map(\.pid) == [866])
+                #expect(NestedAppGuard.blockers(bundlePath: other, processes: [worker]).isEmpty)
+            }
+        }
+    }
+
+    @Test func anUnlinkedServiceStillMatchesOnlyItsOwnArguments() throws {
+        let bundle = try Self.fixtureBundle()
+        defer { Self.removeBundleFixture(bundle) }
+        let fm = FileManager.default
+        let original = URL(fileURLWithPath: bundle)
+        let linked = original.deletingLastPathComponent().appendingPathComponent("Alias.app")
+        try fm.createSymbolicLink(at: linked, withDestinationURL: original)
+        let file = bundle + "/" + Self.agentProgram
+        let plist = bundle + "/Contents/Library/LaunchAgents/agent.plist"
+        let argv = ["Worker", "--service"]
+        try Self.writePlist(["BundleProgram": Self.agentProgram, "ProgramArguments": argv], to: plist)
+        let child = Self.process(868, "Contents/Helpers/Child.app/Contents/MacOS/Child", parent: 867, bundle: bundle)
+        func check(saved: Bool, valid: Bool) {
+            let service = NestedAppGuard.RunningProcess(pid: 867, parentPID: 1,
+                executablePath: saved ? nil : file, launchedPath: saved ? file : nil,
+                isRegularApp: false, arguments: argv)
+            let other = NestedAppGuard.RunningProcess(pid: 869, parentPID: 1,
+                executablePath: saved ? nil : file, launchedPath: saved ? file : nil,
+                isRegularApp: false, arguments: ["Worker", "--other"])
+            let unreadable = NestedAppGuard.RunningProcess(pid: 870, parentPID: 1,
+                executablePath: saved ? nil : file, launchedPath: saved ? file : nil, isRegularApp: false)
+            for target in [original, linked] {
+                let declarations = NestedAppGuard.launchAgents(inBundle: target.path)
+                if !valid { #expect(declarations.isEmpty) }
+                let processes = valid ? [service, child, other, unreadable] : [service]
+                let expected: [pid_t] = valid ? [868, 869, 870] : [867]
+                let refusal = NestedAppGuard.refusal(target, appName: "Fixture") { processes }
+                #expect(refusal?.blockers.map(\.pid) == expected)
+                #expect(NestedAppGuard.blockers(bundlePath: bundle, processes: processes,
+                                                launchAgents: declarations).map(\.pid) == expected)
+            }
+        }
+        check(saved: false, valid: true)
+        try fm.removeItem(atPath: file)
+        check(saved: true, valid: true)
+        try Self.writePlist(["BundleProgram": "Missing/../" + Self.agentProgram, "ProgramArguments": argv], to: plist)
+        check(saved: true, valid: false)
+    }
+
     @Test func aLostServiceLinkCannotHideItsChild() throws {
         let bundle = try Self.fixtureBundle()
         defer { Self.removeBundleFixture(bundle) }
@@ -490,9 +547,14 @@ import Testing
         let child = Self.process(865, Self.agentProgram, parent: 864, bundle: bundle)
         func blocked(_ argument: String) -> [pid_t] {
             let parent = Self.process(864, "Contents/Helpers/Service", bundle: bundle, arguments: ["Service", argument])
-            return NestedAppGuard.refusal(URL(fileURLWithPath: bundle), appName: "Fixture") {
+            let declarations = NestedAppGuard.launchAgents(inBundle: bundle)
+            let publicResult = NestedAppGuard.blockers(
+                bundlePath: bundle, processes: [parent, child], launchAgents: declarations)
+            let refusal = NestedAppGuard.refusal(URL(fileURLWithPath: bundle), appName: "Fixture") {
                 [parent, child]
             }?.blockers.map(\.pid) ?? []
+            #expect(publicResult.map(\.pid) == refusal)
+            return refusal
         }
         #expect(blocked("--service") == [865])
         #expect(blocked("--other").isEmpty)

@@ -23,7 +23,7 @@ enum io_github_keithxc_DeskPort {
         guard crossesHelperProtocol(result) else { return false }
         let executable = result.app.path.resolvingSymlinksInPath()
             .appendingPathComponent("Contents/MacOS/DeskPort").path
-        return processes.contains { $0.path == executable }
+        return processes.contains { $0.matchesExecutable(executable) }
     }
 
     static let set = AppRecipeSet(

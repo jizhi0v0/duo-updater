@@ -37,8 +37,10 @@ against the one it launched. There is no whole-machine process scan.
   vendor software.
 - For the existing DeskPort preflight rule, use another signed copy of
   the probe. Only that copy should require quitting for a GitHub update
-  across 0.4.5. Check a saved launch path, a sibling copy, both sides of
-  the threshold and a different source.
+  across 0.4.5. Check a saved launch path, both directions of a sibling comparison,
+  both sides of the threshold and a different source. With each respective
+  signed copy still running, remove its bundle and supply the saved path
+  using each spelling. A sibling must still be allowed to update.
 - While the signed worker stays alive, rewrite the declaration through a
   missing component, a dangling symlink and an ordinary file followed by
   `..`. Each invalid declaration must leave the worker blocked. Restore a
@@ -53,6 +55,22 @@ against the one it launched. There is no whole-machine process scan.
 - With synthetic parent and child records and known arguments, check that a
   service cannot hide its child after a link disappears. The same executable
   with different arguments must still count as an ordinary parent.
+  Check both the public declaration reader followed by the blocker check
+  and the full refusal path, before and after removing the link target.
+- With a direct service declaration, keep two workers alive while removing
+  only the executable. Supply their saved launch paths and original arguments.
+  Only the matching service may pass. A different invocation, unreadable
+  arguments and the service's independent child must still block. Invalid
+  intermediate components must not grant this exemption. A stale live
+  snapshot, a dangling final link or a missing parent is insufficient.
+- Compare each of `Applications`, `tmp2`, `various` and `etcetera` in both
+  directions with and without the `/private` prefix. Only the worker's own
+  bundle may claim it.
+
+The declaration reader returns a `LaunchAgents` collection. Iteration lists
+only the programs resolved inside the bundle. Pass the collection directly
+to `blockers` to keep evidence about a removed service executable or link.
+The array overload remains available for explicit, known declarations.
 
 ## Timing checks
 

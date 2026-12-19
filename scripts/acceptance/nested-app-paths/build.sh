@@ -28,10 +28,11 @@ SWIFT
 args=(--jobs 3 --package-path "$build" --configuration release --product Acceptance)
 swift build "${args[@]}" --force-resolved-versions
 bin=$(swift build "${args[@]}" --show-bin-path)
-cp "$bin/Acceptance" "$out/Acceptance"
+cp "$bin/Acceptance" "$build/Acceptance"
 identity=$(security find-identity -v -p codesigning | awk -v t="($DUO_TEAM_ID)" '
     index($0,t) && /Developer ID Application:/ && !found {print $2; found=1}')
 test -n "$identity"
-codesign --force --options runtime --timestamp=none --sign "$identity" "$out/Acceptance"
-codesign --verify --strict "$out/Acceptance"
-bash scripts/verify-signature.sh "$out/Acceptance" "$DUO_TEAM_ID" >/dev/null
+codesign --force --options runtime --timestamp=none --sign "$identity" "$build/Acceptance"
+codesign --verify --strict "$build/Acceptance"
+bash scripts/verify-signature.sh "$build/Acceptance" "$DUO_TEAM_ID" >/dev/null
+mv "$build/Acceptance" "$out/Acceptance"

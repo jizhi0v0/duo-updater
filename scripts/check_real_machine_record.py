@@ -177,9 +177,7 @@ def record_sections(body, *, required_line=None):
                 if text.strip() == required_line:
                     found = True
                     continue
-                if is_receipt(text):
-                    continue
-            if FENCE.match(text):
+            if is_receipt(text) or FENCE.match(text):
                 continue
             dated = dated or _has_date(text)
             if fenced and text.strip():

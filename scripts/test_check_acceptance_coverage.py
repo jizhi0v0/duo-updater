@@ -1270,8 +1270,13 @@ class Records(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "dated"):
             self.check(body="## Real-machine result\n- Passed\n" + line)
         for marker in (line, line.replace(gate.PREFIX, scan.PREFIX)):
-            sections = gate.prose()["record_sections"]("## Real-machine result\n- Passed\n" + marker)
-            self.assertFalse(sections[0][1])
+            for text in (marker, "```html\n" + marker + "\n```"):
+                sections = gate.prose()["record_sections"]("## Real-machine result\n" + text)
+                self.assertEqual(sections[0][1:3], (False, 0))
+        example = "```html\n" + line.replace(gate.PREFIX, scan.PREFIX) + "\n```\n"
+        with self.assertRaisesRegex(ValueError, "dated"):
+            self.check(body="## Real-machine result\n- Passed\n" + example + line)
+        self.assertIn("3 scenarios each", self.check(body=DATED + example + line))
         self.assertIn("3 scenarios each", self.check(body=DATED + line))
 
     def test_mixed_change_still_needs_both_protocols(self):

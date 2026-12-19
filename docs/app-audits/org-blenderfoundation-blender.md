@@ -42,14 +42,14 @@
 ## 更新检测
 - 源: `VendorProbeSource`（直接下载）、`HomebrewCaskSource`（brew 装的正式版）
 - **stable** 端点: `https://mirror.blender.org/release/`，请求头 `Accept: application/json`。先按数字版本选择最高的 `Blender<major.minor>/`，再请求该目录的 JSON，取最高的 `blender-<version>-macos-arm64.dmg` 正式版条目；版本和安装 URL 同取该条目。最高目录没有正式版或请求失败时明确失败，不回退旧目录。读的是人人可手动下载的 GA；LTS 拷贝仍跟随当前正式版。
-- **alpha / beta / rc** 端点: `https://builder.blender.org/download/daily/?format=json&v=1`（约 80 KB，每个分支 × 平台 × 文件类型只列**最新一个**构建；更早的在 `/download/daily/archive/?format=json&v=1`，约 100 天，**不按时间排序**，也不含当前构建）。按 `{"url"` 切成条目，取 `risk_id` / 分支 / `darwin` / `arm64` / `dmg` 都对得上的条目里 `version` 最高的那个；`hash` 是 commit（`headBuildPattern`），`file_mtime` 是上传时间（`publishedAtPattern`）。读的是：该轨的最新构建，builder 页面上人人可下。
-- **比较**: 同一轨所有构建的 `version` 都一样（每个 5.3 alpha 都是 5.3.0），只能按 commit 比。列表只给最新那个，所以用 `BuildLineage.head`：已装 commit 等于它就是最新，否则落后于它。`UpdateChecker.evaluate` 在上面加两道闸：已装的 marketing 版本更高时不提示（RC 轨可能同时列着 4.5 LTS 和 5.2 的 candidate，按版本取最高后仍可能低于已装的）；该构建的上传时间早于已装拷贝的构建时间时不提示——这是防护，没观测到过：防的是列表万一滞后于 builder 页面上已被下载的构建，或本地用更新的 commit 编译的拷贝。
+- **alpha / beta / rc** 端点为 [Blender Daily Builds 的 JSON](https://builder.blender.org/download/daily/?format=json&v=1)。按 `{"url"` 切成条目，匹配 `risk_id`、分支、`darwin`、`arm64`、`dmg`，取最高的 `version`。文件名换代时同一版本可能有两条，按列表顺序取第一条。commit（`hash`）、上传时间（`file_mtime`）和下载地址都取自这条记录。
+- **比较** 同一预发布周期内多个构建可能共用版本号。`BuildLineage.head` 比较已装和所选构建的 commit。`UpdateChecker.evaluate` 会过滤版本较低的构建，以及上传时间早于已装拷贝构建时间的条目。
 - **周期外**: beta/RC 只在发布周期里存在几周。列表里还有正常形状的 alpha 条目、却没有该轨条目时，`trackClosedPattern` 判为「轨道关闭」，不算失败；列表形状变了则两者都不匹配，照常报 recipe 失败。
 - **列表服务端崩溃**: 正文以 PHP 的 `<br />` + `<b>Fatal error</b>:` 开头时，`transientBodyPattern` 判为厂商错误信封（`vendorErrorEnvelope`，infra）：抓取时重试一次，`duo verify` 按 infra 窗口（5 天）才报，PR 上的 `vendorResolvesInstallPlans` 在有新鲜 `lastGoodAt` 时记为 known issue。锚在文档开头，正常列表以 `[` 开头，匹配不到。
 - `hostRequirement`: 全部仅 arm64。5.0 起 Blender 不再出 Intel dmg，builder 条目也只读 `darwin`/`arm64`。
 - 注意事项:
   - 官网下载页曾被 Cloudflare 以 403 拒绝，stable 探测改走镜像 JSON 的两级目录。子链接仅接受同一根目录下的单个字面目录名；不接受 URL、父目录、编码分隔符、查询串或片段。
-  - 下载页上 Windows-arm 那栏的 checksum 链接指向 `blender-5.2.1.sha256`，而按钮已是 5.2.2——页面局部会滞后，所以不接 checksum，只靠 Team ID 签名闸。builder 发布的 `.sha256` 是 hex，`checksumPattern` 要 base64 SHA-512，同样不接。
+  - 下载页上 Windows-arm 那栏的 checksum 链接指向 `blender-5.2.1.sha256`，而按钮已是 5.2.2——页面局部会滞后，所以不接 checksum，只靠 Team ID 签名闸。builder 将 `.sha256` 作为单独文件发布，DMG 条目的 `hash` 是源码 commit，不能用作文件摘要。
   - builder 列表里有陈旧条目（2024 年的 `4.2.0` Windows alpha 还在），按版本取最高会压过它们。
   - 正式版的 `file_mtime` 会晚于构建时间很多（5.2.2 构建于 09-15，文件上传时间 09-25），所以上传时间只作防护，身份一律看 commit。
   - 读主程序的代价：约 350 MB 的主程序冷读约 270–290 ms（debug 构建，从挂载的 dmg 读），之后按 executable 的 size+mtime 缓存，0.3 ms。
@@ -71,18 +71,28 @@
 - 状态: 支持（直接下载的拷贝，四条轨）；brew 装的走 Homebrew
 - 格式: dmg，Blender.app 自包含（bundle 外无 helper / launch item），所以 `.dmg` 而不是 `.pkg`
 - stable URL: 由获胜 JSON 条目的文件名捕获 major.minor 与完整版本，拼出 `https://download.blender.org/release/Blender{major.minor}/blender-{version}-macos-arm64.dmg`，继续使用官方下载域名和现有签名闸。
-- alpha/beta/rc URL: 条目自己的 `url`，`https://cdn.builder.blender.org/download/daily/blender-<ver>-<alpha|beta|candidate>+<main|vNN>.<commit>-darwin.arm64-release.dmg`；channel proof 锚在文件名里的 `-alpha+main.` / `-beta+vNN.` / `-candidate+vNN.`，beta/RC 轨永远不会装到正式版。
+- alpha/beta/rc 只从 `https://cdn.builder.blender.org/download/daily/` 取安装包。文件名须包含对应的 `-alpha+main.`、`-beta+vNN.` 或 `-candidate+vNN.`，后接 12 位十六进制 commit，结尾限 `-macos.arm64-release.dmg` 和 `-darwin.arm64-release.dmg`。渠道校验沿用同一组后缀。
 - **读的是**: stable 是人人可手动下载的 GA；alpha/beta/rc 是 builder 页面上该轨的最新构建（人人可下，没有灰度）
-- 阻塞: 无。stable 已在真实旧版拷贝上跑通（见「如何复验」）；alpha/beta/rc 的一键安装尚未真跑。
+- stable 已在真实旧版拷贝上验证。Alpha 已在 VM 用签名 CLI 完成同版本跨构建升级。Beta 和 RC 仍待在发构建实装。
 
 ## 已知问题
 - dev-docs 没有「只列已发布版本」的索引（导航把开发中的 minor 排在最前），所以不走 `indexLinkPattern`，改走按 major.minor 的模板。开发中的 minor（alpha 用户的 5.3）解析为零条，回落到嵌入网页。
 - beta 用户在 beta 结束后不会被提示去装 RC 或正式版：每条轨只读自己的构建，跨轨由用户自己决定（`ChannelArtifactProof` 的原则）。
 - 周期检测依赖编译器把周期字面量对放在格式串前面。布局变了时，读不到那对就当正式版：预发布拷贝会落到 stable 轨，读成「无更新」而不是被提示降级。
 
+## 夜扫覆盖
+
+`duo verify` 和 `duo verify-install` 直接枚举 Vendor 注册表。四条轨共用 Bundle ID，各自记录检测结果与安装包身份。
+
+| 检测 ID | 安装包检查 ID | 2026-12-19 实测 |
+| --- | --- | --- |
+| `vendor:org.blenderfoundation.blender:alpha` | `install:vendor:org.blenderfoundation.blender:alpha` | 5.4.0，DMG 身份匹配 |
+| `vendor:org.blenderfoundation.blender:beta` | `install:vendor:org.blenderfoundation.blender:beta` | 渠道关闭，未验包 |
+| `vendor:org.blenderfoundation.blender:rc` | `install:vendor:org.blenderfoundation.blender:rc` | 渠道关闭，未验包 |
+| `vendor:org.blenderfoundation.blender:stable` | `install:vendor:org.blenderfoundation.blender:stable` | 5.3.1，DMG 身份匹配 |
+
 ## 建议下一步
-1. alpha 的一键安装在真实拷贝上跑一次：builder 出了下一个 alpha，已装的就落后一版。alpha 大多在 02:30–03:15 UTC 上传（2026-06-18 至 09-25 的 86 个 macOS arm64 alpha 里有 81 个），但不是每天都有（这段时间有 17 天没有）。
-2. 下一个 beta 周期（5.3 按发布说明 2026-09-30 后进 beta）开始后，用 `duo verify --only blender` 看 beta 轨从「关闭」变成 ✓。
+Beta 和 RC 恢复发布后，复验对应渠道的安装包和真实旧版升级。
 
 ## 如何复验
 
@@ -201,3 +211,11 @@ RC **不排除**（PR #1086 第一轮 review 指出）：Blender 也给已发布
 `www.blender.org/download/` 的版本探测 GET 返回 403；`mirror.blender.org/release/` 与 `Blender5.3/` 的 JSON 均返回 200，最高目录为 5.3，正式版 arm64 文件为 `blender-5.3.0-macos-arm64.dmg`。使用 `versionedDirectory` 模式，保留 alpha/beta/RC 的 builder 端点、LTS 跟随当前正式版的政策和官方 DMG 安装路径。离线测试覆盖目录数值排序、同一条目的版本/安装 URL、preview/Intel 排除、子目录失败不回退、两次请求的缓存策略和恶意子链接拒绝。
 
 独立 macOS 27.2 arm64 VM：真实官方 5.2.2 拷贝，旧 CLI 返回 HTTP 403；新 CLI 检测 5.3.0 / Vendor / in-place。安装后的应用用普通 Update 按钮完成 5.2.2 → 5.3.0，事件 `client: app` / `applied: true`，复查 up-to-date；最终包 strict 签名与 Gatekeeper notarization 均通过，Team 68UA947AUU。完整官方 DMG 身份验证 1 ok / 0 warn / 0 failed。原生 5.3 更新说明和安装前后截图、原始日志见 [验证记录](../../verify/blender-mirror/README.md)。
+
+### 2026-12-19 — Daily Builds 的 macOS 文件名
+
+官方列表先列出 5.4.0 Alpha 的 `8c484e5aec52-macos.arm64-release.dmg`，后面仍有 `e7f0c6a48a81-darwin.arm64-release.dmg`。两条的 `platform` 都是 `darwin`。原规则识别了前者的版本和 commit，却无法解析它的安装包。两个地址均返回 HTTP 200。Beta 和 RC 当日没有在发构建，新后缀在这两个渠道用历史条目改名验证。
+
+本机用签名 Release CLI 运行 `duo verify --only org.blenderfoundation.blender --no-installed` 和 `duo verify-install --only org.blenderfoundation.blender --full`。用夜扫身份与基线文件的临时副本比对。Alpha 下载地址精确匹配新条目，DMG 大小为 332,837,627 字节。正式版 5.3.1 也通过身份核验。
+
+macOS VM 用同一 CLI 对独立的官方 5.4.0 Alpha 拷贝执行 `duo check`、`duo install --route vendor` 再复查，构建从 `e7f0c6a48a81` 更新为 `8c484e5aec52`，复查为已是最新。更新后的签名、Bundle ID、Team ID 和公证检查均通过。

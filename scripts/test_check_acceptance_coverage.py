@@ -74,6 +74,22 @@ class Coverage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Localizable"):
             self.plan()
 
+    def test_each_product_root_requires_a_mapping_and_selects_its_suite(self):
+        files = ["App/Sources/Popover.swift", "App/Shared/Paths.swift", "App/Helper/Service.swift",
+                 "App/Resources/Icon.png", "App/LinuxCLI/duo", "CLI/Sources/duo/Status.swift",
+                 "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan.swift", "LinuxCLI/src/scan.rs"]
+        before = gate.Tree(self.root, self.base)
+        for path in files:
+            self.write(path, "new product behavior")
+        unmapped = gate.Tree(self.root, self.commit())
+        self.register(files)
+        mapped = gate.Tree(self.root, self.commit())
+        for path in files:
+            with self.subTest(path=path):
+                with self.assertRaisesRegex(ValueError, "No TEST_MAPPING"):
+                    gate.plan(before, unmapped, [path])
+                self.assertEqual(gate.plan(before, mapped, [path])["suites"], {"pausing": ["pause", "resume"]})
+
     def test_shipped_build_manifests_need_registration(self):
         manifests = ["App/project.yml", "App/Info.plist", "App/Package.resolved", "CLI/Package.swift",
                      "CLI/Package@swift-6.swift", "DuoUpdaterCore/Package@swift-6.2.swift",
@@ -387,6 +403,21 @@ class Coverage(unittest.TestCase):
                       description=gate.review_stamp(REPO, PR, p))
         self.assertIn("Scope reviewed", gate.verify(p, REPO, PR, 1, [status], ""))
 
+    def test_renamed_policy_fixture_still_shows_removed_and_proposed_assertions(self):
+        script = "scripts/test_acceptance_runner.py"
+        self.write(script, "assert observed == expected")
+        self.write("scripts/check_acceptance_coverage.py", "current verifier")
+        self.write("scripts/test_check_acceptance_coverage.py", "current checks")
+        self.write("scripts/acceptance.py", "current supervisor")
+        self.base = self.commit()
+        self.git("mv", script, "scripts/test_moved.py")
+        scope = self.plan()
+        self.assertEqual(scope["policy"], [script])
+        packet = local.packet("move tests", scope, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
+        self.assertIn("-assert observed == expected", packet)
+        self.assertIn("+assert observed == expected", packet)
+        self.assertIn("scripts/test_moved.py", packet)
+
     def test_members_of_a_suite_cannot_disappear(self):
         self.register()
         self.base = self.commit()
@@ -522,6 +553,7 @@ class Supervisor(unittest.TestCase):
     def test_changed_head_or_interrupted_driver_never_reaches_success(self):
         for interrupt in (True, False):
             with patch.object(local, "publish", return_value=7) as publish, \
+                    patch.object(gate, "statuses", return_value=[dict(context=gate.context(PR, "run"), id=7, state="pending")]), \
                     patch.object(gate, "gh", return_value=json.dumps(dict(self.data, base={"sha": "1" * 40}))), \
                     self.assertRaises((KeyboardInterrupt, ValueError)):
                 def perform(number):
@@ -554,7 +586,8 @@ class Supervisor(unittest.TestCase):
                     patch.object(gate, "plan", return_value=dict(self.plan)), \
                     patch.object(gate, "gh", side_effect=["1", "1", json.dumps(data), "1"]), \
                     patch.object(local, "output", return_value=""), \
-                    patch.object(gate, "statuses", side_effect=[[review], [failed, review], [active, failed, review], [review]]), \
+                    patch.object(gate, "statuses", side_effect=[[review], [active, review], [failed, review],
+                                                               [active, failed, review], [review]]), \
                     patch.object(local, "publish", return_value=8) as publish, \
                     patch.object(local, "exercise", side_effect=[ValueError("VM failed"), record]) as exercise:
                 with self.assertRaisesRegex(ValueError, "VM failed"):
@@ -569,12 +602,19 @@ class Supervisor(unittest.TestCase):
                                  ["pending", "failure", "pending", "success"])
 
     def test_changed_snapshot_does_not_certify_an_attempt(self):
-        with patch.object(local, "publish", return_value=7) as publish, \
-                patch.object(gate, "gh", return_value=json.dumps(self.data)), \
-                patch.object(gate, "statuses", return_value=[dict(context=gate.context(PR, "run"), id=8)]), \
-                self.assertRaisesRegex(ValueError, "active attempt"):
-            local.attempt(PR, self.plan, "run", None, lambda _: "complete")
-        self.assertEqual([call.args[3] for call in publish.call_args_list], ["pending", "failure"])
+        for newer in ("pending", "success"):
+            for fails in (False, True):
+                current = dict(context=gate.context(PR, "run"), id=8, state=newer)
+                with patch.object(local, "publish", return_value=7) as publish, \
+                        patch.object(gate, "gh", return_value=json.dumps(self.data)), \
+                        patch.object(gate, "statuses", return_value=[current]), \
+                        self.assertRaisesRegex(ValueError, "probe failed" if fails else "active attempt"):
+                    def finish(number):
+                        if fails:
+                            raise ValueError("probe failed")
+                        return "complete"
+                    local.attempt(PR, self.plan, "run", None, finish)
+                self.assertEqual([call.args[3] for call in publish.call_args_list], ["pending"])
 
 
 if __name__ == "__main__":

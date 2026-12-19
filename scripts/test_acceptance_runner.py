@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -93,7 +94,53 @@ class Commands(unittest.TestCase):
             self.assertEqual(self.status[0]["state"], "success")
             self.assertEqual(self.status[0]["description"], gate.review_stamp(local.REPO, self.pr, self.scope))
 
-    def test_write_or_publication_failure_can_never_complete_a_run(self):
+    def test_status_arguments_and_owner_round_trip_through_the_cli(self):
+        # The CLI transport is local. Apply the actual jq projections to the
+        # response format returned by the commits/statuses endpoints.
+        repo, head, pr = local.REPO, self.head, self.pr
+        stored = []
+        posting = True
+
+        def api(command, **kwargs):
+            self.assertEqual(command[:2], ["gh", "api"])
+            query = command[command.index("--jq") + 1]
+            if "--paginate" in command:
+                self.assertIn(f"repos/{repo}/commits/{head}/statuses", command)
+                response = stored
+            else:
+                self.assertEqual(command[2], f"repos/{repo}/statuses/{head}")
+                if not posting:
+                    raise subprocess.CalledProcessError(1, command)
+                fields = dict(command[i + 1].split("=", 1) for i, item in enumerate(command) if item == "-f")
+                self.assertEqual(fields["target_url"], f"https://github.com/{repo}/pull/{pr}")
+                response = dict(fields, creator={"id": 1}, id=41 + len(stored))
+                stored.insert(0, response)
+            return subprocess.run(["jq", "-r", query], input=json.dumps(response), text=True,
+                                  check=True, capture_output=True).stdout
+
+        with patch.object(subprocess, "check_output", side_effect=api):
+            review = gate.review_stamp(repo, pr, self.scope)
+            self.assertEqual(local.publish(pr, head, "review", "success", review), 41)
+            attempt = local.publish(pr, head, "run", "pending", "Checking run")
+            self.assertEqual(attempt, 42)
+            record = dict(head=head, attempt=attempt, results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
+            final = gate.acceptance_stamp(repo, pr, self.scope, record)
+            local.publish(pr, head, "run", "success", final)
+            self.assertEqual([(r["context"], r["state"], r["description"]) for r in stored], [
+                ("duo/acceptance/4/run", "success", final),
+                ("duo/acceptance/4/run", "pending", "Checking run"),
+                ("duo/acceptance/4/review", "success", review)])
+            body = gate.PREFIX + gate.json_text(record) + " -->"
+            self.assertIn("verified", gate.verify(self.scope, repo, pr, 1, gate.statuses(repo, head), body))
+            stored[0]["creator"]["id"] = 2
+            with self.assertRaisesRegex(ValueError, "Unconfirmed"):
+                gate.verify(self.scope, repo, pr, 1, gate.statuses(repo, head), body)
+            posting = False
+            with self.assertRaises(subprocess.CalledProcessError):
+                local.publish(pr, head, "run", "pending", "Checking run")
+            self.assertEqual(len(stored), 3)
+
+    def test_failed_write_is_retryable_but_a_lost_reply_can_still_be_in_flight(self):
         self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
         path = self.work / "record"
 
@@ -110,13 +157,12 @@ class Commands(unittest.TestCase):
             self.assertFalse(path.exists())
             self.assertEqual(self.status[0]["state"], "failure")
             self.raises = True
-            with self.assertRaisesRegex(OSError, "post result"):
+            with self.assertRaises(local.UnconfirmedPublication):
                 run()
-            self.assertFalse(path.exists())
-            self.assertEqual(self.status[0]["state"], "failure")
-            self.raises = False
-            run()
-            self.assertIn("verified", gate.verify(self.scope, local.REPO, self.pr, 1, self.status, path.read_text()))
+            self.assertTrue(path.exists())
+            self.assertEqual(self.status[0]["state"], "pending")
+            with self.assertRaisesRegex(ValueError, "Unconfirmed"):
+                gate.verify(self.scope, local.REPO, self.pr, 1, self.status, path.read_text())
 
     def test_unapproved_input_never_builds_or_reports(self):
         path = self.work / "record"
@@ -196,7 +242,16 @@ class PairedProbes(unittest.TestCase):
         self.folder = self.work / "products"
         self.folder.mkdir()
         self.binary = self.folder / "Acceptance"
-        self.binary.write_bytes(b"fixture")
+        self.binary.write_text('#!/bin/bash\nset -eu\n'
+                               'if [[ "$PWD" == */probe ]]; then\n'
+                               '    touch "$OBSERVED"\n'
+                               '    test -f .verified && echo "CASE guest"\n'
+                               'else\n'
+                               '    test -f Acceptance && echo "CASE host"\n'
+                               'fi\n')
+        self.binary.chmod(0o700)
+        self.transfer = self.work / "guest"
+        self.observed = self.work / "executed"
         self.calls = []
         self.fail = ""
         self.guest = "/private/tmp/DuoProbe.12345678"
@@ -226,16 +281,24 @@ class PairedProbes(unittest.TestCase):
         elif command[2] == "cp":
             self.assertEqual(command[-1], "guest:" + self.guest + "/probe.zip")
             self.archive = hashlib.sha256(command[-2].read_bytes()).hexdigest()
+            self.transfer.mkdir()
             self.step("copy")
+            archive = self.transfer / "probe.zip"
+            shutil.copyfile(command[-2], archive)
+            if self.fail == "checksum":
+                with archive.open("ab") as stream:
+                    stream.write(b"altered")
         else:
             self.assertEqual(command[-1], "rm -rf -- " + self.guest)
             self.step("cleanup")
+            shutil.rmtree(self.transfer)
 
     def execute(self, *command, **kwargs):
         if len(command) == 1:
             self.assertEqual(command[0].read_bytes(), self.binary.read_bytes())
             self.step("mac")
-            return "CASE host"
+            return self.real_run(["/bin/bash", command[0]], cwd=kwargs["cwd"], capture_output=True,
+                                 text=True, check=True).stdout.strip()
         self.assertEqual(command[2:4], ("exec", "guest"))
         script = command[-1]
         if "mktemp" in script:
@@ -244,12 +307,17 @@ class PairedProbes(unittest.TestCase):
                        'mktemp() { echo ' + self.guest + '; }\n')
             return self.real_run(["/bin/bash", "-euo", "pipefail", "-c", prelude + script],
                                  capture_output=True, text=True, check=True).stdout.strip()
-        self.assertIn(self.archive, script)
-        self.assertLess(script.index("shasum"), script.index("codesign"))
-        self.assertLess(script.index("codesign"), script.index("exec ./Acceptance"))
-        self.assertIn("-euo", command)
         self.step("vm")
-        return "CASE guest"
+        # Run the actual guest program through bash, with an isolated root and
+        # replacements for macOS utilities. Use the actual archive and shasum.
+        prelude = ('cd() { if [[ "$1" == "$REMOTE" ]]; then builtin cd "$ROOT"; else builtin cd "$1"; fi; }\n'
+                   'ditto() { unzip -qq "$3" -d "$4"; }\n'
+                   'codesign() { test "$VALID" = yes && test -x "$4" && touch .verified; }\n')
+        env = dict(os.environ, REMOTE=self.guest, ROOT=str(self.transfer), OBSERVED=str(self.observed),
+                   VALID="no" if self.fail == "guest signature" else "yes")
+        shell = command[command.index("--") + 1:-1]
+        return self.real_run([*shell, prelude + script], text=True, check=True, capture_output=True,
+                             cwd=self.work, env=env).stdout.strip()
 
     def pair(self):
         with patch.object(subprocess, "run", side_effect=self.platform), patch.object(local, "output", self.execute):
@@ -257,6 +325,8 @@ class PairedProbes(unittest.TestCase):
 
     def test_two_verified_copies_and_distinct_observations(self):
         self.assertEqual(self.pair(), dict(artifact=self.archive, mac=["host"], vm=["guest"]))
+        self.assertTrue(self.observed.exists())
+        self.assertFalse(self.transfer.exists())
         self.assertEqual(self.calls, ["signature", "team", "signature", "team", "mac", "copy", "vm", "cleanup"])
 
     def test_wrong_guest_identity_stops_before_transfer(self):
@@ -277,6 +347,16 @@ class PairedProbes(unittest.TestCase):
                     self.assertEqual(self.calls[-1], "cleanup")
                 else:
                     self.assertNotIn("copy", self.calls)
+
+    def test_guest_verification_failure_prevents_launch_but_still_cleans_up(self):
+        for failure in ("checksum", "guest signature"):
+            self.fail = failure
+            with self.subTest(failure=failure):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self.pair()
+                self.assertFalse(self.observed.exists())
+                self.assertFalse(self.transfer.exists())
+                self.assertEqual(self.calls[-1], "cleanup")
 
     def test_app_executable_cannot_escape_its_bundle(self):
         self.binary.unlink()

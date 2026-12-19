@@ -3,9 +3,10 @@
 This is a local, supervised check of the behavior introduced by #2460. The
 required `real-machine` job reads [TEST_MAPPING](TEST_MAPPING) and requires
 every listed scenario on **each** of Mac and VM when either mapped product
-file or the pilot changes. Renames count on both sides. The normal dated
-record is still required. No branch prefix or prose waiver can supply an
-absent result.
+file or the pilot changes. Renames count on both sides. The [existing rules for
+written records](../../REVIEW.md#records-in-the-pr-description) still apply
+to product code. Neither a branch prefix nor a written waiver can supply
+a missing scenario.
 
 ## What runs
 

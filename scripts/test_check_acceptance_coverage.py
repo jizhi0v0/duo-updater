@@ -715,6 +715,21 @@ class Coverage(unittest.TestCase):
             if omitted:
                 self.assertIn(omitted + ": pause-folder", reason)
 
+    def test_picker_change_includes_unchanged_mac_and_vm_assertions_in_review(self):
+        self.write(SCAN + "TEST_MAPPING", scan.MAPPING.read_text())
+        drivers = {}
+        for file in ("Interface.swift", "main.swift", "refresh.sh", "run.py", "vm.py"):
+            drivers[SCAN + file] = scan.MAPPING.with_name(file).read_text()
+            self.write(SCAN + file, drivers[SCAN + file])
+        self.base = self.commit()
+        self.write(PICKER, "changed picker")
+        p = self.plan()
+        self.assertEqual(p["added"], [])
+        self.assertEqual(p["suites"], {"scan-folders": sorted(scan.plan()[1])})
+        packet = local.packet("Update the picker", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
+        for path, source in drivers.items():
+            self.assertTrue(source and source in packet, path)
+
     def test_renaming_the_picker_to_docs_requires_both_signed_lanes(self):
         self.write(SCAN + "TEST_MAPPING", scan.MAPPING.read_text())
         self.base = self.commit()
@@ -1067,6 +1082,22 @@ class Records(unittest.TestCase):
             updated = dict(p, intent=gate.digest(gate.intent(dict(pr, **change))))
             with self.assertRaisesRegex(ValueError, "review"):
                 gate.verify(updated, REPO, PR, 1, [record], "")
+
+    def test_same_head_statuses_on_another_pr_cannot_grant_or_revoke_approval(self):
+        other = PR + 1
+        unrelated_review = dict(self.review, context=gate.context(other, "review"), id=23,
+                                description=gate.review_stamp(REPO, other, self.plan))
+        unrelated_run = dict(self.start, context=gate.context(other, "run"), id=24)
+        body = DATED + gate.PREFIX + gate.json_text(self.evidence) + " -->"
+        for state in ("pending", "failure"):
+            history = [dict(unrelated_run, state=state), unrelated_review, *self.records]
+            self.assertIn("2 scenarios each", self.check(history))
+            with self.assertRaisesRegex(ValueError, "Unconfirmed"):
+                gate.verify(self.plan, REPO, other, 1, history, body)
+            history.insert(0, dict(unrelated_review, state=state, id=25))
+            self.assertIn("2 scenarios each", self.check(history))
+            with self.assertRaisesRegex(ValueError, "review"):
+                gate.verify(self.plan, REPO, other, 1, history, body)
 
     def test_newer_status_blocks_older_success_regardless_of_case(self):
         for item in [self.review, self.end]:

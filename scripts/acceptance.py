@@ -122,7 +122,7 @@ def packet(goal, plan, base, head):
                     parts.append(f"{stage} {len(blob)} bytes, SHA-256 {hashlib.sha256(blob).hexdigest()}")
                 else:
                     parts.append(stage + " absent")
-    sources = set()
+    sources = set(plan["policy"])
     for suite in plan["suites"]:
         folder = gate.SCAN if suite == "scan-folders" else gate.ROOT + suite + "/"
         sources.update(p for p in head.blobs if p.startswith(folder) and p != folder + "README.md")
@@ -135,12 +135,12 @@ def packet(goal, plan, base, head):
         ".github/workflows/adversarial-review.yml": "adversarial_review",
     }
     for path in plan["policy"]:
-        if path == "scripts/verify-signature.sh":
-            sources.add(path)
         if path == ".github/workflows/real-machine.yml":
             sources.update(["scripts/check_scan_folders.py", "scripts/test_check_scan_folders.py"])
         name = checks.get(path) or Path(path).stem.removeprefix("test_").removeprefix("check_")
         related = {name}
+        if name == "scan_folders":
+            related.add("real_machine_record")
         # The two decisions share the Markdown parser. A change to either
         # can affect the same receipt and the intent that the review binds.
         if name in {"acceptance_coverage", "real_machine_record"}:
@@ -148,6 +148,9 @@ def packet(goal, plan, base, head):
             sources.update(["scripts/acceptance.py", "scripts/test_acceptance_runner.py"])
         for check in related:
             sources.update(["scripts/check_" + check + ".py", "scripts/test_check_" + check + ".py"])
+        # Triggers and checkout steps can be far from the changed command,
+        # or unchanged when only the invoked checker is edited.
+        sources.update(file for file, check in checks.items() if file.startswith(".github/") and check in related)
     # A hunk is insufficient to judge assertions outside the changed lines.
     added = set(head.git("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", comparison).split("\0"))
     present = set(head.git("ls-tree", "-rz", "--name-only", head.sha, "--", *sorted(sources)).split("\0"))

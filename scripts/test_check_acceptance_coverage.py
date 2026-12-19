@@ -1138,6 +1138,26 @@ cp Generated/name "$1/Acceptance"
                     self.assertIs(rejected["approved"], False)
                     self.assertRegex(" ".join(rejected["gaps"]).lower(), "duplicat|multiple|two|more than one")
 
+    def test_policy_review_receives_the_workflow_around_the_diff_and_its_callers(self):
+        workflows = {
+            "acceptance-coverage": "acceptance_coverage",
+            "real-machine": "real_machine_record",
+            "adversarial-review": "adversarial_review",
+        }
+        for workflow in workflows:
+            self.write(".github/workflows/" + workflow + ".yml", "trigger for " + workflow + "\n" + "# context\n" * 8)
+        self.base = self.commit()
+        for workflow, check in workflows.items():
+            path = ".github/workflows/" + workflow + ".yml"
+            for target in (path, "scripts/check_" + check + ".py"):
+                with (self.root / target).open("a") as f:
+                    f.write("execute " + check)
+                p = self.plan()
+                packet = local.packet("review selection", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
+                with self.subTest(target=target):
+                    self.assertIn((self.root / path).read_text(), packet)
+                self.base = p["head"]
+
     def test_workflow_review_reads_both_scan_and_prose_decisions(self):
         checks = ["scripts/" + prefix + name + ".py" for name in ("scan_folders", "real_machine_record")
                   for prefix in ("check_", "test_check_")]

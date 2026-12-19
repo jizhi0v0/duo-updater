@@ -21,9 +21,8 @@ A pull request is covered when it changes a file under one of `COVERED`: the
 Swift that ships in the app, its privileged helper and `duo` (recipes live
 under `DuoUpdaterCore/Sources/`, so they are covered too). Docs, tests,
 goldens, scripts and workflows are not, so a PR that only touches those passes
-without a word. Branches in `EXEMPT_BRANCHES` pass too: machine-written
-(verify baselines, recipe autofix, bench runs) or publishing what was already
-verified (release, appcast).
+without a word. A release or nightly branch can carry product changes too.
+Check both paths of a rename, regardless of the branch name.
 
 A covered PR's description must have one of:
 
@@ -70,17 +69,6 @@ COVERED = (
     "App/Helper/",
     "App/Shared/",
     "CLI/Sources/",
-)
-
-# Generated/automated branches exempt from this record check, plus `release/`
-# (version bump and changelog, already verified in the PRs it releases).
-EXEMPT_BRANCHES = (
-    "release/",
-    "appcast/",
-    "verify/baseline-",
-    "verify/install-",
-    "recipe-autofix/",
-    "bench/",
 )
 
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -188,11 +176,8 @@ def record_sections(body):
     return sections
 
 
-def evaluate(body, files, head_ref, files_complete=True):
+def evaluate(body, files, files_complete=True):
     """(passed, message)."""
-    for prefix in EXEMPT_BRANCHES:
-        if head_ref.startswith(prefix):
-            return True, "exempt: branch %s starts with %s" % (head_ref, prefix)
     hit = covered_files(files)
     if not hit and files_complete:
         return True, "exempt: no file under %s changed" % ", ".join(COVERED)
@@ -248,16 +233,19 @@ def _gh(args):
 
 
 def fetch(repo, pr):
-    """Body, head ref, changed files and whether the list is complete, read now
+    """Body, changed files and whether the list is complete, read now
     (not from the event payload, so a re-run sees the current description)."""
     data = json.loads(_gh(["api", "repos/%s/pulls/%s" % (repo, pr)]))
-    files = _gh([
+    response = _gh([
         "api", "--paginate", "repos/%s/pulls/%s/files" % (repo, pr),
-        "--jq", ".[].filename",
-    ]).split()
-    # The files endpoint lists at most 3000.
-    complete = len(files) == data["changed_files"]
-    return data.get("body") or "", data["head"]["ref"], files, complete
+        "--jq", ".[] | [.filename, .previous_filename] | @json",
+    ])
+    rows = [row for row in response.split("\n") if row]
+    # Keep one name per API entry, preferring the path in product code.
+    complete = len(rows) == data["changed_files"]
+    files = [old if old and old.startswith(COVERED) and not name.startswith(COVERED) else name
+             for name, old in map(json.loads, rows)]
+    return data.get("body") or "", files, complete
 
 
 def main(argv=None):
@@ -265,8 +253,7 @@ def main(argv=None):
     ap.add_argument("--pr", required=True)
     ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "jizhi0v0/duo-updater"))
     args = ap.parse_args(argv)
-    body, head_ref, files, complete = fetch(args.repo, args.pr)
-    passed, message = evaluate(body, files, head_ref, complete)
+    passed, message = evaluate(*fetch(args.repo, args.pr))
     print("#%s: %s" % (args.pr, "PASS" if passed else "FAIL"))
     print(message)
     return 0 if passed else 1

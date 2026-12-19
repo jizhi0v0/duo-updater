@@ -134,7 +134,9 @@ private enum CountAcceptance {
         var round = 0
         let noUpdates = english ? "No updates found" : "未发现更新"
         let indexes = english ? "All expected package indexes are available" : "所需的软件包索引均可用"
-        func check(_ name: String, installed: Int, candidates: Int, unresolved: Int = 0) throws {
+        var unresolvedLabels = Set<String>()
+        @discardableResult
+        func check(_ name: String, installed: Int, candidates: Int, unresolved: Int = 0) throws -> [String] {
             round += 1
             let list = Date(timeIntervalSince1970: 1_700_000_000 + Double(round * 86400))
             let update = list.addingTimeInterval(5400)
@@ -145,7 +147,8 @@ private enum CountAcceptance {
             let count = english ? "\(installed) installed package" + (installed == 1 ? "" : "s")
                                 : "\(installed) 个已安装软件包"
             let latest = (english ? "Last update result " : "上次更新检查结果 ") + update.formatted()
-            var expected = [known, count + " · " + list.formatted(), latest]
+            let status = [known, count + " · " + list.formatted(), latest]
+            var expected = status
             if candidates > 0 {
                 expected.append(english ? "\(candidates) update candidate" + (candidates == 1 ? "" : "s")
                                         : "\(candidates) 个候选更新")
@@ -158,10 +161,13 @@ private enum CountAcceptance {
             for value in expected where !labels.contains(value) {
                 failures.append("\(prefix)-\(name) missing: \(value)")
             }
+            if (candidates > 0 || unresolved > 0) && labels.contains(noUpdates) {
+                failures.append("\(prefix)-\(name) incorrectly reported no updates")
+            }
             if unresolved > 0 {
                 let reason = english ? "\(unresolved) unresolved package" + (unresolved == 1 ? "" : "s")
                                      : "\(unresolved) 个无法解析的软件包"
-                if labels.contains(noUpdates) { failures.append("Incomplete query reported no updates") }
+                unresolvedLabels.insert(reason)
                 let warning = RemoteGroupWarnings(model: model, group: "APT")
                 guard let source = model.results[device.id]?.sources["apt"],
                       let message = warning.countWarning(source) else {
@@ -171,31 +177,39 @@ private enum CountAcceptance {
                     failures.append("\(prefix) warning missing: \(reason)")
                 }
                 if !labels.contains(reason) { failures.append("\(prefix) indexes missing: \(reason)") }
+            } else if !labels.isDisjoint(with: unresolvedLabels) {
+                failures.append("\(prefix)-\(name) retained an unresolved package count")
             }
             if failures.count != previousFailures {
                 failures.append("Observed: \(labels.sorted())")
             }
+            return status
         }
 
-        try check("empty", installed: 0, candidates: 0)
+        let previous = try check("empty", installed: 0, candidates: 0)
         model.beginRefresh(device)
         let checking = english ? "Checking for updates…" : "正在检查更新…"
-        let pending = try visibleText(in: window, containing: checking)
-        guard !pending.contains(noUpdates) else { throw CountFailure("Stale empty result during refresh") }
+        func checkPending(containing marker: String) throws {
+            let labels = try visibleText(in: window, containing: marker)
+            guard labels.isSuperset(of: previous + [checking]), !labels.contains(noUpdates) else {
+                throw CountFailure("Incorrect query status during refresh: \(labels.sorted())")
+            }
+        }
+        try checkPending(containing: checking)
         try expandIndexes(in: window)
-        _ = try visibleText(in: window, containing: indexes)
+        try checkPending(containing: indexes)
         if failures.isEmpty { print("CASE \(prefix)-empty") }
+        let before = failures.count
+        for number in [1, 2] {
+            try check("incomplete", installed: number, candidates: 0, unresolved: number)
+        }
+        if before == failures.count { print("CASE \(prefix)-incomplete") }
         for (name, number) in [("singular", 1), ("plural", 2)] {
             let before = failures.count
             try check(name, installed: number, candidates: number)
             if number == 1 { try check(name, installed: 2, candidates: 1) }
             if before == failures.count { print("CASE \(prefix)-\(name)") }
         }
-        let before = failures.count
-        for number in [1, 2] {
-            try check("incomplete", installed: number, candidates: 0, unresolved: number)
-        }
-        if before == failures.count { print("CASE \(prefix)-incomplete") }
         if !failures.isEmpty { throw CountFailure(failures.joined(separator: "\n")) }
     }
 

@@ -19,8 +19,9 @@ SCAN = "scripts/scan-folders/"
 POLICY = {
     ".github/workflows/acceptance-coverage.yml", ".github/workflows/real-machine.yml",
     ".github/workflows/adversarial-review.yml", "scripts/check_acceptance_coverage.py",
-    "scripts/test_check_acceptance_coverage.py", "scripts/acceptance.py",
+    "scripts/test_check_acceptance_coverage.py", "scripts/acceptance.py", "scripts/test_acceptance_runner.py",
     "scripts/check_real_machine_record.py", "scripts/check_adversarial_review.py",
+    "scripts/test_check_real_machine_record.py", "scripts/test_check_adversarial_review.py",
     "scripts/check_scan_folders.py", "scripts/test_check_scan_folders.py",
 }
 ID = re.compile(r"[a-z][a-z0-9-]{0,47}")
@@ -59,8 +60,11 @@ class Tree:
                 raise ValueError("Acceptance inputs must be regular files")
             self.blobs[name] = oid
 
+    def raw(self, *args):
+        return subprocess.check_output(["git", "-C", self.repo, *args])
+
     def git(self, *args):
-        return subprocess.check_output(["git", "-C", self.repo, *args]).decode()
+        return self.raw(*args).decode()
 
     def suites(self):
         result = {}
@@ -107,7 +111,10 @@ def plan(base, head, changed):
                                             ".github/workflows/real-machine.yml"}:
             touched.add("scan-folders")
         if name.startswith(ROOT) and not name.endswith("/README.md"):
-            touched.add(name[len(ROOT):].split("/")[0])
+            suite = name[len(ROOT):].split("/")[0]
+            if suite == "scan-folders":
+                raise ValueError("The scan-folders suite belongs in " + SCAN)
+            touched.add(suite)
     policy = sorted(POLICY.intersection(changed))
     if not shipped and not touched and not policy:
         return None
@@ -138,7 +145,10 @@ def gh(*args):
 def intent(data):
     # Evidence is appended later. Only the stated goal belongs to the reviewed
     # input, not the mutable test transcript.
-    sections = re.findall(r"^## Intent[ \t]*\r?\n(.*?)(?=^#{1,2} |\Z)", data.get("body") or "", re.M | re.S)
+    records = ("<!-- duo-acceptance-", "<!-- duo-scan-folders-")
+    body = "\n".join(line for line in (data.get("body") or "").splitlines()
+                     if not (line.strip().startswith(records) and line.strip().endswith(" -->")))
+    sections = re.findall(r"^## Intent[ \t]*(?:\n|\Z)(.*?)(?=^#{1,6}[ \t]|\Z)", body, re.M | re.S)
     if len(sections) != 1 or not sections[0].strip():
         raise ValueError("Describe the requested outcome in one ## Intent section")
     return data["title"] + "\n" + sections[0].strip()

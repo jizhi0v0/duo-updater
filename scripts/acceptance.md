@@ -68,11 +68,17 @@ before running a candidate on the signing Mac. Fetch the latest base
 and check out the exact PR head. Use the repository owner's authenticated
 `gh`, Python 3.10 or newer, Codex CLI, a physical Apple Silicon Mac,
 VMPal and a running macOS guest. Reserve any UI and application resources
-needed for testing. Keep the records outside the checkout.
+needed for testing. Keep the records outside the checkout. From the root of
+the PR checkout, use the supervisor and verifier from the same trusted base
+as Actions, even if this PR introduces a new protocol. For a PR targeting
+`main` run the following commands.
 
 ```sh
+git fetch origin main
 work=$(mktemp -d)
-python3 scripts/acceptance.py plan --pr "$PR" --packet "$work/input"
+git archive origin/main scripts/acceptance.py scripts/check_acceptance_coverage.py | tar -xf - -C "$work"
+runner="$work/scripts/acceptance.py"
+python3 "$runner" plan --pr "$PR" --packet "$work/input"
 ```
 
 Inspect the entire packet locally before sending it for independent review.
@@ -83,8 +89,8 @@ read-only Codex CLI session. It writes the detailed verdict next to the
 packet and publishes only the status and plan digest on GitHub.
 
 ```sh
-python3 scripts/acceptance.py review --pr "$PR" --packet "$work/input"
-python3 scripts/acceptance.py run --pr "$PR" --vm "$VM" --record "$work/record"
+python3 "$runner" review --pr "$PR" --packet "$work/input"
+python3 "$runner" run --pr "$PR" --vm "$VM" --record "$work/record"
 ```
 
 Use `run` for the suites under `scripts/acceptance/`. For a policy-only

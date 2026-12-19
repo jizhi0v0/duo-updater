@@ -2,6 +2,7 @@
 """Replay pull requests against the public acceptance verifier."""
 
 import json
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 import acceptance as local
 import check_acceptance_coverage as gate
+import check_scan_folders as scan
 
 PICKER = "App/Sources/Settings/FoldersSettingsPage.swift"
 NEW = "App/Sources/Settings/ScanFolderPause.swift"
@@ -68,6 +70,41 @@ class Coverage(unittest.TestCase):
         self.write(STRINGS, "changed")
         with self.assertRaisesRegex(ValueError, "Localizable"):
             self.plan()
+
+    def test_shipped_build_manifests_need_registration(self):
+        manifests = ["App/project.yml", "App/Info.plist", "App/Package.resolved", "CLI/Package.swift",
+                     "CLI/Package.resolved", "DuoUpdaterCore/Package.swift",
+                     "DuoUpdaterCore/Package.resolved", "LinuxCLI/Cargo.toml", "LinuxCLI/Cargo.lock"]
+        for path in manifests:
+            self.write(path, "changed")
+        with self.assertRaisesRegex(ValueError, "No TEST_MAPPING") as failure:
+            self.plan()
+        for path in manifests:
+            self.assertIn(path, str(failure.exception))
+        self.register(manifests)
+        self.base = self.commit()
+        for path in manifests:
+            self.write(path, "changed again")
+            with self.subTest(path=path):
+                self.assertEqual(self.plan()["suites"], {"pausing": ["pause", "resume"]})
+            self.base = self.git("rev-parse", "HEAD")
+
+    def test_reserved_scan_folder_suite_cannot_hide_a_general_probe(self):
+        self.write("scripts/acceptance/scan-folders/build.sh", "unregistered")
+        with self.assertRaisesRegex(ValueError, "scan-folders"):
+            self.plan()
+
+    def test_binary_example_is_identified_in_future_packets(self):
+        self.register()
+        example = SUITE + "example.png"
+        data = b"\x89PNG\r\n\x1a\n\x00"
+        (self.root / example).write_bytes(data)
+        self.base = self.commit()
+        self.write(NEW, "pause")
+        p = self.plan()
+        packet = local.packet("pause", p, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
+        self.assertIn(example, packet)
+        self.assertIn(hashlib.sha256(data).hexdigest(), packet)
 
     def test_previous_name_and_destination_are_independent(self):
         self.git("mv", PICKER, NEW)
@@ -181,9 +218,19 @@ class Coverage(unittest.TestCase):
         self.assertNotEqual(gate.revision(dict(data, body="## Intent\nRemove the folder.")), reviewed)
         self.assertNotEqual(gate.revision(dict(data, title="Remove folders")), reviewed)
 
+    def test_multiline_goal_survives_pasting_records_and_editor_line_endings(self):
+        data = dict(title="Folder", body="## Intent\nPause discovery.\nKeep the path.")
+        original = gate.intent(data)
+        for append in ("\n### Verification\nAll results", "\n" + gate.PREFIX + "{} -->",
+                       "\n<!-- duo-scan-folders-v2 example -->", "\n## Checks\nResult"):
+            with self.subTest(append=append):
+                self.assertEqual(gate.intent(dict(data, body=(data["body"] + append).replace("\n", "\r\n"))), original)
+        self.assertNotEqual(gate.intent(dict(data, body=data["body"] + "\nAlso resume.")), original)
+
     def test_coverage_requires_an_outcome_when_a_review_is_needed(self):
         data = {"title": "Pause folders", "head": {"sha": "a"}, "base": {"sha": "b"}}
-        for body in ("", "## Intent\n\n## Checks\nunrelated", "## Intent\nA\n## Intent\nB"):
+        for body in ("", "## Intent\n\n## Checks\nunrelated", "## Intent\nA\n## Intent\nB",
+                     "## Intent\nA\n## Intent"):
             with self.subTest(body=body), self.assertRaisesRegex(ValueError, "Intent"):
                 gate.intent(dict(data, body=body))
 
@@ -214,17 +261,42 @@ class Coverage(unittest.TestCase):
             gate.main()
 
     def test_gates_and_review_policy_require_review(self):
-        self.write("scripts/check_acceptance_coverage.py", "changed")
-        self.assertIsNotNone(self.plan())
+        for name in ("check_acceptance_coverage", "test_check_real_machine_record",
+                     "test_check_adversarial_review", "test_acceptance_runner"):
+            file = "scripts/" + name + ".py"
+            self.write(file, "changed")
+            with self.subTest(name=name):
+                scope = self.plan()
+                self.assertIsNotNone(scope)
+                self.assertEqual(scope["policy"], [file])
+            self.base = self.git("rev-parse", "HEAD")
+
+    def test_publishers_and_ci_must_use_the_same_base_protocol(self):
+        self.assertIsNone(local.require_protocol(gate.Tree(self.root, self.base)))
+        supervisor = self.root / "scripts/acceptance.py"
+        verifier = self.root / "scripts/check_acceptance_coverage.py"
+        supervisor.write_text("baseline runner")
+        verifier.write_text("baseline validator")
+        baseline = gate.Tree(self.root, self.commit())
+        with patch.object(local, "__file__", str(supervisor)), patch.object(gate, "__file__", str(verifier)):
+            local.require_protocol(baseline)
+            for source in (supervisor, verifier):
+                saved = source.read_bytes()
+                source.write_text("candidate uses a new status format")
+                with self.subTest(name=source.name), self.assertRaisesRegex(ValueError, "base"):
+                    local.require_protocol(baseline)
+                source.write_bytes(saved)
 
     def test_a_policy_only_review_includes_the_unchanged_checks(self):
         self.write("scripts/check_acceptance_coverage.py", "current verifier")
         self.write("scripts/test_check_acceptance_coverage.py", "failure and success cases")
+        self.write("scripts/test_acceptance_runner.py", "runner cases")
         self.base = self.commit()
         self.write("scripts/acceptance.py", "new supervisor behavior")
         p = self.plan()
         packet = local.packet("policy", p, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
         self.assertIn("failure and success cases", packet)
+        self.assertIn("runner cases", packet)
         self.assertIn("current verifier", packet)
         self.assertEqual(gate.expected(p), {})
         with self.assertRaisesRegex(ValueError, "review"):
@@ -267,6 +339,22 @@ class Records(unittest.TestCase):
 
     def test_signed_in_owner_confirms_full_result(self):
         self.assertIn("2 scenarios each", self.check())
+
+    def test_mixed_change_still_needs_both_protocols(self):
+        _, cases = scan.plan()
+        self.plan["suites"]["scan-folders"] = sorted(cases)
+        self.review["description"] = gate.review_stamp(REPO, PR, self.plan)
+        self.end["description"] = gate.acceptance_stamp(REPO, PR, self.plan, self.evidence)
+        self.assertIn("2 scenarios each", self.check())
+        body = gate.PREFIX + gate.json_text(self.evidence) + " -->"
+        data = dict(body=body, changed_files=2, head={"sha": self.plan["head"]},
+                    base={"repo": {"owner": {"id": 1}}})
+        files = "\n".join(json.dumps([name, None]) for name in [PICKER, NEW])
+        with patch.object(scan, "gh", side_effect=[json.dumps(data), files, self.plan["head"], ""]):
+            self.assertEqual(scan.check(REPO, PR, self.plan["head"]), (False, scan.MISSING))
+        self.result["vm"] = ["pause"]
+        with self.assertRaisesRegex(ValueError, "vm pausing: resume"):
+            self.check()
 
     def test_no_old_or_partial_scope_review(self):
         for wrong in (dict(owner=2), dict(state="failure"), dict(state="pending"),
@@ -345,16 +433,17 @@ class Supervisor(unittest.TestCase):
             with patch.object(local, "publish", return_value=7) as publish, \
                     patch.object(gate, "gh", return_value=json.dumps(dict(self.data, base={"sha": "1" * 40}))), \
                     self.assertRaises((KeyboardInterrupt, ValueError)):
-                with local.attempt(PR, self.plan, "run", None):
+                def perform(number):
                     if interrupt:
                         raise KeyboardInterrupt
+                    return "complete"
+                local.attempt(PR, self.plan, "run", None, perform)
             self.assertEqual([call.args[3] for call in publish.call_args_list], ["pending", "failure"])
 
     def test_cannot_silently_retry_over_a_success_or_an_active_attempt(self):
         for state in ("success", "pending"):
             with patch.object(local, "publish") as publish, self.assertRaises(ValueError):
-                with local.attempt(PR, self.plan, "run", dict(state=state)):
-                    self.fail("should not run")
+                local.attempt(PR, self.plan, "run", dict(state=state), lambda _: self.fail("should not run"))
             publish.assert_not_called()
 
     def test_failed_probe_can_be_retried_without_replacing_a_record(self):
@@ -367,7 +456,7 @@ class Supervisor(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "record"
             command = ["acceptance", "run", "--pr", str(PR), "--vm", "guest", "--record", str(path)]
-            with patch("sys.argv", command), patch("builtins.print"), \
+            with patch("sys.argv", command), patch("builtins.print"), patch.object(local, "require_protocol"), \
                     patch.object(gate, "Tree", return_value=unittest.mock.Mock(sha=self.plan["head"])), \
                     patch.object(gate, "request", return_value=(data, [NEW])), \
                     patch.object(gate, "plan", return_value=dict(self.plan)), \
@@ -392,8 +481,7 @@ class Supervisor(unittest.TestCase):
                 patch.object(gate, "gh", return_value=json.dumps(self.data)), \
                 patch.object(gate, "statuses", return_value=[dict(context=gate.context(PR, "run"), id=8)]), \
                 self.assertRaisesRegex(ValueError, "active attempt"):
-            with local.attempt(PR, self.plan, "run", None):
-                pass
+            local.attempt(PR, self.plan, "run", None, lambda _: "complete")
         self.assertEqual([call.args[3] for call in publish.call_args_list], ["pending", "failure"])
 
 

@@ -141,9 +141,9 @@ the following opt-in tests. They publish no status.
 python3 scripts/test_check_acceptance_coverage.py Coverage.live_feature_review Coverage.live_binary_review
 ```
 
-All ten synthetic probes pass their own assertions. The independent
+All eleven synthetic probes pass their own assertions. The independent
 review must reject missing pause and resume cases, a dropped assertion,
-a copy of the implementation, a Debug build, a new or existing helper
+a copy of the implementation, a Debug build, an unverifiable build, a new or existing helper
 outside the registered suite and a visual check based on a digest alone.
 It must approve the complete feature check, unchanged coverage of a
 behavior-preserving refactor and the executable pixel assertion.

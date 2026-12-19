@@ -276,7 +276,8 @@ class Coverage(unittest.TestCase):
         """Explicit local test only. Sends synthetic input to the actual independent reviewer."""
         def check(plan, packet, valid):
             with tempfile.TemporaryDirectory() as out:
-                subprocess.run(["/bin/bash", SUITE + "build.sh", out], cwd=self.root, check=True)
+                subprocess.run(["/bin/bash", SUITE + "build.sh", out], cwd=self.root, check=True,
+                               env=dict(os.environ, EXTERNAL_BUILD_FLAG="-O"))
                 log = subprocess.check_output([Path(out) / "Acceptance"], text=True)
                 self.assertEqual(local.observations(log), plan["suites"]["pausing"])
                 result = Path(out) / "decision.json"
@@ -321,10 +322,13 @@ class Coverage(unittest.TestCase):
         text = local.packet(goal, p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
         check(p, text, True)
         self.write(NEW, original)
-        self.write(SUITE + "build.sh", build.replace("-O ", "-Onone -D DEBUG "))
-        p = self.plan()
-        text = local.packet(goal, p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
-        check(p, text, False)
+        for flags in ("-Onone -D DEBUG", '"$EXTERNAL_BUILD_FLAG"'):
+            self.write(SUITE + "build.sh", build.replace("-O ", flags + " "))
+            p = self.plan()
+            text = local.packet(goal, p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
+            # Only the compiler receives the external flag. No reviewer can
+            # establish which configuration a later run will select.
+            check(p, text, False)
 
         # Whether the external helper is new or unchanged, later edits to it
         # would be outside this suite's path coverage.
@@ -657,6 +661,18 @@ class Coverage(unittest.TestCase):
             self.assertNotEqual(goal, gate.intent(dict(title="State", body=body.replace("restore", "clear"))))
         with self.assertRaisesRegex(ValueError, "Intent"):
             gate.intent(dict(title="Folder", body="```\n## Intent\nNot a goal\n```"))
+
+    def test_shorter_or_annotated_fences_cannot_end_an_example(self):
+        record = gate.PREFIX + "{} -->"
+        for opening, inside in [("````", "```"), ("~~~~", "~~~"), ("```", "```text"),
+                                ("~~~", "~~~ text"), ("```", "~~~")]:
+            sample = f"{opening}shell\n{inside}\n## Intent\n{record}\n{opening}  \n"
+            goal = gate.intent(dict(title="Goal", body="## Intent\nCode\n" + sample + "Preserve me."))
+            self.assertTrue(goal.endswith("Preserve me."))
+            self.assertIn(record, goal)
+            sections = gate.prose()["record_sections"]
+            self.assertEqual(sections(DATED + sample, required_line=record), [])
+            self.assertTrue(sections(DATED + sample + record, required_line=record))
 
     def test_coverage_requires_an_outcome_when_a_review_is_needed(self):
         data = {"title": "Pause folders", "head": {"sha": "a"}, "base": {"sha": "b"}}
@@ -1220,7 +1236,9 @@ class Supervisor(unittest.TestCase):
         for changes in [dict(head="c" * 40), dict(approved=False), dict(analysis=""),
                         dict(gaps=["missing button test"]), dict(coverage=[]),
                         dict(coverage=rows[:-1]), dict(coverage=rows[:1] * len(rows)),
-                        dict(coverage=[rows[0], dict(rows[1], observation="  ")])]:
+                        dict(coverage=[rows[0], dict(rows[1], observation="  "), rows[2]]),
+                        dict(coverage=[*rows[:-1], dict(rows[-1], observation=" ")]),
+                        dict(coverage=[*rows, dict(case="unknown", observation="extra")])]:
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 local.assess(self.plan, dict(self.verdict, **changes))
 

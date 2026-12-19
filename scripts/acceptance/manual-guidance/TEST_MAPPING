@@ -1,0 +1,42 @@
+{
+  "paths": [
+    "App/Resources/Localizable.xcstrings",
+    "App/Sources/AppListModel.swift",
+    "App/Sources/AutomaticUpdateReasonText.swift",
+    "App/Sources/PopoverRowAction.swift",
+    "App/Sources/RowActionViews.swift",
+    "App/project.yml",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/UpdatePolicy.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Models/UpdateResult.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift"
+  ],
+  "presubmit": [
+    "manual-guidance-catalog",
+    "manual-guidance-fallback",
+    "manual-guidance-model-en",
+    "manual-guidance-model-zh",
+    "row-gallery-linked",
+    "handoff-owner-refresh-en",
+    "handoff-owner-refresh-zh",
+    "rambox-account-migration-en",
+    "rambox-account-migration-zh",
+    "one-switch-running-note-en",
+    "one-switch-running-note-zh",
+    "one-switch-running-migration-en",
+    "one-switch-running-migration-zh",
+    "one-switch-note-validity-en",
+    "one-switch-note-validity-zh",
+    "one-switch-note-refresh-en",
+    "one-switch-note-refresh-zh",
+    "breeze-note-refresh-en",
+    "breeze-note-refresh-zh",
+    "rambox-edition-settings-en",
+    "rambox-edition-settings-zh",
+    "rambox-edition-note-en",
+    "rambox-edition-note-zh",
+    "breeze-backup-en",
+    "one-switch-migration-en",
+    "breeze-backup-zh",
+    "one-switch-migration-zh"
+  ]
+}

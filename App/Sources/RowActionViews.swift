@@ -330,6 +330,7 @@ func detectionOnlyHelp(_ affordance: DetectionOnlyAffordance, result: UpdateResu
     switch affordance {
     case .openPage:
         return OneClickGateRegistry.versionWarning(for: result.app, offering: result.remote)
+            .map(AutomaticUpdateReasonText.manualGuidance)
             ?? String(localized: "Open the official download page")
     case .openInApp: return String(localized: "Open \(appName)’s built-in updater (it updates itself)")
     case .openDeepLink:
@@ -1034,7 +1035,8 @@ struct WorkbenchRowAction: View {
             // its own update path rather than swapping the bundle under it.
             Button("Open") { actions.openSelfUpdater() }
                 .buttonStyle(.bordered)
-                .help(result.nativeUpdaterRequirementReason ?? String(localized: "\(result.app.name) is running — open it so its own updater applies the update. Quit it, or pick “Always replace” in Settings, to install directly."))
+                .help(result.nativeUpdaterRequirementReason.map(AutomaticUpdateReasonText.manualGuidance)
+                      ?? String(localized: "\(result.app.name) is running — open it so its own updater applies the update. Quit it, or pick “Always replace” in Settings, to install directly."))
 
         case .majorUpgrade:
             // License-boundary warning lives in the popover; don't one-click it here.

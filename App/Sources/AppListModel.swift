@@ -158,7 +158,23 @@ final class AppListModel {
                 installNotes[id] = nil
             }
         }
+        // While an update is still pending, its replacement offer may add
+        // or remove a mandatory migration. A running-app handoff must never
+        // keep suggesting direct installation across that change.
+        for (id, handoff) in selfUpdaterHandoffs {
+            guard inFlightNotes[id] == handoff.note, installNotes[id] == handoff.note,
+                  let row = results.first(where: { $0.id == id }) else { continue }
+            // A different application can take over the same path before the next scan.
+            guard row.app.bundleID == handoff.bundleID else {
+                installNotes[id] = nil
+                continue
+            }
+            guard row.hasUpdate, row.remote != nil else { continue }
+            let gate = OneClickGateRegistry.manualVersionGate(for: row.app, offering: row.remote)
+            if gate?.reason != handoff.migration { installNotes[id] = nil }
+        }
         inFlightNotes = inFlightNotes.filter { installNotes[$0.key] == $0.value }
+        selfUpdaterHandoffs = selfUpdaterHandoffs.filter { inFlightNotes[$0.key] == $0.value.note }
         relaunchRevertNotes = relaunchRevertNotes.filter { installNotes[$0.key] == $0.value.busy.text }
     }
     private(set) var isScanning = false
@@ -589,6 +605,10 @@ final class AppListModel {
     /// already taken down can never be acted on again, and the housekeeping pass
     /// in `pruneRetractedNotes` drops it on the next rebuild of the list.
     @ObservationIgnored private var inFlightNotes: [String: String] = [:]
+    /// Only foreground handoffs carry advice that depends on a migration.
+    /// Keep the original registration, including the exact localized text,
+    /// so a refresh doesn't retract a replacement note from another writer.
+    @ObservationIgnored private var selfUpdaterHandoffs: [String: (note: String, migration: String?, bundleID: String?)] = [:]
     /// id → the build version the running instance launched with, for display.
     private var runningVersionByID: [String: String] = [:]
     /// id → the marketing version the running (pre-self-update) build corresponds to,
@@ -4134,7 +4154,18 @@ final class AppListModel {
            result.remote?.appStore != nil, canAutoInstall(result) {
             return String(localized: "Confirming helper approval…")
         }
-        return installNotes[result.id] ?? stagedPackageNote(for: result)
+        if let note = installNotes[result.id], Self.noteApplies(note, to: result) {
+            return deskPortGuidance(note, for: result) ?? AutomaticUpdateReasonText.manualGuidance(note)
+        }
+        return stagedPackageNote(for: result)
+    }
+
+    // A note can outlive its offer or the installed version at this path.
+    // Keep the record. Only a complete warning for this app is conditional.
+    private static func noteApplies(_ note: String, to result: UpdateResult) -> Bool {
+        guard AutomaticUpdateReasonText.manualUpdateReasons[note] != nil else { return true }
+        return result.hasUpdate && result.remote != nil
+            && OneClickGateRegistry.manualVersionGate(for: result.app, offering: result.remote)?.reason == note
     }
 
     private var policyEnvironment: InstallEnvironment {
@@ -4277,6 +4308,18 @@ final class AppListModel {
         result.remote?.sourceName == "Xcode Releases"
     }
 
+    // Keep the stored English text for failure reporting.
+    private func deskPortGuidance(_ message: String, for result: UpdateResult) -> String? {
+        AutomaticUpdateReasonText.installGuidance(message, appName: result.app.name, bundleID: result.app.bundleID)
+    }
+
+    /// Rollback rows show stored failures only. The update row can also
+    /// explain a sign-in action when there is no stored failure.
+    func storedInstallErrorText(for result: UpdateResult) -> String? {
+        guard let error = installErrors[result.id] else { return nil }
+        return deskPortGuidance(error, for: result) ?? error
+    }
+
     /// The red line under a row's name: its install error, else — on an Xcode
     /// row offering Sign In… because Apple ended the session — that. Keyed on
     /// the row's own route, so the line and the button appear together: an
@@ -4285,7 +4328,7 @@ final class AppListModel {
     /// session is still expired; this reads the session itself, so the line
     /// goes away exactly when signing in brings the Update button back.
     func installErrorText(for result: UpdateResult) -> String? {
-        if let error = installErrors[result.id] { return error }
+        if let error = storedInstallErrorText(for: result) { return error }
         guard isXcodeRow(result), isActionableUpdate(result),
               rowRoute(for: result) == .appleSignIn(.expired)
         else { return nil }
@@ -4346,9 +4389,11 @@ final class AppListModel {
             // is what the user actually waits on, and it lands immediately either way.
             let path = result.app.path
             Task { await AppRestarter.launchApp(path, activates: activating) }
-            let note = result.nativeUpdaterRequirementReason ?? String(localized: "\(result.app.name) is running — brought it to the front so its own updater applies the update. Quit it (or switch to “Always replace” in Settings) to install directly.")
+            let migration = result.nativeUpdaterRequirementReason
+            let note = migration ?? String(localized: "\(result.app.name) is running — brought it to the front so its own updater applies the update. Quit it (or switch to “Always replace” in Settings) to install directly.")
             installNotes[result.id] = note
             inFlightNotes[result.id] = note
+            selfUpdaterHandoffs[result.id] = (note, migration, result.app.bundleID)
         }
         Log.app.info("defer-to-self-updater: \(result.app.name, privacy: .public)")
     }
@@ -11253,13 +11298,13 @@ final class AppListModel {
             return String(localized: "Needs an installer, so not automatically")
         }
         if let reason = UpdatePolicy.manualDeskPortUpdateReason(result, environment: policyEnvironment) {
-            return reason
+            return deskPortGuidance(reason, for: result) ?? reason
         }
         if needsAdministratorForAutomaticUpdate(result) {
             return String(localized: "Automatic update needs administrator authorization.")
         }
         if let gate = OneClickGateRegistry.withholding(result.app, offering: result.remote) {
-            return gate.reason
+            return AutomaticUpdateReasonText.manualGuidance(gate.reason)
         }
         if UpdatePolicy.withheldForMissingTeamIdentifier(result, settings: policySettings, environment: policyEnvironment) {
             return String(localized: "The installed copy has no developer identity that DuoUpdater can verify for this update. Install it manually from the developer.")

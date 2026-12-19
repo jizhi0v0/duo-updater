@@ -2558,7 +2558,7 @@ private struct WorkbenchRollbackRow: View {
     private var target: String { model.backupVersion(result.id) ?? "previous" }
 
     private var inFlight: Bool { model.installing[result.id] != nil }
-    private var error: String? { model.installErrors[result.id] }
+    private var error: String? { model.storedInstallErrorText(for: result) }
     private var targetLabel: String { target == "previous" ? String(localized: "previous version") : String(localized: "v\(target)") }
 
     var body: some View {

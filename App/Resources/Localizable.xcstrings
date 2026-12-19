@@ -12325,6 +12325,1414 @@
         }
       }
     },
+    "a Memoh build from GitHub, which may run its own local server; download the current build from memoh.ai": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Memoh-Version stammt von GitHub und kann einen eigenen lokalen Server starten. Lade die aktuelle Version von memoh.ai herunter."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta versión de Memoh procede de GitHub y puede ejecutar su propio servidor local. Descarga la versión actual desde memoh.ai."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette version de Memoh provient de GitHub et peut lancer son propre serveur local. Téléchargez la version actuelle sur memoh.ai."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa versione di Memoh proviene da GitHub e può avviare un proprio server locale. Scarica la versione attuale da memoh.ai."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Memoh は GitHub で配布されたビルドで、独自のローカルサーバを起動する場合があります。最新版は memoh.ai からダウンロードしてください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta versão do Memoh vem do GitHub e pode executar seu próprio servidor local. Baixe a versão atual em memoh.ai."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта сборка Memoh получена с GitHub и может запускать собственный локальный сервер. Загрузите актуальную версию с сайта memoh.ai."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Memoh sürümü GitHub’dan alınmıştır ve kendi yerel sunucusunu çalıştırabilir. Güncel sürümü memoh.ai adresinden indirin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本的 Memoh 来自 GitHub，可能会在本机运行自己的服务器。请从 memoh.ai 下载最新版。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個版本的 Memoh 來自 GitHub，可能會在這台 Mac 上執行自己的伺服器。請從 memoh.ai 下載最新版。"
+          }
+        }
+      }
+    },
+    "this is a Hyper canary build; one-click installs only stable over stable": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dies ist eine Canary-Version von Hyper. Ein Update mit einem Klick ist nur von einer stabilen Version auf eine andere stabile Version möglich."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta es una versión Canary de Hyper. Solo puedes actualizar con un clic de una versión estable a otra estable."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il s’agit d’une version Canary d’Hyper. La mise à jour en un clic est réservée au passage d’une version stable à une autre version stable."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa è una versione Canary di Hyper. L’aggiornamento con un clic è disponibile solo da una versione stabile a un’altra versione stabile."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これは Hyper の Canary ビルドです。ワンクリックで更新できるのは安定版から新しい安定版への更新のみです。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta é uma versão Canary do Hyper. A atualização com um clique só funciona de uma versão estável para outra versão estável."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это сборка Hyper из канала Canary. Обновление в один клик доступно только при переходе с одной стабильной версии на другую."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bir Hyper Canary sürümüdür. Tek tıklamayla yalnızca bir kararlı sürümden başka bir kararlı sürüme geçebilirsiniz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是 Hyper 的 Canary 版。一键更新仅支持从稳定版升级到新的稳定版。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這是 Hyper 的 Canary 版。一鍵更新僅支援從穩定版升級至新的穩定版。"
+          }
+        }
+      }
+    },
+    "the Classic update requires a Classic installation": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Classic-Update setzt eine Installation von Classic voraus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para aplicar esta actualización de Classic, debes tener Classic instalado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette mise à jour de Classic nécessite que Classic soit déjà installé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per applicare questo aggiornamento di Classic, devi avere già installato Classic."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Classic アップデートを適用するには、Classic 版がインストールされている必要があります。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para aplicar esta atualização do Classic, você precisa ter o Classic instalado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновление Classic подходит только для установленной версии Classic."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Classic güncellemesi için Classic sürümünün yüklü olması gerekir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 Classic 更新仅适用于已安装的 Classic 版。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 Classic 更新僅適用於已安裝的 Classic 版。"
+          }
+        }
+      }
+    },
+    "the Next update requires a Next Alpha installation": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für dieses Next-Update muss Next Alpha installiert sein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para aplicar esta actualización de Next, debes tener Next Alpha instalado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette mise à jour de Next nécessite que Next Alpha soit déjà installé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per applicare questo aggiornamento di Next, devi avere già installato Next Alpha."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Next アップデートを適用するには、Next Alpha 版がインストールされている必要があります。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para aplicar esta atualização do Next, você precisa ter o Next Alpha instalado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для этого обновления Next нужна установленная версия Next Alpha."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Next güncellemesi için Next Alpha sürümünün yüklü olması gerekir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 Next 更新仅适用于已安装的 Next Alpha 版。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 Next 更新僅適用於已安裝的 Next Alpha 版。"
+          }
+        }
+      }
+    },
+    "a Readest nightly build; update it from Readest's own updater": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dies ist eine Nightly-Version von Readest. Nutze die integrierte Update-Funktion von Readest."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta es una compilación nocturna de Readest. Usa el actualizador integrado de Readest."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il s’agit d’une version nocturne de Readest. Utilisez l’outil de mise à jour intégré à Readest."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa è una build notturna di Readest. Aggiornala con lo strumento integrato in Readest."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これは Readest のナイトリービルドです。Readest 内蔵のアップデータを使用してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta é uma compilação noturna do Readest. Use o atualizador integrado do Readest."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это ночная сборка Readest. Используйте встроенное средство обновления Readest."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu, Readest’in gecelik derlemesidir. Readest’in yerleşik güncelleyicisini kullanın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是 Readest 的每夜构建版。请使用 Readest 内置的更新程序。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這是 Readest 的每夜建置版。請使用 Readest 內建的更新程式。"
+          }
+        }
+      }
+    },
+    "the Mac App Store copy has no readable version": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Versionsnummer der App aus dem Mac App Store kann nicht gelesen werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede leer el número de versión de la copia del Mac App Store."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de lire le numéro de version de la copie provenant du Mac App Store."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile leggere il numero di versione della copia del Mac App Store."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac App Store 版のバージョン番号を読み取れません。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível ler o número da versão da cópia da Mac App Store."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось прочитать номер версии приложения из Mac App Store."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac App Store’dan yüklenen kopyanın sürüm numarası okunamıyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取 Mac App Store 版的版本号。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法讀取 Mac App Store 版的版本號碼。"
+          }
+        }
+      }
+    },
+    "use Cinetry’s own updater for preview builds": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualisiere Vorschauversionen über die integrierte Update-Funktion von Cinetry."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualiza las versiones preliminares con el actualizador integrado de Cinetry."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour les préversions, utilisez l’outil de mise à jour intégré à Cinetry."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa lo strumento di aggiornamento integrato in Cinetry per le versioni di anteprima."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プレビュー版の更新には Cinetry 内蔵のアップデータを使用してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use o atualizador integrado do Cinetry para atualizar as versões de prévia."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Предварительные версии обновляйте с помощью встроенного средства обновления Cinetry."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önizleme sürümlerinde Cinetry’nin yerleşik güncelleyicisini kullanın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请使用 Cinetry 内置的更新程序更新预览版。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請使用 Cinetry 內建的更新程式更新預覽版。"
+          }
+        }
+      }
+    },
+    "Panic removed Transmit Disk in Transmit 5.6. Review Panic's migration instructions before updating": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panic hat Transmit Disk in Transmit 5.6 entfernt. Lies vor dem Update die Migrationsanleitung von Panic."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panic eliminó Transmit Disk en Transmit 5.6. Consulta las instrucciones de migración de Panic antes de actualizar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panic a supprimé Transmit Disk dans Transmit 5.6. Consultez les instructions de migration de Panic avant la mise à jour."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panic ha rimosso Transmit Disk in Transmit 5.6. Prima di aggiornare, consulta le istruzioni di migrazione di Panic."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panic は Transmit 5.6 で Transmit Disk を廃止しました。更新する前に Panic の移行手順を確認してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Panic removeu o Transmit Disk no Transmit 5.6. Consulte as instruções de migração da Panic antes de atualizar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В Transmit 5.6 компания Panic убрала Transmit Disk. Перед обновлением ознакомьтесь с инструкциями Panic по переходу на новую версию."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panic, Transmit 5.6 ile Transmit Disk’i kaldırdı. Güncellemeden önce Panic’in geçiş yönergelerini inceleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panic 在 Transmit 5.6 中移除了 Transmit Disk。更新前请先阅读 Panic 的迁移说明。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panic 已在 Transmit 5.6 中移除 Transmit Disk。更新前請先閱讀 Panic 的移轉說明。"
+          }
+        }
+      }
+    },
+    "this is Rambox 2 and the update is Rambox 3, which moves your account one way; install Rambox 3 yourself when you are ready to switch": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installiert ist Rambox 2. Die Übertragung deines Kontos auf Rambox 3 lässt sich nicht rückgängig machen. Installiere Rambox 3 manuell, sobald du wechseln möchtest."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tienes instalado Rambox 2. La migración de tu cuenta a Rambox 3 es irreversible. Instala Rambox 3 manualmente cuando quieras hacer el cambio."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rambox 2 est installé. La migration de votre compte vers Rambox 3 est irréversible. Installez Rambox 3 manuellement lorsque vous souhaitez changer de version."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "È installato Rambox 2. La migrazione del tuo account a Rambox 3 è irreversibile. Installa Rambox 3 manualmente quando vuoi passare alla nuova versione."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在は Rambox 2 がインストールされています。Rambox 3 へのアカウント移行は取り消せません。移行の準備ができたら Rambox 3 を手動でインストールしてください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Rambox 2 está instalado. A migração da sua conta para o Rambox 3 é irreversível. Instale o Rambox 3 manualmente quando quiser fazer a mudança."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У вас установлен Rambox 2. Перенос учётной записи в Rambox 3 необратим. Когда будете готовы к переходу, установите Rambox 3 вручную."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rambox 2 yüklü. Hesabınızın Rambox 3’e taşınması geri alınamaz. Geçiş yapmaya hazır olduğunuzda Rambox 3’ü elle yükleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前安装的是 Rambox 2。升级到 Rambox 3 后，账户迁移无法撤销。准备好切换时，请手动安装 Rambox 3。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前安裝的是 Rambox 2。升級至 Rambox 3 後，帳號移轉無法復原。準備好切換時，請手動安裝 Rambox 3。"
+          }
+        }
+      }
+    },
+    "this copy is not Rambox 2 and the update is a Rambox 2 build; update it from Rambox's own updater": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Update ist für Rambox 2 bestimmt, installiert ist aber eine andere Version. Nutze die integrierte Update-Funktion von Rambox."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta actualización es para Rambox 2, pero tienes otra versión instalada. Usa el actualizador integrado de Rambox."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette mise à jour est destinée à Rambox 2, mais une autre version est installée. Utilisez l’outil de mise à jour intégré à Rambox."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo aggiornamento è destinato a Rambox 2, ma è installata una versione diversa. Usa lo strumento di aggiornamento integrato in Rambox."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この更新は Rambox 2 用ですが、インストールされているのは別のバージョンです。Rambox 内蔵のアップデータを使用してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta atualização é para o Rambox 2, mas você tem outra versão instalada. Use o atualizador integrado do Rambox."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это обновление предназначено для Rambox 2, а у вас установлена другая версия. Используйте встроенное средство обновления Rambox."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu güncelleme Rambox 2 içindir ancak yüklü sürüm farklı. Rambox’ın yerleşik güncelleyicisini kullanın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此更新适用于 Rambox 2，但当前安装的并非这一版本。请使用 Rambox 内置的更新程序。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此更新適用於 Rambox 2，但目前安裝的並非這個版本。請使用 Rambox 內建的更新程式。"
+          }
+        }
+      }
+    },
+    "the update on offer is not a package DuoUpdater has tied to this copy's edition; update it from its own updater": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater konnte dieses Update-Paket keiner passenden Edition der installierten App zuordnen. Nutze die integrierte Update-Funktion der App."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater no ha podido confirmar que este paquete de actualización corresponda a la edición instalada. Usa el actualizador integrado de la app."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater n’a pas pu confirmer que ce paquet de mise à jour correspond à l’édition installée. Utilisez la fonction de mise à jour intégrée à l’app."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater non ha potuto confermare che questo pacchetto di aggiornamento sia adatto all’edizione installata. Usa la funzione di aggiornamento integrata nell’app."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater は、この更新パッケージがインストール済みのエディションに対応しているか確認できませんでした。アプリ内のアップデート機能を使用してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O DuoUpdater não conseguiu confirmar se este pacote de atualização corresponde à edição instalada. Use o atualizador integrado do app."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater не удалось подтвердить, что этот пакет обновления подходит для установленной редакции приложения. Обновите приложение с помощью встроенной функции обновления."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater bu güncelleme paketinin yüklü edisyonla eşleştiğini doğrulayamadı. Uygulamanın kendi güncelleme özelliğini kullanın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater 无法确认此更新包是否适用于当前安装的发行版。请使用应用内置的更新功能。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater 無法確認此更新套件是否適用於目前安裝的發行版本。請使用 App 內建的更新功能。"
+          }
+        }
+      }
+    },
+    "install Alfred 6 separately and follow its Migration Assistant": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installiere Alfred 6 separat und folge den Anweisungen des Migrationsassistenten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instala Alfred 6 por separado y sigue las instrucciones de su asistente de migración."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installez Alfred 6 séparément et suivez les instructions de son assistant de migration."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installa Alfred 6 separatamente e segui le istruzioni dell’assistente di migrazione."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred 6 を別途インストールし、移行アシスタントの案内に従ってください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instale o Alfred 6 separadamente e siga as instruções do assistente de migração."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установите Alfred 6 отдельно и следуйте инструкциям его Ассистента миграции."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred 6’yı ayrıca yükleyin ve geçiş yardımcısının yönergelerini izleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请单独安装 Alfred 6，然后按照其迁移助理的指引操作。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請另外安裝 Alfred 6，再按照其移轉輔助程式的指示操作。"
+          }
+        }
+      }
+    },
+    "this package is for the Alfred 5 update track": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Paket ist für den Update-Kanal von Alfred 5 bestimmt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este paquete corresponde al canal de actualizaciones de Alfred 5."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce paquet est destiné au canal de mise à jour d’Alfred 5."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo pacchetto è destinato al canale di aggiornamento di Alfred 5."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このパッケージは Alfred 5 の更新チャンネル用です。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este pacote é destinado ao canal de atualizações do Alfred 5."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот пакет предназначен для канала обновлений Alfred 5."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu paket Alfred 5 güncelleme kanalı içindir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此安装包适用于 Alfred 5 更新通道。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此安裝套件適用於 Alfred 5 更新頻道。"
+          }
+        }
+      }
+    },
+    "Install StrokeMouse 0.0.40 or later manually once to switch to its Developer ID signature.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installiere einmalig StrokeMouse 0.0.40 oder neuer manuell, um zur Signatur mit Developer ID zu wechseln."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instala manualmente StrokeMouse 0.0.40 o una versión posterior una sola vez para pasar a la firma con Developer ID."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installez manuellement StrokeMouse 0.0.40 ou une version ultérieure une seule fois pour passer à la signature Developer ID."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installa manualmente una sola volta StrokeMouse 0.0.40 o una versione successiva per passare alla firma Developer ID."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer ID 署名に切り替えるには、一度だけ StrokeMouse 0.0.40 以降を手動でインストールしてください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instale manualmente o StrokeMouse 0.0.40 ou posterior uma única vez para passar a usar a assinatura Developer ID."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы перейти на подпись Developer ID, один раз установите StrokeMouse 0.0.40 или более новую версию вручную."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer ID imzasına geçmek için bir defaya mahsus olmak üzere StrokeMouse 0.0.40 veya daha yeni bir sürümü elle yükleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先手动安装一次 StrokeMouse 0.0.40 或更高版本，以切换到 Developer ID 签名。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先手動安裝一次 StrokeMouse 0.0.40 或更新版本，以改用 Developer ID 簽章。"
+          }
+        }
+      }
+    },
+    "BoxPlayer 6 is a rewrite. Review the migration before installing it from the release page": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BoxPlayer 6 wurde komplett neu entwickelt. Lies die Migrationshinweise, bevor du die App von der Release-Seite installierst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BoxPlayer 6 se ha reescrito por completo. Consulta las instrucciones de migración antes de instalarlo desde la página de versiones."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BoxPlayer 6 a été entièrement réécrit. Consultez les instructions de migration avant de l’installer depuis la page des versions."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BoxPlayer 6 è stato riscritto da zero. Consulta le istruzioni di migrazione prima di installarlo dalla pagina delle versioni."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BoxPlayer 6 は全面的に書き直されました。移行手順を確認してから、リリースページでダウンロードしてインストールしてください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O BoxPlayer 6 foi totalmente reescrito. Consulte as instruções de migração antes de instalá-lo pela página de lançamentos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BoxPlayer 6 полностью переписан. Ознакомьтесь с инструкциями по переходу на новую версию перед установкой со страницы выпусков."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BoxPlayer 6 baştan yazıldı. Sürümler sayfasından yüklemeden önce geçiş yönergelerini inceleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BoxPlayer 6 已重新编写。请先阅读迁移说明，再前往发布页下载安装。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BoxPlayer 6 已重新編寫。請先閱讀移轉說明，再前往發行頁面下載安裝。"
+          }
+        }
+      }
+    },
+    "back up your Breeze data before updating from version 2 to 3 on the release page": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichere deine Breeze-Daten, bevor du über die Release-Seite von Version 2 auf Version 3 aktualisierst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haz una copia de seguridad de tus datos de Breeze antes de pasar de la versión 2 a la 3 desde la página de versiones."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sauvegardez vos données Breeze avant de passer de la version 2 à la version 3 depuis la page des versions."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esegui il backup dei dati di Breeze prima di passare dalla versione 2 alla 3 dalla pagina delle versioni."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Breeze 2 から Breeze 3 に更新する前にデータをバックアップし、リリースページから更新してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faça um backup dos dados do Breeze antes de passar da versão 2 para a 3 pela página de lançamentos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прежде чем обновить Breeze с версии 2 до версии 3 со страницы выпусков, создайте резервную копию данных."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sürümler sayfasından Breeze 2’yi Breeze 3’e güncellemeden önce verilerinizi yedekleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 Breeze 2 升级到 Breeze 3 前，请先备份数据，再前往发布页下载更新。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從 Breeze 2 升級至 Breeze 3 前，請先備份資料，再前往發行頁面下載更新。"
+          }
+        }
+      }
+    },
+    "this is the first-generation Hoppscotch app; install the current one from hoppscotch.com/download": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dies ist die erste Generation von Hoppscotch. Installiere die aktuelle Version über hoppscotch.com/download."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta es la primera generación de Hoppscotch. Instala la versión actual desde hoppscotch.com/download."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il s’agit de la première génération de Hoppscotch. Installez la version actuelle depuis hoppscotch.com/download."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa è la prima generazione di Hoppscotch. Installa la versione attuale da hoppscotch.com/download."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これは初代 Hoppscotch です。最新版は hoppscotch.com/download からインストールしてください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta é a primeira geração do Hoppscotch. Instale a versão atual em hoppscotch.com/download."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У вас установлен Hoppscotch первого поколения. Установите актуальную версию с сайта hoppscotch.com/download."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu, birinci nesil Hoppscotch uygulamasıdır. Güncel sürümü hoppscotch.com/download adresinden yükleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前安装的是第一代 Hoppscotch。请从 hoppscotch.com/download 下载安装最新版。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前安裝的是第一代 Hoppscotch。請前往 hoppscotch.com/download 下載並安裝最新版。"
+          }
+        }
+      }
+    },
+    "massCode 6 cannot open a library from massCode 4 or earlier; migrate it with massCode 5.12.0 first (see the v6.0.0 release notes), then update by hand": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "massCode 6 kann Bibliotheken aus massCode 4 oder älteren Versionen nicht öffnen. Migriere die Bibliothek zuerst mit massCode 5.12.0 gemäß den Versionshinweisen zu v6.0.0 und aktualisiere dann manuell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "massCode 6 no puede abrir bibliotecas de massCode 4 ni de versiones anteriores. Migra primero la biblioteca con massCode 5.12.0 siguiendo las notas de la versión v6.0.0 y luego actualiza manualmente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "massCode 6 ne peut pas ouvrir les bibliothèques de massCode 4 ou d’une version antérieure. Migrez d’abord la bibliothèque avec massCode 5.12.0 en suivant les notes de publication de la version v6.0.0, puis effectuez la mise à jour manuellement."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "massCode 6 non può aprire le librerie di massCode 4 o versioni precedenti. Prima migra la libreria con massCode 5.12.0 seguendo le note di rilascio della v6.0.0, poi aggiorna manualmente."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "massCode 6 では massCode 4 以前のライブラリを開けません。v6.0.0 のリリースノートに従って、まず massCode 5.12.0 でライブラリを移行し、その後手動で更新してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O massCode 6 não abre bibliotecas do massCode 4 ou de versões anteriores. Primeiro, migre a biblioteca com o massCode 5.12.0 conforme as notas da versão v6.0.0. Depois, atualize manualmente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В massCode 6 нельзя открыть библиотеку из massCode 4 или более ранней версии. Сначала перенесите библиотеку с помощью massCode 5.12.0 по инструкции в примечаниях к выпуску v6.0.0, затем обновите приложение вручную."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "massCode 6, massCode 4 veya daha eski sürümlerin kitaplıklarını açamaz. Önce v6.0.0 sürüm notlarında belirtildiği gibi kitaplığınızı massCode 5.12.0 ile taşıyın, ardından elle güncelleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "massCode 6 无法打开 massCode 4 或更早版本的资料库。请先按 v6.0.0 发行说明使用 massCode 5.12.0 迁移资料库，再手动更新。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "massCode 6 無法開啟 massCode 4 或更早版本的資料庫。請先依照 v6.0.0 版本附註，使用 massCode 5.12.0 移轉資料庫，再手動更新。"
+          }
+        }
+      }
+    },
+    "Museeks 0.20 replaced the Electron app with a rewrite whose library and playlists do not carry over; export playlists first, then install it from museeks.io": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Museeks 0.20 ersetzt die bisherige Electron-App durch eine Neuentwicklung. Bibliothek und Wiedergabelisten werden nicht übernommen. Exportiere zuerst deine Wiedergabelisten und installiere Museeks dann über museeks.io."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Museeks 0.20 sustituye la app de Electron por una versión reescrita que no transfiere la biblioteca ni las listas de reproducción. Exporta primero las listas y después instala Museeks desde museeks.io."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Museeks 0.20 remplace l’app Electron par une nouvelle version entièrement réécrite. La bibliothèque et les playlists ne sont pas reprises. Exportez d’abord les playlists, puis installez Museeks depuis museeks.io."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Museeks 0.20 sostituisce l’app Electron con una versione riscritta da zero. La libreria e le playlist non vengono trasferite. Esporta prima le playlist, poi installa Museeks da museeks.io."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Museeks 0.20 では従来の Electron アプリが全面的に書き直され、ライブラリとプレイリストは引き継がれません。まずプレイリストを書き出してから、museeks.io からインストールしてください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Museeks 0.20 substitui o app Electron por uma versão totalmente reescrita. A biblioteca e as playlists não são transferidas. Exporte as playlists primeiro e depois instale o Museeks em museeks.io."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В Museeks 0.20 приложение на Electron заменили полностью переписанной версией. Медиатека и плейлисты не переносятся. Сначала экспортируйте плейлисты, затем установите Museeks с сайта museeks.io."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Museeks 0.20 ile Electron uygulamasının yerini baştan yazılan bir sürüm aldı. Müzik arşivi ve çalma listeleri aktarılmaz. Önce çalma listelerini dışa aktarın, ardından Museeks’i museeks.io adresinden yükleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Museeks 0.20 替换了原先基于 Electron 的应用，新版不会继承音乐库和播放列表。请先导出播放列表，再从 museeks.io 下载安装。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Museeks 0.20 取代了原本以 Electron 開發的 App，新版不會沿用音樂資料庫和播放清單。請先輸出播放清單，再從 museeks.io 下載安裝。"
+          }
+        }
+      }
+    },
+    "this is a Ferdium nightly or beta build; update it from Ferdium's own updater": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dies ist eine Nightly- oder Betaversion von Ferdium. Nutze die integrierte Update-Funktion von Ferdium."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta es una compilación nocturna o beta de Ferdium. Usa el actualizador integrado de Ferdium."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il s’agit d’une version nocturne ou bêta de Ferdium. Utilisez l’outil de mise à jour intégré à Ferdium."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa è una build notturna o beta di Ferdium. Usa lo strumento di aggiornamento integrato in Ferdium."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これは Ferdium のナイトリービルドまたはベータ版です。Ferdium 内蔵のアップデータを使用してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta é uma compilação noturna ou beta do Ferdium. Use o atualizador integrado do Ferdium."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это ночная сборка или бета-версия Ferdium. Используйте встроенное средство обновления Ferdium."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu, Ferdium’un gecelik derlemesi veya beta sürümüdür. Ferdium’un yerleşik güncelleyicisini kullanın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是 Ferdium 的每夜构建版或 Beta 版。请使用 Ferdium 内置的更新程序。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這是 Ferdium 的每夜建置版或 Beta 版。請使用 Ferdium 內建的更新程式。"
+          }
+        }
+      }
+    },
+    "MuseScore 4 installs beside MuseScore 3, not over it; download it from musescore.org": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MuseScore 4 wird neben MuseScore 3 installiert. Lade MuseScore 4 von musescore.org herunter."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MuseScore 4 se instala junto a MuseScore 3. Descárgalo desde musescore.org."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MuseScore 4 s’installe à côté de MuseScore 3. Téléchargez-le sur musescore.org."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MuseScore 4 si installa a fianco di MuseScore 3. Scaricalo da musescore.org."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MuseScore 4 は MuseScore 3 を上書きせず、別のアプリとしてインストールされます。musescore.org からダウンロードしてください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O MuseScore 4 é instalado ao lado do MuseScore 3. Baixe o MuseScore 4 em musescore.org."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MuseScore 4 устанавливается параллельно с MuseScore 3. Загрузите MuseScore 4 с сайта musescore.org."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MuseScore 4, MuseScore 3’ün yanına yüklenir. MuseScore 4’ü musescore.org adresinden indirin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MuseScore 4 会与 MuseScore 3 并存。请从 musescore.org 下载 MuseScore 4。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MuseScore 4 會與 MuseScore 3 並存。請從 musescore.org 下載 MuseScore 4。"
+          }
+        }
+      }
+    },
+    "open One Switch and use Check for Updates to migrate its Keep Awake helper": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne One Switch und wähle „Nach Updates suchen“, um das Hilfsprogramm Keep Awake zu migrieren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre One Switch y elige «Buscar actualizaciones» para migrar la herramienta auxiliar Keep Awake."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez One Switch et choisissez « Rechercher des mises à jour » pour migrer l’utilitaire Keep Awake."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri One Switch e scegli “Controlla aggiornamenti” per migrare lo strumento ausiliario Keep Awake."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One Switch を開き、「アップデートを確認」を選択して Keep Awake ヘルパーを移行してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra o One Switch e escolha “Buscar Atualizações” para migrar o utilitário auxiliar Keep Awake."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откройте One Switch и выберите «Проверить обновления», чтобы перенести вспомогательную программу Keep Awake."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Awake yardımcı aracını taşımak için One Switch’i açın ve “Güncellemeleri Denetle”yi seçin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请打开 One Switch，选择“检查更新”以迁移 Keep Awake 辅助工具。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請打開 One Switch，選擇「檢查更新」以移轉 Keep Awake 輔助工具。"
+          }
+        }
+      }
+    },
     "Updating it needs administrator authorization.": {
       "comment": "Events tab: why an automatic update waited",
       "extractionState": "manual",
@@ -76875,6 +78283,70 @@
         }
       }
     },
+    "Quit %@, then update again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beende %@ und versuche das Update erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cierra %@ y vuelve a intentar la actualización."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quittez %@, puis relancez la mise à jour."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiudi %@ e riprova ad aggiornare."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を終了してから、もう一度アップデートしてください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encerre %@ e tente atualizar novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закройте %@ и повторите обновление."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ uygulamasından çıkın ve güncellemeyi yeniden deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请退出 %@，然后重新尝试更新。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請結束 %@，然後再試一次更新。"
+          }
+        }
+      }
+    },
     "Quit When Done": {
       "extractionState": "manual",
       "localizations": {
@@ -92411,6 +93883,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "情況改變後會自動恢復。手動檢查仍可使用。"
+          }
+        }
+      }
+    },
+    "This DeskPort update needs administrator authorization. Quit DeskPort and install the new version from its release page.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für dieses DeskPort-Update ist eine Administratorberechtigung erforderlich. Beende DeskPort und installiere die neue Version über die Release-Seite."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta actualización de DeskPort requiere autorización de administrador. Cierra DeskPort e instala la nueva versión desde la página de versiones."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette mise à jour de DeskPort nécessite une autorisation d’administrateur. Quittez DeskPort et installez la nouvelle version depuis la page des versions."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo aggiornamento di DeskPort richiede l’autorizzazione di un amministratore. Chiudi DeskPort e installa la nuova versione dalla pagina dei rilasci."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この DeskPort アップデートには管理者の認証が必要です。DeskPort を終了し、リリースページから新しいバージョンをインストールしてください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta atualização do DeskPort requer autorização de administrador. Encerre o DeskPort e instale a nova versão pela página de lançamentos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для этого обновления DeskPort нужна авторизация администратора. Закройте DeskPort и установите новую версию со страницы релизов."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu DeskPort güncellemesi için yönetici yetkisi gerekiyor. DeskPort’tan çıkın ve yeni sürümü sürümler sayfasından yükleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此次 DeskPort 更新需要管理员授权。请退出 DeskPort，然后从发布页面安装新版本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這次 DeskPort 更新需要管理者授權。請結束 DeskPort，然後從發布頁面安裝新版本。"
           }
         }
       }

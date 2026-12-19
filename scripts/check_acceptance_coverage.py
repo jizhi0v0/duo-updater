@@ -58,6 +58,8 @@ class Tree:
                 continue
             meta, name = row.split("\t", 1)
             mode, _, oid = meta.split()
+            if guide(name):
+                continue
             if mode not in ("100644", "100755"):
                 raise ValueError("Acceptance inputs must be regular files")
             self.blobs[name] = oid
@@ -105,7 +107,9 @@ def guide(path):
 
 def paths(rows, total):
     # The API includes only the first 3000 files. Both sides of a rename count.
-    if not rows or len(rows) >= 3000 or len(rows) != total:
+    names = [row.get("filename") for row in rows]
+    if (not rows or len(rows) >= 3000 or len(rows) != total or len(set(names)) != total
+            or not all(isinstance(name, str) and name for name in names)):
         raise ValueError("Incomplete pull request file list")
     return sorted({name for row in rows for name in (row["filename"], row.get("previous_filename")) if name})
 

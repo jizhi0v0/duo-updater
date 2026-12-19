@@ -140,15 +140,20 @@ class Coverage(unittest.TestCase):
         resource = "App/Resources/Swatch.png"
         red, blue = pixel(b"\xff\0\0"), pixel(b"\0\0\xff")
         self.register([resource], ["blue-swatch"])
-        (self.root / resource).write_bytes(red)
         self.write(SUITE + "Probe.swift", "precondition(renderedSwatch.colorAt(x: 0, y: 0) == .blue)")
-        self.base = self.commit()
-        (self.root / resource).write_bytes(blue)
-        p = self.plan()
-        packet = local.packet("Render a blue swatch", p, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
-        for item in (resource, "blue-swatch", "renderedSwatch.colorAt", "Render a blue swatch",
-                     hashlib.sha256(red).hexdigest(), hashlib.sha256(blue).hexdigest()):
-            self.assertIn(item, packet)
+        for before, after in ((None, red), (red, blue), (blue, None)):
+            self.base = self.commit() if before is None else self.git("rev-parse", "HEAD")
+            if after is None:
+                (self.root / resource).unlink()
+            else:
+                (self.root / resource).write_bytes(after)
+            p = self.plan()
+            packet = local.packet("Check the swatch", p, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
+            for item in (resource, "blue-swatch", "renderedSwatch.colorAt", "Check the swatch"):
+                self.assertIn(item, packet)
+            for stage, data in (("before", before), ("after", after)):
+                identity = "absent" if data is None else f"{len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}"
+                self.assertIn(stage + " " + identity, packet)
 
     def test_previous_name_and_destination_are_independent(self):
         self.git("mv", PICKER, NEW)
@@ -207,6 +212,19 @@ class Coverage(unittest.TestCase):
         self.assertIsNone(self.plan())
         self.write(SUITE + "README.md", "guide")
         self.assertIsNone(self.plan())
+
+    def test_linked_docs_are_exempt_but_linked_drivers_are_not(self):
+        self.write("scripts/acceptance.md", "guide")
+        docs = self.root / "scripts/acceptance/README.md"
+        docs.parent.mkdir(exist_ok=True)
+        docs.symlink_to("../acceptance.md")
+        self.assertIsNone(self.plan())
+        self.register()
+        driver = self.root / SUITE / "build.sh"
+        driver.unlink()
+        driver.symlink_to("../README.md")
+        with self.assertRaisesRegex(ValueError, "regular files"):
+            self.plan()
 
     def test_nested_fixture_named_readme_is_an_input(self):
         self.register()
@@ -278,6 +296,48 @@ class Coverage(unittest.TestCase):
         self.base = self.commit()
         self.write(STRINGS, "updated")
         self.assertEqual(self.plan()["suites"], {"pausing": ["pause", "resume"], "copy": ["wording"]})
+
+    def test_shared_case_ids_still_require_separate_executions_and_results(self):
+        self.register([STRINGS], ["empty", "refresh"])
+        self.write(SUITE + "build.sh", 'echo pausing > "$1/Acceptance"')
+        self.write("scripts/acceptance/copy/build.sh", 'echo copy > "$1/Acceptance"')
+        self.write("scripts/acceptance/copy/TEST_MAPPING", self.mapping([STRINGS], ["empty", "single"]))
+        self.base = self.commit()
+        self.write(STRINGS, "shared language file")
+        p = self.plan()
+        seen = []
+
+        def observe(products, vm, work):
+            suite = (products / "Acceptance").read_text().strip()
+            seen.append(suite)
+            cases = ["empty", "refresh"] if suite == "pausing" else ["empty", "single"]
+            return dict(artifact=hashlib.sha256(suite.encode()).hexdigest(), mac=cases, vm=cases)
+
+        with patch.object(local, "GIT", ["git", "-C", self.root]), \
+                patch.dict(os.environ, DUO_TEAM_ID="fixture"), patch.object(local, "output", return_value="0"), \
+                patch.object(local, "run_pair", side_effect=observe), patch("builtins.print"):
+            record = local.exercise(p, "vm", 2)
+        self.assertEqual(sorted(seen), ["copy", "pausing"])
+        review = dict(context=gate.context(PR, "review"), state="success", owner=1, id=1,
+                      description=gate.review_stamp(REPO, PR, p))
+        pending = dict(context=gate.context(PR, "run"), state="pending", owner=1, id=2)
+        success = dict(pending, state="success", id=3, description=gate.acceptance_stamp(REPO, PR, p, record))
+
+        def check():
+            body = gate.PREFIX + gate.json_text(record) + " -->"
+            return gate.verify(p, REPO, PR, 1, [success, pending, review], body)
+
+        self.assertIn("4 scenarios each", check())
+        results = record["results"]
+        correct = results.pop("pausing")
+        with self.assertRaisesRegex(ValueError, "exactly these suites"):
+            check()
+        results["pausing"] = results["copy"]
+        with self.assertRaisesRegex(ValueError, "unknown scenario"):
+            check()
+        results["pausing"] = dict(correct, vm=["empty"])
+        with self.assertRaisesRegex(ValueError, "vm pausing: refresh"):
+            check()
 
     def test_no_product_or_gate_change(self):
         self.write("verify/baseline.json", "{}")
@@ -586,7 +646,8 @@ class Coverage(unittest.TestCase):
     def test_renames_and_incomplete_input(self):
         entry = {"filename": "docs/example.md", "previous_filename": PICKER}
         self.assertEqual(set(gate.paths([entry], 1)), {PICKER, "docs/example.md"})
-        for changes, count in [([], 1), ([entry], 2), ([entry] * 3000, 3000)]:
+        for changes, count in [([], 1), ([entry], 2), ([{"filename": "docs/example.md"}] * 2, 2),
+                               ([{"filename": str(i)} for i in range(3000)], 3000)]:
             with self.assertRaisesRegex(ValueError, "file list"):
                 gate.paths(changes, count)
 

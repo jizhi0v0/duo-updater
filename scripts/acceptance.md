@@ -94,8 +94,9 @@ Inspect the entire packet locally before sending it for independent review.
 It contains the title, intent, diff, plan and applicable assertions. If sensitive
 material is present, stop and fix the disclosure in the PR. Run the following
 only with material authorized for review. The review runs in a fresh
-read-only Codex CLI session. It writes the detailed verdict next to the
-packet and publishes only the status and plan digest on GitHub.
+read-only Codex CLI session. It writes the verdict next to the packet in
+a separate file for each attempt and publishes only the status and plan
+digest on GitHub.
 
 ```sh
 python3 "$runner" review --pr "$PR" --packet "$work/input"

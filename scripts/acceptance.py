@@ -134,7 +134,7 @@ def assess(plan, verdict):
 def review(plan, text, destination):
     # A fresh review reads the inspected packet on stdin. Neither a PR section
     # nor a hand-written local verdict is an input to this command.
-    with tempfile.TemporaryDirectory() as directory:
+    with reserve(destination) as write, tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         spec, answer = work / "schema.json", work / "verdict.json"
         spec.write_text(json.dumps(schema()), encoding="utf-8")
@@ -143,8 +143,10 @@ def review(plan, text, destination):
                         "--output-schema", spec, "--output-last-message", answer, "-"],
                        cwd=work, input=text, text=True, check=True, timeout=1200)
         raw = answer.read_text(encoding="utf-8")
-        destination.write_text(raw, encoding="utf-8")
-        assess(plan, json.loads(raw, object_pairs_hook=gate.unique))
+        verdict = json.loads(raw, object_pairs_hook=gate.unique)
+        write(raw)
+    # Keep a completed reviewer's rejection available for diagnosis.
+    assess(plan, verdict)
 
 
 def observations(transcript):
@@ -345,7 +347,7 @@ def main():
             raise ValueError("Inspect the exact packet produced by plan first")
 
         def inspect(number):
-            review(plan, text, args.packet.with_name(args.packet.name + ".review.json"))
+            review(plan, text, args.packet.with_name(f"{args.packet.name}.{number}.review.json"))
             return gate.review_stamp(REPO, args.pr, plan)
 
         attempt(args.pr, plan, "review", prior, inspect)

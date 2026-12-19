@@ -115,6 +115,25 @@ class Commands(unittest.TestCase):
             self.assertEqual(self.status[0]["state"], "success")
             self.assertEqual(self.status[0]["description"], gate.review_stamp(local.REPO, self.pr, self.scope))
 
+    def test_verdict_writes_are_exclusive_and_failed_writes_are_retryable(self):
+        destination = self.work / "verdict.json"
+        answer = json.dumps(dict(head=self.head, approved=True, analysis="Visible row", gaps=[],
+                                 coverage=[dict(case="folders/add", observation="New row")]))
+
+        def reviewer(command, **kwargs):
+            command[command.index("--output-last-message") + 1].write_text(answer)
+
+        with patch.object(subprocess, "run", side_effect=reviewer):
+            with patch.object(os, "fsync", side_effect=OSError("disk full")), self.assertRaisesRegex(OSError, "disk full"):
+                local.review(self.scope, "packet", destination)
+            self.assertFalse(destination.exists())
+            local.review(self.scope, "packet", destination)
+            self.assertEqual(destination.read_text(), answer)
+            destination.write_text("earlier verdict")
+            with self.assertRaises(FileExistsError):
+                local.review(self.scope, "packet", destination)
+            self.assertEqual(destination.read_text(), "earlier verdict")
+
     def test_status_arguments_and_owner_round_trip_through_the_cli(self):
         # The CLI transport is local. Apply the actual jq projections to the
         # response format returned by the commits/statuses endpoints.

@@ -172,6 +172,12 @@ private enum CountAcceptance {
                 let reason = english ? "\(unresolved) unresolved package" + (unresolved == 1 ? "" : "s")
                                      : "\(unresolved) 个无法解析的软件包"
                 unresolvedLabels.insert(reason)
+                // An old English build may display "1 unresolved packages".
+                // Check that the actual label disappears too, without using it as a success marker.
+                let observed = labels.text.filter {
+                    english ? $0.hasPrefix("\(unresolved) unresolved package") : $0 == reason
+                }
+                unresolvedLabels.formUnion(observed)
                 let warning = RemoteGroupWarnings(model: model, group: "APT")
                 guard let source = model.results[device.id]?.sources["apt"],
                       let message = warning.countWarning(source) else {
@@ -181,6 +187,19 @@ private enum CountAcceptance {
                     failures.append("\(prefix) warning missing: \(reason)")
                 }
                 if !labels.matches(Label(.host, reason)) { failures.append("\(prefix) indexes missing: \(reason)") }
+
+                try toggleIndexes(in: window)
+                let folded = try visibleText(in: window, containing: Label(.host, latest), excluding: indexes)
+                if !status.allSatisfy({ folded.matches(Label(.host, $0)) })
+                    || !folded.text.isDisjoint(with: unresolvedLabels) || folded.text.contains(noUpdates) {
+                    failures.append("\(prefix) incorrect collapsed status: \(folded.values)")
+                }
+                try toggleIndexes(in: window)
+                let reopened = try visibleText(in: window, containing: Label(.host, indexes))
+                if !expected.allSatisfy({ reopened.matches($0) }) || !reopened.matches(Label(.host, reason))
+                    || reopened.text.contains(noUpdates) {
+                    failures.append("\(prefix) incorrect reopened status: \(reopened.values)")
+                }
             } else if !labels.text.isDisjoint(with: unresolvedLabels) {
                 failures.append("\(prefix)-\(name) retained an unresolved package count")
             }
@@ -202,7 +221,7 @@ private enum CountAcceptance {
             }
         }
         try checkPending(containing: Label(.summary, checking))
-        try expandIndexes(in: window)
+        try toggleIndexes(in: window)
         try checkPending(containing: Label(.host, indexes))
         if failures.isEmpty { print("CASE \(prefix)-empty") }
         let before = failures.count
@@ -265,15 +284,15 @@ private enum CountAcceptance {
         }
     }
 
-    private static func expandIndexes(in window: NSWindow) throws {
+    private static func toggleIndexes(in window: NSWindow) throws {
         guard let (_, triangle) = elements(in: window).first(where: { region, item in
             region == .host && attribute(item, kAXRoleAttribute) as? String == kAXDisclosureTriangleRole
         }), AXUIElementPerformAction(triangle, kAXPressAction as CFString) == .success else {
-            throw CountFailure("Could not expand APT Indexes")
+            throw CountFailure("Could not toggle APT Indexes")
         }
     }
 
-    private static func visibleText(in window: NSWindow, containing marker: Label) throws -> Snapshot {
+    private static func visibleText(in window: NSWindow, containing marker: Label, excluding hidden: String? = nil) throws -> Snapshot {
         let deadline = Date().addingTimeInterval(4)
         var previous = Snapshot()
         repeat {
@@ -285,9 +304,11 @@ private enum CountAcceptance {
                       let text = attribute(item, kAXValueAttribute) as? String else { continue }
                 current.values.insert(Label(region, text))
             }
-            if current.matches(marker), current == previous { return current }
+            if current.matches(marker), current == previous, hidden.map({ !current.text.contains($0) }) ?? true {
+                return current
+            }
             previous = current
         } while Date() < deadline
-        throw CountFailure("Missing refreshed label '\(marker)'. Found \(previous.values)")
+        throw CountFailure("Did not reach stable visibility for '\(marker)'. Found \(previous.values)")
     }
 }

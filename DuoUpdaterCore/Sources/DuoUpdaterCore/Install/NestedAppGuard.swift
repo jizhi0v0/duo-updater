@@ -223,8 +223,10 @@ public enum NestedAppGuard {
     /// only these system aliases, without resolving a process path again:
     /// a running executable may already have been removed or replaced.
     private static func comparisonPath(_ path: String) -> String {
-        guard path.hasPrefix("/private/tmp/") || path.hasPrefix("/private/var/")
-                || path.hasPrefix("/private/etc/") else { return path }
+        // A combining mark can join a slash in a Swift Character. The kernel
+        // recognizes the separator by its byte, even before such a name.
+        guard path.utf8.starts(with: "/private/tmp/".utf8) || path.utf8.starts(with: "/private/var/".utf8)
+                || path.utf8.starts(with: "/private/etc/".utf8) else { return path }
         return String(path.dropFirst("/private".count))
     }
 
@@ -512,7 +514,7 @@ public enum NestedAppGuard {
                   let plist = try? PropertyListSerialization.propertyList(from: data, format: nil)
                     as? [String: Any],
                   let program = plist["BundleProgram"] as? String, !program.isEmpty,
-                  !program.hasPrefix("/"), !program.utf8.contains(0)
+                  program.utf8.first != UInt8(ascii: "/"), !program.utf8.contains(0)
             else { continue }
             // A `ProgramArguments` that is not a list of strings skips the
             // plist, like any unreadable one; only a missing key means none.
@@ -550,9 +552,11 @@ public enum NestedAppGuard {
     /// can use the saved launch path. A dangling symlink still has an lstat.
     private static func programAfterUnlink(_ raw: String) -> String? {
         var info = stat()
-        guard lstat(raw, &info) != 0, errno == ENOENT, let slash = raw.lastIndex(of: "/") else { return nil }
-        let leaf = raw[raw.index(after: slash)...]
-        let parent = String(raw[..<slash])
+        let bytes = raw.utf8
+        guard lstat(raw, &info) != 0, errno == ENOENT,
+              let slash = bytes.lastIndex(of: UInt8(ascii: "/")) else { return nil }
+        let leaf = String(decoding: bytes[bytes.index(after: slash)...], as: UTF8.self)
+        let parent = String(decoding: bytes[..<slash], as: UTF8.self)
         guard !leaf.isEmpty, leaf != ".", leaf != "..",
               stat(parent, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
               let resolved = realpath(parent, nil)

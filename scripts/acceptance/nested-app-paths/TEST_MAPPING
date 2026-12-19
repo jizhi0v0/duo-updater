@@ -30,6 +30,7 @@
     "lost-service-public-api",
     "private-path-boundaries",
     "alias-comparisons",
+    "unicode-path-boundaries",
     "relaunch-roles",
     "cleanup"
   ]

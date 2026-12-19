@@ -227,6 +227,8 @@ struct Fixture {
         try checkDeclarations()
         try checkAliases()
         print("CASE alias-comparisons")
+        try checkPathSeparators()
+        print("CASE unicode-path-boundaries")
         for folder in ["Applications", "various", "tmp2", "etcetera"] {
             let plain = "/\(folder)/Example.app"
             let prefixed = "/private" + plain
@@ -526,6 +528,34 @@ struct Fixture {
                 print("CASE unlinked-missing-parent")
             }
         }
+    }
+
+    // A leading combining mark can join the preceding slash in a Swift
+    // Character. It still starts a distinct POSIX path component.
+    func checkPathSeparators() throws {
+        let base = "/tmp/\u{301}Example.app"
+        let independent = Sample(pid: 901, parentPID: 1,
+                                 executablePath: "/private" + base + "/" + helper, isRegularApp: false)
+        try require(Guard.blockers(bundlePath: base, processes: [independent]).map(\.pid) == [901],
+                    "combining mark obscured the directory alias")
+
+        let program = "Contents/Helpers/Accent.app/Contents/MacOS/\u{301}Worker"
+        let fm = FileManager.default
+        let executable = host.appendingPathComponent(program)
+        let parent = executable.deletingLastPathComponent()
+        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+        try fm.copyItem(atPath: try Observation().path, toPath: executable.path)
+        let record = ["BundleProgram": program]
+        let plist = host.appendingPathComponent("Contents/Library/LaunchAgents/fixture.plist")
+        try PropertyListSerialization.data(fromPropertyList: record, format: .binary, options: 0).write(to: plist)
+        let saved = Sample(pid: 902, parentPID: 1, executablePath: nil,
+                           launchedPath: executable.path, isRegularApp: false, arguments: ["Worker"])
+        try fm.removeItem(at: executable)
+        try require(Guard.refusal(host, appName: "Fixture") { [saved] } == nil,
+                    "missing leaf was not recognized")
+        try fm.removeItem(at: parent)
+        let blocked = Guard.refusal(host, appName: "Fixture") { [saved] }
+        try require(blocked?.blockers.map(\.pid) == [902], "missing parent treated as part of the file name")
     }
 
     func checkAliases() throws {

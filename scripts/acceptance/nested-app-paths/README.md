@@ -69,6 +69,9 @@ against the one it launched. There is no whole-machine process scan.
 - Compare each of `Applications`, `tmp2`, `various` and `etcetera` in both
   directions with and without the `/private` prefix. Only the worker's own
   bundle may claim it.
+- Repeat the alias check with a bundle name starting with a combining mark.
+  For a file name starting with the same mark, distinguish a missing leaf
+  from a missing parent.
 
 The declaration reader returns a `LaunchAgents` collection. Iteration lists
 only the programs resolved inside the bundle. Pass the collection directly

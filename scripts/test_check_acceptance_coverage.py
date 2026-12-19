@@ -517,19 +517,24 @@ class Coverage(unittest.TestCase):
             self.plan()
 
     def test_reserved_names_in_fixture_directories_are_inputs_of_their_suite(self):
-        self.register()
-        self.base = self.commit()
-        self.write(SUITE + "fixtures/README.md", "sample input")
-        self.write(SUITE + "fixtures/TEST_MAPPING", "sample mapping")
-        scope = self.plan()
-        self.assertIsNotNone(scope)
-        self.assertEqual(scope["suites"], {"pausing": ["pause", "resume"]})
-        packet = local.packet("use fixture", scope, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
-        self.assertIn("sample input", packet)
-        self.assertIn("sample mapping", packet)
-        self.base = scope["head"]
-        self.write(SCAN + "fixtures/TEST_MAPPING", "scan sample")
-        self.assertEqual(self.plan()["suites"], {"scan-folders": ["add-folder"]})
+        self.register([STRINGS])
+        for folder, expected in [(SUITE, {"pausing": ["pause", "resume"]}), (SCAN, {"scan-folders": ["add-folder"]})]:
+            for name in ("README.md", "TEST_MAPPING"):
+                path = folder + "fixtures/" + name
+                # Keep the observation beyond the diff context. An unchanged
+                # neighbor or the raw patch must not supply this assertion.
+                sample = "\n" * 10 + "fixture data for " + path
+                self.write(path, "old" + sample)
+                self.base = self.commit()
+                self.write(path, "new" + sample)
+                with self.subTest(path=path):
+                    scope = self.plan()
+                    self.assertIsNotNone(scope)
+                    self.assertEqual(scope["suites"], expected)
+                    self.assertEqual(self.git("diff", "--name-only", self.base, scope["head"]), path)
+                    packet = local.packet("use fixture", scope, gate.Tree(self.root, self.base),
+                                          gate.Tree(self.root, scope["head"]))
+                    self.assertIn("new" + sample, packet)
 
     def test_no_loss_of_existing_paths_or_observations(self):
         for paths, cases in (([NEW], ["add-folder"]), ([PICKER], ["pause"])):
@@ -1036,7 +1041,10 @@ cp Generated/name "$1/Acceptance"
                 result = run()
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
                 self.assertIn("PASS Scope reviewed", result.stdout)
-                for change in (dict(title="Other goal"), dict(body=data["body"].replace("Review", "Replace"))):
+                # Retargeting can keep both checkout SHAs identical. The live
+                # target name must still invalidate the previous approval.
+                for change in (dict(title="Other goal"), dict(body=data["body"].replace("Review", "Replace")),
+                               dict(base=dict(data["base"], ref="release"))):
                     edited = run(DATA=json.dumps(dict(data, **change)))
                     self.assertNotEqual(edited.returncode, 0)
                     self.assertIn("Missing current independent acceptance review", edited.stdout)

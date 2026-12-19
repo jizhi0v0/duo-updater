@@ -1,0 +1,19 @@
+{
+  "paths": [
+    "App/Resources/Localizable.xcstrings",
+    "App/Sources/WorkbenchWindowView.swift"
+  ],
+  "presubmit": [
+    "batch-help-en",
+    "batch-help-de",
+    "batch-help-es",
+    "batch-help-fr",
+    "batch-help-it",
+    "batch-help-ja",
+    "batch-help-pt-br",
+    "batch-help-ru",
+    "batch-help-tr",
+    "batch-help-zh-hans",
+    "batch-help-zh-hant"
+  ]
+}

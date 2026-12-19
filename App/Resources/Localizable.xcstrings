@@ -83246,67 +83246,67 @@
         }
       }
     },
-    "Runs `brew upgrade --formula` — upgrades every outdated CLI formula at once. Casks are managed per-row above.": {
+    "Upgrades outdated formulae and eligible casks. Some casks may require an administrator password.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Führt `brew upgrade --formula` aus – aktualisiert alle veralteten CLI-Formeln auf einmal. Casks werden oben zeilenweise verwaltet."
+            "value": "Aktualisiert veraltete Formeln und dafür infrage kommende Casks. Für einige Casks ist möglicherweise ein Administratorpasswort erforderlich."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ejecuta `brew upgrade --formula`; actualiza de una vez todas las fórmulas de CLI desactualizadas. Los casks se gestionan fila por fila arriba."
+            "value": "Actualiza las fórmulas obsoletas y los casks aptos para la actualización. Algunos casks pueden requerir una contraseña de administrador."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exécute `brew upgrade --formula` — met à niveau toutes les formules CLI obsolètes en une fois. Les casks sont gérés ligne par ligne ci-dessus."
+            "value": "Met à jour les formules obsolètes et les casks éligibles. Certains casks peuvent nécessiter un mot de passe administrateur."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esegue `brew upgrade --formula`: aggiorna in una volta tutte le formule CLI obsolete. I cask si gestiscono riga per riga qui sopra."
+            "value": "Aggiorna le formule obsolete e i cask idonei. Alcuni cask potrebbero richiedere una password di amministratore."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "`brew upgrade --formula` を実行し、古いCLIフォーミュラをまとめてアップグレードします。Caskは上の各行で個別に管理されます。"
+            "value": "古いフォーミュラと更新対象の Cask をアップグレードします。一部の Cask では管理者パスワードが必要になる場合があります。"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Executa `brew upgrade --formula` — atualiza todas as fórmulas CLI desatualizadas de uma vez. Os casks são gerenciados linha a linha acima."
+            "value": "Atualiza as fórmulas desatualizadas e os casks elegíveis. Alguns casks podem exigir uma senha de administrador."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Выполняет `brew upgrade --formula` — обновляет сразу все устаревшие формулы командной строки. Casks управляются построчно выше."
+            "value": "Обновляет устаревшие формулы и подходящие пакеты Cask. Для некоторых пакетов Cask может потребоваться пароль администратора."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "`brew upgrade --formula` çalıştırır — güncel olmayan tüm CLI formüllerini tek seferde yükseltir. Cask’ler yukarıda satır satır yönetilir."
+            "value": "Güncel olmayan formülleri ve uygun Cask paketlerini yükseltir. Bazı Cask paketleri için yönetici parolası gerekebilir."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "运行 `brew upgrade --formula` — 一次性升级所有过期的命令行 formula。Cask 在上方逐行管理。"
+            "value": "升级过期的 formula 和符合条件的 Cask。部分 Cask 可能需要输入管理员密码。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "執行 `brew upgrade --formula`——一次升級所有過時的命令列 formula。cask 在上方逐列管理。"
+            "value": "升級過期的 formula 和符合條件的 Cask。部分 Cask 可能需要輸入管理員密碼。"
           }
         }
       }

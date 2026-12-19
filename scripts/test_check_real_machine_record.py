@@ -155,7 +155,8 @@ class CheckRealMachineRecordTests(unittest.TestCase):
     def test_automated_branches_are_judged_by_their_files(self):
         def accepts(branch, name, previous=None, body=""):
             meta = {"head": {"ref": branch}, "changed_files": 1, "body": body}
-            with patch.object(rm, "_gh", side_effect=[json.dumps(meta), json.dumps([name, previous])]):
+            row = json.dumps([name, previous], ensure_ascii=False)
+            with patch.object(rm, "_gh", side_effect=[json.dumps(meta), row]):
                 return rm.evaluate(*rm.fetch("example/updater", 1))[0]
 
         for ref in ("release/0.5.13", "appcast/v0.5.12-20261021T173913Z-1",

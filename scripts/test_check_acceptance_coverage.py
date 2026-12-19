@@ -735,6 +735,19 @@ cp Generated/name "$1/Acceptance"
         self.assertNotEqual(gate.revision(dict(data, title="Remove folders")), reviewed)
         self.assertNotEqual(gate.revision(dict(data, base=dict(data["base"], ref="release"))), reviewed)
 
+    def test_only_markdown_line_endings_can_introduce_a_heading(self):
+        data = dict(title="Folder", head={"sha": "b"}, base={"sha": "a", "ref": "main"})
+        goal = "## Intent\nKeep folders."
+        for separator in ("\u2028", "\u2029", "\x85", "\v", "\f", "\x1e"):
+            body = goal + separator + "# Example\nRestore selection."
+            with self.subTest(separator=separator):
+                self.assertNotEqual(gate.revision(dict(data, body=body)),
+                                    gate.revision(dict(data, body=body.replace("Restore", "Clear"))))
+                self.assertTrue(gate.intent(dict(data, body=body)).endswith("Restore selection."))
+        for newline in ("\n", "\r", "\r\n"):
+            body = (goal + "\n# Example\nUnrelated").replace("\n", newline)
+            self.assertEqual(gate.revision(dict(data, body=body)), gate.revision(dict(data, body=goal)))
+
     def test_multiline_goal_survives_pasting_records_and_editor_line_endings(self):
         data = dict(title="Folder", body="## Intent\nPause discovery.\nKeep the path.")
         original = gate.intent(data)
@@ -1331,6 +1344,12 @@ class Records(unittest.TestCase):
             self.assertIn("2 scenarios each", self.check())
             self.assertIn("2 scenarios each", self.check(body=DATED + "### Details\n" + line))
 
+    def test_unicode_separators_do_not_turn_prose_into_machine_evidence(self):
+        line = gate.PREFIX + gate.json_text(self.evidence) + " -->"
+        for separator in ("\u2028", "\u2029", "\x85", "\v", "\f"):
+            with self.subTest(separator=separator), self.assertRaises(ValueError):
+                self.check(body=DATED + "Example" + separator + line)
+
     def test_only_real_fence_delimiters_are_excluded_from_result_text(self):
         line = gate.PREFIX + gate.json_text(self.evidence) + " -->"
         for sample in ("```duo check``` passed on 2026-12-19\n- Checked\n",
@@ -1531,6 +1550,14 @@ class Supervisor(unittest.TestCase):
             rows = verdict["coverage"]
             with self.assertRaisesRegex(ValueError, "account"):
                 local.assess(p, dict(verdict, coverage=rows[:index] + rows[index+1:]))
+
+    def test_only_complete_output_lines_are_observations(self):
+        for sep in ("\u2028", "\u2029", "\x85", "\v", "\f"):
+            with self.subTest(sep=sep):
+                self.assertEqual(local.observations("log" + sep + "CASE pause\nCASE resume\n"), ["resume"])
+                with self.assertRaisesRegex(ValueError, "Malformed"):
+                    local.observations("CASE pause" + sep + "CASE resume")
+        self.assertEqual(local.observations("CASE pause\r\nCASE resume\n"), ["pause", "resume"])
 
     def test_a_process_exit_or_a_count_is_not_evidence(self):
         cases = local.observations("PASS\n2 OK\nCASE pause\nCASE pause\n")

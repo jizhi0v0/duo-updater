@@ -386,6 +386,7 @@ class PairedProbes(unittest.TestCase):
         self.guest = "/private/tmp/DuoProbe." + "a" * 32
         self.vm_flag = "1"
         self.real_run = subprocess.run
+        self.real_output = local.output
 
     def step(self, stage):
         self.calls.append(stage)
@@ -440,8 +441,8 @@ class PairedProbes(unittest.TestCase):
             self.assertEqual(command[0], self.work / "mac" / self.binary.relative_to(self.folder))
             self.assertEqual(command[0].read_bytes(), self.binary.read_bytes())
             self.step("mac")
-            return self.real_run(command, cwd=kwargs["cwd"], capture_output=True,
-                                 text=True, check=True).stdout.strip()
+            self.assertGreater(kwargs["timeout"], 0)
+            return self.real_output(*command, **kwargs)
         self.assertEqual(command[2:4], ("exec", "guest"))
         script = command[-1]
         if "mkdir" in script:
@@ -460,11 +461,11 @@ class PairedProbes(unittest.TestCase):
         prelude = ('cd() { if [[ "$1" == "$REMOTE" ]]; then builtin cd "$ROOT"; else builtin cd "$1"; fi; }\n'
                    'ditto() { unzip -qq "$3" -d "$4"; }\n'
                    'codesign() { test "$VALID" = yes && test -x "$4" && touch .verified; }\n')
-        env = dict(os.environ, REMOTE=self.guest, ROOT=str(self.transfer), OBSERVED=str(self.observed), FAIL=self.fail,
-                   VALID="no" if self.fail == "guest signature" else "yes")
         shell = command[command.index("--") + 1:-1]
-        return self.real_run([*shell, prelude + script], text=True, check=True, capture_output=True,
-                             cwd=self.work, env=env).stdout.strip()
+        self.assertGreater(kwargs["timeout"], 0)
+        with patch.dict(os.environ, REMOTE=self.guest, ROOT=str(self.transfer), OBSERVED=str(self.observed),
+                        FAIL=self.fail, VALID="no" if self.fail == "guest signature" else "yes"):
+            return self.real_output(*shell, prelude + script, cwd=self.work, **kwargs)
 
     def pair(self):
         with patch("secrets.token_hex", return_value="a" * 32), \
@@ -492,9 +493,21 @@ class PairedProbes(unittest.TestCase):
                 gate.validate(plan, result)
             self.assertFalse(self.transfer.exists())
 
+    def test_timed_pair_does_not_trim_a_malformed_last_case_on_either_machine(self):
+        for lane in ("mac", "vm"):
+            with self.subTest(lane=lane):
+                condition = "==" if lane == "vm" else "!="
+                self.binary.write_text(
+                    "#!/bin/bash\necho 'CASE valid'\n"
+                    f"if [[ \"$PWD\" {condition} */probe ]]; then echo 'CASE hidden '; fi\n")
+                with self.assertRaisesRegex(ValueError, "Malformed CASE"):
+                    self.pair()
+                self.assertFalse(self.transfer.exists())
+
     def test_invalid_final_observation_survives_capture_and_is_rejected(self):
         for last in ["CASE", "CASE ", "CASE\tname", "CASE name "]:
-            log = local.output("/usr/bin/printf", "CASE valid\n%s\n", last)
+            log = local.output("/usr/bin/printf", "CASE valid\n%s\n", last, timeout=10)
+            self.assertEqual(log, f"CASE valid\n{last}\n")
             with self.subTest(line=last), self.assertRaisesRegex(ValueError, "observation"):
                 local.observations(log)
 

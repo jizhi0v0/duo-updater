@@ -289,13 +289,15 @@ def verify(plan, repo, pr, owner, records, body):
         raise ValueError("Missing current independent acceptance review for " + digest(plan))
     general = expected(plan)
     line = None
+    parser = prose()
     if general:
-        lines = [line.strip() for line in body.splitlines() if line.strip().startswith("<!-- duo-acceptance-")]
+        lines = [line.strip() for line in parser["markdown_lines"](body)
+                 if line.strip().startswith("<!-- duo-acceptance-")]
         if len(lines) != 1 or not lines[0].startswith(PREFIX) or not lines[0].endswith(" -->"):
             raise ValueError("Expected one Mac and VM acceptance record")
         line = lines[0]
     if plan["files"] or general:
-        sections = prose()["record_sections"](body, required_line=line)
+        sections = parser["record_sections"](body, required_line=line)
         if not any(dated and results for _, dated, results, _ in sections):
             raise ValueError("A product change needs a dated real-machine result")
     if not general:

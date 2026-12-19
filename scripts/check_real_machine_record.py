@@ -98,11 +98,16 @@ def covered_files(files):
     return [f for f in files if f.startswith(COVERED)]
 
 
+def markdown_lines(body):
+    # Unicode separators embedded in pasted prose are not Markdown line ends.
+    return body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
 def _lines_outside_fences(body, *, include_markers=True):
     """Mark fenced content and optionally keep its delimiters in the source."""
     out = []
     fence = None
-    for line in body.splitlines():
+    for line in markdown_lines(body):
         m = FENCE.match(line)
         if m:
             if fence is None:

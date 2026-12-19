@@ -209,7 +209,7 @@ def review(plan, text, destination):
 
 def observations(transcript):
     cases = []
-    for line in transcript.splitlines():
+    for line in transcript.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if re.match(r"^\s*CASE(?:\s|$)", line):
             if not line.startswith("CASE ") or not gate.ID.fullmatch(line[5:]):
                 raise ValueError("Malformed CASE observation")

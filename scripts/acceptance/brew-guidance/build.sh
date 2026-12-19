@@ -1,0 +1,72 @@
+#!/bin/bash
+# Build the production app sources with a separate, isolated entry point.
+set -euo pipefail
+out=${1:?output directory required}
+: "${DUO_TEAM_ID:?signing team required}"
+testdir=scripts/acceptance/brew-guidance
+stage=$(mktemp -d "$PWD/.brewprobe.XXXXXXXX")
+cleanup() {
+    rm -r -- "$stage"
+    test ! -e "$stage"
+}
+trap cleanup EXIT
+version=$(awk -F'"' '/^XCODEGEN_VERSION=/ {print $2}' scripts/pinned-xcodegen.sh)
+archive="$HOME/Library/Caches/duo-updater/xcodegen-$version/xcodegen.zip"
+test -s "$archive" || { echo 'Need the pinned XcodeGen archive' >&2; exit 1; }
+generator=$(HOME="$stage" DUO_XCODEGEN_TEST_URL="file://$archive" scripts/pinned-xcodegen.sh)
+ditto App/Sources "$stage/Sources"
+ditto App/Shared "$stage/Shared"
+python3 "$testdir/isolate.py" "$stage/Sources"
+cat "$testdir/Acceptance.swift" >> "$stage/Sources/AppListModel.swift"
+
+cat > "$stage/project.yml" <<'YAML'
+name: Acceptance
+options:
+  deploymentTarget:
+    macOS: "15.0"
+packages:
+  DuoUpdaterCore:
+    path: ../DuoUpdaterCore
+YAML
+# Use the same version of Sparkle as the app.
+sed -n '/^  Sparkle:$/,/^    exactVersion:/p' App/project.yml >> "$stage/project.yml"
+cat >> "$stage/project.yml" <<'YAML'
+targets:
+  Acceptance:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+      - Shared
+      - path: ../App/Resources/Localizable.xcstrings
+        buildPhase: resources
+    dependencies:
+      - package: DuoUpdaterCore
+      - package: Sparkle
+    settings:
+      ARCHS: arm64
+      SWIFT_VERSION: "6.0"
+      PRODUCT_BUNDLE_IDENTIFIER: com.duoupdater.acceptance.brew-guidance
+      GENERATE_INFOPLIST_FILE: YES
+      INFOPLIST_KEY_LSUIElement: YES
+      CODE_SIGN_STYLE: Manual
+      CODE_SIGN_IDENTITY: Developer ID Application
+      CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+      ENABLE_HARDENED_RUNTIME: YES
+      OTHER_CODE_SIGN_FLAGS: "--timestamp=none"
+YAML
+(cd "$stage" && "$generator" generate)
+project="$stage/Acceptance.xcodeproj"
+pins="$project/project.xcworkspace/xcshareddata/swiftpm"
+mkdir -p "$pins"
+cp App/Package.resolved "$pins/Package.resolved"
+GIT_ALLOW_PROTOCOL=file xcodebuild -quiet -project "$project" -scheme Acceptance \
+    -configuration Release -derivedDataPath "$stage/dd" -scmProvider system -skipPackageUpdates \
+    -disableAutomaticPackageResolution -jobs 2 DEVELOPMENT_TEAM="$DUO_TEAM_ID" \
+    COMPILER_INDEX_STORE_ENABLE=NO 'OTHER_SWIFT_FLAGS=$(inherited) -j2 -num-threads 2' build
+app="$stage/dd/Build/Products/Release/Acceptance.app"
+codesign --verify --strict --deep "$app"
+identity=$(codesign -dv --verbose=4 "$app" 2>&1)
+grep -Fqx "TeamIdentifier=$DUO_TEAM_ID" <<<"$identity"
+grep -q '^Authority=Developer ID Application: ' <<<"$identity"
+ditto "$app" "$out/Acceptance.app"

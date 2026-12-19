@@ -98,8 +98,8 @@ def covered_files(files):
     return [f for f in files if f.startswith(COVERED)]
 
 
-def _lines_outside_fences(body):
-    """(line, in_fence) for every line; fence markers themselves are in_fence."""
+def _lines_outside_fences(body, *, include_markers=True):
+    """Mark fenced content and optionally keep its delimiters in the source."""
     out = []
     fence = None
     for line in body.splitlines():
@@ -111,11 +111,13 @@ def _lines_outside_fences(body):
                     out.append((line, False))
                     continue
                 fence = m.group(1)
-                out.append((line, True))
+                if include_markers:
+                    out.append((line, True))
                 continue
             if m.group(1).startswith(fence) and not line[m.end():].strip(" \t"):
                 fence = None
-                out.append((line, True))
+                if include_markers:
+                    out.append((line, True))
                 continue
         out.append((line, fence is not None))
     return out
@@ -153,7 +155,7 @@ def record_sections(body, *, required_line=None):
     """Each real-machine heading: (heading, has_date, result_line_count,
     lines_read_as_not_done). Optionally require an unfenced evidence line
     in that same section."""
-    lines = _lines_outside_fences(body)
+    lines = _lines_outside_fences(body, include_markers=False)
     sections = []
     for i, (line, in_fence) in enumerate(lines):
         m = None if in_fence else HEADING.match(line)
@@ -177,7 +179,7 @@ def record_sections(body, *, required_line=None):
                 if text.strip() == required_line:
                     found = True
                     continue
-            if is_receipt(text) or FENCE.match(text):
+            if is_receipt(text):
                 continue
             dated = dated or _has_date(text)
             if fenced and text.strip():

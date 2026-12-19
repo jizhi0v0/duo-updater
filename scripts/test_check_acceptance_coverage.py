@@ -888,6 +888,30 @@ cp Generated/name "$1/Acceptance"
         for path, source in drivers.items():
             self.assertTrue(source and source in packet, path)
 
+    def test_review_requires_each_pilot_observation_alongside_policy_and_product_cases(self):
+        self.write(SCAN + "TEST_MAPPING", scan.MAPPING.read_text())
+        self.base = self.commit()
+        pilot_cases = ["scan-folders/" + case for case in scan.plan()[1]]
+        policy = ["@policy/" + item for item in ("selection", "allow", "block", "freshness", "cleanup")]
+        for index, extra in enumerate([[], policy, policy + ["pausing/pause", "pausing/resume", "@release/pausing"]]):
+            if index == 0:
+                self.write(PICKER, "new picker")
+            else:
+                self.write("scripts/check_scan_folders.py", "pilot verifier " + str(index))
+            if index == 2:
+                self.write(NEW, "pause")
+                self.register()
+            plan = self.plan()
+            self.base = plan["head"]
+            expected = pilot_cases + extra
+            self.assertCountEqual(local.review_items(plan), expected)
+            rows = [dict(case=k, observation="Observed " + k) for k in expected]
+            verdict = dict(approved=True, analysis="Checked all cases", head=plan["head"], gaps=[], coverage=rows)
+            local.assess(plan, verdict)
+            for i, name in enumerate(expected):
+                with self.subTest(extra=extra, omitted=name), self.assertRaisesRegex(ValueError, "account"):
+                    local.assess(plan, dict(verdict, coverage=rows[:i] + rows[i+1:]))
+
     def test_renaming_the_picker_to_docs_requires_both_signed_lanes(self):
         self.write(SCAN + "TEST_MAPPING", scan.MAPPING.read_text())
         self.base = self.commit()
@@ -1266,6 +1290,16 @@ class Records(unittest.TestCase):
                     self.check(body=intro + line)
             self.assertIn("2 scenarios each", self.check())
             self.assertIn("2 scenarios each", self.check(body=DATED + "### Details\n" + line))
+
+    def test_only_real_fence_delimiters_are_excluded_from_result_text(self):
+        line = gate.PREFIX + gate.json_text(self.evidence) + " -->"
+        for sample in ("```duo check``` passed on 2026-12-19\n- Checked\n",
+                       "~~~~\n```duo check``` passed on 2026-12-19\n~~~~\n",
+                       "````\n```duo check passed on 2026-12-19\n````\n"):
+            with self.subTest(sample=sample):
+                self.assertIn("2 scenarios each", self.check(body="## Real-machine result\n" + sample + line))
+        with self.assertRaisesRegex(ValueError, "dated"):
+            self.check(body="## Real-machine result\n```run-2026-12-19\nsuccess\n```\n" + line)
 
     def test_scenario_identifier_cannot_supply_the_written_date(self):
         case = "migration-2026-12-19"

@@ -137,7 +137,10 @@ private enum CountAcceptance {
         var round = 0
         let noUpdates = english ? "No updates found" : "未发现更新"
         let indexes = english ? "All expected package indexes are available" : "所需的软件包索引均可用"
-        var unresolvedLabels = Set<String>()
+        func isUnresolvedCount(_ text: String) -> Bool {
+            text.contains(english ? " unresolved package" : " 个无法解析的软件包")
+        }
+        var seenStatus = Set<String>()
         @discardableResult
         func check(_ name: String, installed: Int, candidates: Int, unresolved: Int = 0) throws -> [String] {
             round += 1
@@ -159,48 +162,47 @@ private enum CountAcceptance {
             } else if unresolved == 0 {
                 expected.append(Label(.summary, noUpdates))
             }
+            let currentStatus = Set(expected.map(\.text))
+            let stale = seenStatus.subtracting(currentStatus)
+            seenStatus.formUnion(currentStatus)
             if round > 1 { expected.append(Label(.host, indexes)) }
             let labels = try visibleText(in: window, containing: Label(.host, latest))
             let previousFailures = failures.count
             for value in expected where !labels.matches(value) {
                 failures.append("\(prefix)-\(name) missing or misplaced: \(value)")
             }
-            if (candidates > 0 || unresolved > 0) && labels.text.contains(noUpdates) {
-                failures.append("\(prefix)-\(name) incorrectly reported no updates")
+            if !labels.text.isDisjoint(with: stale) {
+                failures.append("\(prefix)-\(name) retained a previous result")
             }
             if unresolved > 0 {
                 let reason = english ? "\(unresolved) unresolved package" + (unresolved == 1 ? "" : "s")
                                      : "\(unresolved) 个无法解析的软件包"
-                unresolvedLabels.insert(reason)
-                // An old English build may display "1 unresolved packages".
-                // Check that the actual label disappears too, without using it as a success marker.
-                let observed = labels.text.filter {
-                    english ? $0.hasPrefix("\(unresolved) unresolved package") : $0 == reason
+                func hasOnlyCurrentReason(_ snapshot: Snapshot) -> Bool {
+                    snapshot.text.filter(isUnresolvedCount) == Set([reason]) && snapshot.matches(Label(.host, reason))
                 }
-                unresolvedLabels.formUnion(observed)
                 let warning = RemoteGroupWarnings(model: model, group: "APT")
                 guard let source = model.results[device.id]?.sources["apt"],
                       let message = warning.countWarning(source) else {
                     throw CountFailure("Missing incomplete-check warning")
                 }
-                if !message.components(separatedBy: "\n").contains(reason) {
-                    failures.append("\(prefix) warning missing: \(reason)")
+                if message.components(separatedBy: "\n").filter(isUnresolvedCount) != [reason] {
+                    failures.append("\(prefix) warning expected only: \(reason)")
                 }
-                if !labels.matches(Label(.host, reason)) { failures.append("\(prefix) indexes missing: \(reason)") }
+                if !hasOnlyCurrentReason(labels) { failures.append("\(prefix) indexes expected only: \(reason)") }
 
                 try toggleIndexes(in: window)
                 let folded = try visibleText(in: window, containing: Label(.host, latest), excluding: indexes)
                 if !status.allSatisfy({ folded.matches(Label(.host, $0)) })
-                    || !folded.text.isDisjoint(with: unresolvedLabels) || folded.text.contains(noUpdates) {
+                    || !folded.text.filter(isUnresolvedCount).isEmpty || !folded.text.isDisjoint(with: stale) {
                     failures.append("\(prefix) incorrect collapsed status: \(folded.values)")
                 }
                 try toggleIndexes(in: window)
                 let reopened = try visibleText(in: window, containing: Label(.host, indexes))
-                if !expected.allSatisfy({ reopened.matches($0) }) || !reopened.matches(Label(.host, reason))
-                    || reopened.text.contains(noUpdates) {
+                if !expected.allSatisfy({ reopened.matches($0) }) || !hasOnlyCurrentReason(reopened)
+                    || !reopened.text.isDisjoint(with: stale) {
                     failures.append("\(prefix) incorrect reopened status: \(reopened.values)")
                 }
-            } else if !labels.text.isDisjoint(with: unresolvedLabels) {
+            } else if !labels.text.filter(isUnresolvedCount).isEmpty {
                 failures.append("\(prefix)-\(name) retained an unresolved package count")
             }
             if failures.count != previousFailures {
@@ -216,13 +218,14 @@ private enum CountAcceptance {
             let labels = try visibleText(in: window, containing: marker)
             guard previous.allSatisfy({ labels.matches(Label(.host, $0)) }),
                   labels.matches(Label(.summary, checking)), labels.matches(marker),
-                  !labels.text.contains(noUpdates) else {
+                  labels.text.filter(isUnresolvedCount).isEmpty, !labels.text.contains(noUpdates) else {
                 throw CountFailure("Incorrect query status during refresh: \(labels.values)")
             }
         }
         try checkPending(containing: Label(.summary, checking))
         try toggleIndexes(in: window)
         try checkPending(containing: Label(.host, indexes))
+        seenStatus.insert(checking)
         if failures.isEmpty { print("CASE \(prefix)-empty") }
         let before = failures.count
         for number in [1, 2] {

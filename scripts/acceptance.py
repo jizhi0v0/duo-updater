@@ -95,8 +95,9 @@ def packet(goal, plan, base, head):
         for path in sorted(binaries.intersection(plan["files"])):
             parts.append("Binary product input " + gate.json_text(path))
             for stage, sha in (("before", ancestor), ("after", head.sha)):
-                if head.git("ls-tree", "--name-only", sha, "--", path):
-                    blob = head.raw("show", sha + ":" + path)
+                kind = head.git("--literal-pathspecs", "ls-tree", "--format=%(objecttype)", sha, "--", path).strip()
+                if kind == "blob":
+                    blob = head.raw("cat-file", "blob", sha + ":" + path)
                     parts.append(f"{stage} {len(blob)} bytes, SHA-256 {hashlib.sha256(blob).hexdigest()}")
                 else:
                     parts.append(stage + " absent")

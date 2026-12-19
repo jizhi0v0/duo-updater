@@ -176,6 +176,27 @@ class Coverage(unittest.TestCase):
         return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
                 + chunk(b"IDAT", zlib.compress(b"\0" + rgb)) + chunk(b"IEND", b""))
 
+    def test_replacing_a_binary_with_a_directory_never_hashes_a_tree_listing(self):
+        parent = "App/Resources/Swatch"
+        child = parent + "/Sample.png"
+        image = self.pixel(b"\0\0\xff")
+        self.register([parent, child], ["blue-swatch"])
+        (self.root / parent).write_bytes(image)
+        self.base = self.commit()
+        for src, dst in [(parent, child), (child, parent)]:
+            (self.root / src).unlink()
+            if src == child:
+                (self.root / parent).rmdir()
+            else:
+                (self.root / parent).mkdir()
+            (self.root / dst).write_bytes(image)
+            p = self.plan()
+            packet = local.packet("Move the swatch", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
+            identity = f"{len(image)} bytes, SHA-256 {hashlib.sha256(image).hexdigest()}"
+            self.assertIn(f'Binary product input "{src}"\n\nbefore {identity}\n\nafter absent', packet)
+            self.assertIn(f'Binary product input "{dst}"\n\nbefore absent\n\nafter {identity}', packet)
+            self.base = p["head"]
+
     def test_binary_resource_identities_and_executable_pixel_assertion(self):
         resource = "App/Resources/Swatch.png"
         red, blue = self.pixel(b"\xff\0\0"), self.pixel(b"\0\0\xff")

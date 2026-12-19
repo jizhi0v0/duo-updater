@@ -183,6 +183,26 @@ class ScanFoldersTests(unittest.TestCase):
 
 
 class WorkbenchObservationTests(unittest.TestCase):
+    def test_canonical_tmp_paths_cannot_hide_a_stale_or_duplicate_tool(self):
+        guest = supervisor()["Guest"]("test", 0)
+        guest.root, guest.version, guest.env = "/tmp/fixture", "891.2.3", ""
+        guest.folder = guest.root + "/Trial/My Tools"
+        default = guest.root + "/Trial/Control/leaf"
+        custom = guest.folder + "/leaf"
+
+        def inventory(*paths):
+            guest.shell = lambda _: "\n".join(json.dumps(
+                {"path": path, "tool": "leaf", "installedVersion": guest.version}) for path in paths)
+
+        inventory("/private" + default, custom)
+        guest.cli(True)
+        inventory(default, "/private" + custom)
+        with self.assertRaisesRegex(RuntimeError, "wrong set"):
+            guest.cli(False)
+        inventory(default, custom, "/private" + custom)
+        with self.assertRaisesRegex(RuntimeError, "wrong set"):
+            guest.cli(True)
+
     def test_queued_and_transient_focus_cannot_supply_a_folder_refresh(self):
         # Substitute the log source only. Exercise the same event reduction
         # on Linux and macOS without reading anyone's system log.
@@ -197,6 +217,9 @@ class WorkbenchObservationTests(unittest.TestCase):
 
         queued = ["workbench focus → joins the pass in flight", "pass done in 2s (for workbench open)"]
         self.assertNotEqual(run(queued).returncode, 0)
+        merged = ["workbench focus → run: local scan changed", "workbench focus → skip: checked"]
+        self.assertNotEqual(run(merged).returncode, 0)
+        self.assertEqual(run(merged + ["pass done in 1s (for workbench focus)"]).returncode, 0)
         settled = queued + ["workbench focus → skip: the scan agrees with the last check"]
         ready = run(settled)
         self.assertEqual(ready.returncode, 0)
@@ -205,7 +228,8 @@ class WorkbenchObservationTests(unittest.TestCase):
         edit = ["after scan folders changed → run: local scan changed"]
         self.assertEqual(run(settled + edit, baseline).returncode, 0)
         self.assertNotEqual(run(settled + edit, baseline, "2026-12-19 02:40:00.000").returncode, 0)
-        for wrong in ([], queued, queued + edit, edit + queued, ["after scan folders changed → joins the pass in flight"]):
+        for wrong in ([], queued, queued + edit, edit + queued, ["after scan folders changed → skip: no report"],
+                      ["after scan folders changed → joins the pass in flight"]):
             self.assertNotEqual(run(settled + wrong, baseline).returncode, 0)
 
     def test_busy_vm_refusal_retries_but_a_guest_error_does_not(self):

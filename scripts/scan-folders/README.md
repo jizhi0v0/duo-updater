@@ -55,7 +55,7 @@ is ambiguous, fix the environment and rerun.
 
 Both drivers read the test process's CLI refresh events from the local
 macOS unified log. They wait for the opening focus scan to settle, then
-require a folder-change decision and no intervening Workbench focus
+require a folder-change run and no intervening Workbench focus
 refresh. A missing log, a background Settings window or an unexpected
 refresh fails the run. No system log is attached to the PR.
 

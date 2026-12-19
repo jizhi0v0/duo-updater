@@ -325,8 +325,11 @@ function run([image, suffix, version]) {
     def cli(self, added):
         output = self.shell(self.env + "./duo list --json")
         rows = [json.loads(line) for line in output.splitlines()]
-        inventory = [(r["path"], r.get("tool"), r.get("installedVersion")) for r in rows
-                     if r.get("path", "").startswith(self.root + "/Trial/")]
+        inventory = []
+        for row in rows:
+            path = row.get("path", "").removeprefix("/private")
+            if path.startswith(self.root + "/Trial/"):
+                inventory.append((path, row.get("tool"), row.get("installedVersion")))
         expected = [(self.root + "/Trial/Control/leaf", "leaf", self.version)]
         if added:
             expected.append((self.folder + "/leaf", "leaf", self.version))

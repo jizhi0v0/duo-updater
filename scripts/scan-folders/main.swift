@@ -71,7 +71,11 @@ private func checkCLI(_ build: URL, added: Bool) throws {
         guard let row = try JSONSerialization.jsonObject(with: line) as? [String: Any] else {
             throw Failure("Invalid CLI row")
         }
-        guard let path = row["path"] as? String, path.hasPrefix(root.path + "/") else { continue }
+        guard var path = row["path"] as? String else { continue }
+        // Both spellings refer to this fixture. A stale /private/tmp row
+        // must not disappear from the comparison after removal.
+        if path.hasPrefix("/private" + root.path + "/") { path.removeFirst("/private".count) }
+        guard path.hasPrefix(root.path + "/") else { continue }
         guard row["tool"] as? String == "leaf", row["installedVersion"] as? String == version else {
             throw Failure("CLI accepted an unrelated executable or reported a wrong version")
         }

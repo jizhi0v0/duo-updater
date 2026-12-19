@@ -67,8 +67,8 @@ enum org_blenderfoundation_blender {
         //
         // One-click installs the listing's own dmg from cdn.builder.blender.org,
         // signed 68UA947AUU like the releases (checked on a 5.3.0 alpha, a 5.2.0
-        // beta and a 5.2.1 RC). The published `.sha256` is hex, not the base64
-        // SHA-512 `checksumPattern` verifies, so the signature gate is the check.
+        // beta and a 5.2.1 RC). SHA-256 is published as a separate file.
+        // The listing's hash identifies the source commit.
         builderTrack(.alpha, risk: "alpha", branch: "main"),
         builderTrack(.beta, risk: "beta", branch: "v[0-9]+"),
         builderTrack(.rc, risk: "candidate", branch: "v[0-9]+"),

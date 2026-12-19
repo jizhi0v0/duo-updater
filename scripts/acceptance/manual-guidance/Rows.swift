@@ -324,7 +324,7 @@ private func completedOffer(_ result: UpdateResult) throws -> UpdateResult {
     return settled
 }
 
-enum NoteAction { case open, update, inactive }
+enum NoteAction { case open, majorUpgrade, update, inactive }
 typealias InspectNote = @MainActor (UpdateResult, String?, NoteAction) async throws -> Void
 
 private enum NoteScenario: String, CaseIterable {
@@ -649,6 +649,10 @@ private func checkNoteRows(_ model: AppListModel, language: Language, scenario: 
                 let snapshot = ButtonInfo.current()
                 let actions = Set(snapshot.buttons.map(\.label))
                 let appropriate: Bool = switch action {
+                case .majorUpgrade:
+                    snapshot.buttons.contains { $0.help == (language == .en
+                        ? "Major version upgrade — click before updating" : "重大版本升级 — 更新前请点击查看") }
+                    && !actions.contains(language.update) && !actions.contains(language.open)
                 case .open: actions.contains(language.open)
                 case .update: actions.contains(language.update)
                 case .inactive: !actions.contains(language.update) && !actions.contains(language.open)

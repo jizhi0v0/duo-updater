@@ -65,7 +65,7 @@ struct RamboxOffers {
                 let note = stored == raw ? AutomaticUpdateReasonText.display(raw) : nil
                 try require(model.installNotes[row.id] == stored && model.installNote(for: row) == note,
                             "Wrong Rambox note after switching manual packages")
-                try await inspect(row, note, .open)
+                try await inspect(row, note, row.remote == crossing.remote ? .majorUpgrade : .open)
             }
         }
     }

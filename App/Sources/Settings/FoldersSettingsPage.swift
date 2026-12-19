@@ -123,7 +123,7 @@ struct FoldersSettingsPage: View {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
-        panel.allowedContentTypes = [.application]
+        panel.allowedContentTypes = [.folder, .application]
         panel.allowsMultipleSelection = true
         panel.prompt = String(localized: "Add")
         panel.message = String(localized: "Choose a folder containing apps or command-line tools.")

@@ -1,0 +1,20 @@
+{
+  "paths": [
+    "App/Sources/Settings/FoldersSettingsPage.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/CLIScanFolders.swift"
+  ],
+  "presubmit": [
+    "initial-absence",
+    "add-folder",
+    "cli-discovery",
+    "live-discovery",
+    "exclude-nested",
+    "exclude-unrelated",
+    "window-reopen",
+    "process-relaunch",
+    "cli-removal",
+    "live-removal",
+    "file-preserved",
+    "restore-preferences"
+  ]
+}

@@ -7,7 +7,11 @@ enum CLIScanFolders {
     private static var folders: [String] {
         if let configuredFolders { return configuredFolders }
         guard !DuoStateDirectory.isTestProcess else { return [] }
-        let custom = UserDefaults(suiteName: "com.duoupdater.app")?.stringArray(forKey: "CustomScanPaths") ?? []
+        // Settings writes to the app's standard defaults. Foundation rejects
+        // opening the current bundle ID as a suite, so only duo needs a suite.
+        let appID = "com.duoupdater.app"
+        let defaults = Bundle.main.bundleIdentifier == appID ? UserDefaults.standard : UserDefaults(suiteName: appID)
+        let custom = defaults?.stringArray(forKey: "CustomScanPaths") ?? []
         return AppScanner.defaultLocations.map(\.path) + custom
     }
 

@@ -71,6 +71,12 @@ class Tree:
     def git(self, *args):
         return self.raw(*args).decode()
 
+    def files(self):
+        # Read tree entries even in the sparse CI checkout. An exact filename
+        # can trigger a suite later. A directory or misspelling never will.
+        return {row.split("\t", 1)[1] for row in self.git("ls-tree", "-rz", self.sha).split("\0")
+                if row and row.split(" ", 2)[1] == "blob"}
+
     def suites(self):
         result = {}
         for file, oid in self.blobs.items():
@@ -143,6 +149,14 @@ def plan(base, head, changed):
     for suite, previous in old.items():
         if suite not in new or any(not set(v).issubset(new[suite][k]) for k, v in previous.items()):
             raise ValueError("PR removes a required suite, path or scenario from " + suite)
+    # Deletions and renames may register a path for its last use. Once
+    # registered, preserve that requirement even after the file is gone.
+    introduced = {path for suite, data in new.items() for path in data["paths"]
+                  if path not in old.get(suite, {}).get("paths", ())}
+    if introduced:
+        absent = introduced.difference(base.files(), head.files())
+        if absent:
+            raise ValueError("Expected committed file paths in TEST_MAPPING: " + ", ".join(sorted(absent)))
     unmatched = shipped.difference(*(data["paths"] for data in new.values()))
     if unmatched:
         raise ValueError("No TEST_MAPPING for " + ", ".join(sorted(unmatched)))

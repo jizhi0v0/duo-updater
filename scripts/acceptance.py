@@ -11,6 +11,7 @@ import plistlib
 import re
 import secrets
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -23,9 +24,29 @@ REPO = "jizhi0v0/duo-updater"
 ROOT = Path.cwd()
 VMPAL = "/Applications/VMPal.app/Contents/Helpers/VMPalMachine.app/Contents/MacOS/VMPalMachine"
 GIT = ["git", "-C", ROOT]
+BUILD_TIMEOUT = 1800
 
 
-def output(*command, **kwargs):
+def run_timed(command, *, timeout, cwd=None, capture=False):
+    # A build script or a probe can be waiting for its own foreground child.
+    # Stop that local group before unwinding the workspace on timeout.
+    with subprocess.Popen(command, cwd=cwd, start_new_session=True, text=True,
+                          stdout=subprocess.PIPE if capture else None) as process:
+        try:
+            stdout, _ = process.communicate(timeout=timeout)
+        except BaseException:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+            raise
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, command, output=stdout)
+        return stdout
+
+
+def output(*command, timeout=None, **kwargs):
+    if timeout is not None:
+        return run_timed(command, timeout=timeout, capture=True, **kwargs)
     return subprocess.check_output(command, text=True, **kwargs)
 
 
@@ -282,7 +303,7 @@ def exercise(plan, vm, attempt):
                                         "--no-textconv", "--name-only", "-z", plan["head"], "--"], env=index):
                 raise ValueError("The exported sources differ from the reviewed commit")
             script = root / gate.ROOT / suite / "build.sh"
-            subprocess.run(["/bin/bash", script, products], cwd=root, check=True, timeout=1800)
+            run_timed(["/bin/bash", script, products], cwd=root, timeout=BUILD_TIMEOUT)
             results[suite] = run_pair(products, vm, work)
             print(suite, gate.json_text(results[suite]), flush=True)
     evidence = dict(head=plan["head"], attempt=attempt, results=results)

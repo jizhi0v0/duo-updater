@@ -16,7 +16,10 @@ a stable name and check it where the result becomes visible or durable.
    Create a suite when the behavior has a different entry point. Add the
    new scenarios to `presubmit` in the same PR. A module can own several
    paths and one path can trigger several modules. Both sides of a rename
-   count. A new file needs an explicit mapping even on a release branch.
+   count. New registrations must name a committed file on the base or
+   the proposed revision. Directories and patterns cannot select files.
+   Keep existing entries for removed files. A new file needs an explicit
+   mapping even on a release branch.
 2. Supply `build.sh` and a self-checking Release probe in that directory.
    Show that the probe detects an old implementation or a deliberate
    omission. Keep the actual assertions and test inputs under the suite
@@ -72,6 +75,11 @@ derive the observed list by echoing the mapping. Keep real data, credentials
 and system identifiers out of output. State the boundary exercised, such as
 a rendered component with an isolated data source, in the PR.
 A probe can establish only what it actually observes.
+
+On a build or probe timeout the supervisor stops the local command's
+process group. Keep child processes in that group and wait for them.
+The Mac cannot confirm that a disconnected guest has stopped. Check
+the guest and finish any outstanding cleanup before retrying.
 
 ## Local supervision
 

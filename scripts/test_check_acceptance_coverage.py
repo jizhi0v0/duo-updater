@@ -4,6 +4,7 @@
 import json
 import hashlib
 import os
+import select
 from pathlib import Path
 import subprocess
 import sys
@@ -145,6 +146,28 @@ class Coverage(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.plan()["suites"], {"pausing": ["pause", "resume"]})
             self.base = self.git("rev-parse", "HEAD")
+
+    def test_a_second_suite_needs_a_committed_filename_not_a_directory_or_typo(self):
+        for name in ("App/Sources/Settings", "App/Sources/Settings/", PICKER + ".typo",
+                     "App/Sources/Settings/*.swift", "App/Sources/./Settings/FoldersSettingsPage.swift"):
+            self.register([name])
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "file"):
+                self.plan()
+        self.register([PICKER])
+        self.base = self.plan()["head"]
+        self.write(PICKER, "shared change")
+        self.assertEqual(set(self.plan()["suites"]), {"pausing", "scan-folders"})
+
+    def test_delete_can_register_the_removed_file_without_losing_its_mapping_later(self):
+        self.write(NEW, "original")
+        self.base = self.commit()
+        self.git("rm", "-q", NEW)
+        self.register([NEW, STRINGS])
+        p = self.plan()
+        self.assertIn("pausing", p["suites"])
+        self.base = p["head"]
+        self.write(STRINGS, "new message")
+        self.assertIn("pausing", self.plan()["suites"])
 
     def test_unregistered_driver_cannot_be_introduced_alone(self):
         self.write(SUITE + "Probe.swift", "precondition(visible)")
@@ -552,6 +575,33 @@ class Coverage(unittest.TestCase):
             local.exercise(dict(suites={"pausing": ["pause"]}), "guest", 1)
         build.assert_not_called()
         pair.assert_not_called()
+
+    def test_timed_out_build_and_local_probe_stop_the_foreground_child(self):
+        # An inherited writer is observable even after the script's shell exits.
+        # Closing only the shell on timeout leaves its child holding the FIFO.
+        script = """/bin/bash -c 'echo running; exec sleep 6' > "$WRITER"
+echo completed
+"""
+        self.register()
+        self.write(NEW, "pause")
+        self.write(SUITE + "build.sh", script)
+        p = self.plan()
+        for stage in ("build", "probe"):
+            fifo = self.root / stage
+            os.mkfifo(fifo)
+            with self.subTest(stage=stage), patch.dict(os.environ, DUO_TEAM_ID="fixture", WRITER=str(fifo)), \
+                    os.fdopen(os.open(fifo, os.O_RDONLY | os.O_NONBLOCK), "rb", buffering=0) as reader:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    if stage == "build":
+                        with patch.object(local, "BUILD_TIMEOUT", 1), patch.object(local, "output", return_value="0"), \
+                                patch.object(local, "GIT", ["git", "-C", self.root]), patch("builtins.print"), \
+                                patch.object(local, "run_pair", side_effect=AssertionError("unexpected transfer")):
+                            local.exercise(p, "vm", 1)
+                    else:
+                        local.output("/bin/bash", "-c", script, cwd=self.root, timeout=1)
+                self.assertEqual(reader.read(8), b"running\n")
+                self.assertTrue(select.select([reader], [], [], 2)[0], "child still holds writer")
+                self.assertEqual(reader.read(1), b"")
 
     def test_build_failure_after_writing_an_artifact_cannot_certify_it(self):
         self.register()

@@ -38,6 +38,8 @@
     "direct-host-boundary",
     "exits-with-host",
     "nested-ancestor-boundary",
+    "marked-directory-exclusions",
+    "marked-helper-roles",
     "relaunch-roles",
     "cleanup"
   ]

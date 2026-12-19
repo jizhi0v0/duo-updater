@@ -785,7 +785,11 @@ public enum NestedAppGuard {
                 ancestor = target.utf8.first == UInt8(ascii: "/")
                     ? target : (parent as NSString).appendingPathComponent(target)
             } else {
-                tail.append((ancestor as NSString).lastPathComponent)
+                let component = (ancestor as NSString).lastPathComponent
+                // A literal dot names the same installation directory. A
+                // missing component before ".." could have been a symlink,
+                // so never fold that traversal into a different identity.
+                if !followMissingBundleLinks || component != "." { tail.append(component) }
                 ancestor = parent
             }
         }

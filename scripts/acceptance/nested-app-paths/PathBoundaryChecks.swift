@@ -103,6 +103,45 @@ extension Fixture {
         try require(blocked?.blockers.map(\.pid) == [902], "missing parent treated as part of the file name")
     }
 
+    // A non-spacing mark after the separator is part of the next
+    // component, even for policy-specific directory and helper names.
+    func checkMarkedRoles() throws {
+        let path = "/tmp/Example.app"
+        func process(_ pid: pid_t, _ relative: String, _ arguments: [String] = []) -> Sample {
+            Sample(pid: pid, parentPID: 1, executablePath: "/private" + path + "/Contents/" + relative,
+                   isRegularApp: false, arguments: arguments)
+        }
+        let entry = "/\u{301}Entry.app/Contents/MacOS/Entry"
+        let samples = [process(621, "Library/LoginItems" + entry), process(622, "Frameworks" + entry),
+                       process(623, "Helpers" + entry), process(624, "Helpers/Service.framework" + entry),
+                       process(625, "Helpers/Service.appex" + entry), process(626, "FrameworksOther" + entry),
+                       process(627, "Library/LoginItems2" + entry)]
+        let blocked = Guard.blockers(bundlePath: path, processes: samples)
+        try require(blocked.map(\.pid) == [623, 626, 627] && blocked.allSatisfy { $0.name == "\u{301}Entry" },
+                    "fixed directory or extension exclusion changed")
+        print("CASE marked-directory-exclusions")
+
+        let helper = "Helpers/VMPalMachine.app/"
+        let marked = helper + "\u{301}Tools/Machine"
+        let machine = process(631, marked, ["vm", "--machine", "/tmp/Marked.vmpal"])
+        let relay = process(632, marked, ["vm", "--mcp-library"])
+        let ordinary = process(633, marked, ["vm", "--mcp-library", "extra"])
+        let tool = helper + "Contents/MacOS/VMPalMachine"
+        let relayID = process(634, tool, ["vm", "--mcp", UUID().uuidString])
+        let invalid = process(635, tool, ["vm", "--mcp", "invalid"])
+        let roles = Guard.blockers(bundlePath: path, processes: [machine, relay, ordinary, relayID, invalid])
+        try require(roles.map(\.pid) == [631, 633, 635] && roles.first?.vmName == "Marked",
+                    "machine or relay instance changed at a separator")
+        let launcher = process(636, "Helpers/GeminiAppLauncher.app/\u{301}Tools/Launcher")
+        let relaunch = process(637, "Resources/BTTRelaunch.app/\u{301}Tools/Relaunch")
+        let host = process(638, "MacOS/Host")
+        let alone = Guard.blockers(bundlePath: path, processes: [launcher, relaunch])
+        try require(alone.map(\.pid) == [636, 637] && alone.map(\.needsHostRunning) == [true, false]
+                    && Guard.blockers(bundlePath: path, processes: [launcher, relaunch, host]).isEmpty,
+                    "marked subdirectory changed host-dependent helper behavior")
+        print("CASE marked-helper-roles")
+    }
+
     func checkAliases() throws {
         for directory in ["tmp", "var", "etc"] {
             let path = "/\(directory)/Example.app"
@@ -129,7 +168,11 @@ extension Fixture {
         let linkedTarget = alias.appendingPathComponent("Demo.app")
         let direct = root.appendingPathComponent("Direct.app")
         let relative = root.appendingPathComponent("Relative.app")
+        let dotted = root.appendingPathComponent("Dotted.app")
         let loop = root.appendingPathComponent("Loop.app")
+        let broken = root.appendingPathComponent("Broken.app")
+        try fm.createSymbolicLink(atPath: broken.path, withDestinationPath: "Missing/../Apps/Demo.app")
+        try fm.createSymbolicLink(atPath: dotted.path, withDestinationPath: "Apps/./Demo.app")
         try fm.createSymbolicLink(at: direct, withDestinationURL: target)
         try fm.createSymbolicLink(atPath: relative.path, withDestinationPath: "Direct.app")
         try fm.createSymbolicLink(atPath: loop.path, withDestinationPath: "Loop.app")
@@ -145,7 +188,7 @@ extension Fixture {
         try require(linkedTarget.resolvingSymlinksInPath() == target.resolvingSymlinksInPath(),
                     "linked installation directory did not resolve")
         func verify(_ worker: Sample, _ active: Sample) throws {
-            for bundle in [target, linkedTarget, direct, relative, other, loop] {
+            for bundle in [target, linkedTarget, direct, relative, dotted, other, loop, broken] {
                 let nested = Guard.refusal(bundle, appName: "Demo") { [worker] }
                 let app = InstalledApp(name: "Demo", bundleID: "io.github.keithxc.DeskPort",
                                        shortVersion: "0.4.4", buildVersion: nil, path: bundle,
@@ -153,7 +196,7 @@ extension Fixture {
                 let release = RemoteVersion(shortVersion: "0.4.5", version: nil, downloadURL: nil, sourceName: "GitHub")
                 let row = UpdateResult(app: app, remote: release, status: .updateAvailable(latest: "0.4.5"))
                 let refusal = InstallCoordinator.processRefusal(for: row, route: .vendor) { [active] }
-                if bundle == other || bundle == loop {
+                if bundle == other || bundle == loop || bundle == broken {
                     try require(nested == nil && refusal == nil, "a sibling claimed a saved process")
                 } else {
                     try require(nested?.blockers.map(\.pid) == [worker.pid], "lost worker under linked directory")

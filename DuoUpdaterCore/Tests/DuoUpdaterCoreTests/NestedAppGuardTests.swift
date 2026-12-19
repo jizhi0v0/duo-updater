@@ -427,6 +427,8 @@ import Testing
         let link = root.appendingPathComponent("Linked")
         let target = apps.appendingPathComponent("Sample.app")
         let installed = link.appendingPathComponent("Sample.app")
+        let dotted = root.appendingPathComponent("Dotted.app")
+        try fm.createSymbolicLink(atPath: dotted.path, withDestinationPath: "Real/./Sample.app")
         let shortcut = root.appendingPathComponent("Shortcut.app")
         try fm.createSymbolicLink(atPath: shortcut.path, withDestinationPath: "Linked/Sample.app")
         try fm.createDirectory(at: target, withIntermediateDirectories: true)
@@ -443,6 +445,7 @@ import Testing
         }
         try fm.removeItem(at: apps)
         #expect(NestedAppGuard.refusal(shortcut, appName: "Sample") { [sample] }?.blockers.map(\.pid) == [880])
+        #expect(NestedAppGuard.refusal(dotted, appName: "Sample") { [sample] }?.blockers.map(\.pid) == [880])
         #expect(NestedAppGuard.resolvedPath("/Absent/Example.app") == "/Absent/Example.app")
         #expect(NestedAppGuard.refusal(other, appName: "Other") { [sample] } == nil)
     }

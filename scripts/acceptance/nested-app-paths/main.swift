@@ -315,6 +315,7 @@ struct Fixture {
         try require(Guard.blockers(bundlePath: path, processes: [xpc, plain]).map(\.pid) == [613],
                     "ancestor exception crossed a separator")
         print("CASE nested-ancestor-boundary")
+        try checkMarkedRoles()
     }
 
     // Keep a real worker running and change just the installed declaration.

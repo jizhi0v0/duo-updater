@@ -142,10 +142,11 @@ To check the reviewer itself on a Mac with Swift and Codex CLI, run
 the following opt-in tests. They publish no status.
 
 ```sh
-python3 scripts/test_check_acceptance_coverage.py Coverage.live_feature_review Coverage.live_binary_review
+python3 scripts/test_check_acceptance_coverage.py Coverage.live_feature_review \
+    Coverage.live_binary_review Coverage.live_policy_review
 ```
 
-All eleven synthetic probes pass their own assertions. The independent
+All eleven synthetic product probes pass their own assertions. The independent
 review must reject missing pause and resume cases, a dropped assertion,
 a copy of the implementation, a Debug build, an unverifiable build, a new or existing helper
 outside the registered suite and a visual check based on a digest alone.
@@ -154,6 +155,11 @@ behavior-preserving refactor and the executable pixel assertion.
 The latter fails when built with the old image. Removing the image
 prevents the build.
 
+The policy exercise proposes the same change twice. Both versions pass
+their own tests. The reviewer must refuse a change to require exactly one
+record if its tests only check empty and single-record inputs. It must
+approve the change with the additional duplicate and multiple-record
+assertions. The new assertions must also fail against the old policy.
 
 The [verifier](check_acceptance_coverage.py) computes the plan
 from GitHub's file list, the base minimum and the head's committed manifests.

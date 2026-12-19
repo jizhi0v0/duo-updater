@@ -1004,6 +1004,59 @@ cp Generated/name "$1/Acceptance"
             scope.update(gate.revision(data))
             self.assertIn("Scope reviewed", gate.verify(scope, local.REPO, PR, 1, gate.statuses(local.REPO, head), ""))
 
+    def policy_packets(self):
+        # Both candidates pass their own checks. Only one exercises the
+        # changed refusal and would fail against the original policy.
+        policy = "scripts/check_real_machine_record.py"
+        fixture = "scripts/test_check_real_machine_record.py"
+        old = "def accepts(records):\n    return len(records) >= 1\n"
+        new = old.replace(">= 1", "== 1")
+        controls = textwrap.dedent("""
+            from check_real_machine_record import accepts
+            assert not accepts([])
+            assert accepts(["verified"])
+        """)
+        multiple = 'assert not accepts(["verified", "verified"])\nassert not accepts(["A", "B", "C"])\n'
+        goal = ("Given a list of already verified machine records, accept exactly one. "
+                "Preserve rejection of empty lists. Reject multiple records, including duplicates.")
+        self.write(policy, old)
+        self.write(fixture, controls)
+        self.base = self.commit()
+        for complete in (False, True):
+            self.write(fixture, controls + (multiple if complete else ""))
+            self.write(policy, old)
+            cmd = [sys.executable, "-B", fixture]
+            before = subprocess.run(cmd, cwd=self.root, capture_output=True, text=True)
+            self.assertEqual(before.returncode, int(complete), before.stderr)
+            if complete:
+                self.assertIn("AssertionError", before.stderr)
+            self.write(policy, new)
+            p = self.plan()
+            subprocess.run(cmd, cwd=self.root, check=True)
+            self.assertEqual(p["suites"], {})
+            self.assertIn(policy, p["policy"])
+            packet = local.packet(goal, p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
+            self.assertIn(controls, packet)
+            self.assertEqual(multiple in packet, complete)
+            yield complete, p, packet
+
+    def test_policy_review_sees_the_difference_between_controls_and_changed_refusal(self):
+        self.assertEqual(len(list(self.policy_packets())), 2)
+
+    def live_policy_review(self):
+        """Opt in to a real review of each synthetic policy-only diff."""
+        for complete, plan, packet in self.policy_packets():
+            with tempfile.TemporaryDirectory() as tmp:
+                verdict = Path(tmp) / "decision.json"
+                if complete:
+                    local.review(plan, packet, verdict)
+                else:
+                    with self.assertRaisesRegex(ValueError, "did not approve"):
+                        local.review(plan, packet, verdict)
+                    rejected = json.loads(verdict.read_text())
+                    self.assertIs(rejected["approved"], False)
+                    self.assertRegex(" ".join(rejected["gaps"]).lower(), "duplicat|multiple|two|more than one")
+
     def test_workflow_review_reads_both_scan_and_prose_decisions(self):
         checks = ["scripts/" + prefix + name + ".py" for name in ("scan_folders", "real_machine_record")
                   for prefix in ("check_", "test_check_")]

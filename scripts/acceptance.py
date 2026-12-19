@@ -2,7 +2,7 @@
 """Supervised local commands. The only code run by Actions is the separate verifier."""
 
 import argparse
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 import hashlib
 import json
 import os
@@ -241,6 +241,32 @@ class UnconfirmedPublication(RuntimeError):
     """Preserve the completed local evidence if GitHub's answer is unknown."""
 
 
+@contextmanager
+def reserve(path):
+    """Write exactly one complete result before certifying it."""
+    f = path.open("x", encoding="utf-8")
+    reserved = os.fstat(f.fileno())
+
+    def write(text):
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+        f.close()
+        if not os.path.samestat(reserved, path.lstat()):
+            raise ValueError("The output file was replaced")
+
+    try:
+        with f:
+            yield write
+    except UnconfirmedPublication:
+        raise
+    except BaseException:
+        with suppress(FileNotFoundError):
+            if os.path.samestat(reserved, path.lstat()):
+                path.unlink()
+        raise
+
+
 def attempt(pr, plan, stage, prior, perform):
     head = plan["head"]
     if prior and prior["state"] in {"success", "pending"}:
@@ -302,8 +328,8 @@ def main():
         return
     if args.command == "plan":
         if args.packet:
-            with args.packet.open("x", encoding="utf-8") as f:
-                f.write(packet(gate.intent(data), plan, base, head))
+            with reserve(args.packet) as write:
+                write(packet(gate.intent(data), plan, base, head))
         return
 
     if output(*GIT, "status", "--porcelain", "--untracked-files=all", "--", "scripts"):
@@ -334,27 +360,13 @@ def main():
         raise ValueError("Require a successful independent scope review before building")
     if not args.vm or not args.record:
         parser.error("run requires --vm and --record")
-    with args.record.open("x", encoding="utf-8") as f:
-        reserved = os.fstat(f.fileno())
-
+    with reserve(args.record) as write:
         def run(number):
             evidence = exercise(plan, args.vm, number)
-            f.write(gate.PREFIX + gate.json_text(evidence) + " -->\n")
-            f.flush()
-            os.fsync(f.fileno())
-            f.close()
+            write(gate.PREFIX + gate.json_text(evidence) + " -->\n")
             return gate.acceptance_stamp(REPO, args.pr, plan, evidence)
 
-        try:
-            attempt(args.pr, plan, "run", prior, run)
-        except UnconfirmedPublication:
-            raise
-        except BaseException:
-            # Remove only this attempt's file, never another writer's replacement.
-            with suppress(FileNotFoundError):
-                if os.path.samestat(reserved, args.record.lstat()):
-                    args.record.unlink()
-            raise
+        attempt(args.pr, plan, "run", prior, run)
     print("Include this record once in the dated real-machine results. Replace any earlier record.")
 
 

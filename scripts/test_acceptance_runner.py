@@ -30,6 +30,7 @@ class Commands(unittest.TestCase):
         self.status = []
         self.raises = False
         self.unreachable = False
+        self.render = lambda goal, *_: goal + "\nDiff and assertions"
 
     def post(self, pr, head, stage, state, description):
         self.assertEqual((pr, head), (self.pr, self.head))
@@ -59,8 +60,28 @@ class Commands(unittest.TestCase):
                 patch.object(gate, "plan", return_value=dict(self.scope)), \
                 patch.object(gate, "statuses", side_effect=history), patch.object(gate, "gh", side_effect=api), \
                 patch.object(local, "output", return_value=""), patch.object(local, "publish", side_effect=self.post), \
-                patch.object(local, "packet", side_effect=lambda goal, *_: goal + "\nDiff and assertions"):
+                patch.object(local, "packet", side_effect=self.render):
             local.main()
+
+    def test_packet_write_cleanup_and_retry_do_not_overwrite_an_existing_file(self):
+        path = self.work / "plan"
+        command = ("plan", "--packet", str(path))
+        render = self.render
+        self.render = Mock(side_effect=ValueError("could not produce diff"))
+        with self.assertRaisesRegex(ValueError, "produce diff"):
+            self.command(*command)
+        self.assertFalse(path.exists())
+        self.render = render
+        with patch.object(os, "fsync", side_effect=OSError("disk full")), self.assertRaisesRegex(OSError, "disk full"):
+            self.command(*command)
+        self.assertFalse(path.exists())
+        self.command(*command)
+        self.assertIn("Diff and assertions", path.read_text())
+        path.write_text("existing file")
+        with self.assertRaises(FileExistsError):
+            self.command(*command)
+        self.assertEqual(path.read_text(), "existing file")
+        self.assertFalse(self.status)
 
     def test_multiline_packet_to_independent_review(self):
         path = self.work / "input"
@@ -279,8 +300,7 @@ class PairedProbes(unittest.TestCase):
                         if file.is_file():
                             archive.write(file, file.relative_to(src))
             else:
-                with zipfile.ZipFile(src) as archive:
-                    archive.extractall(dest)
+                self.real_run(["unzip", "-oqq", src, "-d", dest], check=True)
         elif command[2] == "cp":
             self.assertEqual(command[-1], "guest:" + self.guest + "/probe.zip")
             self.archive = hashlib.sha256(command[-2].read_bytes()).hexdigest()
@@ -300,7 +320,7 @@ class PairedProbes(unittest.TestCase):
         if len(command) == 1:
             self.assertEqual(command[0].read_bytes(), self.binary.read_bytes())
             self.step("mac")
-            return self.real_run(["/bin/bash", command[0]], cwd=kwargs["cwd"], capture_output=True,
+            return self.real_run(command, cwd=kwargs["cwd"], capture_output=True,
                                  text=True, check=True).stdout.strip()
         self.assertEqual(command[2:4], ("exec", "guest"))
         script = command[-1]
@@ -336,6 +356,18 @@ class PairedProbes(unittest.TestCase):
         self.vm_flag = "0"
         with self.assertRaises(subprocess.CalledProcessError):
             self.pair()
+        self.assertNotIn("copy", self.calls)
+        self.assertNotIn("vm", self.calls)
+
+    def test_non_executable_or_failed_host_cannot_transfer_a_probe(self):
+        self.binary.chmod(0o600)
+        with self.assertRaises(PermissionError):
+            self.pair()
+        self.binary.write_text("#!/bin/bash\necho 'CASE host'\nexit 6\n")
+        self.binary.chmod(0o700)
+        with self.assertRaises(subprocess.CalledProcessError) as failure:
+            self.pair()
+        self.assertEqual(failure.exception.returncode, 6)
         self.assertNotIn("copy", self.calls)
         self.assertNotIn("vm", self.calls)
 

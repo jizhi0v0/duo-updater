@@ -377,6 +377,37 @@ class Coverage(unittest.TestCase):
             if omitted:
                 self.assertIn(omitted + ": pause-folder", reason)
 
+    def test_renaming_the_picker_to_docs_requires_both_signed_lanes(self):
+        self.write(SCAN + "TEST_MAPPING", scan.MAPPING.read_text())
+        self.base = self.commit()
+        self.git("mv", PICKER, "Guide.md")
+        head = self.commit()
+        row = dict(filename="Guide.md", previous_filename=PICKER)
+        scope = gate.plan(gate.Tree(self.root, self.base), gate.Tree(self.root, head), gate.paths([row], 1))
+        self.assertEqual(set(scope["suites"]), {"scan-folders"})
+        signer = pilot.ScanFoldersTests()
+        signer.setUpClass()
+        signed = {lane: signer.lane(lane, sha=head) for lane in ("mac", "vm")}
+        status = dict(context=gate.context(PR, "review"), state="success", owner=1,
+                      description=gate.review_stamp(REPO, PR, scope))
+
+        def api(*args):
+            if "--paginate" in args:
+                values = [row] if args[1].endswith("/files") else signer.statuses()
+                return subprocess.check_output(["jq", "-r", args[args.index("--jq") + 1]],
+                                               input=json.dumps(values), text=True)
+            return head if "--jq" in args else json.dumps(data)
+
+        for omitted in ("mac", "vm", None):
+            body = "".join(receipts for lane, receipts in signed.items() if lane != omitted)
+            data = dict(head=dict(sha=head), base={"repo": {"owner": {"id": 1}}}, changed_files=1, body=body)
+            self.assertIn("Scope reviewed", gate.verify(scope, REPO, PR, 1, [status], body))
+            with patch.object(scan, "gh", side_effect=api):
+                passed, reason = scan.check(REPO, PR, head)
+            self.assertEqual(passed, omitted is None, reason)
+            if omitted:
+                self.assertIn(omitted + ":", reason)
+
     def test_stale_base_checkout_cannot_review_a_retargeted_pr(self):
         self.write(PICKER, "pause")
         head = self.commit()

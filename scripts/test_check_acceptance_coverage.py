@@ -311,18 +311,36 @@ class Coverage(unittest.TestCase):
             text = local.packet(goal, p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
             check(p, text, False)
 
-        # Compiling an existing helper instead leaves its assertions out of the
-        # packet. An observer cannot certify it even when its transcript matches.
-        helper = "scripts/shared/main.swift"
+        # The same checks must cover a semantics-preserving product-only edit.
         self.write(main, probe)
         self.write(SUITE + "build.sh", build)
-        self.write(helper, probe)
-        self.base = self.commit()
-        self.write(SUITE + "build.sh", build.replace(main, helper))
-        self.write(main, "// Assertions moved out of this suite.")
+        original = (self.root / NEW).read_text()
+        self.write(NEW, original.replace("!path.isEmpty && !paused", "!paused && !path.isEmpty"))
+        p = self.plan()
+        self.assertEqual(self.git("diff", "--name-only", self.base, p["head"]), NEW)
+        text = local.packet(goal, p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
+        check(p, text, True)
+        self.write(NEW, original)
+        self.write(SUITE + "build.sh", build.replace("-O ", "-Onone -D DEBUG "))
         p = self.plan()
         text = local.packet(goal, p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
         check(p, text, False)
+
+        # Whether the external helper is new or unchanged, later edits to it
+        # would be outside this suite's path coverage.
+        helper = "scripts/shared/main.swift"
+        self.write(SUITE + "build.sh", build)
+        self.write(helper, probe)
+        with_helper = self.commit()
+        self.write(SUITE + "build.sh", build.replace(main, helper))
+        self.write(main, "// Assertions moved out of this suite.")
+        changed = self.commit()
+        for base in (self.base, with_helper):
+            before, after = gate.Tree(self.root, base), gate.Tree(self.root, changed)
+            paths = self.git("diff", "--name-only", base, changed).splitlines()
+            self.assertEqual(helper in paths, base != with_helper)
+            p = gate.plan(before, after, paths)
+            check(p, local.packet(goal, p, before, after), False)
 
     def live_binary_review(self):
         """A correct digest cannot prove the requested visual outcome."""
@@ -629,6 +647,17 @@ class Coverage(unittest.TestCase):
                 self.assertEqual(gate.intent(dict(data, body=(data["body"] + append).replace("\n", "\r\n"))), original)
         self.assertNotEqual(gate.intent(dict(data, body=data["body"] + "\nAlso resume.")), original)
 
+    def test_intent_includes_text_after_headings_in_code_examples(self):
+        for start, end in [("```sh", "```"), ("~~~~", "~~~~~"), ("````", "````")]:
+            body = ("## Intent\nPreserve state\n" + start + "\n# Example\n## Intent\nrun\n" +
+                    end + "\nAlso restore selection.\n## Validation\nUnchecked")
+            goal = gate.intent(dict(title="State", body=body))
+            self.assertIn("# Example", goal)
+            self.assertTrue(goal.endswith("Also restore selection."))
+            self.assertNotEqual(goal, gate.intent(dict(title="State", body=body.replace("restore", "clear"))))
+        with self.assertRaisesRegex(ValueError, "Intent"):
+            gate.intent(dict(title="Folder", body="```\n## Intent\nNot a goal\n```"))
+
     def test_coverage_requires_an_outcome_when_a_review_is_needed(self):
         data = {"title": "Pause folders", "head": {"sha": "a"}, "base": {"sha": "b"}}
         for body in ("", "## Intent\n\n## Checks\nunrelated", "## Intent\nA\n## Intent\nB",
@@ -881,7 +910,9 @@ class Coverage(unittest.TestCase):
             self.assertIn("Check new files.", kwargs["input"])
             result = command[command.index("--output-last-message") + 1]
             result.write_text(json.dumps(dict(head=head, approved=approved, analysis="Reviewed protocol.",
-                                              gaps=[] if approved else ["missing path"], coverage=[])))
+                                              gaps=[] if approved else ["missing path"],
+                                              coverage=[dict(case="@policy/" + name, observation="checked " + name)
+                                                        for name in ("selection", "allow", "block", "freshness", "cleanup")])))
 
         with tempfile.TemporaryDirectory() as temp, patch.object(local, "ROOT", self.root), \
                 patch.object(local, "GIT", ["git", "-C", self.root]), patch.object(gate, "gh", side_effect=api), \
@@ -943,13 +974,15 @@ class Coverage(unittest.TestCase):
         supervisor = self.root / "scripts/acceptance.py"
         verifier = self.root / "scripts/check_acceptance_coverage.py"
         signature = self.root / "scripts/verify-signature.sh"
+        prose = self.root / "scripts/check_real_machine_record.py"
+        prose.write_text("baseline Markdown parser")
         supervisor.write_text("baseline runner")
         verifier.write_text("baseline validator")
         signature.write_text("baseline signing requirements")
         baseline = gate.Tree(self.root, self.commit())
         with patch.object(local, "__file__", str(supervisor)), patch.object(gate, "__file__", str(verifier)):
             local.require_protocol(baseline)
-            for source in (supervisor, verifier, signature):
+            for source in (supervisor, verifier, signature, prose):
                 saved = source.read_bytes()
                 source.write_text("candidate uses a new status format")
                 with self.subTest(name=source.name), self.assertRaisesRegex(ValueError, "base"):
@@ -1179,16 +1212,30 @@ class Supervisor(unittest.TestCase):
         self.verdict = dict(head=self.plan["head"], approved=True, analysis="behaviors covered", gaps=[],
                             coverage=[dict(case="pausing/" + name, observation="checked " + name)
                                       for name in ("pause", "resume")])
+        self.verdict["coverage"].append(dict(case="@release/pausing", observation="swiftc -O in build.sh"))
 
     def test_fresh_verdict_must_explain_every_case(self):
         local.assess(self.plan, self.verdict)
         rows = self.verdict["coverage"]
         for changes in [dict(head="c" * 40), dict(approved=False), dict(analysis=""),
                         dict(gaps=["missing button test"]), dict(coverage=[]),
-                        dict(coverage=rows[:1] * 2),
+                        dict(coverage=rows[:-1]), dict(coverage=rows[:1] * len(rows)),
                         dict(coverage=[rows[0], dict(rows[1], observation="  ")])]:
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 local.assess(self.plan, dict(self.verdict, **changes))
+
+    def test_policy_review_must_account_for_approval_refusal_and_compatibility(self):
+        p = dict(self.plan, policy=["scripts/acceptance.py"], suites={}, files=[])
+        verdict = dict(self.verdict, coverage=[])
+        with self.assertRaisesRegex(ValueError, "account"):
+            local.assess(p, verdict)
+        for name in ("selection", "allow", "block", "freshness", "cleanup"):
+            verdict["coverage"].append(dict(case="@policy/" + name, observation="Verified " + name))
+        local.assess(p, verdict)
+        for index in range(len(verdict["coverage"])):
+            rows = verdict["coverage"]
+            with self.assertRaisesRegex(ValueError, "account"):
+                local.assess(p, dict(verdict, coverage=rows[:index] + rows[index+1:]))
 
     def test_a_process_exit_or_a_count_is_not_evidence(self):
         cases = local.observations("PASS\n2 OK\nCASE pause\nCASE pause\n")

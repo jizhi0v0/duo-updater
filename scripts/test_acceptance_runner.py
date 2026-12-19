@@ -113,7 +113,8 @@ class Commands(unittest.TestCase):
                 self.command("review", "--packet", str(path))
             self.assertEqual(self.status[0]["state"], "failure")
             answer = json.dumps(dict(head=self.head, approved=True, analysis="Check a visible row.", gaps=[],
-                                     coverage=[dict(case="folders/add", observation="Row appears after add.")]))
+                                     coverage=[dict(case="folders/add", observation="Row appears after add."),
+                                               dict(case="@release/folders", observation="Build uses swiftc -O.")]))
             self.command("review", "--packet", str(path))
             self.assertEqual(process.call_count, 2)
             self.assertEqual(self.status[0]["state"], "success")
@@ -122,7 +123,8 @@ class Commands(unittest.TestCase):
     def test_verdict_writes_are_exclusive_and_failed_writes_are_retryable(self):
         destination = self.work / "verdict.json"
         answer = json.dumps(dict(head=self.head, approved=True, analysis="Visible row", gaps=[],
-                                 coverage=[dict(case="folders/add", observation="New row")]))
+                                 coverage=[dict(case="folders/add", observation="New row"),
+                                           dict(case="@release/folders", observation="Build uses swiftc -O.")]))
 
         def reviewer(command, **kwargs):
             command[command.index("--output-last-message") + 1].write_text(answer)

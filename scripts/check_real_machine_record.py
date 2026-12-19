@@ -88,7 +88,7 @@ OUTCOME = re.compile(r"[✓✔✗✘]")
 DATE = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)\b")
 RESULT_LINE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S|^\s*\|")
 TABLE_RULE = re.compile(r"^\s*\|[\s:|-]*\|?\s*$")
-FENCE = re.compile(r"^\s*(```|~~~)")
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 OPT_OUT = re.compile(
     r"^[\s>*_+-]*real[- ]machine\W*not needed\W*?[—–:-]+(.*)$", re.IGNORECASE
 )
@@ -109,7 +109,7 @@ def _lines_outside_fences(body):
                 fence = m.group(1)
                 out.append((line, True))
                 continue
-            if m.group(1) == fence:
+            if m.group(1).startswith(fence) and not line[m.end():].strip():
                 fence = None
                 out.append((line, True))
                 continue

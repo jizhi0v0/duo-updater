@@ -162,16 +162,28 @@ def gh(*args):
     return subprocess.check_output(["gh", "api", *args], text=True).strip()
 
 
+def prose():
+    # Explicit file path keeps Python's isolated mode and the trusted base.
+    return runpy.run_path(str(Path(__file__).with_name("check_real_machine_record.py")))
+
+
 def intent(data):
     # Evidence is appended later. Only the stated goal belongs to the reviewed
     # input, not the mutable test transcript.
     records = ("<!-- duo-acceptance-", "<!-- duo-scan-folders-")
-    body = "\n".join(line for line in (data.get("body") or "").splitlines()
-                     if not (line.strip().startswith(records) and line.strip().endswith(" -->")))
-    sections = re.findall(r"^## Intent[ \t]*(?:\n|\Z)(.*?)(?=^#{1,6}[ \t]|\Z)", body, re.M | re.S)
-    if len(sections) != 1 or not sections[0].strip():
+    parser = prose()
+    sections = []
+    active = False
+    for line, fenced in parser["_lines_outside_fences"](data.get("body") or ""):
+        if not fenced and parser["HEADING"].match(line):
+            active = line.rstrip() == "## Intent"
+            if active:
+                sections.append([])
+        elif active and (fenced or not (line.strip().startswith(records) and line.strip().endswith(" -->"))):
+            sections[-1].append(line)
+    if len(sections) != 1 or not "\n".join(sections[0]).strip():
         raise ValueError("Describe the requested outcome in one ## Intent section")
-    return data["title"] + "\n" + sections[0].strip()
+    return data["title"] + "\n" + "\n".join(sections[0]).strip()
 
 
 def revision(data):
@@ -267,9 +279,7 @@ def verify(plan, repo, pr, owner, records, body):
             raise ValueError("Expected one Mac and VM acceptance record")
         line = lines[0]
     if plan["files"] or general:
-        # Load the PR base's prose parser explicitly under isolated Python.
-        record = runpy.run_path(str(Path(__file__).with_name("check_real_machine_record.py")))
-        sections = record["record_sections"](body, required_line=line)
+        sections = prose()["record_sections"](body, required_line=line)
         if not any(dated and results for _, dated, results, _ in sections):
             raise ValueError("A product change needs a dated real-machine result")
     if not general:

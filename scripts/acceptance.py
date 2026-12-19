@@ -32,9 +32,26 @@ def output(*command, **kwargs):
 def require_protocol(base):
     if not base.git("ls-tree", "--name-only", base.sha, "--", "scripts/check_acceptance_coverage.py"):
         return  # Bootstrap, as in the workflow.
-    for path in (Path(__file__), Path(gate.__file__), Path(__file__).with_name("verify-signature.sh")):
+    for path in (Path(__file__), Path(gate.__file__), Path(__file__).with_name("verify-signature.sh"),
+                 Path(__file__).with_name("check_real_machine_record.py")):
         if path.read_bytes() != base.raw("show", base.sha + ":scripts/" + path.name):
             raise ValueError("Use the supervisor and verifier from the PR base as described in scripts/acceptance.md")
+
+
+def review_items(plan):
+    items = {suite + "/" + case: "Identify the production observation."
+             for suite, cases in plan["suites"].items() for case in cases}
+    for suite in gate.expected(plan):
+        items["@release/" + suite] = "Trace the Release or optimized build and the actual probe inputs."
+    if plan["policy"]:
+        items.update({
+            "@policy/selection": "Which kinds of changes are affected? Check the nearest unaffected case.",
+            "@policy/allow": "Trace a complete legitimate submission through the changed checks.",
+            "@policy/block": "Trace missing, invalid or insufficient evidence to refusal.",
+            "@policy/freshness": "Check the binding to the reviewed intent, revision, owner and attempt.",
+            "@policy/cleanup": "Check what persists on failure, interruption and retry.",
+        })
+    return items
 
 
 def packet(goal, plan, base, head):
@@ -54,15 +71,18 @@ def packet(goal, plan, base, head):
         "when the old or wrong resource is used. Reject an unverifiable visual change. "
         "For writes include failure and cleanup. Reject an untested change, a missing scenario, a "
         "weakened assertion, a case printed without an observation, or a probe that tests a substitute "
-        "implementation. Reject assertions delegated to files outside the supplied suites. "
-        "If existing cases suffice, explain why. For policy changes, trace each decision that "
-        "affects acceptance or refusal to success and failure fixtures. Evaluate the fixtures "
-        "together across the stated trust boundaries. For each gap identify the changed behavior, "
-        "a supported input, and its unverified observable consequence. Distinguish a missing "
-        "outcome from an equivalent internal branch or a proposed extension of the contract. "
-        "This is scope review, not proof that any probe has run.",
-        "Give the exact PR head. Report gaps explicitly. Approve only if none remain. List every "
-        "required suite/scenario pair once as suite/id, describing the actual assertion for each.",
+        "implementation. Reject assertions outside the registered suite even if visible in the diff. "
+        "Reject Debug, unoptimized or unverifiable builds. A signature alone cannot establish Release. "
+        "If existing cases suffice, explain why. This is scope review, not proof of execution.",
+        "For policy changes assess acceptance and refusal at the documented behavior boundaries. "
+        "Cite success and failure fixtures for the affected outcomes, or explain why a checkpoint "
+        "is unaffected. Consider their combined observations. Identify additional changed outcomes "
+        "independently. A gap needs a supported input and an observable consequence that the suite "
+        "does not cover. Equivalent variations of an exercised outcome are not separate scenarios. "
+        "Keep code defects and optional mutation tests distinct from missing acceptance coverage.",
+        "Give the exact head. Report gaps explicitly. Approve only if none remain. In coverage give "
+        "each checklist key exactly once as case, with the specific evidence in observation.",
+        "Review checklist: " + gate.json_text(review_items(plan)),
         "PR goal: " + goal, "Required plan: " + gate.json_text(plan),
         diff,
     ]
@@ -135,7 +155,7 @@ def assess(plan, verdict):
             or not verdict["analysis"].strip()):
         raise ValueError("Independent reviewer did not approve the complete change")
     covered = [item["case"] for item in verdict["coverage"] if item["observation"].strip()]
-    required = [suite + "/" + case for suite, cases in plan["suites"].items() for case in cases]
+    required = review_items(plan)
     if len(covered) != len(verdict["coverage"]) or sorted(covered) != sorted(required):
         raise ValueError("Review did not account for every required assertion exactly once")
 

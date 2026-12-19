@@ -301,6 +301,25 @@ class WorkbenchObservationTests(unittest.TestCase):
         self.assertEqual(matches("2", guest.version), [False])
         self.assertEqual(matches("1", "891.2.3"), [False])
 
+    def test_misread_filename_requires_an_independent_path_and_version_match(self):
+        guest = supervisor()["Guest"]("test", 0)
+        guest.version = "891.12345678.3"
+        guest.search_box, guest.cli_button = (50, 118), (80, 89)
+        path = {"text": "…/My 75983/leat", "x": 105, "y": 220, "width": 144}
+        for label, confirmed, expected in [(guest.version, False, False), (guest.version, True, True),
+                                           ("", True, True), ("891.2.3", True, False)]:
+            labels = [("Q My 75983", 118), ("Leaf", 188), (label, 232), ("1", 78)]
+            guest.sidebar = lambda: [path] + [{"text": t, "x": 85, "y": y} for t, y in labels]
+            observed = []
+            with patch.dict(guest.result.__globals__, wait_for=lambda _, check, seconds: observed.append(check())), \
+                    patch.object(guest, "read_row", return_value=confirmed) as read:
+                guest.result("My 75983", "My 75983")
+            self.assertEqual(observed, [expected])
+            if label and label != guest.version:
+                read.assert_not_called()
+            else:
+                read.assert_called_once_with(path, "My 75983")
+
     def test_filtering_out_the_custom_row_cannot_certify_removal(self):
         guest = runpy.run_path(str(Path(__file__).parent / "scan-folders/vm.py"))["Guest"]("test", 0)
         guest.custom_name = "My Tools"

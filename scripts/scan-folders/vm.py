@@ -218,9 +218,9 @@ exit 1
         return [w for w in self.visible(self.workbench_id) if w["x"] <= self.sidebar_right]
 
     def read_row(self, path, directory):
-        # VMPal can merge the small version into the path and return only
-        # the path. In that case read both labels from one native-resolution
-        # crop, and discard it immediately. Reject a row that moved meanwhile.
+        # VMPal can misread the filename or omit the small version label.
+        # Read both from one native-resolution crop and discard it immediately.
+        # Reject a row that moved meanwhile.
         x, y = path["x"], path["y"]
         left = max(0, x - path["width"] // 2 - 12)
         region = f"{left},{y - 14},{self.sidebar_right},{y + 22}"
@@ -264,13 +264,17 @@ function run([image, suffix, version]) {
                 return empty
 
             def row(directory):
-                paths = [w for w in words if w["text"].endswith(directory + "/leaf")]
+                paths = [w for w in words if directory + "/" in w["text"]]
                 if len(paths) != 1:
                     return False
                 path = paths[0]
                 versions = [w["text"] for w in words if 0 < w["y"] - path["y"] < 24
                             and re.fullmatch(r"\d+\.\d+\.\d+", w["text"])]
-                return versions == [self.version] if versions else self.read_row(path, directory)
+                if versions and versions != [self.version]:
+                    return False
+                if versions and path["text"].endswith(directory + "/leaf"):
+                    return True
+                return self.read_row(path, directory)
 
             if empty or not any(w["text"] == "Leaf" for w in words) or not row(folder):
                 return False
@@ -285,7 +289,7 @@ function run([image, suffix, version]) {
                 return True
             if custom:
                 return row(self.custom_name)
-            return not any(w["text"].endswith(self.custom_name + "/leaf") for w in words)
+            return not any(self.custom_name + "/" in w["text"] for w in words)
         wait_for("Workbench " + query, correct, 60)
         if behind_settings:
             self.require_settings()

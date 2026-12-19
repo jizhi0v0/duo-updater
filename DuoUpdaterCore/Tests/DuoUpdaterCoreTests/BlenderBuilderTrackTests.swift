@@ -5,7 +5,7 @@ import Testing
 /// Blender's alpha / beta / release-candidate tracks, read from
 /// builder.blender.org's daily listing and ordered by `BuildLineage.head`.
 ///
-/// Every entry below is the vendor's, verbatim, fetched 2026-09-25:
+/// The original fixtures use the vendor's entries fetched 2026-09-25:
 /// - `dailyListing`: four of the 131 objects in
 ///   `https://builder.blender.org/download/daily/?format=json&v=1` — the stale
 ///   2024 Windows alpha the listing still carries (first in the document), the
@@ -226,6 +226,32 @@ struct BlenderBuilderTrackTests {
             installURL: "https://cdn.builder.blender.org/download/daily/blender-5.3.0-alpha+main.425ab43ad645-darwin.arm64-release.dmg"))
     }
 
+    /// Daily listing, 2026-12-19, trimmed. Both entries say darwin and 5.4.0.
+    /// The selected commit's URL must not be borrowed from the older build.
+    @Test func macOSFilenameKeepsTheSelectedAlphaCommit() throws {
+        let listing = #"""
+            [
+              {
+                "url": "https://cdn.builder.blender.org/download/daily/blender-5.4.0-alpha+main.8c484e5aec52-macos.arm64-release.dmg",
+                "version": "5.4.0", "risk_id": "alpha", "branch": "main", "hash": "8c484e5aec52",
+                "platform": "darwin", "architecture": "arm64", "file_mtime": 1797648073, "file_extension": "dmg"
+              },
+              {
+                "url": "https://cdn.builder.blender.org/download/daily/blender-5.4.0-alpha+main.e7f0c6a48a81-darwin.arm64-release.dmg",
+                "version": "5.4.0", "risk_id": "alpha", "branch": "main", "hash": "e7f0c6a48a81",
+                "platform": "darwin", "architecture": "arm64", "file_mtime": 1797390545, "file_extension": "dmg"
+              }
+            ]
+            """#
+        #expect(try Self.read(listing, as: .alpha) == Reading(
+            version: "5.4.0", head: "8c484e5aec52", publishedAt: "1797648073",
+            installURL: "https://cdn.builder.blender.org/download/daily/blender-5.4.0-alpha+main.8c484e5aec52-macos.arm64-release.dmg"))
+        for invalid in ["macos.x86_64-release.dmg", "macos.arm64-release.dmg.sha256", "linux.arm64-release.dmg"] {
+            let decoy = listing.replacingOccurrences(of: "macos.arm64-release.dmg", with: invalid)
+            #expect(try Self.read(decoy, as: .alpha).installURL == nil)
+        }
+    }
+
     /// The newer line wins by version, not by position or upload time.
     @Test func theCandidateTrackReadsTheNewestLine() throws {
         #expect(try Self.read(Self.candidateListing, as: .rc) == Reading(
@@ -264,12 +290,18 @@ struct BlenderBuilderTrackTests {
         let beta = base + "blender-5.2.0-beta+v52.0f747cfcddcc-darwin.arm64-release.dmg"
         let candidate = base + "blender-5.2.1-candidate+v52.42e35690b2d0-darwin.arm64-release.dmg"
         let stable = base + "blender-5.2.2-stable+v52.d13f752e3b9c-darwin.arm64-release.dmg"
-        #expect(try complaint(.alpha, alpha) == nil)
-        #expect(try complaint(.beta, beta) == nil)
-        #expect(try complaint(.rc, candidate) == nil)
+        for (channel, listing, url) in [(ReleaseChannel.alpha, Self.dailyListing, alpha),
+                                         (.beta, Self.betaListing, beta), (.rc, Self.candidateListing, candidate)] {
+            #expect(try complaint(channel, url) == nil)
+            let renamed = listing.replacingOccurrences(of: "-darwin.", with: "-macos.")
+            let expected = url.replacingOccurrences(of: "-darwin.", with: "-macos.")
+            #expect(try Self.read(renamed, as: channel).installURL == expected)
+            #expect(try complaint(channel, expected) == nil)
+        }
         for (channel, foreign) in [(ReleaseChannel.alpha, stable), (.beta, stable), (.rc, stable),
                                    (.alpha, beta), (.beta, candidate), (.rc, alpha)] {
             #expect(try complaint(channel, foreign) != nil, "\(channel) accepted \(foreign)")
+            #expect(try complaint(channel, foreign.replacingOccurrences(of: "-darwin.", with: "-macos.")) != nil)
         }
     }
 

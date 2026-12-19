@@ -116,8 +116,11 @@ private enum CountAcceptance {
             host: "example.invalid", identityPath: nil, backgroundEnabled: false)
         let root = VStack(alignment: .leading, spacing: 12) {
             RemoteGroupSummary(model: model, group: "APT")
+                .accessibilityElement(children: .contain).accessibilityIdentifier(Region.summary.rawValue)
             RemoteGroupWarnings(model: model, group: "APT")
+                .accessibilityElement(children: .contain).accessibilityIdentifier(Region.warnings.rawValue)
             RemoteHostConnection(model: model, device: device)
+                .accessibilityElement(children: .contain).accessibilityIdentifier(Region.host.rawValue)
         }.padding()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 510),
                               styleMask: [.titled], backing: .buffered, defer: false)
@@ -148,20 +151,21 @@ private enum CountAcceptance {
                                 : "\(installed) 个已安装软件包"
             let latest = (english ? "Last update result " : "上次更新检查结果 ") + update.formatted()
             let status = [known, count + " · " + list.formatted(), latest]
-            var expected = status
+            var expected = status.map { Label(.host, $0) }
             if candidates > 0 {
-                expected.append(english ? "\(candidates) update candidate" + (candidates == 1 ? "" : "s")
-                                        : "\(candidates) 个候选更新")
+                let text = english ? "\(candidates) update candidate" + (candidates == 1 ? "" : "s")
+                                   : "\(candidates) 个候选更新"
+                expected.append(Label(.summary, text))
             } else if unresolved == 0 {
-                expected.append(noUpdates)
+                expected.append(Label(.summary, noUpdates))
             }
-            if round > 1 { expected.append(indexes) }
-            let labels = try visibleText(in: window, containing: latest)
+            if round > 1 { expected.append(Label(.host, indexes)) }
+            let labels = try visibleText(in: window, containing: Label(.host, latest))
             let previousFailures = failures.count
-            for value in expected where !labels.contains(value) {
-                failures.append("\(prefix)-\(name) missing: \(value)")
+            for value in expected where !labels.matches(value) {
+                failures.append("\(prefix)-\(name) missing or misplaced: \(value)")
             }
-            if (candidates > 0 || unresolved > 0) && labels.contains(noUpdates) {
+            if (candidates > 0 || unresolved > 0) && labels.text.contains(noUpdates) {
                 failures.append("\(prefix)-\(name) incorrectly reported no updates")
             }
             if unresolved > 0 {
@@ -176,12 +180,12 @@ private enum CountAcceptance {
                 if !message.components(separatedBy: "\n").contains(reason) {
                     failures.append("\(prefix) warning missing: \(reason)")
                 }
-                if !labels.contains(reason) { failures.append("\(prefix) indexes missing: \(reason)") }
-            } else if !labels.isDisjoint(with: unresolvedLabels) {
+                if !labels.matches(Label(.host, reason)) { failures.append("\(prefix) indexes missing: \(reason)") }
+            } else if !labels.text.isDisjoint(with: unresolvedLabels) {
                 failures.append("\(prefix)-\(name) retained an unresolved package count")
             }
             if failures.count != previousFailures {
-                failures.append("Observed: \(labels.sorted())")
+                failures.append("Observed: \(labels.values)")
             }
             return status
         }
@@ -189,15 +193,17 @@ private enum CountAcceptance {
         let previous = try check("empty", installed: 0, candidates: 0)
         model.beginRefresh(device)
         let checking = english ? "Checking for updates…" : "正在检查更新…"
-        func checkPending(containing marker: String) throws {
+        func checkPending(containing marker: Label) throws {
             let labels = try visibleText(in: window, containing: marker)
-            guard labels.isSuperset(of: previous + [checking]), !labels.contains(noUpdates) else {
-                throw CountFailure("Incorrect query status during refresh: \(labels.sorted())")
+            guard previous.allSatisfy({ labels.matches(Label(.host, $0)) }),
+                  labels.matches(Label(.summary, checking)), labels.matches(marker),
+                  !labels.text.contains(noUpdates) else {
+                throw CountFailure("Incorrect query status during refresh: \(labels.values)")
             }
         }
-        try checkPending(containing: checking)
+        try checkPending(containing: Label(.summary, checking))
         try expandIndexes(in: window)
-        try checkPending(containing: indexes)
+        try checkPending(containing: Label(.host, indexes))
         if failures.isEmpty { print("CASE \(prefix)-empty") }
         let before = failures.count
         for number in [1, 2] {
@@ -221,14 +227,35 @@ private enum CountAcceptance {
         return value
     }
 
-    private static func elements(in window: NSWindow) -> [AXUIElement] {
-        func visit(_ item: AXUIElement) -> [AXUIElement] {
+    private enum Region: String {
+        case summary = "counts-summary", warnings = "counts-warnings", host = "counts-host"
+    }
+
+    private struct Label: Hashable {
+        let region: Region
+        let text: String
+        init(_ region: Region, _ text: String) { self.region = region; self.text = text }
+    }
+
+    private struct Snapshot: Equatable {
+        var values = Set<Label>()
+        var text: Set<String> { Set(values.map(\.text)) }
+
+        func matches(_ label: Label) -> Bool {
+            values.contains(label) && !values.contains { $0.text == label.text && $0.region != label.region }
+        }
+    }
+
+    private static func elements(in window: NSWindow) -> [(Region, AXUIElement)] {
+        func visit(_ item: AXUIElement, parent: Region?) -> [(Region, AXUIElement)] {
+            let id = attribute(item, kAXIdentifierAttribute) as? String
+            let region = id.flatMap(Region.init(rawValue:)) ?? parent
             let children = attribute(item, kAXChildrenAttribute) as? [AXUIElement] ?? []
-            return [item] + children.flatMap(visit)
+            return (region.map { [($0, item)] } ?? []) + children.flatMap { visit($0, parent: region) }
         }
         var bounds = window.frame
         bounds.origin.y = (NSScreen.screens.first?.frame.maxY ?? 0) - bounds.maxY
-        return visit(AXUIElementCreateApplication(getpid())).filter { item in
+        return visit(AXUIElementCreateApplication(getpid()), parent: nil).filter { _, item in
             guard let point = attribute(item, kAXPositionAttribute), CFGetTypeID(point) == AXValueGetTypeID(),
                   let size = attribute(item, kAXSizeAttribute), CFGetTypeID(size) == AXValueGetTypeID() else { return false }
             var frame = CGRect.zero
@@ -239,27 +266,28 @@ private enum CountAcceptance {
     }
 
     private static func expandIndexes(in window: NSWindow) throws {
-        guard let triangle = elements(in: window).first(where: {
-            attribute($0, kAXRoleAttribute) as? String == kAXDisclosureTriangleRole
+        guard let (_, triangle) = elements(in: window).first(where: { region, item in
+            region == .host && attribute(item, kAXRoleAttribute) as? String == kAXDisclosureTriangleRole
         }), AXUIElementPerformAction(triangle, kAXPressAction as CFString) == .success else {
             throw CountFailure("Could not expand APT Indexes")
         }
     }
 
-    private static func visibleText(in window: NSWindow, containing marker: String) throws -> Set<String> {
+    private static func visibleText(in window: NSWindow, containing marker: Label) throws -> Snapshot {
         let deadline = Date().addingTimeInterval(4)
-        var previous = Set<String>()
-        var values = Set<String>()
+        var previous = Snapshot()
         repeat {
             RunLoop.main.run(until: Date().addingTimeInterval(0.04))
             window.displayIfNeeded()
-            values = Set(elements(in: window).compactMap {
-                guard attribute($0, kAXRoleAttribute) as? String == kAXStaticTextRole else { return nil }
-                return attribute($0, kAXValueAttribute) as? String
-            })
-            if values.contains(marker), values == previous { return values }
-            previous = values
+            var current = Snapshot()
+            for (region, item) in elements(in: window) {
+                guard attribute(item, kAXRoleAttribute) as? String == kAXStaticTextRole,
+                      let text = attribute(item, kAXValueAttribute) as? String else { continue }
+                current.values.insert(Label(region, text))
+            }
+            if current.matches(marker), current == previous { return current }
+            previous = current
         } while Date() < deadline
-        throw CountFailure("Missing refreshed label '\(marker)'. Found \(values.sorted())")
+        throw CountFailure("Missing refreshed label '\(marker)'. Found \(previous.values)")
     }
 }

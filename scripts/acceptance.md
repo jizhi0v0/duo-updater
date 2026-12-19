@@ -1,0 +1,201 @@
+# Acceptance for product changes
+
+For changes needing a coverage review, describe the outcome a person should
+see in the PR title and one `## Intent` section. Use a plain level-two
+heading at the top level. Put all requirements before the next heading
+that starts with one to six `#` marks. The verifier reads these headings
+and fenced examples directly from the source. Keep goals out of lists of
+headings, HTML blocks and other formatting that requires a Markdown renderer.
+Include the closest supported input that must keep working and an input
+that must be refused. Give each observation
+a stable name and check it where the result becomes visible or durable.
+
+## Add a feature
+
+1. Add the exact shipped paths to `scripts/acceptance/<suite>/TEST_MAPPING`.
+   Create a suite when the behavior has a different entry point. Add the
+   new scenarios to `presubmit` in the same PR. A module can own several
+   paths and one path can trigger several modules. Both sides of a rename
+   count. New registrations must name a committed file on the base or
+   the proposed revision. Directories and patterns cannot select files.
+   Keep existing entries for removed files. A new file needs an explicit
+   mapping even on a release branch.
+2. Supply `build.sh` and a self-checking Release probe in that directory.
+   Show that the probe detects an old implementation or a deliberate
+   omission. Keep the actual assertions and test inputs under the suite
+   directory so that changing a helper also triggers review and execution.
+   A driver delegating assertions to an external file cannot be approved.
+   Keep the ordinary unit and integration tests too.
+3. Review the changed behavior against the scenarios. A change within an
+   already mapped file always needs fresh independent review, even when
+   the same cases suffice. The reviewer must explain the actual observation
+   for every case and report missing behavior. Extra prose or a waiver
+   cannot replace any observations. The reviewer must also identify
+   the optimized build command for each new-style suite. A signature
+   alone does not establish the build configuration.
+   For binary resource changes, identify the before and after inputs in
+   the packet and exercise the intended result in the probe. A checksum
+   alone cannot establish what was rendered or how it behaved.
+4. Run the reviewed revision on both machines and attach its result to the PR.
+
+For example, pausing a scan folder while retaining its configuration might
+start with this plan. Also cover the settings and display paths that ship
+the behavior, and add the relevant persistence and refresh checks.
+
+```json
+{
+  "paths": ["App/Sources/Settings/ScanFolderPause.swift"],
+  "presubmit": ["pause-hides-tool", "resume-restores-tool", "other-folders-unchanged"]
+}
+```
+
+Use lowercase IDs with digits and hyphens, starting with a letter. IDs
+are local to a suite. Keep existing requirements. Removing a path, case
+or suite from the base needs a separately reviewed policy migration.
+[Scan folders](scan-folders/README.md) keeps its two GUI drivers
+and separate signed receipt protocol in the required `real-machine` job.
+The same coverage review covers those paths. For a mixed PR run both
+protocols and include both results.
+
+## Build and report observations
+
+The local runner exports the PR commit into a new directory for each suite.
+It calls `/bin/bash scripts/acceptance/<suite>/build.sh "$out"` from that
+directory. Use the project's normal `DUO_TEAM_ID` and place one signed
+Release executable named `Acceptance` or a signed `Acceptance.app` in
+the empty output directory. Keep intermediate files in the export.
+The same archive runs on the Mac and the VM. The runner checks the
+archive digest in the guest, verifies the signatures and launches the
+binary directly, without arguments, from the unpacked directory.
+
+Exercise production code with isolated data. After each successful assertion
+print one line such as `CASE pause-hides-tool`. Fail with a nonzero exit on
+errors, unexpected targets, failed assertions or incomplete cleanup. Never
+derive the observed list by echoing the mapping. Keep real data, credentials
+and system identifiers out of output. State the boundary exercised, such as
+a rendered component with an isolated data source, in the PR.
+A probe can establish only what it actually observes.
+
+On a build or probe timeout the supervisor stops the local command's
+process group. Keep child processes in that group and wait for them.
+The Mac cannot confirm that a disconnected guest has stopped. Check
+the guest and finish any outstanding cleanup before retrying.
+
+## Local supervision
+
+Use a trusted checkout and inspect all source, scripts and dependencies
+before running a candidate on the signing Mac. Fetch the latest base
+and check out the exact PR head. Use the repository owner's authenticated
+`gh`, Python 3.10 or newer, Codex CLI, a physical Apple Silicon Mac,
+VMPal and a running macOS guest. Reserve any UI and application resources
+needed for testing. Keep the records outside the checkout. From the root of
+the PR checkout, use the supervisor, verifiers and Markdown parser from the same trusted base
+as Actions, even if this PR introduces a new protocol. For a PR targeting
+`main` run the following commands.
+
+```sh
+git fetch origin main
+work=$(mktemp -d)
+git archive origin/main scripts/acceptance.py scripts/check_acceptance_coverage.py \
+    scripts/check_real_machine_record.py scripts/verify-signature.sh | tar -xf - -C "$work"
+runner="$work/scripts/acceptance.py"
+python3 "$runner" plan --pr "$PR" --packet "$work/input"
+```
+
+The introducing PR alone has no base verifier. For that initial run,
+inspect the complete change first, set `runner=scripts/acceptance.py` in
+the clean PR checkout and run the same plan and review commands. Once
+the base contains the protocol, the local tool checks the bytes of all
+four exported files against that base.
+
+Inspect the entire packet locally before sending it for independent review.
+It contains the title, intent, diff, plan and applicable assertions. If sensitive
+material is present, stop and fix the disclosure in the PR. Run the following
+only with material authorized for review. The review runs in a fresh
+read-only Codex CLI session. It writes the verdict next to the packet in
+a separate file for each attempt and publishes only the status and plan
+digest on GitHub.
+
+The local supervisor derives the review checklist from the committed
+plan. It requires one specific observation per registered case and one
+Release build trace for each general suite. For policy changes it also
+requires a separate assessment of selection, correct approval, refusal,
+freshness and cleanup. A reviewer must identify the relevant success and
+failure fixtures or explain which outcomes stay unchanged. Any changed
+behavior left uncovered still blocks approval. Cases with equivalent
+outcomes can share a fixture.
+
+```sh
+python3 "$runner" review --pr "$PR" --packet "$work/input"
+python3 "$runner" run --pr "$PR" --vm "$VM" --record "$work/record"
+```
+
+Use `run` for the suites under `scripts/acceptance/`. For a policy-only
+change with no product suites, test both the failure and success paths and
+rerun `acceptance-coverage` after the scope review. For scan folders follow
+the linked instructions. Include the complete generated record once in the
+dated real-machine results in the PR description. Replace any earlier
+`duo-acceptance` record. Editing the description reruns
+the check. Keep the local transcript private. Never mix attempts or reuse
+results after a push. Changing the title, goal or target invalidates the
+review. A completed stage can be reused on its own revision.
+A failed stage may be retried. For an abandoned pending or already successful
+stage use a new commit to start over.
+If GitHub cannot confirm publication, keep the local file and check the latest
+status for the same attempt. A file alone cannot authorize a merge.
+
+## Enforcement and limits
+
+To check the reviewer itself on a Mac with Swift and Codex CLI, run
+the following opt-in tests. They publish no status.
+
+```sh
+python3 scripts/test_check_acceptance_coverage.py Coverage.live_feature_review \
+    Coverage.live_binary_review Coverage.live_policy_review
+```
+
+All eleven synthetic product probes pass their own assertions. The independent
+review must reject missing pause and resume cases, a dropped assertion,
+a copy of the implementation, a Debug build, an unverifiable build, a new or existing helper
+outside the registered suite and a visual check based on a digest alone.
+It must approve the complete feature check, unchanged coverage of a
+behavior-preserving refactor and the executable pixel assertion.
+The latter fails when built with the old image. Removing the image
+prevents the build.
+
+The policy exercise proposes the same change twice. Both versions pass
+their own tests. The reviewer must refuse a change to require exactly one
+record if its tests only check empty and single-record inputs. It must
+approve the change with the additional duplicate and multiple-record
+assertions. The new assertions must also fail against the old policy.
+
+The [verifier](check_acceptance_coverage.py) computes the plan
+from GitHub's file list, the base minimum and the head's committed manifests.
+At the [3,000-file API limit](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files),
+the verifier cannot establish completeness. Split large changes before
+reaching that limit, including changes believed to contain only docs.
+The product roots include shipped Swift, app resources, Linux CLI code and
+the build manifests listed there. Cargo inputs include assets outside
+the source directory. Reserve the Cargo test and documentation directories
+and top-level Markdown files for non-product inputs. When introducing a new product root, update the
+base path rules first. The verifier does not infer dependencies from
+build programs. The gate checks the repository, PR, base,
+head, intent, scope review, attempt, archive digests and the results on each
+machine. An owner's commit status commits to the exact result digest after
+the local runner finishes. No signing credential or review transcript goes
+to Actions. The existing written, risk and build checks still apply.
+Changes outside the covered paths, including pure nightly data, need no
+additional acceptance record. A general suite's top-level `README.md` is
+documentation. Files inside its fixture directories trigger the suite.
+The scan-folder pilot still checks every change in its own directory.
+For an automated product edit, add the intent and mapping, then use the same
+review and machine steps before merging.
+
+CI can detect an unmapped file and a missing observation. It cannot infer
+every requirement from a diff or tell whether a driver really tested its
+claim. The independent reviewer and maintainers must check the assertions,
+especially for new behavior in old files. This workflow trusts the repository
+owner, the reviewed local tools and the workflow itself. An owner can post
+statuses and a change to the workflow can change the check. The local
+review and probes run only under supervision, never from an untrusted
+pull-request event.

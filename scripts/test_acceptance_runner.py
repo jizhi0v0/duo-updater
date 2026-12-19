@@ -1,0 +1,647 @@
+#!/usr/bin/env python3
+"""Exercise the supervised commands without contacting GitHub or a signing machine."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+import zipfile
+
+import acceptance as local
+import check_acceptance_coverage as gate
+
+DATED = "## Real-machine result (2026-12-19)\n- Both probes passed.\n"
+
+
+class Commands(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.work = Path(self.temp.name)
+        self.pr = 4
+        self.head = "c" * 40
+        self.data = dict(state="open", title="Add folders", body="## Intent\r\nAdd a folder.\r\nKeep existing ones.",
+                         base=dict(ref="main", sha="b" * 40, repo={"owner": {"id": 1}}), head={"sha": self.head})
+        self.scope = dict(suites={"folders": ["add"]}, policy=[], files=[], **gate.revision(self.data))
+        self.status = []
+        self.raises = False
+        self.unreachable = False
+        self.authenticated = "1"
+        self.dirty = ""
+        self.render = lambda goal, *_: goal + "\nDiff and assertions"
+
+    def post(self, pr, head, stage, state, description):
+        self.assertEqual((pr, head), (self.pr, self.head))
+        if self.raises and state == "success":
+            raise OSError("Could not post result")
+        num = len(self.status) + 1
+        self.status.insert(0, dict(context=gate.context(pr, stage), id=num,
+                                   state=state, owner=1, description=description))
+        return num
+
+    def command(self, *args):
+        def api(path, *opts):
+            if path == "user":
+                return self.authenticated
+            self.assertTrue(path.endswith("/pulls/4"))
+            return json.dumps(self.data)
+
+        def history(*args):
+            if self.unreachable:
+                raise OSError("unreachable")
+            return self.status
+
+        with patch("sys.argv", ["acceptance", *args, "--pr", str(self.pr)]), patch("builtins.print"), \
+                patch.object(gate, "Tree", return_value=Mock(sha=self.head)), \
+                patch.object(gate, "request", return_value=(self.data, ["App/Sources/Test.swift"])), \
+                patch.object(local, "require_protocol"), \
+                patch.object(gate, "plan", return_value=dict(self.scope)), \
+                patch.object(gate, "statuses", side_effect=history), patch.object(gate, "gh", side_effect=api), \
+                patch.object(local, "output", return_value=self.dirty), patch.object(local, "publish", side_effect=self.post), \
+                patch.object(local, "packet", side_effect=self.render):
+            local.main()
+
+    def test_packet_write_cleanup_and_retry_do_not_overwrite_an_existing_file(self):
+        path = self.work / "plan"
+        command = ("plan", "--packet", str(path))
+        render = self.render
+        self.render = Mock(side_effect=ValueError("could not produce diff"))
+        with self.assertRaisesRegex(ValueError, "produce diff"):
+            self.command(*command)
+        self.assertFalse(path.exists())
+        self.render = render
+        with patch.object(os, "fsync", side_effect=OSError("disk full")), self.assertRaisesRegex(OSError, "disk full"):
+            self.command(*command)
+        self.assertFalse(path.exists())
+        self.command(*command)
+        self.assertIn("Diff and assertions", path.read_text())
+        path.write_text("existing file")
+        with self.assertRaises(FileExistsError):
+            self.command(*command)
+        self.assertEqual(path.read_text(), "existing file")
+        self.assertFalse(self.status)
+
+    def test_multiline_packet_to_independent_review(self):
+        path = self.work / "input"
+        self.command("plan", "--packet", str(path))
+        original = path.read_bytes()
+
+        def reviewer(command, *, cwd, input, **kwargs):
+            self.assertEqual(command[:2], ["codex", "exec"])
+            self.assertIn("--ephemeral", command)
+            self.assertEqual(command[command.index("--sandbox") + 1], "read-only")
+            self.assertEqual(input.encode(), original)
+            output = command[command.index("--output-last-message") + 1]
+            self.assertEqual(output.parent, cwd)
+            output.write_text(answer)
+
+        with patch.object(subprocess, "run", side_effect=reviewer) as process:
+            path.write_bytes(original + b"changed")
+            with self.assertRaisesRegex(ValueError, "exact packet"):
+                self.command("review", "--packet", str(path))
+            process.assert_not_called()
+            self.assertFalse(self.status)
+            path.write_bytes(original)
+            answer = "invalid JSON"
+            with self.assertRaises(json.JSONDecodeError):
+                self.command("review", "--packet", str(path))
+            self.assertEqual(self.status[0]["state"], "failure")
+            answer = json.dumps(dict(head=self.head, approved=True, analysis="Check a visible row.", gaps=[],
+                                     coverage=[dict(case="folders/add", observation="Row appears after add."),
+                                               dict(case="@release/folders", observation="Build uses swiftc -O.")]))
+            self.command("review", "--packet", str(path))
+            self.assertEqual(process.call_count, 2)
+            self.assertEqual(self.status[0]["state"], "success")
+            self.assertEqual(self.status[0]["description"], gate.review_stamp(local.REPO, self.pr, self.scope))
+
+    def test_verdict_writes_are_exclusive_and_failed_writes_are_retryable(self):
+        destination = self.work / "verdict.json"
+        answer = json.dumps(dict(head=self.head, approved=True, analysis="Visible row", gaps=[],
+                                 coverage=[dict(case="folders/add", observation="New row"),
+                                           dict(case="@release/folders", observation="Build uses swiftc -O.")]))
+
+        def reviewer(command, **kwargs):
+            command[command.index("--output-last-message") + 1].write_text(answer)
+
+        with patch.object(subprocess, "run", side_effect=reviewer):
+            with patch.object(os, "fsync", side_effect=OSError("disk full")), self.assertRaisesRegex(OSError, "disk full"):
+                local.review(self.scope, "packet", destination)
+            self.assertFalse(destination.exists())
+            local.review(self.scope, "packet", destination)
+            self.assertEqual(destination.read_text(), answer)
+            destination.write_text("earlier verdict")
+            with self.assertRaises(FileExistsError):
+                local.review(self.scope, "packet", destination)
+            self.assertEqual(destination.read_text(), "earlier verdict")
+
+    def test_status_arguments_and_owner_round_trip_through_the_cli(self):
+        # The CLI transport is local. Apply the actual jq projections to the
+        # response format returned by the commits/statuses endpoints.
+        repo, head, pr = local.REPO, self.head, self.pr
+        stored = []
+        posting = True
+
+        def api(command, **kwargs):
+            self.assertEqual(command[:2], ["gh", "api"])
+            query = command[command.index("--jq") + 1]
+            if "--paginate" in command:
+                self.assertIn(f"repos/{repo}/commits/{head}/statuses", command)
+                response = stored
+            else:
+                self.assertEqual(command[2], f"repos/{repo}/statuses/{head}")
+                if not posting:
+                    raise subprocess.CalledProcessError(1, command)
+                fields = dict(command[i + 1].split("=", 1) for i, item in enumerate(command) if item == "-f")
+                self.assertEqual(fields["target_url"], f"https://github.com/{repo}/pull/{pr}")
+                response = dict(fields, creator={"id": 1}, id=41 + len(stored))
+                stored.insert(0, response)
+            return subprocess.run(["jq", "-r", query], input=json.dumps(response), text=True,
+                                  check=True, capture_output=True).stdout
+
+        with patch.object(subprocess, "check_output", side_effect=api):
+            review = gate.review_stamp(repo, pr, self.scope)
+            self.assertEqual(local.publish(pr, head, "review", "success", review), 41)
+            attempt = local.publish(pr, head, "run", "pending", "Checking run")
+            self.assertEqual(attempt, 42)
+            record = dict(head=head, attempt=attempt, results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
+            final = gate.acceptance_stamp(repo, pr, self.scope, record)
+            local.publish(pr, head, "run", "success", final)
+            self.assertEqual([(r["context"], r["state"], r["description"]) for r in stored], [
+                ("duo/acceptance/4/run", "success", final),
+                ("duo/acceptance/4/run", "pending", "Checking run"),
+                ("duo/acceptance/4/review", "success", review)])
+            body = DATED + gate.PREFIX + gate.json_text(record) + " -->"
+            self.assertIn("verified", gate.verify(self.scope, repo, pr, 1, gate.statuses(repo, head), body))
+            stored[0]["creator"]["id"] = 2
+            with self.assertRaisesRegex(ValueError, "Unconfirmed"):
+                gate.verify(self.scope, repo, pr, 1, gate.statuses(repo, head), body)
+            posting = False
+            with self.assertRaises(subprocess.CalledProcessError):
+                local.publish(pr, head, "run", "pending", "Checking run")
+            self.assertEqual(len(stored), 3)
+
+    def test_failed_write_is_retryable_but_a_lost_reply_can_still_be_in_flight(self):
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        path = self.work / "record"
+
+        def observe(plan, vm, number):
+            return dict(head=self.head, attempt=number,
+                        results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
+
+        def run():
+            self.command("run", "--vm", "vm", "--record", str(path))
+
+        with patch.object(local, "exercise", side_effect=observe):
+            with patch.object(os, "fsync", side_effect=OSError("disk full")), self.assertRaisesRegex(OSError, "disk full"):
+                run()
+            self.assertFalse(path.exists())
+            self.assertEqual(self.status[0]["state"], "failure")
+            self.raises = True
+            with self.assertRaises(local.UnconfirmedPublication):
+                run()
+            self.assertTrue(path.exists())
+            self.assertEqual(self.status[0]["state"], "pending")
+            with self.assertRaisesRegex(ValueError, "Unconfirmed"):
+                gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED + path.read_text())
+
+    def test_run_requires_a_general_suite_and_both_output_arguments(self):
+        path = self.work / "record"
+        with patch.object(local, "exercise") as build:
+            for suites in ({}, {"scan-folders": ["add-folder"]}, {"folders": ["add"]}):
+                self.scope["suites"] = suites
+                self.status.clear()
+                self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+                if suites.get("folders"):
+                    for args in [("--vm", "guest"), ("--record", str(path))]:
+                        with patch("sys.stderr"), self.assertRaises(SystemExit) as usage:
+                            self.command("run", *args)
+                        self.assertEqual(usage.exception.code, 2)
+                else:
+                    with self.assertRaisesRegex(ValueError, "No additional probes"):
+                        self.command("run", "--vm", "guest", "--record", str(path))
+                self.assertFalse(path.exists())
+                self.assertEqual(len(self.status), 1)
+            build.assert_not_called()
+
+    def test_unapproved_input_never_builds_or_reports(self):
+        path = self.work / "record"
+        status = dict(context=gate.context(self.pr, "review"), id=1, owner=1, state="success",
+                      description=gate.review_stamp(local.REPO, self.pr, self.scope))
+        for change in (None, dict(state="failure"), dict(state="pending"), dict(owner=2),
+                       dict(description=gate.review_stamp(local.REPO, self.pr, dict(self.scope, files=["other"])))):
+            self.status = [] if change is None else [dict(status, **change)]
+            previous = self.status.copy()
+            with self.subTest(change=change), patch.object(local, "exercise") as build, \
+                    self.assertRaisesRegex(ValueError, "scope review"):
+                self.command("run", "--vm", "guest", "--record", str(path))
+            build.assert_not_called()
+            self.assertEqual(self.status, previous)
+            self.assertFalse(path.exists())
+
+    def test_non_owner_and_dirty_scripts_cannot_review_or_run(self):
+        packet, record = self.work / "packet", self.work / "record"
+        self.command("plan", "--packet", str(packet))
+        for account, dirty, message in (("2", "", "owner"), ("1", " M scripts/acceptance.py", "clean scripts")):
+            self.authenticated, self.dirty = account, dirty
+            for command in [("review", "--packet", str(packet)), ("run", "--vm", "test", "--record", str(record))]:
+                with self.subTest(command=command[0], reason=message), patch.object(local, "review") as review, \
+                        patch.object(local, "exercise") as build, self.assertRaisesRegex(ValueError, message):
+                    self.command(*command)
+                review.assert_not_called()
+                build.assert_not_called()
+                self.assertFalse(self.status)
+                self.assertFalse(record.exists())
+
+    def test_a_different_file_at_the_reserved_path_survives_failure(self):
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        path = self.work / "record"
+
+        def replace(plan, vm, attempt):
+            path.unlink()
+            path.write_text("different file")
+            if interrupted:
+                raise OSError("interrupted")
+            return dict(head=self.head, attempt=attempt,
+                        results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
+
+        for interrupted, error, detail in [(True, OSError, "interrupted"), (False, ValueError, "replaced")]:
+            with patch.object(local, "exercise", side_effect=replace), self.assertRaisesRegex(error, detail):
+                self.command("run", "--vm", "guest", "--record", str(path))
+            self.assertEqual(path.read_text(), "different file")
+            self.assertEqual(self.status[0]["state"], "failure")
+            path.unlink()
+
+    def test_lost_success_for_a_different_attempt_or_owner_is_unconfirmed(self):
+        path = self.work / "record"
+        post = self.post
+
+        def disconnect(*args):
+            number = post(*args)
+            if args[3] == "success":
+                self.status[1].update(change)
+                raise OSError("lost response")
+            return number
+
+        record = dict(head=self.head, attempt=2, results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
+        self.post = disconnect
+        for change in (dict(owner=2), dict(id=55)):
+            self.status.clear()
+            post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+            with patch.object(local, "exercise", return_value=record), self.assertRaises(local.UnconfirmedPublication):
+                self.command("run", "--vm", "guest", "--record", str(path))
+            self.assertEqual(path.read_text(), gate.PREFIX + gate.json_text(record) + " -->\n")
+            with self.assertRaisesRegex(ValueError, "Unconfirmed"):
+                gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED + path.read_text())
+            path.unlink()
+
+    def test_lost_success_response_does_not_revoke_completed_stage(self):
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        post = self.post
+
+        def disconnect(*args):
+            num = post(*args)
+            if args[3] == "success":
+                raise OSError("lost response")
+            return num
+
+        self.post = disconnect
+        path = self.work / "record"
+        record = dict(head=self.head, attempt=2, results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
+        with patch.object(local, "exercise", return_value=record):
+            self.command("run", "--vm", "guest", "--record", str(path))
+        self.assertEqual([s["state"] for s in self.status], ["success", "pending", "success"])
+        self.assertIn("verified", gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED + path.read_text()))
+
+    def test_revision_or_state_change_after_observation_removes_the_record(self):
+        path = self.work / "record"
+        original = self.data
+        for change in [dict(head={"sha": "d" * 40}), dict(base={"ref": "main", "sha": "e" * 40}),
+                       dict(base=dict(self.data["base"], ref="release")),
+                       dict(body="## Intent\nDifferent goal"), dict(title="Other"), dict(state="closed")]:
+            self.data = original
+            self.status.clear()
+            self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+
+            def finish(plan, vm, attempt):
+                self.data = dict(original, **change)
+                return dict(head=self.head, attempt=attempt,
+                            results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
+
+            with self.subTest(change=change), patch.object(local, "exercise", side_effect=finish), \
+                    self.assertRaisesRegex(ValueError, "comparison changed"):
+                self.command("run", "--vm", "guest", "--record", str(path))
+            self.assertFalse(path.exists())
+            self.assertEqual([s["state"] for s in self.status], ["failure", "pending", "success"])
+
+    def test_unreachable_status_api_keeps_local_results_without_certifying_them(self):
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        post = self.post
+
+        def offline(*args):
+            if args[3] == "success":
+                self.unreachable = True
+                raise OSError("disconnected")
+            return post(*args)
+
+        self.post = offline
+        path = self.work / "record"
+        record = dict(head=self.head, attempt=2, results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
+        with patch.object(local, "exercise", return_value=record), self.assertRaises(local.UnconfirmedPublication):
+            self.command("run", "--vm", "guest", "--record", str(path))
+        self.assertEqual(self.status[0]["state"], "pending")
+        self.assertEqual(path.read_text(), gate.PREFIX + gate.json_text(record) + " -->\n")
+        with self.assertRaisesRegex(ValueError, "Unconfirmed"):
+            gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED + path.read_text())
+
+
+class PairedProbes(unittest.TestCase):
+    """Substitute just the platform commands, including their failure exits."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.work = Path(temp.name)
+        self.folder = self.work / "products"
+        self.folder.mkdir()
+        self.binary = self.folder / "Acceptance"
+        self.binary.write_text('#!/bin/bash\nset -eu\n'
+                               'if [[ "$PWD" == */probe ]]; then\n'
+                               '    touch "$OBSERVED"\n'
+                               '    test -f .verified && echo "CASE guest"\n'
+                               '    if [[ "$FAIL" == launch ]]; then exit 7; fi\n'
+                               'else\n'
+                               '    test -f "$0" && echo "CASE host"\n'
+                               'fi\n')
+        self.binary.chmod(0o700)
+        self.transfer = self.work / "guest"
+        self.observed = self.work / "executed"
+        self.calls = []
+        self.fail = ""
+        self.guest = "/private/tmp/DuoProbe." + "a" * 32
+        self.vm_flag = "1"
+        self.real_run = subprocess.run
+        self.real_output = local.output
+
+    def step(self, stage):
+        self.calls.append(stage)
+        if stage == self.fail:
+            raise subprocess.CalledProcessError(1, stage)
+
+    def platform(self, command, **kwargs):
+        self.assertTrue(kwargs["check"])
+        if command[0] == "codesign":
+            self.assertTrue(Path(command[-1]).exists())
+            self.step("signature")
+        elif str(command[0]).endswith("verify-signature.sh"):
+            self.step("team")
+        elif command[0] == "ditto":
+            src, dest = command[-2:]
+            if "-c" in command:
+                with zipfile.ZipFile(dest, "w") as archive:
+                    for file in src.rglob("*"):
+                        if file.is_file():
+                            archive.write(file, file.relative_to(src))
+            else:
+                self.real_run(["unzip", "-oqq", src, "-d", dest], check=True)
+                if self.fail == "repack":
+                    info = dest / "Acceptance.app/Contents/Info.plist"
+                    info.write_bytes(plistlib.dumps({"CFBundleExecutable": "Other"}))
+        elif command[2] == "cp":
+            self.assertEqual(command[-1], "guest:" + self.guest + "/probe.zip")
+            self.archive = hashlib.sha256(command[-2].read_bytes()).hexdigest()
+            self.assertTrue(self.transfer.is_dir())
+            self.step("copy")
+            archive = self.transfer / "probe.zip"
+            shutil.copyfile(command[-2], archive)
+            if self.fail == "checksum":
+                with archive.open("ab") as stream:
+                    stream.write(b"altered")
+        else:
+            self.assertIn("rm -rf -- " + self.guest, command[-1])
+            self.step("cleanup")
+            self.guest_step(command[-1])
+
+    def guest_step(self, script):
+        # Never pass the production scratch path to the fixture's real shell.
+        self.assertIn(self.guest, script)
+        fake = str(self.transfer)
+        prelude = 'sysctl() { test "$2" = kern.hv_vmm_present && echo ' + self.vm_flag + '; }\n'
+        return self.real_run(["/bin/bash", "-euo", "pipefail", "-c", prelude + script.replace(self.guest, fake)],
+                             capture_output=True, text=True, check=True).stdout.strip()
+
+    def execute(self, *command, **kwargs):
+        if len(command) == 1:
+            self.assertEqual(kwargs["cwd"], self.work / "mac")
+            self.assertEqual(command[0], self.work / "mac" / self.binary.relative_to(self.folder))
+            self.assertEqual(command[0].read_bytes(), self.binary.read_bytes())
+            self.step("mac")
+            self.assertGreater(kwargs["timeout"], 0)
+            return self.real_output(*command, **kwargs)
+        self.assertEqual(command[2:4], ("exec", "guest"))
+        script = command[-1]
+        if "mkdir" in script:
+            self.assertGreater(kwargs["timeout"], 0)
+            self.assertLessEqual(kwargs["timeout"], 60)
+            self.guest_step(script)
+            if self.fail == "lost mkdir":
+                self.assertTrue(self.transfer.is_dir())
+                raise KeyboardInterrupt()
+            if self.fail == "timeout":
+                raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+            return "unexpected banner"
+        self.step("vm")
+        # Run the actual guest program through bash, with an isolated root and
+        # replacements for macOS utilities. Use the actual archive and shasum.
+        prelude = ('cd() { if [[ "$1" == "$REMOTE" ]]; then builtin cd "$ROOT"; else builtin cd "$1"; fi; }\n'
+                   'ditto() { unzip -qq "$3" -d "$4"; }\n'
+                   'codesign() { test "$VALID" = yes && test -x "$4" && touch .verified; }\n')
+        shell = command[command.index("--") + 1:-1]
+        self.assertGreater(kwargs["timeout"], 0)
+        with patch.dict(os.environ, REMOTE=self.guest, ROOT=str(self.transfer), OBSERVED=str(self.observed),
+                        FAIL=self.fail, VALID="no" if self.fail == "guest signature" else "yes"):
+            return self.real_output(*shell, prelude + script, cwd=self.work, **kwargs)
+
+    def pair(self):
+        with patch("secrets.token_hex", return_value="a" * 32), \
+                patch.object(subprocess, "run", side_effect=self.platform), patch.object(local, "output", self.execute):
+            return local.run_pair(self.folder, "guest", self.work)
+
+    def test_two_verified_copies_and_distinct_observations(self):
+        self.assertEqual(self.pair(), dict(artifact=self.archive, mac=["host"], vm=["guest"]))
+        self.assertTrue(self.observed.exists())
+        self.assertFalse(self.transfer.exists())
+        self.assertEqual(self.calls, ["signature", "team", "signature", "team", "mac", "copy", "vm", "cleanup"])
+
+    def test_only_matching_observations_on_both_machines_fulfil_a_plan(self):
+        plan = dict(head="a" * 40, suites={"example": ["visible", "hidden"]})
+        for omit in (None, "host", "guest"):
+            self.binary.write_text('#!/bin/bash\nset -eu\ntest -x "$0"\necho "CASE visible"\n'
+                                   'lane=host\nif [[ "$PWD" == */probe ]]; then lane=guest; test -f .verified; fi\n'
+                                   f'if [[ "$lane" != "{omit}" ]]; then echo "CASE hidden"; fi\n')
+            result = dict(head=plan["head"], attempt=7, results={"example": self.pair()})
+            if omit:
+                lane = "mac" if omit == "host" else "vm"
+                with self.assertRaisesRegex(ValueError, lane + " example: hidden"):
+                    gate.validate(plan, result)
+            else:
+                gate.validate(plan, result)
+            self.assertFalse(self.transfer.exists())
+
+    def test_timed_pair_does_not_trim_a_malformed_last_case_on_either_machine(self):
+        for lane in ("mac", "vm"):
+            with self.subTest(lane=lane):
+                condition = "==" if lane == "vm" else "!="
+                self.binary.write_text(
+                    "#!/bin/bash\necho 'CASE valid'\n"
+                    f"if [[ \"$PWD\" {condition} */probe ]]; then echo 'CASE hidden '; fi\n")
+                with self.assertRaisesRegex(ValueError, "Malformed CASE"):
+                    self.pair()
+                self.assertFalse(self.transfer.exists())
+
+    def test_invalid_final_observation_survives_capture_and_is_rejected(self):
+        for last in ["CASE", "CASE ", "CASE\tname", "CASE name "]:
+            log = local.output("/usr/bin/printf", "CASE valid\n%s\n", last, timeout=10)
+            self.assertEqual(log, f"CASE valid\n{last}\n")
+            with self.subTest(line=last), self.assertRaisesRegex(ValueError, "observation"):
+                local.observations(log)
+
+    def test_wrong_guest_identity_stops_before_transfer(self):
+        self.vm_flag = "0"
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.pair()
+        self.assertNotIn("copy", self.calls)
+        self.assertNotIn("vm", self.calls)
+        self.assertFalse(self.transfer.exists())
+
+    def test_interrupted_guest_creation_cleans_only_an_owned_directory(self):
+        self.fail = "lost mkdir"
+        with self.assertRaises(KeyboardInterrupt):
+            self.pair()
+        self.assertFalse(self.transfer.exists())
+        self.fail = "timeout"
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.pair()
+        self.assertFalse(self.transfer.exists())
+        self.transfer.mkdir()
+        saved = self.transfer / "unrelated"
+        saved.write_text("existing")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.pair()
+        self.assertEqual(saved.read_text(), "existing")
+        marker = self.transfer / (".owner-" + "a" * 32)
+        marker.symlink_to(saved)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.pair()
+        self.assertEqual(saved.read_text(), "existing")
+        marker.unlink()
+        marker.touch()
+        prior = self.transfer.rename(self.work / "prior")
+        self.transfer.symlink_to(prior)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.pair()
+        self.assertTrue(self.transfer.is_symlink())
+        self.assertEqual(saved.read_text(), "existing")
+        self.assertNotIn("copy", self.calls)
+
+    def test_non_executable_or_failed_host_cannot_transfer_a_probe(self):
+        self.binary.chmod(0o600)
+        with self.assertRaises(PermissionError):
+            self.pair()
+        self.binary.write_text("#!/bin/bash\necho 'CASE host'\nexit 6\n")
+        self.binary.chmod(0o700)
+        with self.assertRaises(subprocess.CalledProcessError) as failure:
+            self.pair()
+        self.assertEqual(failure.exception.returncode, 6)
+        self.assertNotIn("copy", self.calls)
+        self.assertNotIn("vm", self.calls)
+
+    def test_failed_commands_and_cleanup_prevent_results(self):
+        for failure in ("signature", "team", "mac", "copy", "vm", "cleanup"):
+            self.fail = failure
+            self.calls.clear()
+            with self.subTest(failure=failure):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self.pair()
+                if failure in ("copy", "vm", "cleanup"):
+                    self.assertEqual(self.calls[-1], "cleanup")
+                else:
+                    self.assertNotIn("copy", self.calls)
+
+    def test_guest_verification_failure_prevents_launch_but_still_cleans_up(self):
+        for failure in ("checksum", "guest signature"):
+            self.fail = failure
+            with self.subTest(failure=failure):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self.pair()
+                self.assertFalse(self.observed.exists())
+                self.assertFalse(self.transfer.exists())
+                self.assertEqual(self.calls[-1], "cleanup")
+
+    def test_extra_artifacts_or_wrong_names_stop_before_launch(self):
+        extra = self.folder / "extra"
+        extra.write_text("unreviewed")
+        with self.assertRaisesRegex(ValueError, "one signed"):
+            self.pair()
+        self.binary.unlink()
+        with self.assertRaisesRegex(ValueError, "Expected Acceptance"):
+            self.pair()
+        extra.unlink()
+        self.binary.symlink_to(Path(__file__).resolve())
+        with self.assertRaisesRegex(ValueError, "one signed"):
+            self.pair()
+        self.assertEqual(self.calls, [])
+
+    def test_app_executable_cannot_escape_its_bundle(self):
+        self.binary.unlink()
+        contents = self.folder / "Acceptance.app/Contents"
+        binary = contents / "MacOS/Probe"
+        binary.parent.mkdir(parents=True)
+        (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "../Probe"}))
+        with self.assertRaisesRegex(ValueError, "CFBundleExecutable"):
+            local.verify_artifact(self.folder)
+        (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "Probe"}))
+        binary.symlink_to(Path(__file__).resolve())
+        with self.assertRaisesRegex(ValueError, "executable"):
+            local.verify_artifact(self.folder)
+        binary.unlink()
+        binary.write_bytes(b"fixture")
+        with patch.object(subprocess, "run", side_effect=self.platform):
+            self.assertEqual(local.verify_artifact(self.folder),
+                             ("Acceptance.app", "Acceptance.app/Contents/MacOS/Probe"))
+
+    def test_app_bundle_runs_its_plist_executable_and_rejects_a_failed_launch(self):
+        contents = self.folder / "Acceptance.app/Contents"
+        binary = contents / "MacOS/Probe"
+        binary.parent.mkdir(parents=True)
+        (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "Probe"}))
+        self.binary.rename(binary)
+        self.binary = binary
+        alternative = binary.with_name("Other")
+        alternative.write_text("#!/bin/bash\nexit 11\n")
+        alternative.chmod(0o700)
+        self.fail = "repack"
+        with self.assertRaisesRegex(ValueError, "Packaged probe changed"):
+            self.pair()
+        self.assertNotIn("mac", self.calls)
+        self.assertNotIn("copy", self.calls)
+        self.fail = ""
+        self.assertEqual(self.pair(), dict(artifact=self.archive, mac=["host"], vm=["guest"]))
+        self.assertTrue(self.observed.is_file())
+        self.assertFalse(self.transfer.exists())
+        self.observed.unlink()
+        self.fail = "launch"
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            self.pair()
+        self.assertEqual(error.exception.returncode, 7)
+        self.assertTrue(self.observed.is_file())
+        self.assertFalse(self.transfer.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

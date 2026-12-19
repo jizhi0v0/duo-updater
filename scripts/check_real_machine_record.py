@@ -71,7 +71,7 @@ COVERED = (
     "CLI/Sources/",
 )
 
-HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+HEADING = re.compile(r"^ {0,3}(#{1,6})(?=[ \t]|$)[ \t]*(.*?)(?:[ \t]+#+)?[ \t]*$")
 RECORD_HEADING = re.compile(r"real[- ]machine|真机", re.IGNORECASE)
 # The wording this repository's descriptions use for a run nobody did yet:
 # "Real machine: pending (main session)", 真机：待主会话, #1588's "Not done here
@@ -88,7 +88,7 @@ OUTCOME = re.compile(r"[✓✔✗✘]")
 DATE = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)\b")
 RESULT_LINE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S|^\s*\|")
 TABLE_RULE = re.compile(r"^\s*\|[\s:|-]*\|?\s*$")
-FENCE = re.compile(r"^\s*(```|~~~)")
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 OPT_OUT = re.compile(
     r"^[\s>*_+-]*real[- ]machine\W*not needed\W*?[—–:-]+(.*)$", re.IGNORECASE
 )
@@ -98,20 +98,31 @@ def covered_files(files):
     return [f for f in files if f.startswith(COVERED)]
 
 
-def _lines_outside_fences(body):
-    """(line, in_fence) for every line; fence markers themselves are in_fence."""
+def markdown_lines(body):
+    # Unicode separators embedded in pasted prose are not Markdown line ends.
+    return body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def _lines_outside_fences(body, *, include_markers=True):
+    """Mark fenced content and optionally keep its delimiters in the source."""
     out = []
     fence = None
-    for line in body.splitlines():
+    for line in markdown_lines(body):
         m = FENCE.match(line)
         if m:
             if fence is None:
+                # Backtick info strings cannot themselves contain a backtick.
+                if m.group(1).startswith("`") and "`" in line[m.end():]:
+                    out.append((line, False))
+                    continue
                 fence = m.group(1)
-                out.append((line, True))
+                if include_markers:
+                    out.append((line, True))
                 continue
-            if m.group(1) == fence:
+            if m.group(1).startswith(fence) and not line[m.end():].strip(" \t"):
                 fence = None
-                out.append((line, True))
+                if include_markers:
+                    out.append((line, True))
                 continue
         out.append((line, fence is not None))
     return out
@@ -139,10 +150,17 @@ def opt_out_reason(body):
     return None
 
 
-def record_sections(body):
+def is_receipt(line):
+    text = line.strip()
+    return (text.startswith(("<!-- duo-acceptance-v1 ", "<!-- duo-scan-folders-v2 "))
+            and text.endswith(" -->") and "-->" not in text[:-3])
+
+
+def record_sections(body, *, required_line=None):
     """Each real-machine heading: (heading, has_date, result_line_count,
-    lines_read_as_not_done)."""
-    lines = _lines_outside_fences(body)
+    lines_read_as_not_done). Optionally require an unfenced evidence line
+    in that same section."""
+    lines = _lines_outside_fences(body, include_markers=False)
     sections = []
     for i, (line, in_fence) in enumerate(lines):
         m = None if in_fence else HEADING.match(line)
@@ -153,6 +171,7 @@ def record_sections(body):
             sections.append((title, False, 0, 0))
             continue
         dated = _has_date(title)
+        found = required_line is None
         results = 0
         not_done = 0
         for text, fenced in lines[i + 1:]:
@@ -162,7 +181,10 @@ def record_sections(body):
                     break
                 if h:
                     continue
-            if FENCE.match(text):
+                if text.strip() == required_line:
+                    found = True
+                    continue
+            if is_receipt(text):
                 continue
             dated = dated or _has_date(text)
             if fenced and text.strip():
@@ -172,7 +194,8 @@ def record_sections(body):
                     not_done += 1
                 else:
                     results += 1
-        sections.append((title, dated, results, not_done))
+        if found:
+            sections.append((title, dated, results, not_done))
     return sections
 
 

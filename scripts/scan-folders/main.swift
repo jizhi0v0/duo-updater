@@ -80,7 +80,13 @@ private func checkCLI(_ build: URL, added: Bool) throws {
     note("PASS CLI control and exact paths (custom \(added ? "present" : "absent"))")
 }
 
-private func run(_ build: URL) throws -> Bool {
+// The supervisor signs only observed cases after a clean exit and cleanup.
+// Emit each identifier at the assertion that proves it, never from the plan.
+private func passed(_ scenario: String) {
+    note("CASE \(scenario)")
+}
+
+private func run(_ build: URL, negativeControl: Bool) throws -> Bool {
     guard AXIsProcessTrusted() else { throw Failure("Accessibility permission is required for the test driver") }
     guard preferences.object(forKey: key) == nil || preferences.stringArray(forKey: key) == [] else {
         throw Failure("Use a test account with no custom scan paths")
@@ -158,7 +164,7 @@ private func run(_ build: URL) throws -> Bool {
     try checkCLI(build, added: false)
     var ui = try start()
     try checkAbsent(ui, folder.path)
-    note("PASS custom path initially absent")
+    passed("initial-absence")
     let direct = try ui.add(folder, folder: folder)
     if !direct {
         note("FAIL folder selected but Add disabled. Trying the app inside to check discovery independently")
@@ -166,29 +172,37 @@ private func run(_ build: URL) throws -> Bool {
         // create one until direct selection has already failed.
         try files.createDirectory(at: appChoice, withIntermediateDirectories: false)
         guard try ui.add(appChoice, folder: folder) else { throw Failure("Cannot select app either") }
-    } else {
-        note("PASS direct folder selection")
     }
     try waitFor("Folder not persisted by Settings") {
         preferences.stringArray(forKey: key) == withFixture ? () : nil
     }
+    if direct { passed("add-folder") }
     try checkCLI(build, added: true)
+    passed("cli-discovery")
     // The original query is still active behind Settings. Refocusing the
     // Workbench here would trigger its own rescan and mask a missed refresh.
     let live = try checkPresent(ui)
     if live {
+        passed("live-discovery")
         try ui.workbench()
-        try checkAbsent(ui, folder.appendingPathComponent("Nested").path)
+        if !negativeControl {
+            try checkAbsent(ui, folder.appendingPathComponent("Nested").path)
+            passed("exclude-nested")
+        }
         try checkAbsent(ui, folder.appendingPathComponent("luvus").path)
-        try ui.search(folder.path)
-        try ui.closeWorkbench()
-        guard try checkPresent(ui) else { throw Failure("Lost custom row after reopening") }
-        note("PASS nested and unrelated exclusions, window reopen")
+        passed("exclude-unrelated")
+        if !negativeControl {
+            try ui.search(folder.path)
+            try ui.closeWorkbench()
+            guard try checkPresent(ui) else { throw Failure("Lost custom row after reopening") }
+            passed("window-reopen")
+        }
     }
     try quit(ui)
     ui = try start()
     try ui.search(folder.path)
     let cold = try checkPresent(ui)
+    if cold { passed("process-relaunch") }
     // Keep both copies visible so an empty list cannot pass for a live
     // removal. Focusing Workbench again may cause an independent refresh.
     try ui.search(root.path)
@@ -204,6 +218,7 @@ private func run(_ build: URL) throws -> Bool {
         preferences.stringArray(forKey: key) == original ? () : nil
     }
     try checkCLI(build, added: false)
+    passed("cli-removal")
     try waitFor("Removal did not refresh Workbench", seconds: 45) {
         ui.hasCount(1, query: root.path) && ui.hasRow(control.path, version: version) &&
         !ui.hasRow(selected.path) ? () : nil
@@ -213,28 +228,32 @@ private func run(_ build: URL) throws -> Bool {
     try waitFor("Control disappeared after removal") { ui.hasRow(control.path, version: version) ? () : nil }
     // A transient empty inventory while rescanning is insufficient.
     try checkAbsent(ui, folder.path)
+    passed("live-removal")
     try quit(ui)
     guard files.isExecutableFile(atPath: selected.path), try Data(contentsOf: selected) == banner else {
         throw Failure("Remove changed the executable")
     }
+    passed("file-preserved")
     guard preferences.synchronize(), preferences.stringArray(forKey: key) == original else {
         throw Failure("Folder returned at quit")
     }
     try checkCLI(build, added: false)
-    note("PASS removal with fixture still on disk")
     return direct && live && cold
 }
 
 do {
-    guard CommandLine.arguments.count == 2 else { throw Failure("usage: scan-folders <Release directory>") }
+    let flags = Array(CommandLine.arguments.dropFirst(2))
+    guard CommandLine.arguments.count >= 2, flags.isEmpty || flags == ["--negative-control"] else {
+        throw Failure("usage: scan-folders <Release directory> [--negative-control]")
+    }
     let build = URL(fileURLWithPath: CommandLine.arguments[1])
     let prior = preferences.stringArray(forKey: key)
-    let result = Result { try run(build) }
+    let result = Result { try run(build, negativeControl: !flags.isEmpty) }
     guard preferences.synchronize(), preferences.stringArray(forKey: key) == prior else {
         throw Failure("Scan folder cleanup failed")
     }
     guard try result.get() else { exit(1) }
-    note("PASS scan folders")
+    passed("restore-preferences")
 } catch {
     note("ERROR \(error)")
     exit(2)

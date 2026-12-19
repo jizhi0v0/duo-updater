@@ -2,6 +2,8 @@
 """Real signatures and simulated PR responses for the scan-folder gate."""
 
 import base64
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 import runpy
@@ -20,6 +22,16 @@ REPO = "example/updater"
 PR = 17
 PICKER = "App/Sources/Settings/FoldersSettingsPage.swift"
 DISCOVERY = "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/CLIScanFolders.swift"
+MAPPING = Path(__file__).parent / "scan-folders/TEST_MAPPING"
+CASES = json.loads(MAPPING.read_text())["presubmit"]
+
+
+def supervisor():
+    directory = MAPPING.parent
+    with patch.object(sys, "path", [str(directory), *sys.path]):
+        return runpy.run_path(str(directory / "run.py"))
+
+
 PROSE = """## Real-machine verification (2026-12-11)
 - CLI list worked
 - Unit tests passed
@@ -34,15 +46,18 @@ class ScanFoldersTests(unittest.TestCase):
         der = subprocess.check_output(["openssl", "pkey", "-pubout", "-outform", "DER"], input=cls.key)
         cls.public = base64.b64encode(der).decode("ascii")
 
-    def receipt(self, lane, sha=HEAD, run="a" * 32, app="b" * 64, cli="c" * 64, result="pass"):
-        payload = f"{lane} {sha} {run} {app} {cli} {result}"
+    def receipt(self, lane, case, sha=HEAD, run="a" * 32, app="b" * 64, cli="c" * 64, result="pass"):
+        payload = f"{lane} {sha} {run} {app} {cli} {case} {result}"
         with tempfile.TemporaryDirectory() as directory:
             message = Path(directory) / "input"
-            message.write_text(f"duo-scan-folders-v1 {REPO} {PR} {payload}")
+            message.write_text(f"duo-scan-folders-v2 {REPO} {PR} {payload}")
             sig = subprocess.check_output([
                 "openssl", "dgst", "-sha256", "-sign", "/dev/stdin", str(message),
             ], input=self.key)
-        return f"<!-- duo-scan-folders-v1 {payload} {sig.hex()} -->\n"
+        return f"<!-- duo-scan-folders-v2 {payload} {sig.hex()} -->\n"
+
+    def lane(self, lane, skip=(), **kwargs):
+        return "".join(self.receipt(lane, case, **kwargs) for case in CASES if case not in skip)
 
     def statuses(self, key=None, owner=1, run="a" * 32):
         author = {"creator": {"id": owner}, "context": f"duo/scan-folders/pr-{PR}"}
@@ -52,30 +67,89 @@ class ScanFoldersTests(unittest.TestCase):
 
     def allows(self, body, repo=REPO, pr=PR, key=None, statuses=None):
         records = self.statuses(key) if statuses is None else statuses
-        return gate.evaluate(repo, pr, HEAD, body, 1, lambda: records)[0]
+        return gate.evaluate(repo, pr, HEAD, body, 1, lambda: records, set(CASES))[0]
 
     def test_two_current_results_required_even_with_prose(self):
-        mac, vm = self.receipt("mac"), self.receipt("vm")
+        mac, vm = self.lane("mac"), self.lane("vm")
         self.assertTrue(self.allows(PROSE + vm + mac))
-        self.assertIn("on vm", gate.evaluate(REPO, PR, HEAD, mac, 1, self.statuses)[1])
-        for invalid in ("", mac, vm, mac + mac, mac + vm + vm, mac + self.receipt("vm", result="fail"),
-                        mac + self.receipt("vm", sha="2" * 40), mac + vm[:-6], mac + vm.replace("vm", "other")):
+        self.assertIn("vm:", gate.evaluate(REPO, PR, HEAD, mac, 1, self.statuses, set(CASES))[1])
+        for invalid in ("", mac, vm, mac + mac, mac + vm + vm, mac + self.lane("vm", result="fail"),
+                        mac + self.lane("vm", sha="2" * 40), mac + vm[:-6], mac + vm.replace("vm", "other")):
             self.assertFalse(self.allows(PROSE + invalid))
 
+    def test_ci_names_missing_cases_per_machine_even_after_the_supervisor_passed(self):
+        # The union contains every case. Neither machine has actually covered them all.
+        body = PROSE + self.lane("mac", {"window-reopen", "exclude-nested"}) + self.lane(
+            "vm", {"cli-discovery", "exclude-unrelated"})
+        passed, reason = gate.evaluate(REPO, PR, HEAD, body, 1, self.statuses, set(CASES))
+        self.assertFalse(passed)
+        self.assertIn("mac: exclude-nested, window-reopen", reason)
+        self.assertIn("vm: cli-discovery, exclude-unrelated", reason)
+
+    def test_case_name_is_signed_and_an_extra_case_cannot_replace_a_missing_one(self):
+        partial = self.lane("vm") + self.lane("mac", {"live-removal"})
+        duplicate = self.receipt("mac", "cli-removal")
+        self.assertFalse(self.allows(partial + duplicate))
+        self.assertFalse(self.allows(partial + self.receipt("mac", "imaginary")))
+        self.assertFalse(self.allows(partial + duplicate.replace("cli-removal", "live-removal")))
+        valid = partial + self.receipt("mac", "live-removal")
+        self.assertTrue(self.allows(valid))
+        self.assertFalse(self.allows(valid.replace("folders-v2", "folders-v1")))
+        self.assertFalse(gate.evaluate(REPO, PR, HEAD, valid, 1, self.statuses, set(CASES) | {"more"})[0])
+
+    def test_invalid_or_weakened_mapping_is_rejected(self):
+        current = json.loads(MAPPING.read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            candidate = Path(tmp, "TEST_MAPPING")
+            for changed in ({}, dict(current, paths=[]), dict(current, paths=[PICKER]),
+                            dict(current, presubmit=CASES[:-1]), dict(current, presubmit=[]),
+                            dict(current, presubmit=CASES + [CASES[0]]), dict(current, presubmit=CASES + ["skip all"])):
+                candidate.write_text(json.dumps(changed))
+                with self.assertRaises(ValueError):
+                    gate.plan(candidate)
+            candidate.write_text(json.dumps(dict(current, presubmit=CASES + ["extra-recheck"])))
+            self.assertIn("extra-recheck", gate.plan(candidate)[1])
+
+    def test_exit_zero_does_not_sign_an_omitted_assertion(self):
+        # Exercise the real stdout parser, supervisor, signer and verifier.
+        # Only the build, guest and Mac driver are fixtures.
+        args = SimpleNamespace(pr=PR, vm="guest", menu_x=0, negative_control=False)
+        exercise = supervisor()["exercise"]
+        guest = SimpleNamespace(run=lambda *a: CASES)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            location = root / "source/scripts/scan-folders"
+            location.mkdir(parents=True)
+            (location / MAPPING.name).write_bytes(MAPPING.read_bytes())
+            for skip in ({"window-reopen"}, set()):
+                transcript = "PASS scan folders\n" + "".join(f"CASE {s}\n" for s in CASES if s not in skip)
+                process = SimpleNamespace(run=lambda *a, **kw: subprocess.CompletedProcess([], 0, transcript),
+                                          check_output=subprocess.check_output, PIPE=subprocess.PIPE)
+                stream = io.StringIO()
+                with patch.dict(exercise.__globals__, build=lambda *a: directory, Guest=lambda *a: guest,
+                                hashes=lambda _: ("b" * 64, "c" * 64), subprocess=process, REPO=REPO), \
+                        redirect_stdout(stream):
+                    if skip:
+                        with self.assertRaisesRegex(SystemExit, "mac: window-reopen"):
+                            exercise(args, root, HEAD, "a" * 32, lambda: None, self.key)
+                    else:
+                        exercise(args, root, HEAD, "a" * 32, lambda: None, self.key)
+                self.assertEqual(self.allows(stream.getvalue()), not skip)
+
     def test_cannot_reuse_or_edit_receipts(self):
-        both = self.receipt("mac") + self.receipt("vm")
+        both = self.lane("mac") + self.lane("vm")
         self.assertFalse(self.allows(both, repo="another/updater"))
         self.assertFalse(self.allows(both, pr=PR + 1))
         self.assertFalse(self.allows(both, key=""))
         self.assertFalse(self.allows(both, key="d" * 122 + "=="))
         self.assertFalse(self.allows(both.replace("c" * 64, "d" * 64)))
-        failed = self.receipt("vm", result="fail")
-        self.assertFalse(self.allows(self.receipt("mac") + failed.replace("fail", "pass")))
+        failed = self.lane("vm", result="fail")
+        self.assertFalse(self.allows(self.lane("mac") + failed.replace("fail", "pass")))
         for mismatch in (dict(app="0" * 64), dict(cli="0" * 64), dict(run="0" * 32)):
-            self.assertFalse(self.allows(self.receipt("mac") + self.receipt("vm", **mismatch)))
+            self.assertFalse(self.allows(self.lane("mac") + self.lane("vm", **mismatch)))
 
     def test_new_attempt_revokes_previous_success(self):
-        body = self.receipt("mac") + self.receipt("vm")
+        body = self.lane("mac") + self.lane("vm")
         previous = self.statuses()
         done, start = self.statuses(run="b" * 32)
         for latest in ([start], [dict(done, state="failure"), start], [done, start],
@@ -94,11 +168,12 @@ class ScanFoldersTests(unittest.TestCase):
                 return gate.check(REPO, PR, HEAD)[0]
 
         self.assertTrue(check("docs/two words.md"))
-        self.assertTrue(check(PICKER, body=self.receipt("mac") + self.receipt("vm")))
+        self.assertTrue(check(PICKER, body=self.lane("mac") + self.lane("vm")))
         self.assertFalse(check(PICKER))
         self.assertFalse(check(DISCOVERY))
         self.assertFalse(check("docs/new name", old=DISCOVERY))
         self.assertFalse(check("scripts/scan-folders/main.swift"))
+        self.assertFalse(check("scripts/scan-folders/TEST_MAPPING"))
         self.assertFalse(check("scripts/test_check_scan_folders.py"))
         self.assertFalse(check(".github/workflows/real-machine.yml"))
         self.assertTrue(check("README.md", count=3000, returned=3000))
@@ -198,7 +273,7 @@ class SupervisorTests(unittest.TestCase):
         cleaned = []
         prior = signal.getsignal(signal.SIGINT)
 
-        def driver(command, *, start_new_session, check):
+        def driver(command, *, start_new_session, **kwargs):
             self.assertTrue(start_new_session)
             signal.raise_signal(signal.SIGINT)
             cleaned.append(True)
@@ -210,9 +285,7 @@ class SupervisorTests(unittest.TestCase):
         self.assertIs(signal.getsignal(signal.SIGINT), prior)
 
     def setUp(self):
-        directory = Path(__file__).parent / "scan-folders"
-        with patch.object(sys, "path", [str(directory), *sys.path]):
-            self.accept = runpy.run_path(str(directory / "run.py"))["accept"]
+        self.accept = supervisor()["accept"]
         self.gate = "Require signed Mac and VM results for scan folders"
         self.missing = "Missing scan-folder acceptance on mac, vm"
         self.preflight = ["0", HEAD, "", HEAD, "jizhi0v0", "81", json.dumps([10, "failure", [self.gate]]),

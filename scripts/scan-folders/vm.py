@@ -268,10 +268,12 @@ exit 1
             raise RuntimeError("Cannot identify the VM fixture's Remove button")
         self.act((buttons[0]["x"], buttons[0]["y"]), 0.4)
 
-    def exercise(self):
+    def exercise(self, negative_control):
+        observed = []
         self.cli(False)
         self.start()
         self.search("Trial/My Tools")
+        observed.append("initial-absence")
         self.settings()
         self.act(self.find(r".*Add Folder.*", self.settings_id), 0.5)
         self.find(r"Choose a folder containing apps or command-line tools.")
@@ -293,8 +295,8 @@ exit 1
             self.active()
             self.act(self.find("Add"), 0.4)
         self.find(re.escape(self.folder), self.settings_id)
-        self.cli(True)
         if stuck:
+            self.cli(True)
             try:
                 self.result("Trial/My Tools", "My Tools")
             except RuntimeError:
@@ -303,38 +305,53 @@ exit 1
                     raise RuntimeError("VM Add failed and Workbench missed the CLI-confirmed copy")
                 raise
             raise RuntimeError("VM accepted the app but not its enclosing folder")
+        if self.paths() != [self.folder]:
+            raise RuntimeError("VM Settings did not save the chosen directory")
+        observed.append("add-folder")
+        # Omit different assertions than the physical Mac in the drill.
+        if not negative_control:
+            self.cli(True)
+            observed.append("cli-discovery")
         self.result("Trial/My Tools", "My Tools")
+        observed.append("live-discovery")
         self.active()
         self.act("cmd+w", 0.4)
         self.search("Tools/Nested")
-        self.search("My Tools/luvus")
+        observed.append("exclude-nested")
+        if not negative_control:
+            self.search("My Tools/luvus")
+            observed.append("exclude-unrelated")
         self.search("Trial/My Tools", "My Tools")
         self.act("cmd+w", 0.4)
         if any(w["owned"] and w["layer"] == 0 for w in self.windows()[2]):
             raise RuntimeError("VM Workbench did not close")
         self.workbench()
         self.result("Trial/My Tools", "My Tools")
-        print("PASS VM selection, CLI, Workbench, exclusions and reopen", flush=True)
+        observed.append("window-reopen")
         self.stop()
         self.start()
         self.search("Trial/My Tools", "My Tools")
+        observed.append("process-relaunch")
         self.search("Trial/", "Control", custom=True)
         self.settings()
         self.find(re.escape(self.folder), self.settings_id)
         self.remove_fixture()
         self.find("No extra folders yet.", self.settings_id)
         self.cli(False)
+        observed.append("cli-removal")
         self.result("Trial/", "Control", custom=False)
         self.active()
         self.act("cmd+w", 0.4)
         self.search("Trial/Control", "Control")
         self.search("Trial/My Tools")
+        observed.append("live-removal")
         self.stop()
         self.shell(f'test -x "{self.folder}/leaf" && printf "leaf {self.version}\\n" | cmp - "{self.folder}/leaf"')
+        observed.append("file-preserved")
         if self.paths() != []:
             raise RuntimeError("VM folder returned at quit")
         self.cli(False)
-        print("PASS VM relaunch and removal with control and fixture intact", flush=True)
+        return observed
 
     def paths(self):
         return json.loads(self.shell("""osascript -l JavaScript <<'JS'
@@ -370,7 +387,7 @@ JS
         if self.paths() != self.prior:
             raise RuntimeError("VM scan folder preferences changed during the run")
 
-    def run(self, release, app_hash, cli_hash):
+    def run(self, release, app_hash, cli_hash, negative_control=False):
         self.shell('test "$(sysctl -n kern.hv_vmm_present)" = 1')
         self.prior = self.paths()
         if self.prior not in (None, []):
@@ -404,9 +421,11 @@ cp Trial/Control/leaf 'Trial/My Tools/Nested/leaf'
 printf 'unrelated\\n' > 'Trial/My Tools/luvus'
 chmod 755 Trial/Control/leaf 'Trial/My Tools/'{{leaf,luvus,Nested/leaf}}
 """)
-            self.exercise()
+            observed = self.exercise(negative_control)
         finally:
             try:
                 self.stop()
             finally:
                 self.cleanup()
+        observed.append("restore-preferences")
+        return observed

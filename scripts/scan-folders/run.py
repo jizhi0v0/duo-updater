@@ -10,15 +10,18 @@ from pathlib import Path
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 
 from vm import Guest, wait_for
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE.parent))
+import check_scan_folders as gate
+
 REPO = "jizhi0v0/duo-updater"
 GATE = "Require signed Mac and VM results for scan folders"
-MISSING = "Missing scan-folder acceptance on mac, vm"
 
 
 def output(*args, **kwargs):
@@ -63,7 +66,8 @@ def accept(args, scratch):
     if output("sysctl", "-n", "kern.hv_vmm_present") != "0":
         raise RuntimeError("Run the supervisor on the physical Mac")
     revision = output("git", "-C", ROOT, "rev-parse", "HEAD")
-    if output("git", "-C", ROOT, "status", "--porcelain", "--", "scripts/scan-folders"):
+    if output("git", "-C", ROOT, "status", "--porcelain", "--", "scripts/scan-folders",
+              "scripts/check_scan_folders.py"):
         raise RuntimeError("Uncommitted acceptance code")
 
     def check_head():
@@ -96,7 +100,7 @@ def accept(args, scratch):
                 raise RuntimeError("The job failed outside the scan-folder check")
             annotation = output("gh", "api", f"repos/{REPO}/check-runs/{job}/annotations",
                                 "--jq", '.[] | select(.title == "Scan-folder acceptance") | .message')
-            if annotation != MISSING:
+            if annotation != gate.MISSING:
                 raise RuntimeError("Missing evidence of the negative control. Remove both receipts and rerun")
         return job, conclusion
 
@@ -136,13 +140,15 @@ def accept(args, scratch):
         wait_for("a blocked real-machine rerun", blocked, timeout=180, interval=5)
         check_head()
         exercise(args, scratch, revision, f"{int(attempt):032x}", check_head, private)
+        if args.negative_control:
+            raise RuntimeError("Omission drill unexpectedly completed every check")
     except BaseException:
         publish("failure", "Incomplete Mac or VM acceptance")
         raise
     publish("success", "Passed Mac + VM attempt " + attempt)
 
 
-def run_mac(driver, release):
+def run_mac(driver, release, negative_control=False):
     # The fixture uses the app's real preference domain. Let the bounded
     # Swift driver restore it before reporting cancellation to the caller.
     interrupted = False
@@ -153,12 +159,31 @@ def run_mac(driver, release):
 
     previous = {sig: signal.signal(sig, cancel) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
     try:
-        subprocess.run([driver, release], start_new_session=True, check=True)
+        command = [driver, release]
+        if negative_control:
+            command.append("--negative-control")
+        result = subprocess.run(command, start_new_session=True, text=True, stdout=subprocess.PIPE)
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
     if interrupted:
         raise KeyboardInterrupt
+    print(result.stdout, end="", flush=True)
+    result.check_returncode()
+    return [line[5:] for line in result.stdout.splitlines() if line.startswith("CASE ")]
+
+
+def receipts(args, scratch, revision, run, app, cli, private, observed):
+    # Sign only individual assertions returned by the drivers. Even a driver
+    # exiting zero cannot supply evidence for a scenario it never reported.
+    for lane, case in sorted(observed):
+        payload = f"{lane} {revision} {run} {app} {cli} {case} pass"
+        message = scratch / "message"
+        message.write_text(f"{gate.PROTOCOL} {REPO} {args.pr} {payload}")
+        signature = subprocess.check_output([
+            "openssl", "dgst", "-sha256", "-sign", "/dev/stdin", message
+        ], input=private)
+        print(f"{gate.PREFIX}{payload} {signature.hex()} -->", flush=True)
 
 
 def exercise(args, scratch, revision, run, check_head, private):
@@ -167,23 +192,27 @@ def exercise(args, scratch, revision, run, check_head, private):
     app, cli = hashes(release)
     driver = scratch / "driver"
     tests = scratch / "source/scripts/scan-folders"
+    _, cases = gate.plan(tests / "TEST_MAPPING")
     subprocess.run(["xcrun", "swiftc", tests / "Interface.swift", tests / "main.swift", "-o", driver], check=True)
-    for lane in ("mac", "vm"):
+    observed = set()
+    for lane in gate.LANES:
         check_head()
         if lane == "mac":
-            run_mac(driver, release)
+            completed = run_mac(driver, release, args.negative_control)
         else:
-            Guest(args.vm, args.menu_x).run(release, app, cli)
+            completed = Guest(args.vm, args.menu_x).run(release, app, cli, args.negative_control)
+        for case in completed:
+            if case not in cases or (lane, case) in observed:
+                raise RuntimeError(f"Unexpected or repeated {lane} observation: {case}")
+            observed.add((lane, case))
+        print(f"{lane} completed {len(completed)}/{len(cases)}: {', '.join(completed)}", flush=True)
         if hashes(release) != (app, cli):
             raise RuntimeError("Tested products changed")
         check_head()
-        payload = f"{lane} {revision} {run} {app} {cli} pass"
-        message = scratch / "message"
-        message.write_text(f"duo-scan-folders-v1 {REPO} {args.pr} {payload}")
-        signature = subprocess.check_output([
-            "openssl", "dgst", "-sha256", "-sign", "/dev/stdin", message
-        ], input=private)
-        print(f"<!-- duo-scan-folders-v1 {payload} {signature.hex()} -->", flush=True)
+    receipts(args, scratch, revision, run, app, cli, private, observed)
+    missing = gate.missing_cases(cases, observed)
+    if missing:
+        raise SystemExit(missing)
 
 
 if __name__ == "__main__":
@@ -191,6 +220,8 @@ if __name__ == "__main__":
     parser.add_argument("--pr", required=True, type=int)
     parser.add_argument("--vm", required=True, help="running macOS VM in VMPal")
     parser.add_argument("--menu-x", required=True, type=int, help="test menu extra x at VMPal width 1280")
+    parser.add_argument("--negative-control", action="store_true",
+                        help="Deliberately skip two different checks per machine. Always fails.")
     options = parser.parse_args()
     if not os.environ.get("DUO_TEAM_ID"):
         parser.error("set DUO_TEAM_ID for the signed Release build")

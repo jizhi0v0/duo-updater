@@ -39,6 +39,7 @@ jobs:
           sparse-checkout: |
             scripts/check_real_machine_record.py
             scripts/check_scan_folders.py
+            scripts/scan-folders/TEST_MAPPING
           sparse-checkout-cone-mode: false
 
       - name: Read the scan-folder verifier from the base revision
@@ -47,7 +48,9 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           path: trusted
           persist-credentials: false
-          sparse-checkout: scripts/check_scan_folders.py
+          sparse-checkout: |
+            scripts/check_scan_folders.py
+            scripts/scan-folders/TEST_MAPPING
           sparse-checkout-cone-mode: false
 
       - name: Require signed Mac and VM results for scan folders
@@ -59,7 +62,8 @@ jobs:
           # Bootstrap the first PR while the verifier is absent on main.
           verifier=trusted/scripts/check_scan_folders.py
           if [[ ! -f "$verifier" ]]; then verifier=scripts/check_scan_folders.py; fi
-          python3 -I "$verifier" --pr "$PR" --head "$HEAD_SHA"
+          python3 -I "$verifier" --pr "$PR" --head "$HEAD_SHA" \
+            --candidate-mapping scripts/scan-folders/TEST_MAPPING
 
       - name: Description has a real-machine record
         env:

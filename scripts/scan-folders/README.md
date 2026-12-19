@@ -1,10 +1,37 @@
 # Scan folder acceptance pilot
 
 This is a local, supervised check of the behavior introduced by #2460. The
-required `real-machine` job also checks two signed results for changes to the
-folder picker, shared folder lookup or pilot itself. The normal real-machine
-record is still required. A branch prefix or a prose waiver cannot replace a
-missing result here.
+required `real-machine` job reads [TEST_MAPPING](TEST_MAPPING) and requires
+every listed scenario on **each** of Mac and VM when either mapped product
+file or the pilot changes. Renames count on both sides. The normal dated
+record is still required. No branch prefix or prose waiver can supply an
+absent result.
+
+## What runs
+
+The mapping defines the minimum independently of the two drivers. The
+supervisor signs a case only after its driver reports that observation
+and both drivers exit cleanly. A process exit code alone supplies no cases.
+
+| Scenario | Observation |
+| --- | --- |
+| `initial-absence` | The default tool is present and the custom path is absent from the CLI and Workbench. |
+| `add-folder` | Settings accepts a directory with no app inside and saves it. |
+| `cli-discovery` | The CLI reports the exact two paths and versions. |
+| `live-discovery` | The original Workbench query finds the custom copy while Settings is in front. |
+| `exclude-nested` | Searching the nested directory finds no row. |
+| `exclude-unrelated` | Searching the unrelated executable finds no row. |
+| `window-reopen` | Closing and reopening Workbench preserves the matching row. |
+| `process-relaunch` | A fresh process finds the same custom copy. |
+| `cli-removal` | Only the default copy remains in the CLI after removal. |
+| `live-removal` | The two-copy query drops to the default copy without a focus refresh. |
+| `file-preserved` | The removed executable is still executable with the original bytes. |
+| `restore-preferences` | The original scan-folder preference is restored after cleanup. |
+
+Keep new assertions in both drivers next to the operation they verify.
+Add their identifiers to the mapping. The verifier rejects a PR that removes
+an existing case or product path from the base mapping. This is a scoped
+pilot. Unmapped product files still follow the usual repository rules.
 
 ## Run a reviewed revision
 
@@ -29,7 +56,7 @@ or failure status. First remove any earlier receipt lines from the description
 and wait for the required `real-machine` check to fail on this head. After
 registering a new attempt the runner reruns that job and verifies the block
 again before it builds. Run only one attempt at a time. You can retry a
-failed attempt on this head. After a success, reuse its two receipts or
+failed attempt on this head. After a success, reuse its signed records or
 push a new revision to test again. An interrupted attempt stuck in pending
 also requires a new revision. Posting a status cannot revoke an already
 green Actions job.
@@ -53,19 +80,31 @@ fixture contains version banners that the scanners read without executing.
 Choosing an app to diagnose a disabled Add button cannot turn a failure into
 a pass.
 
+## Exercise missing coverage
+
+To check enforcement, first run the command above with `--negative-control`.
+This deliberately omits `exclude-nested` and `window-reopen` on the Mac,
+and `cli-discovery` and `exclude-unrelated` in the VM. It always fails.
+On a draft, submit the resulting partial records explicitly as a drill.
+Require CI to name the four missing observations on the right machines.
+Clear the records, wait for the missing-evidence check, and run normally.
+An incomplete run cannot be combined with results from another attempt.
+
 ## Submit the results
 
-After both lanes pass, copy only the two signed HTML comment lines to the PR,
+After both lanes pass, copy all signed v2 HTML comment lines to the PR,
 alongside a dated summary. Keep build logs, machine details and screenshots
 private. Editing the description reruns the required check. A new head or a
-failed retry needs a fresh pair.
+failed retry needs a fresh set.
 
 The verifier reads the two latest commit statuses for this PR's context. Both
 must come from the repository owner. The first registers a single-use public
 key, and GitHub assigns its ID to the attempt. The second must confirm that
-same attempt passed. Both signed results must match the repository, PR, head,
-attempt, app and CLI. An incomplete or failed attempt supersedes earlier
-success. The workflow only reads statuses.
+same attempt passed. Each signature binds the repository, PR, head, attempt,
+app and CLI hashes, machine, scenario and outcome. The verifier compares
+the complete set of machine and scenario pairs. It rejects old aggregate
+records, duplicates, unknown cases and inconsistent builds. The workflow
+only reads statuses.
 
 The verifier comes from the base revision once present. The initial PR
 exercises the candidate verifier. This pilot trusts the repository owner,

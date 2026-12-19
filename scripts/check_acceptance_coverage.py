@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""Read committed manifests as data. Do not run the PR's build or probes here."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+PRODUCT = ("App/Sources/", "App/Shared/", "App/Helper/", "App/Resources/", "App/LinuxCLI/",
+           "CLI/Sources/", "DuoUpdaterCore/Sources/", "LinuxCLI/src/")
+MANIFESTS = {"App/Info.plist", "App/project.yml", "App/Package.resolved", "CLI/Package.swift",
+             "CLI/Package.resolved", "DuoUpdaterCore/Package.swift", "DuoUpdaterCore/Package.resolved",
+             "LinuxCLI/Cargo.toml", "LinuxCLI/Cargo.lock"}
+ROOT = "scripts/acceptance/"
+SCAN = "scripts/scan-folders/"
+POLICY = {
+    ".github/workflows/acceptance-coverage.yml", ".github/workflows/real-machine.yml",
+    ".github/workflows/adversarial-review.yml", "scripts/check_acceptance_coverage.py",
+    "scripts/test_check_acceptance_coverage.py", "scripts/acceptance.py",
+    "scripts/check_real_machine_record.py", "scripts/check_adversarial_review.py",
+    "scripts/check_scan_folders.py", "scripts/test_check_scan_folders.py",
+}
+ID = re.compile(r"[a-z][a-z0-9-]{0,47}")
+LANES = ("mac", "vm")
+PREFIX = "<!-- duo-acceptance-v1 "
+
+
+def json_text(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def digest(value):
+    return hashlib.sha256(json_text(value).encode()).hexdigest()
+
+
+def unique(items):
+    result = dict(items)
+    if len(result) != len(items):
+        raise ValueError("Duplicate field")
+    return result
+
+
+class Tree:
+    """Only read regular blobs, including when a PR changes a file to a link."""
+
+    def __init__(self, repo, ref):
+        self.repo = repo
+        self.sha = self.git("rev-parse", "--verify", ref + "^{commit}").strip()
+        self.blobs = {}
+        for row in self.git("ls-tree", "-rz", self.sha, "--", ROOT, SCAN).split("\0"):
+            if not row:
+                continue
+            meta, name = row.split("\t", 1)
+            mode, _, oid = meta.split()
+            if mode not in ("100644", "100755"):
+                raise ValueError("Acceptance inputs must be regular files")
+            self.blobs[name] = oid
+
+    def git(self, *args):
+        return subprocess.check_output(["git", "-C", self.repo, *args]).decode()
+
+    def suites(self):
+        result = {}
+        for file, oid in self.blobs.items():
+            if not file.endswith("/TEST_MAPPING"):
+                continue
+            suite = "scan-folders" if file == SCAN + "TEST_MAPPING" else file.split("/")[-2]
+            folder = SCAN if suite == "scan-folders" else ROOT + suite + "/"
+            if not ID.fullmatch(suite) or file != folder + "TEST_MAPPING":
+                raise ValueError("Invalid suite directory: " + file)
+            data = json.loads(self.git("cat-file", "blob", oid), object_pairs_hook=unique)
+            if not isinstance(data, dict) or data.keys() != {"paths", "presubmit"}:
+                raise ValueError("Expected paths and presubmit in " + file)
+            for key, values in data.items():
+                if (not isinstance(values, list) or not values or
+                        not all(isinstance(v, str) and v for v in values) or len(values) != len(set(values))):
+                    raise ValueError("Invalid or duplicate " + key + " in " + file)
+            if not all(ID.fullmatch(case) for case in data["presubmit"]):
+                raise ValueError("Invalid scenario name in " + file)
+            if not all(product(path) for path in data["paths"]):
+                raise ValueError("Expected shipped file paths in " + file)
+            if suite != "scan-folders" and folder + "build.sh" not in self.blobs:
+                raise ValueError("Missing " + folder + "build.sh")
+            result[suite] = data
+        return result
+
+
+def product(path):
+    return path in MANIFESTS or path.startswith(PRODUCT)
+
+
+def paths(rows, total):
+    # The API includes only the first 3000 files. Both sides of a rename count.
+    if not rows or len(rows) >= 3000 or len(rows) != total:
+        raise ValueError("Incomplete pull request file list")
+    return sorted({name for row in rows for name in (row["filename"], row.get("previous_filename")) if name})
+
+
+def plan(base, head, changed):
+    shipped = {path for path in changed if product(path)}
+    touched = set()
+    for name in changed:
+        if name.startswith(SCAN) or name in {"scripts/check_scan_folders.py", "scripts/test_check_scan_folders.py",
+                                            ".github/workflows/real-machine.yml"}:
+            touched.add("scan-folders")
+        if name.startswith(ROOT):
+            touched.add(name[len(ROOT):].split("/")[0])
+    policy = sorted(POLICY.intersection(changed))
+    if not shipped and not touched and not policy:
+        return None
+
+    old, new = base.suites(), head.suites()
+    for suite, previous in old.items():
+        if suite not in new or any(not set(v).issubset(new[suite][k]) for k, v in previous.items()):
+            raise ValueError("PR removes a required suite, path or scenario from " + suite)
+    unmatched = shipped.difference(*(data["paths"] for data in new.values()))
+    if unmatched:
+        raise ValueError("No TEST_MAPPING for " + ", ".join(sorted(unmatched)))
+    if touched.difference(new):
+        raise ValueError("Missing TEST_MAPPING in " + ", ".join(sorted(touched.difference(new))))
+    suites, added = {}, []
+    for suite, data in sorted(new.items()):
+        if suite in touched or shipped.intersection(data["paths"]):
+            suites[suite] = sorted(data["presubmit"])
+            known = old.get(suite, {}).get("presubmit", [])
+            added.extend(suite + "/" + case for case in suites[suite] if case not in known)
+    return dict(head=head.sha, files=sorted(shipped), policy=policy, suites=suites, added=added)
+
+
+def gh(*args):
+    return subprocess.check_output(["gh", "api", *args], text=True).strip()
+
+
+def request(repo, pr, expected):
+    url = f"repos/{repo}/pulls/{pr}"
+    data = json.loads(gh(url))
+    if data["head"]["sha"] != expected or data["state"] != "open":
+        raise ValueError("PR closed or head changed")
+    rows = gh("--paginate", url + "/files", "--jq", ".[] | {filename,previous_filename} | @json")
+    changed = paths([json.loads(row) for row in rows.split("\n") if row], data["changed_files"])
+    if gh(url, "--jq", ".head.sha") != expected:
+        raise ValueError("Head changed during file enumeration")
+    return data, changed
+
+
+def statuses(repo, head):
+    lines = gh("--paginate", f"repos/{repo}/commits/{head}/statuses", "--jq",
+               ".[] | {context,state,description,owner:.creator.id,id} | @json")
+    return [json.loads(line) for line in lines.split("\n") if line]
+
+
+def context(pr, stage):
+    return f"duo/acceptance/{pr}/{stage}"
+
+
+def latest(records, pr, stage):
+    # Never search past a newer pending, failed or unrelated author's attempt.
+    return next((s for s in records if s["context"].casefold() == context(pr, stage)), None)
+
+
+def expected(plan):
+    # The existing required real-machine workflow verifies the UI pilot's own
+    # event sequence and signature format. Require the same review for it.
+    return {s: cases for s, cases in plan["suites"].items() if s != "scan-folders"}
+
+
+def review_stamp(repo, pr, plan):
+    return "Reviewed " + digest([repo, pr, plan])
+
+
+def acceptance_stamp(repo, pr, plan, evidence):
+    return "Passed " + digest([repo, pr, plan, evidence])
+
+
+def validate(plan, evidence):
+    if not isinstance(evidence, dict) or evidence.keys() != {"head", "attempt", "results"}:
+        raise ValueError("Invalid acceptance evidence")
+    if evidence["head"] != plan["head"]:
+        raise ValueError("Stale acceptance evidence")
+    if type(evidence["attempt"]) is not int or evidence["attempt"] < 1:
+        raise ValueError("Invalid attempt")
+    results = evidence["results"]
+    required = expected(plan)
+    if not isinstance(results, dict) or results.keys() != required.keys():
+        raise ValueError("Require exactly these suites: " + ", ".join(required))
+    gaps = []
+    for suite, cases in required.items():
+        result = results[suite]
+        if not isinstance(result, dict) or result.keys() != {"artifact", *LANES}:
+            raise ValueError("Expected artifact, mac and vm for " + suite)
+        if not isinstance(result["artifact"], str) or not re.fullmatch("[0-9a-f]{64}", result["artifact"]):
+            raise ValueError("Invalid artifact for " + suite)
+        for lane in LANES:
+            observed = result[lane]
+            if not isinstance(observed, list) or not all(isinstance(c, str) for c in observed):
+                raise ValueError("Invalid observations for " + suite)
+            if len(set(observed)) != len(observed) or set(observed).difference(cases):
+                raise ValueError(f"Duplicate or unknown scenario on {lane} for {suite}")
+            missing = sorted(set(cases).difference(observed))
+            if missing:
+                gaps.append(f"{lane} {suite}: " + ", ".join(missing))
+    if gaps:
+        raise ValueError("Missing scenarios — " + " | ".join(gaps))
+
+
+def verify(plan, repo, pr, owner, records, body):
+    if plan is None:
+        return "No shipped paths or acceptance policy changes"
+    review = latest(records, pr, "review")
+    if not (owner and review and review["owner"] == owner and review["state"] == "success"
+            and review["description"] == review_stamp(repo, pr, plan)):
+        raise ValueError("Missing current independent acceptance review for " + digest(plan))
+    if not expected(plan):
+        return "Scope reviewed. Scan-folder UI results, where applicable, are required by real-machine."
+    lines = [line.strip() for line in body.splitlines() if line.strip().startswith("<!-- duo-acceptance-")]
+    if len(lines) != 1 or not lines[0].startswith(PREFIX) or not lines[0].endswith(" -->"):
+        raise ValueError("Expected one Mac and VM acceptance record")
+    evidence = json.loads(lines[0][len(PREFIX):-4], object_pairs_hook=unique)
+    validate(plan, evidence)
+    runs = [s for s in records if s["context"].casefold() == context(pr, "run")]
+    if (len(runs) < 2 or any(s["owner"] != owner for s in runs[:2]) or
+            runs[1]["state"] != "pending" or runs[1]["id"] != evidence["attempt"] or
+            runs[0]["state"] != "success" or runs[0]["description"] != acceptance_stamp(repo, pr, plan, evidence)):
+        raise ValueError("Unconfirmed Mac and VM results for this PR, build and attempt")
+    return f"Reviewed and verified {sum(map(len, expected(plan).values()))} scenarios each on Mac and VM"
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--pr", type=int, required=True)
+    parser.add_argument("--base", required=True)
+    parser.add_argument("--head", required=True)
+    args = parser.parse_args()
+    repo = os.environ["GITHUB_REPOSITORY"]
+    base, head = Tree("baseline", "HEAD"), Tree("candidate", "HEAD")
+    if base.sha != args.base or head.sha != args.head:
+        raise ValueError("Checkouts differ from the pull request")
+    data, files = request(repo, args.pr, args.head)
+    scope = plan(base, head, files)
+    print(json_text(scope))
+    history = statuses(repo, head.sha) if scope else []
+    print("PASS", verify(scope, repo, args.pr, data["base"]["repo"]["owner"]["id"], history, data.get("body") or ""))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except ValueError as error:
+        print("FAIL", str(error).replace("\n", " "))
+        sys.exit(1)

@@ -76,6 +76,17 @@ both the counterexample and the behavior that must keep working.
 - **Conditional update endpoints answer a "no update" sentinel for the current version.** A probe or test that only replays "I'm on the latest" proves nothing; it must go from an old version to a new one.
 - **Probe scripts must decode the body before concluding anything.** Servers can send gzip regardless of `Accept-Encoding`; `URLSession` decodes it and Python's `urllib` does not. "The page has no version string" drawn from compressed bytes is wrong.
 
+## Acceptance scope
+
+For [mapped behavior](scripts/acceptance.md), derive the required outcomes
+from the PR's intent and production changes before reading its plan. Identify
+the closest working path, a counterexample, and any cleanup, refresh or
+persistence obligations. For each outcome, find a real assertion in the
+drivers. Report a missing behavior or an assertion that still reports
+success when the behavior is absent. If no new scenario is needed, say
+which existing observation catches a regression. Never accept a duplicate
+count or the PR author's summary in place of the machine records.
+
 ## Records in the PR description
 
 - **A behaviour change needs a real-machine record in the PR description, and it must cover what the PR changed.** A PR touching `DuoUpdaterCore/Sources/`, `App/Sources/`, `App/Helper/`, `App/Shared/` or `CLI/Sources/` needs a dated `## Real-machine result (YYYY-MM-DD)` section with its results, or `Real-machine: not needed — <reason>` whose reason holds (refactor, test-only, internal plumbing); a missing record, one for another change, or an opt-out on a change users would see is blocking (`scripts/check_real_machine_record.py` checks only that one is there).

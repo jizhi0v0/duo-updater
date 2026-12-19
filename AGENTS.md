@@ -57,8 +57,12 @@ CI and the real-machine and local adversarial-review records remain required.
 - Use normal pushes and SHA-bound merges, respecting branch protection. Read
   the current head, checks and unresolved review threads before merging.
   Evidence for an older head never approves a newer one.
-- Require `test`, `real-machine` and `adversarial-review` to pass. Respect
-  drafts, explicit author holds and confirmed unresolved defects.
+- Require `test`, `real-machine`, `adversarial-review` and `acceptance-coverage`
+  to pass. Respect drafts, explicit author holds and confirmed unresolved defects.
+- Follow [the acceptance procedure](scripts/acceptance.md) for product changes.
+  Map every shipped path and add observations for new behavior. Check the
+  complete diff and local review packet before running tools on a signing
+  machine. Keep local transcripts private.
 - During a release, use `gh event listen` on the version-preparation or
   Sparkle appcast PR when its required checks are pending. Subscribe to
   `com.github.pull_request.check_suite.status.changed.v1`. After the listener

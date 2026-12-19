@@ -1,0 +1,118 @@
+# Acceptance for product changes
+
+Start with the outcome a person should see. Include the closest supported input
+that must keep working and an input that must be refused. Give each observation
+a stable name and check it where the result becomes visible or durable.
+
+## Add a feature
+
+1. Add the exact shipped paths to `scripts/acceptance/<suite>/TEST_MAPPING`.
+   Create a suite when the behavior has a different entry point. Add the
+   new scenarios to `presubmit` in the same PR. A module can own several
+   paths and one path can trigger several modules. Both sides of a rename
+   count. A new file needs an explicit mapping even on a release branch.
+2. Supply `build.sh` and a self-checking Release probe in that directory.
+   Show that the probe detects an old implementation or a deliberate
+   omission. Keep the ordinary unit and integration tests too.
+3. Review the changed behavior against the scenarios. A change within an
+   already mapped file always needs fresh independent review, even when
+   the same cases suffice. The reviewer must explain the actual observation
+   for every case and report missing behavior. Extra prose or a waiver
+   cannot replace any observations.
+4. Run the reviewed revision on both machines and attach its result to the PR.
+
+For example, pausing a scan folder while retaining its configuration might
+start with this plan. Also cover the settings and display paths that ship
+the behavior, and add the relevant persistence and refresh checks.
+
+```json
+{
+  "paths": ["App/Sources/Settings/ScanFolderPause.swift"],
+  "presubmit": ["pause-hides-tool", "resume-restores-tool", "other-folders-unchanged"]
+}
+```
+
+Use lowercase IDs with digits and hyphens, starting with a letter. IDs
+are local to a suite. Keep existing requirements. Removing a path, case
+or suite from the base needs a separately reviewed policy migration.
+[Scan folders](scan-folders/README.md) keeps its two GUI drivers
+and separate signed receipt protocol in the required `real-machine` job.
+The same coverage review covers those paths. For a mixed PR run both
+protocols and include both results.
+
+## Build and report observations
+
+The local runner exports the PR commit into a new directory for each suite.
+It calls `/bin/bash scripts/acceptance/<suite>/build.sh "$out"` from that
+directory. Use the project's normal `DUO_TEAM_ID` and place one signed
+Release executable named `Acceptance` or a signed `Acceptance.app` in
+the empty output directory. Keep intermediate files in the export.
+The same archive runs on the Mac and the VM. The runner checks the
+archive digest in the guest, verifies the signatures and launches the
+binary directly, without arguments, from the unpacked directory.
+
+Exercise production code with isolated data. After each successful assertion
+print one line such as `CASE pause-hides-tool`. Fail with a nonzero exit on
+errors, unexpected targets, failed assertions or incomplete cleanup. Never
+derive the observed list by echoing the mapping. Keep real data, credentials
+and system identifiers out of output. State the boundary exercised, such as
+a rendered component with an isolated data source, in the PR.
+A probe can establish only what it actually observes.
+
+## Local supervision
+
+Use a trusted checkout and inspect all source, scripts and dependencies
+before running a candidate on the signing Mac. Fetch the latest base
+and check out the exact PR head. Use the repository owner's authenticated
+`gh`, Python 3.10 or newer, Codex CLI, a physical Apple Silicon Mac,
+VMPal and a running macOS guest. Reserve any UI and application resources
+needed for testing. Keep the records outside the checkout.
+
+```sh
+work=$(mktemp -d)
+python3 scripts/acceptance.py plan --pr "$PR" --packet "$work/input"
+```
+
+Inspect the entire packet locally before sending it for independent review.
+It contains the title, diff, plan and applicable assertions. If sensitive
+material is present, stop and fix the disclosure in the PR. Run the following
+only with material authorized for review. The review runs in a fresh
+read-only Codex CLI session. It writes the detailed verdict next to the
+packet and publishes only the status and plan digest on GitHub.
+
+```sh
+python3 scripts/acceptance.py review --pr "$PR" --packet "$work/input"
+python3 scripts/acceptance.py run --pr "$PR" --vm "$VM" --record "$work/record"
+```
+
+Use `run` for the suites under `scripts/acceptance/`. For a policy-only
+change with no product suites, test both the failure and success paths and
+rerun `acceptance-coverage` after the scope review. For scan folders follow
+the linked instructions. Append the complete generated record to the dated
+real-machine results in the PR description. Editing the description reruns
+the check. Keep the local transcript private. Never mix attempts or reuse
+results after a push. A completed stage can be reused on its own revision.
+A failed stage may be retried. For an abandoned pending or already successful
+stage use a new commit to start over.
+
+## Enforcement and limits
+
+The [verifier](check_acceptance_coverage.py) computes the plan
+from GitHub's file list, the base minimum and the head's committed manifests.
+The product roots include shipped Swift, app resources, Linux CLI code and
+the build manifests listed there. The gate checks the repository, PR, head,
+scope review, attempt, archive digests and the individual results on each
+machine. An owner's commit status commits to the exact result digest after
+the local runner finishes. No signing credential or review transcript goes
+to Actions. The existing written, risk and build checks still apply.
+Changes outside the covered paths, including pure nightly data, need no
+additional acceptance record.
+
+CI can detect an unmapped file and a missing observation. It cannot infer
+every requirement from a diff or tell whether a driver really tested its
+claim. The independent reviewer and maintainers must check the assertions,
+especially for new behavior in old files. This workflow trusts the repository
+owner, the reviewed local tools and the workflow itself. An owner can post
+statuses and a change to the workflow can change the check. The local
+review and probes run only under supervision, never from an untrusted
+pull-request event.

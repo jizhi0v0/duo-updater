@@ -1,0 +1,58 @@
+# Only inspect git objects and public review and acceptance records. Never
+# execute the PR's probes, or send a pull request to a signing Mac from CI.
+name: Acceptance coverage
+run-name: "Acceptance coverage for PR #${{ github.event.pull_request.number }}"
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: read
+
+concurrency:
+  group: acceptance-coverage-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  acceptance-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read the verifier and minimum suites from the base commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: baseline
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            scripts/check_acceptance_coverage.py
+            scripts/acceptance/
+            scripts/scan-folders/TEST_MAPPING
+      - name: Read the proposed suites at the actual PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            scripts/check_acceptance_coverage.py
+            scripts/acceptance/
+            scripts/scan-folders/TEST_MAPPING
+      - name: Require mapped paths, independent scope review and both execution records
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          verifier=baseline/scripts/check_acceptance_coverage.py
+          # The introducing PR runs before the base has this verifier.
+          if ! git -C baseline cat-file -e HEAD:scripts/check_acceptance_coverage.py; then
+            verifier=candidate/scripts/check_acceptance_coverage.py
+          fi
+          python3 -I "$verifier" --pr "$PR" --base "$BASE" --head "$HEAD_SHA"

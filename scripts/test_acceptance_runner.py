@@ -267,6 +267,26 @@ class Commands(unittest.TestCase):
         self.assertEqual([s["state"] for s in self.status], ["success", "pending", "success"])
         self.assertIn("verified", gate.verify(self.scope, local.REPO, self.pr, 1, self.status, path.read_text()))
 
+    def test_revision_or_state_change_after_observation_removes_the_record(self):
+        path = self.work / "record"
+        original = self.data
+        for change in [dict(head={"sha": "d" * 40}), dict(base={"sha": "e" * 40}),
+                       dict(body="## Intent\nDifferent goal"), dict(title="Other"), dict(state="closed")]:
+            self.data = original
+            self.status.clear()
+            self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+
+            def finish(plan, vm, attempt):
+                self.data = dict(original, **change)
+                return dict(head=self.head, attempt=attempt,
+                            results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
+
+            with self.subTest(change=change), patch.object(local, "exercise", side_effect=finish), \
+                    self.assertRaisesRegex(ValueError, "comparison changed"):
+                self.command("run", "--vm", "guest", "--record", str(path))
+            self.assertFalse(path.exists())
+            self.assertEqual([s["state"] for s in self.status], ["failure", "pending", "success"])
+
     def test_unreachable_status_api_keeps_local_results_without_certifying_them(self):
         self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
         post = self.post
@@ -311,7 +331,7 @@ class PairedProbes(unittest.TestCase):
         self.observed = self.work / "executed"
         self.calls = []
         self.fail = ""
-        self.guest = "/private/tmp/DuoProbe.12345678"
+        self.guest = "/private/tmp/DuoProbe." + "a" * 32
         self.vm_flag = "1"
         self.real_run = subprocess.run
 
@@ -359,10 +379,10 @@ class PairedProbes(unittest.TestCase):
                                  text=True, check=True).stdout.strip()
         self.assertEqual(command[2:4], ("exec", "guest"))
         script = command[-1]
-        if "mktemp" in script:
+        if "mkdir" in script:
             # Exercise the actual guest identity test with a controlled sysctl.
             prelude = ('sysctl() { test "$2" = kern.hv_vmm_present && echo ' + self.vm_flag + '; }\n'
-                       'mktemp() { echo ' + self.guest + '; }\n')
+                       'mkdir() { test "$3" = ' + self.guest + ' && echo "unexpected banner"; }\n')
             return self.real_run(["/bin/bash", "-euo", "pipefail", "-c", prelude + script],
                                  capture_output=True, text=True, check=True).stdout.strip()
         self.step("vm")
@@ -378,7 +398,8 @@ class PairedProbes(unittest.TestCase):
                              cwd=self.work, env=env).stdout.strip()
 
     def pair(self):
-        with patch.object(subprocess, "run", side_effect=self.platform), patch.object(local, "output", self.execute):
+        with patch("secrets.token_hex", return_value="a" * 32), \
+                patch.object(subprocess, "run", side_effect=self.platform), patch.object(local, "output", self.execute):
             return local.run_pair(self.folder, "guest", self.work)
 
     def test_two_verified_copies_and_distinct_observations(self):
@@ -386,6 +407,21 @@ class PairedProbes(unittest.TestCase):
         self.assertTrue(self.observed.exists())
         self.assertFalse(self.transfer.exists())
         self.assertEqual(self.calls, ["signature", "team", "signature", "team", "mac", "copy", "vm", "cleanup"])
+
+    def test_only_matching_observations_on_both_machines_fulfil_a_plan(self):
+        plan = dict(head="a" * 40, suites={"example": ["visible", "hidden"]})
+        for omit in (None, "host", "guest"):
+            self.binary.write_text('#!/bin/bash\nset -eu\ntest -x "$0"\necho "CASE visible"\n'
+                                   'lane=host\nif [[ "$PWD" == */probe ]]; then lane=guest; test -f .verified; fi\n'
+                                   f'if [[ "$lane" != "{omit}" ]]; then echo "CASE hidden"; fi\n')
+            result = dict(head=plan["head"], attempt=7, results={"example": self.pair()})
+            if omit:
+                lane = "mac" if omit == "host" else "vm"
+                with self.assertRaisesRegex(ValueError, lane + " example: hidden"):
+                    gate.validate(plan, result)
+            else:
+                gate.validate(plan, result)
+            self.assertFalse(self.transfer.exists())
 
     def test_wrong_guest_identity_stops_before_transfer(self):
         self.vm_flag = "0"

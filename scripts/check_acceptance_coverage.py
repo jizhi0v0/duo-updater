@@ -5,15 +5,16 @@ import argparse
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 
 PRODUCT = ("App/Sources/", "App/Shared/", "App/Helper/", "App/Resources/", "App/LinuxCLI/",
-           "CLI/Sources/", "DuoUpdaterCore/Sources/", "LinuxCLI/src/")
+           "CLI/Sources/", "DuoUpdaterCore/Sources/")
 MANIFESTS = {"App/Info.plist", "App/project.yml", "App/Package.resolved", "CLI/Package.swift",
-             "CLI/Package.resolved", "DuoUpdaterCore/Package.swift", "DuoUpdaterCore/Package.resolved",
-             "LinuxCLI/Cargo.toml", "LinuxCLI/Cargo.lock", "LinuxCLI/build.rs"}
+             "CLI/Package.resolved", "DuoUpdaterCore/Package.swift", "DuoUpdaterCore/Package.resolved"}
 VERSIONED_MANIFEST = re.compile(r"(?:CLI|DuoUpdaterCore)/Package@swift-[0-9]+(?:\.[0-9]+){0,2}\.swift")
 ROOT = "scripts/acceptance/"
 SCAN = "scripts/scan-folders/"
@@ -97,6 +98,9 @@ class Tree:
 
 
 def product(path):
+    # Cargo supports additional targets and assets embedded outside src/.
+    if path.startswith("LinuxCLI/"):
+        return not path.startswith("LinuxCLI/tests/") and path not in {"LinuxCLI/.gitignore", "LinuxCLI/README.md"}
     return path in MANIFESTS or path.startswith(PRODUCT) or bool(VERSIONED_MANIFEST.fullmatch(path))
 
 
@@ -254,6 +258,11 @@ def verify(plan, repo, pr, owner, records, body):
     if not (owner and review and review["owner"] == owner and review["state"] == "success"
             and review["description"] == review_stamp(repo, pr, plan)):
         raise ValueError("Missing current independent acceptance review for " + digest(plan))
+    if plan["files"]:
+        # Load the PR base's prose parser explicitly under isolated Python.
+        record = runpy.run_path(str(Path(__file__).with_name("check_real_machine_record.py")))
+        if not any(dated and results for _, dated, results, _ in record["record_sections"](body)):
+            raise ValueError("A product change needs a dated real-machine result")
     if not expected(plan):
         return "Scope reviewed. Scan-folder UI results, where applicable, are required by real-machine."
     lines = [line.strip() for line in body.splitlines() if line.strip().startswith("<!-- duo-acceptance-")]

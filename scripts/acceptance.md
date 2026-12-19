@@ -15,7 +15,10 @@ a stable name and check it where the result becomes visible or durable.
    count. A new file needs an explicit mapping even on a release branch.
 2. Supply `build.sh` and a self-checking Release probe in that directory.
    Show that the probe detects an old implementation or a deliberate
-   omission. Keep the ordinary unit and integration tests too.
+   omission. Keep the actual assertions and test inputs under the suite
+   directory so that changing a helper also triggers review and execution.
+   A driver delegating assertions to an external file cannot be approved.
+   Keep the ordinary unit and integration tests too.
 3. Review the changed behavior against the scenarios. A change within an
    already mapped file always needs fresh independent review, even when
    the same cases suffice. The reviewer must explain the actual observation
@@ -121,16 +124,20 @@ status for the same attempt. A file alone cannot authorize a merge.
 
 To check the reviewer itself, run
 `python3 scripts/test_check_acceptance_coverage.py Coverage.live_feature_review`
-locally with Swift and Codex CLI. This opt-in test builds a synthetic
-feature twice. Both probes pass their own assertions. The independent
-review must reject the first probe for ignoring pause and resume and
-approve the second with the additional checks. It publishes no status.
+locally with Swift and Codex CLI. This opt-in test builds four synthetic
+probes that all pass their own assertions. The independent review must
+reject missing pause and resume cases, a probe that drops an assertion
+and one that runs a copy. It must approve the complete production checks.
+The test publishes no status.
 
 
 The [verifier](check_acceptance_coverage.py) computes the plan
 from GitHub's file list, the base minimum and the head's committed manifests.
 The product roots include shipped Swift, app resources, Linux CLI code and
-the build manifests listed there. The gate checks the repository, PR, base,
+the build manifests listed there. Cargo inputs include assets outside
+the source directory. When introducing a new product root, update the
+base path rules first. The verifier does not infer dependencies from
+build programs. The gate checks the repository, PR, base,
 head, intent, scope review, attempt, archive digests and the results on each
 machine. An owner's commit status commits to the exact result digest after
 the local runner finishes. No signing credential or review transcript goes

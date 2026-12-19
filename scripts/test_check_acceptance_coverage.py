@@ -24,6 +24,7 @@ NEW = "App/Sources/Settings/ScanFolderPause.swift"
 STRINGS = "App/Resources/Localizable.xcstrings"
 SUITE = "scripts/acceptance/pausing/"
 SCAN = "scripts/scan-folders/"
+DATED = "## Real-machine result (2026-12-19)\n- Verified the fixture on a Mac and a VM.\n"
 REPO = pilot.REPO
 PR = pilot.PR
 
@@ -75,6 +76,25 @@ class Coverage(unittest.TestCase):
         self.write(STRINGS, "changed")
         with self.assertRaisesRegex(ValueError, "Localizable"):
             self.plan()
+
+    def test_cargo_data_embedded_in_the_program_counts_as_a_shipped_input(self):
+        self.write("LinuxCLI/src/main.rs", 'const DATA: &[u8] = include_bytes!("../data/defaults.bin");')
+        self.write("LinuxCLI/data/defaults.bin", "original")
+        self.base = self.commit()
+        self.write("LinuxCLI/tests/fixtures/update.bin", "test only")
+        self.write("LinuxCLI/README.md", "guide")
+        self.assertIsNone(self.plan())
+        self.write("LinuxCLI/data/defaults.bin", "changed")
+        with self.assertRaisesRegex(ValueError, "No TEST_MAPPING"):
+            self.plan()
+
+    def test_invalid_registration_cannot_produce_a_plan(self):
+        for paths, cases in [([NEW], ["pause", "pause"]), ([], ["pause"]), ([NEW], []),
+                             ([NEW], ["-invalid"]), (["docs/Usage.md"], ["pause"]),
+                             ([NEW, NEW], ["pause"])]:
+            self.register(paths, cases)
+            with self.subTest(paths=paths, cases=cases), self.assertRaises(ValueError):
+                self.plan()
 
     def test_each_product_root_requires_a_mapping_and_selects_its_suite(self):
         files = ["App/Sources/Popover.swift", "App/Shared/Paths.swift", "App/Helper/Service.swift",
@@ -234,19 +254,42 @@ class Coverage(unittest.TestCase):
 
     def live_feature_review(self):
         """Explicit local test only. Sends synthetic input to the actual independent reviewer."""
-        for complete, plan, packet in self.feature_packets():
+        def check(plan, packet, valid):
             with tempfile.TemporaryDirectory() as out:
                 subprocess.run(["/bin/bash", SUITE + "build.sh", out], cwd=self.root, check=True)
                 log = subprocess.check_output([Path(out) / "Acceptance"], text=True)
                 self.assertEqual(local.observations(log), plan["suites"]["pausing"])
                 result = Path(out) / "decision.json"
-                if complete:
+                if valid:
                     local.review(plan, packet, result)
                 else:
                     with self.assertRaisesRegex(ValueError, "did not approve"):
                         local.review(plan, packet, result)
                     gaps = json.loads(result.read_text())["gaps"]
-                    self.assertRegex(" ".join(gaps).lower(), "paus|resum")
+                    self.assertTrue(gaps)
+                    return " ".join(gaps).lower()
+
+        for complete, plan, packet in self.feature_packets():
+            gaps = check(plan, packet, complete)
+            if not complete:
+                self.assertRegex(gaps, "paus|resum")
+
+        # Mutations of the reviewed positive control. All still print the full
+        # transcript. The first drops an assertion. The second tests a copy.
+        self.base = plan["head"]
+        main = SUITE + "main.swift"
+        probe = (self.root / main).read_text()
+        build = (self.root / SUITE / "build.sh").read_text()
+        goal = "Keep verifying pause and resume on Folder, preserving its path and rejecting empty paths."
+        for substitute in (False, True):
+            if substitute:
+                self.write(main, (self.root / NEW).read_text() + "\n" + probe)
+                self.write(SUITE + "build.sh", build.replace(NEW, ""))
+            else:
+                self.write(main, probe.replace("precondition(!folder.visible && folder.path == \"A\" && !invalid.visible)", ""))
+            p = self.plan()
+            text = local.packet(goal, p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
+            check(p, text, False)
 
     def test_retargeting_can_expose_more_changes_in_the_same_file(self):
         self.write(PICKER, "change on feature branch")
@@ -329,6 +372,7 @@ class Coverage(unittest.TestCase):
         self.write(SUITE + "build.sh", 'cat ' + NEW + ' > "$1/Acceptance"')
         p = self.plan()
         self.write(NEW, "worktree")
+        self.git("rm", "--cached", NEW)
         cases = ["pause", "resume"]
 
         def observe(folder, vm, work):
@@ -393,12 +437,14 @@ class Coverage(unittest.TestCase):
         for name, modifier in [(NEW, "export-subst"), (SUITE + "build.sh", "export-ignore")]:
             self.write(".gitattributes", name + " " + modifier + "\n")
             p = self.plan()
+            self.git("update-index", "--assume-unchanged", name)
             with self.subTest(name=name), patch.object(local, "GIT", ["git", "-C", self.root]), \
                     patch.dict(os.environ, DUO_TEAM_ID="fixture"), patch.object(local, "output", return_value="0"), \
                     patch.object(local, "run_pair") as pair, patch("builtins.print"), \
                     self.assertRaisesRegex(ValueError, "export"):
                 local.exercise(p, "guest", 1)
             pair.assert_not_called()
+            self.git("update-index", "--no-assume-unchanged", name)
 
     def test_multiple_suites_owning_a_shared_path_all_run(self):
         self.register([STRINGS])
@@ -436,7 +482,7 @@ class Coverage(unittest.TestCase):
         success = dict(pending, state="success", id=3, description=gate.acceptance_stamp(REPO, PR, p, record))
 
         def check():
-            body = gate.PREFIX + gate.json_text(record) + " -->"
+            body = DATED + gate.PREFIX + gate.json_text(record) + " -->"
             return gate.verify(p, REPO, PR, 1, [success, pending, review], body)
 
         self.assertIn("4 scenarios each", check())
@@ -538,7 +584,7 @@ class Coverage(unittest.TestCase):
         self.assertIn("pause-folder", scope["suites"]["scan-folders"])
         status = dict(context=gate.context(PR, "review"), state="success", owner=1, id=4,
                       description=gate.review_stamp(REPO, PR, scope))
-        self.assertIn("Scope reviewed", gate.verify(scope, REPO, PR, 1, [status], ""))
+        self.assertIn("Scope reviewed", gate.verify(scope, REPO, PR, 1, [status], DATED))
         signer = pilot.ScanFoldersTests()
         signer.setUpClass()
         signed = signer.lane("mac", sha=head) + signer.lane("vm", sha=head)
@@ -577,12 +623,34 @@ class Coverage(unittest.TestCase):
         for omitted in ("mac", "vm", None):
             body = "".join(receipts for lane, receipts in signed.items() if lane != omitted)
             data = dict(head=dict(sha=head), base={"repo": {"owner": {"id": 1}}}, changed_files=1, body=body)
-            self.assertIn("Scope reviewed", gate.verify(scope, REPO, PR, 1, [status], body))
+            self.assertIn("Scope reviewed", gate.verify(scope, REPO, PR, 1, [status], DATED + body))
             with patch.object(scan, "gh", side_effect=api):
                 passed, reason = scan.check(REPO, PR, head)
             self.assertEqual(passed, omitted is None, reason)
             if omitted:
                 self.assertIn(omitted + ":", reason)
+
+    def test_pilot_policy_changes_alone_require_every_signed_receipt(self):
+        self.write(SCAN + "TEST_MAPPING", scan.MAPPING.read_text())
+        self.base = self.commit()
+        signed = pilot.ScanFoldersTests()
+        signed.setUpClass()
+        for file in sorted(scan.GATE_PATHS):
+            self.write(file, "policy update")
+            p = self.plan()
+            head = p["head"]
+            self.assertEqual(p["suites"], {"scan-folders": sorted(scan.plan()[1])})
+            receipts = {lane: signed.lane(lane, sha=head) for lane in scan.LANES}
+            statuses = "\n".join(map(json.dumps, signed.statuses()))
+            for omit in [*scan.LANES, None]:
+                body = "".join(lines for lane, lines in receipts.items() if lane != omit)
+                data = dict(head=dict(sha=head), base={"repo": {"owner": {"id": 1}}}, changed_files=1, body=body)
+                with patch.object(scan, "gh", side_effect=[json.dumps(data), json.dumps([file, None]), head, statuses]):
+                    passed, reason = scan.check(REPO, PR, head)
+                self.assertEqual(passed, omit is None, (file, reason))
+                if omit:
+                    self.assertIn(omit + ":", reason)
+            self.base = head
 
     def test_stale_base_checkout_cannot_review_a_retargeted_pr(self):
         self.write(PICKER, "pause")
@@ -602,10 +670,17 @@ class Coverage(unittest.TestCase):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/acceptance-coverage.yml"
         step = textwrap.dedent(workflow.read_text().split("        run: |\n", 1)[1])
         script = "scripts/check_acceptance_coverage.py"
+        prose = "scripts/check_real_machine_record.py"
+        self.assertEqual(workflow.read_text().count(prose), 2)
+        self.write(prose, Path(gate.__file__).with_name("check_real_machine_record.py").read_text())
+        self.base = self.commit()
         self.write(script, Path(gate.__file__).read_text())
         bootstrap = self.commit()
         self.write(script, "raise SystemExit('Do not execute the proposed verifier')")
         proposed = self.commit()
+        self.git("checkout", "--detach", "-q", bootstrap)
+        self.write(PICKER, "updated picker")
+        product = self.commit()
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             (work / "python3").symlink_to(sys.executable)
@@ -615,23 +690,28 @@ class Coverage(unittest.TestCase):
             api.chmod(0o700)
             for folder in ("baseline", "candidate"):
                 self.git("worktree", "add", "-q", "--detach", str(work / folder), self.base)
-            for base, head in [(self.base, bootstrap), (bootstrap, proposed)]:
+            for base, head in [(self.base, bootstrap), (bootstrap, proposed), (bootstrap, product)]:
                 for folder, commit in [("baseline", base), ("candidate", head)]:
                     self.git("-C", str(work / folder), "checkout", "-q", "--detach", commit)
                 data = dict(title="Policy", state="open", changed_files=1, body="## Intent\nReview the protocol.",
                             head={"sha": head}, base={"sha": base, "repo": {"owner": {"id": 1}}})
-                plan = gate.plan(gate.Tree(self.root, base), gate.Tree(self.root, head), [script])
+                path = PICKER if head == product else script
+                plan = gate.plan(gate.Tree(self.root, base), gate.Tree(self.root, head), [path])
                 plan.update(gate.revision(data))
                 status = dict(context=gate.context(PR, "review"), state="success", owner=1, id=1,
                               description=gate.review_stamp(REPO, PR, plan))
                 env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], GITHUB_REPOSITORY=REPO,
                            PR=str(PR), BASE=base, HEAD_SHA=head, DATA=json.dumps(data),
-                           ROW=json.dumps(dict(filename=script)), STATUS=json.dumps(status))
+                           ROW=json.dumps(dict(filename=path)), STATUS=json.dumps(status))
 
                 def run(**overrides):
                     return subprocess.run(["/bin/bash", "-ec", step], cwd=work, env=dict(env, **overrides),
                                           text=True, capture_output=True)
 
+                if head == product:
+                    self.assertIn("dated real-machine result", run().stdout)
+                    data["body"] += "\n" + DATED
+                    env["DATA"] = json.dumps(data)
                 result = run()
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
                 self.assertIn("PASS Scope reviewed", result.stdout)
@@ -783,10 +863,22 @@ class Records(unittest.TestCase):
     def check(self, records=None, body=None):
         line = gate.PREFIX + gate.json_text(self.evidence) + " -->"
         return gate.verify(self.plan, REPO, PR, 1, self.records if records is None else records,
-                           line if body is None else body)
+                           DATED + line if body is None else body)
 
     def test_signed_in_owner_confirms_full_result(self):
         self.assertIn("2 scenarios each", self.check())
+
+    def test_a_correct_record_still_requires_a_dated_result_for_product_changes(self):
+        line = gate.PREFIX + gate.json_text(self.evidence) + " -->"
+        for path in [STRINGS, "App/project.yml"]:
+            self.plan["files"] = [path]
+            self.review["description"] = gate.review_stamp(REPO, PR, self.plan)
+            self.end["description"] = gate.acceptance_stamp(REPO, PR, self.plan, self.evidence)
+            for intro in ["", "Real-machine: not needed — release\n", "## Real-machine result\n- Passed\n",
+                          "## Real-machine result (2026-02-30)\n- Passed\n", "## Real-machine result (2026-02-28)\n"]:
+                with self.subTest(path=path, intro=intro), self.assertRaisesRegex(ValueError, "dated"):
+                    self.check(body=intro + line)
+            self.assertIn("2 scenarios each", self.check())
 
     def test_mixed_change_still_needs_both_protocols(self):
         _, cases = scan.plan()
@@ -802,7 +894,7 @@ class Records(unittest.TestCase):
             self.assertEqual(scan.check(REPO, PR, self.plan["head"]), (False, scan.MISSING))
         signed = pilot.ScanFoldersTests()
         signed.setUpClass()
-        both = body + "\n" + signed.lane("mac", sha=self.plan["head"]) + signed.lane("vm", sha=self.plan["head"])
+        both = DATED + body + "\n" + signed.lane("mac", sha=self.plan["head"]) + signed.lane("vm", sha=self.plan["head"])
         data["body"] = both
         statuses = "\n".join(map(json.dumps, signed.statuses()))
         with patch.object(scan, "gh", side_effect=[json.dumps(data), files, self.plan["head"], statuses]):
@@ -836,6 +928,9 @@ class Records(unittest.TestCase):
             self.check()
 
     def test_no_previous_attempt_or_different_artifact(self):
+        for wrong in [dict(id=12), dict(owner=2), dict(state="failure")]:
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "Unconfirmed"):
+                self.check([self.end, dict(self.start, **wrong), self.review])
         for record in [dict(self.start, id=22), dict(self.end, state="failure"),
                        dict(self.end, state="pending"), dict(self.end, owner=2)]:
             with self.assertRaisesRegex(ValueError, "Unconfirmed"):
@@ -852,7 +947,7 @@ class Records(unittest.TestCase):
         for body in ("Tests passed", "Real-machine: not needed — release", line + "\n" + line,
                      line.replace('{"attempt":', '{"attempt":10,"attempt":')):
             with self.assertRaises(ValueError):
-                self.check(body=body)
+                self.check(body=DATED + body)
 
 
 class Supervisor(unittest.TestCase):
@@ -885,7 +980,7 @@ class Supervisor(unittest.TestCase):
                 with self.subTest(lane=lane, reported=reported), self.assertRaises(ValueError):
                     gate.validate(self.plan, dict(head=self.plan["head"], attempt=1, results={"pausing": run}))
 
-    def test_changed_head_or_interrupted_driver_never_reaches_success(self):
+    def test_changed_base_or_interrupted_driver_never_reaches_success(self):
         for interrupt in (True, False):
             with patch.object(local, "publish", return_value=7) as publish, \
                     patch.object(gate, "statuses", return_value=[dict(context=gate.context(PR, "run"), id=7, state="pending")]), \

@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import secrets
 import shlex
 import subprocess
 import sys
@@ -53,9 +54,12 @@ def packet(goal, plan, base, head):
         "when the old or wrong resource is used. Reject an unverifiable visual change. "
         "For writes include failure and cleanup. Reject an untested change, a missing scenario, a "
         "weakened assertion, a case printed without an observation, or a probe that tests a substitute "
-        "implementation. If existing cases suffice, explain why. For policy changes, trace each "
-        "acceptance and refusal decision to success and failure fixtures. For every gap, identify "
-        "the changed behavior, a concrete input and the unverified observable consequence. "
+        "implementation. Reject assertions delegated to files outside the supplied suites. "
+        "If existing cases suffice, explain why. For policy changes, trace each decision that "
+        "affects acceptance or refusal to success and failure fixtures. Evaluate the fixtures "
+        "together across the stated trust boundaries. For each gap identify the changed behavior, "
+        "a supported input, and its unverified observable consequence. Distinguish a missing "
+        "outcome from an equivalent internal branch or a proposed extension of the contract. "
         "This is scope review, not proof that any probe has run.",
         "Give the exact PR head. Report gaps explicitly. Approve only if none remain. List every "
         "required suite/scenario pair once as suite/id, describing the actual assertion for each.",
@@ -93,7 +97,8 @@ def packet(goal, plan, base, head):
             sources.add(path)
         name = checks.get(path) or Path(path).stem.removeprefix("test_").removeprefix("check_")
         if name == "acceptance_coverage":
-            sources.update(["scripts/acceptance.py", "scripts/test_acceptance_runner.py"])
+            sources.update(["scripts/acceptance.py", "scripts/test_acceptance_runner.py",
+                            "scripts/check_real_machine_record.py"])
         sources.update(["scripts/check_" + name + ".py", "scripts/test_check_" + name + ".py"])
     # A hunk is insufficient to judge assertions outside the changed lines.
     added = set(head.git("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", comparison).split("\0"))
@@ -194,9 +199,9 @@ def run_pair(folder, vm, work):
 
     vp = [VMPAL, "--cli"]
     guest = vp + ["exec", vm, "--", "/bin/bash", "-euo", "pipefail", "-c"]
-    temp = output(*guest, 'test "$(sysctl -n kern.hv_vmm_present)" = 1; mktemp -d /private/tmp/DuoProbe.XXXXXXXX')
-    if not re.fullmatch(r"/private/tmp/DuoProbe\.[A-Za-z0-9]{8}", temp):
-        raise ValueError("Invalid VM scratch directory")
+    # Choose the path before creation. Never derive a cleanup command from guest output.
+    temp = "/private/tmp/DuoProbe." + secrets.token_hex(16)
+    output(*guest, 'test "$(sysctl -n kern.hv_vmm_present)" = 1; mkdir -m 700 ' + temp)
     try:
         subprocess.run(vp + ["cp", archive, f"{vm}:{temp}/probe.zip"], check=True, timeout=180)
         remote = output(*guest, f"""cd {temp}
@@ -226,9 +231,12 @@ def exercise(plan, vm, attempt):
             snapshot = work / "source.tar"
             subprocess.run([*GIT, "archive", "-o", snapshot, plan["head"]], check=True)
             subprocess.run(["tar", "-xf", snapshot, "-C", root], check=True)
+            # Compare against the commit even in a sparse or partially staged checkout.
+            index = dict(os.environ, GIT_INDEX_FILE=str(work / "index"))
+            subprocess.run([*GIT, "read-tree", "--no-sparse-checkout", plan["head"]], env=index, check=True)
             # Git attributes can omit files or substitute text in an archive.
             if subprocess.check_output([*GIT, "--work-tree", root, "diff", "--no-ext-diff",
-                                        "--no-textconv", "--name-only", "-z", plan["head"], "--"]):
+                                        "--no-textconv", "--name-only", "-z", plan["head"], "--"], env=index):
                 raise ValueError("The exported sources differ from the reviewed commit")
             script = root / gate.ROOT / suite / "build.sh"
             subprocess.run(["/bin/bash", script, products], cwd=root, check=True, timeout=1800)

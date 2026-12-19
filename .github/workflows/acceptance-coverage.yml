@@ -30,6 +30,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             scripts/check_acceptance_coverage.py
+            scripts/check_real_machine_record.py
             scripts/acceptance/
             scripts/scan-folders/TEST_MAPPING
       - name: Read the proposed suites at the actual PR head
@@ -41,6 +42,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             scripts/check_acceptance_coverage.py
+            scripts/check_real_machine_record.py
             scripts/acceptance/
             scripts/scan-folders/TEST_MAPPING
       - name: Require mapped paths, independent scope review and both execution records

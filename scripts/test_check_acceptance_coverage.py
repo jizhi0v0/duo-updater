@@ -609,8 +609,16 @@ class Coverage(unittest.TestCase):
 
     def test_shared_case_ids_still_require_separate_executions_and_results(self):
         self.register([STRINGS], ["empty", "refresh"])
-        self.write(SUITE + "build.sh", 'echo pausing > "$1/Acceptance"')
-        self.write("scripts/acceptance/copy/build.sh", 'echo copy > "$1/Acceptance"')
+        # Both suites produce the same intermediate and product filenames.
+        # Neither can start with outputs inherited from the previous build.
+        for suite in ("pausing", "copy"):
+            self.write(f"scripts/acceptance/{suite}/build.sh", f"""set -eu
+test -z "$(ls -A "$1")"
+test "$(cat {STRINGS})" = 'shared language file'
+mkdir Generated
+echo {suite} > Generated/name
+cp Generated/name "$1/Acceptance"
+""")
         self.write("scripts/acceptance/copy/TEST_MAPPING", self.mapping([STRINGS], ["empty", "single"]))
         self.base = self.commit()
         self.write(STRINGS, "shared language file")
@@ -708,6 +716,18 @@ class Coverage(unittest.TestCase):
         for inline in ("```example`", "    ```", "\t~~~"):
             with self.assertRaisesRegex(ValueError, "Intent"):
                 gate.intent(dict(data, body="## Intent\nGoal\n" + inline + "\n## Intent\nDuplicate"))
+
+    def test_equivalent_intent_headings_cannot_introduce_an_unreviewed_goal(self):
+        for heading in ("## Intent ##", "##\tIntent", "   ##  Intent #  ", "##   Intent", "## Intent\t##"):
+            with self.subTest(heading=heading):
+                extra = heading + "\nAlso restore selection."
+                self.assertEqual(gate.intent(dict(title="Goal", body=extra)),
+                                 gate.intent(dict(title="Goal", body="## Intent\nAlso restore selection.")))
+                with self.assertRaisesRegex(ValueError, "Intent"):
+                    gate.intent(dict(title="Goal", body="## Intent\nKeep path.\n## Checks\nPassed\n" + extra))
+        for text in ("## Intent#", "    ## Intent", "##\u00a0Intent"):
+            with self.assertRaisesRegex(ValueError, "Intent"):
+                gate.intent(dict(title="Invalid", body=text + "\nKeep path."))
 
     def test_coverage_requires_an_outcome_when_a_review_is_needed(self):
         data = {"title": "Pause folders", "head": {"sha": "a"}, "base": {"ref": "main", "sha": "b"}}
@@ -995,6 +1015,18 @@ class Coverage(unittest.TestCase):
         packet = local.packet("test both", p, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
         for path in checks:
             self.assertIn("implementation of " + path, packet)
+
+    def test_shared_parser_review_includes_the_existing_intent_and_receipt_fixtures(self):
+        for name in ("real_machine_record", "acceptance_coverage"):
+            self.write("scripts/check_" + name + ".py", name + " implementation")
+            self.write("scripts/test_check_" + name + ".py", name + " acceptance checks")
+        self.base = self.commit()
+        self.write("scripts/check_real_machine_record.py", "new receipt placement behavior")
+        p = self.plan()
+        packet = local.packet("test both", p, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
+        for text in ("acceptance_coverage implementation", "acceptance_coverage acceptance checks",
+                     "real_machine_record acceptance checks", "new receipt placement behavior"):
+            self.assertIn(text, packet)
 
     def test_review_of_signature_policy_sees_unchanged_checks(self):
         path = "scripts/verify-signature.sh"

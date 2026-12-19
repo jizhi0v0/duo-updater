@@ -1,9 +1,13 @@
 # Acceptance for product changes
 
 For changes needing a coverage review, describe the outcome a person should
-see in the PR title and one `## Intent` section before the next heading.
-Include the closest supported input
-that must keep working and an input that must be refused. Give each observation
+see in the PR title and one `## Intent` section. Use a plain level-two
+heading at the top level. Put all requirements before the next heading
+that starts with one to six `#` marks. The verifier reads these headings
+and fenced examples directly from the source. Keep goals out of lists of
+headings, HTML blocks and other formatting that requires a Markdown renderer.
+Include the closest supported input that must keep working and an input
+that must be refused. Give each observation
 a stable name and check it where the result becomes visible or durable.
 
 ## Add a feature

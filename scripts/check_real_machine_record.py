@@ -71,7 +71,7 @@ COVERED = (
     "CLI/Sources/",
 )
 
-HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+HEADING = re.compile(r"^ {0,3}(#{1,6})(?=[ \t]|$)[ \t]*(.*?)(?:[ \t]+#+)?[ \t]*$")
 RECORD_HEADING = re.compile(r"real[- ]machine|真机", re.IGNORECASE)
 # The wording this repository's descriptions use for a run nobody did yet:
 # "Real machine: pending (main session)", 真机：待主会话, #1588's "Not done here

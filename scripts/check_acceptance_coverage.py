@@ -174,8 +174,9 @@ def intent(data):
     sections = []
     active = False
     for line, fenced in parser["_lines_outside_fences"](data.get("body") or ""):
-        if not fenced and parser["HEADING"].match(line):
-            active = line.rstrip() == "## Intent"
+        heading = None if fenced else parser["HEADING"].match(line)
+        if heading:
+            active = heading.groups() == ("##", "Intent")
             if active:
                 sections.append([])
         elif active and (fenced or not parser["is_receipt"](line)):

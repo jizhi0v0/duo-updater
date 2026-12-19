@@ -119,10 +119,14 @@ def packet(goal, plan, base, head):
         if path == ".github/workflows/real-machine.yml":
             sources.update(["scripts/check_scan_folders.py", "scripts/test_check_scan_folders.py"])
         name = checks.get(path) or Path(path).stem.removeprefix("test_").removeprefix("check_")
-        if name == "acceptance_coverage":
-            sources.update(["scripts/acceptance.py", "scripts/test_acceptance_runner.py",
-                            "scripts/check_real_machine_record.py"])
-        sources.update(["scripts/check_" + name + ".py", "scripts/test_check_" + name + ".py"])
+        related = {name}
+        # The two decisions share the Markdown parser. A change to either
+        # can affect the same receipt and the intent that the review binds.
+        if name in {"acceptance_coverage", "real_machine_record"}:
+            related.update(["acceptance_coverage", "real_machine_record"])
+            sources.update(["scripts/acceptance.py", "scripts/test_acceptance_runner.py"])
+        for check in related:
+            sources.update(["scripts/check_" + check + ".py", "scripts/test_check_" + check + ".py"])
     # A hunk is insufficient to judge assertions outside the changed lines.
     added = set(head.git("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", comparison).split("\0"))
     present = set(head.git("ls-tree", "-rz", "--name-only", head.sha, "--", *sorted(sources)).split("\0"))

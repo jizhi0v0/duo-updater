@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -148,9 +149,10 @@ def accept(args, scratch):
     publish("success", "Passed Mac + VM attempt " + attempt)
 
 
-def run_mac(driver, release, negative_control=False):
-    # The fixture uses the app's real preference domain. Let the bounded
-    # Swift driver restore it before reporting cancellation to the caller.
+@contextmanager
+def finish_lane():
+    # Both drivers use the app's real preference domain. Defer cancellation
+    # until the current lane has quit its test app and restored preferences.
     interrupted = False
 
     def cancel(signum, frame):
@@ -159,15 +161,20 @@ def run_mac(driver, release, negative_control=False):
 
     previous = {sig: signal.signal(sig, cancel) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
     try:
-        command = [driver, release]
-        if negative_control:
-            command.append("--negative-control")
-        result = subprocess.run(command, start_new_session=True, text=True, stdout=subprocess.PIPE)
+        yield
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
     if interrupted:
         raise KeyboardInterrupt
+
+
+def run_mac(driver, release, negative_control=False):
+    command = [driver, release]
+    if negative_control:
+        command.append("--negative-control")
+    with finish_lane():
+        result = subprocess.run(command, start_new_session=True, text=True, stdout=subprocess.PIPE)
     print(result.stdout, end="", flush=True)
     result.check_returncode()
     return [line[5:] for line in result.stdout.splitlines() if line.startswith("CASE ")]
@@ -200,7 +207,8 @@ def exercise(args, scratch, revision, run, check_head, private):
         if lane == "mac":
             completed = run_mac(driver, release, args.negative_control)
         else:
-            completed = Guest(args.vm, args.menu_x).run(release, app, cli, args.negative_control)
+            with finish_lane():
+                completed = Guest(args.vm, args.menu_x).run(release, app, cli, args.negative_control)
         for case in completed:
             if case not in cases or (lane, case) in observed:
                 raise RuntimeError(f"Unexpected or repeated {lane} observation: {case}")

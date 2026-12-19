@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 import subprocess
+import tempfile
 import time
 
 VMPAL = "/Applications/VMPal.app/Contents/Helpers/VMPalMachine.app/Contents/MacOS/VMPalMachine"
@@ -29,7 +30,7 @@ class Guest:
         self.process = None
 
     def shell(self, script):
-        return subprocess.check_output(self.exec + [script], text=True, timeout=120).strip()
+        return subprocess.check_output(self.exec + [script], text=True, timeout=120, start_new_session=True).strip()
 
     def act(self, *actions):
         def action(item):
@@ -42,13 +43,24 @@ class Guest:
             return item
 
         subprocess.run(self.ui + ["act", json.dumps([action(a) for a in actions]), "--observe", "none"],
-                       check=True, stdout=subprocess.DEVNULL, timeout=45)
+                       check=True, stdout=subprocess.DEVNULL, timeout=45, start_new_session=True)
 
     def words(self):
-        screen = json.loads(subprocess.check_output(self.ui + ["observe", "--text", "--json"], timeout=15))
+        screen = json.loads(subprocess.check_output(self.ui + ["observe", "--text", "--json"],
+                                                    timeout=15, start_new_session=True))
         if screen["screen"]["width"] != 1280:
             raise RuntimeError("Expected VMPal's default 1280-wide coordinate space")
-        return screen["text"]
+        # In the three-tab layout the CLI and Restore badges fit on one
+        # line and Vision can merge them. Keep only the CLI's own count.
+        words = []
+        for word in screen["text"]:
+            tabs = re.fullmatch(r"(CLI \d+) Restore(?: \d+| [oO])?", word["text"])
+            if tabs:
+                words.append(dict(word, text=tabs[1], x=round(word["x"] - word["width"] * 0.39)))
+                words.append(dict(word, text="Restore", x=round(word["x"] + word["width"] * 0.24)))
+            else:
+                words.append(word)
+        return words
 
     def find(self, pattern, window=None):
         def locate():
@@ -85,6 +97,12 @@ JSON.stringify([$.NSWorkspace.sharedWorkspace.frontmostApplication.processIdenti
         if not self.windows()[0]:
             raise RuntimeError("The VM test app lost focus")
 
+    def require_settings(self):
+        active, _, windows = self.windows()
+        normal = [w["id"] for w in windows if w["owned"] and w["layer"] == 0]
+        if not active or normal != [self.settings_id, self.workbench_id]:
+            raise RuntimeError("VM Settings lost focus during a live Workbench check")
+
     def workbench(self):
         self.act((self.menu_x, 10), 0.3)
         active, width, windows = self.windows()
@@ -105,7 +123,7 @@ JSON.stringify([$.NSWorkspace.sharedWorkspace.frontmostApplication.processIdenti
         if len(normal) != 1:
             raise RuntimeError("Cannot identify the VM Workbench")
         self.workbench_id = normal[0]["id"]
-        self.sidebar_right = self.find("Restore", self.workbench_id)[0] + 38
+        self.sidebar_right = self.find(r"Restore(?: \d+| [oO])?", self.workbench_id)[0] + 38
 
     def start(self):
         self.process = subprocess.Popen(self.exec + [self.env + f"""
@@ -113,7 +131,7 @@ echo $$ > pid
 exec {self.executable} -AppleLanguages '(en)' -ApplePersistenceIgnoreState YES \
 -CheckFrequency manual -AutomaticUpdates NO -SUEnableAutomaticChecks NO \
 -SUAutomaticallyUpdate NO -hasCompletedOnboarding YES > /dev/null 2>&1
-"""], stdout=subprocess.DEVNULL)
+"""], stdout=subprocess.DEVNULL, start_new_session=True)
         wait_for("the signed app", lambda: self.shell(
             f"cd {self.root}; test -s pid && ps -p $(cat pid) -o comm= || true") == self.executable)
         time.sleep(2)
@@ -178,8 +196,41 @@ exit 1
     def sidebar(self):
         return [w for w in self.visible(self.workbench_id) if w["x"] <= self.sidebar_right]
 
-    def result(self, query, folder, custom=None):
+    def read_row(self, path, directory):
+        # VMPal can merge the small version into the path and return only
+        # the path. In that case read both labels from one native-resolution
+        # crop, and discard it immediately. Reject a row that moved meanwhile.
+        x, y = path["x"], path["y"]
+        left = max(0, x - path["width"] // 2 - 12)
+        region = f"{left},{y - 14},{self.sidebar_right},{y + 22}"
+        with tempfile.TemporaryDirectory() as scratch:
+            image = scratch + "/row.png"
+            subprocess.run(self.ui + ["screenshot", "-o", image, "--region", region, "--png"],
+                           check=True, stdout=subprocess.DEVNULL, timeout=15, start_new_session=True)
+            result = subprocess.check_output(["osascript", "-l", "JavaScript", "-e", """
+ObjC.import("Vision")
+function run([image, suffix, version]) {
+    const reader = $.VNRecognizeTextRequest.alloc.init
+    reader.usesLanguageCorrection = false
+    const input = $.NSURL.fileURLWithPath($(image))
+    const handler = $.VNImageRequestHandler.alloc.initWithURLOptions(input, $({}))
+    if (!handler.performRequestsError($([reader]), Ref())) throw Error("Could not read VM row")
+    const rows = []
+    for (let i = 0; i < reader.results.count; i++) {
+        const item = reader.results.objectAtIndex(i)
+        rows.push({text: ObjC.unwrap(item.topCandidates(1).firstObject.string), y: item.boundingBox.origin.y})
+    }
+    return rows.some(p => p.text.endsWith(suffix) && rows.some(v => v.text === version && v.y < p.y))
+}
+""", image, directory + "/leaf", self.version], text=True, timeout=60, start_new_session=True)
+        return result.strip() == "true" and any(
+            w["text"] == path["text"] and abs(w["x"] - x) <= 2 and abs(w["y"] - y) <= 5
+            for w in self.sidebar())
+
+    def result(self, query, folder, custom=None, *, behind_settings=False):
         def correct():
+            if behind_settings:
+                self.require_settings()
             words = self.sidebar()
             # OCR may join the magnifying glass to the query as "Q ".
             # A narrower search can hide a stale row during live removal.
@@ -192,9 +243,13 @@ exit 1
                 return empty
 
             def row(directory):
-                return any(path["text"].endswith(directory + "/leaf") and
-                           any(v["text"] == self.version and 0 < v["y"] - path["y"] < 24 for v in words)
-                           for path in words)
+                paths = [w for w in words if w["text"].endswith(directory + "/leaf")]
+                if len(paths) != 1:
+                    return False
+                path = paths[0]
+                versions = [w["text"] for w in words if 0 < w["y"] - path["y"] < 24
+                            and re.fullmatch(r"\d+\.\d+\.\d+", w["text"])]
+                return versions == [self.version] if versions else self.read_row(path, directory)
 
             if empty or not any(w["text"] == "Leaf" for w in words) or not row(folder):
                 return False
@@ -208,9 +263,11 @@ exit 1
             if custom is None:
                 return True
             if custom:
-                return row("My Tools")
-            return not any(w["text"].endswith("My Tools/leaf") for w in words)
+                return row(self.custom_name)
+            return not any(w["text"].endswith(self.custom_name + "/leaf") for w in words)
         wait_for("Workbench " + query, correct, 60)
+        if behind_settings:
+            self.require_settings()
 
     def search(self, query, folder=None, custom=None):
         self.active()
@@ -266,22 +323,43 @@ exit 1
         if (len(labels) != 1 or len(buttons) != 1 or buttons[0]["x"] <= labels[0]["x"]
                 or abs(buttons[0]["y"] - labels[0]["y"]) > 12):
             raise RuntimeError("Cannot identify the VM fixture's Remove button")
+        self.require_settings()
         self.act((buttons[0]["x"], buttons[0]["y"]), 0.4)
+
+    def confirm_picker(self):
+        # A common folder name can also be a visible sibling, or a stale
+        # location if Go to Folder failed. Check this run's unique name
+        # in the location popup and the Add button in the same frame.
+        def selection():
+            words = self.visible(None)
+            headings = [w for w in words if w["text"] == "Choose a folder containing apps or command-line tools."]
+            buttons = [w for w in words if w["text"] == "Add"]
+            if len(headings) != 1 or len(buttons) != 1:
+                return None
+            top, button = headings[0]["y"], buttons[0]
+            if any(re.fullmatch(r".{0,3}" + re.escape(self.custom_name), w["text"])
+                   and top < w["y"] < top + (button["y"] - top) * 0.18 for w in words):
+                return button["x"], button["y"]
+
+        button = wait_for("the selected VM fixture in the folder picker", selection)
+        self.active()
+        self.act(button, 1.0)
 
     def exercise(self, negative_control):
         observed = []
+        # Keep empty-state searches short enough to fit in the sidebar.
+        # The run-specific directory distinguishes them from other tools.
+        query = self.custom_name
         self.cli(False)
         self.start()
-        self.search("Trial/My Tools")
+        self.search(query)
         observed.append("initial-absence")
         self.settings()
         self.act(self.find(r".*Add Folder.*", self.settings_id), 0.5)
         self.find(r"Choose a folder containing apps or command-line tools.")
         self.active()
         self.act("cmd+shift+g", 0.4, {"action": "type", "text": self.folder}, 0.5, "Return", 0.7)
-        self.find(r".{0,3}My Tools")
-        self.active()
-        self.act(self.find("Add"), 1.0)
+        self.confirm_picker()
         screen = {w["text"] for w in self.visible(None)}
         stuck = {"Add", "Cancel", "Choose a folder containing apps or command-line tools."} <= screen
         if stuck:
@@ -292,15 +370,15 @@ exit 1
             self.active()
             self.act("cmd+shift+g", 0.4, {"action": "type", "text": self.folder + "/Choice.app"},
                      0.5, "Return", 0.6)
-            self.active()
-            self.act(self.find("Add"), 0.4)
+            self.confirm_picker()
         self.find(re.escape(self.folder), self.settings_id)
+        self.require_settings()
         if stuck:
             self.cli(True)
             try:
-                self.result("Trial/My Tools", "My Tools")
+                self.result(query, self.custom_name, behind_settings=True)
             except RuntimeError:
-                if any(w["text"].startswith("No Results") and "Trial/My Tools" in w["text"]
+                if any(w["text"].startswith("No Results") and query in w["text"]
                        for w in self.sidebar()):
                     raise RuntimeError("VM Add failed and Workbench missed the CLI-confirmed copy")
                 raise
@@ -312,38 +390,39 @@ exit 1
         if not negative_control:
             self.cli(True)
             observed.append("cli-discovery")
-        self.result("Trial/My Tools", "My Tools")
+        self.result(query, self.custom_name, behind_settings=True)
         observed.append("live-discovery")
         self.active()
         self.act("cmd+w", 0.4)
-        self.search("Tools/Nested")
+        self.search(self.folder_id + "/Nested")
         observed.append("exclude-nested")
         if not negative_control:
-            self.search("My Tools/luvus")
+            self.search(self.folder_id + "/luvus")
             observed.append("exclude-unrelated")
-        self.search("Trial/My Tools", "My Tools")
+        self.search(query, self.custom_name)
         self.act("cmd+w", 0.4)
         if any(w["owned"] and w["layer"] == 0 for w in self.windows()[2]):
             raise RuntimeError("VM Workbench did not close")
         self.workbench()
-        self.result("Trial/My Tools", "My Tools")
+        self.result(query, self.custom_name)
         observed.append("window-reopen")
         self.stop()
         self.start()
-        self.search("Trial/My Tools", "My Tools")
+        self.search(query, self.custom_name)
         observed.append("process-relaunch")
         self.search("Trial/", "Control", custom=True)
         self.settings()
         self.find(re.escape(self.folder), self.settings_id)
         self.remove_fixture()
         self.find("No extra folders yet.", self.settings_id)
+        self.require_settings()
         self.cli(False)
         observed.append("cli-removal")
-        self.result("Trial/", "Control", custom=False)
+        self.result("Trial/", "Control", custom=False, behind_settings=True)
         self.active()
         self.act("cmd+w", 0.4)
         self.search("Trial/Control", "Control")
-        self.search("Trial/My Tools")
+        self.search(query)
         observed.append("live-removal")
         self.stop()
         self.shell(f'test -x "{self.folder}/leaf" && printf "leaf {self.version}\\n" | cmp - "{self.folder}/leaf"')
@@ -397,29 +476,34 @@ JS
         self.root = self.shell("mktemp -d /tmp/DuoScan.XXXXXXXX")
         if not re.fullmatch(r"/tmp/DuoScan\.[A-Za-z0-9]{8}", self.root):
             raise RuntimeError("Invalid VM scratch directory")
-        self.folder = self.root + "/Trial/My Tools"
+        # Avoid narrow 1s and zeros next to punctuation in small labels.
+        # Keep exact comparisons even if OCR drops a dot or a digit.
+        self.folder_id = "".join(secrets.choice("23456789") for _ in range(6))
+        self.custom_name = "My " + self.folder_id
+        self.folder = self.root + "/Trial/" + self.custom_name
         # The sidebar truncates the unique directory in the middle of
         # the path. A fresh version distinguishes this run's two copies.
-        self.version = f"891.{10000000 + secrets.randbelow(90000000)}.3"
+        self.version = f"891.6{self.folder_id}8.3"
         self.env = f"""cd {self.root}
 export LEAF_INSTALL_DIR="$PWD/Trial/Control" DUO_STATE_DIR="$PWD/State"
 """
         self.executable = "/private" + self.root + "/DuoUpdater.app/Contents/MacOS/DuoUpdater"
         try:
             archive = release.parent / "pair.zip"
-            subprocess.run(["ditto", "-c", "-k", release, archive], check=True)
-            subprocess.run(self.vp + ["cp", archive, f"{self.name}:{self.root}/pair.zip"], check=True)
+            subprocess.run(["ditto", "-c", "-k", release, archive], check=True, start_new_session=True)
+            subprocess.run(self.vp + ["cp", archive, f"{self.name}:{self.root}/pair.zip"],
+                           check=True, timeout=120, start_new_session=True)
             self.shell(self.env + f"""
 ditto -x -k pair.zip .
 printf '%s\\n' '{app_hash}  DuoUpdater.app/Contents/MacOS/DuoUpdater' '{cli_hash}  duo' | shasum -a 256 -c -
 codesign --verify --deep --strict DuoUpdater.app
 codesign --verify --strict duo
-mkdir -p 'Trial/My Tools/Nested' Trial/Control
+mkdir -p '{self.folder}/Nested' Trial/Control
 printf 'leaf {self.version}\\n' > Trial/Control/leaf
-cp Trial/Control/leaf 'Trial/My Tools/leaf'
-cp Trial/Control/leaf 'Trial/My Tools/Nested/leaf'
-printf 'unrelated\\n' > 'Trial/My Tools/luvus'
-chmod 755 Trial/Control/leaf 'Trial/My Tools/'{{leaf,luvus,Nested/leaf}}
+cp Trial/Control/leaf '{self.folder}/leaf'
+cp Trial/Control/leaf '{self.folder}/Nested/leaf'
+printf 'unrelated\\n' > '{self.folder}/luvus'
+chmod 755 Trial/Control/leaf '{self.folder}/'{{leaf,luvus,Nested/leaf}}
 """)
             observed = self.exercise(negative_control)
         finally:

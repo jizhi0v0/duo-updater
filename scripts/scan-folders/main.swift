@@ -147,11 +147,13 @@ private func run(_ build: URL, negativeControl: Bool) throws -> Bool {
         try waitFor("Unexpected Workbench match", seconds: 45) { ui.noResults(path) ? () : nil }
     }
 
-    func checkPresent(_ ui: Interface) throws -> Bool {
+    func checkPresent(_ ui: Interface, behindSettings: Bool = false) throws -> Bool {
         do {
             try waitFor("Expected one matching custom CLI row", seconds: 45) {
-                ui.hasCount(1, query: folder.path) && ui.hasRow(selected.path, version: version) ? () : nil
+                if behindSettings { try ui.requireSettingsInFront() }
+                return ui.hasCount(1, query: folder.path) && ui.hasRow(selected.path, version: version) ? () : nil
             }
+            if behindSettings { try ui.requireSettingsInFront() }
             note("PASS Workbench exact path and version")
             return true
         } catch {
@@ -181,7 +183,7 @@ private func run(_ build: URL, negativeControl: Bool) throws -> Bool {
     passed("cli-discovery")
     // The original query is still active behind Settings. Refocusing the
     // Workbench here would trigger its own rescan and mask a missed refresh.
-    let live = try checkPresent(ui)
+    let live = try checkPresent(ui, behindSettings: true)
     if live {
         passed("live-discovery")
         try ui.workbench()
@@ -220,15 +222,17 @@ private func run(_ build: URL, negativeControl: Bool) throws -> Bool {
     try checkCLI(build, added: false)
     passed("cli-removal")
     try waitFor("Removal did not refresh Workbench", seconds: 45) {
-        ui.hasCount(1, query: root.path) && ui.hasRow(control.path, version: version) &&
+        try ui.requireSettingsInFront()
+        return ui.hasCount(1, query: root.path) && ui.hasRow(control.path, version: version) &&
         !ui.hasRow(selected.path) ? () : nil
     }
+    try ui.requireSettingsInFront()
     try ui.workbench()
     try ui.search(control.path)
     try waitFor("Control disappeared after removal") { ui.hasRow(control.path, version: version) ? () : nil }
     // A transient empty inventory while rescanning is insufficient.
     try checkAbsent(ui, folder.path)
-    passed("live-removal")
+    if cold { passed("live-removal") }
     try quit(ui)
     guard files.isExecutableFile(atPath: selected.path), try Data(contentsOf: selected) == banner else {
         throw Failure("Remove changed the executable")

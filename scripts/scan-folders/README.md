@@ -47,8 +47,11 @@ Accessibility permission is needed.
 Use an English test VM with no custom scan folders, Workbench large enough
 to show the sidebar and the Folders page unobstructed. Set the X coordinate
 of the test app's menu extra in VMPal's default 1280-wide view. The runner
-checks popover ownership before using the window button. If OCR, focus,
-layout or fixture selection is ambiguous, fix the environment and rerun.
+checks popover ownership before using the window button. If VMPal omits
+the version below a visible path, the runner uses macOS Vision on a
+temporary crop of that row. It requires the same path and exact version
+and discards the image locally. If OCR, focus, layout or fixture selection
+is ambiguous, fix the environment and rerun.
 
 Use the personal repository owner's authenticated `gh` session. The runner
 posts a pending commit status to that PR head before building, then a success
@@ -71,8 +74,8 @@ and a temporary entry in the real Settings preference. Workbench still
 checks for updates on first open. This can change the last check time,
 caches and notification history, and can send update notifications.
 The runner disables automatic installation for its own process. Leave the
-controls alone until it exits. If interrupted during the physical Mac
-lane, the supervisor waits for the driver to clean up and rejects the run.
+controls alone until it exits. If interrupted during either lane, the
+supervisor waits for the driver to clean up and rejects the run.
 Both lanes require the default-location control, the
 actual folder picker, CLI inventory, Workbench search, exclusions, window
 reopen, process restart and removal with the executable left intact. The

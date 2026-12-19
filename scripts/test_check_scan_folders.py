@@ -183,6 +183,40 @@ class ScanFoldersTests(unittest.TestCase):
 
 
 class WorkbenchObservationTests(unittest.TestCase):
+    def test_missing_version_requires_a_matching_crop_and_stable_owned_row(self):
+        guest = supervisor()["Guest"]("test", 0)
+        guest.version = "891.62562378.3"
+        guest.sidebar_right = 213
+        path = {"text": "…/My 256237/leaf", "x": 103, "y": 220, "width": 142}
+        captures = []
+
+        def capture(command, **kwargs):
+            file = Path(command[command.index("-o") + 1])
+            self.assertIn("--region", command)
+            file.write_bytes(b"fixture")
+            captures.append(file)
+
+        with patch.object(subprocess, "run", side_effect=capture), \
+                patch.object(subprocess, "check_output", side_effect=["true", "false", "true", "true"]) as read:
+            for visible, expected in [([path], True), ([path], False), ([], False), ([dict(path, y=249)], False)]:
+                guest.sidebar = lambda: visible
+                self.assertEqual(guest.read_row(path, "My 256237"), expected)
+                self.assertEqual(read.call_args.args[0][-2:], ["My 256237/leaf", guest.version])
+                self.assertFalse(captures[-1].exists())
+
+    def test_combined_toolbar_keeps_the_cli_count_separate_from_restore(self):
+        guest = supervisor()["Guest"]("test", 0)
+        frame = {"screen": {"width": 1280}, "text": [
+            {"text": "CLI 4 Restore o", "x": 144, "y": 80, "width": 96},
+            {"text": "CLI 1 Restore 2", "x": 144, "y": 80, "width": 96},
+            {"text": "CLI Restore 1", "x": 144, "y": 80, "width": 96}]}
+        with patch.object(subprocess, "check_output", return_value=json.dumps(frame)):
+            words = guest.words()
+        self.assertEqual([w["text"] for w in words],
+                         ["CLI 4", "Restore", "CLI 1", "Restore", "CLI Restore 1"])
+        self.assertLess(words[0]["x"], 120)
+        self.assertGreater(words[1]["x"], 150)
+
     def test_live_custom_result_rejects_duplicates_and_stale_versions(self):
         guest = runpy.run_path(str(Path(__file__).parent / "scan-folders/vm.py"))["Guest"]("test", 0)
         guest.version = "891.12345678.3"
@@ -203,6 +237,7 @@ class WorkbenchObservationTests(unittest.TestCase):
 
     def test_filtering_out_the_custom_row_cannot_certify_removal(self):
         guest = runpy.run_path(str(Path(__file__).parent / "scan-folders/vm.py"))["Guest"]("test", 0)
+        guest.custom_name = "My Tools"
         guest.version = "891.12345678.3"
         guest.search_box, guest.cli_button = (50, 118), (80, 89)
         for text, expected in (("Q Trial/", True), ("Trial/", True),
@@ -213,6 +248,49 @@ class WorkbenchObservationTests(unittest.TestCase):
             with patch.dict(guest.result.__globals__, wait_for=lambda _, check, seconds: observed.append(check())):
                 guest.result("Trial/", "Control", custom=False)
             self.assertEqual(observed, [expected], text)
+
+    def test_refocusing_workbench_cannot_certify_a_live_refresh(self):
+        guest = supervisor()["Guest"]("test", 0)
+        guest.settings_id, guest.workbench_id = 12, 14
+        guest.sidebar = lambda: [{"text": "Trial/", "x": 50, "y": 118},
+                                 {"text": 'No Results for "Trial/"', "x": 50, "y": 180}]
+        guest.search_box = (50, 118)
+
+        def windows(*ids):
+            return True, 2560, [{"id": i, "owned": True, "layer": 0} for i in ids]
+
+        front = windows(12, 14)
+        for changed in (windows(14), windows(14, 12)):
+            with patch.object(guest, "windows", side_effect=[front, changed]):
+                with self.assertRaisesRegex(RuntimeError, "Settings lost focus"):
+                    guest.result("Trial/", None, behind_settings=True)
+        guest.windows = lambda: front
+        guest.result("Trial/", None, behind_settings=True)
+
+    def test_picker_requires_this_attempt_in_the_location_popup(self):
+        guest = supervisor()["Guest"]("test", 0)
+        guest.custom_name = "My 12345678"
+        clicks = []
+        guest.active = lambda: None
+        guest.act = lambda xy, wait: clicks.append(xy)
+
+        def once(description, check):
+            result = check()
+            if not result:
+                raise RuntimeError(description)
+            return result
+
+        with patch.dict(guest.confirm_picker.__globals__, wait_for=once):
+            for name, y in [("My Tools", 70), (guest.custom_name, 135), (guest.custom_name, 70)]:
+                guest.visible = lambda window: [
+                    {"text": "Choose a folder containing apps or command-line tools.", "x": 200, "y": 50},
+                    {"text": name, "x": 250, "y": y}, {"text": "Add", "x": 400, "y": 250}]
+                if name != guest.custom_name or y == 135:
+                    with self.assertRaisesRegex(RuntimeError, "selected VM fixture"):
+                        guest.confirm_picker()
+                else:
+                    guest.confirm_picker()
+        self.assertEqual(clicks, [(400, 250)])
 
     def test_dead_client_does_not_skip_guest_shutdown(self):
         guest = runpy.run_path(str(Path(__file__).parent / "scan-folders/vm.py"))["Guest"]("test", 0)
@@ -230,6 +308,8 @@ class WorkbenchObservationTests(unittest.TestCase):
     def test_removal_requires_the_fixture_and_its_own_button(self):
         guest = runpy.run_path(str(Path(__file__).parent / "scan-folders/vm.py"))["Guest"]("test", 0)
         guest.folder, guest.settings_id = "/tmp/fixture", 14
+        guest.workbench_id = 12
+        guest.windows = lambda: (True, 2560, [{"owned": True, "layer": 0, "id": i} for i in (14, 12)])
         label = {"text": guest.folder, "x": 400, "y": 381}
         button = {"text": "Remove", "x": 550, "y": 375}
         clicks = []
@@ -268,6 +348,27 @@ class WorkbenchObservationTests(unittest.TestCase):
 
 
 class SupervisorTests(unittest.TestCase):
+    def test_termination_during_vm_cleanup_cannot_sign(self):
+        exercise = self.accept.__globals__["exercise"]
+        args = SimpleNamespace(pr=PR, vm="guest", menu_x=0, negative_control=False)
+        events = []
+
+        def run_guest(*args):
+            signal.raise_signal(signal.SIGTERM)
+            events.append("guest cleanup")
+            return CASES
+
+        guest = SimpleNamespace(run=run_guest)
+        with patch.dict(exercise.__globals__, build=lambda *a: None, hashes=lambda *a: ("a", "b"),
+                        run_mac=lambda *a: CASES, Guest=lambda *a: guest,
+                        receipts=lambda *a: events.append("receipts"),
+                        subprocess=SimpleNamespace(run=lambda *a, **kw: None)), \
+                patch.object(gate, "plan", return_value=(None, CASES)), \
+                redirect_stdout(io.StringIO()):
+            with self.assertRaises(KeyboardInterrupt):
+                exercise(args, Path(), HEAD, "a" * 32, lambda: None, None)
+        self.assertEqual(events, ["guest cleanup"])
+
     def test_interrupt_waits_for_cleanup_and_cannot_sign(self):
         run_mac = self.accept.__globals__["run_mac"]
         cleaned = []

@@ -7,10 +7,10 @@ struct Failure: Error, CustomStringConvertible {
 }
 
 @discardableResult
-func waitFor<T>(_ message: String, seconds: Double = 12, _ check: () -> T?) throws -> T {
+func waitFor<T>(_ message: String, seconds: Double = 12, _ check: () throws -> T?) throws -> T {
     let limit = ProcessInfo.processInfo.systemUptime + seconds
     repeat {
-        if let result = check() { return result }
+        if let result = try check() { return result }
         Thread.sleep(forTimeInterval: 0.15)
     } while ProcessInfo.processInfo.systemUptime < limit
     throw Failure(message)
@@ -92,6 +92,17 @@ struct Interface {
         return page
     }
 
+    // Workbench has its own refresh on focus. A closed or background
+    // Settings window would make a live update indistinguishable from it.
+    func requireSettingsInFront() throws {
+        guard app.flag("AXFrontmost"), let page = window("settings"),
+              let focused = app.value("AXFocusedWindow"),
+              CFEqual(page, focused),
+              page.string("AXTitle") == "Folders" else {
+            throw Failure("Settings lost focus during a live Workbench check")
+        }
+    }
+
     // Go to Folder is the only step that needs keyboard events. Do not type
     // into a different process or send the working path through the clipboard.
     private func key(_ code: CGKeyCode, flags: CGEventFlags, panel: AXUIElement) throws {
@@ -162,6 +173,7 @@ struct Interface {
         try waitFor("Settings did not show the selected path") {
             page.find("AXStaticText") { $0.string("AXValue") == folder.path }
         }
+        try requireSettingsInFront()
         return true
     }
 
@@ -176,9 +188,11 @@ struct Interface {
               row[index + 1].role == "AXButton", row[index + 1].string("AXDescription") == "Remove" else {
             throw Failure("Cannot identify the fixture's Remove button")
         }
+        try requireSettingsInFront()
         try row[index + 1].press()
         try waitFor("Folder still shown after Remove") {
-            page.find("AXStaticText") { $0.string("AXValue") == folder.path } == nil ? () : nil
+            try requireSettingsInFront()
+            return page.find("AXStaticText") { $0.string("AXValue") == "No extra folders yet." }
         }
     }
 

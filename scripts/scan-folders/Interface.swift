@@ -6,6 +6,10 @@ struct Failure: Error, CustomStringConvertible {
     init(_ description: String) { self.description = description }
 }
 
+struct WaitTimeout: Error, CustomStringConvertible {
+    let description: String
+}
+
 @discardableResult
 func waitFor<T>(_ message: String, seconds: Double = 12, _ check: () throws -> T?) throws -> T {
     let limit = ProcessInfo.processInfo.systemUptime + seconds
@@ -13,7 +17,7 @@ func waitFor<T>(_ message: String, seconds: Double = 12, _ check: () throws -> T
         if let result = try check() { return result }
         Thread.sleep(forTimeInterval: 0.15)
     } while ProcessInfo.processInfo.systemUptime < limit
-    throw Failure(message)
+    throw WaitTimeout(description: message)
 }
 
 private extension AXUIElement {

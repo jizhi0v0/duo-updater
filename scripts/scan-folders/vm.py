@@ -1,6 +1,7 @@
 """The VM lane uses VMPal input and OCR. It needs no guest Accessibility grant."""
 
 import json
+from pathlib import Path
 import re
 import secrets
 import subprocess
@@ -10,6 +11,10 @@ import time
 VMPAL = "/Applications/VMPal.app/Contents/Helpers/VMPalMachine.app/Contents/MacOS/VMPalMachine"
 
 
+class ObservationTimeout(RuntimeError):
+    pass
+
+
 def wait_for(description, check, timeout=30, interval=0.4):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -17,7 +22,7 @@ def wait_for(description, check, timeout=30, interval=0.4):
         if result:
             return result
         time.sleep(interval)
-    raise RuntimeError("Timed out waiting for " + description)
+    raise ObservationTimeout("Timed out waiting for " + description)
 
 
 class Guest:
@@ -30,7 +35,24 @@ class Guest:
         self.process = None
 
     def shell(self, script):
-        return subprocess.check_output(self.exec + [script], text=True, timeout=120, start_new_session=True).strip()
+        # One execution slot is occupied by the test app. Retry only a
+        # VMPal refusal before launch, never an executed guest command.
+        for attempt in range(16):
+            try:
+                return subprocess.check_output(self.exec + [script], text=True, timeout=120,
+                                               start_new_session=True, stderr=subprocess.PIPE).strip()
+            except subprocess.CalledProcessError as error:
+                if (attempt == 15 or error.returncode != 125 or not error.stderr.startswith(
+                        "vmpal: Two CLI commands are already running in this VM.")):
+                    raise
+                time.sleep(1)
+
+    def refresh_events(self, before=""):
+        script = Path(__file__).with_name("refresh.sh").read_text()
+        events = self.shell(f'cd {self.root}\nset -- "$(cat pid)" "{before}"\n' + script)
+        if not re.fullmatch("[WS]+A?", events):
+            raise RuntimeError("Unexpected VM refresh events")
+        return events
 
     def act(self, *actions):
         def action(item):
@@ -124,6 +146,7 @@ JSON.stringify([$.NSWorkspace.sharedWorkspace.frontmostApplication.processIdenti
             raise RuntimeError("Cannot identify the VM Workbench")
         self.workbench_id = normal[0]["id"]
         self.sidebar_right = self.find(r"Restore(?: \d+| [oO])?", self.workbench_id)[0] + 38
+        self.cli_button = self.find(r"CLI( \d+)?", self.workbench_id)
 
     def start(self):
         self.process = subprocess.Popen(self.exec + [self.env + f"""
@@ -136,10 +159,8 @@ exec {self.executable} -AppleLanguages '(en)' -ApplePersistenceIgnoreState YES \
             f"cd {self.root}; test -s pid && ps -p $(cat pid) -o comm= || true") == self.executable)
         time.sleep(2)
         self.workbench()
-        cli = self.find(r"CLI( \d+)?", self.workbench_id)
-        self.cli_button = cli
         self.active()
-        self.act(cli, 0.4)
+        self.act(self.cli_button, 0.4)
         self.search_box = self.find(r".*Search apps.*", self.workbench_id)
         self.search("Trial/Control", "Control")
 
@@ -354,6 +375,7 @@ function run([image, suffix, version]) {
         self.start()
         self.search(query)
         observed.append("initial-absence")
+        before_add = self.refresh_events()
         self.settings()
         self.act(self.find(r".*Add Folder.*", self.settings_id), 0.5)
         self.find(r"Choose a folder containing apps or command-line tools.")
@@ -377,7 +399,7 @@ function run([image, suffix, version]) {
             self.cli(True)
             try:
                 self.result(query, self.custom_name, behind_settings=True)
-            except RuntimeError:
+            except ObservationTimeout:
                 if any(w["text"].startswith("No Results") and query in w["text"]
                        for w in self.sidebar()):
                     raise RuntimeError("VM Add failed and Workbench missed the CLI-confirmed copy")
@@ -391,6 +413,8 @@ function run([image, suffix, version]) {
             self.cli(True)
             observed.append("cli-discovery")
         self.result(query, self.custom_name, behind_settings=True)
+        self.refresh_events(before_add)
+        self.require_settings()
         observed.append("live-discovery")
         self.active()
         self.act("cmd+w", 0.4)
@@ -404,6 +428,7 @@ function run([image, suffix, version]) {
         if any(w["owned"] and w["layer"] == 0 for w in self.windows()[2]):
             raise RuntimeError("VM Workbench did not close")
         self.workbench()
+        self.search_box = self.find(r"(?:Q )?" + re.escape(query), self.workbench_id)
         self.result(query, self.custom_name)
         observed.append("window-reopen")
         self.stop()
@@ -411,6 +436,7 @@ function run([image, suffix, version]) {
         self.search(query, self.custom_name)
         observed.append("process-relaunch")
         self.search("Trial/", "Control", custom=True)
+        before_remove = self.refresh_events()
         self.settings()
         self.find(re.escape(self.folder), self.settings_id)
         self.remove_fixture()
@@ -419,6 +445,8 @@ function run([image, suffix, version]) {
         self.cli(False)
         observed.append("cli-removal")
         self.result("Trial/", "Control", custom=False, behind_settings=True)
+        self.refresh_events(before_remove)
+        self.require_settings()
         self.active()
         self.act("cmd+w", 0.4)
         self.search("Trial/Control", "Control")
@@ -478,12 +506,13 @@ JS
             raise RuntimeError("Invalid VM scratch directory")
         # Avoid narrow 1s and zeros next to punctuation in small labels.
         # Keep exact comparisons even if OCR drops a dot or a digit.
-        self.folder_id = "".join(secrets.choice("23456789") for _ in range(6))
+        # Keep the whole directory name visible after middle truncation.
+        self.folder_id = "".join(secrets.choice("23456789") for _ in range(5))
         self.custom_name = "My " + self.folder_id
         self.folder = self.root + "/Trial/" + self.custom_name
         # The sidebar truncates the unique directory in the middle of
         # the path. A fresh version distinguishes this run's two copies.
-        self.version = f"891.6{self.folder_id}8.3"
+        self.version = f"891.{''.join(secrets.choice('23456789') for _ in range(8))}.3"
         self.env = f"""cd {self.root}
 export LEAF_INSTALL_DIR="$PWD/Trial/Control" DUO_STATE_DIR="$PWD/State"
 """

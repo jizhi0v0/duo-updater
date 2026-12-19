@@ -183,6 +183,40 @@ class ScanFoldersTests(unittest.TestCase):
 
 
 class WorkbenchObservationTests(unittest.TestCase):
+    def test_queued_and_transient_focus_cannot_supply_a_folder_refresh(self):
+        # Substitute the log source only. Exercise the same event reduction
+        # on Linux and macOS without reading anyone's system log.
+        script = MAPPING.with_name("refresh.sh").read_text()
+        fixture = "events_for_test() { cat; }\nsleep() { exit 17; }\n"
+        script = fixture + script.replace("/usr/bin/log show", "events_for_test")
+
+        def run(lines, before=""):
+            log = "".join("refresh[cli-tools] " + line + "\n" for line in lines)
+            return subprocess.run(["bash", "-c", script, "refresh", "123", before],
+                                  input=log, text=True, capture_output=True, timeout=3)
+
+        queued = ["workbench focus → joins the pass in flight", "pass done in 2s (for workbench open)"]
+        self.assertNotEqual(run(queued).returncode, 0)
+        settled = queued + ["workbench focus → skip: the scan agrees with the last check"]
+        ready = run(settled)
+        self.assertEqual(ready.returncode, 0)
+        baseline = ready.stdout.strip()
+        self.assertTrue(baseline)
+        edit = ["after scan folders changed → run: local scan changed"]
+        self.assertEqual(run(settled + edit, baseline).returncode, 0)
+        for wrong in ([], queued, queued + edit, edit + queued, ["after scan folders changed → joins the pass in flight"]):
+            self.assertNotEqual(run(settled + wrong, baseline).returncode, 0)
+
+    def test_busy_vm_refusal_retries_but_a_guest_error_does_not(self):
+        guest = supervisor()["Guest"]("test", 0)
+        busy = subprocess.CalledProcessError(125, [], stderr="vmpal: Two CLI commands are already running in this VM.")
+        ran = subprocess.CalledProcessError(125, [], stderr="command failed")
+        with patch("time.sleep"), patch.object(subprocess, "check_output", side_effect=[busy, "ok", ran]) as call:
+            self.assertEqual(guest.shell("fixture"), "ok")
+            with self.assertRaises(subprocess.CalledProcessError):
+                guest.shell("fixture")
+        self.assertEqual(call.call_count, 3)
+
     def test_missing_version_requires_a_matching_crop_and_stable_owned_row(self):
         guest = supervisor()["Guest"]("test", 0)
         guest.version = "891.62562378.3"

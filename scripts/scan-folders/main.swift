@@ -86,6 +86,25 @@ private func passed(_ scenario: String) {
     note("CASE \(scenario)")
 }
 
+@discardableResult
+private func refreshEvents(_ ui: Interface, since baseline: String = "") throws -> String {
+    let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("refresh.sh")
+    let reader = Process()
+    reader.executableURL = URL(fileURLWithPath: "/bin/bash")
+    reader.arguments = [script.path, String(ui.pid), baseline]
+    let output = Pipe()
+    reader.standardOutput = output
+    try reader.run()
+    defer { stop(reader) }
+    try waitFor("Timed out reading CLI refresh events", seconds: 90) { reader.isRunning ? nil : () }
+    let events = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard reader.terminationStatus == 0, !events.isEmpty else {
+        throw Failure("Unexpected Workbench refresh events")
+    }
+    return events
+}
+
 private func run(_ build: URL, negativeControl: Bool) throws -> Bool {
     guard AXIsProcessTrusted() else { throw Failure("Accessibility permission is required for the test driver") }
     guard preferences.object(forKey: key) == nil || preferences.stringArray(forKey: key) == [] else {
@@ -94,8 +113,6 @@ private func run(_ build: URL, negativeControl: Bool) throws -> Bool {
     let prior = preferences.stringArray(forKey: key)
     let original = prior ?? []
     let withFixture = original + [folder.path]
-    try files.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-    defer { try? files.removeItem(at: root) }
     try prepare()
     var launched: Process?
     defer {
@@ -156,7 +173,7 @@ private func run(_ build: URL, negativeControl: Bool) throws -> Bool {
             if behindSettings { try ui.requireSettingsInFront() }
             note("PASS Workbench exact path and version")
             return true
-        } catch {
+        } catch let error as WaitTimeout {
             guard ui.noResults(folder.path) else { throw error }
             note("FAIL Workbench returned No Results for the configured folder")
             return false
@@ -167,6 +184,7 @@ private func run(_ build: URL, negativeControl: Bool) throws -> Bool {
     var ui = try start()
     try checkAbsent(ui, folder.path)
     passed("initial-absence")
+    let beforeAdd = try refreshEvents(ui)
     let direct = try ui.add(folder, folder: folder)
     if !direct {
         note("FAIL folder selected but Add disabled. Trying the app inside to check discovery independently")
@@ -185,6 +203,8 @@ private func run(_ build: URL, negativeControl: Bool) throws -> Bool {
     // Workbench here would trigger its own rescan and mask a missed refresh.
     let live = try checkPresent(ui, behindSettings: true)
     if live {
+        try refreshEvents(ui, since: beforeAdd)
+        try ui.requireSettingsInFront()
         passed("live-discovery")
         try ui.workbench()
         if !negativeControl {
@@ -212,6 +232,7 @@ private func run(_ build: URL, negativeControl: Bool) throws -> Bool {
         ui.hasCount(cold ? 2 : 1, query: root.path) && ui.hasRow(control.path, version: version) &&
         (!cold || ui.hasRow(selected.path, version: version)) ? () : nil
     }
+    let beforeRemove = try refreshEvents(ui)
     guard preferences.synchronize(), preferences.stringArray(forKey: key) == withFixture else {
         throw Failure("Scan folders changed before removal")
     }
@@ -226,6 +247,7 @@ private func run(_ build: URL, negativeControl: Bool) throws -> Bool {
         return ui.hasCount(1, query: root.path) && ui.hasRow(control.path, version: version) &&
         !ui.hasRow(selected.path) ? () : nil
     }
+    if cold { try refreshEvents(ui, since: beforeRemove) }
     try ui.requireSettingsInFront()
     try ui.workbench()
     try ui.search(control.path)
@@ -252,7 +274,9 @@ do {
     }
     let build = URL(fileURLWithPath: CommandLine.arguments[1])
     let prior = preferences.stringArray(forKey: key)
+    try files.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     let result = Result { try run(build, negativeControl: !flags.isEmpty) }
+    try files.removeItem(at: root)
     guard preferences.synchronize(), preferences.stringArray(forKey: key) == prior else {
         throw Failure("Scan folder cleanup failed")
     }

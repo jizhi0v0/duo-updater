@@ -53,6 +53,12 @@ temporary crop of that row. It requires the same path and exact version
 and discards the image locally. If OCR, focus, layout or fixture selection
 is ambiguous, fix the environment and rerun.
 
+Both drivers read the test process's CLI refresh events from the local
+macOS unified log. They wait for the opening focus scan to settle, then
+require a folder-change decision and no intervening Workbench focus
+refresh. A missing log, a background Settings window or an unexpected
+refresh fails the run. No system log is attached to the PR.
+
 Use the personal repository owner's authenticated `gh` session. The runner
 posts a pending commit status to that PR head before building, then a success
 or failure status. First remove any earlier receipt lines from the description

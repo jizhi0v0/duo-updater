@@ -328,6 +328,8 @@ enum NoteAction { case open, update, inactive }
 typealias InspectNote = @MainActor (UpdateResult, String?, NoteAction) async throws -> Void
 
 private enum NoteScenario: String, CaseIterable {
+    case newOwner = "handoff-owner-refresh"
+    case crossing = "rambox-account-migration"
     case ordinary = "one-switch-running-note"
     case runningMigration = "one-switch-running-migration"
     case newOffer = "one-switch-note-refresh"
@@ -338,6 +340,28 @@ private enum NoteScenario: String, CaseIterable {
     @MainActor
     func exercise(_ model: AppListModel, language: Language, inspect: InspectNote) async throws {
         switch self {
+        case .newOwner:
+            let replacement = try Sample.breeze("3.1.2", digest: false, .download)
+            let original = try Sample.oneSwitch("2.0", offer: "2.1", .running, at: replacement.result.app.path)
+            let first = original.result
+            defer { model.supplyGuidanceNote(nil, for: first) }
+            original.select(in: model)
+            try original.checkPolicy(model)
+            try handOff(first, in: model)
+            guard let advice = model.installNote(for: first), advice.contains("One Switch") else {
+                throw Failure("Missing original handoff")
+            }
+            try await inspect(first, advice, .open)
+            replacement.select(in: model)
+            try replacement.checkPolicy(model)
+            try require(first.id == replacement.result.id && model.installNotes[first.id] == nil
+                        && model.installNote(for: replacement.result) == nil,
+                        "Breeze inherited One Switch's direct-install advice")
+            try await inspect(replacement.result, nil, .open)
+            original.select(in: model)
+            try await inspect(first, nil, .open)
+        case .crossing:
+            try await RamboxOffers().checkMigration(model, language: language, inspect: inspect)
         case .ordinary:
             let running = try Sample.oneSwitch("2.0", offer: "2.1", .running)
             let result = running.result

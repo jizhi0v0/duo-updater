@@ -163,7 +163,13 @@ final class AppListModel {
         // keep suggesting direct installation across that change.
         for (id, handoff) in selfUpdaterHandoffs {
             guard inFlightNotes[id] == handoff.note, installNotes[id] == handoff.note,
-                  let row = results.first(where: { $0.id == id }), row.hasUpdate, row.remote != nil else { continue }
+                  let row = results.first(where: { $0.id == id }) else { continue }
+            // A different application can take over the same path before the next scan.
+            guard row.app.bundleID == handoff.bundleID else {
+                installNotes[id] = nil
+                continue
+            }
+            guard row.hasUpdate, row.remote != nil else { continue }
             let gate = OneClickGateRegistry.manualVersionGate(for: row.app, offering: row.remote)
             if gate?.reason != handoff.migration { installNotes[id] = nil }
         }
@@ -602,7 +608,7 @@ final class AppListModel {
     /// Only foreground handoffs carry advice that depends on a migration.
     /// Keep the original registration, including the exact localized text,
     /// so a refresh doesn't retract a replacement note from another writer.
-    @ObservationIgnored private var selfUpdaterHandoffs: [String: (note: String, migration: String?)] = [:]
+    @ObservationIgnored private var selfUpdaterHandoffs: [String: (note: String, migration: String?, bundleID: String?)] = [:]
     /// id → the build version the running instance launched with, for display.
     private var runningVersionByID: [String: String] = [:]
     /// id → the marketing version the running (pre-self-update) build corresponds to,
@@ -4387,7 +4393,7 @@ final class AppListModel {
             let note = migration ?? String(localized: "\(result.app.name) is running — brought it to the front so its own updater applies the update. Quit it (or switch to “Always replace” in Settings) to install directly.")
             installNotes[result.id] = note
             inFlightNotes[result.id] = note
-            selfUpdaterHandoffs[result.id] = (note, migration)
+            selfUpdaterHandoffs[result.id] = (note, migration, result.app.bundleID)
         }
         Log.app.info("defer-to-self-updater: \(result.app.name, privacy: .public)")
     }

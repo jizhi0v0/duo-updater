@@ -91,15 +91,22 @@ class Coverage(unittest.TestCase):
             self.plan()
 
     def test_invalid_registration_cannot_produce_a_plan(self):
-        for paths, cases in [([NEW], ["pause", "pause"]), ([], ["pause"]), ([NEW], []),
-                             ([NEW], ["-invalid"]), (["docs/Usage.md"], ["pause"]),
-                             ([NEW, NEW], ["pause"])]:
+        self.write(NEW, "product")
+        self.write("docs/Usage.md", "documentation")
+        self.base = self.commit()
+        for paths, cases, error in [
+                ([NEW], ["pause", "pause"], "Invalid or duplicate presubmit"),
+                ([], ["pause"], "Invalid or duplicate paths"),
+                ([NEW], [], "Invalid or duplicate presubmit"),
+                ([NEW], ["-invalid"], "Invalid scenario name"),
+                (["docs/Usage.md"], ["pause"], "Expected shipped file paths"),
+                ([NEW, NEW], ["pause"], "Invalid or duplicate paths")]:
             self.register(paths, cases)
-            with self.subTest(paths=paths, cases=cases), self.assertRaises(ValueError):
+            with self.subTest(paths=paths, cases=cases), self.assertRaisesRegex(ValueError, error):
                 self.plan()
         for raw in ("null", "{}"):
             self.write(SUITE + "TEST_MAPPING", raw)
-            with self.subTest(raw=raw), self.assertRaises(ValueError):
+            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, "Expected paths and presubmit"):
                 self.plan()
         valid = self.mapping([NEW], ["pause"])
         self.write(SUITE + "TEST_MAPPING", '{"paths":["' + STRINGS + '"],' + valid[1:])

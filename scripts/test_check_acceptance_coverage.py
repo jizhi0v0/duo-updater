@@ -4,6 +4,7 @@
 import json
 import hashlib
 import os
+import re
 import select
 from pathlib import Path
 import subprocess
@@ -981,10 +982,17 @@ cp Generated/name "$1/Acceptance"
         # Execute the workflow's shell and real verifier on two committed trees.
         # Only the read-only API responses are local stand-ins.
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/acceptance-coverage.yml"
-        step = textwrap.dedent(workflow.read_text().split("        run: |\n", 1)[1])
+        source = workflow.read_text()
+        # Updating the goal or adding the run record does not push a commit.
+        # Check the actual subscription before simulating those deliveries.
+        events = re.search(r"^on:\n  pull_request:\n    types: \[([^\]\n]+)\]$", source, re.MULTILINE)
+        self.assertIsNotNone(events)
+        self.assertCountEqual([event.strip() for event in events[1].split(",")],
+                              ["opened", "reopened", "synchronize", "edited", "ready_for_review"])
+        step = textwrap.dedent(source.split("        run: |\n", 1)[1])
         script = "scripts/check_acceptance_coverage.py"
         prose = "scripts/check_real_machine_record.py"
-        self.assertEqual(workflow.read_text().count(prose), 2)
+        self.assertEqual(source.count(prose), 2)
         self.write(prose, Path(gate.__file__).with_name("check_real_machine_record.py").read_text())
         self.base = self.commit()
         self.write(script, Path(gate.__file__).read_text())
@@ -1028,6 +1036,10 @@ cp Generated/name "$1/Acceptance"
                 result = run()
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
                 self.assertIn("PASS Scope reviewed", result.stdout)
+                for change in (dict(title="Other goal"), dict(body=data["body"].replace("Review", "Replace"))):
+                    edited = run(DATA=json.dumps(dict(data, **change)))
+                    self.assertNotEqual(edited.returncode, 0)
+                    self.assertIn("Missing current independent acceptance review", edited.stdout)
                 for inputs in (dict(HEAD_SHA=base), dict(BASE=head), dict(STATUS="")):
                     rejected = run(**inputs)
                     self.assertNotEqual(rejected.returncode, 0)

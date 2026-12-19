@@ -6,21 +6,24 @@ import hashlib
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 from unittest.mock import patch
 
 import acceptance as local
 import check_acceptance_coverage as gate
 import check_scan_folders as scan
+import test_check_scan_folders as pilot
 
 PICKER = "App/Sources/Settings/FoldersSettingsPage.swift"
 NEW = "App/Sources/Settings/ScanFolderPause.swift"
 STRINGS = "App/Resources/Localizable.xcstrings"
 SUITE = "scripts/acceptance/pausing/"
 SCAN = "scripts/scan-folders/"
-REPO = "example/updater"
-PR = 12
+REPO = pilot.REPO
+PR = pilot.PR
 
 
 class Coverage(unittest.TestCase):
@@ -73,6 +76,8 @@ class Coverage(unittest.TestCase):
 
     def test_shipped_build_manifests_need_registration(self):
         manifests = ["App/project.yml", "App/Info.plist", "App/Package.resolved", "CLI/Package.swift",
+                     "CLI/Package@swift-6.swift", "DuoUpdaterCore/Package@swift-6.2.swift",
+                     "DuoUpdaterCore/Package@swift-6.2.1.swift", "LinuxCLI/build.rs",
                      "CLI/Package.resolved", "DuoUpdaterCore/Package.swift",
                      "DuoUpdaterCore/Package.resolved", "LinuxCLI/Cargo.toml", "LinuxCLI/Cargo.lock"]
         for path in manifests:
@@ -122,6 +127,19 @@ class Coverage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "review"):
             gate.verify(p, REPO, PR, 1, [], "Real-machine: not needed — refactor")
 
+    def test_new_behavior_and_unchanged_assertions_are_reviewed_together(self):
+        self.register([NEW], ["visible"])
+        self.write(NEW, "let visible = !path.isEmpty")
+        self.write(SUITE + "main.swift", "precondition(folder.visible)")
+        self.base = self.commit()
+        self.write(NEW, "let visible = !path.isEmpty && !isPaused")
+        p = self.plan()
+        self.assertEqual(p["added"], [])
+        goal = gate.intent(dict(title="Pause", body="## Intent\nKeep the original folder."))
+        packet = local.packet(goal, p, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
+        for observation in (goal, "+let visible = !path.isEmpty && !isPaused", "precondition(folder.visible)"):
+            self.assertIn(observation, packet)
+
     def test_retargeting_can_expose_more_changes_in_the_same_file(self):
         self.write(PICKER, "change on feature branch")
         feature = self.commit()
@@ -150,6 +168,16 @@ class Coverage(unittest.TestCase):
         self.assertIsNone(self.plan())
         self.write(SUITE + "README.md", "guide")
         self.assertIsNone(self.plan())
+
+    def test_nested_fixture_named_readme_is_an_input(self):
+        self.register()
+        self.base = self.commit()
+        self.write(SUITE + "fixtures/README.md", "sample input")
+        scope = self.plan()
+        self.assertIsNotNone(scope)
+        self.assertEqual(scope["suites"], {"pausing": ["pause", "resume"]})
+        packet = local.packet("use fixture", scope, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
+        self.assertIn("sample input", packet)
 
     def test_no_loss_of_existing_paths_or_observations(self):
         for paths, cases in (([NEW], ["add-folder"]), ([PICKER], ["pause"])):
@@ -194,6 +222,14 @@ class Coverage(unittest.TestCase):
             self.assertEqual(record["attempt"], 22)
             self.assertEqual(record["head"], p["head"])
             self.assertEqual(record["results"]["pausing"]["vm"], cases)
+
+    def test_virtual_host_cannot_start_a_run(self):
+        with patch.object(local, "output", return_value="1"), \
+                patch.object(local, "run_pair") as pair, patch.object(subprocess, "run") as build, \
+                self.assertRaisesRegex(ValueError, "physical Mac"):
+            local.exercise(dict(suites={"pausing": ["pause"]}), "guest", 1)
+        build.assert_not_called()
+        pair.assert_not_called()
 
     def test_multiple_suites_owning_a_shared_path_all_run(self):
         self.register([STRINGS])
@@ -260,10 +296,54 @@ class Coverage(unittest.TestCase):
                 patch.object(gate, "gh", side_effect=replies), self.assertRaisesRegex(ValueError, "Base changed"):
             gate.main()
 
+    def test_actions_entry_uses_the_base_after_bootstrap(self):
+        # Execute the workflow's shell and real verifier on two committed trees.
+        # Only the read-only API responses are local stand-ins.
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/acceptance-coverage.yml"
+        step = textwrap.dedent(workflow.read_text().split("        run: |\n", 1)[1])
+        script = "scripts/check_acceptance_coverage.py"
+        self.write(script, Path(gate.__file__).read_text())
+        bootstrap = self.commit()
+        self.write(script, "raise SystemExit('Do not execute the proposed verifier')")
+        proposed = self.commit()
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "python3").symlink_to(sys.executable)
+            api = work / "gh"
+            api.write_text("#!/bin/sh\ncase \"$*\" in\n*/files*) printf '%s' \"$ROW\";;\n"
+                           "*/statuses*) printf '%s' \"$STATUS\";;\n*) printf '%s' \"$DATA\";;\nesac\n")
+            api.chmod(0o700)
+            for folder in ("baseline", "candidate"):
+                self.git("worktree", "add", "-q", "--detach", str(work / folder), self.base)
+            for base, head in [(self.base, bootstrap), (bootstrap, proposed)]:
+                for folder, commit in [("baseline", base), ("candidate", head)]:
+                    self.git("-C", str(work / folder), "checkout", "-q", "--detach", commit)
+                data = dict(title="Policy", state="open", changed_files=1, body="## Intent\nReview the protocol.",
+                            head={"sha": head}, base={"sha": base, "repo": {"owner": {"id": 1}}})
+                plan = gate.plan(gate.Tree(self.root, base), gate.Tree(self.root, head), [script])
+                plan.update(gate.revision(data))
+                status = dict(context=gate.context(PR, "review"), state="success", owner=1, id=1,
+                              description=gate.review_stamp(REPO, PR, plan))
+                env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], GITHUB_REPOSITORY=REPO,
+                           PR=str(PR), BASE=base, HEAD_SHA=head, DATA=json.dumps(data),
+                           ROW=json.dumps(dict(filename=script)), STATUS=json.dumps(status))
+
+                def run(**overrides):
+                    return subprocess.run(["/bin/bash", "-ec", step], cwd=work, env=dict(env, **overrides),
+                                          text=True, capture_output=True)
+
+                result = run()
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertIn("PASS Scope reviewed", result.stdout)
+                for inputs in (dict(HEAD_SHA=base), dict(BASE=head), dict(STATUS="")):
+                    rejected = run(**inputs)
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertIn("FAIL", rejected.stdout)
+
     def test_gates_and_review_policy_require_review(self):
-        for name in ("check_acceptance_coverage", "test_check_real_machine_record",
-                     "test_check_adversarial_review", "test_acceptance_runner"):
-            file = "scripts/" + name + ".py"
+        for name in ("check_acceptance_coverage.py", "test_check_real_machine_record.py", "verify-signature.sh",
+                     "test_check_adversarial_review.py", "test_acceptance_runner.py"):
+            file = "scripts/" + name
             self.write(file, "changed")
             with self.subTest(name=name):
                 scope = self.plan()
@@ -275,12 +355,14 @@ class Coverage(unittest.TestCase):
         self.assertIsNone(local.require_protocol(gate.Tree(self.root, self.base)))
         supervisor = self.root / "scripts/acceptance.py"
         verifier = self.root / "scripts/check_acceptance_coverage.py"
+        signature = self.root / "scripts/verify-signature.sh"
         supervisor.write_text("baseline runner")
         verifier.write_text("baseline validator")
+        signature.write_text("baseline signing requirements")
         baseline = gate.Tree(self.root, self.commit())
         with patch.object(local, "__file__", str(supervisor)), patch.object(gate, "__file__", str(verifier)):
             local.require_protocol(baseline)
-            for source in (supervisor, verifier):
+            for source in (supervisor, verifier, signature):
                 saved = source.read_bytes()
                 source.write_text("candidate uses a new status format")
                 with self.subTest(name=source.name), self.assertRaisesRegex(ValueError, "base"):
@@ -352,6 +434,15 @@ class Records(unittest.TestCase):
         files = "\n".join(json.dumps([name, None]) for name in [PICKER, NEW])
         with patch.object(scan, "gh", side_effect=[json.dumps(data), files, self.plan["head"], ""]):
             self.assertEqual(scan.check(REPO, PR, self.plan["head"]), (False, scan.MISSING))
+        signed = pilot.ScanFoldersTests()
+        signed.setUpClass()
+        both = body + "\n" + signed.lane("mac", sha=self.plan["head"]) + signed.lane("vm", sha=self.plan["head"])
+        data["body"] = both
+        statuses = "\n".join(map(json.dumps, signed.statuses()))
+        with patch.object(scan, "gh", side_effect=[json.dumps(data), files, self.plan["head"], statuses]):
+            passed, reason = scan.check(REPO, PR, self.plan["head"])
+            self.assertTrue(passed, reason)
+        self.assertIn("2 scenarios each", self.check(body=both))
         self.result["vm"] = ["pause"]
         with self.assertRaisesRegex(ValueError, "vm pausing: resume"):
             self.check()
@@ -451,6 +542,7 @@ class Supervisor(unittest.TestCase):
         review = dict(context=gate.context(PR, "review"), owner=1, state="success",
                       description=gate.review_stamp(local.REPO, PR, self.plan))
         active = dict(context=gate.context(PR, "run"), state="pending", id=8)
+        failed = dict(active, state="failure", id=7)
         record = dict(attempt=8, head=self.plan["head"], results={
             "pausing": dict(mac=["pause", "resume"], vm=["pause", "resume"], artifact="1" * 64)})
         with tempfile.TemporaryDirectory() as temp:
@@ -462,7 +554,7 @@ class Supervisor(unittest.TestCase):
                     patch.object(gate, "plan", return_value=dict(self.plan)), \
                     patch.object(gate, "gh", side_effect=["1", "1", json.dumps(data), "1"]), \
                     patch.object(local, "output", return_value=""), \
-                    patch.object(gate, "statuses", side_effect=[[review], [review], [active, review], [review]]), \
+                    patch.object(gate, "statuses", side_effect=[[review], [failed, review], [active, failed, review], [review]]), \
                     patch.object(local, "publish", return_value=8) as publish, \
                     patch.object(local, "exercise", side_effect=[ValueError("VM failed"), record]) as exercise:
                 with self.assertRaisesRegex(ValueError, "VM failed"):

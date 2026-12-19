@@ -13,7 +13,8 @@ PRODUCT = ("App/Sources/", "App/Shared/", "App/Helper/", "App/Resources/", "App/
            "CLI/Sources/", "DuoUpdaterCore/Sources/", "LinuxCLI/src/")
 MANIFESTS = {"App/Info.plist", "App/project.yml", "App/Package.resolved", "CLI/Package.swift",
              "CLI/Package.resolved", "DuoUpdaterCore/Package.swift", "DuoUpdaterCore/Package.resolved",
-             "LinuxCLI/Cargo.toml", "LinuxCLI/Cargo.lock"}
+             "LinuxCLI/Cargo.toml", "LinuxCLI/Cargo.lock", "LinuxCLI/build.rs"}
+VERSIONED_MANIFEST = re.compile(r"(?:CLI|DuoUpdaterCore)/Package@swift-[0-9]+(?:\.[0-9]+){0,2}\.swift")
 ROOT = "scripts/acceptance/"
 SCAN = "scripts/scan-folders/"
 POLICY = {
@@ -22,6 +23,7 @@ POLICY = {
     "scripts/test_check_acceptance_coverage.py", "scripts/acceptance.py", "scripts/test_acceptance_runner.py",
     "scripts/check_real_machine_record.py", "scripts/check_adversarial_review.py",
     "scripts/test_check_real_machine_record.py", "scripts/test_check_adversarial_review.py",
+    "scripts/verify-signature.sh",
     "scripts/check_scan_folders.py", "scripts/test_check_scan_folders.py",
 }
 ID = re.compile(r"[a-z][a-z0-9-]{0,47}")
@@ -93,7 +95,12 @@ class Tree:
 
 
 def product(path):
-    return path in MANIFESTS or path.startswith(PRODUCT)
+    return path in MANIFESTS or path.startswith(PRODUCT) or bool(VERSIONED_MANIFEST.fullmatch(path))
+
+
+def guide(path):
+    # A directory of samples can contain its own README as an input.
+    return path == ROOT + "README.md" or bool(re.fullmatch(r"scripts/acceptance/[^/]+/README\.md", path))
 
 
 def paths(rows, total):
@@ -110,7 +117,7 @@ def plan(base, head, changed):
         if name.startswith(SCAN) or name in {"scripts/check_scan_folders.py", "scripts/test_check_scan_folders.py",
                                             ".github/workflows/real-machine.yml"}:
             touched.add("scan-folders")
-        if name.startswith(ROOT) and not name.endswith("/README.md"):
+        if name.startswith(ROOT) and not guide(name):
             suite = name[len(ROOT):].split("/")[0]
             if suite == "scan-folders":
                 raise ValueError("The scan-folders suite belongs in " + SCAN)

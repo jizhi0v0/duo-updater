@@ -69,14 +69,14 @@ and check out the exact PR head. Use the repository owner's authenticated
 `gh`, Python 3.10 or newer, Codex CLI, a physical Apple Silicon Mac,
 VMPal and a running macOS guest. Reserve any UI and application resources
 needed for testing. Keep the records outside the checkout. From the root of
-the PR checkout, use the supervisor and verifier from the same trusted base
+the PR checkout, use the supervisor and both verifiers from the same trusted base
 as Actions, even if this PR introduces a new protocol. For a PR targeting
 `main` run the following commands.
 
 ```sh
 git fetch origin main
 work=$(mktemp -d)
-git archive origin/main scripts/acceptance.py scripts/check_acceptance_coverage.py | tar -xf - -C "$work"
+git archive origin/main scripts/acceptance.py scripts/check_acceptance_coverage.py scripts/verify-signature.sh | tar -xf - -C "$work"
 runner="$work/scripts/acceptance.py"
 python3 "$runner" plan --pr "$PR" --packet "$work/input"
 ```
@@ -104,6 +104,8 @@ results after a push. Changing the title, goal or target invalidates the
 review. A completed stage can be reused on its own revision.
 A failed stage may be retried. For an abandoned pending or already successful
 stage use a new commit to start over.
+If GitHub cannot confirm publication, keep the local file and check the latest
+status for the same attempt. A file alone cannot authorize a merge.
 
 ## Enforcement and limits
 
@@ -116,7 +118,8 @@ machine. An owner's commit status commits to the exact result digest after
 the local runner finishes. No signing credential or review transcript goes
 to Actions. The existing written, risk and build checks still apply.
 Changes outside the covered paths, including pure nightly data, need no
-additional acceptance record. A general suite's `README.md` is documentation.
+additional acceptance record. A general suite's top-level `README.md` is
+documentation. Files inside its fixture directories trigger the suite.
 The scan-folder pilot still checks every change in its own directory.
 For an automated product edit, add the intent and mapping, then use the same
 review and machine steps before merging.

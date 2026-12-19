@@ -28,6 +28,7 @@ class Commands(unittest.TestCase):
         self.scope = dict(suites={"folders": ["add"]}, policy=[], files=[], **gate.revision(self.data))
         self.status = []
         self.raises = False
+        self.unreachable = False
 
     def post(self, pr, head, stage, state, description):
         self.assertEqual((pr, head), (self.pr, self.head))
@@ -45,12 +46,17 @@ class Commands(unittest.TestCase):
             self.assertTrue(path.endswith("/pulls/4"))
             return json.dumps(self.data)
 
+        def history(*args):
+            if self.unreachable:
+                raise OSError("unreachable")
+            return self.status
+
         with patch("sys.argv", ["acceptance", *args, "--pr", str(self.pr)]), patch("builtins.print"), \
                 patch.object(gate, "Tree", return_value=Mock(sha=self.head)), \
                 patch.object(gate, "request", return_value=(self.data, ["App/Sources/Test.swift"])), \
                 patch.object(local, "require_protocol"), \
                 patch.object(gate, "plan", return_value=dict(self.scope)), \
-                patch.object(gate, "statuses", return_value=self.status), patch.object(gate, "gh", side_effect=api), \
+                patch.object(gate, "statuses", side_effect=history), patch.object(gate, "gh", side_effect=api), \
                 patch.object(local, "output", return_value=""), patch.object(local, "publish", side_effect=self.post), \
                 patch.object(local, "packet", side_effect=lambda goal, *_: goal + "\nDiff and assertions"):
             local.main()
@@ -112,6 +118,73 @@ class Commands(unittest.TestCase):
             run()
             self.assertIn("verified", gate.verify(self.scope, local.REPO, self.pr, 1, self.status, path.read_text()))
 
+    def test_unapproved_input_never_builds_or_reports(self):
+        path = self.work / "record"
+        status = dict(context=gate.context(self.pr, "review"), id=1, owner=1, state="success",
+                      description=gate.review_stamp(local.REPO, self.pr, self.scope))
+        for change in (None, dict(state="failure"), dict(state="pending"), dict(owner=2),
+                       dict(description=gate.review_stamp(local.REPO, self.pr, dict(self.scope, files=["other"])))):
+            self.status = [] if change is None else [dict(status, **change)]
+            previous = self.status.copy()
+            with self.subTest(change=change), patch.object(local, "exercise") as build, \
+                    self.assertRaisesRegex(ValueError, "scope review"):
+                self.command("run", "--vm", "guest", "--record", str(path))
+            build.assert_not_called()
+            self.assertEqual(self.status, previous)
+            self.assertFalse(path.exists())
+
+    def test_a_different_file_at_the_reserved_path_survives_failure(self):
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        path = self.work / "record"
+
+        def replace(*args):
+            path.unlink()
+            path.write_text("different file")
+            raise OSError("interrupted")
+
+        with patch.object(local, "exercise", side_effect=replace), self.assertRaisesRegex(OSError, "interrupted"):
+            self.command("run", "--vm", "guest", "--record", str(path))
+        self.assertEqual(path.read_text(), "different file")
+        self.assertEqual(self.status[0]["state"], "failure")
+
+    def test_lost_success_response_does_not_revoke_completed_stage(self):
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        post = self.post
+
+        def disconnect(*args):
+            num = post(*args)
+            if args[3] == "success":
+                raise OSError("lost response")
+            return num
+
+        self.post = disconnect
+        path = self.work / "record"
+        record = dict(head=self.head, attempt=2, results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
+        with patch.object(local, "exercise", return_value=record):
+            self.command("run", "--vm", "guest", "--record", str(path))
+        self.assertEqual([s["state"] for s in self.status], ["success", "pending", "success"])
+        self.assertIn("verified", gate.verify(self.scope, local.REPO, self.pr, 1, self.status, path.read_text()))
+
+    def test_unreachable_status_api_keeps_local_results_without_certifying_them(self):
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        post = self.post
+
+        def offline(*args):
+            if args[3] == "success":
+                self.unreachable = True
+                raise OSError("disconnected")
+            return post(*args)
+
+        self.post = offline
+        path = self.work / "record"
+        record = dict(head=self.head, attempt=2, results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
+        with patch.object(local, "exercise", return_value=record), self.assertRaises(local.UnconfirmedPublication):
+            self.command("run", "--vm", "guest", "--record", str(path))
+        self.assertEqual(self.status[0]["state"], "pending")
+        self.assertEqual(path.read_text(), gate.PREFIX + gate.json_text(record) + " -->\n")
+        with self.assertRaisesRegex(ValueError, "Unconfirmed"):
+            gate.verify(self.scope, local.REPO, self.pr, 1, self.status, path.read_text())
+
 
 class PairedProbes(unittest.TestCase):
     """Substitute just the platform commands, including their failure exits."""
@@ -127,6 +200,8 @@ class PairedProbes(unittest.TestCase):
         self.calls = []
         self.fail = ""
         self.guest = "/private/tmp/DuoProbe.12345678"
+        self.vm_flag = "1"
+        self.real_run = subprocess.run
 
     def step(self, stage):
         self.calls.append(stage)
@@ -164,8 +239,11 @@ class PairedProbes(unittest.TestCase):
         self.assertEqual(command[2:4], ("exec", "guest"))
         script = command[-1]
         if "mktemp" in script:
-            self.assertIn("kern.hv_vmm_present", script)
-            return self.guest
+            # Exercise the actual guest identity test with a controlled sysctl.
+            prelude = ('sysctl() { test "$2" = kern.hv_vmm_present && echo ' + self.vm_flag + '; }\n'
+                       'mktemp() { echo ' + self.guest + '; }\n')
+            return self.real_run(["/bin/bash", "-euo", "pipefail", "-c", prelude + script],
+                                 capture_output=True, text=True, check=True).stdout.strip()
         self.assertIn(self.archive, script)
         self.assertLess(script.index("shasum"), script.index("codesign"))
         self.assertLess(script.index("codesign"), script.index("exec ./Acceptance"))
@@ -180,6 +258,13 @@ class PairedProbes(unittest.TestCase):
     def test_two_verified_copies_and_distinct_observations(self):
         self.assertEqual(self.pair(), dict(artifact=self.archive, mac=["host"], vm=["guest"]))
         self.assertEqual(self.calls, ["signature", "team", "signature", "team", "mac", "copy", "vm", "cleanup"])
+
+    def test_wrong_guest_identity_stops_before_transfer(self):
+        self.vm_flag = "0"
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.pair()
+        self.assertNotIn("copy", self.calls)
+        self.assertNotIn("vm", self.calls)
 
     def test_failed_commands_and_cleanup_prevent_results(self):
         for failure in ("signature", "team", "mac", "copy", "vm", "cleanup"):

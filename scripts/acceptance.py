@@ -31,7 +31,7 @@ def output(*command, **kwargs):
 def require_protocol(base):
     if not base.git("ls-tree", "--name-only", base.sha, "--", "scripts/check_acceptance_coverage.py"):
         return  # Bootstrap, as in the workflow.
-    for path in (Path(__file__), Path(gate.__file__)):
+    for path in (Path(__file__), Path(gate.__file__), Path(__file__).with_name("verify-signature.sh")):
         if path.read_bytes() != base.raw("show", base.sha + ":scripts/" + path.name):
             raise ValueError("Use the supervisor and verifier from the PR base as described in scripts/acceptance.md")
 
@@ -59,15 +59,18 @@ def packet(goal, plan, base, head):
     sources = set()
     for suite in plan["suites"]:
         folder = gate.SCAN if suite == "scan-folders" else gate.ROOT + suite + "/"
-        sources.update(p for p in head.blobs if p.startswith(folder) and not p.endswith("/README.md"))
+        sources.update(p for p in head.blobs if p.startswith(folder) and p != folder + "README.md")
     checks = {
         "scripts/acceptance.py": "acceptance_coverage",
         "scripts/test_acceptance_runner.py": "acceptance_coverage",
+        "scripts/verify-signature.sh": "acceptance_coverage",
         ".github/workflows/acceptance-coverage.yml": "acceptance_coverage",
         ".github/workflows/real-machine.yml": "real_machine_record",
         ".github/workflows/adversarial-review.yml": "adversarial_review",
     }
     for path in plan["policy"]:
+        if path == "scripts/verify-signature.sh":
+            sources.add(path)
         name = checks.get(path) or Path(path).stem.removeprefix("test_").removeprefix("check_")
         if name == "acceptance_coverage":
             sources.update(["scripts/acceptance.py", "scripts/test_acceptance_runner.py"])
@@ -147,7 +150,7 @@ def verify_artifact(directory):
     if not binary.is_file() or binary.is_symlink() or not binary.resolve().is_relative_to(directory.resolve()):
         raise ValueError("Invalid probe executable")
     subprocess.run(["codesign", "--verify", "--deep", "--strict", artifact], check=True)
-    subprocess.run([ROOT / "scripts/verify-signature.sh", artifact], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([Path(__file__).with_name("verify-signature.sh"), artifact], check=True, stdout=subprocess.DEVNULL)
     return artifact.name, str(binary.relative_to(directory))
 
 
@@ -215,6 +218,10 @@ def publish(pr, head, stage, state, message):
                        "-f", "description=" + message, "-f", f"target_url=https://github.com/{REPO}/pull/{pr}"))
 
 
+class UnconfirmedPublication(RuntimeError):
+    """Preserve the completed local evidence if GitHub's answer is unknown."""
+
+
 def attempt(pr, plan, stage, prior, perform):
     head = plan["head"]
     if prior and prior["state"] in {"success", "pending"}:
@@ -228,10 +235,27 @@ def attempt(pr, plan, stage, prior, perform):
         recent = gate.latest(gate.statuses(REPO, head), pr, stage)
         if not recent or recent["id"] != number:
             raise ValueError("The active attempt changed")
-        publish(pr, head, stage, "success", message)
     except BaseException:
         publish(pr, head, stage, "failure", "Incomplete " + stage)
         raise
+    try:
+        publish(pr, head, stage, "success", message)
+    except BaseException as error:
+        # The server may have recorded success before the response was lost.
+        # Never revoke a confirmed result or erase its only local copy.
+        try:
+            records = [s for s in gate.statuses(REPO, head) if s["context"].casefold() == gate.context(pr, stage)]
+        except BaseException as lookup:
+            raise UnconfirmedPublication("Check GitHub before using this result") from lookup
+        owner = data["base"]["repo"]["owner"]["id"]
+        if (len(records) >= 2 and records[0]["state"] == "success" and records[0]["description"] == message
+                and records[1]["id"] == number and records[1]["state"] == "pending"
+                and all(s["owner"] == owner for s in records[:2])):
+            return
+        if records and records[0]["id"] == number and records[0]["state"] == "pending":
+            publish(pr, head, stage, "failure", "Incomplete " + stage)
+            raise
+        raise UnconfirmedPublication("Check the latest attempt before using this result") from error
 
 
 def main():
@@ -300,6 +324,8 @@ def main():
 
         try:
             attempt(args.pr, plan, "run", prior, run)
+        except UnconfirmedPublication:
+            raise
         except BaseException:
             # Remove only this attempt's file, never another writer's replacement.
             with suppress(FileNotFoundError):

@@ -89,7 +89,7 @@ count or the PR author's summary in place of the machine records.
 
 ## Records in the PR description
 
-- **A behaviour change needs a real-machine record in the PR description, and it must cover what the PR changed.** A PR touching `DuoUpdaterCore/Sources/`, `App/Sources/`, `App/Helper/`, `App/Shared/` or `CLI/Sources/` needs a dated `## Real-machine result (YYYY-MM-DD)` section with its results, or `Real-machine: not needed — <reason>` whose reason holds (refactor, test-only, internal plumbing); a missing record, one for another change, or an opt-out on a change users would see is blocking (`scripts/check_real_machine_record.py` checks only that one is there).
+- **Product changes require a dated `## Real-machine result (YYYY-MM-DD)` in the PR description.** Check the results against the actual change, including refactors. The prose check in `scripts/check_real_machine_record.py` reads only the written record. No written exemption can replace the coverage review or the required Mac and VM observations.
 
 - **Scan folders require every [mapped scenario](scripts/scan-folders/TEST_MAPPING) on both Mac and VM for this PR head.** Check the [pilot protocol](scripts/scan-folders/README.md). Trace each signed case to an actual observation. A CLI-only record can miss a failure in the App’s own defaults domain.
 

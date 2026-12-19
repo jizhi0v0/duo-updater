@@ -206,6 +206,25 @@ class Commands(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unconfirmed"):
                 gate.verify(self.scope, local.REPO, self.pr, 1, self.status, path.read_text())
 
+    def test_run_requires_a_general_suite_and_both_output_arguments(self):
+        path = self.work / "record"
+        with patch.object(local, "exercise") as build:
+            for suites in ({}, {"scan-folders": ["add-folder"]}, {"folders": ["add"]}):
+                self.scope["suites"] = suites
+                self.status.clear()
+                self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+                if suites.get("folders"):
+                    for args in [("--vm", "guest"), ("--record", str(path))]:
+                        with patch("sys.stderr"), self.assertRaises(SystemExit) as usage:
+                            self.command("run", *args)
+                        self.assertEqual(usage.exception.code, 2)
+                else:
+                    with self.assertRaisesRegex(ValueError, "No additional probes"):
+                        self.command("run", "--vm", "guest", "--record", str(path))
+                self.assertFalse(path.exists())
+                self.assertEqual(len(self.status), 1)
+            build.assert_not_called()
+
     def test_unapproved_input_never_builds_or_reports(self):
         path = self.work / "record"
         status = dict(context=gate.context(self.pr, "review"), id=1, owner=1, state="success",
@@ -239,15 +258,43 @@ class Commands(unittest.TestCase):
         self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
         path = self.work / "record"
 
-        def replace(*args):
+        def replace(plan, vm, attempt):
             path.unlink()
             path.write_text("different file")
-            raise OSError("interrupted")
+            if interrupted:
+                raise OSError("interrupted")
+            return dict(head=self.head, attempt=attempt,
+                        results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
 
-        with patch.object(local, "exercise", side_effect=replace), self.assertRaisesRegex(OSError, "interrupted"):
-            self.command("run", "--vm", "guest", "--record", str(path))
-        self.assertEqual(path.read_text(), "different file")
-        self.assertEqual(self.status[0]["state"], "failure")
+        for interrupted, error, detail in [(True, OSError, "interrupted"), (False, ValueError, "replaced")]:
+            with patch.object(local, "exercise", side_effect=replace), self.assertRaisesRegex(error, detail):
+                self.command("run", "--vm", "guest", "--record", str(path))
+            self.assertEqual(path.read_text(), "different file")
+            self.assertEqual(self.status[0]["state"], "failure")
+            path.unlink()
+
+    def test_lost_success_for_a_different_attempt_or_owner_is_unconfirmed(self):
+        path = self.work / "record"
+        post = self.post
+
+        def disconnect(*args):
+            number = post(*args)
+            if args[3] == "success":
+                self.status[1].update(change)
+                raise OSError("lost response")
+            return number
+
+        record = dict(head=self.head, attempt=2, results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
+        self.post = disconnect
+        for change in (dict(owner=2), dict(id=55)):
+            self.status.clear()
+            post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+            with patch.object(local, "exercise", return_value=record), self.assertRaises(local.UnconfirmedPublication):
+                self.command("run", "--vm", "guest", "--record", str(path))
+            self.assertEqual(path.read_text(), gate.PREFIX + gate.json_text(record) + " -->\n")
+            with self.assertRaisesRegex(ValueError, "Unconfirmed"):
+                gate.verify(self.scope, local.REPO, self.pr, 1, self.status, path.read_text())
+            path.unlink()
 
     def test_lost_success_response_does_not_revoke_completed_stage(self):
         self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
@@ -356,6 +403,9 @@ class PairedProbes(unittest.TestCase):
                             archive.write(file, file.relative_to(src))
             else:
                 self.real_run(["unzip", "-oqq", src, "-d", dest], check=True)
+                if self.fail == "repack":
+                    info = dest / "Acceptance.app/Contents/Info.plist"
+                    info.write_bytes(plistlib.dumps({"CFBundleExecutable": "Other"}))
         elif command[2] == "cp":
             self.assertEqual(command[-1], "guest:" + self.guest + "/probe.zip")
             self.archive = hashlib.sha256(command[-2].read_bytes()).hexdigest()
@@ -464,11 +514,28 @@ class PairedProbes(unittest.TestCase):
                 self.assertFalse(self.transfer.exists())
                 self.assertEqual(self.calls[-1], "cleanup")
 
+    def test_extra_artifacts_or_wrong_names_stop_before_launch(self):
+        extra = self.folder / "extra"
+        extra.write_text("unreviewed")
+        with self.assertRaisesRegex(ValueError, "one signed"):
+            self.pair()
+        self.binary.unlink()
+        with self.assertRaisesRegex(ValueError, "Expected Acceptance"):
+            self.pair()
+        extra.unlink()
+        self.binary.symlink_to(Path(__file__).resolve())
+        with self.assertRaisesRegex(ValueError, "one signed"):
+            self.pair()
+        self.assertEqual(self.calls, [])
+
     def test_app_executable_cannot_escape_its_bundle(self):
         self.binary.unlink()
         contents = self.folder / "Acceptance.app/Contents"
         binary = contents / "MacOS/Probe"
         binary.parent.mkdir(parents=True)
+        (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "../Probe"}))
+        with self.assertRaisesRegex(ValueError, "CFBundleExecutable"):
+            local.verify_artifact(self.folder)
         (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "Probe"}))
         binary.symlink_to(Path(__file__).resolve())
         with self.assertRaisesRegex(ValueError, "executable"):
@@ -486,6 +553,13 @@ class PairedProbes(unittest.TestCase):
         (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "Probe"}))
         self.binary.rename(binary)
         self.binary = binary
+        shutil.copy2(binary, binary.with_name("Other"))
+        self.fail = "repack"
+        with self.assertRaisesRegex(ValueError, "Packaged probe changed"):
+            self.pair()
+        self.assertNotIn("mac", self.calls)
+        self.assertNotIn("copy", self.calls)
+        self.fail = ""
         self.assertEqual(self.pair(), dict(artifact=self.archive, mac=["host"], vm=["guest"]))
         self.assertTrue(self.observed.is_file())
         self.assertFalse(self.transfer.exists())

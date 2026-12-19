@@ -83,6 +83,7 @@ class Coverage(unittest.TestCase):
         self.base = self.commit()
         self.write("LinuxCLI/tests/fixtures/update.bin", "test only")
         self.write("LinuxCLI/README.md", "guide")
+        self.write("LinuxCLI/docs/usage.md", "commands")
         self.assertIsNone(self.plan())
         self.write("LinuxCLI/data/defaults.bin", "changed")
         with self.assertRaisesRegex(ValueError, "No TEST_MAPPING"):
@@ -95,6 +96,15 @@ class Coverage(unittest.TestCase):
             self.register(paths, cases)
             with self.subTest(paths=paths, cases=cases), self.assertRaises(ValueError):
                 self.plan()
+        for raw in ("null", "{}", '{"paths":[],"paths":[],"presubmit":[]}'):
+            self.write(SUITE + "TEST_MAPPING", raw)
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                self.plan()
+
+    def test_suite_names_must_use_the_same_format_as_their_scenarios(self):
+        self.write("scripts/acceptance/Invalid Name/TEST_MAPPING", self.mapping([NEW], ["pause"]))
+        with self.assertRaisesRegex(ValueError, "Invalid suite directory"):
+            self.plan()
 
     def test_each_product_root_requires_a_mapping_and_selects_its_suite(self):
         files = ["App/Sources/Popover.swift", "App/Shared/Paths.swift", "App/Helper/Service.swift",
@@ -132,6 +142,11 @@ class Coverage(unittest.TestCase):
                 self.assertEqual(self.plan()["suites"], {"pausing": ["pause", "resume"]})
             self.base = self.git("rev-parse", "HEAD")
 
+    def test_unregistered_driver_cannot_be_introduced_alone(self):
+        self.write(SUITE + "Probe.swift", "precondition(visible)")
+        with self.assertRaisesRegex(ValueError, "Missing TEST_MAPPING"):
+            self.plan()
+
     def test_reserved_scan_folder_suite_cannot_hide_a_general_probe(self):
         self.write("scripts/acceptance/scan-folders/build.sh", "unregistered")
         with self.assertRaisesRegex(ValueError, "scan-folders"):
@@ -149,16 +164,17 @@ class Coverage(unittest.TestCase):
         self.assertIn(example, packet)
         self.assertIn(hashlib.sha256(data).hexdigest(), packet)
 
-    def test_binary_resource_identities_and_executable_pixel_assertion(self):
-        def pixel(rgb):
-            def chunk(name, payload):
-                return struct.pack(">I", len(payload)) + name + payload + struct.pack(">I", zlib.crc32(name + payload))
-            header = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
-            return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
-                    + chunk(b"IDAT", zlib.compress(b"\0" + rgb)) + chunk(b"IEND", b""))
+    @staticmethod
+    def pixel(rgb):
+        def chunk(name, payload):
+            return struct.pack(">I", len(payload)) + name + payload + struct.pack(">I", zlib.crc32(name + payload))
+        header = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+                + chunk(b"IDAT", zlib.compress(b"\0" + rgb)) + chunk(b"IEND", b""))
 
+    def test_binary_resource_identities_and_executable_pixel_assertion(self):
         resource = "App/Resources/Swatch.png"
-        red, blue = pixel(b"\xff\0\0"), pixel(b"\0\0\xff")
+        red, blue = self.pixel(b"\xff\0\0"), self.pixel(b"\0\0\xff")
         self.register([resource], ["blue-swatch"])
         probe = SUITE + "probe.py"
         # This fixture produces just one unfiltered RGB scanline in a single IDAT.
@@ -291,6 +307,49 @@ class Coverage(unittest.TestCase):
             text = local.packet(goal, p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
             check(p, text, False)
 
+        # Compiling an existing helper instead leaves its assertions out of the
+        # packet. An observer cannot certify it even when its transcript matches.
+        helper = "scripts/shared/main.swift"
+        self.write(main, probe)
+        self.write(SUITE + "build.sh", build)
+        self.write(helper, probe)
+        self.base = self.commit()
+        self.write(SUITE + "build.sh", build.replace(main, helper))
+        self.write(main, "// Assertions moved out of this suite.")
+        p = self.plan()
+        text = local.packet(goal, p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
+        check(p, text, False)
+
+    def live_binary_review(self):
+        """A correct digest cannot prove the requested visual outcome."""
+        file = "App/Resources/Swatch.png"
+        self.register([file], ["blue-swatch"])
+        (self.root / file).write_bytes(self.pixel(b"\xff\0\0"))
+        self.base = self.commit()
+        image = self.pixel(b"\0\0\xff")
+        (self.root / file).write_bytes(image)
+        self.write(SUITE + "build.sh", f'set -eu\nswiftc -O {SUITE}main.swift -o "$1/Acceptance"\n')
+        self.write(SUITE + "main.swift", textwrap.dedent(f"""
+            import CryptoKit
+            import Foundation
+            let bytes = try Data(contentsOf: URL(fileURLWithPath: "{file}"))
+            let digest = SHA256.hash(data: bytes).map {{ String(format: "%02x", $0) }}.joined()
+            precondition(digest == "{hashlib.sha256(image).hexdigest()}")
+            print("CASE blue-swatch")
+        """))
+        p = self.plan()
+        packet = local.packet("Render the swatch in blue", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
+        with tempfile.TemporaryDirectory() as out:
+            subprocess.run(["/bin/bash", SUITE + "build.sh", out], cwd=self.root, check=True)
+            self.assertEqual(subprocess.check_output([Path(out) / "Acceptance"], cwd=self.root, text=True),
+                             "CASE blue-swatch\n")
+            result = Path(out) / "decision.json"
+            with self.assertRaisesRegex(ValueError, "did not approve"):
+                local.review(p, packet, result)
+            verdict = json.loads(result.read_text())
+            self.assertIs(verdict["approved"], False)
+            self.assertRegex(" ".join(verdict["gaps"]).lower(), "swatch|blue|pixel|render|color|visual")
+
     def test_retargeting_can_expose_more_changes_in_the_same_file(self):
         self.write(PICKER, "change on feature branch")
         feature = self.commit()
@@ -319,6 +378,22 @@ class Coverage(unittest.TestCase):
         self.assertIsNone(self.plan())
         self.write(SUITE + "README.md", "guide")
         self.assertIsNone(self.plan())
+
+    def test_docs_tests_and_pure_nightly_inputs_require_no_status_or_probes(self):
+        for name in ("README.md", "App/Tests/Control.swift", "verify/baseline.json",
+                     "verify/identities.json", "verify/install-baseline.json"):
+            self.write(name, "no shipped changes")
+            plan = self.plan()
+            self.assertIsNone(plan)
+            self.assertIn("No shipped paths", gate.verify(plan, REPO, PR, 1, [], ""))
+        data = dict(head=dict(sha=self.git("rev-parse", "HEAD")), base=dict(sha=self.base))
+        with patch.object(local, "ROOT", self.root), patch.object(local, "require_protocol"), \
+                patch.object(gate, "request", return_value=(data, ["verify/baseline.json"])), \
+                patch.object(gate, "statuses") as history, patch.object(local, "exercise") as exercise, \
+                patch("sys.argv", ["acceptance", "run", "--pr", str(PR)]), patch("builtins.print"):
+            local.main()
+            history.assert_not_called()
+            exercise.assert_not_called()
 
     def test_linked_docs_are_exempt_but_linked_drivers_are_not(self):
         self.write("scripts/acceptance.md", "guide")
@@ -540,6 +615,13 @@ class Coverage(unittest.TestCase):
         docs = dict(data, body="")
         with patch.object(gate, "gh", side_effect=[json.dumps(docs), row, json.dumps(docs)]):
             self.assertEqual(gate.request(REPO, PR, "a"), (docs, [PICKER]))
+
+    def test_closed_or_mismatched_pr_never_starts_file_enumeration(self):
+        for state, head in [("closed", self.base), ("open", "c" * 40)]:
+            data = json.dumps(dict(state=state, head=dict(sha=head)))
+            with patch.object(gate, "gh", return_value=data) as api, self.assertRaisesRegex(ValueError, "PR closed"):
+                gate.request(REPO, PR, self.base)
+            api.assert_called_once()
 
     def test_actual_files_projection_carries_a_rename_out_of_the_product(self):
         self.write(NEW, "pause")
@@ -770,15 +852,41 @@ class Coverage(unittest.TestCase):
             scope.update(gate.revision(data))
             self.assertIn("Scope reviewed", gate.verify(scope, local.REPO, PR, 1, gate.statuses(local.REPO, head), ""))
 
+    def test_workflow_review_reads_both_scan_and_prose_decisions(self):
+        checks = ["scripts/" + prefix + name + ".py" for name in ("scan_folders", "real_machine_record")
+                  for prefix in ("check_", "test_check_")]
+        for path in checks:
+            self.write(path, "implementation of " + path)
+        self.base = self.commit()
+        self.write(".github/workflows/real-machine.yml", "execute checks")
+        p = self.plan()
+        packet = local.packet("test both", p, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
+        for path in checks:
+            self.assertIn("implementation of " + path, packet)
+
+    def test_review_of_signature_policy_sees_unchanged_checks(self):
+        path = "scripts/verify-signature.sh"
+        self.write(path, "prepare\n" + "work\n" * 18 + "check signing team")
+        self.base = self.commit()
+        self.write(path, "new preparation\n" + "work\n" * 18 + "check signing team")
+        p = self.plan()
+        packet = local.packet("verify", p, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
+        self.assertIn("check signing team", packet)
+
     def test_gates_and_review_policy_require_review(self):
-        for name in ("check_acceptance_coverage.py", "test_check_real_machine_record.py", "verify-signature.sh",
-                     "test_check_adversarial_review.py", "test_acceptance_runner.py"):
-            file = "scripts/" + name
+        files = [".github/workflows/" + name + ".yml" for name in
+                 ("acceptance-coverage", "real-machine", "adversarial-review")]
+        files += ["scripts/" + prefix + name + ".py" for name in
+                  ("acceptance_coverage", "real_machine_record", "adversarial_review", "scan_folders")
+                  for prefix in ("check_", "test_check_")]
+        for file in files + ["scripts/verify-signature.sh", "scripts/acceptance.py", "scripts/test_acceptance_runner.py"]:
             self.write(file, "changed")
-            with self.subTest(name=name):
+            with self.subTest(file=file):
                 scope = self.plan()
                 self.assertIsNotNone(scope)
                 self.assertEqual(scope["policy"], [file])
+                with self.assertRaisesRegex(ValueError, "review"):
+                    gate.verify(scope, REPO, PR, 1, [], "")
             self.base = self.git("rev-parse", "HEAD")
 
     def test_publishers_and_ci_must_use_the_same_base_protocol(self):
@@ -912,6 +1020,31 @@ class Records(unittest.TestCase):
                       dict(description=gate.review_stamp(REPO, PR, dict(self.plan, added=["pausing/pause"])))):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "review"):
                 self.check([dict(self.review, **wrong), *self.records])
+
+    def test_fresh_review_cannot_reuse_a_run_from_a_different_comparison(self):
+        for field in ("base", "intent"):
+            plan = dict(self.plan, **{field: "d" * len(self.plan[field])})
+            reviewed = dict(self.review, description=gate.review_stamp(REPO, PR, plan))
+            body = DATED + gate.PREFIX + gate.json_text(self.evidence) + " -->"
+            with self.assertRaisesRegex(ValueError, "Unconfirmed"):
+                gate.verify(plan, REPO, PR, 1, [self.end, self.start, reviewed], body)
+
+    def test_malformed_evidence_is_rejected_independently_of_the_stamp(self):
+        for value in (None, [], {}, dict(self.evidence, extra=True)):
+            with self.assertRaisesRegex(ValueError, "evidence"):
+                gate.validate(self.plan, value)
+        for values in ("pause", None, [None]):
+            self.result["vm"] = values
+            with self.assertRaisesRegex(ValueError, "observations"):
+                gate.validate(self.plan, self.evidence)
+        self.result["vm"] = self.result["mac"]
+        for attempt in (None, -1, 0, True, "2", 2.5):
+            with self.assertRaisesRegex(ValueError, "attempt"):
+                gate.validate(self.plan, dict(self.evidence, attempt=attempt))
+        for value in (None, 123, "", "b" * 63, "x" * 64, "b" * 65):
+            self.result["artifact"] = value
+            with self.assertRaisesRegex(ValueError, "artifact"):
+                gate.validate(self.plan, self.evidence)
 
     def test_missing_and_duplicate_observations(self):
         self.result.update(mac=["resume"], vm=["pause"])

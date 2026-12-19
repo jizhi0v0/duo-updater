@@ -95,6 +95,8 @@ def packet(goal, plan, base, head):
     for path in plan["policy"]:
         if path == "scripts/verify-signature.sh":
             sources.add(path)
+        if path == ".github/workflows/real-machine.yml":
+            sources.update(["scripts/check_scan_folders.py", "scripts/test_check_scan_folders.py"])
         name = checks.get(path) or Path(path).stem.removeprefix("test_").removeprefix("check_")
         if name == "acceptance_coverage":
             sources.update(["scripts/acceptance.py", "scripts/test_acceptance_runner.py",

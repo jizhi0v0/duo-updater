@@ -122,20 +122,26 @@ status for the same attempt. A file alone cannot authorize a merge.
 
 ## Enforcement and limits
 
-To check the reviewer itself, run
-`python3 scripts/test_check_acceptance_coverage.py Coverage.live_feature_review`
-locally with Swift and Codex CLI. This opt-in test builds four synthetic
-probes that all pass their own assertions. The independent review must
-reject missing pause and resume cases, a probe that drops an assertion
-and one that runs a copy. It must approve the complete production checks.
-The test publishes no status.
+To check the reviewer itself on a Mac with Swift and Codex CLI, run
+the following opt-in tests. They publish no status.
+
+```sh
+python3 scripts/test_check_acceptance_coverage.py Coverage.live_feature_review Coverage.live_binary_review
+```
+
+All six synthetic probes pass their own assertions. The independent
+review must reject missing pause and resume cases, a dropped assertion,
+a copy of the implementation, assertions outside the supplied suite and
+a visual check based on a digest alone. It must approve the complete
+check of the original implementation.
 
 
 The [verifier](check_acceptance_coverage.py) computes the plan
 from GitHub's file list, the base minimum and the head's committed manifests.
 The product roots include shipped Swift, app resources, Linux CLI code and
 the build manifests listed there. Cargo inputs include assets outside
-the source directory. When introducing a new product root, update the
+the source directory. Reserve the Cargo test and documentation directories
+and top-level Markdown files for non-product inputs. When introducing a new product root, update the
 base path rules first. The verifier does not infer dependencies from
 build programs. The gate checks the repository, PR, base,
 head, intent, scope review, attempt, archive digests and the results on each

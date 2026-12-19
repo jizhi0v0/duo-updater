@@ -100,7 +100,8 @@ class Tree:
 def product(path):
     # Cargo supports additional targets and assets embedded outside src/.
     if path.startswith("LinuxCLI/"):
-        return not path.startswith("LinuxCLI/tests/") and path not in {"LinuxCLI/.gitignore", "LinuxCLI/README.md"}
+        return not (path.startswith(("LinuxCLI/tests/", "LinuxCLI/docs/")) or
+                    path == "LinuxCLI/.gitignore" or re.fullmatch(r"LinuxCLI/[^/]+\.md", path))
     return path in MANIFESTS or path.startswith(PRODUCT) or bool(VERSIONED_MANIFEST.fullmatch(path))
 
 

@@ -234,11 +234,23 @@ public enum NestedAppGuard {
     /// string equality (including canonical Unicode equivalents), then remove
     /// just the separator scalar, never a mark belonging to the next name.
     private static func relativePath(_ path: String, under prefix: String) -> Substring? {
-        let directory = prefix.dropLast()
-        guard path.hasPrefix(directory) else { return nil }
-        let suffix = path.dropFirst(directory.count).unicodeScalars
-        guard suffix.first == "/" else { return nil }
-        return Substring(suffix.dropFirst())
+        let bytes = path.utf8
+        if bytes.starts(with: prefix.utf8) {
+            let first = bytes.index(bytes.startIndex, offsetBy: prefix.utf8.count)
+            return Substring(path.unicodeScalars[first...])
+        }
+        // The two spellings can use different Unicode normalizations. Compare
+        // whole directory components without including either adjacent mark
+        // in a separator's grapheme cluster.
+        var directory = prefix.unicodeScalars[...]
+        var remainder = path.unicodeScalars[...]
+        while let slash = directory.firstIndex(of: "/") {
+            guard let end = remainder.firstIndex(of: "/"),
+                  Substring(directory[..<slash]) == Substring(remainder[..<end]) else { return nil }
+            directory = directory[directory.index(after: slash)...]
+            remainder = remainder[remainder.index(after: end)...]
+        }
+        return Substring(remainder)
     }
 
     /// One process, as much as this guard needs to know about it.
@@ -348,7 +360,7 @@ public enum NestedAppGuard {
         bundlePath: String, processes: [RunningProcess], launchAgents agents: LaunchAgents
     ) -> [Blocker] {
         let root = comparisonPath(bundlePath)
-        let prefix = root.hasSuffix("/") ? root : root + "/"
+        let prefix = root.utf8.last == UInt8(ascii: "/") ? root : root + "/"
         // An agent instance or a relay outlives the app, so what it spawns does
         // not go away with the app: it is no parent for the parent rule. The
         // same goes for a helper the host replaces at launch — measured to
@@ -757,17 +769,32 @@ public enum NestedAppGuard {
     /// elsewhere, say) would not match the bundle path `refusal` resolved.
     /// Resolving the deepest existing parent and appending the rest keeps the
     /// two spellings equal for exactly the process this guard has to place.
-    static func resolvedPath(_ path: String) -> String {
+    static func resolvedPath(_ path: String, followMissingBundleLinks: Bool = false) -> String {
         var ancestor = path
         var tail: [String] = []
-        while !ancestor.isEmpty, !FileManager.default.fileExists(atPath: ancestor) {
-            tail.append((ancestor as NSString).lastPathComponent)
-            ancestor = (ancestor as NSString).deletingLastPathComponent
+        var links = 0
+        let fm = FileManager.default
+        while !ancestor.isEmpty, !fm.fileExists(atPath: ancestor) {
+            let parent = (ancestor as NSString).deletingLastPathComponent
+            // A discovered installation link can outlive its bundle. Preserve
+            // its destination, relative to the containing directory. Never
+            // reinterpret a saved process path or validate an agent this way.
+            if followMissingBundleLinks, let target = try? fm.destinationOfSymbolicLink(atPath: ancestor) {
+                guard links < Int(MAXSYMLINKS) else { return path }
+                links += 1
+                ancestor = target.utf8.first == UInt8(ascii: "/")
+                    ? target : (parent as NSString).appendingPathComponent(target)
+            } else {
+                tail.append((ancestor as NSString).lastPathComponent)
+                ancestor = parent
+            }
         }
         guard !ancestor.isEmpty else { return path }
         var resolved = URL(fileURLWithPath: ancestor).resolvingSymlinksInPath().path
-        if resolved.count > 1, resolved.hasSuffix("/") { resolved = String(resolved.dropLast()) }
-        for component in tail.reversed() { resolved += "/" + component }
+        for component in tail.reversed() {
+            if resolved.utf8.last != UInt8(ascii: "/") { resolved += "/" }
+            resolved += component
+        }
         return resolved
     }
 
@@ -775,7 +802,7 @@ public enum NestedAppGuard {
     public static func refusal(
         _ bundle: URL, appName: String, processes: () -> [RunningProcess]
     ) -> NestedAppRunningError? {
-        let path = resolvedPath(bundle.path)
+        let path = resolvedPath(bundle.path, followMissingBundleLinks: true)
         let found = blockers(
             bundlePath: path, processes: processes(),
             launchAgents: launchAgents(inBundle: path))

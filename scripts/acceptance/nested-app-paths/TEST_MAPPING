@@ -33,6 +33,11 @@
     "unicode-path-boundaries",
     "unicode-bundle-root",
     "missing-bundle-linked-parent",
+    "dangling-installation-link",
+    "removed-root-boundaries",
+    "direct-host-boundary",
+    "exits-with-host",
+    "nested-ancestor-boundary",
     "relaunch-roles",
     "cleanup"
   ]

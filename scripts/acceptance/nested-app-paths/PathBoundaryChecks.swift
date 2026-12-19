@@ -60,6 +60,8 @@ extension Fixture {
                 try fm.removeItem(at: copy)
                 try require(!fm.fileExists(atPath: copy.path), "DeskPort copy still present")
                 for process in [saved, short] {
+                    try require((refusal(alias, process) is AppMustQuitBeforeUpdate) == (copy == target),
+                                "surviving link lost DeskPort identity")
                     try require(refusal(copy, process) is AppMustQuitBeforeUpdate,
                                 "missing bundle lost its DeskPort process")
                     try require(refusal(copy == other ? target : other, process) == nil,
@@ -125,6 +127,12 @@ extension Fixture {
         let alias = root.appendingPathComponent("LinkedApps")
         let target = directory.appendingPathComponent("Demo.app")
         let linkedTarget = alias.appendingPathComponent("Demo.app")
+        let direct = root.appendingPathComponent("Direct.app")
+        let relative = root.appendingPathComponent("Relative.app")
+        let loop = root.appendingPathComponent("Loop.app")
+        try fm.createSymbolicLink(at: direct, withDestinationURL: target)
+        try fm.createSymbolicLink(atPath: relative.path, withDestinationPath: "Direct.app")
+        try fm.createSymbolicLink(atPath: loop.path, withDestinationPath: "Loop.app")
         let other = alias.appendingPathComponent("Demo.app.old.app")
         let image = target.appendingPathComponent(helper)
         let desk = target.appendingPathComponent("Contents/MacOS/DeskPort")
@@ -137,7 +145,7 @@ extension Fixture {
         try require(linkedTarget.resolvingSymlinksInPath() == target.resolvingSymlinksInPath(),
                     "linked installation directory did not resolve")
         func verify(_ worker: Sample, _ active: Sample) throws {
-            for bundle in [target, linkedTarget, other] {
+            for bundle in [target, linkedTarget, direct, relative, other, loop] {
                 let nested = Guard.refusal(bundle, appName: "Demo") { [worker] }
                 let app = InstalledApp(name: "Demo", bundleID: "io.github.keithxc.DeskPort",
                                        shortVersion: "0.4.4", buildVersion: nil, path: bundle,
@@ -145,7 +153,7 @@ extension Fixture {
                 let release = RemoteVersion(shortVersion: "0.4.5", version: nil, downloadURL: nil, sourceName: "GitHub")
                 let row = UpdateResult(app: app, remote: release, status: .updateAvailable(latest: "0.4.5"))
                 let refusal = InstallCoordinator.processRefusal(for: row, route: .vendor) { [active] }
-                if bundle == other {
+                if bundle == other || bundle == loop {
                     try require(nested == nil && refusal == nil, "a sibling claimed a saved process")
                 } else {
                     try require(nested?.blockers.map(\.pid) == [worker.pid], "lost worker under linked directory")
@@ -165,6 +173,25 @@ extension Fixture {
                            launchedPath: sample.executablePath, isRegularApp: false, arguments: sample.arguments)
                 }
                 try verify(saved(worker), saved(main))
+                try fm.removeItem(at: directory)
+                try verify(saved(worker), saved(main))
+            }
+        }
+    }
+
+    // Synthetic paths only. The root volume and installed applications are untouched.
+    func checkRemovedRoot() throws {
+        let missing = URL(fileURLWithPath: "/Absent-" + UUID().uuidString + "/Demo.app")
+        let saved = Sample(pid: 918, parentPID: 1, executablePath: nil,
+                           launchedPath: missing.path + "/" + helper, isRegularApp: false)
+        try require(Guard.refusal(missing, appName: "Demo") { [saved] }?.blockers.map(\.pid) == [918],
+                    "filesystem root introduced an extra slash")
+        for root in ["/tmp/Dir\u{600}", "/tmp/e\u{301}", "/tmp/e\u{301}\u{600}"] {
+            let physical = "/private" + root.precomposedStringWithCanonicalMapping
+            let process = Sample(pid: 919, parentPID: 1, executablePath: physical + "/" + helper, isRegularApp: false)
+            for bundle in [root, root + "/"] {
+                try require(Guard.blockers(bundlePath: bundle, processes: [process]).map(\.pid) == [919],
+                            "separator joined the preceding directory name")
             }
         }
     }

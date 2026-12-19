@@ -248,6 +248,9 @@ struct Fixture {
         print("CASE unicode-bundle-root")
         try checkRemovedBundle()
         print("CASE missing-bundle-linked-parent")
+        print("CASE dangling-installation-link")
+        try checkRemovedRoot()
+        print("CASE removed-root-boundaries")
         for folder in ["Applications", "various", "tmp2", "etcetera"] {
             let plain = "/\(folder)/Example.app"
             let prefixed = "/private" + plain
@@ -291,6 +294,27 @@ struct Fixture {
                     "orphaned launcher should require its host")
         try require(Guard.blockers(bundlePath: path, processes: [launcher, main]).isEmpty,
                     "running host failed to clear its rebuilt launcher")
+        let tool = process(609, "MacOS/Sub/\u{301}Tool")
+        let direct = process(610, "MacOS/\u{301}Tool")
+        let orphaned = Guard.blockers(bundlePath: path, processes: [launcher, tool])
+        try require(orphaned.map(\.pid) == [607] && orphaned.first?.needsHostRunning == true
+                    && Guard.blockers(bundlePath: path, processes: [launcher, direct]).isEmpty,
+                    "host classification ignored a directory boundary")
+        print("CASE direct-host-boundary")
+
+        let relaunch = process(611, "Resources/BTTRelaunch.app/Contents/MacOS/BTTRelaunch")
+        let waiting = Guard.blockers(bundlePath: path, processes: [relaunch])
+        try require(waiting.map(\.pid) == [611] && waiting.first?.needsHostRunning == false
+                    && Guard.blockers(bundlePath: path, processes: [relaunch, main]).isEmpty,
+                    "host shutdown helper lost its host condition")
+        print("CASE exits-with-host")
+
+        let worker = "/\u{301}Tools/Worker.app/Contents/MacOS/Worker"
+        let xpc = process(612, "Helpers/Service.xpc" + worker)
+        let plain = process(613, "Helpers/Service" + worker)
+        try require(Guard.blockers(bundlePath: path, processes: [xpc, plain]).map(\.pid) == [613],
+                    "ancestor exception crossed a separator")
+        print("CASE nested-ancestor-boundary")
     }
 
     // Keep a real worker running and change just the installed declaration.
@@ -430,7 +454,8 @@ struct Fixture {
                     let unreadable = Sample(pid: other.pid, parentPID: other.parentPID,
                                             executablePath: other.executablePath, launchedPath: other.launchedPath,
                                             isRegularApp: false)
-                    let child = Sample(pid: 875, parentPID: agent.pid,
+                    // The other live worker has a distinct PID and is absent from this sample.
+                    let child = Sample(pid: other.pid, parentPID: agent.pid,
                                        executablePath: host.path + "/Contents/Helpers/Child.app/Contents/MacOS/Child",
                                        isRegularApp: false)
                     try verify([agent], [])

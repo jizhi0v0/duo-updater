@@ -41,6 +41,13 @@ against the one it launched. There is no whole-machine process scan.
   both sides of the threshold and a different source. With each respective
   signed copy still running, remove its bundle and supply the saved path
   using each spelling. A sibling must still be allowed to update.
+- Keep direct and relative links to a removed app and its removed parent.
+  Both refusal paths must still identify the saved worker and ignore the
+  sibling and cyclic link. Exercise the missing top-level directory with
+  synthetic paths only. Check component boundaries with Unicode marks on
+  either side, including an XPC ancestor and a tool below the main directory.
+  Compare a host-replaced launcher with a helper that exits with the host,
+  each with and without the host present.
 - While the signed worker stays alive, rewrite the declaration through a
   missing component, a dangling symlink and an ordinary file followed by
   `..`. Each invalid declaration must leave the worker blocked. Restore a

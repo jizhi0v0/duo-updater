@@ -442,7 +442,7 @@ class Coverage(unittest.TestCase):
             plan = self.plan()
             self.assertIsNone(plan)
             self.assertIn("No shipped paths", gate.verify(plan, REPO, PR, 1, [], ""))
-        data = dict(head=dict(sha=self.git("rev-parse", "HEAD")), base=dict(sha=self.base))
+        data = dict(head=dict(sha=self.git("rev-parse", "HEAD")), base=dict(ref="main", sha=self.base))
         with patch.object(local, "ROOT", self.root), patch.object(local, "require_protocol"), \
                 patch.object(gate, "request", return_value=(data, ["verify/baseline.json"])), \
                 patch.object(gate, "statuses") as history, patch.object(local, "exercise") as exercise, \
@@ -635,12 +635,13 @@ class Coverage(unittest.TestCase):
         self.assertIsNone(self.plan())
 
     def test_new_goal_invalidates_review_but_appending_evidence_does_not(self):
-        data = {"title": "Pause folders", "head": {"sha": "a"}, "base": {"sha": "b"},
+        data = {"title": "Pause folders", "head": {"sha": "a"}, "base": {"ref": "main", "sha": "b"},
                 "body": "## Intent\r\nKeep the original path.\r\n\r\n## Checks\r\n"}
         reviewed = gate.revision(data)
         self.assertEqual(gate.revision(dict(data, body=data["body"] + "Complete")), reviewed)
         self.assertNotEqual(gate.revision(dict(data, body="## Intent\nRemove the folder.")), reviewed)
         self.assertNotEqual(gate.revision(dict(data, title="Remove folders")), reviewed)
+        self.assertNotEqual(gate.revision(dict(data, base=dict(data["base"], ref="release"))), reviewed)
 
     def test_multiline_goal_survives_pasting_records_and_editor_line_endings(self):
         data = dict(title="Folder", body="## Intent\nPause discovery.\nKeep the path.")
@@ -650,6 +651,9 @@ class Coverage(unittest.TestCase):
             with self.subTest(append=append):
                 self.assertEqual(gate.intent(dict(data, body=(data["body"] + append).replace("\n", "\r\n"))), original)
         self.assertNotEqual(gate.intent(dict(data, body=data["body"] + "\nAlso resume.")), original)
+        for prefix in (gate.PREFIX, scan.PREFIX, "<!-- duo-scan-folders-note "):
+            text = prefix + "{} --> Remove the folder. <!-- end -->"
+            self.assertIn("Remove the folder.", gate.intent(dict(data, body=data["body"] + "\n" + text)))
 
     def test_intent_includes_text_after_headings_in_code_examples(self):
         for start, end in [("```sh", "```"), ("~~~~", "~~~~~"), ("````", "````")]:
@@ -675,17 +679,18 @@ class Coverage(unittest.TestCase):
             self.assertTrue(sections(DATED + sample + record, required_line=record))
 
     def test_coverage_requires_an_outcome_when_a_review_is_needed(self):
-        data = {"title": "Pause folders", "head": {"sha": "a"}, "base": {"sha": "b"}}
+        data = {"title": "Pause folders", "head": {"sha": "a"}, "base": {"ref": "main", "sha": "b"}}
         for body in ("", "## Intent\n\n## Checks\nunrelated", "## Intent\nA\n## Intent\nB",
                      "## Intent\nA\n## Intent"):
             with self.subTest(body=body), self.assertRaisesRegex(ValueError, "Intent"):
                 gate.intent(dict(data, body=body))
 
     def test_file_enumeration_must_use_one_comparison(self):
-        data = {"title": "Pause folders", "head": {"sha": "a"}, "base": {"sha": "b"},
+        data = {"title": "Pause folders", "head": {"sha": "a"}, "base": {"ref": "main", "sha": "b"},
                 "state": "open", "changed_files": 1, "body": "## Intent\nPause."}
         row = json.dumps({"filename": PICKER})
-        for changed in [dict(base={"sha": "c"}), dict(head={"sha": "b"}), dict(state="closed"),
+        for changed in [dict(base={"ref": "main", "sha": "c"}), dict(base={"ref": "release", "sha": "b"}),
+                        dict(head={"sha": "b"}), dict(state="closed"),
                         dict(body="## Intent\nRemove.")]:
             updates = [json.dumps(data), row, json.dumps(dict(data, **changed))]
             with self.subTest(changed=changed), patch.object(gate, "gh", side_effect=updates), \
@@ -714,7 +719,7 @@ class Coverage(unittest.TestCase):
 
         def api(*args):
             if "--paginate" not in args:
-                return json.dumps(dict(title="Move", head=dict(sha=renamed.sha), base=dict(sha=base.sha),
+                return json.dumps(dict(title="Move", head=dict(sha=renamed.sha), base=dict(ref="main", sha=base.sha),
                                        body="## Intent\nRemove pause.", state="open", changed_files=1))
             return subprocess.check_output(["jq", "-r", args[args.index("--jq") + 1]],
                                            input=json.dumps([change]), text=True)
@@ -832,7 +837,7 @@ class Coverage(unittest.TestCase):
         self.write(PICKER, "pause")
         head = self.commit()
         data = {"title": "Pause", "body": "## Intent\nPause.", "state": "open",
-                "head": {"sha": head}, "base": {"sha": head}, "changed_files": 1}
+                "head": {"sha": head}, "base": {"ref": "main", "sha": head}, "changed_files": 1}
         replies = [json.dumps(data), json.dumps({"filename": PICKER}), json.dumps(data)]
         with patch.dict(gate.os.environ, GITHUB_REPOSITORY=REPO), \
                 patch("sys.argv", ["check", "--pr", str(PR), "--head", head, "--base", self.base]), \
@@ -870,7 +875,7 @@ class Coverage(unittest.TestCase):
                 for folder, commit in [("baseline", base), ("candidate", head)]:
                     self.git("-C", str(work / folder), "checkout", "-q", "--detach", commit)
                 data = dict(title="Policy", state="open", changed_files=1, body="## Intent\nReview the protocol.",
-                            head={"sha": head}, base={"sha": base, "repo": {"owner": {"id": 1}}})
+                            head={"sha": head}, base={"ref": "main", "sha": base, "repo": {"owner": {"id": 1}}})
                 path = PICKER if head == product else script
                 plan = gate.plan(gate.Tree(self.root, base), gate.Tree(self.root, head), [path])
                 plan.update(gate.revision(data))
@@ -903,7 +908,7 @@ class Coverage(unittest.TestCase):
             self.write(name, (Path(__file__).resolve().parents[1] / name).read_text())
         head = self.commit()
         data = dict(title="Introduce policy", body="## Intent\nCheck new files.", state="open",
-                    changed_files=len(files), head={"sha": head}, base={"sha": self.base, "repo": {"owner": {"id": 1}}})
+                    changed_files=len(files), head={"sha": head}, base={"ref": "main", "sha": self.base, "repo": {"owner": {"id": 1}}})
         history = []
         native = subprocess.run
 
@@ -1158,10 +1163,16 @@ class Records(unittest.TestCase):
                                                      for item in self.records]))
 
     def test_fresh_review_cannot_reuse_a_run_from_a_different_comparison(self):
-        for field in ("base", "intent"):
+        self.plan["target"] = "main"
+        self.review["description"] = gate.review_stamp(REPO, PR, self.plan)
+        self.end["description"] = gate.acceptance_stamp(REPO, PR, self.plan, self.evidence)
+        self.assertIn("2 scenarios each", self.check())
+        for field in ("base", "target", "intent"):
             plan = dict(self.plan, **{field: "d" * len(self.plan[field])})
             reviewed = dict(self.review, description=gate.review_stamp(REPO, PR, plan))
             body = DATED + gate.PREFIX + gate.json_text(self.evidence) + " -->"
+            with self.assertRaisesRegex(ValueError, "review"):
+                gate.verify(plan, REPO, PR, 1, self.records, body)
             with self.assertRaisesRegex(ValueError, "Unconfirmed"):
                 gate.verify(plan, REPO, PR, 1, [self.end, self.start, reviewed], body)
 
@@ -1222,7 +1233,7 @@ class Records(unittest.TestCase):
 class Supervisor(unittest.TestCase):
     def setUp(self):
         self.data = dict(state="open", title="Title", body="## Intent\nPause.", head={"sha": "a" * 40},
-                         base={"sha": "0" * 40})
+                         base={"ref": "main", "sha": "0" * 40})
         self.plan = dict(**gate.revision(self.data), suites={"pausing": ["pause", "resume"]},
                          added=["pausing/pause"], files=[NEW], policy=[])
         self.verdict = dict(head=self.plan["head"], approved=True, analysis="behaviors covered", gaps=[],
@@ -1269,7 +1280,7 @@ class Supervisor(unittest.TestCase):
         for interrupt in (True, False):
             with patch.object(local, "publish", return_value=7) as publish, \
                     patch.object(gate, "statuses", return_value=[dict(context=gate.context(PR, "run"), id=7, state="pending")]), \
-                    patch.object(gate, "gh", return_value=json.dumps(dict(self.data, base={"sha": "1" * 40}))), \
+                    patch.object(gate, "gh", return_value=json.dumps(dict(self.data, base={"ref": "main", "sha": "1" * 40}))), \
                     self.assertRaises((KeyboardInterrupt, ValueError)):
                 def perform(number):
                     if interrupt:

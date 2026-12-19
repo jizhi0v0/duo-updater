@@ -170,7 +170,7 @@ def prose():
 def intent(data):
     # Evidence is appended later. Only the stated goal belongs to the reviewed
     # input, not the mutable test transcript.
-    records = ("<!-- duo-acceptance-", "<!-- duo-scan-folders-")
+    records = (PREFIX, "<!-- duo-scan-folders-v2 ")
     parser = prose()
     sections = []
     active = False
@@ -179,7 +179,11 @@ def intent(data):
             active = line.rstrip() == "## Intent"
             if active:
                 sections.append([])
-        elif active and (fenced or not (line.strip().startswith(records) and line.strip().endswith(" -->"))):
+        elif active:
+            trimmed = line.strip()
+            if (not fenced and trimmed.startswith(records) and trimmed.endswith(" -->")
+                    and "-->" not in trimmed[:-3]):
+                continue
             sections[-1].append(line)
     if len(sections) != 1 or not "\n".join(sections[0]).strip():
         raise ValueError("Describe the requested outcome in one ## Intent section")
@@ -187,7 +191,8 @@ def intent(data):
 
 
 def revision(data):
-    return dict(base=data["base"]["sha"], head=data["head"]["sha"], intent=digest(intent(data)))
+    return dict(base=data["base"]["sha"], target=data["base"]["ref"],
+                head=data["head"]["sha"], intent=digest(intent(data)))
 
 
 def request(repo, pr, expected):
@@ -199,6 +204,7 @@ def request(repo, pr, expected):
     changed = paths([json.loads(row) for row in rows.split("\n") if row], data["changed_files"])
     after = json.loads(gh(url))
     if (after["head"]["sha"] != expected or after["base"]["sha"] != data["base"]["sha"]
+            or after["base"]["ref"] != data["base"]["ref"]
             or any(data[k] != after[k] for k in ("state", "title", "body", "changed_files"))):
         raise ValueError("Comparison changed during file enumeration")
     return data, changed

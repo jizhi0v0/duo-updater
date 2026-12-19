@@ -26,7 +26,7 @@ GIT = ["git", "-C", ROOT]
 
 
 def output(*command, **kwargs):
-    return subprocess.check_output(command, text=True, **kwargs).strip()
+    return subprocess.check_output(command, text=True, **kwargs)
 
 
 def require_protocol(base):
@@ -179,7 +179,13 @@ def review(plan, text, destination):
 
 
 def observations(transcript):
-    return sorted(line[5:] for line in transcript.splitlines() if line.startswith("CASE "))
+    cases = []
+    for line in transcript.splitlines():
+        if re.match(r"^\s*CASE(?:\s|$)", line):
+            if not line.startswith("CASE ") or not gate.ID.fullmatch(line[5:]):
+                raise ValueError("Malformed CASE observation")
+            cases.append(line[5:])
+    return sorted(cases)
 
 
 def verify_artifact(directory):
@@ -223,8 +229,11 @@ def run_pair(folder, vm, work):
     guest = vp + ["exec", vm, "--", "/bin/bash", "-euo", "pipefail", "-c"]
     # Choose the path before creation. Never derive a cleanup command from guest output.
     temp = "/private/tmp/DuoProbe." + secrets.token_hex(16)
-    output(*guest, 'test "$(sysctl -n kern.hv_vmm_present)" = 1; mkdir -m 700 ' + temp)
+    marker = temp + "/.owner-" + secrets.token_hex(16)
     try:
+        output(*guest, f"""test "$(sysctl -n kern.hv_vmm_present)" = 1
+mkdir -m 700 {temp} || exit 1
+touch {marker} || {{ rmdir {temp}; exit 1; }}""", timeout=60)
         subprocess.run(vp + ["cp", archive, f"{vm}:{temp}/probe.zip"], check=True, timeout=180)
         remote = output(*guest, f"""cd {temp}
 printf '%s  probe.zip\\n' '{checksum}' | shasum -a 256 -c - >/dev/null
@@ -233,12 +242,19 @@ cd probe
 codesign --verify --deep --strict {artifact}
 exec ./{shlex.quote(binary)}""", timeout=600)
     finally:
-        subprocess.run(guest + [f"rm -rf -- {temp}"], check=True, timeout=60)
+        # The create command can succeed even if its reply is lost. A collision
+        # must never give us permission to remove somebody else's directory.
+        cleanup = f"""if [[ ! -L {temp} && -f {marker} && ! -L {marker} ]]; then
+  rm -rf -- {temp}
+elif [[ -e {temp} || -L {temp} ]]; then
+  exit 1
+fi"""
+        subprocess.run(guest + [cleanup], check=True, timeout=60)
     return dict(artifact=checksum, mac=observations(mac), vm=observations(remote))
 
 
 def exercise(plan, vm, attempt):
-    if output("sysctl", "-n", "kern.hv_vmm_present") != "0":
+    if output("sysctl", "-n", "kern.hv_vmm_present").strip() != "0":
         raise ValueError("Run on the physical Mac")
     if not os.environ.get("DUO_TEAM_ID"):
         raise ValueError("Set DUO_TEAM_ID to the normal Release signing team")

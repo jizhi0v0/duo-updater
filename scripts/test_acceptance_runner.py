@@ -27,7 +27,7 @@ class Commands(unittest.TestCase):
         self.pr = 4
         self.head = "c" * 40
         self.data = dict(state="open", title="Add folders", body="## Intent\r\nAdd a folder.\r\nKeep existing ones.",
-                         base=dict(sha="b" * 40, repo={"owner": {"id": 1}}), head={"sha": self.head})
+                         base=dict(ref="main", sha="b" * 40, repo={"owner": {"id": 1}}), head={"sha": self.head})
         self.scope = dict(suites={"folders": ["add"]}, policy=[], files=[], **gate.revision(self.data))
         self.status = []
         self.raises = False
@@ -321,7 +321,8 @@ class Commands(unittest.TestCase):
     def test_revision_or_state_change_after_observation_removes_the_record(self):
         path = self.work / "record"
         original = self.data
-        for change in [dict(head={"sha": "d" * 40}), dict(base={"sha": "e" * 40}),
+        for change in [dict(head={"sha": "d" * 40}), dict(base={"ref": "main", "sha": "e" * 40}),
+                       dict(base=dict(self.data["base"], ref="release")),
                        dict(body="## Intent\nDifferent goal"), dict(title="Other"), dict(state="closed")]:
             self.data = original
             self.status.clear()
@@ -413,7 +414,7 @@ class PairedProbes(unittest.TestCase):
         elif command[2] == "cp":
             self.assertEqual(command[-1], "guest:" + self.guest + "/probe.zip")
             self.archive = hashlib.sha256(command[-2].read_bytes()).hexdigest()
-            self.transfer.mkdir()
+            self.assertTrue(self.transfer.is_dir())
             self.step("copy")
             archive = self.transfer / "probe.zip"
             shutil.copyfile(command[-2], archive)
@@ -421,12 +422,22 @@ class PairedProbes(unittest.TestCase):
                 with archive.open("ab") as stream:
                     stream.write(b"altered")
         else:
-            self.assertEqual(command[-1], "rm -rf -- " + self.guest)
+            self.assertIn("rm -rf -- " + self.guest, command[-1])
             self.step("cleanup")
-            shutil.rmtree(self.transfer)
+            self.guest_step(command[-1])
+
+    def guest_step(self, script):
+        # Never pass the production scratch path to the fixture's real shell.
+        self.assertIn(self.guest, script)
+        fake = str(self.transfer)
+        prelude = 'sysctl() { test "$2" = kern.hv_vmm_present && echo ' + self.vm_flag + '; }\n'
+        return self.real_run(["/bin/bash", "-euo", "pipefail", "-c", prelude + script.replace(self.guest, fake)],
+                             capture_output=True, text=True, check=True).stdout.strip()
 
     def execute(self, *command, **kwargs):
         if len(command) == 1:
+            self.assertEqual(kwargs["cwd"], self.work / "mac")
+            self.assertEqual(command[0], self.work / "mac" / self.binary.relative_to(self.folder))
             self.assertEqual(command[0].read_bytes(), self.binary.read_bytes())
             self.step("mac")
             return self.real_run(command, cwd=kwargs["cwd"], capture_output=True,
@@ -434,11 +445,15 @@ class PairedProbes(unittest.TestCase):
         self.assertEqual(command[2:4], ("exec", "guest"))
         script = command[-1]
         if "mkdir" in script:
-            # Exercise the actual guest identity test with a controlled sysctl.
-            prelude = ('sysctl() { test "$2" = kern.hv_vmm_present && echo ' + self.vm_flag + '; }\n'
-                       'mkdir() { test "$3" = ' + self.guest + ' && echo "unexpected banner"; }\n')
-            return self.real_run(["/bin/bash", "-euo", "pipefail", "-c", prelude + script],
-                                 capture_output=True, text=True, check=True).stdout.strip()
+            self.assertGreater(kwargs["timeout"], 0)
+            self.assertLessEqual(kwargs["timeout"], 60)
+            self.guest_step(script)
+            if self.fail == "lost mkdir":
+                self.assertTrue(self.transfer.is_dir())
+                raise KeyboardInterrupt()
+            if self.fail == "timeout":
+                raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+            return "unexpected banner"
         self.step("vm")
         # Run the actual guest program through bash, with an isolated root and
         # replacements for macOS utilities. Use the actual archive and shasum.
@@ -477,12 +492,49 @@ class PairedProbes(unittest.TestCase):
                 gate.validate(plan, result)
             self.assertFalse(self.transfer.exists())
 
+    def test_invalid_final_observation_survives_capture_and_is_rejected(self):
+        for last in ["CASE", "CASE ", "CASE\tname", "CASE name "]:
+            log = local.output("/usr/bin/printf", "CASE valid\n%s\n", last)
+            with self.subTest(line=last), self.assertRaisesRegex(ValueError, "observation"):
+                local.observations(log)
+
     def test_wrong_guest_identity_stops_before_transfer(self):
         self.vm_flag = "0"
         with self.assertRaises(subprocess.CalledProcessError):
             self.pair()
         self.assertNotIn("copy", self.calls)
         self.assertNotIn("vm", self.calls)
+        self.assertFalse(self.transfer.exists())
+
+    def test_interrupted_guest_creation_cleans_only_an_owned_directory(self):
+        self.fail = "lost mkdir"
+        with self.assertRaises(KeyboardInterrupt):
+            self.pair()
+        self.assertFalse(self.transfer.exists())
+        self.fail = "timeout"
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.pair()
+        self.assertFalse(self.transfer.exists())
+        self.transfer.mkdir()
+        saved = self.transfer / "unrelated"
+        saved.write_text("existing")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.pair()
+        self.assertEqual(saved.read_text(), "existing")
+        marker = self.transfer / (".owner-" + "a" * 32)
+        marker.symlink_to(saved)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.pair()
+        self.assertEqual(saved.read_text(), "existing")
+        marker.unlink()
+        marker.touch()
+        prior = self.transfer.rename(self.work / "prior")
+        self.transfer.symlink_to(prior)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.pair()
+        self.assertTrue(self.transfer.is_symlink())
+        self.assertEqual(saved.read_text(), "existing")
+        self.assertNotIn("copy", self.calls)
 
     def test_non_executable_or_failed_host_cannot_transfer_a_probe(self):
         self.binary.chmod(0o600)

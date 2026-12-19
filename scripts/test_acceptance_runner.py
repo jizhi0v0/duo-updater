@@ -16,6 +16,8 @@ import zipfile
 import acceptance as local
 import check_acceptance_coverage as gate
 
+DATED = "## Real-machine result (2026-12-19)\n- Both probes passed.\n"
+
 
 class Commands(unittest.TestCase):
     def setUp(self):
@@ -172,7 +174,7 @@ class Commands(unittest.TestCase):
                 ("duo/acceptance/4/run", "success", final),
                 ("duo/acceptance/4/run", "pending", "Checking run"),
                 ("duo/acceptance/4/review", "success", review)])
-            body = gate.PREFIX + gate.json_text(record) + " -->"
+            body = DATED + gate.PREFIX + gate.json_text(record) + " -->"
             self.assertIn("verified", gate.verify(self.scope, repo, pr, 1, gate.statuses(repo, head), body))
             stored[0]["creator"]["id"] = 2
             with self.assertRaisesRegex(ValueError, "Unconfirmed"):
@@ -204,7 +206,7 @@ class Commands(unittest.TestCase):
             self.assertTrue(path.exists())
             self.assertEqual(self.status[0]["state"], "pending")
             with self.assertRaisesRegex(ValueError, "Unconfirmed"):
-                gate.verify(self.scope, local.REPO, self.pr, 1, self.status, path.read_text())
+                gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED + path.read_text())
 
     def test_run_requires_a_general_suite_and_both_output_arguments(self):
         path = self.work / "record"
@@ -293,7 +295,7 @@ class Commands(unittest.TestCase):
                 self.command("run", "--vm", "guest", "--record", str(path))
             self.assertEqual(path.read_text(), gate.PREFIX + gate.json_text(record) + " -->\n")
             with self.assertRaisesRegex(ValueError, "Unconfirmed"):
-                gate.verify(self.scope, local.REPO, self.pr, 1, self.status, path.read_text())
+                gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED + path.read_text())
             path.unlink()
 
     def test_lost_success_response_does_not_revoke_completed_stage(self):
@@ -312,7 +314,7 @@ class Commands(unittest.TestCase):
         with patch.object(local, "exercise", return_value=record):
             self.command("run", "--vm", "guest", "--record", str(path))
         self.assertEqual([s["state"] for s in self.status], ["success", "pending", "success"])
-        self.assertIn("verified", gate.verify(self.scope, local.REPO, self.pr, 1, self.status, path.read_text()))
+        self.assertIn("verified", gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED + path.read_text()))
 
     def test_revision_or_state_change_after_observation_removes_the_record(self):
         path = self.work / "record"
@@ -352,7 +354,7 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.status[0]["state"], "pending")
         self.assertEqual(path.read_text(), gate.PREFIX + gate.json_text(record) + " -->\n")
         with self.assertRaisesRegex(ValueError, "Unconfirmed"):
-            gate.verify(self.scope, local.REPO, self.pr, 1, self.status, path.read_text())
+            gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED + path.read_text())
 
 
 class PairedProbes(unittest.TestCase):
@@ -553,7 +555,9 @@ class PairedProbes(unittest.TestCase):
         (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "Probe"}))
         self.binary.rename(binary)
         self.binary = binary
-        shutil.copy2(binary, binary.with_name("Other"))
+        alternative = binary.with_name("Other")
+        alternative.write_text("#!/bin/bash\nexit 11\n")
+        alternative.chmod(0o700)
         self.fail = "repack"
         with self.assertRaisesRegex(ValueError, "Packaged probe changed"):
             self.pair()

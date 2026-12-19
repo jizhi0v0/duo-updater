@@ -259,17 +259,22 @@ def verify(plan, repo, pr, owner, records, body):
     if not (owner and review and review["owner"] == owner and review["state"] == "success"
             and review["description"] == review_stamp(repo, pr, plan)):
         raise ValueError("Missing current independent acceptance review for " + digest(plan))
-    if plan["files"]:
+    general = expected(plan)
+    line = None
+    if general:
+        lines = [line.strip() for line in body.splitlines() if line.strip().startswith("<!-- duo-acceptance-")]
+        if len(lines) != 1 or not lines[0].startswith(PREFIX) or not lines[0].endswith(" -->"):
+            raise ValueError("Expected one Mac and VM acceptance record")
+        line = lines[0]
+    if plan["files"] or general:
         # Load the PR base's prose parser explicitly under isolated Python.
         record = runpy.run_path(str(Path(__file__).with_name("check_real_machine_record.py")))
-        if not any(dated and results for _, dated, results, _ in record["record_sections"](body)):
+        sections = record["record_sections"](body, required_line=line)
+        if not any(dated and results for _, dated, results, _ in sections):
             raise ValueError("A product change needs a dated real-machine result")
-    if not expected(plan):
+    if not general:
         return "Scope reviewed. Scan-folder UI results, where applicable, are required by real-machine."
-    lines = [line.strip() for line in body.splitlines() if line.strip().startswith("<!-- duo-acceptance-")]
-    if len(lines) != 1 or not lines[0].startswith(PREFIX) or not lines[0].endswith(" -->"):
-        raise ValueError("Expected one Mac and VM acceptance record")
-    evidence = json.loads(lines[0][len(PREFIX):-4], object_pairs_hook=unique)
+    evidence = json.loads(line[len(PREFIX):-4], object_pairs_hook=unique)
     validate(plan, evidence)
     runs = [s for s in records if s["context"].casefold() == context(pr, "run")]
     if (len(runs) < 2 or any(s["owner"] != owner for s in runs[:2]) or

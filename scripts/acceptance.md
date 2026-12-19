@@ -129,15 +129,20 @@ the following opt-in tests. They publish no status.
 python3 scripts/test_check_acceptance_coverage.py Coverage.live_feature_review Coverage.live_binary_review
 ```
 
-All six synthetic probes pass their own assertions. The independent
+All seven synthetic probes pass their own assertions. The independent
 review must reject missing pause and resume cases, a dropped assertion,
 a copy of the implementation, assertions outside the supplied suite and
 a visual check based on a digest alone. It must approve the complete
-check of the original implementation.
+check of the original implementation and the executable pixel assertion.
+The latter fails when built with the old image. Removing the image
+prevents the build.
 
 
 The [verifier](check_acceptance_coverage.py) computes the plan
 from GitHub's file list, the base minimum and the head's committed manifests.
+At the [3,000-file API limit](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files),
+the verifier cannot establish completeness. Split large changes before
+reaching that limit, including changes believed to contain only docs.
 The product roots include shipped Swift, app resources, Linux CLI code and
 the build manifests listed there. Cargo inputs include assets outside
 the source directory. Reserve the Cargo test and documentation directories

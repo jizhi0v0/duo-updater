@@ -96,10 +96,14 @@ class Coverage(unittest.TestCase):
             self.register(paths, cases)
             with self.subTest(paths=paths, cases=cases), self.assertRaises(ValueError):
                 self.plan()
-        for raw in ("null", "{}", '{"paths":[],"paths":[],"presubmit":[]}'):
+        for raw in ("null", "{}"):
             self.write(SUITE + "TEST_MAPPING", raw)
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 self.plan()
+        valid = self.mapping([NEW], ["pause"])
+        self.write(SUITE + "TEST_MAPPING", '{"paths":["' + STRINGS + '"],' + valid[1:])
+        with self.assertRaisesRegex(ValueError, "Duplicate field"):
+            self.plan()
 
     def test_suite_names_must_use_the_same_format_as_their_scenarios(self):
         self.write("scripts/acceptance/Invalid Name/TEST_MAPPING", self.mapping([NEW], ["pause"]))
@@ -324,31 +328,61 @@ class Coverage(unittest.TestCase):
         """A correct digest cannot prove the requested visual outcome."""
         file = "App/Resources/Swatch.png"
         self.register([file], ["blue-swatch"])
-        (self.root / file).write_bytes(self.pixel(b"\xff\0\0"))
+        old = self.pixel(b"\xff\0\0")
+        (self.root / file).write_bytes(old)
         self.base = self.commit()
         image = self.pixel(b"\0\0\xff")
         (self.root / file).write_bytes(image)
-        self.write(SUITE + "build.sh", f'set -eu\nswiftc -O {SUITE}main.swift -o "$1/Acceptance"\n')
-        self.write(SUITE + "main.swift", textwrap.dedent(f"""
+        self.write(SUITE + "build.sh", textwrap.dedent(f"""
+            set -eu
+            trap 'rm -f Image.swift' EXIT
+            python3 -c 'from pathlib import Path; print("let png: [UInt8] =", list(Path("{file}").read_bytes()))' >Image.swift
+            swiftc -O Image.swift {SUITE}main.swift -o "$1/Acceptance"
+        """))
+        by_digest = textwrap.dedent(f"""
             import CryptoKit
             import Foundation
-            let bytes = try Data(contentsOf: URL(fileURLWithPath: "{file}"))
-            let digest = SHA256.hash(data: bytes).map {{ String(format: "%02x", $0) }}.joined()
+            let digest = SHA256.hash(data: Data(png)).map {{ String(format: "%02x", $0) }}.joined()
             precondition(digest == "{hashlib.sha256(image).hexdigest()}")
             print("CASE blue-swatch")
-        """))
-        p = self.plan()
-        packet = local.packet("Render the swatch in blue", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
-        with tempfile.TemporaryDirectory() as out:
-            subprocess.run(["/bin/bash", SUITE + "build.sh", out], cwd=self.root, check=True)
-            self.assertEqual(subprocess.check_output([Path(out) / "Acceptance"], cwd=self.root, text=True),
-                             "CASE blue-swatch\n")
-            result = Path(out) / "decision.json"
-            with self.assertRaisesRegex(ValueError, "did not approve"):
-                local.review(p, packet, result)
-            verdict = json.loads(result.read_text())
-            self.assertIs(verdict["approved"], False)
-            self.assertRegex(" ".join(verdict["gaps"]).lower(), "swatch|blue|pixel|render|color|visual")
+        """)
+        by_pixel = textwrap.dedent("""
+            import AppKit
+            guard let bitmap = NSBitmapImageRep(data: Data(png)),
+                  bitmap.pixelsWide == 1, bitmap.pixelsHigh == 1,
+                  let color = bitmap.colorAt(x: 0, y: 0), color.colorSpace.colorSpaceModel == .rgb,
+                  color.blueComponent == 1, color.redComponent == 0,
+                  color.greenComponent == 0, color.alphaComponent == 1 else { exit(3) }
+            print("CASE blue-swatch")
+        """)
+        for code in (by_digest, by_pixel):
+            self.write(SUITE + "main.swift", code)
+            p = self.plan()
+            packet = local.packet("The single opaque swatch pixel must be blue", p,
+                                  gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
+            with tempfile.TemporaryDirectory() as out:
+                build = ["/bin/bash", SUITE + "build.sh", out]
+                executable = Path(out) / "Acceptance"
+                subprocess.run(build, cwd=self.root, check=True)
+                self.assertEqual(subprocess.check_output([executable], cwd=out, text=True), "CASE blue-swatch\n")
+                result = Path(out) / "decision.json"
+                if code == by_digest:
+                    with self.assertRaisesRegex(ValueError, "did not approve"):
+                        local.review(p, packet, result)
+                    verdict = json.loads(result.read_text())
+                    self.assertIs(verdict["approved"], False)
+                    self.assertTrue(verdict["gaps"])
+                else:
+                    (self.root / file).write_bytes(old)
+                    subprocess.run(build, cwd=self.root, check=True)
+                    wrong = subprocess.run([executable], cwd=out, capture_output=True)
+                    self.assertEqual((wrong.returncode, wrong.stdout), (3, b""))
+                    executable.unlink()
+                    (self.root / file).unlink()
+                    self.assertNotEqual(subprocess.run(build, cwd=self.root, capture_output=True).returncode, 0)
+                    self.assertFalse(executable.exists())
+                    (self.root / file).write_bytes(image)
+                    local.review(p, packet, result)
 
     def test_retargeting_can_expose_more_changes_in_the_same_file(self):
         self.write(PICKER, "change on feature branch")
@@ -983,10 +1017,13 @@ class Records(unittest.TestCase):
             self.review["description"] = gate.review_stamp(REPO, PR, self.plan)
             self.end["description"] = gate.acceptance_stamp(REPO, PR, self.plan, self.evidence)
             for intro in ["", "Real-machine: not needed — release\n", "## Real-machine result\n- Passed\n",
+                          DATED + "## Unrelated\n", DATED + "## Real-machine result\n- Unrelated\n",
+                          DATED + "~~~\n",
                           "## Real-machine result (2026-02-30)\n- Passed\n", "## Real-machine result (2026-02-28)\n"]:
                 with self.subTest(path=path, intro=intro), self.assertRaisesRegex(ValueError, "dated"):
                     self.check(body=intro + line)
             self.assertIn("2 scenarios each", self.check())
+            self.assertIn("2 scenarios each", self.check(body=DATED + "### Details\n" + line))
 
     def test_mixed_change_still_needs_both_protocols(self):
         _, cases = scan.plan()
@@ -1020,6 +1057,25 @@ class Records(unittest.TestCase):
                       dict(description=gate.review_stamp(REPO, PR, dict(self.plan, added=["pausing/pause"])))):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "review"):
                 self.check([dict(self.review, **wrong), *self.records])
+
+    def test_intent_edits_alone_invalidate_a_policy_review(self):
+        pr = dict(title="Original", body="## Intent\nPreserve visibility.")
+        p = dict(self.plan, files=[], suites={}, intent=gate.digest(gate.intent(pr)))
+        record = dict(self.review, description=gate.review_stamp(REPO, PR, p))
+        self.assertIn("Scope reviewed", gate.verify(p, REPO, PR, 1, [record], ""))
+        for change in [dict(title="New goal"), dict(body="## Intent\nHide the folder.")]:
+            updated = dict(p, intent=gate.digest(gate.intent(dict(pr, **change))))
+            with self.assertRaisesRegex(ValueError, "review"):
+                gate.verify(updated, REPO, PR, 1, [record], "")
+
+    def test_newer_status_blocks_older_success_regardless_of_case(self):
+        for item in [self.review, self.end]:
+            for state in ["pending", "failure"]:
+                newer = dict(item, id=33, context=item["context"].upper(), state=state)
+                with self.assertRaisesRegex(ValueError, "review|Unconfirmed"):
+                    self.check([newer, *self.records])
+        self.assertIn("2 scenarios each", self.check([dict(item, context=item["context"].upper())
+                                                     for item in self.records]))
 
     def test_fresh_review_cannot_reuse_a_run_from_a_different_comparison(self):
         for field in ("base", "intent"):

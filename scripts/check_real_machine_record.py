@@ -139,9 +139,10 @@ def opt_out_reason(body):
     return None
 
 
-def record_sections(body):
+def record_sections(body, *, required_line=None):
     """Each real-machine heading: (heading, has_date, result_line_count,
-    lines_read_as_not_done)."""
+    lines_read_as_not_done). Optionally require an unfenced evidence line
+    in that same section."""
     lines = _lines_outside_fences(body)
     sections = []
     for i, (line, in_fence) in enumerate(lines):
@@ -153,6 +154,7 @@ def record_sections(body):
             sections.append((title, False, 0, 0))
             continue
         dated = _has_date(title)
+        found = required_line is None
         results = 0
         not_done = 0
         for text, fenced in lines[i + 1:]:
@@ -162,6 +164,8 @@ def record_sections(body):
                     break
                 if h:
                     continue
+                if text.strip() == required_line:
+                    found = True
             if FENCE.match(text):
                 continue
             dated = dated or _has_date(text)
@@ -172,7 +176,8 @@ def record_sections(body):
                     not_done += 1
                 else:
                     results += 1
-        sections.append((title, dated, results, not_done))
+        if found:
+            sections.append((title, dated, results, not_done))
     return sections
 
 

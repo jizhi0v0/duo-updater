@@ -73,7 +73,7 @@ class Tree:
     def suites(self):
         result = {}
         for file, oid in self.blobs.items():
-            if not file.endswith("/TEST_MAPPING"):
+            if file != SCAN + "TEST_MAPPING" and not re.fullmatch(ROOT + r"[^/]+/TEST_MAPPING", file):
                 continue
             suite = "scan-folders" if file == SCAN + "TEST_MAPPING" else file.split("/")[-2]
             folder = SCAN if suite == "scan-folders" else ROOT + suite + "/"

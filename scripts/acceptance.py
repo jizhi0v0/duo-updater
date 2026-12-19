@@ -53,8 +53,10 @@ def packet(goal, plan, base, head):
         "when the old or wrong resource is used. Reject an unverifiable visual change. "
         "For writes include failure and cleanup. Reject an untested change, a missing scenario, a "
         "weakened assertion, a case printed without an observation, or a probe that tests a substitute "
-        "implementation. If existing cases suffice, explain why. Review policy-only changes against "
-        "their failure and success fixtures. This is scope review, not proof that any probe has run.",
+        "implementation. If existing cases suffice, explain why. For policy changes, trace each "
+        "acceptance and refusal decision to success and failure fixtures. For every gap, identify "
+        "the changed behavior, a concrete input and the unverified observable consequence. "
+        "This is scope review, not proof that any probe has run.",
         "Give the exact PR head. Report gaps explicitly. Approve only if none remain. List every "
         "required suite/scenario pair once as suite/id, describing the actual assertion for each.",
         "PR goal: " + goal, "Required plan: " + gate.json_text(plan),

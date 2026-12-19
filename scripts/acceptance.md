@@ -119,6 +119,14 @@ status for the same attempt. A file alone cannot authorize a merge.
 
 ## Enforcement and limits
 
+To check the reviewer itself, run
+`python3 scripts/test_check_acceptance_coverage.py Coverage.live_feature_review`
+locally with Swift and Codex CLI. This opt-in test builds a synthetic
+feature twice. Both probes pass their own assertions. The independent
+review must reject the first probe for ignoring pause and resume and
+approve the second with the additional checks. It publishes no status.
+
+
 The [verifier](check_acceptance_coverage.py) computes the plan
 from GitHub's file list, the base minimum and the head's committed manifests.
 The product roots include shipped Swift, app resources, Linux CLI code and

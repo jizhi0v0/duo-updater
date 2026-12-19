@@ -129,7 +129,7 @@ class Coverage(unittest.TestCase):
         self.assertIn(example, packet)
         self.assertIn(hashlib.sha256(data).hexdigest(), packet)
 
-    def test_binary_resource_has_before_after_identities_and_a_rendered_assertion(self):
+    def test_binary_resource_identities_and_executable_pixel_assertion(self):
         def pixel(rgb):
             def chunk(name, payload):
                 return struct.pack(">I", len(payload)) + name + payload + struct.pack(">I", zlib.crc32(name + payload))
@@ -140,7 +140,21 @@ class Coverage(unittest.TestCase):
         resource = "App/Resources/Swatch.png"
         red, blue = pixel(b"\xff\0\0"), pixel(b"\0\0\xff")
         self.register([resource], ["blue-swatch"])
-        self.write(SUITE + "Probe.swift", "precondition(renderedSwatch.colorAt(x: 0, y: 0) == .blue)")
+        probe = SUITE + "probe.py"
+        # This fixture produces just one unfiltered RGB scanline in a single IDAT.
+        self.write(probe, textwrap.dedent(r"""
+            from pathlib import Path
+            import zlib
+            file = Path("App/Resources/Swatch.png")
+            if not file.exists():
+                raise SystemExit(2)
+            image = file.read_bytes()
+            start = image.index(b"IDAT")
+            size = int.from_bytes(image[start - 4:start], "big")
+            if zlib.decompress(image[start + 4:start + 4 + size]) != b"\0\0\0\xff":
+                raise SystemExit(1)
+            print("CASE blue-swatch")
+        """))
         for before, after in ((None, red), (red, blue), (blue, None)):
             self.base = self.commit() if before is None else self.git("rev-parse", "HEAD")
             if after is None:
@@ -149,8 +163,11 @@ class Coverage(unittest.TestCase):
                 (self.root / resource).write_bytes(after)
             p = self.plan()
             packet = local.packet("Check the swatch", p, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
-            for item in (resource, "blue-swatch", "renderedSwatch.colorAt", "Check the swatch"):
+            for item in (resource, "blue-swatch", "zlib.decompress", "Check the swatch"):
                 self.assertIn(item, packet)
+            run = subprocess.run([sys.executable, probe], cwd=self.root, capture_output=True, text=True)
+            self.assertEqual(run.returncode, {red: 1, blue: 0, None: 2}[after], run.stderr)
+            self.assertEqual(run.stdout, "CASE blue-swatch\n" if after == blue else "")
             for stage, data in (("before", before), ("after", after)):
                 identity = "absent" if data is None else f"{len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}"
                 self.assertIn(stage + " " + identity, packet)
@@ -171,18 +188,65 @@ class Coverage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "review"):
             gate.verify(p, REPO, PR, 1, [], "Real-machine: not needed — refactor")
 
-    def test_new_behavior_and_unchanged_assertions_are_reviewed_together(self):
-        self.register([NEW], ["visible"])
-        self.write(NEW, "let visible = !path.isEmpty")
-        self.write(SUITE + "main.swift", "precondition(folder.visible)")
+    def feature_packets(self):
+        cases = ["visible", "empty"]
+        self.register([NEW], cases)
+        self.write(SUITE + "build.sh", f'set -eu\nswiftc -O {NEW} {SUITE}main.swift -o "$1/Acceptance"\n')
+        original = "struct Folder { let path: String; var visible: Bool { !path.isEmpty } }"
+        self.write(NEW, original)
+        probe = textwrap.dedent("""
+            var folder = Folder(path: "A")
+            var invalid = Folder(path: "")
+            precondition(folder.visible)
+            print("CASE visible")
+            precondition(!invalid.visible)
+            print("CASE empty")
+        """)
+        self.write(SUITE + "main.swift", probe)
         self.base = self.commit()
-        self.write(NEW, "let visible = !path.isEmpty && !isPaused")
-        p = self.plan()
-        self.assertEqual(p["added"], [])
-        goal = gate.intent(dict(title="Pause", body="## Intent\nKeep the original folder."))
-        packet = local.packet(goal, p, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
-        for observation in (goal, "+let visible = !path.isEmpty && !isPaused", "precondition(folder.visible)"):
-            self.assertIn(observation, packet)
+        self.write(NEW, original.replace("var visible", "var paused = false; var visible")
+                                .replace("!path.isEmpty", "!path.isEmpty && !paused"))
+        goal = "Allow pausing and resuming Folder visibility in memory. Keep the path and reject empty paths."
+        for complete in (False, True):
+            if complete:
+                cases += ["pause", "resume"]
+                self.write(SUITE + "TEST_MAPPING", self.mapping([NEW], cases))
+                self.write(SUITE + "main.swift", probe + textwrap.dedent("""
+                    folder.paused = true
+                    invalid.paused = true
+                    precondition(!folder.visible && folder.path == "A" && !invalid.visible)
+                    print("CASE pause")
+                    folder.paused = false
+                    invalid.paused = false
+                    precondition(folder.visible && folder.path == "A" && !invalid.visible)
+                    print("CASE resume")
+                """))
+            p = self.plan()
+            packet = local.packet(goal, p, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
+            self.assertEqual(p["added"], ["pausing/pause", "pausing/resume"] if complete else [])
+            for observation in (goal, "!path.isEmpty && !paused", "precondition(folder.visible)"):
+                self.assertIn(observation, packet)
+            self.assertEqual("folder.paused = true" in packet, complete)
+            yield complete, p, packet
+
+    def test_new_behavior_and_unchanged_assertions_are_reviewed_together(self):
+        self.assertEqual(len(list(self.feature_packets())), 2)
+
+    def live_feature_review(self):
+        """Explicit local test only. Sends synthetic input to the actual independent reviewer."""
+        for complete, plan, packet in self.feature_packets():
+            with tempfile.TemporaryDirectory() as out:
+                subprocess.run(["/bin/bash", SUITE + "build.sh", out], cwd=self.root, check=True)
+                log = subprocess.check_output([Path(out) / "Acceptance"], text=True)
+                self.assertEqual(local.observations(log), plan["suites"]["pausing"])
+                result = Path(out) / "decision.json"
+                if complete:
+                    local.review(plan, packet, result)
+                else:
+                    with self.assertRaisesRegex(ValueError, "did not approve"):
+                        local.review(plan, packet, result)
+                    gaps = json.loads(result.read_text())["gaps"]
+                    self.assertRegex(" ".join(gaps).lower(), "paus|resum")
 
     def test_retargeting_can_expose_more_changes_in_the_same_file(self):
         self.write(PICKER, "change on feature branch")
@@ -226,15 +290,20 @@ class Coverage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "regular files"):
             self.plan()
 
-    def test_nested_fixture_named_readme_is_an_input(self):
+    def test_reserved_names_in_fixture_directories_are_inputs_of_their_suite(self):
         self.register()
         self.base = self.commit()
         self.write(SUITE + "fixtures/README.md", "sample input")
+        self.write(SUITE + "fixtures/TEST_MAPPING", "sample mapping")
         scope = self.plan()
         self.assertIsNotNone(scope)
         self.assertEqual(scope["suites"], {"pausing": ["pause", "resume"]})
         packet = local.packet("use fixture", scope, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
         self.assertIn("sample input", packet)
+        self.assertIn("sample mapping", packet)
+        self.base = scope["head"]
+        self.write(SCAN + "fixtures/TEST_MAPPING", "scan sample")
+        self.assertEqual(self.plan()["suites"], {"scan-folders": ["add-folder"]})
 
     def test_no_loss_of_existing_paths_or_observations(self):
         for paths, cases in (([NEW], ["add-folder"]), ([PICKER], ["pause"])):
@@ -287,6 +356,27 @@ class Coverage(unittest.TestCase):
             local.exercise(dict(suites={"pausing": ["pause"]}), "guest", 1)
         build.assert_not_called()
         pair.assert_not_called()
+
+    def test_build_failure_after_writing_an_artifact_cannot_certify_it(self):
+        self.register()
+        self.write(NEW, "pause")
+        output = self.root / "location"
+        self.write(SUITE + "build.sh", 'echo ok > "$1/Acceptance"\necho "$1" > "$LOCATION"\nexit 42\n')
+        p = self.plan()
+        record = self.root / "result"
+        prior = dict(id=1, state="pending", context=gate.context(PR, "run"))
+        with patch.object(local, "GIT", ["git", "-C", self.root]), \
+                patch.dict(os.environ, DUO_TEAM_ID="fixture", LOCATION=str(output)), \
+                patch.object(local, "output", return_value="0"), patch.object(local, "run_pair") as pair, \
+                patch.object(local, "publish", return_value=1) as publish, patch("builtins.print"), \
+                patch.object(gate, "statuses", return_value=[prior]), \
+                self.assertRaises(subprocess.CalledProcessError) as error, local.reserve(record) as write:
+            local.attempt(PR, p, "run", None, lambda i: write(gate.json_text(local.exercise(p, "guest", i))))
+        self.assertEqual(error.exception.returncode, 42)
+        pair.assert_not_called()
+        self.assertFalse(record.exists())
+        self.assertFalse(Path(output.read_text().strip()).parent.exists())
+        self.assertEqual([call.args[3] for call in publish.call_args_list], ["pending", "failure"])
 
     def test_missing_signing_team_stops_before_build(self):
         with patch.object(local, "output", return_value="0"), patch.dict(os.environ, DUO_TEAM_ID=""), \

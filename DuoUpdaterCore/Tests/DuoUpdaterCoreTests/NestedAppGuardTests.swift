@@ -378,6 +378,129 @@ import Testing
         ])
     }
 
+    @Test func deskPortRequiresTheRunningCopyAcrossItsProtocolChange() throws {
+        let bundle = try Self.fixtureBundle()
+        defer { Self.removeBundleFixture(bundle) }
+        let original = URL(fileURLWithPath: bundle)
+        let alias = original.deletingLastPathComponent().appendingPathComponent("Linked.app")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: original)
+        let executable = "Contents/MacOS/DeskPort"
+        try Self.makeExecutable(bundle + "/" + executable)
+        let actual = try #require(realpath(bundle, nil))
+        defer { free(actual) }
+        let root = String(cString: actual)
+        let running = Self.process(830, executable, bundle: root)
+        let saved = NestedAppGuard.RunningProcess(pid: 831, parentPID: 1, executablePath: nil,
+            launchedPath: root + "/" + executable, isRegularApp: false)
+        let other = Self.process(832, executable, bundle: root + ".old.app")
+        for path in [original, URL(fileURLWithPath: root), alias] {
+            func refusal(_ installed: String, _ offered: String, _ process: NestedAppGuard.RunningProcess,
+                         source: String = "GitHub") -> (any LocalizedError)? {
+                let app = InstalledApp(name: "DeskPort", bundleID: "io.github.keithxc.DeskPort",
+                                       shortVersion: installed, buildVersion: nil, path: path,
+                                       isMASApp: false, sparkleFeedURL: nil)
+                let remote = RemoteVersion(shortVersion: offered, version: nil, downloadURL: nil, sourceName: source)
+                let row = UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: offered))
+                return InstallCoordinator.processRefusal(for: row, route: .vendor) { [process] }
+            }
+            #expect(refusal("0.4.4", "0.4.5", running) is AppMustQuitBeforeUpdate)
+            #expect(refusal("0.4.4", "0.4.5", saved) is AppMustQuitBeforeUpdate)
+            #expect(refusal("0.4.4", "0.4.5", other) == nil)
+            #expect(refusal("0.4.0", "0.4.4", running) == nil)
+            #expect(refusal("0.4.5", "2.0.0", running) == nil)
+            #expect(refusal("0.4.4", "0.4.5", running, source: "Sparkle") == nil)
+        }
+    }
+
+    @Test func aProgramWithAnEmbeddedNulCannotExemptItsPrefix() throws {
+        let bundle = try Self.fixtureBundle()
+        defer { Self.removeBundleFixture(bundle) }
+        let info = ["BundleProgram": Self.agentProgram + "\0suffix"]
+        let plist = URL(fileURLWithPath: bundle + "/Contents/Library/LaunchAgents/service.plist")
+        try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0).write(to: plist)
+        #expect(NestedAppGuard.launchAgents(inBundle: bundle).isEmpty)
+        let worker = Self.process(860, Self.agentProgram, bundle: bundle, arguments: ["Worker"])
+        let refusal = NestedAppGuard.refusal(URL(fileURLWithPath: bundle), appName: "Fixture") { [worker] }
+        #expect(refusal?.blockers.map(\.pid) == [860])
+    }
+
+    @Test func aParentComponentFollowsTheDirectoryLinkTarget() throws {
+        let bundle = try Self.fixtureBundle()
+        defer { Self.removeBundleFixture(bundle) }
+        let fm = FileManager.default
+        try fm.createDirectory(atPath: bundle + "/A/Sub", withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: bundle + "/Link", withDestinationPath: bundle + "/A/Sub")
+        try Self.makeExecutable(bundle + "/A/" + Self.agentProgram)
+        try Self.writePlist(["BundleProgram": "Link/../" + Self.agentProgram],
+                            to: bundle + "/Contents/Library/LaunchAgents/service.plist")
+        let actual = Self.process(861, "A/" + Self.agentProgram, bundle: bundle, arguments: ["Worker"])
+        let lexical = Self.process(862, Self.agentProgram, bundle: bundle, arguments: ["Worker"])
+        #expect(NestedAppGuard.launchAgents(inBundle: bundle).map(\.program) == [bundle + "/A/" + Self.agentProgram])
+        let refusal = NestedAppGuard.refusal(URL(fileURLWithPath: bundle), appName: "Fixture") { [actual, lexical] }
+        #expect(refusal?.blockers.map(\.pid) == [862])
+    }
+
+    @Test func aliasesKeepTheServiceAndIndependentProcessDistinct() throws {
+        let bundle = try Self.fixtureBundle()
+        defer { Self.removeBundleFixture(bundle) }
+        let physical = try #require(realpath(bundle, nil))
+        defer { free(physical) }
+        let root = String(cString: physical)
+        try Self.writePlist(["BundleProgram": Self.agentProgram, "ProgramArguments": ["Agent", "--agent"]],
+                            to: bundle + "/Contents/Library/LaunchAgents/agent.plist")
+        let service = Self.process(810, Self.agentProgram, bundle: root, arguments: ["other", "--agent"])
+        let independent = Self.process(811, Self.agentProgram, bundle: root, arguments: ["Agent", "--other"])
+        let child = Self.process(812, Self.agentProgram, parent: 810, bundle: bundle)
+        let host = Self.process(813, "Contents/MacOS/Fixture", bundle: root)
+        let attached = Self.process(814, Self.agentProgram, parent: 813, bundle: bundle)
+        #expect(NestedAppGuard.launchAgents(inBundle: root).count == 1)
+        for path in [root, bundle] {
+            let refusal = NestedAppGuard.refusal(URL(fileURLWithPath: path), appName: "Fixture") {
+                [service, independent, child, host, attached]
+            }
+            #expect(refusal?.blockers.map(\.pid) == [811, 812])
+        }
+    }
+
+    @Test func invalidProgramCannotExemptAnIndependentApp() throws {
+        let bundle = try Self.fixtureBundle()
+        defer { Self.removeBundleFixture(bundle) }
+        let fm = FileManager.default
+        let plist = bundle + "/Contents/Library/LaunchAgents/agent.plist"
+        try fm.createSymbolicLink(atPath: bundle + "/Broken", withDestinationPath: bundle + "/Missing")
+        try Data().write(to: URL(fileURLWithPath: bundle + "/File"))
+        let tool = Self.process(863, Self.agentProgram, bundle: bundle, arguments: ["Worker"])
+        for component in ["Missing", "Broken", "File"] {
+            try Self.writePlist(["BundleProgram": component + "/../" + Self.agentProgram], to: plist)
+            #expect(NestedAppGuard.launchAgents(inBundle: bundle).isEmpty)
+            let refusal = NestedAppGuard.refusal(URL(fileURLWithPath: bundle), appName: "Fixture") { [tool] }
+            #expect(refusal?.blockers.map(\.pid) == [863])
+        }
+    }
+
+    @Test func aLostServiceLinkCannotHideItsChild() throws {
+        let bundle = try Self.fixtureBundle()
+        defer { Self.removeBundleFixture(bundle) }
+        let fm = FileManager.default
+        try fm.createDirectory(atPath: bundle + "/Sub", withIntermediateDirectories: false)
+        try fm.createSymbolicLink(atPath: bundle + "/Link", withDestinationPath: bundle + "/Sub")
+        try Self.makeExecutable(bundle + "/Contents/Helpers/Service")
+        try Self.writePlist(["BundleProgram": "Link/../Contents/Helpers/Service", "ProgramArguments": ["Service", "--service"]],
+                            to: bundle + "/Contents/Library/LaunchAgents/agent.plist")
+        let child = Self.process(865, Self.agentProgram, parent: 864, bundle: bundle)
+        func blocked(_ argument: String) -> [pid_t] {
+            let parent = Self.process(864, "Contents/Helpers/Service", bundle: bundle, arguments: ["Service", argument])
+            return NestedAppGuard.refusal(URL(fileURLWithPath: bundle), appName: "Fixture") {
+                [parent, child]
+            }?.blockers.map(\.pid) ?? []
+        }
+        #expect(blocked("--service") == [865])
+        #expect(blocked("--other").isEmpty)
+        try fm.removeItem(atPath: bundle + "/Sub")
+        #expect(blocked("--service") == [865])
+        #expect(blocked("--other").isEmpty)
+    }
+
     @Test func launchAgentsIsEmptyWithoutTheDirectory() throws {
         let bundle = try Self.fixtureBundle()
         defer { Self.removeBundleFixture(bundle) }
@@ -524,14 +647,17 @@ import Testing
 
     /// Refused before any byte moves. Mutation: drop the first
     /// `refuseWhileNestedAppRuns` in `fetchThenSwap` → the download runs.
-    @Test func theCoordinatorRefusesBeforeTheDownload() async throws {
+    @Test(arguments: [false, true])
+    func theCoordinatorRefusesBeforeTheDownload(kernelPath: Bool) async throws {
+        let fixture = try SwapFixture(kernelPath: kernelPath)
+        defer { fixture.remove() }
         let downloads = Counter()
         let coordinator = InstallCoordinator(
             permits: InstallPermits(downloads: 1, applies: 1),
-            runningProcesses: { [Self.blockingMachine()] })
+            runningProcesses: { [fixture.machine] })
         await #expect(throws: NestedAppRunningError.self) {
             _ = try await coordinator.fetchThenSwap(
-                Self.result(), spaceToApply: 0, progress: { _ in }, releaseAfterDownload: {},
+                Self.result(at: fixture.target), spaceToApply: 0, progress: { _ in }, releaseAfterDownload: {},
                 download: { _, _ in
                     downloads.bump()
                     throw ZZApplied()
@@ -544,7 +670,10 @@ import Testing
     /// Started while the download ran: refused before the apply, and the
     /// scratch directory still goes. Mutation: drop the second
     /// `refuseWhileNestedAppRuns` (in `swap`) → the apply runs.
-    @Test func theCoordinatorRefusesBeforeTheApplyWhenTheNestedAppStartsMidDownload() async throws {
+    @Test(arguments: [false, true])
+    func theCoordinatorRefusesBeforeTheApplyWhenTheNestedAppStartsMidDownload(kernelPath: Bool) async throws {
+        let fixture = try SwapFixture(kernelPath: kernelPath)
+        defer { fixture.remove() }
         let workDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("ZZFixture-nested-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
@@ -553,10 +682,10 @@ import Testing
         let applies = Counter()
         let coordinator = InstallCoordinator(
             permits: InstallPermits(downloads: 1, applies: 1),
-            runningProcesses: { started.value ? [Self.blockingMachine()] : [] })
+            runningProcesses: { started.value ? [fixture.machine] : [] })
         await #expect(throws: NestedAppRunningError.self) {
             _ = try await coordinator.fetchThenSwap(
-                Self.result(), spaceToApply: 0, progress: { _ in }, releaseAfterDownload: {},
+                Self.result(at: fixture.target), spaceToApply: 0, progress: { _ in }, releaseAfterDownload: {},
                 download: { _, _ in
                     started.set()
                     return DownloadedUpdate(
@@ -574,8 +703,9 @@ import Testing
     /// and the installed bundle is untouched. The apply here is the swap alone,
     /// as `SparkleInstaller` and `VendorInstaller` end in it. Mutation: drop the
     /// `preExchangeCheck` call in `InPlaceSwap.replace` → the swap lands.
-    @Test func theSwapRefusesWhenTheNestedAppStartsAfterTheCoordinatorsLastCheck() async throws {
-        let fixture = try SwapFixture()
+    @Test(arguments: [false, true])
+    func theSwapRefusesWhenTheNestedAppStartsAfterTheCoordinatorsLastCheck(kernelPath: Bool) async throws {
+        let fixture = try SwapFixture(kernelPath: kernelPath)
         defer { fixture.remove() }
         let started = Flag()
         let coordinator = InstallCoordinator(
@@ -595,6 +725,8 @@ import Testing
                     try await InPlaceSwap.replace(newApp: fixture.incoming, over: fixture.target)
                 })
         }
+        #expect(started.value)
+        #expect(!FileManager.default.fileExists(atPath: fixture.work.path))
         #expect(fixture.targetIsUntouched)
     }
 
@@ -665,8 +797,9 @@ import Testing
     /// permit, after the check before it. brew must not start. Mutation: drop
     /// the `refuseWhileNestedAppRuns` after `waitForApplyOrCancel` in the
     /// `.homebrew` case → the stand-in brew runs.
-    @Test func brewDoesNotStartWhenTheNestedAppStartsWhileWaitingForTheApplyPermit() async throws {
-        let fixture = try SwapFixture()
+    @Test(arguments: [false, true])
+    func brewDoesNotStartWhenTheNestedAppStartsWhileWaitingForTheApplyPermit(kernelPath: Bool) async throws {
+        let fixture = try SwapFixture(kernelPath: kernelPath)
         defer { fixture.remove() }
         let ran = fixture.root.appendingPathComponent("brew-ran")
         let brew = fixture.root.appendingPathComponent("brew")
@@ -702,8 +835,9 @@ import Testing
     /// is when the nested app comes up. Mutation: drop the
     /// `refuseWhileNestedAppRuns` after `homebrew.fetch` in the `.homebrew`
     /// case → the install runs.
-    @Test func brewDoesNotInstallWhenTheNestedAppStartsDuringTheFetch() async throws {
-        let fixture = try SwapFixture()
+    @Test(arguments: [false, true])
+    func brewDoesNotInstallWhenTheNestedAppStartsDuringTheFetch(kernelPath: Bool) async throws {
+        let fixture = try SwapFixture(kernelPath: kernelPath)
         defer { fixture.remove() }
         let log = fixture.root.appendingPathComponent("brew-log")
         let fetched = fixture.root.appendingPathComponent("brew-fetched")
@@ -740,7 +874,7 @@ import Testing
         let runs = (try? String(contentsOf: log, encoding: .utf8))?
             .split(separator: "\n").map(String.init) ?? []
         #expect(runs.contains("fetch --cask -- zzfixture-cask"))
-        #expect(!runs.contains("install --cask --force -- zzfixture-cask"))
+        #expect(!runs.contains { ($0.hasPrefix("install ") || $0.hasPrefix("upgrade ")) && !$0.contains("--dry-run") })
         #expect(fixture.targetIsUntouched)
     }
 
@@ -938,7 +1072,7 @@ import Testing
         let machine: NestedAppGuard.RunningProcess
 
         /// `directory` is where under `root` the installed bundle sits.
-        init(directory: String? = nil) throws {
+        init(directory: String? = nil, kernelPath: Bool = false) throws {
             let fm = FileManager.default
             root = fm.temporaryDirectory
                 .appendingPathComponent("ZZFixture-swap-\(UUID().uuidString)", isDirectory: true)
@@ -955,9 +1089,13 @@ import Testing
                     .write(to: bundle.appendingPathComponent("Contents/MacOS/ZZFixtureVM"))
                 try Data().write(to: bundle.appendingPathComponent("Contents/\(marker)"))
             }
+            // Exercise the spelling returned by proc_pidpath as well as
+            // Foundation's bundle URL at each of the coordinator's checks.
+            let physical = try #require(realpath(target.path, nil))
+            defer { free(physical) }
             machine = NestedAppGuardTests.process(
                 700, "Contents/Helpers/ZZFixtureMachine.app/Contents/MacOS/ZZFixtureMachine",
-                bundle: target.resolvingSymlinksInPath().path)
+                bundle: kernelPath ? String(cString: physical) : target.resolvingSymlinksInPath().path)
         }
 
         var targetIsUntouched: Bool {

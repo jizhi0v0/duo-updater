@@ -1,0 +1,25 @@
+{
+  "paths": ["DuoUpdaterCore/Sources/DuoUpdaterCore/Install/NestedAppGuard.swift"],
+  "presubmit": [
+    "independent-relaunch",
+    "install-preflight",
+    "declared-service",
+    "linked-bundle-agents",
+    "deskport-copy",
+    "service-child",
+    "host-child",
+    "sibling-boundary",
+    "saved-launch-path",
+    "external-service-target",
+    "missing-component",
+    "broken-link",
+    "non-directory",
+    "embedded-nul",
+    "physical-traversal",
+    "refreshed-declaration",
+    "lost-service-link",
+    "alias-comparisons",
+    "relaunch-roles",
+    "cleanup"
+  ]
+}

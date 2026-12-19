@@ -690,6 +690,7 @@ class Coverage(unittest.TestCase):
     def test_shorter_or_annotated_fences_cannot_end_an_example(self):
         record = gate.PREFIX + "{} -->"
         for opening, inside in [("````", "```"), ("~~~~", "~~~"), ("```", "```text"),
+                                ("```", "    ```"), ("~~~", "\t~~~"),
                                 ("~~~", "~~~ text"), ("```", "~~~")]:
             sample = f"{opening}shell\n{inside}\n## Intent\n{record}\n{opening}  \n"
             goal = gate.intent(dict(title="Goal", body="## Intent\nCode\n" + sample + "Preserve me."))
@@ -698,6 +699,15 @@ class Coverage(unittest.TestCase):
             sections = gate.prose()["record_sections"]
             self.assertEqual(sections(DATED + sample, required_line=record), [])
             self.assertTrue(sections(DATED + sample + record, required_line=record))
+
+    def test_indented_fence_content_cannot_hide_an_intent_edit(self):
+        body = "## Intent\nPreserve paths.\n```text\n    ```\n## Example\n   ```\nRestore selection."
+        data = dict(title="Folder", body=body, base=dict(sha="a", ref="main"), head=dict(sha="b"))
+        self.assertTrue(gate.intent(data).endswith("Restore selection."))
+        self.assertNotEqual(gate.revision(data), gate.revision(dict(data, body=body.replace("Restore", "Clear"))))
+        for inline in ("```example`", "    ```", "\t~~~"):
+            with self.assertRaisesRegex(ValueError, "Intent"):
+                gate.intent(dict(data, body="## Intent\nGoal\n" + inline + "\n## Intent\nDuplicate"))
 
     def test_coverage_requires_an_outcome_when_a_review_is_needed(self):
         data = {"title": "Pause folders", "head": {"sha": "a"}, "base": {"ref": "main", "sha": "b"}}
@@ -1114,6 +1124,20 @@ class Records(unittest.TestCase):
                     self.check(body=intro + line)
             self.assertIn("2 scenarios each", self.check())
             self.assertIn("2 scenarios each", self.check(body=DATED + "### Details\n" + line))
+
+    def test_scenario_identifier_cannot_supply_the_written_date(self):
+        case = "migration-2026-12-19"
+        self.plan["suites"]["pausing"].append(case)
+        self.result.update(mac=["pause", "resume", case], vm=["pause", "resume", case])
+        self.review["description"] = gate.review_stamp(REPO, PR, self.plan)
+        self.end["description"] = gate.acceptance_stamp(REPO, PR, self.plan, self.evidence)
+        line = gate.PREFIX + gate.json_text(self.evidence) + " -->"
+        with self.assertRaisesRegex(ValueError, "dated"):
+            self.check(body="## Real-machine result\n- Passed\n" + line)
+        for marker in (line, line.replace(gate.PREFIX, scan.PREFIX)):
+            sections = gate.prose()["record_sections"]("## Real-machine result\n- Passed\n" + marker)
+            self.assertFalse(sections[0][1])
+        self.assertIn("3 scenarios each", self.check(body=DATED + line))
 
     def test_mixed_change_still_needs_both_protocols(self):
         _, cases = scan.plan()

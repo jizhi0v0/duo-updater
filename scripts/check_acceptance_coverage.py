@@ -170,7 +170,6 @@ def prose():
 def intent(data):
     # Evidence is appended later. Only the stated goal belongs to the reviewed
     # input, not the mutable test transcript.
-    records = (PREFIX, "<!-- duo-scan-folders-v2 ")
     parser = prose()
     sections = []
     active = False
@@ -179,11 +178,7 @@ def intent(data):
             active = line.rstrip() == "## Intent"
             if active:
                 sections.append([])
-        elif active:
-            trimmed = line.strip()
-            if (not fenced and trimmed.startswith(records) and trimmed.endswith(" -->")
-                    and "-->" not in trimmed[:-3]):
-                continue
+        elif active and (fenced or not parser["is_receipt"](line)):
             sections[-1].append(line)
     if len(sections) != 1 or not "\n".join(sections[0]).strip():
         raise ValueError("Describe the requested outcome in one ## Intent section")

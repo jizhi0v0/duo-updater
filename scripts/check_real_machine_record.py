@@ -88,7 +88,7 @@ OUTCOME = re.compile(r"[✓✔✗✘]")
 DATE = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)\b")
 RESULT_LINE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S|^\s*\|")
 TABLE_RULE = re.compile(r"^\s*\|[\s:|-]*\|?\s*$")
-FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 OPT_OUT = re.compile(
     r"^[\s>*_+-]*real[- ]machine\W*not needed\W*?[—–:-]+(.*)$", re.IGNORECASE
 )
@@ -106,10 +106,14 @@ def _lines_outside_fences(body):
         m = FENCE.match(line)
         if m:
             if fence is None:
+                # Backtick info strings cannot themselves contain a backtick.
+                if m.group(1).startswith("`") and "`" in line[m.end():]:
+                    out.append((line, False))
+                    continue
                 fence = m.group(1)
                 out.append((line, True))
                 continue
-            if m.group(1).startswith(fence) and not line[m.end():].strip():
+            if m.group(1).startswith(fence) and not line[m.end():].strip(" \t"):
                 fence = None
                 out.append((line, True))
                 continue
@@ -139,6 +143,12 @@ def opt_out_reason(body):
     return None
 
 
+def is_receipt(line):
+    text = line.strip()
+    return (text.startswith(("<!-- duo-acceptance-v1 ", "<!-- duo-scan-folders-v2 "))
+            and text.endswith(" -->") and "-->" not in text[:-3])
+
+
 def record_sections(body, *, required_line=None):
     """Each real-machine heading: (heading, has_date, result_line_count,
     lines_read_as_not_done). Optionally require an unfenced evidence line
@@ -166,6 +176,9 @@ def record_sections(body, *, required_line=None):
                     continue
                 if text.strip() == required_line:
                     found = True
+                    continue
+                if is_receipt(text):
+                    continue
             if FENCE.match(text):
                 continue
             dated = dated or _has_date(text)

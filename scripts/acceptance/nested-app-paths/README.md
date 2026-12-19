@@ -71,7 +71,14 @@ against the one it launched. There is no whole-machine process scan.
   bundle may claim it.
 - Repeat the alias check with a bundle name starting with a combining mark.
   For a file name starting with the same mark, distinguish a missing leaf
-  from a missing parent.
+  from a missing parent. Check the public declaration collection, service
+  match and sibling process when the first directory inside the bundle
+  starts with a combining mark.
+- Resolve a linked installation directory before and after removing a
+  bundle with two running copies of the probe. Keep both the saved DeskPort
+  and nested app checks tied to that bundle. Check the unmodified public
+  process fields, and ensure unlinked services cannot be enumerated as
+  resolved declarations.
 
 The declaration reader returns a `LaunchAgents` collection. Iteration lists
 only the programs resolved inside the bundle. Pass the collection directly

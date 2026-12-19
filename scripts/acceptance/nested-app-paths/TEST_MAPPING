@@ -31,6 +31,8 @@
     "private-path-boundaries",
     "alias-comparisons",
     "unicode-path-boundaries",
+    "unicode-bundle-root",
+    "missing-bundle-linked-parent",
     "relaunch-roles",
     "cleanup"
   ]

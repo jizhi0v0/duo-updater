@@ -21,8 +21,7 @@ enum io_github_keithxc_DeskPort {
         _ result: UpdateResult, processes: [NestedAppGuard.RunningProcess]
     ) -> Bool {
         guard crossesHelperProtocol(result) else { return false }
-        let executable = result.app.path.resolvingSymlinksInPath()
-            .appendingPathComponent("Contents/MacOS/DeskPort").path
+        let executable = NestedAppGuard.resolvedPath(result.app.path.path) + "/Contents/MacOS/DeskPort"
         return processes.contains { $0.matchesExecutable(executable) }
     }
 

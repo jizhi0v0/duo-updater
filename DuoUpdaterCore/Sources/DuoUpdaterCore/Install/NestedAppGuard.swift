@@ -230,6 +230,17 @@ public enum NestedAppGuard {
         return String(path.dropFirst("/private".count))
     }
 
+    /// The prefix ends in a slash. Compare the directory with normal Swift
+    /// string equality (including canonical Unicode equivalents), then remove
+    /// just the separator scalar, never a mark belonging to the next name.
+    private static func relativePath(_ path: String, under prefix: String) -> Substring? {
+        let directory = prefix.dropLast()
+        guard path.hasPrefix(directory) else { return nil }
+        let suffix = path.dropFirst(directory.count).unicodeScalars
+        guard suffix.first == "/" else { return nil }
+        return Substring(suffix.dropFirst())
+    }
+
     /// One process, as much as this guard needs to know about it.
     public struct RunningProcess: Equatable, Sendable {
         public let pid: pid_t
@@ -343,7 +354,7 @@ public enum NestedAppGuard {
         // same goes for a helper the host replaces at launch — measured to
         // outlive it — whose own subtree the exemption already covers.
         let fromThisBundle = Set(processes.lazy
-            .filter { $0.path.hasPrefix(prefix) }
+            .filter { relativePath($0.path, under: prefix) != nil }
             .filter { process in
                 !agents.matches(process)
                     && !agents.unresolved.contains(where: { $0.isInstance(process) })
@@ -405,8 +416,7 @@ public enum NestedAppGuard {
     /// `bundlePrefix` ends in `/`.
     static func neverBlocks(_ process: RunningProcess, insideBundle bundlePrefix: String) -> Bool {
         let path = process.path
-        guard path.hasPrefix(bundlePrefix), let argv = process.arguments else { return false }
-        let relative = path.dropFirst(bundlePrefix.count)
+        guard let argv = process.arguments, let relative = relativePath(path, under: bundlePrefix) else { return false }
         // VMPal also exposes a per-machine MCP connection. Measured 2026-11-13:
         // Codex keeps `--mcp <UUID>` running even with no VMs in the library.
         // Match the entire argv so a VM or an unknown mode still blocks.
@@ -415,7 +425,7 @@ public enum NestedAppGuard {
             return true
         }
         return nestedAppInstancesThatNeverBlock.contains {
-            relative.hasPrefix($0.app + "/") && argv.dropFirst().elementsEqual($0.arguments)
+            relative.utf8.starts(with: ($0.app + "/").utf8) && argv.dropFirst().elementsEqual($0.arguments)
         }
     }
 
@@ -423,7 +433,7 @@ public enum NestedAppGuard {
     /// `.vmpal` ("/Volumes/VM/macOS VM 1.vmpal" → "macOS VM 1"). Nil for any
     /// other process, and when its argv was not read. `bundlePrefix` ends in `/`.
     static func vmName(of process: RunningProcess, insideBundle bundlePrefix: String) -> String? {
-        guard process.path.hasPrefix(bundlePrefix + "Contents/Helpers/VMPalMachine.app/"),
+        guard relativePath(process.path, under: bundlePrefix + "Contents/Helpers/VMPalMachine.app/") != nil,
               let argv = process.arguments,
               let flag = argv.dropFirst().firstIndex(of: "--machine"), flag + 1 < argv.count
         else { return nil }
@@ -436,40 +446,38 @@ public enum NestedAppGuard {
     /// Whether `executablePath` is code from one of `nestedAppsThatExitWithHost`.
     /// `bundlePrefix` ends in `/`.
     static func exitsWithHost(executablePath: String, insideBundle bundlePrefix: String) -> Bool {
-        guard executablePath.hasPrefix(bundlePrefix) else { return false }
-        let relative = executablePath.dropFirst(bundlePrefix.count)
-        return nestedAppsThatExitWithHost.contains { relative.hasPrefix($0 + "/") }
+        guard let relative = relativePath(executablePath, under: bundlePrefix) else { return false }
+        return nestedAppsThatExitWithHost.contains { relative.utf8.starts(with: ($0 + "/").utf8) }
     }
 
     /// Whether `executablePath` is code from one of
     /// `nestedAppsTheHostReplacesOnLaunch`. `bundlePrefix` ends in `/`.
     static func replacedOnLaunch(executablePath: String, insideBundle bundlePrefix: String) -> Bool {
-        guard executablePath.hasPrefix(bundlePrefix) else { return false }
-        let relative = executablePath.dropFirst(bundlePrefix.count)
-        return nestedAppsTheHostReplacesOnLaunch.contains { relative.hasPrefix($0 + "/") }
+        guard let relative = relativePath(executablePath, under: bundlePrefix) else { return false }
+        return nestedAppsTheHostReplacesOnLaunch.contains { relative.utf8.starts(with: ($0 + "/").utf8) }
     }
 
     /// Whether `executablePath` is directly in the bundle's own `Contents/MacOS/`.
     /// `bundlePrefix` ends in `/`.
     static func isMainAppExecutable(_ executablePath: String, insideBundle bundlePrefix: String) -> Bool {
-        guard executablePath.hasPrefix(bundlePrefix + "Contents/MacOS/") else { return false }
-        return !executablePath.dropFirst((bundlePrefix + "Contents/MacOS/").count).contains("/")
+        guard let name = relativePath(executablePath, under: bundlePrefix + "Contents/MacOS/") else { return false }
+        return !name.utf8.contains(UInt8(ascii: "/"))
     }
 
     /// The name of the nested `.app` whose code `executablePath` is, or nil when
     /// it is not code from a nested app this guard counts. `bundlePrefix` ends
     /// in `/`.
     static func nestedAppName(executablePath: String, insideBundle bundlePrefix: String) -> String? {
-        guard executablePath.hasPrefix(bundlePrefix) else { return nil }
-        let relative = executablePath.dropFirst(bundlePrefix.count)
-        if relative.hasPrefix("Contents/Frameworks/") { return nil }
+        guard let relative = relativePath(executablePath, under: bundlePrefix) else { return nil }
+        if relative.utf8.starts(with: "Contents/Frameworks/".utf8) { return nil }
         // Login items (SMAppService agents, AppCleaner's SmartDelete) run for as
         // long as the user is logged in, so refusing on them would block the app
         // for good. A stale one is replaced at the next login.
-        if relative.hasPrefix("Contents/Library/LoginItems/") { return nil }
+        if relative.utf8.starts(with: "Contents/Library/LoginItems/".utf8) { return nil }
         // Everything above the executable's file name, outermost first.
-        let components = relative.split(separator: "/").dropLast()
-        for component in components {
+        let components = relative.unicodeScalars.split(separator: "/").dropLast()
+        for scalars in components {
+            let component = Substring(scalars)
             if component.hasSuffix(".framework") || component.hasSuffix(".xpc")
                 || component.hasSuffix(".appex") {
                 return nil
@@ -533,12 +541,12 @@ public enum NestedAppGuard {
             if stat(raw, &info) == 0, info.st_mode & S_IFMT == S_IFREG, let resolved = realpath(raw, nil) {
                 defer { free(resolved) }
                 let path = comparisonPath(String(cString: resolved))
-                guard path.hasPrefix(root + "/") else { continue }
+                guard relativePath(path, under: root + "/") != nil else { continue }
                 agents.verified.append(LaunchAgent(program: path, arguments: arguments))
             } else {
                 let missing = programAfterUnlink(raw)
                 let path = missing ?? comparisonPath(URL(fileURLWithPath: raw).resolvingSymlinksInPath().path)
-                guard path.hasPrefix(root + "/") else { continue }
+                guard relativePath(path, under: root + "/") != nil else { continue }
                 let declaration = LaunchAgent(program: path, arguments: arguments)
                 agents.unresolved.append(declaration)
                 if missing != nil { agents.unlinked.append(declaration) }
@@ -767,7 +775,7 @@ public enum NestedAppGuard {
     public static func refusal(
         _ bundle: URL, appName: String, processes: () -> [RunningProcess]
     ) -> NestedAppRunningError? {
-        let path = bundle.resolvingSymlinksInPath().path
+        let path = resolvedPath(bundle.path)
         let found = blockers(
             bundlePath: path, processes: processes(),
             launchAgents: launchAgents(inBundle: path))

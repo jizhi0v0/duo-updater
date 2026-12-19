@@ -8,7 +8,7 @@ trap 'rm -rf -- "$build"' EXIT
 # Leave the exported production package intact. Use its exact dependency pins
 # and a local path dependency so the driver only sees public Core entry points.
 mkdir "$build/Sources"
-cp "$source_dir/main.swift" "$build/Sources/"
+cp "$source_dir/main.swift" "$source_dir/PathBoundaryChecks.swift" "$build/Sources/"
 cp DuoUpdaterCore/Package.resolved "$build/"
 ln -s "$PWD/DuoUpdaterCore" "$build/DuoUpdaterCore"
 cat > "$build/Package.swift" <<'SWIFT'

@@ -418,6 +418,54 @@ import Testing
         for path in [original, physical] { check(path) }
     }
 
+    @Test func aRemovedBundleKeepsItsResolvedInstallationDirectory() throws {
+        let bundle = try Self.fixtureBundle()
+        defer { Self.removeBundleFixture(bundle) }
+        let fm = FileManager.default
+        let root = URL(fileURLWithPath: bundle).deletingLastPathComponent()
+        let apps = root.appendingPathComponent("Real")
+        let link = root.appendingPathComponent("Linked")
+        let target = apps.appendingPathComponent("Sample.app")
+        let installed = link.appendingPathComponent("Sample.app")
+        try fm.createDirectory(at: target, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: link, withDestinationURL: apps)
+        let worker = target.appendingPathComponent(Self.agentProgram)
+        try Self.makeExecutable(worker.path)
+        let path = worker.resolvingSymlinksInPath().path
+        let sample = NestedAppGuard.RunningProcess(pid: 880, parentPID: 1, executablePath: nil,
+            launchedPath: path, isRegularApp: false)
+        let other = link.appendingPathComponent("Sample.app.old.app")
+        try fm.removeItem(at: target)
+        #expect(NestedAppGuard.refusal(installed, appName: "Sample") { [sample] }?.blockers.map(\.pid) == [880])
+        #expect(NestedAppGuard.refusal(other, appName: "Other") { [sample] } == nil)
+    }
+
+    @Test func aLeadingCombiningMarkCannotHideAPathSeparator() throws {
+        let bundle = try Self.fixtureBundle()
+        defer { Self.removeBundleFixture(bundle) }
+        let fm = FileManager.default
+        let program = "\u{301}Tools/Worker.app/Contents/MacOS/\u{301}Worker"
+        let executable = bundle + "/" + program
+        let plist = bundle + "/Contents/Library/LaunchAgents/worker.plist"
+        try Self.makeExecutable(executable)
+        try Self.writePlist(["BundleProgram": program, "ProgramArguments": ["Worker", "--service"]], to: plist)
+        let service = NestedAppGuard.RunningProcess(pid: 881, parentPID: 1, executablePath: nil,
+            launchedPath: executable, isRegularApp: false, arguments: ["Worker", "--service"])
+        let independent = Self.process(882, program, bundle: bundle, arguments: ["Worker", "--other"])
+        func blocked() -> [pid_t] {
+            NestedAppGuard.refusal(URL(fileURLWithPath: bundle), appName: "Host") {
+                [service, independent]
+            }?.blockers.map(\.pid) ?? []
+        }
+        #expect(NestedAppGuard.launchAgents(inBundle: bundle).map(\.program) == [executable])
+        #expect(blocked() == [882])
+        try fm.removeItem(atPath: executable)
+        #expect(NestedAppGuard.launchAgents(inBundle: bundle).isEmpty)
+        #expect(blocked() == [882])
+        try fm.removeItem(atPath: (executable as NSString).deletingLastPathComponent)
+        #expect(blocked() == [881, 882])
+    }
+
     @Test func aProgramWithAnEmbeddedNulCannotExemptItsPrefix() throws {
         let bundle = try Self.fixtureBundle()
         defer { Self.removeBundleFixture(bundle) }

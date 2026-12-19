@@ -48,6 +48,9 @@ def packet(goal, plan, base, head):
         "Compare them to the registered scenarios. Trace actual inputs through each changed boundary "
         "to observed outputs. Check the nearest behavior to preserve and an input that must be rejected. "
         "For UI changes include refresh, target identity, reopen and persistence where relevant. "
+        "A binary digest identifies the input only. For changed binary resources require an "
+        "executable assertion of the intended content or behavior, including an observable failure "
+        "when the old or wrong resource is used. Reject an unverifiable visual change. "
         "For writes include failure and cleanup. Reject an untested change, a missing scenario, a "
         "weakened assertion, a case printed without an observation, or a probe that tests a substitute "
         "implementation. If existing cases suffice, explain why. Review policy-only changes against "
@@ -57,6 +60,20 @@ def packet(goal, plan, base, head):
         "PR goal: " + goal, "Required plan: " + gate.json_text(plan),
         diff,
     ]
+    # Git's patch omits the contents of binary resources. Identify the exact
+    # bytes at both ends of the reviewed diff alongside the driver assertions.
+    stats = head.git("diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "--no-renames", comparison)
+    binaries = {row[4:] for row in stats.split("\0") if row.startswith("-\t-\t")}
+    if binaries.intersection(plan["files"]):
+        ancestor = head.git("merge-base", base.sha, head.sha).strip()
+        for path in sorted(binaries.intersection(plan["files"])):
+            parts.append("Binary product input " + gate.json_text(path))
+            for stage, sha in (("before", ancestor), ("after", head.sha)):
+                if head.git("ls-tree", "--name-only", sha, "--", path):
+                    blob = head.raw("show", sha + ":" + path)
+                    parts.append(f"{stage} {len(blob)} bytes, SHA-256 {hashlib.sha256(blob).hexdigest()}")
+                else:
+                    parts.append(stage + " absent")
     sources = set()
     for suite in plan["suites"]:
         folder = gate.SCAN if suite == "scan-folders" else gate.ROOT + suite + "/"

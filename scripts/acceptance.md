@@ -21,6 +21,9 @@ a stable name and check it where the result becomes visible or durable.
    the same cases suffice. The reviewer must explain the actual observation
    for every case and report missing behavior. Extra prose or a waiver
    cannot replace any observations.
+   For binary resource changes, identify the before and after inputs in
+   the packet and exercise the intended result in the probe. A checksum
+   alone cannot establish what was rendered or how it behaved.
 4. Run the reviewed revision on both machines and attach its result to the PR.
 
 For example, pausing a scan folder while retaining its configuration might
@@ -80,6 +83,12 @@ git archive origin/main scripts/acceptance.py scripts/check_acceptance_coverage.
 runner="$work/scripts/acceptance.py"
 python3 "$runner" plan --pr "$PR" --packet "$work/input"
 ```
+
+The introducing PR alone has no base verifier. For that initial run,
+inspect the complete change first, set `runner=scripts/acceptance.py` in
+the clean PR checkout and run the same plan and review commands. Once
+the base contains the protocol, the local tool checks the bytes of all
+three exported files against that base.
 
 Inspect the entire packet locally before sending it for independent review.
 It contains the title, intent, diff, plan and applicable assertions. If sensitive

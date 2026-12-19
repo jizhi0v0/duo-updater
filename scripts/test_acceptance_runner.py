@@ -246,8 +246,9 @@ class PairedProbes(unittest.TestCase):
                                'if [[ "$PWD" == */probe ]]; then\n'
                                '    touch "$OBSERVED"\n'
                                '    test -f .verified && echo "CASE guest"\n'
+                               '    if [[ "$FAIL" == launch ]]; then exit 7; fi\n'
                                'else\n'
-                               '    test -f Acceptance && echo "CASE host"\n'
+                               '    test -f "$0" && echo "CASE host"\n'
                                'fi\n')
         self.binary.chmod(0o700)
         self.transfer = self.work / "guest"
@@ -274,7 +275,9 @@ class PairedProbes(unittest.TestCase):
             src, dest = command[-2:]
             if "-c" in command:
                 with zipfile.ZipFile(dest, "w") as archive:
-                    archive.write(src / "Acceptance", "Acceptance")
+                    for file in src.rglob("*"):
+                        if file.is_file():
+                            archive.write(file, file.relative_to(src))
             else:
                 with zipfile.ZipFile(src) as archive:
                     archive.extractall(dest)
@@ -313,7 +316,7 @@ class PairedProbes(unittest.TestCase):
         prelude = ('cd() { if [[ "$1" == "$REMOTE" ]]; then builtin cd "$ROOT"; else builtin cd "$1"; fi; }\n'
                    'ditto() { unzip -qq "$3" -d "$4"; }\n'
                    'codesign() { test "$VALID" = yes && test -x "$4" && touch .verified; }\n')
-        env = dict(os.environ, REMOTE=self.guest, ROOT=str(self.transfer), OBSERVED=str(self.observed),
+        env = dict(os.environ, REMOTE=self.guest, ROOT=str(self.transfer), OBSERVED=str(self.observed), FAIL=self.fail,
                    VALID="no" if self.fail == "guest signature" else "yes")
         shell = command[command.index("--") + 1:-1]
         return self.real_run([*shell, prelude + script], text=True, check=True, capture_output=True,
@@ -372,6 +375,24 @@ class PairedProbes(unittest.TestCase):
         with patch.object(subprocess, "run", side_effect=self.platform):
             self.assertEqual(local.verify_artifact(self.folder),
                              ("Acceptance.app", "Acceptance.app/Contents/MacOS/Probe"))
+
+    def test_app_bundle_runs_its_plist_executable_and_rejects_a_failed_launch(self):
+        contents = self.folder / "Acceptance.app/Contents"
+        binary = contents / "MacOS/Probe"
+        binary.parent.mkdir(parents=True)
+        (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "Probe"}))
+        self.binary.rename(binary)
+        self.binary = binary
+        self.assertEqual(self.pair(), dict(artifact=self.archive, mac=["host"], vm=["guest"]))
+        self.assertTrue(self.observed.is_file())
+        self.assertFalse(self.transfer.exists())
+        self.observed.unlink()
+        self.fail = "launch"
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            self.pair()
+        self.assertEqual(error.exception.returncode, 7)
+        self.assertTrue(self.observed.is_file())
+        self.assertFalse(self.transfer.exists())
 
 
 if __name__ == "__main__":

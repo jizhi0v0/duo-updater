@@ -9,7 +9,9 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import struct
 import unittest
+import zlib
 from unittest.mock import patch
 
 import acceptance as local
@@ -126,6 +128,27 @@ class Coverage(unittest.TestCase):
         packet = local.packet("pause", p, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
         self.assertIn(example, packet)
         self.assertIn(hashlib.sha256(data).hexdigest(), packet)
+
+    def test_binary_resource_has_before_after_identities_and_a_rendered_assertion(self):
+        def pixel(rgb):
+            def chunk(name, payload):
+                return struct.pack(">I", len(payload)) + name + payload + struct.pack(">I", zlib.crc32(name + payload))
+            header = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+            return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+                    + chunk(b"IDAT", zlib.compress(b"\0" + rgb)) + chunk(b"IEND", b""))
+
+        resource = "App/Resources/Swatch.png"
+        red, blue = pixel(b"\xff\0\0"), pixel(b"\0\0\xff")
+        self.register([resource], ["blue-swatch"])
+        (self.root / resource).write_bytes(red)
+        self.write(SUITE + "Probe.swift", "precondition(renderedSwatch.colorAt(x: 0, y: 0) == .blue)")
+        self.base = self.commit()
+        (self.root / resource).write_bytes(blue)
+        p = self.plan()
+        packet = local.packet("Render a blue swatch", p, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
+        for item in (resource, "blue-swatch", "renderedSwatch.colorAt", "Render a blue swatch",
+                     hashlib.sha256(red).hexdigest(), hashlib.sha256(blue).hexdigest()):
+            self.assertIn(item, packet)
 
     def test_previous_name_and_destination_are_independent(self):
         self.git("mv", PICKER, NEW)
@@ -300,6 +323,60 @@ class Coverage(unittest.TestCase):
         with patch.object(gate, "gh", side_effect=[json.dumps(docs), row, json.dumps(docs)]):
             self.assertEqual(gate.request(REPO, PR, "a"), (docs, [PICKER]))
 
+    def test_actual_files_projection_carries_a_rename_out_of_the_product(self):
+        self.write(NEW, "pause")
+        self.base = self.commit()
+        self.git("mv", NEW, "Guide.md")
+        base = gate.Tree(self.root, self.base)
+        renamed = gate.Tree(self.root, self.commit())
+        self.register()
+        registered = gate.Tree(self.root, self.commit())
+
+        def api(*args):
+            if "--paginate" not in args:
+                return json.dumps(dict(title="Move", head=dict(sha=renamed.sha), base=dict(sha=base.sha),
+                                       body="## Intent\nRemove pause.", state="open", changed_files=1))
+            changes = [dict(filename="Guide.md", previous_filename=NEW, status="renamed")]
+            return subprocess.check_output(["jq", "-r", args[args.index("--jq") + 1]],
+                                           input=json.dumps(changes), text=True)
+
+        with patch.object(gate, "gh", side_effect=api):
+            _, files = gate.request(REPO, PR, renamed.sha)
+        self.assertEqual(files, sorted([NEW, "Guide.md"]))
+        with self.assertRaisesRegex(ValueError, "No TEST_MAPPING"):
+            gate.plan(base, renamed, files)
+        self.assertEqual(gate.plan(base, registered, files)["suites"], {"pausing": ["pause", "resume"]})
+
+    def test_new_pilot_path_and_case_are_checked_by_the_signed_protocol(self):
+        pilot_file = self.root / SCAN / "TEST_MAPPING"
+        candidate = json.loads(scan.MAPPING.read_text())
+        pilot_file.write_text(json.dumps(candidate))
+        self.base = self.commit()
+        candidate["paths"].append(NEW)
+        candidate["presubmit"].append("pause-folder")
+        pilot_file.write_text(json.dumps(candidate))
+        self.write(NEW, "pause")
+        head = self.commit()
+        scope = gate.plan(gate.Tree(self.root, self.base), gate.Tree(self.root, head), [NEW, SCAN + "TEST_MAPPING"])
+        self.assertEqual(scope["added"], ["scan-folders/pause-folder"])
+        self.assertIn("pause-folder", scope["suites"]["scan-folders"])
+        status = dict(context=gate.context(PR, "review"), state="success", owner=1, id=4,
+                      description=gate.review_stamp(REPO, PR, scope))
+        self.assertIn("Scope reviewed", gate.verify(scope, REPO, PR, 1, [status], ""))
+        signer = pilot.ScanFoldersTests()
+        signer.setUpClass()
+        signed = signer.lane("mac", sha=head) + signer.lane("vm", sha=head)
+        statuses = "\n".join(map(json.dumps, signer.statuses()))
+        for omitted in ("mac", "vm", None):
+            body = signed + "".join(signer.receipt(lane, "pause-folder", sha=head)
+                                    for lane in ("mac", "vm") if lane != omitted)
+            data = dict(head=dict(sha=head), base={"repo": {"owner": {"id": 1}}}, changed_files=1, body=body)
+            with patch.object(scan, "gh", side_effect=[json.dumps(data), json.dumps([NEW, None]), head, statuses]):
+                passed, reason = scan.check(REPO, PR, head, pilot_file)
+            self.assertEqual(passed, omitted is None, reason)
+            if omitted:
+                self.assertIn(omitted + ": pause-folder", reason)
+
     def test_stale_base_checkout_cannot_review_a_retargeted_pr(self):
         self.write(PICKER, "pause")
         head = self.commit()
@@ -355,6 +432,56 @@ class Coverage(unittest.TestCase):
                     rejected = run(**inputs)
                     self.assertNotEqual(rejected.returncode, 0)
                     self.assertIn("FAIL", rejected.stdout)
+
+    def test_introducing_pr_can_generate_review_without_tools_on_its_base(self):
+        files = ["scripts/" + name for name in ("acceptance.py", "check_acceptance_coverage.py",
+                 "test_check_acceptance_coverage.py", "test_acceptance_runner.py")]
+        for name in files:
+            self.write(name, (Path(__file__).resolve().parents[1] / name).read_text())
+        head = self.commit()
+        data = dict(title="Introduce policy", body="## Intent\nCheck new files.", state="open",
+                    changed_files=len(files), head={"sha": head}, base={"sha": self.base, "repo": {"owner": {"id": 1}}})
+        history = []
+        native = subprocess.run
+
+        def api(*args):
+            if args[0] == "user":
+                return "1"
+            if "--paginate" in args:
+                rows = [dict(filename=file) for file in files] if args[1].endswith("/files") else history
+                return subprocess.check_output(["jq", "-r", args[args.index("--jq") + 1]], input=json.dumps(rows), text=True)
+            if "/statuses/" in args[0]:
+                fields = dict(args[i+1].split("=", 1) for i, a in enumerate(args) if a == "-f")
+                history.insert(0, dict(fields, id=len(history)+1, creator={"id": 1}))
+                return str(history[0]["id"])
+            return json.dumps(data)
+
+        def execute(command, **kwargs):
+            if command[0] != "codex":
+                return native(command, **kwargs)
+            self.assertIn("+def require_protocol(", kwargs["input"])
+            self.assertIn("Check new files.", kwargs["input"])
+            result = command[command.index("--output-last-message") + 1]
+            result.write_text(json.dumps(dict(head=head, approved=approved, analysis="Reviewed protocol.",
+                                              gaps=[] if approved else ["missing path"], coverage=[])))
+
+        with tempfile.TemporaryDirectory() as temp, patch.object(local, "ROOT", self.root), \
+                patch.object(local, "GIT", ["git", "-C", self.root]), patch.object(gate, "gh", side_effect=api), \
+                patch.object(subprocess, "run", side_effect=execute), patch("builtins.print"):
+            args = ["acceptance", "plan", "--pr", str(PR), "--packet", str(Path(temp) / "input")]
+            with patch("sys.argv", args):
+                local.main()
+                self.assertFalse(history)
+                args[1] = "review"
+                approved = False
+                with self.assertRaisesRegex(ValueError, "did not approve"):
+                    local.main()
+                self.assertEqual(history[0]["state"], "failure")
+                approved = True
+                local.main()
+            scope = gate.plan(gate.Tree(self.root, self.base), gate.Tree(self.root, head), files)
+            scope.update(gate.revision(data))
+            self.assertIn("Scope reviewed", gate.verify(scope, local.REPO, PR, 1, gate.statuses(local.REPO, head), ""))
 
     def test_gates_and_review_policy_require_review(self):
         for name in ("check_acceptance_coverage.py", "test_check_real_machine_record.py", "verify-signature.sh",

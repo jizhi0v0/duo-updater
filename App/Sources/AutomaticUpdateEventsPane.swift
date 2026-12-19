@@ -331,7 +331,7 @@ private struct ActivityRow: View {
                         .background(status.tint.opacity(0.15), in: Capsule())
                         .help(status.label)
                     if let reason = fields["reason"], !reason.isEmpty {
-                        Text(AutomaticUpdateReasonText.display(reason))
+                        Text(AutomaticUpdateReasonText.display(reason, appName: fields["appName"]))
                             .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                 }

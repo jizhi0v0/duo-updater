@@ -488,6 +488,14 @@ private struct FailureRow: View {
     @State private var copied = false
     @State private var copiedResetTask: Task<Void, Never>?
 
+    // Translate the on-screen instruction only. Copy Report and Report…
+    // still use the event's original message.
+    private var message: String {
+        guard failure.stage == .install else { return failure.message }
+        return AutomaticUpdateReasonText.installGuidance(
+            failure.message, appName: failure.appName, bundleID: failure.bundleID) ?? failure.message
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
@@ -503,7 +511,7 @@ private struct FailureRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: "\(failure.appName)  \(failure.fromVersion ?? "?") → \(failure.toVersion ?? "?")")
                     .font(.callout)
-                Text(verbatim: failure.message)
+                Text(verbatim: message)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(3)

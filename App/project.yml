@@ -170,6 +170,8 @@ targets:
       - path: Sources/RowActionViews.swift
       - path: Sources/AppIconCache.swift
       - path: Sources/PopoverRowAction.swift
+      - path: Sources/UpdateSourceLabel.swift
+      - path: Sources/AutomaticUpdateReasonText.swift
     dependencies:
       - package: DuoUpdaterCore
 

@@ -320,13 +320,35 @@ public enum OneClickGateRegistry {
     public static func withholding(
         _ app: InstalledApp, offering remote: RemoteVersion?, fresh: Bool = false
     ) -> OneClickGate? {
+        withholding(app, offering: remote, fresh: fresh) { _ in true }
+    }
+
+    /// Recheck a stored manual warning against this copy and offer without
+    /// opening any files. Unlike a download-page caption, a stored warning
+    /// can also describe an unnamed package or a native migration.
+    public static func manualVersionGate(for app: InstalledApp, offering remote: RemoteVersion?) -> OneClickGate? {
+        withholding(app, offering: remote, fresh: false) { requirement in
+            switch requirement {
+            case .installedVersion, .migratedMajor: true
+            default: false
+            }
+        }
+    }
+
+    private static func withholding(
+        _ app: InstalledApp, offering remote: RemoteVersion?, fresh: Bool,
+        considering: (OneClickGate.Requirement) -> Bool
+    ) -> OneClickGate? {
         guard let id = app.recipeBundleID?.lowercased(), let candidates = byBundleID[id] else { return nil }
         let identity = offerIdentity(remote)
         let scoped = candidates.filter { $0.offering != nil }
         if !scoped.isEmpty, !scoped.contains(where: { $0.applies(toOffer: identity) }) {
             return .unnamedOffer(bundleID: candidates[0].bundleID)
         }
-        return candidates.first { $0.applies(toOffer: identity) && !$0.admits(app, offering: remote, fresh: fresh) }
+        return candidates.first {
+            considering($0.requirement) && $0.applies(toOffer: identity)
+                && !$0.admits(app, offering: remote, fresh: fresh)
+        }
     }
 
     /// Explain an installed-version restriction alongside a manual download.

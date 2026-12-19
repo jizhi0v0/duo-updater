@@ -2,17 +2,24 @@
 # Run on the machine under test. Read only this test process's CLI refresh
 # events. A focus scan can be queued on open and finish after a folder edit.
 # Wait until it settles, then require a folder-change decision with no more
-# focus events. Return only event codes, never the system log.
+# focus events. Anchor the sequence to its first timestamp so a newer
+# focus cannot replace one that aged out of the system log.
 set -euo pipefail
 pid=$1
 before=${2:-}
 [[ $pid =~ ^[1-9][0-9]*$ ]]
 events=
 until (( SECONDS > 60 )); do
-    events=$(/usr/bin/log show --last 5m --style compact \
+    events=$(/usr/bin/log show --last 5m --style compact --timezone UTC \
         --predicate "processIdentifier == $pid AND eventMessage BEGINSWITH \"refresh[cli-tools]\"" |
         /usr/bin/awk '
             /refresh\[cli-tools\] workbench focus →/ {
+                if (!anchored) {
+                    stamp = $1 $2
+                    gsub(/[^0-9]/, "", stamp)
+                    printf "%s:", stamp
+                    anchored = 1
+                }
                 printf "W"
                 if (/→ skip:/) printf "S"
             }
@@ -20,7 +27,7 @@ until (( SECONDS > 60 )); do
             /refresh\[cli-tools\] after scan folders changed → (skip|run):/ { printf "A" }
         ')
     if [[ -z $before ]]; then
-        if [[ $events =~ ^W[WS]*S$ ]]; then
+        if [[ $events =~ ^[0-9]{17}:W[WS]*S$ ]]; then
             printf '%s\n' "$events"
             exit 0
         fi

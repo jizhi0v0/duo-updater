@@ -50,7 +50,7 @@ class Guest:
     def refresh_events(self, before=""):
         script = Path(__file__).with_name("refresh.sh").read_text()
         events = self.shell(f'cd {self.root}\nset -- "$(cat pid)" "{before}"\n' + script)
-        if not re.fullmatch("[WS]+A?", events):
+        if not re.fullmatch(r"[0-9]{17}:W[WS]*SA?", events):
             raise RuntimeError("Unexpected VM refresh events")
         return events
 
@@ -491,6 +491,7 @@ else if (current == null || remaining.length !== paths.length) prefs.setObjectFo
 if (!prefs.synchronize) throw Error('Could not restore the scan folder preference')
 JS
 """)
+        self.shell(f"test ! -e {self.root}")
         if self.paths() != self.prior:
             raise RuntimeError("VM scan folder preferences changed during the run")
 
@@ -501,11 +502,9 @@ JS
             raise RuntimeError("Use a test VM with no custom scan paths")
         # Establish a readable screen before launching or sending input.
         self.words()
-        self.root = self.shell("mktemp -d /tmp/DuoScan.XXXXXXXX")
-        if not re.fullmatch(r"/tmp/DuoScan\.[A-Za-z0-9]{8}", self.root):
-            raise RuntimeError("Invalid VM scratch directory")
         # Avoid narrow 1s and zeros next to punctuation in small labels.
         # Keep exact comparisons even if OCR drops a dot or a digit.
+        self.root = "/tmp/DuoScan." + "".join(secrets.choice("23456789") for _ in range(8))
         # Keep the whole directory name visible after middle truncation.
         self.folder_id = "".join(secrets.choice("23456789") for _ in range(5))
         self.custom_name = "My " + self.folder_id
@@ -517,6 +516,7 @@ JS
 export LEAF_INSTALL_DIR="$PWD/Trial/Control" DUO_STATE_DIR="$PWD/State"
 """
         self.executable = "/private" + self.root + "/DuoUpdater.app/Contents/MacOS/DuoUpdater"
+        self.shell(f"mkdir -m 700 {self.root}")
         try:
             archive = release.parent / "pair.zip"
             subprocess.run(["ditto", "-c", "-k", release, archive], check=True, start_new_session=True)

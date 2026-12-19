@@ -6,7 +6,9 @@ private let key = "CustomScanPaths"
 private let preferences = UserDefaults(suiteName: "com.duoupdater.app")!
 private let root = URL(fileURLWithPath: "/tmp/DuoScan-\(UUID().uuidString.prefix(8))")
 private let control = root.appendingPathComponent("Control/leaf")
-private let folder = root.appendingPathComponent("My Tools")
+// The picker exposes only the current directory's name after navigation.
+// Do not accept an unrelated "My Tools" left over from a previous dialog.
+private let folder = root.appendingPathComponent("My Tools \(root.lastPathComponent.suffix(8))")
 private let selected = folder.appendingPathComponent("leaf")
 private let appChoice = folder.appendingPathComponent("Choice.app")
 private let version = "891.2.3"

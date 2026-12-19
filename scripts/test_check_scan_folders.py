@@ -190,8 +190,8 @@ class WorkbenchObservationTests(unittest.TestCase):
         fixture = "events_for_test() { cat; }\nsleep() { exit 17; }\n"
         script = fixture + script.replace("/usr/bin/log show", "events_for_test")
 
-        def run(lines, before=""):
-            log = "".join("refresh[cli-tools] " + line + "\n" for line in lines)
+        def run(lines, before="", stamp="2026-12-19 02:34:00.012"):
+            log = "".join(stamp + " refresh[cli-tools] " + line + "\n" for line in lines)
             return subprocess.run(["bash", "-c", script, "refresh", "123", before],
                                   input=log, text=True, capture_output=True, timeout=3)
 
@@ -204,6 +204,7 @@ class WorkbenchObservationTests(unittest.TestCase):
         self.assertTrue(baseline)
         edit = ["after scan folders changed → run: local scan changed"]
         self.assertEqual(run(settled + edit, baseline).returncode, 0)
+        self.assertNotEqual(run(settled + edit, baseline, "2026-12-19 02:40:00.000").returncode, 0)
         for wrong in ([], queued, queued + edit, edit + queued, ["after scan folders changed → joins the pass in flight"]):
             self.assertNotEqual(run(settled + wrong, baseline).returncode, 0)
 

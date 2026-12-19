@@ -39,24 +39,33 @@ private struct BatchProbe {
             return value
         }
         var seen: [AXUIElement] = []
+        var complete = true
         var marker = false
         var buttons: [String] = []
         func visit(_ node: AXUIElement) {
             guard !seen.contains(where: { CFEqual($0, node) }) else { return }
             seen.append(node)
-            switch read(node, kAXRoleAttribute) as? String {
+            guard let role = read(node, kAXRoleAttribute) as? String else {
+                complete = false
+                return
+            }
+            switch role {
             case kAXStaticTextRole:
                 if read(node, kAXValueAttribute) as? String == "Batch fixture" { marker = true }
             case kAXButtonRole:
                 buttons.append(read(node, kAXHelpAttribute) as? String ?? "")
             default:
-                for child in read(node, kAXChildrenAttribute) as? [AXUIElement] ?? [] { visit(child) }
+                guard let children = read(node, kAXChildrenAttribute) as? [AXUIElement] else {
+                    complete = false
+                    return
+                }
+                for child in children { visit(child) }
             }
         }
         let app = AXUIElementCreateApplication(getpid())
         guard let windows = read(app, kAXWindowsAttribute) as? [AXUIElement], windows.count == 1 else { return false }
         visit(windows[0])
-        return marker && buttons == (help.map { [$0] } ?? [])
+        return complete && marker && buttons == (help.map { [$0] } ?? [])
     }
 
     static func test(_ help: String) throws {
@@ -94,6 +103,8 @@ private struct BatchProbe {
         try expect(nil, "empty refresh")
         model.supplyBatch([formula])
         try expect(help, "formula only")
+        model.supplyBatch([])
+        try expect(nil, "clear before mixed refresh")
         model.supplyBatch([formula, cask])
         try expect(help, "mixed refresh")
     }

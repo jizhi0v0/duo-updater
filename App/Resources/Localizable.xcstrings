@@ -3209,6 +3209,24 @@
             "value": "%lld nicht aufgelöste Pakete"
           }
         },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld unresolved package"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld unresolved packages"
+                }
+              }
+            }
+          }
+        },
         "es": {
           "stringUnit": {
             "state": "translated",
@@ -3271,6 +3289,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld Update-Kandidaten"
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld update candidate"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld update candidates"
+                }
+              }
+            }
           }
         },
         "es": {
@@ -4937,6 +4973,24 @@
             "value": "%lld installierte Pakete · %@"
           }
         },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld installed package · %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld installed packages · %@"
+                }
+              }
+            }
+          }
+        },
         "es": {
           "stringUnit": {
             "state": "translated",
@@ -5639,6 +5693,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld bekannte Update-Kandidaten"
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld known update candidate"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld known update candidates"
+                }
+              }
+            }
           }
         },
         "es": {

@@ -5,7 +5,6 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
@@ -107,7 +106,7 @@ def plan(base, head, changed):
         if name.startswith(SCAN) or name in {"scripts/check_scan_folders.py", "scripts/test_check_scan_folders.py",
                                             ".github/workflows/real-machine.yml"}:
             touched.add("scan-folders")
-        if name.startswith(ROOT):
+        if name.startswith(ROOT) and not name.endswith("/README.md"):
             touched.add(name[len(ROOT):].split("/")[0])
     policy = sorted(POLICY.intersection(changed))
     if not shipped and not touched and not policy:
@@ -128,11 +127,25 @@ def plan(base, head, changed):
             suites[suite] = sorted(data["presubmit"])
             known = old.get(suite, {}).get("presubmit", [])
             added.extend(suite + "/" + case for case in suites[suite] if case not in known)
-    return dict(head=head.sha, files=sorted(shipped), policy=policy, suites=suites, added=added)
+    # The same head can expose a different diff when a PR changes targets.
+    return dict(base=base.sha, head=head.sha, files=sorted(shipped), policy=policy, suites=suites, added=added)
 
 
 def gh(*args):
     return subprocess.check_output(["gh", "api", *args], text=True).strip()
+
+
+def intent(data):
+    # Evidence is appended later. Only the stated goal belongs to the reviewed
+    # input, not the mutable test transcript.
+    sections = re.findall(r"^## Intent[ \t]*\r?\n(.*?)(?=^#{1,2} |\Z)", data.get("body") or "", re.M | re.S)
+    if len(sections) != 1 or not sections[0].strip():
+        raise ValueError("Describe the requested outcome in one ## Intent section")
+    return data["title"] + "\n" + sections[0].strip()
+
+
+def revision(data):
+    return dict(base=data["base"]["sha"], head=data["head"]["sha"], intent=digest(intent(data)))
 
 
 def request(repo, pr, expected):
@@ -142,8 +155,10 @@ def request(repo, pr, expected):
         raise ValueError("PR closed or head changed")
     rows = gh("--paginate", url + "/files", "--jq", ".[] | {filename,previous_filename} | @json")
     changed = paths([json.loads(row) for row in rows.split("\n") if row], data["changed_files"])
-    if gh(url, "--jq", ".head.sha") != expected:
-        raise ValueError("Head changed during file enumeration")
+    after = json.loads(gh(url))
+    if (after["head"]["sha"] != expected or after["base"]["sha"] != data["base"]["sha"]
+            or any(data[k] != after[k] for k in ("state", "title", "body", "changed_files"))):
+        raise ValueError("Comparison changed during file enumeration")
     return data, changed
 
 
@@ -240,7 +255,11 @@ def main():
     if base.sha != args.base or head.sha != args.head:
         raise ValueError("Checkouts differ from the pull request")
     data, files = request(repo, args.pr, args.head)
+    if data["base"]["sha"] != base.sha:
+        raise ValueError("Base changed. Recheck the PR at the current comparison.")
     scope = plan(base, head, files)
+    if scope:
+        scope.update(revision(data))
     print(json_text(scope))
     history = statuses(repo, head.sha) if scope else []
     print("PASS", verify(scope, repo, args.pr, data["base"]["repo"]["owner"]["id"], history, data.get("body") or ""))

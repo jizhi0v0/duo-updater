@@ -2,6 +2,7 @@
 """Replay pull requests against the public acceptance verifier."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -84,6 +85,35 @@ class Coverage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "review"):
             gate.verify(p, REPO, PR, 1, [], "Real-machine: not needed — refactor")
 
+    def test_retargeting_can_expose_more_changes_in_the_same_file(self):
+        self.write(PICKER, "change on feature branch")
+        feature = self.commit()
+        self.write(PICKER, "another change")
+        head = gate.Tree(self.root, self.commit())
+        narrow = gate.plan(gate.Tree(self.root, feature), head, [PICKER])
+        expanded = gate.plan(gate.Tree(self.root, self.base), head, [PICKER])
+        self.assertEqual(narrow["suites"], expanded["suites"])
+        status = dict(context=gate.context(PR, "review"), owner=1, state="success", id=4,
+                      description=gate.review_stamp(REPO, PR, narrow))
+        with self.assertRaisesRegex(ValueError, "review"):
+            gate.verify(expanded, REPO, PR, 1, [status], "")
+
+    def test_review_gets_assertions_far_from_changed_lines(self):
+        self.register()
+        probe = SUITE + "Probe.swift"
+        self.write(probe, "initial\n" + "\n" * 40 + "precondition(!visible)\n")
+        self.base = self.commit()
+        self.write(probe, "changed\n" + "\n" * 40 + "precondition(!visible)\n")
+        scope = self.plan()
+        packet = local.packet("pause", scope, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
+        self.assertIn("precondition(!visible)", packet)
+
+    def test_suite_readme_is_not_a_probe(self):
+        self.write("scripts/acceptance/README.md", "guide")
+        self.assertIsNone(self.plan())
+        self.write(SUITE + "README.md", "guide")
+        self.assertIsNone(self.plan())
+
     def test_no_loss_of_existing_paths_or_observations(self):
         for paths, cases in (([NEW], ["add-folder"]), ([PICKER], ["pause"])):
             self.write(SCAN + "TEST_MAPPING", self.mapping(paths, cases))
@@ -102,6 +132,32 @@ class Coverage(unittest.TestCase):
         p = self.plan()
         self.assertEqual(p["suites"], {"pausing": ["pause", "resume"]})
 
+    def test_supervised_run_uses_the_commit_and_stops_on_incomplete_observations(self):
+        self.register()
+        self.write(NEW, "committed")
+        self.write(SUITE + "build.sh", 'cat ' + NEW + ' > "$1/Acceptance"')
+        p = self.plan()
+        self.write(NEW, "worktree")
+        cases = ["pause", "resume"]
+
+        def observe(folder, vm, work):
+            self.assertEqual(vm, "guest")
+            self.assertEqual((folder / "Acceptance").read_text(), "committed")
+            return dict(artifact="f" * 64, mac=cases, vm=received)
+
+        with patch.object(local, "GIT", ["git", "-C", self.root]), \
+                patch.dict(os.environ, DUO_TEAM_ID="fixture"), \
+                patch.object(local, "output", return_value="0"), \
+                patch.object(local, "run_pair", side_effect=observe), patch("builtins.print"):
+            received = ["resume"]
+            with self.assertRaisesRegex(ValueError, "vm pausing: pause"):
+                local.exercise(p, "guest", 21)
+            received = cases
+            record = local.exercise(p, "guest", 22)
+            self.assertEqual(record["attempt"], 22)
+            self.assertEqual(record["head"], p["head"])
+            self.assertEqual(record["results"]["pausing"]["vm"], cases)
+
     def test_multiple_suites_owning_a_shared_path_all_run(self):
         self.register([STRINGS])
         other = "scripts/acceptance/copy/"
@@ -117,9 +173,65 @@ class Coverage(unittest.TestCase):
         self.write("docs/new.md", "manual")
         self.assertIsNone(self.plan())
 
+    def test_new_goal_invalidates_review_but_appending_evidence_does_not(self):
+        data = {"title": "Pause folders", "head": {"sha": "a"}, "base": {"sha": "b"},
+                "body": "## Intent\r\nKeep the original path.\r\n\r\n## Checks\r\n"}
+        reviewed = gate.revision(data)
+        self.assertEqual(gate.revision(dict(data, body=data["body"] + "Complete")), reviewed)
+        self.assertNotEqual(gate.revision(dict(data, body="## Intent\nRemove the folder.")), reviewed)
+        self.assertNotEqual(gate.revision(dict(data, title="Remove folders")), reviewed)
+
+    def test_coverage_requires_an_outcome_when_a_review_is_needed(self):
+        data = {"title": "Pause folders", "head": {"sha": "a"}, "base": {"sha": "b"}}
+        for body in ("", "## Intent\n\n## Checks\nunrelated", "## Intent\nA\n## Intent\nB"):
+            with self.subTest(body=body), self.assertRaisesRegex(ValueError, "Intent"):
+                gate.intent(dict(data, body=body))
+
+    def test_file_enumeration_must_use_one_comparison(self):
+        data = {"title": "Pause folders", "head": {"sha": "a"}, "base": {"sha": "b"},
+                "state": "open", "changed_files": 1, "body": "## Intent\nPause."}
+        row = json.dumps({"filename": PICKER})
+        for changed in [dict(base={"sha": "c"}), dict(head={"sha": "b"}), dict(state="closed"),
+                        dict(body="## Intent\nRemove.")]:
+            updates = [json.dumps(data), row, json.dumps(dict(data, **changed))]
+            with self.subTest(changed=changed), patch.object(gate, "gh", side_effect=updates), \
+                    self.assertRaisesRegex(ValueError, "Comparison"):
+                gate.request(REPO, PR, "a")
+        docs = dict(data, body="")
+        with patch.object(gate, "gh", side_effect=[json.dumps(docs), row, json.dumps(docs)]):
+            self.assertEqual(gate.request(REPO, PR, "a"), (docs, [PICKER]))
+
+    def test_stale_base_checkout_cannot_review_a_retargeted_pr(self):
+        self.write(PICKER, "pause")
+        head = self.commit()
+        data = {"title": "Pause", "body": "## Intent\nPause.", "state": "open",
+                "head": {"sha": head}, "base": {"sha": head}, "changed_files": 1}
+        replies = [json.dumps(data), json.dumps({"filename": PICKER}), json.dumps(data)]
+        with patch.dict(gate.os.environ, GITHUB_REPOSITORY=REPO), \
+                patch("sys.argv", ["check", "--pr", str(PR), "--head", head, "--base", self.base]), \
+                patch.object(gate, "Tree", side_effect=[gate.Tree(self.root, self.base), gate.Tree(self.root, head)]), \
+                patch.object(gate, "gh", side_effect=replies), self.assertRaisesRegex(ValueError, "Base changed"):
+            gate.main()
+
     def test_gates_and_review_policy_require_review(self):
         self.write("scripts/check_acceptance_coverage.py", "changed")
         self.assertIsNotNone(self.plan())
+
+    def test_a_policy_only_review_includes_the_unchanged_checks(self):
+        self.write("scripts/check_acceptance_coverage.py", "current verifier")
+        self.write("scripts/test_check_acceptance_coverage.py", "failure and success cases")
+        self.base = self.commit()
+        self.write("scripts/acceptance.py", "new supervisor behavior")
+        p = self.plan()
+        packet = local.packet("policy", p, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
+        self.assertIn("failure and success cases", packet)
+        self.assertIn("current verifier", packet)
+        self.assertEqual(gate.expected(p), {})
+        with self.assertRaisesRegex(ValueError, "review"):
+            gate.verify(p, REPO, PR, 1, [], "")
+        status = dict(context=gate.context(PR, "review"), owner=1, state="success", id=4,
+                      description=gate.review_stamp(REPO, PR, p))
+        self.assertIn("Scope reviewed", gate.verify(p, REPO, PR, 1, [status], ""))
 
     def test_members_of_a_suite_cannot_disappear(self):
         self.register()
@@ -138,7 +250,7 @@ class Coverage(unittest.TestCase):
 
 class Records(unittest.TestCase):
     def setUp(self):
-        self.plan = dict(head="a" * 40, suites={"pausing": ["pause", "resume"]}, added=[], files=[NEW], policy=[])
+        self.plan = dict(base="0" * 40, intent=gate.digest("Title"), head="a" * 40, suites={"pausing": ["pause", "resume"]}, added=[], files=[NEW], policy=[])
         self.result = {"artifact": "b" * 64, "mac": ["pause", "resume"], "vm": ["pause", "resume"]}
         self.evidence = dict(head=self.plan["head"], attempt=20, results={"pausing": self.result})
         self.review = dict(context=gate.context(PR, "review"), id=10, state="success", owner=1,
@@ -200,7 +312,9 @@ class Records(unittest.TestCase):
 
 class Supervisor(unittest.TestCase):
     def setUp(self):
-        self.plan = dict(head="a" * 40, suites={"pausing": ["pause", "resume"]},
+        self.data = dict(state="open", title="Title", body="## Intent\nPause.", head={"sha": "a" * 40},
+                         base={"sha": "0" * 40})
+        self.plan = dict(**gate.revision(self.data), suites={"pausing": ["pause", "resume"]},
                          added=["pausing/pause"], files=[NEW], policy=[])
         self.verdict = dict(head=self.plan["head"], approved=True, analysis="behaviors covered", gaps=[],
                             coverage=[dict(case="pausing/" + name, observation="checked " + name)
@@ -229,9 +343,9 @@ class Supervisor(unittest.TestCase):
     def test_changed_head_or_interrupted_driver_never_reaches_success(self):
         for interrupt in (True, False):
             with patch.object(local, "publish", return_value=7) as publish, \
-                    patch.object(gate, "gh", return_value="different"), \
+                    patch.object(gate, "gh", return_value=json.dumps(dict(self.data, base={"sha": "1" * 40}))), \
                     self.assertRaises((KeyboardInterrupt, ValueError)):
-                with local.attempt(PR, "a" * 40, "run", None):
+                with local.attempt(PR, self.plan, "run", None):
                     if interrupt:
                         raise KeyboardInterrupt
             self.assertEqual([call.args[3] for call in publish.call_args_list], ["pending", "failure"])
@@ -239,16 +353,46 @@ class Supervisor(unittest.TestCase):
     def test_cannot_silently_retry_over_a_success_or_an_active_attempt(self):
         for state in ("success", "pending"):
             with patch.object(local, "publish") as publish, self.assertRaises(ValueError):
-                with local.attempt(PR, "a" * 40, "run", dict(state=state)):
+                with local.attempt(PR, self.plan, "run", dict(state=state)):
                     self.fail("should not run")
             publish.assert_not_called()
 
+    def test_failed_probe_can_be_retried_without_replacing_a_record(self):
+        data = dict(self.data, base={**self.data["base"], "repo": {"owner": {"id": 1}}})
+        review = dict(context=gate.context(PR, "review"), owner=1, state="success",
+                      description=gate.review_stamp(local.REPO, PR, self.plan))
+        active = dict(context=gate.context(PR, "run"), state="pending", id=8)
+        record = dict(attempt=8, head=self.plan["head"], results={
+            "pausing": dict(mac=["pause", "resume"], vm=["pause", "resume"], artifact="1" * 64)})
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "record"
+            command = ["acceptance", "run", "--pr", str(PR), "--vm", "guest", "--record", str(path)]
+            with patch("sys.argv", command), patch("builtins.print"), \
+                    patch.object(gate, "Tree", return_value=unittest.mock.Mock(sha=self.plan["head"])), \
+                    patch.object(gate, "request", return_value=(data, [NEW])), \
+                    patch.object(gate, "plan", return_value=dict(self.plan)), \
+                    patch.object(gate, "gh", side_effect=["1", "1", json.dumps(data), "1"]), \
+                    patch.object(local, "output", return_value=""), \
+                    patch.object(gate, "statuses", side_effect=[[review], [review], [active, review], [review]]), \
+                    patch.object(local, "publish", return_value=8) as publish, \
+                    patch.object(local, "exercise", side_effect=[ValueError("VM failed"), record]) as exercise:
+                with self.assertRaisesRegex(ValueError, "VM failed"):
+                    local.main()
+                self.assertFalse(path.exists())
+                local.main()
+                with self.assertRaises(FileExistsError):
+                    local.main()
+                self.assertEqual(exercise.call_count, 2)
+                self.assertEqual(path.read_text(), gate.PREFIX + gate.json_text(record) + " -->\n")
+                self.assertEqual([c.args[3] for c in publish.call_args_list],
+                                 ["pending", "failure", "pending", "success"])
+
     def test_changed_snapshot_does_not_certify_an_attempt(self):
         with patch.object(local, "publish", return_value=7) as publish, \
-                patch.object(gate, "gh", return_value="a" * 40), \
+                patch.object(gate, "gh", return_value=json.dumps(self.data)), \
                 patch.object(gate, "statuses", return_value=[dict(context=gate.context(PR, "run"), id=8)]), \
                 self.assertRaisesRegex(ValueError, "active attempt"):
-            with local.attempt(PR, "a" * 40, "run", None):
+            with local.attempt(PR, self.plan, "run", None):
                 pass
         self.assertEqual([call.args[3] for call in publish.call_args_list], ["pending", "failure"])
 

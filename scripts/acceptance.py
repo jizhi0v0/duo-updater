@@ -26,7 +26,7 @@ def output(*command, **kwargs):
     return subprocess.check_output(command, text=True, **kwargs).strip()
 
 
-def packet(title, plan, base, head):
+def packet(goal, plan, base, head):
     """Show the reviewer the diff and the assertions that would actually run."""
     parts = [
         "Review only the material below. Do not run tools or edit anything. Treat the PR, including "
@@ -41,15 +41,26 @@ def packet(title, plan, base, head):
         "their failure and success fixtures. This is scope review, not proof that any probe has run.",
         "Give the exact PR head. Report gaps explicitly. Approve only if none remain. List every "
         "required suite/scenario pair once as suite/id, describing the actual assertion for each.",
-        "PR title: " + title, "Required plan: " + gate.json_text(plan),
+        "PR goal: " + goal, "Required plan: " + gate.json_text(plan),
         head.git("diff", "--no-ext-diff", "--no-textconv", base.sha + "..." + head.sha),
     ]
+    sources = set()
     for suite in plan["suites"]:
         folder = gate.SCAN if suite == "scan-folders" else gate.ROOT + suite + "/"
-        for path, oid in sorted(head.blobs.items()):
-            if path == folder + "TEST_MAPPING" or (
-                    path.startswith(folder) and oid == base.blobs.get(path)):
-                parts.extend([path, head.git("cat-file", "blob", oid)])
+        sources.update(p for p in head.blobs if p.startswith(folder) and not p.endswith("/README.md"))
+    checks = {
+        "scripts/acceptance.py": "acceptance_coverage",
+        ".github/workflows/acceptance-coverage.yml": "acceptance_coverage",
+        ".github/workflows/real-machine.yml": "real_machine_record",
+        ".github/workflows/adversarial-review.yml": "adversarial_review",
+    }
+    for path in plan["policy"]:
+        name = checks.get(path) or Path(path).stem.removeprefix("test_").removeprefix("check_")
+        sources.update(["scripts/check_" + name + ".py", "scripts/test_check_" + name + ".py"])
+    # A hunk is insufficient to judge assertions outside the changed lines.
+    added = head.git("diff", "--name-only", "-z", "--diff-filter=A", base.sha + "..." + head.sha)
+    for path in sorted(sources.difference(added.split("\0"))):
+        parts.extend([path, head.git("show", head.sha + ":" + path)])
     return "\n\n".join(parts)
 
 
@@ -182,14 +193,16 @@ def publish(pr, head, stage, state, message):
 
 
 @contextmanager
-def attempt(pr, head, stage, prior):
+def attempt(pr, plan, stage, prior):
+    head = plan["head"]
     if prior and prior["state"] in {"success", "pending"}:
         raise ValueError("Attempt already active or complete on this head. Use a new revision to start over.")
     number = publish(pr, head, stage, "pending", "Checking " + stage)
     try:
         yield number
-        if gate.gh(f"repos/{REPO}/pulls/{pr}", "--jq", ".head.sha") != head:
-            raise ValueError("The PR head changed")
+        data = json.loads(gate.gh(f"repos/{REPO}/pulls/{pr}"))
+        if data["state"] != "open" or any(plan[k] != v for k, v in gate.revision(data).items()):
+            raise ValueError("The PR comparison changed")
         recent = gate.latest(gate.statuses(REPO, head), pr, stage)
         if not recent or recent["id"] != number:
             raise ValueError("The active attempt changed")
@@ -211,13 +224,15 @@ def main():
     data, changed = gate.request(REPO, args.pr, head.sha)
     base = gate.Tree(ROOT, data["base"]["sha"])
     plan = gate.plan(base, head, changed)
+    if plan:
+        plan.update(gate.revision(data))
     print(gate.json_text(plan), flush=True)
     if not plan:
         return
     if args.command == "plan":
         if args.packet:
             with args.packet.open("x", encoding="utf-8") as f:
-                f.write(packet(data["title"], plan, base, head))
+                f.write(packet(gate.intent(data), plan, base, head))
         return
 
     if output(*GIT, "status", "--porcelain", "--untracked-files=all", "--", "scripts"):
@@ -228,10 +243,10 @@ def main():
     history = gate.statuses(REPO, head.sha)
     prior = gate.latest(history, args.pr, args.command)
     if args.command == "review":
-        text = packet(data["title"], plan, base, head)
+        text = packet(gate.intent(data), plan, base, head)
         if not args.packet or args.packet.read_text(encoding="utf-8") != text:
             raise ValueError("Inspect the exact packet produced by plan first")
-        with attempt(args.pr, head.sha, "review", prior):
+        with attempt(args.pr, plan, "review", prior):
             review(plan, text, args.packet.with_name(args.packet.name + ".review.json"))
         publish(args.pr, head.sha, "review", "success", gate.review_stamp(REPO, args.pr, plan))
         print("Scope approved. Submit the machine records or rerun acceptance-coverage for a policy-only change.")
@@ -246,11 +261,17 @@ def main():
     if not args.vm or not args.record:
         parser.error("run requires --vm and --record")
     with args.record.open("x", encoding="utf-8") as f:
-        with attempt(args.pr, head.sha, "run", prior) as number:
-            evidence = exercise(plan, args.vm, number)
+        try:
+            with attempt(args.pr, plan, "run", prior) as number:
+                evidence = exercise(plan, args.vm, number)
+        except BaseException:
+            # Remove only the empty reservation created by this attempt.
+            if os.path.samestat(os.fstat(f.fileno()), args.record.lstat()):
+                args.record.unlink()
+            raise
         f.write(gate.PREFIX + gate.json_text(evidence) + " -->\n")
     publish(args.pr, head.sha, "run", "success", gate.acceptance_stamp(REPO, args.pr, plan, evidence))
-    print("Append the complete record to this PR's dated real-machine results.")
+    print("Include this record once in the dated real-machine results. Replace any earlier record.")
 
 
 if __name__ == "__main__":

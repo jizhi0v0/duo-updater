@@ -52,7 +52,8 @@ jobs:
         run: |
           verifier=baseline/scripts/check_acceptance_coverage.py
           # The introducing PR runs before the base has this verifier.
-          if ! git -C baseline cat-file -e HEAD:scripts/check_acceptance_coverage.py; then
+          present=$(git -C baseline ls-tree --name-only HEAD -- scripts/check_acceptance_coverage.py)
+          if [[ -z "$present" ]]; then
             verifier=candidate/scripts/check_acceptance_coverage.py
           fi
           python3 -I "$verifier" --pr "$PR" --base "$BASE" --head "$HEAD_SHA"

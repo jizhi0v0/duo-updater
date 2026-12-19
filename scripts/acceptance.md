@@ -1,6 +1,8 @@
 # Acceptance for product changes
 
-Start with the outcome a person should see. Include the closest supported input
+For changes needing a coverage review, describe the outcome a person should
+see in the PR title and one `## Intent` section before the next heading.
+Include the closest supported input
 that must keep working and an input that must be refused. Give each observation
 a stable name and check it where the result becomes visible or durable.
 
@@ -74,7 +76,7 @@ python3 scripts/acceptance.py plan --pr "$PR" --packet "$work/input"
 ```
 
 Inspect the entire packet locally before sending it for independent review.
-It contains the title, diff, plan and applicable assertions. If sensitive
+It contains the title, intent, diff, plan and applicable assertions. If sensitive
 material is present, stop and fix the disclosure in the PR. Run the following
 only with material authorized for review. The review runs in a fresh
 read-only Codex CLI session. It writes the detailed verdict next to the
@@ -88,10 +90,12 @@ python3 scripts/acceptance.py run --pr "$PR" --vm "$VM" --record "$work/record"
 Use `run` for the suites under `scripts/acceptance/`. For a policy-only
 change with no product suites, test both the failure and success paths and
 rerun `acceptance-coverage` after the scope review. For scan folders follow
-the linked instructions. Append the complete generated record to the dated
-real-machine results in the PR description. Editing the description reruns
+the linked instructions. Include the complete generated record once in the
+dated real-machine results in the PR description. Replace any earlier
+`duo-acceptance` record. Editing the description reruns
 the check. Keep the local transcript private. Never mix attempts or reuse
-results after a push. A completed stage can be reused on its own revision.
+results after a push. Changing the title, goal or target invalidates the
+review. A completed stage can be reused on its own revision.
 A failed stage may be retried. For an abandoned pending or already successful
 stage use a new commit to start over.
 
@@ -100,13 +104,16 @@ stage use a new commit to start over.
 The [verifier](check_acceptance_coverage.py) computes the plan
 from GitHub's file list, the base minimum and the head's committed manifests.
 The product roots include shipped Swift, app resources, Linux CLI code and
-the build manifests listed there. The gate checks the repository, PR, head,
-scope review, attempt, archive digests and the individual results on each
+the build manifests listed there. The gate checks the repository, PR, base,
+head, intent, scope review, attempt, archive digests and the results on each
 machine. An owner's commit status commits to the exact result digest after
 the local runner finishes. No signing credential or review transcript goes
 to Actions. The existing written, risk and build checks still apply.
 Changes outside the covered paths, including pure nightly data, need no
-additional acceptance record.
+additional acceptance record. A general suite's `README.md` is documentation.
+The scan-folder pilot still checks every change in its own directory.
+For an automated product edit, add the intent and mapping, then use the same
+review and machine steps before merging.
 
 CI can detect an unmapped file and a missing observation. It cannot infer
 every requirement from a diff or tell whether a driver really tested its

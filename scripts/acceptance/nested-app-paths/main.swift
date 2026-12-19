@@ -366,7 +366,7 @@ struct Fixture {
             defer { free(resolved) }
             try require(String(cString: resolved) == outside.path && fm.isExecutableFile(atPath: link.path),
                         "wrong sibling link target")
-            for program in ["Outside", "../" + sibling.lastPathComponent + "/" + helper, outside.path] {
+            for program in ["Outside", "../" + sibling.lastPathComponent + "/" + helper, outside.path, "/" + helper] {
                 try declare(program)
                 try checkInvalid()
             }
@@ -494,7 +494,14 @@ struct Fixture {
                 try verify([service], [service.pid])
                 print("CASE saved-launch-path")
                 print("CASE unlinked-service")
-                for invalid in ["Missing/../", "Broken/../", "File/../"] {
+                let directory = worker.deletingLastPathComponent()
+                try fm.createSymbolicLink(at: host.appendingPathComponent("Executables"), withDestinationURL: directory)
+                for valid in ["./" + helper, "Executables/" + worker.lastPathComponent] {
+                    try declare(valid)
+                    try check(retained, saved(independent))
+                }
+                print("CASE unlinked-service-parent")
+                for invalid in ["Missing/../", "Broken/../", "File/../", "/"] {
                     try declare(invalid + helper)
                     for bundle in [host, linked] {
                         try require(Guard.launchAgents(inBundle: bundle.path).isEmpty,
@@ -503,6 +510,14 @@ struct Fixture {
                     try verify([retained], [retained.pid])
                 }
                 print("CASE unlinked-invalid-declaration")
+                try fm.createDirectory(at: worker, withIntermediateDirectories: false)
+                try declare(helper + "/.")
+                for bundle in [host, linked] {
+                    try require(Guard.launchAgents(inBundle: bundle.path).isEmpty, "published directory as program")
+                }
+                try verify([retained], [retained.pid])
+                try fm.removeItem(at: worker)
+                print("CASE directory-is-not-program")
                 try declare(helper)
                 try fm.createSymbolicLink(at: worker, withDestinationURL: absent)
                 try verify([retained], [retained.pid])

@@ -48,8 +48,9 @@ against the one it launched. There is no whole-machine process scan.
   show that the same worker is checked afresh. Read the public declaration
   list directly for linked roots and invalid paths, including an embedded
   NUL in a binary plist. A working symlink into a same-prefix sibling,
-  a relative path to that executable and its absolute path must all leave
-  the public list empty and the local worker blocked.
+  a relative path to that executable, its absolute path and a leading
+  slash before the local relative path must all leave the public list
+  empty and the local worker blocked.
   With two live workers, a valid directory link
   followed by `..` must exempt only the physical target.
 - With synthetic parent and child records and known arguments, check that a
@@ -62,7 +63,9 @@ against the one it launched. There is no whole-machine process scan.
   Only the matching service may pass. A different invocation, unreadable
   arguments and the service's independent child must still block. Invalid
   intermediate components must not grant this exemption. A stale live
-  snapshot, a dangling final link or a missing parent is insufficient.
+  snapshot, a directory at the former file path, a dangling final link
+  or a missing parent is insufficient. A leading dot or a working link
+  to the same parent directory must preserve the original decision.
 - Compare each of `Applications`, `tmp2`, `various` and `etcetera` in both
   directions with and without the `/private` prefix. Only the worker's own
   bundle may claim it.
@@ -103,3 +106,9 @@ with opposite desired outcomes. Neither the declaration alone nor a fixture
 label proves which process will survive. The known-argument service check
 above does not settle this distinction, a service's grandchildren or which
 executable represents a running host.
+
+An unresolved declaration can also be a once-valid path whose intermediate
+directory or link disappeared. It cannot exempt the executable. If the path
+and arguments still match, its child remains blocked under the existing
+parent rule. The same fields can describe an ordinary parent whose declaration
+was always invalid. This ownership question remains open in #2621.

@@ -531,7 +531,12 @@ import Testing
         check(saved: false, valid: true)
         try fm.removeItem(atPath: file)
         check(saved: true, valid: true)
+        try Self.writePlist(["BundleProgram": "./" + Self.agentProgram, "ProgramArguments": argv], to: plist)
+        check(saved: true, valid: true)
         try Self.writePlist(["BundleProgram": "Missing/../" + Self.agentProgram, "ProgramArguments": argv], to: plist)
+        check(saved: true, valid: false)
+        try fm.createDirectory(atPath: file, withIntermediateDirectories: false)
+        try Self.writePlist(["BundleProgram": Self.agentProgram + "/.", "ProgramArguments": argv], to: plist)
         check(saved: true, valid: false)
     }
 

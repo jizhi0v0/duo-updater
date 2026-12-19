@@ -511,7 +511,8 @@ public enum NestedAppGuard {
             guard let data = FileManager.default.contents(atPath: directory + "/" + name),
                   let plist = try? PropertyListSerialization.propertyList(from: data, format: nil)
                     as? [String: Any],
-                  let program = plist["BundleProgram"] as? String, !program.utf8.contains(0)
+                  let program = plist["BundleProgram"] as? String, !program.isEmpty,
+                  !program.hasPrefix("/"), !program.utf8.contains(0)
             else { continue }
             // A `ProgramArguments` that is not a list of strings skips the
             // plist, like any unreadable one; only a missing key means none.
@@ -527,28 +528,37 @@ public enum NestedAppGuard {
             // ".." into the name of a different, running executable.
             let raw = root + "/" + program
             var info = stat()
-            if stat(raw, &info) == 0, let resolved = realpath(raw, nil) {
+            if stat(raw, &info) == 0, info.st_mode & S_IFMT == S_IFREG, let resolved = realpath(raw, nil) {
                 defer { free(resolved) }
                 let path = comparisonPath(String(cString: resolved))
                 guard path.hasPrefix(root + "/") else { continue }
                 agents.verified.append(LaunchAgent(program: path, arguments: arguments))
             } else {
-                let path = comparisonPath(URL(fileURLWithPath: raw).resolvingSymlinksInPath().path)
+                let missing = programAfterUnlink(raw)
+                let path = missing ?? comparisonPath(URL(fileURLWithPath: raw).resolvingSymlinksInPath().path)
                 guard path.hasPrefix(root + "/") else { continue }
                 let declaration = LaunchAgent(program: path, arguments: arguments)
                 agents.unresolved.append(declaration)
-                // A service can outlive the direct executable named in its
-                // plist. Only a missing leaf at that exact path can match the
-                // kernel's saved path. A dangling symlink, a missing parent
-                // or a folded traversal cannot establish that identity.
-                if raw == path, lstat(raw, &info) != 0, errno == ENOENT,
-                   stat((raw as NSString).deletingLastPathComponent, &info) == 0,
-                   info.st_mode & S_IFMT == S_IFDIR {
-                    agents.unlinked.append(declaration)
-                }
+                if missing != nil { agents.unlinked.append(declaration) }
             }
         }
         return agents
+    }
+
+    /// A service can outlive its executable. Resolve the entire parent as the
+    /// kernel would, including links and dot components. Only a missing leaf
+    /// can use the saved launch path. A dangling symlink still has an lstat.
+    private static func programAfterUnlink(_ raw: String) -> String? {
+        var info = stat()
+        guard lstat(raw, &info) != 0, errno == ENOENT, let slash = raw.lastIndex(of: "/") else { return nil }
+        let leaf = raw[raw.index(after: slash)...]
+        let parent = String(raw[..<slash])
+        guard !leaf.isEmpty, leaf != ".", leaf != "..",
+              stat(parent, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+              let resolved = realpath(parent, nil)
+        else { return nil }
+        defer { free(resolved) }
+        return comparisonPath(String(cString: resolved)) + "/" + leaf
     }
 
     /// Every process this user can see, read fresh from the kernel. The

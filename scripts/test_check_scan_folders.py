@@ -220,6 +220,13 @@ class WorkbenchObservationTests(unittest.TestCase):
         merged = ["workbench focus → run: local scan changed", "workbench focus → skip: checked"]
         self.assertNotEqual(run(merged).returncode, 0)
         self.assertEqual(run(merged + ["pass done in 1s (for workbench focus)"]).returncode, 0)
+        for kind in ("focus", "open"):
+            waiting = [merged[0], f"workbench {kind} → joins the pass in flight",
+                       "pass done in 1s (for workbench focus)"]
+            self.assertNotEqual(run(waiting).returncode, 0)
+            self.assertEqual(run(waiting + [f"workbench {kind} → skip: checked"]).returncode, 0)
+            self.assertNotEqual(run(waiting + ["pass still running after 30s (for workbench focus)",
+                                               f"workbench {kind} → skip: checked"]).returncode, 0)
         settled = queued + ["workbench focus → skip: the scan agrees with the last check"]
         ready = run(settled)
         self.assertEqual(ready.returncode, 0)

@@ -13,6 +13,9 @@ until (( SECONDS > 60 )); do
     events=$(/usr/bin/log show --last 5m --style compact --timezone UTC \
         --predicate "processIdentifier == $pid AND eventMessage BEGINSWITH \"refresh[cli-tools]\"" |
         /usr/bin/awk '
+            function settle() {
+                if (focused && !running && !pending["open"] && !pending["focus"]) printf "S"
+            }
             /refresh\[cli-tools\] workbench (open|focus) →/ {
                 if (!anchored) {
                     stamp = $1 $2
@@ -21,16 +24,26 @@ until (( SECONDS > 60 )); do
                     anchored = 1
                 }
                 printf "W"
-                if (/workbench focus → (run|skip):/) focused = 1
+                kind = /workbench focus →/ ? "focus" : "open"
+                # Joined requests are decided in the next batch. Finishing
+                # the current pass does not settle those requests.
+                if (/→ joins the pass in flight/) {
+                    pending[kind]++
+                    next
+                }
+                if (!/→ (run|skip):/) exit 1
+                if (pending[kind]) pending[kind]--
+                if (kind == "focus") focused = 1
                 # Several triggers can share one pass. A later skip cannot
                 # settle a plan that this batch has already decided to run.
                 if (/→ run:/) running = 1
-                if (/→ skip:/ && focused && !running) printf "S"
+                if (/→ skip:/) settle()
             }
             /refresh\[cli-tools\] pass done .*for .*workbench (open|focus)/ {
                 running = 0
-                if (focused) printf "S"
+                settle()
             }
+            /refresh\[cli-tools\] pass still running after/ { exit 1 }
             /refresh\[cli-tools\] after scan folders changed → run:/ { printf "A" }
         ')
     if [[ -z $before ]]; then

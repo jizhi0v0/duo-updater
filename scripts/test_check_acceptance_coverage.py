@@ -288,6 +288,28 @@ class Coverage(unittest.TestCase):
         build.assert_not_called()
         pair.assert_not_called()
 
+    def test_missing_signing_team_stops_before_build(self):
+        with patch.object(local, "output", return_value="0"), patch.dict(os.environ, DUO_TEAM_ID=""), \
+                patch.object(local, "run_pair") as pair, patch.object(subprocess, "run") as build, \
+                self.assertRaisesRegex(ValueError, "DUO_TEAM_ID"):
+            local.exercise(dict(suites={"pausing": ["pause"]}), "guest", 1)
+        build.assert_not_called()
+        pair.assert_not_called()
+
+    def test_export_attributes_cannot_change_the_tested_sources(self):
+        self.register()
+        self.write(NEW, "let revision = \"$Format:%H$\"")
+        self.write(SUITE + "build.sh", "exit 92")
+        for name, modifier in [(NEW, "export-subst"), (SUITE + "build.sh", "export-ignore")]:
+            self.write(".gitattributes", name + " " + modifier + "\n")
+            p = self.plan()
+            with self.subTest(name=name), patch.object(local, "GIT", ["git", "-C", self.root]), \
+                    patch.dict(os.environ, DUO_TEAM_ID="fixture"), patch.object(local, "output", return_value="0"), \
+                    patch.object(local, "run_pair") as pair, patch("builtins.print"), \
+                    self.assertRaisesRegex(ValueError, "export"):
+                local.exercise(p, "guest", 1)
+            pair.assert_not_called()
+
     def test_multiple_suites_owning_a_shared_path_all_run(self):
         self.register([STRINGS])
         other = "scripts/acceptance/copy/"
@@ -391,14 +413,14 @@ class Coverage(unittest.TestCase):
         renamed = gate.Tree(self.root, self.commit())
         self.register()
         registered = gate.Tree(self.root, self.commit())
+        change = dict(filename="Guide.md", previous_filename=NEW, status="renamed")
 
         def api(*args):
             if "--paginate" not in args:
                 return json.dumps(dict(title="Move", head=dict(sha=renamed.sha), base=dict(sha=base.sha),
                                        body="## Intent\nRemove pause.", state="open", changed_files=1))
-            changes = [dict(filename="Guide.md", previous_filename=NEW, status="renamed")]
             return subprocess.check_output(["jq", "-r", args[args.index("--jq") + 1]],
-                                           input=json.dumps(changes), text=True)
+                                           input=json.dumps([change]), text=True)
 
         with patch.object(gate, "gh", side_effect=api):
             _, files = gate.request(REPO, PR, renamed.sha)
@@ -406,6 +428,10 @@ class Coverage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No TEST_MAPPING"):
             gate.plan(base, renamed, files)
         self.assertEqual(gate.plan(base, registered, files)["suites"], {"pausing": ["pause", "resume"]})
+        for missing in (None, ""):
+            change["previous_filename"] = missing
+            with patch.object(gate, "gh", side_effect=api), self.assertRaisesRegex(ValueError, "rename"):
+                gate.request(REPO, PR, renamed.sha)
 
     def test_new_pilot_path_and_case_are_checked_by_the_signed_protocol(self):
         pilot_file = self.root / SCAN / "TEST_MAPPING"

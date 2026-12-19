@@ -224,6 +224,10 @@ def exercise(plan, vm, attempt):
             snapshot = work / "source.tar"
             subprocess.run([*GIT, "archive", "-o", snapshot, plan["head"]], check=True)
             subprocess.run(["tar", "-xf", snapshot, "-C", root], check=True)
+            # Git attributes can omit files or substitute text in an archive.
+            if subprocess.check_output([*GIT, "--work-tree", root, "diff", "--no-ext-diff",
+                                        "--no-textconv", "--name-only", "-z", plan["head"], "--"]):
+                raise ValueError("The exported sources differ from the reviewed commit")
             script = root / gate.ROOT / suite / "build.sh"
             subprocess.run(["/bin/bash", script, products], cwd=root, check=True, timeout=1800)
             results[suite] = run_pair(products, vm, work)

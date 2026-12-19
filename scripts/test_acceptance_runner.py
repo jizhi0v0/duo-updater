@@ -30,6 +30,8 @@ class Commands(unittest.TestCase):
         self.status = []
         self.raises = False
         self.unreachable = False
+        self.authenticated = "1"
+        self.dirty = ""
         self.render = lambda goal, *_: goal + "\nDiff and assertions"
 
     def post(self, pr, head, stage, state, description):
@@ -44,7 +46,7 @@ class Commands(unittest.TestCase):
     def command(self, *args):
         def api(path, *opts):
             if path == "user":
-                return "1"
+                return self.authenticated
             self.assertTrue(path.endswith("/pulls/4"))
             return json.dumps(self.data)
 
@@ -59,7 +61,7 @@ class Commands(unittest.TestCase):
                 patch.object(local, "require_protocol"), \
                 patch.object(gate, "plan", return_value=dict(self.scope)), \
                 patch.object(gate, "statuses", side_effect=history), patch.object(gate, "gh", side_effect=api), \
-                patch.object(local, "output", return_value=""), patch.object(local, "publish", side_effect=self.post), \
+                patch.object(local, "output", return_value=self.dirty), patch.object(local, "publish", side_effect=self.post), \
                 patch.object(local, "packet", side_effect=self.render):
             local.main()
 
@@ -218,6 +220,20 @@ class Commands(unittest.TestCase):
             build.assert_not_called()
             self.assertEqual(self.status, previous)
             self.assertFalse(path.exists())
+
+    def test_non_owner_and_dirty_scripts_cannot_review_or_run(self):
+        packet, record = self.work / "packet", self.work / "record"
+        self.command("plan", "--packet", str(packet))
+        for account, dirty, message in (("2", "", "owner"), ("1", " M scripts/acceptance.py", "clean scripts")):
+            self.authenticated, self.dirty = account, dirty
+            for command in [("review", "--packet", str(packet)), ("run", "--vm", "test", "--record", str(record))]:
+                with self.subTest(command=command[0], reason=message), patch.object(local, "review") as review, \
+                        patch.object(local, "exercise") as build, self.assertRaisesRegex(ValueError, message):
+                    self.command(*command)
+                review.assert_not_called()
+                build.assert_not_called()
+                self.assertFalse(self.status)
+                self.assertFalse(record.exists())
 
     def test_a_different_file_at_the_reserved_path_survives_failure(self):
         self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))

@@ -111,6 +111,10 @@ def paths(rows, total):
     if (not rows or len(rows) >= 3000 or len(rows) != total or len(set(names)) != total
             or not all(isinstance(name, str) and name for name in names)):
         raise ValueError("Incomplete pull request file list")
+    for row in rows:
+        if row.get("status") == "renamed" and not (
+                isinstance(row.get("previous_filename"), str) and row["previous_filename"]):
+            raise ValueError("Missing original path for rename")
     return sorted({name for row in rows for name in (row["filename"], row.get("previous_filename")) if name})
 
 
@@ -174,7 +178,7 @@ def request(repo, pr, expected):
     data = json.loads(gh(url))
     if data["head"]["sha"] != expected or data["state"] != "open":
         raise ValueError("PR closed or head changed")
-    rows = gh("--paginate", url + "/files", "--jq", ".[] | {filename,previous_filename} | @json")
+    rows = gh("--paginate", url + "/files", "--jq", ".[] | {filename,previous_filename,status} | @json")
     changed = paths([json.loads(row) for row in rows.split("\n") if row], data["changed_files"])
     after = json.loads(gh(url))
     if (after["head"]["sha"] != expected or after["base"]["sha"] != data["base"]["sha"]

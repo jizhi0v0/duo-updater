@@ -1,4 +1,5 @@
 """Collect short-lived evidence for the CI install sweep, never the nightly verifier."""
+from collections import Counter
 import datetime as dt
 import json
 import os
@@ -9,7 +10,16 @@ from pathlib import Path
 REPO = "jizhi0v0/duo-updater"
 CORE = "DuoUpdaterCore/Sources/"
 RECIPES = CORE + "DuoUpdaterCore/Recipes/"
+INDEX = RECIPES + "AppRecipeIndex.swift"
 BASELINE = "verify/baseline.json"
+INDEX_SHAPE = re.compile(
+    r"\A(.*?public\s+static\s+let\s+all:\s*\[AppRecipeSet\]\s*=\s*\[\n)"
+    r"(.*?)"
+    r"(\n[ \t]*\]\n[ \t]*\}\s*)\Z",
+    re.DOTALL,
+)
+INDEX_ENTRY = re.compile(r"^[ \t]+([A-Za-z_][A-Za-z0-9_]*)\.set,[ \t]*$")
+ENUM_DECL = re.compile(r"^(?:public\s+|internal\s+)?enum\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{", re.MULTILINE)
 
 
 def issue(number):
@@ -17,18 +27,60 @@ def issue(number):
     return json.loads(raw)
 
 
-def evidence(entries, changed, now, lookup=issue):
+def _parse_index(text):
+    if not isinstance(text, str):
+        return None
+    match = INDEX_SHAPE.fullmatch(text)
+    if not match:
+        return None
+    symbols = []
+    for line in match.group(2).splitlines():
+        entry = INDEX_ENTRY.fullmatch(line)
+        if not entry:
+            return None
+        symbols.append(entry.group(1))
+    return match.group(1), Counter(symbols), match.group(3)
+
+
+def _index_edit_matches_families(families, read_blob):
+    if read_blob is None:
+        return False
+    base = _parse_index(read_blob("base", INDEX))
+    head = _parse_index(read_blob("head", INDEX))
+    if base is None or head is None or base[0] != head[0] or base[2] != head[2]:
+        return False
+    touched = {sym for sym in set(base[1]) | set(head[1]) if base[1][sym] != head[1][sym]}
+    if not touched:
+        return True
+    declared = set()
+    for family in families:
+        path = f"{RECIPES}{family}.swift"
+        for ref in ("base", "head"):
+            text = read_blob(ref, path)
+            if isinstance(text, str):
+                declared.update(ENUM_DECL.findall(text))
+    return touched.issubset(declared)
+
+
+def evidence(entries, changed, now, lookup=issue, read_blob=None):
     # A shared resolver change can affect every feed. A family edit affects
     # its own registrations, identified by AppRecipeIndex in the Swift test.
+    # Pure registration edits in AppRecipeIndex.swift that only add/remove
+    # entries declared by the changed family files stay scoped to those families.
     families = set()
+    index_changed = False
     for path in changed:
-        if path.startswith(RECIPES) and path.endswith(".swift"):
+        if path == INDEX:
+            index_changed = True
+        elif path.startswith(RECIPES) and path.endswith(".swift"):
             family = path[len(RECIPES):-6]
-            if "/" in family or family in {"AppRecipeIndex", "AppRecipeSet"}:
+            if "/" in family or family == "AppRecipeSet":
                 return {}
             families.add(family)
         elif path.startswith(CORE) or path in {BASELINE, "DuoUpdaterCore/Package.swift", "DuoUpdaterCore/Package.resolved"}:
             return {}
+    if index_changed and not _index_edit_matches_families(families, read_blob):
+        return {}
 
     reports = {}
     for key, entry in entries.items():
@@ -79,9 +131,19 @@ def collect():
     # its actual base and the complete tree diff without the files API cap.
     if git("rev-parse", "HEAD").strip() != os.environ["GITHUB_SHA"] or git("rev-parse", "HEAD^1").strip() != base:
         return {}
+    def read_blob(ref, path):
+        commit = base if ref == "base" else "HEAD"
+        try:
+            listing = git("ls-tree", commit, "--", path)
+            if not listing.startswith("100644 blob "):
+                return None
+            return git("show", f"{commit}:{path}")
+        except (subprocess.SubprocessError, UnicodeDecodeError):
+            return None
+
     changed = git("diff", "--no-renames", "--name-only", "-z", base, "HEAD").split("\0")
     entries = json.loads(git("show", base + ":" + BASELINE))["entries"]
-    return evidence(entries, changed, dt.datetime.now(dt.timezone.utc))
+    return evidence(entries, changed, dt.datetime.now(dt.timezone.utc), read_blob=read_blob)
 
 
 if __name__ == "__main__":

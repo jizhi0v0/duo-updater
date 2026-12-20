@@ -45,7 +45,7 @@ class Commands(unittest.TestCase):
                                    state=state, owner=1, description=description))
         return num
 
-    def command(self, *args):
+    def command(self, *args, on_print=None):
         def api(path, *opts):
             if path == "user":
                 return self.authenticated
@@ -57,7 +57,8 @@ class Commands(unittest.TestCase):
                 raise OSError("unreachable")
             return self.status
 
-        with patch("sys.argv", ["acceptance", *args, "--pr", str(self.pr)]), patch("builtins.print"), \
+        with patch("sys.argv", ["acceptance", *args, "--pr", str(self.pr)]), \
+                patch("builtins.print", side_effect=on_print), \
                 patch.object(gate, "Tree", return_value=Mock(sha=self.head)), \
                 patch.object(gate, "request", return_value=(self.data, ["App/Sources/Test.swift"])), \
                 patch.object(local, "require_protocol"), \
@@ -97,6 +98,9 @@ class Commands(unittest.TestCase):
             self.assertIn("--ephemeral", command)
             self.assertEqual(command[command.index("--sandbox") + 1], "read-only")
             self.assertEqual(input.encode(), original)
+            schema_data = json.loads(command[command.index("--output-schema") + 1].read_text(encoding="utf-8"))
+            self.assertIn("notes", schema_data["required"])
+            self.assertEqual(schema_data["properties"]["notes"], {"type": "array", "items": {"type": "string"}})
             output = command[command.index("--output-last-message") + 1]
             self.assertEqual(output.parent, cwd)
             output.write_text(answer)
@@ -395,6 +399,35 @@ class Commands(unittest.TestCase):
             'model_reasoning_effort="high"',
             'model_reasoning_effort="medium"',
         ])
+        # Exercise --effort through the CLI command boundary (upward and downward).
+        cli_efforts = []
+        packet_path = self.work / "effort-packet"
+        self.scope["files"] = ["App/Sources/RemoteLinuxWorkbench.swift"]
+        self.command("plan", "--packet", str(packet_path))
+
+        def cli_reviewer(command, **kwargs):
+            cli_efforts.append(command[command.index("-c") + 1])
+            command[command.index("--output-last-message") + 1].write_text(cli_answer)
+
+        cli_answer = json.dumps(dict(head=self.head, approved=True, analysis="Checked", gaps=[],
+                                     notes=["Non-blocking note"],
+                                     coverage=[dict(case="folders/add", observation="Row appears"),
+                                               dict(case="@release/folders", observation="swiftc -O")]))
+        printed = []
+        with patch.object(subprocess, "run", side_effect=cli_reviewer):
+            self.command("review", "--effort", "high", "--packet", str(packet_path),
+                         on_print=lambda *a, **k: printed.append(" ".join(map(str, a))))
+        self.assertTrue(any("Non-blocking review notes:" in line and "Non-blocking note" in line for line in printed))
+        self.status.clear()
+        self.scope = dict(self.scope, files=[], suites={}, policy=["scripts/acceptance.py"])
+        policy_packet = self.work / "policy-effort-packet"
+        self.command("plan", "--packet", str(policy_packet))
+        cli_answer = json.dumps(dict(head=self.head, approved=True, analysis="Policy checked", gaps=[], notes=[],
+                                     coverage=[dict(case="@policy/" + name, observation="Verified " + name)
+                                               for name in ("selection", "allow", "block", "freshness", "cleanup")]))
+        with patch.object(subprocess, "run", side_effect=cli_reviewer):
+            self.command("review", "--effort", "medium", "--packet", str(policy_packet))
+        self.assertEqual(cli_efforts, ['model_reasoning_effort="high"', 'model_reasoning_effort="medium"'])
 
     def test_review_round_cap_and_follow_up_previous_verdict(self):
         packet_path = self.work / "input-r2"
@@ -434,6 +467,42 @@ class Commands(unittest.TestCase):
         self.render = capture
         self.command("plan", "--round", "2", "--previous-verdict", str(prev), "--packet", str(packet_path))
         self.assertEqual(seen, {"round": 2, "gaps": ("missing resume assertion",)})
+        # End-to-end round-1 rejection -> saved verdict -> round-2 review command with narrowed packet and mismatch refusal.
+        self.render = lambda goal, *_, review_round=1, prior_gaps=(): (
+            f"{goal}\nFollow-up round {review_round} of 3\nPrior blocking gaps: {gate.json_text(list(prior_gaps))}"
+        )
+        p1 = self.work / "r1-packet"
+        self.command("plan", "--packet", str(p1))
+        r1_verdict = json.dumps(dict(head=self.head, approved=False, analysis="Missing case",
+                                     gaps=["missing resume assertion"], notes=[], coverage=[]))
+        r2_verdict = json.dumps(dict(head=self.head, approved=True, analysis="Fixed", gaps=[],
+                                     notes=["Optional extra check"],
+                                     coverage=[dict(case="folders/add", observation="Row appears"),
+                                               dict(case="@release/folders", observation="swiftc -O")]))
+        received = []
+
+        def run_codex(command, *, input, **kwargs):
+            received.append(input)
+            command[command.index("--output-last-message") + 1].write_text(r1_verdict if len(received) == 1 else r2_verdict)
+
+        with patch.object(subprocess, "run", side_effect=run_codex):
+            with self.assertRaisesRegex(ValueError, "did not approve"):
+                self.command("review", "--packet", str(p1))
+            saved = sorted(self.work.glob("r1-packet.*.review.json"))[-1]
+            self.assertTrue(saved.is_file())
+            p2 = self.work / "r2-packet"
+            self.command("plan", "--round", "2", "--previous-verdict", str(saved), "--packet", str(p2))
+            p2_bytes = p2.read_bytes()
+            p2.write_bytes(p2_bytes + b"\ntampered")
+            with self.assertRaisesRegex(ValueError, "exact packet"):
+                self.command("review", "--round", "2", "--previous-verdict", str(saved), "--packet", str(p2))
+            self.assertEqual(len(received), 1)
+            p2.write_bytes(p2_bytes)
+            self.command("review", "--round", "2", "--previous-verdict", str(saved), "--packet", str(p2))
+        self.assertEqual(len(received), 2)
+        self.assertIn("Follow-up round 2 of 3", received[1])
+        self.assertIn("missing resume assertion", received[1])
+        self.assertEqual(self.status[0]["state"], "success")
 
     def test_owner_override_requires_prior_failure_and_valid_verdict_and_still_requires_run(self):
         verdict = self.work / "rejected.json"
@@ -451,10 +520,12 @@ class Commands(unittest.TestCase):
         self.assertEqual(len(self.status), 1)
         # Record a prior failed review attempt by owner.
         self.post(self.pr, self.head, "review", "failure", "Incomplete review")
-        # Reject empty reason or mismatched head or approved verdict.
+        # Reject empty reason, mismatched head, approved verdict, or rejected verdict with no substantive gaps.
         for bad_verdict, reason, msg in [
             (dict(head="d" * 40, approved=False, gaps=["x"]), "reason", "exact head"),
             (dict(head=self.head, approved=True, gaps=[]), "reason", "rejected review"),
+            (dict(head=self.head, approved=False, gaps=[]), "reason", "rejected review"),
+            (dict(head=self.head, approved=False, gaps=["   "]), "reason", "rejected review"),
             (dict(head=self.head, approved=False, gaps=["x"]), "   ", "non-empty reason"),
         ]:
             bad_path = self.work / "bad.json"
@@ -466,10 +537,12 @@ class Commands(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "owner"):
             self.command("approve-override", "--verdict", str(verdict), "--reason", "Reviewed manually")
         self.authenticated = "1"
-        # Valid owner override publishes Owner-approved status and unlocks run.
+        # Valid owner override publishes distinct Owner-approved prefix + exact plan digest and unlocks run.
         self.command("approve-override", "--verdict", str(verdict), "--reason", "Reviewed manually after 3 rounds")
         self.assertEqual(self.status[0]["state"], "success")
-        self.assertEqual(self.status[0]["description"], gate.override_stamp(local.REPO, self.pr, self.scope))
+        expected_desc = "Owner-approved " + gate.digest([local.REPO, self.pr, self.scope])
+        self.assertEqual(self.status[0]["description"], expected_desc)
+        self.assertNotEqual(self.status[0]["description"], gate.review_stamp(local.REPO, self.pr, self.scope))
         # Product suite still requires Mac and VM run evidence.
         with self.assertRaisesRegex(ValueError, "Expected one Mac and VM acceptance record"):
             gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED)

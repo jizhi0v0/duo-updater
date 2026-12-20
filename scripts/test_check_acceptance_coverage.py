@@ -1935,8 +1935,11 @@ class Supervisor(unittest.TestCase):
             local.review_effort(base, "low")
 
     def test_owner_override_stamp_respects_owner_plan_and_machine_evidence(self):
+        expected_override = "Owner-approved " + gate.digest([REPO, PR, self.plan])
+        self.assertEqual(gate.override_stamp(REPO, PR, self.plan), expected_override)
+        self.assertNotEqual(expected_override, gate.review_stamp(REPO, PR, self.plan))
         override = dict(context=gate.context(PR, "review"), id=10, state="success", owner=1,
-                        description=gate.override_stamp(REPO, PR, self.plan))
+                        description=expected_override)
         run_start = dict(context=gate.context(PR, "run"), id=20, state="pending", owner=1)
         evidence = dict(head=self.plan["head"], attempt=20,
                         results={"pausing": {"artifact": "b" * 64, "mac": ["pause", "resume"], "vm": ["pause", "resume"]}})

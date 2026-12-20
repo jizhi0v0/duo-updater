@@ -158,6 +158,30 @@ def release_metadata(base, head, changed):
     # Each match contributes two captures. Compare every intervening byte.
     if not before or not after or RELEASE_PAIR.split(before)[::3] != RELEASE_PAIR.split(after)[::3]:
         return False
+    # Classify the whole diff before reporting errors in individual locales.
+    # A draft change, history edit or paired release needs normal review.
+    parser = runpy.run_path(str(Path(__file__).with_name("self_changelog.py")))
+    sections = {}
+    for path in sorted(notes):
+        previous, current = read(base, path), read(head, path)
+        if not previous or not current:
+            return False
+        first = parser["SOURCE"].search(previous)
+        if not first:
+            return False
+        prefix, history = previous[:first.start()], previous[first.start():]
+        if not current.startswith(prefix) or not current.endswith(history):
+            return False
+        inserted = current[len(prefix):-len(history)]
+        if re.search(r"^## \[Unreleased\][ \t]*$", inserted, re.M):
+            return False
+        headings = parser["SOURCE"].findall(inserted)
+        if len(headings) == 2 and any(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*", v)
+                                      for v in headings) and any(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", v)
+                                                                 for v in headings):
+            return False
+        sections[path] = previous, inserted
+
     old, new = RELEASE_PAIR.findall(before), RELEASE_PAIR.findall(after)
     if len(old) != 2 or len(set(old)) != 1 or len(new) != 2 or len(set(new)) != 1:
         raise ValueError("App and helper must have matching release versions and builds")
@@ -166,25 +190,14 @@ def release_metadata(base, head, changed):
             or int(build) <= int(old[0][1])):
         raise ValueError("Release version and build must both increase")
 
-    # Use the same trusted parser as publication. Never import candidate code.
-    parser = runpy.run_path(str(Path(__file__).with_name("self_changelog.py")))
     layout = None
-    for path in sorted(notes):
-        previous, current = read(base, path), read(head, path)
-        if not previous or not current:
-            return False
-        first = parser["SOURCE"].search(previous)
-        if not first or version in parser["SOURCE"].findall(previous):
+    heading = "## " + version + "\n"
+    for path, (previous, inserted) in sections.items():
+        if version in parser["SOURCE"].findall(previous):
             raise ValueError("Expected a new release in " + path)
-        prefix, history = previous[:first.start()], previous[first.start():]
-        heading = prefix + "## " + version + "\n"
-        if not current.startswith(prefix) or not current.endswith(history):
-            return False
-        if not current.startswith(heading):
+        if not inserted.startswith(heading):
             raise ValueError("Release heading does not match the project in " + path)
-        body = current[len(heading):-len(history)]
-        if any(v.startswith(version + "-beta.") for v in parser["SOURCE"].findall(body)):
-            return False  # Paired stable/beta preparation needs normal review.
+        body = inserted[len(heading):]
         if not body.endswith("\n") or parser["SOURCE"].search(body):
             raise ValueError("Expected one new release in " + path)
         groups = parser["check_notes"](body.strip(), translated=path != ENGLISH)

@@ -189,6 +189,19 @@ class Coverage(unittest.TestCase):
             with self.subTest(notes=notes), self.assertRaises(ValueError):
                 self.plan()
 
+    def test_only_translations_may_use_localized_categories(self):
+        self.release_fixture()
+        self.write("CHANGELOG.md", self.notes.replace("### Changed", "### Geändert"))
+        with self.assertRaisesRegex(ValueError, "unexpected or duplicate category"):
+            self.plan()
+        self.write("CHANGELOG.md", self.notes)
+        self.assertIsNone(self.plan())
+
+    def test_executable_mode_changes_are_not_release_metadata(self):
+        self.release_fixture()
+        (self.root / "App/project.yml").chmod(0o755)
+        self.assertIn("pausing", self.plan()["suites"])
+
     def test_heading_and_category_boundaries(self):
         self.release_fixture()
         self.write("changelog/de.md", self.translation.replace("1.10.0", "1.10.1"))
@@ -229,10 +242,28 @@ class Coverage(unittest.TestCase):
                 self.assertIn("new " + required if required == path else "existing " + required, packet)
             self.git("restore", "--worktree", "--source", self.base, ".")
 
-    def test_paired_release_uses_normal_review(self):
+    def test_paired_and_draft_changes_use_normal_review(self):
         self.release_fixture()
-        for path, text in [("CHANGELOG.md", self.notes), ("changelog/de.md", self.translation)]:
-            self.write(path, text.replace("## 1.9.9", "## 1.10.0-beta.1\n\n### Fixed\n\n- Beta\n\n## 1.9.9"))
+        for extra, first in [("1.10.0-beta.1", False), ("1.9.9-beta.1", False),
+                             ("1.10.1-beta.1", True), ("[Unreleased]", True)]:
+            for path, text in [("CHANGELOG.md", self.notes), ("changelog/de.md", self.translation)]:
+                marker = "## 1.10.0" if first else "## 1.9.9"
+                self.write(path, text.replace(marker, f"## {extra}\n\n### Fixed\n\n- Preview\n\n{marker}"))
+            with self.subTest(extra=extra):
+                self.assertIn("pausing", self.plan()["suites"])
+
+    def test_invalid_beta_heading_does_not_select_paired_release(self):
+        self.release_fixture()
+        for sequence in ("", "0", "foo"):
+            self.write("CHANGELOG.md", self.notes.replace(
+                "## 1.9.9", f"## 1.10.0-beta.{sequence}\n\n### Fixed\n\n- Preview\n\n## 1.9.9"))
+            with self.subTest(sequence=sequence), self.assertRaisesRegex(ValueError, "one new release"):
+                self.plan()
+
+    def test_history_edits_keep_normal_review_even_with_a_wrong_heading(self):
+        self.release_fixture()
+        self.write("CHANGELOG.md", self.notes.replace("1.10.0", "1.10.1"))
+        self.write("changelog/de.md", self.translation.replace("Previous", "Revised"))
         self.assertIn("pausing", self.plan()["suites"])
 
     def test_shipped_build_manifests_need_registration(self):

@@ -24,7 +24,7 @@ POLICY = {
     "scripts/test_check_acceptance_coverage.py", "scripts/acceptance.py", "scripts/test_acceptance_runner.py",
     "scripts/check_real_machine_record.py", "scripts/check_adversarial_review.py",
     "scripts/test_check_real_machine_record.py", "scripts/test_check_adversarial_review.py",
-    "scripts/verify-signature.sh",
+    "scripts/verify-signature.sh", "scripts/self_changelog.py",
     "scripts/check_scan_folders.py", "scripts/test_check_scan_folders.py",
 }
 ID = re.compile(r"[a-z][a-z0-9-]{0,47}")
@@ -129,7 +129,71 @@ def paths(rows, total):
     return sorted({name for row in rows for name in (row["filename"], row.get("previous_filename")) if name})
 
 
+PROJECT = "App/project.yml"
+ENGLISH = "CHANGELOG.md"
+RELEASE_PAIR = re.compile(
+    r'^        MARKETING_VERSION: "((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"\n'
+    r'        CURRENT_PROJECT_VERSION: "([1-9][0-9]*)"$', re.M)
+
+
+def release_metadata(base, head, changed):
+    """Only grant the short path for a synchronized stable bump and new notes."""
+    if PROJECT not in changed or any(
+            path not in {PROJECT, ENGLISH} and not re.fullmatch(r"changelog/[^/]+\.md", path)
+            for path in changed):
+        return False
+    locales = {p for p in base.git("ls-tree", "-z", "--name-only", base.sha, "--", "changelog/").split("\0")
+               if p.endswith(".md")}
+    notes = locales | {ENGLISH}
+    if not locales or set(changed) != notes | {PROJECT}:
+        return False
+
+    def read(tree, path):
+        entry = tree.git("ls-tree", "-z", tree.sha, "--", path)
+        if not entry.startswith("100644 blob "):
+            return None
+        return tree.git("show", tree.sha + ":" + path)
+
+    before, after = read(base, PROJECT), read(head, PROJECT)
+    # Each match contributes two captures. Compare every intervening byte.
+    if not before or not after or RELEASE_PAIR.split(before)[::3] != RELEASE_PAIR.split(after)[::3]:
+        return False
+    old, new = RELEASE_PAIR.findall(before), RELEASE_PAIR.findall(after)
+    if len(old) != 2 or len(set(old)) != 1 or len(new) != 2 or len(set(new)) != 1:
+        raise ValueError("App and helper must have matching release versions and builds")
+    version, build = new[0]
+    if (tuple(map(int, version.split("."))) <= tuple(map(int, old[0][0].split(".")))
+            or int(build) <= int(old[0][1])):
+        raise ValueError("Release version and build must both increase")
+
+    # Use the same trusted parser as publication. Never import candidate code.
+    parser = runpy.run_path(str(Path(__file__).with_name("self_changelog.py")))
+    layout = None
+    for path in sorted(notes):
+        previous, current = read(base, path), read(head, path)
+        if not previous or not current:
+            return False
+        first = parser["SOURCE"].search(previous)
+        if not first or version in parser["SOURCE"].findall(previous):
+            raise ValueError("Expected a new release in " + path)
+        prefix, history = previous[:first.start()], previous[first.start():]
+        heading = prefix + "## " + version + "\n"
+        if not current.startswith(heading) or not current.endswith(history):
+            return False
+        body = current[len(heading):-len(history)]
+        if not body.endswith("\n") or parser["SOURCE"].search(body):
+            raise ValueError("Expected one new release in " + path)
+        groups = parser["check_notes"](body.strip(), translated=path != ENGLISH)
+        if layout is not None and groups != layout:
+            raise ValueError("Release note structure differs from English in " + path)
+        layout = groups
+    return True
+
+
 def plan(base, head, changed):
+    if release_metadata(base, head, changed):
+        print("Validated release versions, builds and localized notes", file=sys.stderr)
+        return None
     shipped = {path for path in changed if product(path)}
     touched = set()
     for name in changed:
@@ -282,7 +346,7 @@ def validate(plan, evidence):
 
 def verify(plan, repo, pr, owner, records, body):
     if plan is None:
-        return "No shipped paths or acceptance policy changes"
+        return "No additional acceptance records required"
     review = latest(records, pr, "review")
     if not (owner and review and review["owner"] == owner and review["state"] == "success"
             and review["description"] == review_stamp(repo, pr, plan)):

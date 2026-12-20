@@ -29,6 +29,7 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            scripts/self_changelog.py
             scripts/check_acceptance_coverage.py
             scripts/check_real_machine_record.py
             scripts/acceptance/

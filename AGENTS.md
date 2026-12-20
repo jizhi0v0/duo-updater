@@ -18,6 +18,12 @@ See the [workflow guide](bench/workflows/) for examples and optional model choic
 
 ## Code Review Rules
 
+- Pure stable release preparation needs no independent code review or Mac
+  and VM acceptance. The base verifier must confirm that only the app and
+  helper version/build pairs increase together and that one matching entry
+  is inserted in every source changelog. Preserve prior text and matching
+  category and bullet counts. Any other change follows normal review.
+  Keep full CI, signing, notarization and update feed verification.
 - Nightly scan state needs no code review: only owner-authored, same-repository
   `verify/baseline-<YYYYMMDDTHHMMSSZ>` PRs modifying `verify/baseline.json`, or
   `verify/install-<YYYYMMDDTHHMMSSZ>` PRs modifying `verify/identities.json`

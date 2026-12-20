@@ -135,6 +135,60 @@ class Coverage(unittest.TestCase):
                     gate.plan(before, unmapped, [path])
                 self.assertEqual(gate.plan(before, mapped, [path])["suites"], {"pausing": ["pause", "resume"]})
 
+    def release_fixture(self):
+        self.register(["App/project.yml"])
+        self.write("App/project.yml", self.project("1.9.9", 40))
+        self.history = "# Notes\n\n## 1.9.9\n\n### Fixed\n\n- Previous\n"
+        for path in ("CHANGELOG.md", "changelog/de.md"):
+            self.write(path, self.history)
+        self.base = self.commit()
+        self.write("App/project.yml", self.project("1.10.0", 41))
+        self.notes = self.history.replace("## 1.9.9", "## 1.10.0\n\n### Changed\n\n- Faster\n\n## 1.9.9")
+        self.write("CHANGELOG.md", self.notes)
+        self.translation = self.notes.replace("Changed", "Geändert").replace("Faster", "Schneller")
+        self.write("changelog/de.md", self.translation)
+
+    @staticmethod
+    def project(version, build):
+        return "".join(f'  {name}:\n        MARKETING_VERSION: "{version}"\n'
+                       f'        CURRENT_PROJECT_VERSION: "{build}"\n'
+                       for name in ("App", "Helper"))
+
+    def test_stable_release_needs_only_metadata_validation(self):
+        self.release_fixture()
+        self.assertIsNone(self.plan())
+        self.write("App/project.yml", self.project("1.10.0", 41) + "OTHER_FLAGS: unsafe\n")
+        self.assertEqual(self.plan()["suites"], {"pausing": ["pause", "resume"]})
+
+    def test_mixed_changes_keep_normal_review(self):
+        self.release_fixture()
+        for file, content in [("scripts/build.sh", "changed"), (PICKER, "updated"),
+                              ("changelog/de.md", self.translation.replace("Previous", "Edited")),
+                              ("changelog/de.md", self.history)]:
+            with self.subTest(file=file):
+                self.write(file, content)
+                self.assertIn("pausing", self.plan()["suites"])
+                self.git("reset", "--hard", self.base)
+                self.write("App/project.yml", self.project("1.10.0", 41))
+                self.write("CHANGELOG.md", self.notes)
+                self.write("changelog/de.md", self.translation)
+
+    def test_reject_invalid_release_metadata(self):
+        self.release_fixture()
+        for project in [self.project("1.10.0", 40), self.project("1.9.8", 41),
+                        self.project("1.10.0", 41).replace('"41"', '"40"', 1),
+                        self.project("1.10.0", 41).replace('"1.10.0"', '"1.9.9"', 1)]:
+            self.write("App/project.yml", project)
+            with self.subTest(project=project), self.assertRaisesRegex(ValueError, "increase|matching"):
+                self.plan()
+        self.write("App/project.yml", self.project("1.10.0", 41))
+        for notes in [self.translation.replace("- Schneller", "- Eins\n- Zwei"),
+                      self.translation.replace("- Schneller", ""),
+                      self.translation.replace("- Schneller", "- Eins\n\n## 1.10.1\n\n- Zwei")]:
+            self.write("changelog/de.md", notes)
+            with self.subTest(notes=notes), self.assertRaises(ValueError):
+                self.plan()
+
     def test_shipped_build_manifests_need_registration(self):
         manifests = ["App/project.yml", "App/Info.plist", "App/Package.resolved", "CLI/Package.swift",
                      "CLI/Package@swift-6.swift", "DuoUpdaterCore/Package@swift-6.2.swift",
@@ -493,7 +547,7 @@ class Coverage(unittest.TestCase):
             self.write(name, "no shipped changes")
             plan = self.plan()
             self.assertIsNone(plan)
-            self.assertIn("No shipped paths", gate.verify(plan, REPO, PR, 1, [], ""))
+            self.assertIn("No additional acceptance records", gate.verify(plan, REPO, PR, 1, [], ""))
         data = dict(head=dict(sha=self.git("rev-parse", "HEAD")), base=dict(ref="main", sha=self.base))
         with patch.object(local, "ROOT", self.root), patch.object(local, "require_protocol"), \
                 patch.object(gate, "request", return_value=(data, ["verify/baseline.json"])), \
@@ -1230,7 +1284,7 @@ cp Generated/name "$1/Acceptance"
         files += ["scripts/" + prefix + name + ".py" for name in
                   ("acceptance_coverage", "real_machine_record", "adversarial_review", "scan_folders")
                   for prefix in ("check_", "test_check_")]
-        for file in files + ["scripts/verify-signature.sh", "scripts/acceptance.py", "scripts/test_acceptance_runner.py"]:
+        for file in files + ["scripts/self_changelog.py", "scripts/verify-signature.sh", "scripts/acceptance.py", "scripts/test_acceptance_runner.py"]:
             self.write(file, "changed")
             with self.subTest(file=file):
                 scope = self.plan()
@@ -1246,6 +1300,8 @@ cp Generated/name "$1/Acceptance"
         verifier = self.root / "scripts/check_acceptance_coverage.py"
         signature = self.root / "scripts/verify-signature.sh"
         prose = self.root / "scripts/check_real_machine_record.py"
+        notes = self.root / "scripts/self_changelog.py"
+        notes.write_text("baseline release parser")
         prose.write_text("baseline Markdown parser")
         supervisor.write_text("baseline runner")
         verifier.write_text("baseline validator")
@@ -1253,7 +1309,7 @@ cp Generated/name "$1/Acceptance"
         baseline = gate.Tree(self.root, self.commit())
         with patch.object(local, "__file__", str(supervisor)), patch.object(gate, "__file__", str(verifier)):
             local.require_protocol(baseline)
-            for source in (supervisor, verifier, signature, prose):
+            for source in (supervisor, verifier, signature, prose, notes):
                 saved = source.read_bytes()
                 source.write_text("candidate uses a new status format")
                 with self.subTest(name=source.name), self.assertRaisesRegex(ValueError, "base"):

@@ -252,6 +252,33 @@ class Coverage(unittest.TestCase):
             with self.subTest(extra=extra):
                 self.assertIn("pausing", self.plan()["suites"])
 
+    def test_beta_only_needs_normal_acceptance(self):
+        self.release_fixture()
+        self.write("App/project.yml", self.project("1.10.0-beta.1", 41))
+        for path, text in [("CHANGELOG.md", self.notes), ("changelog/de.md", self.translation)]:
+            self.write(path, text.replace("1.10.0", "1.10.0-beta.1"))
+        self.assertIn("pausing", self.plan()["suites"])
+
+    def test_stable_and_multiple_beta_entries_need_normal_acceptance(self):
+        self.release_fixture()
+        extra = "## 1.10.0-beta.2\n\n### Fixed\n\n- Two\n\n## 1.10.0-beta.1\n\n### Fixed\n\n- One\n\n"
+        for path, text in [("CHANGELOG.md", self.notes), ("changelog/de.md", self.translation)]:
+            self.write(path, text.replace("## 1.9.9", extra + "## 1.9.9"))
+        self.assertIn("pausing", self.plan()["suites"])
+
+    def test_appending_to_existing_draft_needs_normal_acceptance(self):
+        self.release_fixture()
+        self.git("restore", "--worktree", "--source", self.base, ".")
+        draft = "## [Unreleased]\n\n### Added\n\n- Draft\n\n"
+        self.write("CHANGELOG.md", self.history.replace("## 1.9.9", draft + "## 1.9.9"))
+        self.base = self.commit()
+        self.write("App/project.yml", self.project("1.10.0", 41))
+        self.write("changelog/de.md", self.translation)
+        self.write("CHANGELOG.md", self.notes.replace("## 1.10.0", draft + "## 1.10.0"))
+        self.assertIsNone(self.plan())
+        self.write("CHANGELOG.md", self.notes.replace("## 1.10.0", draft + "### Fixed\n\n- New draft\n\n## 1.10.0"))
+        self.assertIn("pausing", self.plan()["suites"])
+
     def test_invalid_beta_heading_does_not_select_paired_release(self):
         self.release_fixture()
         for sequence in ("", "0", "foo"):

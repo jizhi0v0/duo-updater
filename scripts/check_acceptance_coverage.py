@@ -175,10 +175,14 @@ def release_metadata(base, head, changed):
         inserted = current[len(prefix):-len(history)]
         if re.search(r"^## \[Unreleased\][ \t]*$", inserted, re.M):
             return False
+        # Appending to an existing draft can leave the old prefix intact.
+        if re.search(r"^## \[Unreleased\][ \t]*$", prefix, re.M) and not parser["SOURCE"].match(inserted):
+            return False
         headings = parser["SOURCE"].findall(inserted)
-        if len(headings) == 2 and any(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*", v)
-                                      for v in headings) and any(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", v)
-                                                                 for v in headings):
+        stable = r"[0-9]+\.[0-9]+\.[0-9]+"
+        if (any(re.fullmatch(stable, v) for v in headings)
+                and any(re.fullmatch(stable + r"-beta\.[1-9][0-9]*", v) for v in headings)
+                and all(re.fullmatch(stable + r"(?:-beta\.[1-9][0-9]*)?", v) for v in headings)):
             return False
         sections[path] = previous, inserted
 

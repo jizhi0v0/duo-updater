@@ -296,6 +296,12 @@ class Coverage(unittest.TestCase):
             with self.subTest(repeated=repeated), self.assertRaisesRegex(ValueError, "duplicate headings"):
                 self.plan()
 
+    def test_publisher_heading_whitespace_is_accepted(self):
+        self.release_fixture()
+        self.write("CHANGELOG.md", self.notes.replace("## 1.10.0\n", "## 1.10.0  \n"))
+        self.write("changelog/de.md", self.translation.replace("## 1.10.0\n", "## 1.10.0\t\r\n"))
+        self.assertIsNone(self.plan())
+
     def test_release_after_mixed_newlines_must_still_come_first(self):
         self.release_fixture()
         self.git("restore", "--worktree", "--source", self.base, ".")

@@ -210,11 +210,11 @@ def release_metadata(base, head, changed):
         return False
 
     layout = None
-    heading = "## " + version + "\n"
     for path, (_, _, inserted) in sections.items():
-        if not inserted.startswith(heading):
+        heading = parser["SOURCE"].match(inserted)
+        if not heading or heading[1] != version:
             raise ValueError("Release heading does not match the project in " + path)
-        body = inserted[len(heading):]
+        body = inserted[heading.end():]
         if not body.endswith("\n") or parser["SOURCE"].search(body):
             raise ValueError("Expected one new release in " + path)
         groups = parser["check_notes"](body.strip(), translated=path != ENGLISH)

@@ -58,6 +58,19 @@ See the [workflow guide](bench/workflows/) for examples and optional model choic
 Official GitHub Codex review is optional; see [the policy](.github/codex-review.md).
 CI and the real-machine and local adversarial-review records remain required.
 
+## Review limits
+
+- Count acceptance scope reviews and code reviews together for one change.
+  Round 1 reviews the full diff against the PR intent. Round 2 verifies
+  fixes, regressions and missing required evidence without widening scope.
+  Round 3 checks only unresolved blockers and regressions from the latest
+  fix.
+- Stop automatic iteration after round 3 (`scripts/acceptance.py` enforces
+  this cap). Leave remaining gaps or disputed findings for the repository
+  owner to decide; see [REVIEW.md](REVIEW.md#follow-up-reviews) and
+  [scripts/acceptance.md](scripts/acceptance.md). All required checks still
+  apply to the latest head.
+
 ## PR completion
 
 - Use normal pushes and SHA-bound merges, respecting branch protection. Read

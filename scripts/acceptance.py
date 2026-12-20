@@ -54,7 +54,7 @@ def require_protocol(base):
     if not base.git("ls-tree", "--name-only", base.sha, "--", "scripts/check_acceptance_coverage.py"):
         return  # Bootstrap, as in the workflow.
     for path in (Path(__file__), Path(gate.__file__), Path(__file__).with_name("verify-signature.sh"),
-                 Path(__file__).with_name("check_real_machine_record.py")):
+                 Path(__file__).with_name("self_changelog.py"), Path(__file__).with_name("check_real_machine_record.py")):
         if path.read_bytes() != base.raw("show", base.sha + ":scripts/" + path.name):
             raise ValueError("Use the supervisor and verifier from the PR base as described in scripts/acceptance.md")
 
@@ -130,6 +130,7 @@ def packet(goal, plan, base, head):
         "scripts/acceptance.py": "acceptance_coverage",
         "scripts/test_acceptance_runner.py": "acceptance_coverage",
         "scripts/verify-signature.sh": "acceptance_coverage",
+        "scripts/self_changelog.py": "acceptance_coverage",
         ".github/workflows/acceptance-coverage.yml": "acceptance_coverage",
         ".github/workflows/real-machine.yml": "real_machine_record",
         ".github/workflows/adversarial-review.yml": "adversarial_review",
@@ -145,7 +146,7 @@ def packet(goal, plan, base, head):
         # can affect the same receipt and the intent that the review binds.
         if name in {"acceptance_coverage", "real_machine_record"}:
             related.update(["acceptance_coverage", "real_machine_record"])
-            sources.update(["scripts/acceptance.py", "scripts/test_acceptance_runner.py"])
+            sources.update(["scripts/acceptance.py", "scripts/test_acceptance_runner.py", "scripts/self_changelog.py"])
         for check in related:
             sources.update(["scripts/check_" + check + ".py", "scripts/test_check_" + check + ".py"])
         # Triggers and checkout steps can be far from the changed command,

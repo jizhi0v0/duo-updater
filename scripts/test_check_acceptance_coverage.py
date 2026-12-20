@@ -135,6 +135,252 @@ class Coverage(unittest.TestCase):
                     gate.plan(before, unmapped, [path])
                 self.assertEqual(gate.plan(before, mapped, [path])["suites"], {"pausing": ["pause", "resume"]})
 
+    def release_fixture(self):
+        self.register(["App/project.yml"])
+        self.write("App/project.yml", self.project("1.9.9", 40))
+        self.history = "# Notes\n\n## 1.9.9\n\n### Fixed\n\n- Previous\n"
+        for path in ("CHANGELOG.md", "changelog/de.md"):
+            self.write(path, self.history)
+        self.base = self.commit()
+        self.write("App/project.yml", self.project("1.10.0", 41))
+        self.notes = self.history.replace("## 1.9.9", "## 1.10.0\n\n### Changed\n\n- Faster\n\n## 1.9.9")
+        self.write("CHANGELOG.md", self.notes)
+        self.translation = self.notes.replace("Changed", "Geändert").replace("Faster", "Schneller")
+        self.write("changelog/de.md", self.translation)
+
+    @staticmethod
+    def project(version, build):
+        return "".join(f'  {name}:\n        MARKETING_VERSION: "{version}"\n'
+                       f'        CURRENT_PROJECT_VERSION: "{build}"\n'
+                       for name in ("App", "Helper"))
+
+    def test_stable_release_needs_only_metadata_validation(self):
+        self.release_fixture()
+        self.assertIsNone(self.plan())
+        self.write("App/project.yml", self.project("1.10.0", 41) + "OTHER_FLAGS: unsafe\n")
+        self.assertEqual(self.plan()["suites"], {"pausing": ["pause", "resume"]})
+
+    def test_mixed_changes_keep_normal_review(self):
+        self.release_fixture()
+        for file, content in [("scripts/build.sh", "changed"), (PICKER, "updated"),
+                              ("changelog/de.md", self.translation.replace("Previous", "Edited")),
+                              ("changelog/de.md", self.history)]:
+            with self.subTest(file=file):
+                self.write(file, content)
+                self.assertIn("pausing", self.plan()["suites"])
+                self.git("reset", "--hard", self.base)
+                self.write("App/project.yml", self.project("1.10.0", 41))
+                self.write("CHANGELOG.md", self.notes)
+                self.write("changelog/de.md", self.translation)
+
+    def test_reject_invalid_release_metadata(self):
+        self.release_fixture()
+        for project in [self.project("1.10.0", 40), self.project("1.9.8", 41),
+                        self.project("1.10.0", 41).replace('"41"', '"40"', 1),
+                        self.project("1.10.0", 41).replace('"1.10.0"', '"1.9.9"', 1)]:
+            self.write("App/project.yml", project)
+            with self.subTest(project=project), self.assertRaisesRegex(ValueError, "increase|matching"):
+                self.plan()
+        self.write("App/project.yml", self.project("1.10.0", 41))
+        for notes in [self.translation.replace("- Schneller", "- Eins\n- Zwei"),
+                      self.translation.replace("- Schneller", ""),
+                      self.translation.replace("- Schneller", "- Eins\n\n## 1.10.1\n\n- Zwei")]:
+            self.write("changelog/de.md", notes)
+            with self.subTest(notes=notes), self.assertRaises(ValueError):
+                self.plan()
+
+    def test_stable_and_beta_targets_cannot_be_mixed(self):
+        self.release_fixture()
+        for app, helper in [("1.10.0", "1.10.0-beta.1"), ("1.10.0-beta.1", "1.10.0")]:
+            self.write("App/project.yml", self.project(helper, 41).replace(helper, app, 1))
+            with self.subTest(app=app), self.assertRaisesRegex(ValueError, "matching"):
+                self.plan()
+        for version, build in [("1.10.0-beta.0", 41), ("1.10.0", "0"), ("invalid", 41)]:
+            self.write("App/project.yml", self.project(version, build))
+            with self.subTest(version=version, build=build), self.assertRaisesRegex(ValueError, "Invalid"):
+                self.plan()
+
+    def test_only_translations_may_use_localized_categories(self):
+        self.release_fixture()
+        self.write("CHANGELOG.md", self.notes.replace("### Changed", "### Geändert"))
+        with self.assertRaisesRegex(ValueError, "unexpected or duplicate category"):
+            self.plan()
+        self.write("CHANGELOG.md", self.notes)
+        self.assertIsNone(self.plan())
+
+    def test_executable_mode_changes_are_not_release_metadata(self):
+        self.release_fixture()
+        (self.root / "App/project.yml").chmod(0o755)
+        self.assertIn("pausing", self.plan()["suites"])
+
+    def test_release_bullet_must_not_absorb_history_heading(self):
+        self.release_fixture()
+        self.write("CHANGELOG.md", self.notes.replace("- Faster\n\n## 1.9.9", "- Faster## 1.9.9"))
+        with self.assertRaisesRegex(ValueError, "one new release"):
+            self.plan()
+        self.write("CHANGELOG.md", self.notes)
+        self.assertIsNone(self.plan())
+
+    def test_bullet_counts_must_match_within_each_category(self):
+        self.release_fixture()
+        self.write("CHANGELOG.md", self.notes.replace("- Faster", "- Faster\n\n### Fixed\n\n- One\n- Two"))
+        self.write("changelog/de.md", self.translation.replace(
+            "- Schneller", "- Schneller\n- Eins\n\n### Behoben\n\n- Zwei"))
+        with self.assertRaisesRegex(ValueError, "structure"):
+            self.plan()
+        self.write("changelog/de.md", self.translation.replace(
+            "- Schneller", "- Schneller\n\n### Behoben\n\n- Eins\n- Zwei"))
+        self.assertIsNone(self.plan())
+
+    def test_heading_and_category_boundaries(self):
+        self.release_fixture()
+        self.write("changelog/de.md", self.translation.replace("1.10.0", "1.10.1"))
+        with self.assertRaisesRegex(ValueError, "heading"):
+            self.plan()
+        self.write("CHANGELOG.md", self.notes.replace("- Faster", "- Faster\n\n### Fixed\n\n- Repair"))
+        self.write("changelog/de.md", self.translation.replace("- Schneller", "- Schneller\n- Reparatur"))
+        with self.assertRaisesRegex(ValueError, "structure"):
+            self.plan()
+        self.write("changelog/de.md", self.translation.replace("- Schneller", "- Schneller\n\n### Behoben\n\n- Reparatur"))
+        self.assertIsNone(self.plan())
+
+    def test_already_listed_release_is_not_new(self):
+        self.release_fixture()
+        self.git("restore", "--worktree", "--source", self.base, ".")
+        duplicate = "\n## 1.10.0\n\n### Changed\n\n- Already listed\n"
+        self.write("CHANGELOG.md", self.history + duplicate)
+        self.base = self.commit()
+        self.write("App/project.yml", self.project("1.10.0", 41))
+        self.write("CHANGELOG.md", self.notes + duplicate)
+        self.write("changelog/de.md", self.translation)
+        with self.assertRaisesRegex(ValueError, "Expected a new release"):
+            self.plan()
+
+    def test_release_parser_and_policy_review_each_other(self):
+        parser = "scripts/self_changelog.py"
+        verifier = "scripts/check_acceptance_coverage.py"
+        test = "scripts/test_check_acceptance_coverage.py"
+        for path in (parser, verifier, test):
+            self.write(path, "existing " + path)
+        self.base = self.commit()
+        for path in (parser, verifier):
+            self.write(path, "new " + path)
+            scope = self.plan()
+            self.assertEqual(scope["policy"], [path])
+            packet = local.packet("release", scope, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
+            for required in (parser, verifier, test):
+                self.assertIn("new " + required if required == path else "existing " + required, packet)
+            self.git("restore", "--worktree", "--source", self.base, ".")
+
+    def test_paired_and_draft_changes_use_normal_review(self):
+        self.release_fixture()
+        for extra, first in [("1.10.0-beta.1", False), ("1.9.9-beta.1", False),
+                             ("1.10.1-beta.1", True), ("[Unreleased]", True)]:
+            for path, text in [("CHANGELOG.md", self.notes), ("changelog/de.md", self.translation)]:
+                marker = "## 1.10.0" if first else "## 1.9.9"
+                self.write(path, text.replace(marker, f"## {extra}\n\n### Fixed\n\n- Preview\n\n{marker}"))
+            with self.subTest(extra=extra):
+                self.assertIn("pausing", self.plan()["suites"])
+
+    def test_beta_only_needs_normal_acceptance(self):
+        self.release_fixture()
+        self.write("App/project.yml", self.project("1.10.0-beta.1", 41))
+        for path, text in [("CHANGELOG.md", self.notes), ("changelog/de.md", self.translation)]:
+            self.write(path, text.replace("1.10.0", "1.10.0-beta.1"))
+        self.assertIn("pausing", self.plan()["suites"])
+
+    def test_stable_and_multiple_beta_entries_need_normal_acceptance(self):
+        self.release_fixture()
+        extra = "## 1.10.0-beta.2\n\n### Fixed\n\n- Two\n\n## 1.10.0-beta.1\n\n### Fixed\n\n- One\n\n"
+        for path, text in [("CHANGELOG.md", self.notes), ("changelog/de.md", self.translation)]:
+            self.write(path, text.replace("## 1.9.9", extra + "## 1.9.9"))
+        self.assertIn("pausing", self.plan()["suites"])
+
+    def test_appending_to_existing_draft_needs_normal_acceptance(self):
+        self.release_fixture()
+        self.git("restore", "--worktree", "--source", self.base, ".")
+        draft = "## [Unreleased]\n\n### Added\n\n- Draft\n\n"
+        self.write("CHANGELOG.md", self.history.replace("## 1.9.9", draft + "## 1.9.9"))
+        self.base = self.commit()
+        self.write("App/project.yml", self.project("1.10.0", 41))
+        self.write("changelog/de.md", self.translation)
+        self.write("CHANGELOG.md", self.notes.replace("## 1.10.0", draft + "## 1.10.0"))
+        self.assertIsNone(self.plan())
+        for bad in ("## 1.10.0 ##", "##\t1.10.0", "  ## 1.10.0"):
+            self.write("CHANGELOG.md", self.notes.replace("## 1.10.0", draft + bad))
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "heading"):
+                self.plan()
+        self.write("changelog/de.md", self.translation.replace("## 1.9.9", "## 1.10.0-beta.1\n\n### Changed\n\n- Beta\n\n## 1.9.9"))
+        with self.assertRaisesRegex(ValueError, "heading"):
+            self.plan()
+        self.write("changelog/de.md", self.translation)
+        self.write("CHANGELOG.md", self.notes.replace("## 1.10.0", draft + "### Fixed\n\n- New draft\n\n## 1.10.0"))
+        self.assertIn("pausing", self.plan()["suites"])
+
+    def test_multiple_release_entries_cannot_repeat_a_version(self):
+        self.release_fixture()
+        self.write("CHANGELOG.md", self.notes.replace("## 1.9.9", "## 1.10.0-beta.1\n\n### Changed\n\n- Beta\n\n## 1.9.9"))
+        for repeated in ("1.10.0", "1.10.0-beta.1", "1.9.9", "1.10.0-beta.1\r"):
+            extra = f"## 1.10.0-beta.1\n\n### Changed\n\n- Beta\n\n## {repeated}\n\n### Changed\n\n- Other\n\n"
+            self.write("changelog/de.md", self.translation.replace("## 1.9.9", extra + "## 1.9.9"))
+            with self.subTest(repeated=repeated), self.assertRaisesRegex(ValueError, "duplicate headings"):
+                self.plan()
+
+    def test_publisher_heading_whitespace_is_accepted(self):
+        self.release_fixture()
+        self.write("CHANGELOG.md", self.notes.replace("## 1.10.0\n", "## 1.10.0  \n"))
+        self.write("changelog/de.md", self.translation.replace("## 1.10.0\n", "## 1.10.0\t\r\n"))
+        self.assertIsNone(self.plan())
+
+    def test_release_after_mixed_newlines_must_still_come_first(self):
+        self.release_fixture()
+        self.git("restore", "--worktree", "--source", self.base, ".")
+        latest = "## 1.9.9\r\n\r\n### Fixed\r\n\r\n- Previous\r\n\r\n"
+        older = "## 1.9.8\n\n### Fixed\n\n- Older\n"
+        intro = "# Notes\r\n\r\n"
+        self.write("CHANGELOG.md", intro + latest + older)
+        self.base = self.commit()
+        self.write("App/project.yml", self.project("1.10.0", 41))
+        self.write("changelog/de.md", self.translation)
+        bump = "## 1.10.0\r\n\r\n### Changed\r\n\r\n- Faster\r\n\r\n"
+        self.write("CHANGELOG.md", intro + latest + bump + older)
+        self.assertIn("pausing", self.plan()["suites"])
+        self.write("CHANGELOG.md", intro + bump + latest + older)
+        self.assertIsNone(self.plan())
+        self.write("CHANGELOG.md", intro + bump + latest.replace("\r\n", "\n") + older)
+        self.assertIn("pausing", self.plan()["suites"])
+
+    def test_crlf_history_still_checks_paired_duplicates(self):
+        self.release_fixture()
+        self.git("restore", "--worktree", "--source", self.base, ".")
+        self.write("CHANGELOG.md", self.history.replace("\n", "\r\n"))
+        self.base = self.commit()
+        self.write("App/project.yml", self.project("1.10.0", 41))
+        self.write("changelog/de.md", self.translation)
+        beta = "## 1.10.0-beta.1\n\n### Changed\n\n- Preview\n\n"
+        for count in (1, 2):
+            text = self.notes.replace("## 1.9.9", beta * count + "## 1.9.9")
+            self.write("CHANGELOG.md", text.replace("\n", "\r\n"))
+            if count == 1:
+                self.assertIn("pausing", self.plan()["suites"])
+            else:
+                with self.assertRaisesRegex(ValueError, "duplicate headings"):
+                    self.plan()
+
+    def test_invalid_beta_heading_does_not_select_paired_release(self):
+        self.release_fixture()
+        for sequence in ("", "0", "foo"):
+            self.write("CHANGELOG.md", self.notes.replace(
+                "## 1.9.9", f"## 1.10.0-beta.{sequence}\n\n### Fixed\n\n- Preview\n\n## 1.9.9"))
+            with self.subTest(sequence=sequence), self.assertRaisesRegex(ValueError, "one new release"):
+                self.plan()
+
+    def test_history_edits_keep_normal_review_even_with_a_wrong_heading(self):
+        self.release_fixture()
+        self.write("CHANGELOG.md", self.notes.replace("1.10.0", "1.10.1"))
+        self.write("changelog/de.md", self.translation.replace("Previous", "Revised"))
+        self.assertIn("pausing", self.plan()["suites"])
+
     def test_shipped_build_manifests_need_registration(self):
         manifests = ["App/project.yml", "App/Info.plist", "App/Package.resolved", "CLI/Package.swift",
                      "CLI/Package@swift-6.swift", "DuoUpdaterCore/Package@swift-6.2.swift",
@@ -493,7 +739,7 @@ class Coverage(unittest.TestCase):
             self.write(name, "no shipped changes")
             plan = self.plan()
             self.assertIsNone(plan)
-            self.assertIn("No shipped paths", gate.verify(plan, REPO, PR, 1, [], ""))
+            self.assertIn("No additional acceptance records", gate.verify(plan, REPO, PR, 1, [], ""))
         data = dict(head=dict(sha=self.git("rev-parse", "HEAD")), base=dict(ref="main", sha=self.base))
         with patch.object(local, "ROOT", self.root), patch.object(local, "require_protocol"), \
                 patch.object(gate, "request", return_value=(data, ["verify/baseline.json"])), \
@@ -1066,6 +1312,29 @@ cp Generated/name "$1/Acceptance"
                     self.assertNotEqual(rejected.returncode, 0)
                     self.assertIn("FAIL", rejected.stdout)
 
+            # Use the workflow's sparse lists, with no parser in the candidate
+            # checkout. The version and notes must be read from git objects.
+            self.write("scripts/self_changelog.py", Path(gate.__file__).with_name("self_changelog.py").read_text())
+            self.release_fixture()
+            base, head = self.base, self.commit()
+            changed = self.git("diff", "--name-only", base, head).splitlines()
+            patterns = re.findall(r"sparse-checkout: \|\n((?:            [^\n]+\n)+)", source)
+            self.assertEqual(len(patterns), 2)
+            for folder, commit, listing in zip(("baseline", "candidate"), (base, head), patterns):
+                checkout = str(work / folder)
+                self.git("-C", checkout, "checkout", "-q", "--detach", commit)
+                self.git("-C", checkout, "sparse-checkout", "set", "--no-cone", *listing.split())
+            self.assertFalse((work / "candidate/App/project.yml").exists())
+            data.update(changed_files=len(changed), head={"sha": head}, body="")
+            data["base"]["sha"] = base
+            env.update(BASE=base, HEAD_SHA=head, DATA=json.dumps(data), STATUS="",
+                       ROW="\n".join(json.dumps(dict(filename=path)) for path in changed))
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertIn("Validated release versions", result.stderr)
+            (work / "baseline/scripts/self_changelog.py").unlink()
+            self.assertNotEqual(run().returncode, 0)
+
     def test_introducing_pr_can_generate_review_without_tools_on_its_base(self):
         files = ["scripts/" + name for name in ("acceptance.py", "check_acceptance_coverage.py",
                  "test_check_acceptance_coverage.py", "test_acceptance_runner.py")]
@@ -1230,7 +1499,7 @@ cp Generated/name "$1/Acceptance"
         files += ["scripts/" + prefix + name + ".py" for name in
                   ("acceptance_coverage", "real_machine_record", "adversarial_review", "scan_folders")
                   for prefix in ("check_", "test_check_")]
-        for file in files + ["scripts/verify-signature.sh", "scripts/acceptance.py", "scripts/test_acceptance_runner.py"]:
+        for file in files + ["scripts/self_changelog.py", "scripts/verify-signature.sh", "scripts/acceptance.py", "scripts/test_acceptance_runner.py"]:
             self.write(file, "changed")
             with self.subTest(file=file):
                 scope = self.plan()
@@ -1246,6 +1515,8 @@ cp Generated/name "$1/Acceptance"
         verifier = self.root / "scripts/check_acceptance_coverage.py"
         signature = self.root / "scripts/verify-signature.sh"
         prose = self.root / "scripts/check_real_machine_record.py"
+        notes = self.root / "scripts/self_changelog.py"
+        notes.write_text("baseline release parser")
         prose.write_text("baseline Markdown parser")
         supervisor.write_text("baseline runner")
         verifier.write_text("baseline validator")
@@ -1253,7 +1524,7 @@ cp Generated/name "$1/Acceptance"
         baseline = gate.Tree(self.root, self.commit())
         with patch.object(local, "__file__", str(supervisor)), patch.object(gate, "__file__", str(verifier)):
             local.require_protocol(baseline)
-            for source in (supervisor, verifier, signature, prose):
+            for source in (supervisor, verifier, signature, prose, notes):
                 saved = source.read_bytes()
                 source.write_text("candidate uses a new status format")
                 with self.subTest(name=source.name), self.assertRaisesRegex(ValueError, "base"):

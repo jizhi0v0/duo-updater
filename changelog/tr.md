@@ -2,6 +2,21 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## 0.5.50
+
+### Değişenler
+
+- Taramalar daha az bellek kullanıyor. Uzun ağ ve sürüm geçmişleri daha hızlı yükleniyor.
+
+### Düzeltilenler
+
+- Ayarlarda artık yalnızca komut satırı araçları içeren klasörler de eklenebiliyor.
+- Apple Silicon için günlük Blender derlemeleri yeniden algılanıyor.
+
+### Güvenlik
+
+- DuoUpdater güncelleme akışının imzasını ve uygulama kimliğini doğruluyor, indirilen dosyaları açmadan önce denetliyor.
+
 ## 0.5.49
 
 ### Eklenenler

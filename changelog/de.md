@@ -2,6 +2,21 @@
 
 Dies ist eine deutsche Übersetzung von `CHANGELOG.md`. Die englische Fassung ist maßgeblich; frühere Versionen, die hier nicht aufgeführt sind, fallen automatisch auf Englisch zurück.
 
+## 0.5.50
+
+### Geändert
+
+- Scans benötigen weniger Speicher. Lange Netzwerk- und Versionsprotokolle laden schneller.
+
+### Behoben
+
+- Die Einstellungen akzeptieren jetzt auch Ordner, die nur Befehlszeilenprogramme enthalten.
+- Tägliche Blender-Builds für Apple Silicon werden wieder erkannt.
+
+### Sicherheit
+
+- DuoUpdater prüft Signatur und App-Kennung des Update-Feeds sowie Downloads vor dem Entpacken.
+
 ## 0.5.49
 
 ### Hinzugefügt

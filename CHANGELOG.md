@@ -25,6 +25,21 @@ commit summaries, implementation details and changes invisible to users.
 Translate those same benefits and category headings for each supported language.
 Keep already published entries in their original wording.
 
+## 0.5.50
+
+### Changed
+
+- Scans use less memory. Network and Release Log load faster with large histories.
+
+### Fixed
+
+- Settings now accepts folders containing only command-line tools.
+- Blender daily builds for Apple Silicon are detected again.
+
+### Security
+
+- DuoUpdater verifies the signature and app identifier of its update feed and checks downloads before unpacking them.
+
 ## 0.5.49
 
 ### Added

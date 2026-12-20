@@ -1998,6 +1998,9 @@ class FollowUpReviewRounds(unittest.TestCase):
     def test_follow_up_packet_locks_scope_and_enforces_three_round_cap(self):
         self.write("App/Sources/Demo.swift", "v2\n")
         p = self.plan()
+        p1 = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
+        self.assertIn("report these in notes, NOT gaps, and do not reject for them", p1)
+        self.assertIn("set approved to true iff gaps is empty", p1)
         p2 = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
                           review_round=2, prior_gaps=("missing error path",))
         self.assertIn("Follow-up round 2 of 3", p2)
@@ -2005,6 +2008,56 @@ class FollowUpReviewRounds(unittest.TestCase):
         p3 = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
                           review_round=3, prior_gaps=("missing error path",))
         self.assertIn("Final follow-up round 3 of 3", p3)
+        self.assertIn("block ONLY on unresolved prior gaps or regressions introduced by the latest fix", p3)
+        self.assertIn("missing error path", p3)
+        # Also verify round 3 end-to-end through the real local.packet + CLI review command.
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            prev = work / "prev.review.json"
+            prev.write_text(json.dumps(dict(head=p["head"], approved=False, analysis="Missing error path",
+                                            gaps=["missing error path"], notes=[], coverage=[])), encoding="utf-8")
+            pkt = work / "r3.packet"
+            data = dict(state="open", title="Demo", body="## Intent\nCheck demo.",
+                        base=dict(ref="main", sha=self.base, repo={"owner": {"id": 1}}),
+                        head={"sha": p["head"]})
+            seen = []
+            statuses = []
+            native = subprocess.run
+
+            def run_codex(command, **kwargs):
+                if command[0] != "codex":
+                    return native(command, **kwargs)
+                seen.append(kwargs["input"])
+                command[command.index("--output-last-message") + 1].write_text(json.dumps(dict(
+                    head=p["head"], approved=True, analysis="Resolved.", gaps=[], notes=["Minor note"],
+                    coverage=[dict(case="demo/ok", observation="Checked"),
+                              dict(case="@release/demo", observation="swiftc -O")],
+                )))
+
+            def post(pr, head, stage, state, desc):
+                statuses.insert(0, dict(context=gate.context(pr, stage), id=len(statuses) + 1,
+                                        state=state, owner=1, description=desc))
+                return statuses[0]["id"]
+
+            with patch.object(local, "ROOT", self.root), patch.object(local, "GIT", ["git", "-C", self.root]), \
+                    patch.object(local, "require_protocol"), \
+                    patch.object(gate, "request", return_value=(data, ["App/Sources/Demo.swift"])), \
+                    patch.object(gate, "statuses", side_effect=lambda *_: statuses), \
+                    patch.object(gate, "gh", side_effect=lambda path, *_: "1" if path == "user" else json.dumps(data)), \
+                    patch.object(local, "output", return_value=""), \
+                    patch.object(local, "publish", side_effect=post), \
+                    patch.object(subprocess, "run", side_effect=run_codex), patch("builtins.print"):
+                with patch("sys.argv", ["acceptance", "plan", "--pr", str(PR), "--round", "3",
+                                        "--previous-verdict", str(prev), "--packet", str(pkt)]):
+                    local.main()
+                with patch("sys.argv", ["acceptance", "review", "--pr", str(PR), "--round", "3",
+                                        "--previous-verdict", str(prev), "--packet", str(pkt)]):
+                    local.main()
+            self.assertEqual(len(seen), 1)
+            self.assertIn("Final follow-up round 3 of 3", seen[0])
+            self.assertIn("missing error path", seen[0])
+            self.assertIn("report these in notes, NOT gaps, and do not reject for them", seen[0])
+            self.assertEqual(statuses[0]["state"], "success")
         with self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
             local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
                          review_round=4)

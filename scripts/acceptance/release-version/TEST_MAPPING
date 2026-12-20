@@ -1,0 +1,4 @@
+{
+  "paths": ["App/project.yml"],
+  "presubmit": ["release-targets", "reject-stale-version", "localized-notes"]
+}

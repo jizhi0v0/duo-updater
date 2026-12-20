@@ -296,6 +296,41 @@ class Coverage(unittest.TestCase):
             with self.subTest(repeated=repeated), self.assertRaisesRegex(ValueError, "duplicate headings"):
                 self.plan()
 
+    def test_release_after_mixed_newlines_must_still_come_first(self):
+        self.release_fixture()
+        self.git("restore", "--worktree", "--source", self.base, ".")
+        latest = "## 1.9.9\r\n\r\n### Fixed\r\n\r\n- Previous\r\n\r\n"
+        older = "## 1.9.8\n\n### Fixed\n\n- Older\n"
+        intro = "# Notes\r\n\r\n"
+        self.write("CHANGELOG.md", intro + latest + older)
+        self.base = self.commit()
+        self.write("App/project.yml", self.project("1.10.0", 41))
+        self.write("changelog/de.md", self.translation)
+        bump = "## 1.10.0\r\n\r\n### Changed\r\n\r\n- Faster\r\n\r\n"
+        self.write("CHANGELOG.md", intro + latest + bump + older)
+        self.assertIn("pausing", self.plan()["suites"])
+        self.write("CHANGELOG.md", intro + bump + latest + older)
+        self.assertIsNone(self.plan())
+        self.write("CHANGELOG.md", intro + bump + latest.replace("\r\n", "\n") + older)
+        self.assertIn("pausing", self.plan()["suites"])
+
+    def test_crlf_history_still_checks_paired_duplicates(self):
+        self.release_fixture()
+        self.git("restore", "--worktree", "--source", self.base, ".")
+        self.write("CHANGELOG.md", self.history.replace("\n", "\r\n"))
+        self.base = self.commit()
+        self.write("App/project.yml", self.project("1.10.0", 41))
+        self.write("changelog/de.md", self.translation)
+        beta = "## 1.10.0-beta.1\n\n### Changed\n\n- Preview\n\n"
+        for count in (1, 2):
+            text = self.notes.replace("## 1.9.9", beta * count + "## 1.9.9")
+            self.write("CHANGELOG.md", text.replace("\n", "\r\n"))
+            if count == 1:
+                self.assertIn("pausing", self.plan()["suites"])
+            else:
+                with self.assertRaisesRegex(ValueError, "duplicate headings"):
+                    self.plan()
+
     def test_invalid_beta_heading_does_not_select_paired_release(self):
         self.release_fixture()
         for sequence in ("", "0", "foo"):

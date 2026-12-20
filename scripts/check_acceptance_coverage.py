@@ -166,7 +166,10 @@ def release_metadata(base, head, changed):
         previous, current = read(base, path), read(head, path)
         if not previous or not current:
             return False
-        first = parser["SOURCE"].search(previous)
+        # Find the first version in the original coordinate space. SOURCE
+        # matches a single line, so the extra blank line for CRLF is harmless
+        # and the offset still slices the untouched prefix and history.
+        first = parser["SOURCE"].search(previous.replace("\r", "\n"))
         if not first:
             return False
         prefix, history = previous[:first.start()], previous[first.start():]
@@ -177,7 +180,7 @@ def release_metadata(base, head, changed):
         inserted = current[len(prefix):-len(history)].replace("\r\n", "\n").replace("\r", "\n")
         if re.search(r"^## \[Unreleased\][ \t]*$", inserted, re.M):
             return False
-        sections[path] = previous, prefix, inserted
+        sections[path] = previous, prefix.replace("\r", "\n"), inserted
 
     old, new = RELEASE_PAIR.findall(before), RELEASE_PAIR.findall(after)
     if len(old) != 2 or len(set(old)) != 1 or len(new) != 2 or len(set(new)) != 1:

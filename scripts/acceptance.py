@@ -92,8 +92,9 @@ def review_effort(plan, requested="auto"):
 
 def load_prior_gaps(path):
     data = json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=gate.unique)
-    if not isinstance(data, dict) or not isinstance(data.get("gaps"), list):
-        raise ValueError("Previous verdict must be a review JSON object with a gaps list")
+    if (not isinstance(data, dict) or data.get("approved") is not False
+            or not isinstance(data.get("gaps"), list)):
+        raise ValueError("Previous verdict must be a rejected review JSON object with a gaps list")
     gaps = [item.strip() for item in data["gaps"] if isinstance(item, str) and item.strip()]
     if len(gaps) != len(data["gaps"]) or not gaps:
         raise ValueError("Previous verdict must contain at least one non-empty blocking gap")
@@ -282,10 +283,11 @@ def validate_override(plan, verdict_path, reason):
     if not reason or not reason.strip():
         raise ValueError("Owner override requires a non-empty reason")
     verdict = json.loads(Path(verdict_path).read_text(encoding="utf-8"), object_pairs_hook=gate.unique)
+    gaps = verdict.get("gaps") if isinstance(verdict, dict) else None
     if (not isinstance(verdict, dict) or verdict.get("head") != plan["head"]
             or verdict.get("approved") is not False
-            or not isinstance(verdict.get("gaps"), list)
-            or not any(isinstance(item, str) and item.strip() for item in verdict["gaps"])):
+            or not isinstance(gaps, list) or not gaps
+            or not all(isinstance(item, str) and item.strip() for item in gaps)):
         raise ValueError("Owner override requires a rejected review verdict for this exact head")
     return verdict
 
@@ -533,6 +535,15 @@ def main():
     stage = "review" if args.command == "approve-override" else args.command
     prior = gate.latest(history, args.pr, stage)
     if args.command == "review":
+        failed_reviews = sum(
+            1 for s in history
+            if s["context"].casefold() == gate.context(args.pr, "review")
+            and s["owner"] == owner and s["state"] == "failure"
+        )
+        if failed_reviews >= MAX_REVIEW_ROUNDS:
+            raise ValueError(
+                f"Automatic review is limited to {MAX_REVIEW_ROUNDS} rounds; stop iterating and escalate to the owner"
+            )
         text = render_packet()
         if not args.packet or args.packet.read_bytes() != text.encode("utf-8"):
             raise ValueError("Inspect the exact packet produced by plan first")

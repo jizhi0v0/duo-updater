@@ -448,11 +448,18 @@ class Commands(unittest.TestCase):
                 self.command("plan", "--round", follow_round, "--packet", str(packet_path))
             proc.assert_not_called()
             self.assertFalse(packet_path.exists())
-        # Empty or non-string prior gaps are rejected before creating a packet or calling Codex.
-        for bad_gaps in ([], [""], [123], ["ok", 456]):
+        # Empty, non-string, or non-rejected prior verdicts are rejected before creating a packet or calling Codex.
+        for payload, pattern in (
+            (dict(head=self.head, approved=False, gaps=[]), "non-empty blocking gap"),
+            (dict(head=self.head, approved=False, gaps=[""]), "non-empty blocking gap"),
+            (dict(head=self.head, approved=False, gaps=[123]), "non-empty blocking gap"),
+            (dict(head=self.head, approved=False, gaps=["ok", 456]), "non-empty blocking gap"),
+            (dict(gaps=["missing resume assertion"]), "rejected review JSON"),
+            (dict(head=self.head, approved=True, gaps=["missing resume assertion"]), "rejected review JSON"),
+        ):
             bad_prev = self.work / "bad-prev.review.json"
-            bad_prev.write_text(json.dumps(dict(head=self.head, approved=False, gaps=bad_gaps)), encoding="utf-8")
-            with patch.object(subprocess, "run") as proc, self.assertRaisesRegex(ValueError, "non-empty blocking gap"):
+            bad_prev.write_text(json.dumps(payload), encoding="utf-8")
+            with patch.object(subprocess, "run") as proc, self.assertRaisesRegex(ValueError, pattern):
                 self.command("plan", "--round", "2", "--previous-verdict", str(bad_prev), "--packet", str(packet_path))
             proc.assert_not_called()
             self.assertFalse(packet_path.exists())
@@ -503,6 +510,17 @@ class Commands(unittest.TestCase):
         self.assertIn("Follow-up round 2 of 3", received[1])
         self.assertIn("missing resume assertion", received[1])
         self.assertEqual(self.status[0]["state"], "success")
+        # After 3 failed owner reviews on the same head, a 4th attempt (even with --round 3) is refused before Codex.
+        self.status.clear()
+        for _ in range(local.MAX_REVIEW_ROUNDS):
+            self.post(self.pr, self.head, "review", "failure", "Incomplete review")
+        p3 = self.work / "r3-blocked-packet"
+        self.command("plan", "--round", "3", "--previous-verdict", str(saved), "--packet", str(p3))
+        before_count = len(self.status)
+        with patch.object(subprocess, "run") as proc, self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+            self.command("review", "--round", "3", "--previous-verdict", str(saved), "--packet", str(p3))
+        proc.assert_not_called()
+        self.assertEqual(len(self.status), before_count)
 
     def test_owner_override_requires_prior_failure_and_valid_verdict_and_still_requires_run(self):
         verdict = self.work / "rejected.json"
@@ -526,6 +544,7 @@ class Commands(unittest.TestCase):
             (dict(head=self.head, approved=True, gaps=[]), "reason", "rejected review"),
             (dict(head=self.head, approved=False, gaps=[]), "reason", "rejected review"),
             (dict(head=self.head, approved=False, gaps=["   "]), "reason", "rejected review"),
+            (dict(head=self.head, approved=False, gaps=["disputed", 123]), "reason", "rejected review"),
             (dict(head=self.head, approved=False, gaps=["x"]), "   ", "non-empty reason"),
         ]:
             bad_path = self.work / "bad.json"

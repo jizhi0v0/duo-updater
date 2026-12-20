@@ -130,7 +130,9 @@ in non-blocking `notes` and do not block approval.
 Automatic review is capped at 3 rounds. For follow-up rounds after a
 rejection, pass `--round 2` (or `--round 3`) and `--previous-verdict` to both
 `plan` and `review` so the follow-up focuses on the prior blocking gaps and
-regressions without widening scope. After round 3, stop automatic iteration
+regressions without widening scope (`scripts/acceptance.py` rejects `--round`
+above 3 and refuses more than 3 failed owner attempts on the same head; callers
+advance `--round` across fix commits). After round 3, stop automatic iteration
 and escalate to the repository owner. When an owner inspects a rejected
 verdict on the current head and determines that only disputed or non-blocking
 items remain, they may record an explicit override bound to the exact plan

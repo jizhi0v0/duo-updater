@@ -2004,6 +2004,8 @@ class FollowUpReviewRounds(unittest.TestCase):
         p2 = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
                           review_round=2, prior_gaps=("missing error path",))
         self.assertIn("Follow-up round 2 of 3", p2)
+        self.assertIn("verify that the prior blocking gaps are resolved and check for regressions", p2)
+        self.assertIn("instead of widening scope", p2)
         self.assertIn("missing error path", p2)
         p3 = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
                           review_round=3, prior_gaps=("missing error path",))

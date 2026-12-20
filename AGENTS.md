@@ -65,11 +65,12 @@ CI and the real-machine and local adversarial-review records remain required.
   fixes, regressions and missing required evidence without widening scope.
   Round 3 checks only unresolved blockers and regressions from the latest
   fix.
-- Stop automatic iteration after round 3 (`scripts/acceptance.py` enforces
-  this cap). Leave remaining gaps or disputed findings for the repository
-  owner to decide; see [REVIEW.md](REVIEW.md#follow-up-reviews) and
-  [scripts/acceptance.md](scripts/acceptance.md). All required checks still
-  apply to the latest head.
+- Stop automatic iteration after round 3 (`scripts/acceptance.py` caps
+  `--round` at 3 across follow-ups and rejects more than 3 failed attempts
+  on the same head). Leave remaining gaps or disputed findings for the
+  repository owner to decide; see [REVIEW.md](REVIEW.md#follow-up-reviews)
+  and [scripts/acceptance.md](scripts/acceptance.md). All required checks
+  still apply to the latest head.
 
 ## PR completion
 

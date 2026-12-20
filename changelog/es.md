@@ -2,6 +2,21 @@
 
 Esta es la traducción al español del archivo CHANGELOG.md. La versión en inglés es la autoridad en caso de discrepancias. Los números de versión no incluidos aquí se mostrarán automáticamente en inglés en la ventana de Novedades.
 
+## 0.5.50
+
+### Cambiado
+
+- Los análisis usan menos memoria. Los historiales extensos de red y versiones se cargan más rápido.
+
+### Corregido
+
+- Ahora puedes añadir carpetas que solo contienen herramientas de línea de comandos en Ajustes.
+- Se vuelven a detectar las compilaciones diarias de Blender para Apple Silicon.
+
+### Seguridad
+
+- DuoUpdater comprueba la firma y el identificador de la app en la fuente de actualizaciones y verifica las descargas antes de descomprimirlas.
+
 ## 0.5.49
 
 ### Añadido

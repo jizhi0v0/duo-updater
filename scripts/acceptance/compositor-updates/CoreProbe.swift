@@ -20,6 +20,8 @@ public enum CompositorCoreProbe {
         guard let recipe = ChangelogRecipeRegistry.recipe(forBundleID: bundleID, channel: .stable) else {
             throw ProbeFailure(description: "Missing stable ChangelogRecipe for \(bundleID)")
         }
+        try expect(ChangelogRecipeRegistry.recipe(forBundleID: "com.wonderassembly.unknown", channel: .stable) == nil,
+                   "Expected no ChangelogRecipe for unrelated bundle ID")
         try expect(recipe.source.absoluteString == expectedSource,
                    "Unexpected changelog source: \(recipe.source.absoluteString)")
         let stablePayload = #"""
@@ -44,21 +46,42 @@ public enum CompositorCoreProbe {
           <channel><item>
             <sparkle:version>92</sparkle:version>
             <sparkle:shortVersionString>2.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <changes><![CDATA[Retro Print filter.]]></changes>
             <enclosure url="https://github.com/robbietilton/Compositor/releases/download/v2.0/Compositor.dmg" type="application/octet-stream" />
           </item></channel>
         </rss>
         """
         let items = SparkleAppcastSource.parsedItems(Data(appcastXML.utf8), feedURL: feedURL, bundleID: bundleID)
-        try expect(SparkleAppcastSource.structuredChangelog(from: items, bundleID: bundleID) == nil,
-                   "Expected non-standard <changes> tag to produce no inline Sparkle changelog")
+        try expect(items.count == 1, "Expected 1 parsed Sparkle item, got \(items.count)")
         let installed = InstalledApp(
             name: "Compositor", bundleID: bundleID, shortVersion: "1.9.5", buildVersion: "91",
             path: URL(fileURLWithPath: "/Applications/Compositor.app"),
             isMASApp: false, sparkleFeedURL: feedURL)
-        let remote = RemoteVersion(shortVersion: "2.0", version: "92", downloadURL: items.first?.enclosureURL,
-                                   sourceName: "Sparkle", structuredChangelog: nil)
-        let update = UpdateResult(app: installed, remote: remote, status: .updateAvailable(latest: "2.0"))
+        guard let best = SparkleAppcastSource.bestItem(
+            for: installed, from: items, osVersion: "26.0", hostArch: .arm64
+        ) else {
+            throw ProbeFailure(description: "SparkleAppcastSource.bestItem returned nil for 1.9.5 copy")
+        }
+        try expect(best.shortVersionString == "2.0" && best.version == "92",
+                   "Unexpected selected Sparkle item: \(String(describing: best.shortVersionString)) (\(String(describing: best.version)))")
+        let inlineChangelog = SparkleAppcastSource.structuredChangelog(from: items, bundleID: bundleID)
+        try expect(inlineChangelog == nil,
+                   "Expected non-standard <changes> tag to produce no inline Sparkle changelog")
+        let remote = RemoteVersion(shortVersion: best.shortVersionString, version: best.version,
+                                   downloadURL: best.enclosureURL, sourceName: "Sparkle",
+                                   structuredChangelog: inlineChangelog)
+        let oldStatus = UpdateChecker.evaluate(installed: installed, remote: remote)
+        try expect(oldStatus == .updateAvailable(latest: "2.0"),
+                   "Expected 1.9.5 copy to report updateAvailable(2.0), got \(oldStatus)")
+        let current = InstalledApp(
+            name: "Compositor", bundleID: bundleID, shortVersion: "2.0", buildVersion: "92",
+            path: URL(fileURLWithPath: "/Applications/Compositor.app"),
+            isMASApp: false, sparkleFeedURL: feedURL)
+        let currentStatus = UpdateChecker.evaluate(installed: current, remote: remote)
+        try expect(currentStatus == .upToDate,
+                   "Expected 2.0 copy to report upToDate, got \(currentStatus)")
+        let update = UpdateResult(app: installed, remote: remote, status: oldStatus)
         try expect(ChangelogRecipeSelection.recipe(for: update)?.bundleID == bundleID,
                    "Expected ChangelogRecipeSelection to select Compositor GitHub changelog recipe")
         print("CASE compositor-changelog-recipe")

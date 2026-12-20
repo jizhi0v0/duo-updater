@@ -21,12 +21,13 @@ public enum CompositorAcceptanceProbe {
         let expectedKey = "KZvD724t8QpzTR4OGrHrsCWt538TJ/g/qrTZii+o214="
 
         // 3. compositor-sparkle-monitors
+        let expectedFeedsByID = [
+            "sparkle:com.wonderassembly.compositor:stable": expectedFeed,
+            "sparkle:com.wonderassembly.compositor:stable:legacy-feed": expectedLegacyFeed,
+        ]
         let entries = AuditedUpdateFeeds.entries.filter { $0.bundleID == bundleID }
-        try expect(Set(entries.map(\.recipeID)) == [
-            "sparkle:com.wonderassembly.compositor:stable",
-            "sparkle:com.wonderassembly.compositor:stable:legacy-feed",
-        ], "Unexpected AuditedUpdateFeeds recipe IDs: \(entries.map(\.recipeID))")
-        var observedFeeds = Set<String>()
+        try expect(Set(entries.map(\.recipeID)) == Set(expectedFeedsByID.keys),
+                   "Unexpected AuditedUpdateFeeds recipe IDs: \(entries.map(\.recipeID))")
         for entry in entries {
             try expect(entry.auditDocument == "docs/app-audits/com-wonderassembly-compositor.md",
                        "Unexpected audit document: \(entry.auditDocument)")
@@ -34,10 +35,9 @@ public enum CompositorAcceptanceProbe {
                 throw ProbeFailure(description: "Expected Sparkle source for \(entry.recipeID)")
             }
             try expect(publicKey == expectedKey, "Unexpected public key for \(entry.recipeID): \(String(describing: publicKey))")
-            observedFeeds.insert(feed.absoluteString)
+            try expect(feed.absoluteString == expectedFeedsByID[entry.recipeID],
+                       "Unexpected feed for \(entry.recipeID): \(feed.absoluteString)")
         }
-        try expect(observedFeeds == [expectedFeed, expectedLegacyFeed],
-                   "Unexpected monitored feeds: \(observedFeeds)")
         try expect(AuditedUpdateFeeds.entries.filter { $0.bundleID == "com.wonderassembly.unknown" }.isEmpty,
                    "Unexpected monitor for unknown bundle ID")
         print("CASE compositor-sparkle-monitors")

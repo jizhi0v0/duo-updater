@@ -681,6 +681,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Tactile**](com-masonchen-Tactile.md) · `com.masonchen.Tactile` — S · 正式版检测与安装包夜扫 · 2026-12-12
 - [x] [**Bartu**](com-bartuerdem-Bartu.md) · `com.bartuerdem.Bartu` — S+C · Stable release, changelog and archive monitoring · 2026-12-13
 - [x] [**Clipstack**](com-chiranjeebhub-clipstack.md) · `com.chiranjeebhub.clipstack` — S+C · Stable release, changelog and archive monitoring · 2026-12-13
+- [x] [**Compositor**](com-wonderassembly-compositor.md) · `com.wonderassembly.compositor` — S+C · Stable release, changelog and archive monitoring · 2026-12-20
 - [x] [**Device Hub Pro**](io-github-gitemre-devicehubpro.md) · `io.github.gitemre.devicehubpro` — S+C · Stable release, changelog and archive monitoring · 2026-12-13
 - [x] [**Dimmerly**](rs-in-olujic-dimmerly.md) · `rs.in.olujic.dimmerly` — S+C · Stable and early builds, release notes and archive monitoring · 2026-12-13
 - [x] [**Fader**](dev-pantafive-fader.md) · `dev.pantafive.fader` — S+G+C · Stable and early builds, release notes and archive monitoring · 2026-12-13

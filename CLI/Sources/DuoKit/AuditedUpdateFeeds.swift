@@ -1049,6 +1049,15 @@ enum AuditedUpdateFeeds {
                 feed: "https://seawall.work/appcast.xml",
                 publicKey: "PUrEyEZBVx5FJ7UEz2y/OAbMLDaUNKp4DCeFdwd82Bs=",
                 audit: "docs/app-audits/com-nikitaverba-Seawall.md"),
+        sparkle("Compositor", "com.wonderassembly.compositor", .stable,
+                feed: "https://raw.githubusercontent.com/robbietilton/Compositor/main/appcast.xml",
+                publicKey: "KZvD724t8QpzTR4OGrHrsCWt538TJ/g/qrTZii+o214=",
+                audit: "docs/app-audits/com-wonderassembly-compositor.md"),
+        sparkle("Compositor (legacy)", "com.wonderassembly.compositor", .stable,
+                feed: "https://raw.githubusercontent.com/RobbieOnGithub/Compositor/main/appcast.xml",
+                publicKey: "KZvD724t8QpzTR4OGrHrsCWt538TJ/g/qrTZii+o214=",
+                copyGroup: "legacy-feed",
+                audit: "docs/app-audits/com-wonderassembly-compositor.md"),
     ] + rogueAmoebaStable.map { app in
         sparkle(app.name, app.id, .stable, feed: SparkleFeedCatalog.feed(forBundleID: app.id)!.absoluteString,
                 audit: rogueAmoebaAudit)

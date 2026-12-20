@@ -97,7 +97,7 @@ as Actions, even if this PR introduces a new protocol. For a PR targeting
 git fetch origin main
 work=$(mktemp -d)
 git archive origin/main scripts/acceptance.py scripts/check_acceptance_coverage.py \
-    scripts/check_real_machine_record.py scripts/verify-signature.sh | tar -xf - -C "$work"
+    scripts/check_real_machine_record.py scripts/self_changelog.py scripts/verify-signature.sh | tar -xf - -C "$work"
 runner="$work/scripts/acceptance.py"
 python3 "$runner" plan --pr "$PR" --packet "$work/input"
 ```
@@ -105,8 +105,8 @@ python3 "$runner" plan --pr "$PR" --packet "$work/input"
 The introducing PR alone has no base verifier. For that initial run,
 inspect the complete change first, set `runner=scripts/acceptance.py` in
 the clean PR checkout and run the same plan and review commands. Once
-the base contains the protocol, the local tool checks the bytes of all
-four exported files against that base.
+the base contains the protocol, the local tool checks the bytes of the
+exported files against that base.
 
 Inspect the entire packet locally before sending it for independent review.
 It contains the title, intent, diff, plan and applicable assertions. If sensitive

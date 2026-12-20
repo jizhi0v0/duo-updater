@@ -24,7 +24,7 @@ POLICY = {
     "scripts/test_check_acceptance_coverage.py", "scripts/acceptance.py", "scripts/test_acceptance_runner.py",
     "scripts/check_real_machine_record.py", "scripts/check_adversarial_review.py",
     "scripts/test_check_real_machine_record.py", "scripts/test_check_adversarial_review.py",
-    "scripts/verify-signature.sh",
+    "scripts/verify-signature.sh", "scripts/self_changelog.py",
     "scripts/check_scan_folders.py", "scripts/test_check_scan_folders.py",
 }
 ID = re.compile(r"[a-z][a-z0-9-]{0,47}")
@@ -129,7 +129,113 @@ def paths(rows, total):
     return sorted({name for row in rows for name in (row["filename"], row.get("previous_filename")) if name})
 
 
+PROJECT = "App/project.yml"
+ENGLISH = "CHANGELOG.md"
+RELEASE_PAIR = re.compile(
+    r'^        MARKETING_VERSION: "([^"\r\n]*)"\n'
+    r'        CURRENT_PROJECT_VERSION: "([^"\r\n]*)"$', re.M)
+
+
+def release_metadata(base, head, changed):
+    """Only grant the short path for a synchronized stable bump and new notes."""
+    if PROJECT not in changed or any(
+            path not in {PROJECT, ENGLISH} and not re.fullmatch(r"changelog/[^/]+\.md", path)
+            for path in changed):
+        return False
+    locales = {p for p in base.git("ls-tree", "-z", "--name-only", base.sha, "--", "changelog/").split("\0")
+               if p.endswith(".md")}
+    notes = locales | {ENGLISH}
+    if not locales or set(changed) != notes | {PROJECT}:
+        return False
+
+    def read(tree, path):
+        entry = tree.git("ls-tree", "-z", tree.sha, "--", path)
+        if not entry.startswith("100644 blob "):
+            return None
+        return tree.git("show", tree.sha + ":" + path)
+
+    before, after = read(base, PROJECT), read(head, PROJECT)
+    # Each match contributes two captures. Compare every intervening byte.
+    if not before or not after or RELEASE_PAIR.split(before)[::3] != RELEASE_PAIR.split(after)[::3]:
+        return False
+    # Classify the whole diff before reporting errors in individual locales.
+    # A draft change, history edit or paired release needs normal review.
+    parser = runpy.run_path(str(Path(__file__).with_name("self_changelog.py")))
+    sections = {}
+    for path in sorted(notes):
+        previous, current = read(base, path), read(head, path)
+        if not previous or not current:
+            return False
+        # Find the first version in the original coordinate space. SOURCE
+        # matches a single line, so the extra blank line for CRLF is harmless
+        # and the offset still slices the untouched prefix and history.
+        first = parser["SOURCE"].search(previous.replace("\r", "\n"))
+        if not first:
+            return False
+        prefix, history = previous[:first.start()], previous[first.start():]
+        if not current.startswith(prefix) or not current.endswith(history):
+            return False
+        # Compare history byte-for-byte above, then use universal newlines
+        # like Path.read_text in the publisher for parsing release headings.
+        inserted = current[len(prefix):-len(history)].replace("\r\n", "\n").replace("\r", "\n")
+        if re.search(r"^## \[Unreleased\][ \t]*$", inserted, re.M):
+            return False
+        sections[path] = previous, prefix.replace("\r", "\n"), inserted
+
+    old, new = RELEASE_PAIR.findall(before), RELEASE_PAIR.findall(after)
+    if len(old) != 2 or len(set(old)) != 1 or len(new) != 2 or len(set(new)) != 1:
+        raise ValueError("App and helper must have matching release versions and builds")
+    # Compare both targets before routing synchronized beta builds to
+    # normal review. A single beta target is an inconsistent release.
+    stable_version = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
+    for number, counter in (old[0], new[0]):
+        if not re.fullmatch(stable_version + r"(?:-beta\.[1-9][0-9]*)?", number) or not re.fullmatch(r"[1-9][0-9]*", counter):
+            raise ValueError("Invalid release version or build")
+    if any("-beta." in number for number, _ in (old[0], new[0])):
+        return False
+    version, build = new[0]
+    if (tuple(map(int, version.split("."))) <= tuple(map(int, old[0][0].split(".")))
+            or int(build) <= int(old[0][1])):
+        raise ValueError("Release version and build must both increase")
+
+    mixed = False
+    stable = r"[0-9]+\.[0-9]+\.[0-9]+"
+    for path, (previous, prefix, inserted) in sections.items():
+        headings = parser["SOURCE"].findall(inserted)
+        history_versions = parser["SOURCE"].findall(previous.replace("\r\n", "\n").replace("\r", "\n"))
+        if len(headings) != len(set(headings)) or set(headings).intersection(history_versions):
+            raise ValueError("Expected a new release without duplicate headings in " + path)
+        if version not in headings:
+            raise ValueError("Release heading does not match the project in " + path)
+        if any(not re.fullmatch(stable + r"(?:-beta\.[1-9][0-9]*)?", v) for v in headings):
+            raise ValueError("Expected one new release or a valid beta in " + path)
+        if any("-beta." in v for v in headings):
+            mixed = True
+        # An appended draft has text before the new release heading.
+        if re.search(r"^## \[Unreleased\][ \t]*$", prefix, re.M) and not parser["SOURCE"].match(inserted):
+            mixed = True
+    if mixed:
+        return False
+
+    layout = None
+    for path, (_, _, inserted) in sections.items():
+        heading = parser["SOURCE"].match(inserted)
+        if not heading or heading[1] != version:
+            raise ValueError("Release heading does not match the project in " + path)
+        body = inserted[heading.end():]
+        if not body.endswith("\n") or parser["SOURCE"].search(body):
+            raise ValueError("Expected one new release in " + path)
+        groups = parser["check_notes"](body.strip(), translated=path != ENGLISH)
+        if layout is not None and groups != layout:
+            raise ValueError("Release note structure differs from English in " + path)
+        layout = groups
+    return True
+
+
 def plan(base, head, changed):
+    if release_metadata(base, head, changed):
+        print("Validated release versions, builds and localized notes", file=sys.stderr)
+        return None
     shipped = {path for path in changed if product(path)}
     touched = set()
     for name in changed:
@@ -282,7 +388,7 @@ def validate(plan, evidence):
 
 def verify(plan, repo, pr, owner, records, body):
     if plan is None:
-        return "No shipped paths or acceptance policy changes"
+        return "No additional acceptance records required"
     review = latest(records, pr, "review")
     if not (owner and review and review["owner"] == owner and review["state"] == "success"
             and review["description"] == review_stamp(repo, pr, plan)):

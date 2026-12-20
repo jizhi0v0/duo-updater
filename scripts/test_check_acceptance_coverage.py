@@ -1912,12 +1912,14 @@ class Supervisor(unittest.TestCase):
     def test_review_effort_tiers_by_risk(self):
         base = dict(self.plan, policy=[], suites={"ui": ["row"]}, files=["App/Sources/RemoteLinuxWorkbench.swift"])
         self.assertEqual(local.review_effort(base), "medium")
+        self.assertEqual(local.review_effort(dict(base, files=["App/Sources/DesignView.swift"])), "medium")
         self.assertEqual(local.review_effort(base, "high"), "high")
         self.assertEqual(local.review_effort(dict(base, policy=["scripts/acceptance.py"])), "high")
         self.assertEqual(local.review_effort(dict(base, suites={"scan-folders": ["add-folder"]})), "high")
         for high_file in (
             "App/Helper/HelperService.swift",
             "App/Shared/OwnTeamIdentifier.swift",
+            "App/Sources/Signing/Verifier.swift",
             "App/project.yml",
             "CLI/Package.swift",
             "DuoUpdaterCore/Package.resolved",

@@ -34,11 +34,13 @@ HIGH_RISK_PREFIXES = (
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/",
 )
 HIGH_RISK_FILES = gate.MANIFESTS | {"LinuxCLI/Cargo.toml", "LinuxCLI/Cargo.lock", "LinuxCLI/build.rs"}
-HIGH_RISK_MARKERS = (
-    "helper", "install", "sign", "trust", "security", "keychain", "sparkle",
-    "appcast", "privilege", "rollback", "backup", "sudo", "quitcoordinator",
+HIGH_RISK_TOKENS = {
+    "helper", "install", "installer", "sign", "signing", "signer", "signature",
+    "codesign", "trust", "security", "keychain", "sparkle", "appcast",
+    "privilege", "privileged", "rollback", "backup", "sudo", "quitcoordinator",
     "xpc", "auth",
-)
+}
+PATH_TOKEN = re.compile(r"[A-Z]+(?=[A-Z][a-z]|[^A-Za-z]|$)|[A-Z]?[a-z]+|[0-9]+")
 
 
 def run_timed(command, *, timeout, cwd=None, capture=False):
@@ -84,8 +86,8 @@ def review_effort(plan, requested="auto"):
         if (path in HIGH_RISK_FILES or path.startswith(HIGH_RISK_PREFIXES)
                 or gate.VERSIONED_MANIFEST.fullmatch(path)):
             return "high"
-        lower = Path(path).name.lower()
-        if any(marker in lower for marker in HIGH_RISK_MARKERS):
+        tokens = {token.lower() for token in PATH_TOKEN.findall(path)}
+        if tokens & HIGH_RISK_TOKENS:
             return "high"
     return "medium"
 

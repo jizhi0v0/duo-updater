@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.50] - 2026-12-20
+
+### Geändert
+
+- Scans benötigen weniger Speicher. Lange Netzwerk- und Versionsprotokolle laden schneller.
+
+### Behoben
+
+- Die Einstellungen akzeptieren jetzt auch Ordner, die nur Befehlszeilenprogramme enthalten.
+- Tägliche Blender-Builds für Apple Silicon werden wieder erkannt.
+
+### Sicherheit
+
+- DuoUpdater prüft Signatur und App-Kennung des Update-Feeds sowie Downloads vor dem Entpacken.
+
 ## [0.5.49] - 2026-12-18
 
 ### Hinzugefügt

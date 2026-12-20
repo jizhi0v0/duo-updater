@@ -196,6 +196,7 @@ import CryptoKit
 
     // When the nightly `duo verify` last resolved each recipe, per the committed
     // baseline. Unreadable means empty, which excuses nothing.
+    let tracked = TrackedVendorOutages.read(ProcessInfo.processInfo.environment["DUO_TRACKED_VENDOR_OUTAGES"])
     let lastGood = committedLastGoodDates()
     // How many recipes still timed out after their retry. A runner that lost its
     // network times out everywhere, so `excusesVendorOutage` stops excusing
@@ -269,9 +270,9 @@ import CryptoKit
                 withKnownIssue("vendor outage on a recipe the nightly sweep resolved on \(lastGoodAt) — see excusesVendorOutage") {
                     Issue.record(Comment(rawValue: message))
                 }
-            } else if let outcome, lastGood[outcome.recipeID] != nil,
-                      blenderDailyOutage(outcome.failure, url: byKey[key]?.url, channel: key.channel) {
-                withKnownIssue("Blender daily listing unavailable (503), until 2026-12-19 16:00 UTC") {
+            } else if let outcome, let number = tracked?.issue(for: outcome.recipeID, failure: outcome.failure) {
+                log("Tracked upstream outage: \(outcome.recipeID) #\(number) — \(why)")
+                withKnownIssue("Nightly vendor report #\(number) for \(outcome.recipeID)") {
                     Issue.record(Comment(rawValue: message))
                 }
             } else {
@@ -345,7 +346,8 @@ import CryptoKit
 /// builder.blender.org's JSON listing answered 200 with a PHP fatal and failed
 /// `test` on every PR.
 ///
-/// A 4xx, any other pattern miss, and every other transport error are never
+/// Other 4xx responses need separate tracked issue evidence in CI. Other
+/// pattern misses and every other transport error are never
 /// excused. Neither is `installURLTransient`: `lastGoodAt` proves the
 /// version resolved, not the installer.
 func excusesVendorOutage(
@@ -517,28 +519,49 @@ private func committedLastGoodDates() -> [String: Date] {
     return entries.compactMapValues { ($0["lastGoodAt"] as? String).flatMap(iso.date(from:)) }
 }
 
-// Beta and RC can be dormant longer than the five-day freshness window.
-// Only the shared listing's 503 is excused during the December 17 outage.
-private func blenderDailyOutage(
-    _ failure: ProbeFailure?, url: URL?, channel: ReleaseChannel, now: Date = Date()
-) -> Bool {
-    guard case .httpStatus(503)? = failure else { return false }
-    return (channel == .beta || channel == .rc)
-        && url?.absoluteString == "https://builder.blender.org/download/daily/?format=json&v=1"
-        && now < Date(timeIntervalSince1970: 1_797_696_000) // 2026-12-19 16:00 UTC
+/// CI reads the comparison base and checks the nightly issue immediately before
+/// the sweep. Match the probe that ran, including its architecture variant.
+private struct TrackedVendorOutages: Decodable {
+    struct Report: Decodable {
+        let issue: Int
+        let status: Int
+        let lastGood: TimeInterval
+    }
+    let reports: [String: Report]
+    let changedFamilies: Set<String>
+
+    static func read(_ text: String?) -> Self? {
+        guard let text, !text.isEmpty else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: Data(text.utf8))
+    }
+
+    func issue(for id: String, failure: ProbeFailure?, now: Date = Date()) -> Int? {
+        guard case .httpStatus(let code)? = failure, (400..<500).contains(code), code != 429,
+              let report = reports[id], report.issue > 0, report.status == code,
+              (0..<(5 * 86400.0)).contains(now.timeIntervalSince1970 - report.lastGood),
+              let owner = AppRecipeIndex.all.first(where: { $0.probes.contains { $0.recipeID == id } }),
+              !changedFamilies.contains(owner.family) else { return nil }
+        return report.issue
+    }
 }
 
-@Test func blenderDailyOutageIsScopedAndExpires() {
-    let url = URL(string: "https://builder.blender.org/download/daily/?format=json&v=1")
-    let end = Date(timeIntervalSince1970: 1_797_696_000)
-    let before = end.addingTimeInterval(-1)
-    for channel in [ReleaseChannel.beta, .rc] {
-        #expect(blenderDailyOutage(.httpStatus(503), url: url, channel: channel, now: before))
-        #expect(!blenderDailyOutage(.httpStatus(503), url: url, channel: channel, now: end))
-        #expect(!blenderDailyOutage(.httpStatus(404), url: url, channel: channel, now: before))
-        #expect(!blenderDailyOutage(.httpStatus(503), url: URL(string: "https://example.org"), channel: channel, now: before))
-    }
-    #expect(!blenderDailyOutage(.httpStatus(503), url: url, channel: .stable, now: before))
+@Test func trackedVendorReportMatchesOnlyTheUnchangedFailingVariant() throws {
+    let recipe = try #require(AppRecipeIndex.all.first { !$0.probes.isEmpty })
+    let id = try #require(recipe.probes.first?.recipeID)
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    let entry = #"{"issue":12,"status":403,"lastGood":1000000}"#
+    let text = #"{"reports":{"\#(id)":\#(entry)},"changedFamilies":["other"]}"#
+    let reports = try #require(TrackedVendorOutages.read(text))
+    #expect(reports.issue(for: id, failure: .httpStatus(403), now: now) == 12)
+    #expect(reports.issue(for: id + ":other", failure: .httpStatus(403), now: now) == nil)
+    #expect(reports.issue(for: id, failure: .httpStatus(404), now: now) == nil)
+    #expect(reports.issue(for: id, failure: nil, now: now) == nil)
+    #expect(reports.issue(for: id, failure: .versionPatternNoMatch(sampleBytes: 1), now: now) == nil)
+    #expect(reports.issue(for: id, failure: .httpStatus(403), now: now.addingTimeInterval(432000)) == nil)
+    #expect(reports.issue(for: id, failure: .httpStatus(403), now: now.addingTimeInterval(-1)) == nil)
+    let changed = TrackedVendorOutages(reports: reports.reports, changedFamilies: [recipe.family])
+    #expect(changed.issue(for: id, failure: .httpStatus(403), now: now) == nil)
+    #expect(TrackedVendorOutages.read("malformed") == nil)
 }
 
 @Test func vendorOutageIsExcusedOnlyForARecipeThatRecentlyWorked() {

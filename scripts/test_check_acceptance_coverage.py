@@ -276,8 +276,20 @@ class Coverage(unittest.TestCase):
         self.write("changelog/de.md", self.translation)
         self.write("CHANGELOG.md", self.notes.replace("## 1.10.0", draft + "## 1.10.0"))
         self.assertIsNone(self.plan())
+        self.write("CHANGELOG.md", self.notes.replace("## 1.10.0", draft + "## 1.10.0 ##"))
+        with self.assertRaisesRegex(ValueError, "heading"):
+            self.plan()
         self.write("CHANGELOG.md", self.notes.replace("## 1.10.0", draft + "### Fixed\n\n- New draft\n\n## 1.10.0"))
         self.assertIn("pausing", self.plan()["suites"])
+
+    def test_multiple_release_entries_cannot_repeat_a_version(self):
+        self.release_fixture()
+        self.write("CHANGELOG.md", self.notes.replace("## 1.9.9", "## 1.10.0-beta.1\n\n### Changed\n\n- Beta\n\n## 1.9.9"))
+        for repeated in ("1.10.0", "1.10.0-beta.1", "1.9.9"):
+            extra = f"## 1.10.0-beta.1\n\n### Changed\n\n- Beta\n\n## {repeated}\n\n### Changed\n\n- Other\n\n"
+            self.write("changelog/de.md", self.translation.replace("## 1.9.9", extra + "## 1.9.9"))
+            with self.subTest(repeated=repeated), self.assertRaisesRegex(ValueError, "duplicate headings"):
+                self.plan()
 
     def test_invalid_beta_heading_does_not_select_paired_release(self):
         self.release_fixture()

@@ -176,15 +176,22 @@ def release_metadata(base, head, changed):
         if re.search(r"^## \[Unreleased\][ \t]*$", inserted, re.M):
             return False
         # Appending to an existing draft can leave the old prefix intact.
-        if re.search(r"^## \[Unreleased\][ \t]*$", prefix, re.M) and not parser["SOURCE"].match(inserted):
+        if re.search(r"^## \[Unreleased\][ \t]*$", prefix, re.M) and not inserted.startswith("## "):
             return False
+        sections[path] = previous, inserted
+
+    paired = False
+    for path, (previous, inserted) in sections.items():
         headings = parser["SOURCE"].findall(inserted)
+        if len(headings) != len(set(headings)) or set(headings).intersection(parser["SOURCE"].findall(previous)):
+            raise ValueError("Expected a new release without duplicate headings in " + path)
         stable = r"[0-9]+\.[0-9]+\.[0-9]+"
         if (any(re.fullmatch(stable, v) for v in headings)
                 and any(re.fullmatch(stable + r"-beta\.[1-9][0-9]*", v) for v in headings)
                 and all(re.fullmatch(stable + r"(?:-beta\.[1-9][0-9]*)?", v) for v in headings)):
-            return False
-        sections[path] = previous, inserted
+            paired = True
+    if paired:
+        return False
 
     old, new = RELEASE_PAIR.findall(before), RELEASE_PAIR.findall(after)
     if len(old) != 2 or len(set(old)) != 1 or len(new) != 2 or len(set(new)) != 1:
@@ -196,9 +203,7 @@ def release_metadata(base, head, changed):
 
     layout = None
     heading = "## " + version + "\n"
-    for path, (previous, inserted) in sections.items():
-        if version in parser["SOURCE"].findall(previous):
-            raise ValueError("Expected a new release in " + path)
+    for path, (_, inserted) in sections.items():
         if not inserted.startswith(heading):
             raise ValueError("Release heading does not match the project in " + path)
         body = inserted[len(heading):]

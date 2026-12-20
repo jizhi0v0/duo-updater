@@ -276,16 +276,21 @@ class Coverage(unittest.TestCase):
         self.write("changelog/de.md", self.translation)
         self.write("CHANGELOG.md", self.notes.replace("## 1.10.0", draft + "## 1.10.0"))
         self.assertIsNone(self.plan())
-        self.write("CHANGELOG.md", self.notes.replace("## 1.10.0", draft + "## 1.10.0 ##"))
+        for bad in ("## 1.10.0 ##", "##\t1.10.0", "  ## 1.10.0"):
+            self.write("CHANGELOG.md", self.notes.replace("## 1.10.0", draft + bad))
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "heading"):
+                self.plan()
+        self.write("changelog/de.md", self.translation.replace("## 1.9.9", "## 1.10.0-beta.1\n\n### Changed\n\n- Beta\n\n## 1.9.9"))
         with self.assertRaisesRegex(ValueError, "heading"):
             self.plan()
+        self.write("changelog/de.md", self.translation)
         self.write("CHANGELOG.md", self.notes.replace("## 1.10.0", draft + "### Fixed\n\n- New draft\n\n## 1.10.0"))
         self.assertIn("pausing", self.plan()["suites"])
 
     def test_multiple_release_entries_cannot_repeat_a_version(self):
         self.release_fixture()
         self.write("CHANGELOG.md", self.notes.replace("## 1.9.9", "## 1.10.0-beta.1\n\n### Changed\n\n- Beta\n\n## 1.9.9"))
-        for repeated in ("1.10.0", "1.10.0-beta.1", "1.9.9"):
+        for repeated in ("1.10.0", "1.10.0-beta.1", "1.9.9", "1.10.0-beta.1\r"):
             extra = f"## 1.10.0-beta.1\n\n### Changed\n\n- Beta\n\n## {repeated}\n\n### Changed\n\n- Other\n\n"
             self.write("changelog/de.md", self.translation.replace("## 1.9.9", extra + "## 1.9.9"))
             with self.subTest(repeated=repeated), self.assertRaisesRegex(ValueError, "duplicate headings"):

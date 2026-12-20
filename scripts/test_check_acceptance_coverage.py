@@ -213,6 +213,25 @@ class Coverage(unittest.TestCase):
         (self.root / "App/project.yml").chmod(0o755)
         self.assertIn("pausing", self.plan()["suites"])
 
+    def test_release_bullet_must_not_absorb_history_heading(self):
+        self.release_fixture()
+        self.write("CHANGELOG.md", self.notes.replace("- Faster\n\n## 1.9.9", "- Faster## 1.9.9"))
+        with self.assertRaisesRegex(ValueError, "one new release"):
+            self.plan()
+        self.write("CHANGELOG.md", self.notes)
+        self.assertIsNone(self.plan())
+
+    def test_bullet_counts_must_match_within_each_category(self):
+        self.release_fixture()
+        self.write("CHANGELOG.md", self.notes.replace("- Faster", "- Faster\n\n### Fixed\n\n- One\n- Two"))
+        self.write("changelog/de.md", self.translation.replace(
+            "- Schneller", "- Schneller\n- Eins\n\n### Behoben\n\n- Zwei"))
+        with self.assertRaisesRegex(ValueError, "structure"):
+            self.plan()
+        self.write("changelog/de.md", self.translation.replace(
+            "- Schneller", "- Schneller\n\n### Behoben\n\n- Eins\n- Zwei"))
+        self.assertIsNone(self.plan())
+
     def test_heading_and_category_boundaries(self):
         self.release_fixture()
         self.write("changelog/de.md", self.translation.replace("1.10.0", "1.10.1"))

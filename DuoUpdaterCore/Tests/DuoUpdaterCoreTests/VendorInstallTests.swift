@@ -196,7 +196,6 @@ import CryptoKit
 
     // When the nightly `duo verify` last resolved each recipe, per the committed
     // baseline. Unreadable means empty, which excuses nothing.
-    let tracked = TrackedVendorOutages.read(ProcessInfo.processInfo.environment["DUO_TRACKED_VENDOR_OUTAGES"])
     let lastGood = committedLastGoodDates()
     // How many recipes still timed out after their retry. A runner that lost its
     // network times out everywhere, so `excusesVendorOutage` stops excusing
@@ -270,12 +269,7 @@ import CryptoKit
                 withKnownIssue("vendor outage on a recipe the nightly sweep resolved on \(lastGoodAt) — see excusesVendorOutage") {
                     Issue.record(Comment(rawValue: message))
                 }
-            } else if let outcome, let number = tracked?.issue(for: outcome.recipeID, failure: outcome.failure) {
-                log("Tracked upstream outage: \(outcome.recipeID) #\(number) — \(why)")
-                withKnownIssue("Nightly vendor report #\(number) for \(outcome.recipeID)") {
-                    Issue.record(Comment(rawValue: message))
-                }
-            } else {
+            } else if !LiveProbe.recordTracked(outcome, message) {
                 Issue.record(Comment(rawValue: message))
             }
             continue
@@ -519,41 +513,16 @@ private func committedLastGoodDates() -> [String: Date] {
     return entries.compactMapValues { ($0["lastGoodAt"] as? String).flatMap(iso.date(from:)) }
 }
 
-/// CI reads the comparison base and checks the nightly issue immediately before
-/// the sweep. Match the probe that ran, including its architecture variant.
-private struct TrackedVendorOutages: Decodable {
-    struct Report: Decodable {
-        let issue: Int
-        let status: Int
-        let lastGood: TimeInterval
-    }
-    let reports: [String: Report]
-    let changedFamilies: Set<String>
-
-    static func read(_ text: String?) -> Self? {
-        guard let text, !text.isEmpty else { return nil }
-        return try? JSONDecoder().decode(Self.self, from: Data(text.utf8))
-    }
-
-    func issue(for id: String, failure: ProbeFailure?, now: Date = Date()) -> Int? {
-        guard case .httpStatus(let code)? = failure, (400..<500).contains(code), code != 429,
-              let report = reports[id], report.issue > 0, report.status == code,
-              (0..<(5 * 86400.0)).contains(now.timeIntervalSince1970 - report.lastGood),
-              let owner = AppRecipeIndex.all.first(where: { $0.probes.contains { $0.recipeID == id } }),
-              !changedFamilies.contains(owner.family) else { return nil }
-        return report.issue
-    }
-}
-
 @Test func trackedVendorReportMatchesOnlyTheUnchangedFailingVariant() throws {
-    let recipe = try #require(AppRecipeIndex.all.first { !$0.probes.isEmpty })
-    let id = try #require(recipe.probes.first?.recipeID)
+    let recipe = jan_ai_app.set
+    let id = try #require(recipe.probes.first { $0.variant == "arm64" }?.recipeID)
+    let sibling = try #require(recipe.probes.first { $0.variant == "x86_64" }?.recipeID)
     let now = Date(timeIntervalSince1970: 1_000_000)
     let entry = #"{"issue":12,"status":403,"lastGood":1000000}"#
     let text = #"{"reports":{"\#(id)":\#(entry)},"changedFamilies":["other"]}"#
     let reports = try #require(TrackedVendorOutages.read(text))
     #expect(reports.issue(for: id, failure: .httpStatus(403), now: now) == 12)
-    #expect(reports.issue(for: id + ":other", failure: .httpStatus(403), now: now) == nil)
+    #expect(reports.issue(for: sibling, failure: .httpStatus(403), now: now) == nil)
     #expect(reports.issue(for: id, failure: .httpStatus(404), now: now) == nil)
     #expect(reports.issue(for: id, failure: nil, now: now) == nil)
     #expect(reports.issue(for: id, failure: .versionPatternNoMatch(sampleBytes: 1), now: now) == nil)
@@ -1069,7 +1038,7 @@ private struct TrackedVendorOutages: Decodable {
                 withKnownIssue("vendor outage on a recipe the nightly sweep resolved on \(lastGoodAt) — see excusesVendorOutage") {
                     Issue.record(Comment(rawValue: message))
                 }
-            } else {
+            } else if !LiveProbe.recordTracked(outcome, message) {
                 Issue.record(Comment(rawValue: message))
             }
             continue

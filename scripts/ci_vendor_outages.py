@@ -45,7 +45,11 @@ def evidence(entries, changed, now, lookup=issue):
             continue
         if not dt.timedelta() <= now - good < dt.timedelta(days=5):
             continue
-        report = lookup(number)
+        try:
+            report = lookup(number)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            print(f"Could not verify vendor issue #{number}. No exemption for this report.")
+            continue
         if (report.get("number") == number and report.get("state") == "open" and "pull_request" not in report
                 and "recipe-broken" in {label["name"] for label in report["labels"]}
                 and (report.get("body") or "").startswith(f"<!-- duo-verify-id: {key} -->\n")):

@@ -31,6 +31,18 @@ class VendorOutages(unittest.TestCase):
             with self.subTest(change=change), patch.dict(self.report, change):
                 self.assertFalse(self.check())
 
+    def test_lookup_failure_is_local_to_one_report(self):
+        def lookup(number):
+            if number == 8:
+                raise subprocess.TimeoutExpired("gh", 12)
+            return self.report
+
+        other = {"vendor:other:stable": dict(self.entry, issueNumber=8)}
+        valid = {self.key: self.entry}
+        for entries in ({**other, **valid}, {**valid, **other}):
+            result = gate.evidence(entries, [], self.now, lookup)
+            self.assertEqual(list(result["reports"]), [self.key])
+
     def test_expiry_recovery_and_non_http_failures(self):
         for change in [dict(lastGoodAt="2026-12-15T00:00:00Z"), dict(lastGoodAt="2026-12-21T00:00:00Z"),
                        dict(lastGoodAt=None), dict(lastSignature="installURLUnresolved"),

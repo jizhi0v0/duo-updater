@@ -189,6 +189,52 @@ class Coverage(unittest.TestCase):
             with self.subTest(notes=notes), self.assertRaises(ValueError):
                 self.plan()
 
+    def test_heading_and_category_boundaries(self):
+        self.release_fixture()
+        self.write("changelog/de.md", self.translation.replace("1.10.0", "1.10.1"))
+        with self.assertRaisesRegex(ValueError, "heading"):
+            self.plan()
+        self.write("CHANGELOG.md", self.notes.replace("- Faster", "- Faster\n\n### Fixed\n\n- Repair"))
+        self.write("changelog/de.md", self.translation.replace("- Schneller", "- Schneller\n- Reparatur"))
+        with self.assertRaisesRegex(ValueError, "structure"):
+            self.plan()
+        self.write("changelog/de.md", self.translation.replace("- Schneller", "- Schneller\n\n### Behoben\n\n- Reparatur"))
+        self.assertIsNone(self.plan())
+
+    def test_already_listed_release_is_not_new(self):
+        self.release_fixture()
+        self.git("restore", "--worktree", "--source", self.base, ".")
+        duplicate = "\n## 1.10.0\n\n### Changed\n\n- Already listed\n"
+        self.write("CHANGELOG.md", self.history + duplicate)
+        self.base = self.commit()
+        self.write("App/project.yml", self.project("1.10.0", 41))
+        self.write("CHANGELOG.md", self.notes + duplicate)
+        self.write("changelog/de.md", self.translation)
+        with self.assertRaisesRegex(ValueError, "Expected a new release"):
+            self.plan()
+
+    def test_release_parser_and_policy_review_each_other(self):
+        parser = "scripts/self_changelog.py"
+        verifier = "scripts/check_acceptance_coverage.py"
+        test = "scripts/test_check_acceptance_coverage.py"
+        for path in (parser, verifier, test):
+            self.write(path, "existing " + path)
+        self.base = self.commit()
+        for path in (parser, verifier):
+            self.write(path, "new " + path)
+            scope = self.plan()
+            self.assertEqual(scope["policy"], [path])
+            packet = local.packet("release", scope, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
+            for required in (parser, verifier, test):
+                self.assertIn("new " + required if required == path else "existing " + required, packet)
+            self.git("restore", "--worktree", "--source", self.base, ".")
+
+    def test_paired_release_uses_normal_review(self):
+        self.release_fixture()
+        for path, text in [("CHANGELOG.md", self.notes), ("changelog/de.md", self.translation)]:
+            self.write(path, text.replace("## 1.9.9", "## 1.10.0-beta.1\n\n### Fixed\n\n- Beta\n\n## 1.9.9"))
+        self.assertIn("pausing", self.plan()["suites"])
+
     def test_shipped_build_manifests_need_registration(self):
         manifests = ["App/project.yml", "App/Info.plist", "App/Package.resolved", "CLI/Package.swift",
                      "CLI/Package@swift-6.swift", "DuoUpdaterCore/Package@swift-6.2.swift",
@@ -1119,6 +1165,29 @@ cp Generated/name "$1/Acceptance"
                     rejected = run(**inputs)
                     self.assertNotEqual(rejected.returncode, 0)
                     self.assertIn("FAIL", rejected.stdout)
+
+            # Use the workflow's sparse lists, with no parser in the candidate
+            # checkout. The version and notes must be read from git objects.
+            self.write("scripts/self_changelog.py", Path(gate.__file__).with_name("self_changelog.py").read_text())
+            self.release_fixture()
+            base, head = self.base, self.commit()
+            changed = self.git("diff", "--name-only", base, head).splitlines()
+            patterns = re.findall(r"sparse-checkout: \|\n((?:            [^\n]+\n)+)", source)
+            self.assertEqual(len(patterns), 2)
+            for folder, commit, listing in zip(("baseline", "candidate"), (base, head), patterns):
+                checkout = str(work / folder)
+                self.git("-C", checkout, "checkout", "-q", "--detach", commit)
+                self.git("-C", checkout, "sparse-checkout", "set", "--no-cone", *listing.split())
+            self.assertFalse((work / "candidate/App/project.yml").exists())
+            data.update(changed_files=len(changed), head={"sha": head}, body="")
+            data["base"]["sha"] = base
+            env.update(BASE=base, HEAD_SHA=head, DATA=json.dumps(data), STATUS="",
+                       ROW="\n".join(json.dumps(dict(filename=path)) for path in changed))
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertIn("Validated release versions", result.stderr)
+            (work / "baseline/scripts/self_changelog.py").unlink()
+            self.assertNotEqual(run().returncode, 0)
 
     def test_introducing_pr_can_generate_review_without_tools_on_its_base(self):
         files = ["scripts/" + name for name in ("acceptance.py", "check_acceptance_coverage.py",

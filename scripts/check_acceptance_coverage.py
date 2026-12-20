@@ -178,9 +178,13 @@ def release_metadata(base, head, changed):
             raise ValueError("Expected a new release in " + path)
         prefix, history = previous[:first.start()], previous[first.start():]
         heading = prefix + "## " + version + "\n"
-        if not current.startswith(heading) or not current.endswith(history):
+        if not current.startswith(prefix) or not current.endswith(history):
             return False
+        if not current.startswith(heading):
+            raise ValueError("Release heading does not match the project in " + path)
         body = current[len(heading):-len(history)]
+        if any(v.startswith(version + "-beta.") for v in parser["SOURCE"].findall(body)):
+            return False  # Paired stable/beta preparation needs normal review.
         if not body.endswith("\n") or parser["SOURCE"].search(body):
             raise ValueError("Expected one new release in " + path)
         groups = parser["check_notes"](body.strip(), translated=path != ENGLISH)

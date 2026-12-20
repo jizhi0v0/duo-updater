@@ -510,6 +510,26 @@ class Commands(unittest.TestCase):
         self.assertIn("Follow-up round 2 of 3", received[1])
         self.assertIn("missing resume assertion", received[1])
         self.assertEqual(self.status[0]["state"], "success")
+        # After 2 failed owner reviews plus unrelated failures (foreign owner / other PR), the 3rd legitimate review still succeeds.
+        self.status.clear()
+        self.post(self.pr, self.head, "review", "failure", "Incomplete review")
+        self.post(self.pr, self.head, "review", "failure", "Incomplete review")
+        self.status.insert(0, dict(context=gate.context(self.pr, "review"), id=901,
+                                   state="failure", owner=2, description="Foreign failure"))
+        self.status.insert(0, dict(context=gate.context(self.pr + 1, "review"), id=902,
+                                   state="failure", owner=1, description="Other PR failure"))
+        p3_ok = self.work / "r3-allowed-packet"
+        self.command("plan", "--round", "3", "--previous-verdict", str(saved), "--packet", str(p3_ok))
+        third_calls = []
+
+        def run_third(command, *, input, **kwargs):
+            third_calls.append(input)
+            command[command.index("--output-last-message") + 1].write_text(r2_verdict)
+
+        with patch.object(subprocess, "run", side_effect=run_third):
+            self.command("review", "--round", "3", "--previous-verdict", str(saved), "--packet", str(p3_ok))
+        self.assertEqual(len(third_calls), 1)
+        self.assertEqual(self.status[0]["state"], "success")
         # After 3 failed owner reviews on the same head, a 4th attempt (even with --round 3) is refused before Codex.
         self.status.clear()
         for _ in range(local.MAX_REVIEW_ROUNDS):

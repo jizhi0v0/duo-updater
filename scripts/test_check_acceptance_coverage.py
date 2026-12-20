@@ -2012,18 +2012,24 @@ class FollowUpReviewRounds(unittest.TestCase):
         self.assertIn("Final follow-up round 3 of 3", p3)
         self.assertIn("block ONLY on unresolved prior gaps or regressions introduced by the latest fix", p3)
         self.assertIn("missing error path", p3)
-        # Also verify round 3 end-to-end through the real local.packet + CLI review command.
+        # Also verify cross-commit follow-up (rejection on head A -> fix commit head B) through real local.packet + CLI review.
+        head_a = p["head"]
+        self.write("App/Sources/Demo.swift", "v3\n")
+        p_b = self.plan()
+        head_b = p_b["head"]
+        self.assertNotEqual(head_a, head_b)
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            prev = work / "prev.review.json"
-            prev.write_text(json.dumps(dict(head=p["head"], approved=False, analysis="Missing error path",
+            prev = work / "prev-head-a.review.json"
+            prev.write_text(json.dumps(dict(head=head_a, approved=False, analysis="Missing error path",
                                             gaps=["missing error path"], notes=[], coverage=[])), encoding="utf-8")
             pkt = work / "r3.packet"
             data = dict(state="open", title="Demo", body="## Intent\nCheck demo.",
                         base=dict(ref="main", sha=self.base, repo={"owner": {"id": 1}}),
-                        head={"sha": p["head"]})
+                        head={"sha": head_b})
             seen = []
             statuses = []
+            published_heads = []
             native = subprocess.run
 
             def run_codex(command, **kwargs):
@@ -2031,12 +2037,13 @@ class FollowUpReviewRounds(unittest.TestCase):
                     return native(command, **kwargs)
                 seen.append(kwargs["input"])
                 command[command.index("--output-last-message") + 1].write_text(json.dumps(dict(
-                    head=p["head"], approved=True, analysis="Resolved.", gaps=[], notes=["Minor note"],
+                    head=head_b, approved=True, analysis="Resolved.", gaps=[], notes=["Minor note"],
                     coverage=[dict(case="demo/ok", observation="Checked"),
                               dict(case="@release/demo", observation="swiftc -O")],
                 )))
 
             def post(pr, head, stage, state, desc):
+                published_heads.append(head)
                 statuses.insert(0, dict(context=gate.context(pr, stage), id=len(statuses) + 1,
                                         state=state, owner=1, description=desc))
                 return statuses[0]["id"]
@@ -2058,8 +2065,12 @@ class FollowUpReviewRounds(unittest.TestCase):
             self.assertEqual(len(seen), 1)
             self.assertIn("Final follow-up round 3 of 3", seen[0])
             self.assertIn("missing error path", seen[0])
+            self.assertIn(head_b, seen[0])
             self.assertIn("report these in notes, NOT gaps, and do not reject for them", seen[0])
+            self.assertEqual(set(published_heads), {head_b})
             self.assertEqual(statuses[0]["state"], "success")
+            expected_plan = dict(p_b, **gate.revision(data))
+            self.assertEqual(statuses[0]["description"], gate.review_stamp(local.REPO, PR, expected_plan))
         with self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
             local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
                          review_round=4)

@@ -43,6 +43,16 @@ class VendorOutages(unittest.TestCase):
             result = gate.evidence(entries, [], self.now, lookup)
             self.assertEqual(list(result["reports"]), [self.key])
 
+    def test_malformed_issue_cannot_discard_another_report(self):
+        other = "vendor:other:stable"
+        entries = {self.key: self.entry, other: dict(self.entry, issueNumber=8)}
+        stub = dict(number=8, state="open", body=f"<!-- duo-verify-id: {other} -->\n")
+        for bad in [None, [], stub, dict(stub, labels=[None, {}]),
+                    dict(stub, labels=self.report["labels"], body=123)]:
+            with self.subTest(response=bad):
+                result = gate.evidence(entries, [], self.now, lambda n: self.report if n == 7 else bad)
+                self.assertEqual(list(result["reports"]), [self.key])
+
     def test_expiry_recovery_and_non_http_failures(self):
         for change in [dict(lastGoodAt="2026-12-15T00:00:00Z"), dict(lastGoodAt="2026-12-21T00:00:00Z"),
                        dict(lastGoodAt=None), dict(lastSignature="installURLUnresolved"),

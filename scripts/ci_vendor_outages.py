@@ -50,9 +50,12 @@ def evidence(entries, changed, now, lookup=issue):
         except (OSError, ValueError, subprocess.SubprocessError):
             print(f"Could not verify vendor issue #{number}. No exemption for this report.")
             continue
-        if (report.get("number") == number and report.get("state") == "open" and "pull_request" not in report
-                and "recipe-broken" in {label["name"] for label in report["labels"]}
-                and (report.get("body") or "").startswith(f"<!-- duo-verify-id: {key} -->\n")):
+        if (isinstance(report, dict) and type(report.get("number")) is int and report["number"] == number
+                and report.get("state") == "open" and "pull_request" not in report
+                and isinstance(report.get("labels"), list)
+                and any(isinstance(label, dict) and label.get("name") == "recipe-broken" for label in report["labels"])
+                and isinstance(report.get("body"), str)
+                and report["body"].startswith(f"<!-- duo-verify-id: {key} -->\n")):
             reports[key] = dict(issue=number, status=int(signature[-3:]), lastGood=good.timestamp())
     return dict(reports=reports, changedFamilies=sorted(families)) if reports else {}
 

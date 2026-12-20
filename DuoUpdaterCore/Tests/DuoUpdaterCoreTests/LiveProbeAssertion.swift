@@ -2,6 +2,32 @@ import Testing
 import Foundation
 @testable import DuoUpdaterCore
 
+/// CI reads the comparison base and checks the nightly issue immediately before
+/// the sweep. Match the probe that ran, including its architecture variant.
+struct TrackedVendorOutages: Decodable {
+    struct Report: Decodable {
+        let issue: Int
+        let status: Int
+        let lastGood: TimeInterval
+    }
+    let reports: [String: Report]
+    let changedFamilies: Set<String>
+
+    static func read(_ text: String?) -> Self? {
+        guard let text, !text.isEmpty else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: Data(text.utf8))
+    }
+
+    func issue(for id: String, failure: ProbeFailure?, now: Date = Date()) -> Int? {
+        guard case .httpStatus(let code)? = failure, (400..<500).contains(code), code != 429,
+              let report = reports[id], report.issue > 0, report.status == code,
+              (0..<(5 * 86400.0)).contains(now.timeIntervalSince1970 - report.lastGood),
+              let owner = AppRecipeIndex.all.first(where: { $0.probes.contains { $0.recipeID == id } }),
+              !changedFamilies.contains(owner.family) else { return nil }
+        return report.issue
+    }
+}
+
 /// Tolerate the network, not the recipe.
 ///
 /// The live channel tests used to read `if let v = try await source
@@ -15,6 +41,33 @@ import Foundation
 /// is skipped out loud; anything that means "the recipe can no longer read this
 /// page" fails, as does a probe that resolves nothing without saying why.
 enum LiveProbe {
+    private static let tracked = TrackedVendorOutages.read(
+        ProcessInfo.processInfo.environment["DUO_TRACKED_VENDOR_OUTAGES"])
+
+    static func recordTracked(
+        _ outcome: ProbeOutcome?, _ message: String, sourceLocation: SourceLocation = #_sourceLocation
+    ) -> Bool {
+        guard let outcome, let number = tracked?.issue(for: outcome.recipeID, failure: outcome.failure) else {
+            return false
+        }
+        let reason = "Tracked upstream outage: \(outcome.recipeID) #\(number)"
+        print("\(reason) — \(message)")
+        withKnownIssue(Comment(rawValue: reason)) {
+            Issue.record(Comment(rawValue: message), sourceLocation: sourceLocation)
+        }
+        return true
+    }
+
+    // The install sweep and Toolbox tests already retry. Give standalone
+    // live checks a second chance to verify a recovered feed as well.
+    private static func probe(_ app: InstalledApp, source: VendorProbeSource) async -> ProbeOutcome? {
+        let first = await source.probeDiagnostic(for: app)
+        if let first, tracked?.issue(for: first.recipeID, failure: first.failure) != nil {
+            return await source.probeDiagnostic(for: app)
+        }
+        return first
+    }
+
 
     /// Probe the app and check its version when the vendor offers a build.
     /// Network failures and explicitly dormant tracks are logged as skips.
@@ -33,7 +86,7 @@ enum LiveProbe {
         _ check: (String) -> Void,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async {
-        guard let outcome = await source.probeDiagnostic(for: app) else {
+        guard let outcome = await probe(app, source: source) else {
             if mustHaveRecipe {
                 let message = "\(label): no vendor recipe applies to "
                     + "\(app.bundleID ?? "?") on channel \(app.releaseChannel.rawValue)"
@@ -43,6 +96,9 @@ enum LiveProbe {
             return
         }
         if let failure = outcome.failure {
+            if recordTracked(outcome, "\(label): \(failure.kind) — \(failure.detail)", sourceLocation: sourceLocation) {
+                return
+            }
             switch failure.classification {
             case .infra:
                 // The vendor's server, not our pattern. Announced rather than
@@ -95,12 +151,15 @@ enum LiveProbe {
         _ label: String,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async -> RemoteVersion? {
-        guard let outcome = await source.probeDiagnostic(for: app) else {
+        guard let outcome = await probe(app, source: source) else {
             let message = "\(label): no vendor recipe applies to \(app.bundleID ?? "?")"
             Issue.record(Comment(rawValue: message), sourceLocation: sourceLocation)
             return nil
         }
         if let failure = outcome.failure {
+            if recordTracked(outcome, "\(label): \(failure.kind) — \(failure.detail)", sourceLocation: sourceLocation) {
+                return nil
+            }
             if failure.classification == .infra {
                 print("   ~ \(label): skipped, \(failure.kind) — \(failure.detail)")
             } else {

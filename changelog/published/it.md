@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.50] - 2026-12-20
+
+### Modificato
+
+- Le scansioni usano meno memoria. Le cronologie di rete e delle versioni più lunghe si caricano più rapidamente.
+
+### Corretto
+
+- Le impostazioni ora accettano cartelle contenenti solo strumenti da riga di comando.
+- Le build giornaliere di Blender per Apple Silicon vengono di nuovo rilevate.
+
+### Sicurezza
+
+- DuoUpdater verifica la firma e l’identificativo dell’app nel feed degli aggiornamenti e controlla i download prima di estrarli.
+
 ## [0.5.49] - 2026-12-18
 
 ### Aggiunto

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.50] - 2026-12-20
+
+### Cambiado
+
+- Los análisis usan menos memoria. Los historiales extensos de red y versiones se cargan más rápido.
+
+### Corregido
+
+- Ahora puedes añadir carpetas que solo contienen herramientas de línea de comandos en Ajustes.
+- Se vuelven a detectar las compilaciones diarias de Blender para Apple Silicon.
+
+### Seguridad
+
+- DuoUpdater comprueba la firma y el identificador de la app en la fuente de actualizaciones y verifica las descargas antes de descomprimirlas.
+
 ## [0.5.49] - 2026-12-18
 
 ### Añadido

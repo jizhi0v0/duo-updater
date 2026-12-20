@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.50] - 2026-12-20
+
+### Changed
+
+- Scans use less memory. Network and Release Log load faster with large histories.
+
+### Fixed
+
+- Settings now accepts folders containing only command-line tools.
+- Blender daily builds for Apple Silicon are detected again.
+
+### Security
+
+- DuoUpdater verifies the signature and app identifier of its update feed and checks downloads before unpacking them.
+
 ## [0.5.49] - 2026-12-18
 
 ### Added

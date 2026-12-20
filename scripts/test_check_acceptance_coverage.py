@@ -1919,6 +1919,10 @@ class Supervisor(unittest.TestCase):
             "App/Helper/HelperService.swift",
             "App/Shared/OwnTeamIdentifier.swift",
             "App/project.yml",
+            "CLI/Package.swift",
+            "DuoUpdaterCore/Package.resolved",
+            "DuoUpdaterCore/Package@swift-6.2.swift",
+            "LinuxCLI/Cargo.toml",
             "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/VendorInstaller.swift",
             "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/UpdatePolicy.swift",
             "App/Sources/PrivilegedHelperClient.swift",
@@ -1926,6 +1930,7 @@ class Supervisor(unittest.TestCase):
         ):
             with self.subTest(file=high_file):
                 self.assertEqual(local.review_effort(dict(base, files=[high_file])), "high")
+        self.assertEqual(local.review_effort(dict(base, policy=["scripts/acceptance.py"]), "medium"), "medium")
         with self.assertRaisesRegex(ValueError, "Unsupported review effort"):
             local.review_effort(base, "low")
 
@@ -1946,6 +1951,10 @@ class Supervisor(unittest.TestCase):
         # Non-owner override is rejected.
         with self.assertRaisesRegex(ValueError, "review"):
             gate.verify(self.plan, REPO, PR, 1, [run_end, run_start, dict(override, owner=2)], DATED + line)
+        # Reusing an owner override after intent, target, base or head changes is rejected.
+        for field, value in (("intent", "e" * 64), ("target", "release"), ("base", "1" * 40), ("head", "c" * 40)):
+            with self.subTest(changed=field), self.assertRaisesRegex(ValueError, "review"):
+                gate.verify(dict(self.plan, **{field: value}), REPO, PR, 1, [run_end, run_start, override], DATED + line)
         # Policy-only PR passes with owner override.
         policy_plan = dict(self.plan, files=[], suites={}, policy=["scripts/acceptance.py"])
         policy_override = dict(override, description=gate.override_stamp(REPO, PR, policy_plan))
@@ -1996,6 +2005,9 @@ class FollowUpReviewRounds(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
             local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
                          review_round=4)
+        with self.assertRaisesRegex(ValueError, "requires prior blocking gaps"):
+            local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
+                         review_round=3)
         with self.assertRaisesRegex(ValueError, "Round 1"):
             local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
                          review_round=1, prior_gaps=("x",))

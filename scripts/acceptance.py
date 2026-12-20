@@ -33,7 +33,7 @@ HIGH_RISK_PREFIXES = (
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/",
 )
-HIGH_RISK_FILES = {"App/Info.plist", "App/project.yml"}
+HIGH_RISK_FILES = gate.MANIFESTS | {"LinuxCLI/Cargo.toml", "LinuxCLI/Cargo.lock", "LinuxCLI/build.rs"}
 HIGH_RISK_MARKERS = (
     "helper", "install", "sign", "trust", "security", "keychain", "sparkle",
     "appcast", "privilege", "rollback", "backup", "sudo", "quitcoordinator",
@@ -81,7 +81,8 @@ def review_effort(plan, requested="auto"):
     if plan.get("policy") or "scan-folders" in plan.get("suites", {}):
         return "high"
     for path in plan.get("files", ()):
-        if path in HIGH_RISK_FILES or path.startswith(HIGH_RISK_PREFIXES):
+        if (path in HIGH_RISK_FILES or path.startswith(HIGH_RISK_PREFIXES)
+                or gate.VERSIONED_MANIFEST.fullmatch(path)):
             return "high"
         lower = Path(path).name.lower()
         if any(marker in lower for marker in HIGH_RISK_MARKERS):
@@ -123,6 +124,8 @@ def packet(goal, plan, base, head, *, review_round=1, prior_gaps=()):
         )
     if review_round == 1 and prior_gaps:
         raise ValueError("Round 1 review cannot accept prior gaps")
+    if review_round >= 2 and not prior_gaps:
+        raise ValueError(f"Follow-up round {review_round} requires prior blocking gaps")
     comparison = base.sha + "..." + head.sha
     # Include both sides of moves, even when the only change is the name.
     diff = head.raw("diff", "--no-ext-diff", "--no-textconv", "--no-renames", comparison).decode(errors="backslashreplace")
@@ -507,6 +510,8 @@ def main():
             if args.review_round == 1:
                 raise ValueError("--previous-verdict requires --round 2 or 3")
             prior_gaps = load_prior_gaps(args.previous_verdict)
+        elif args.review_round >= 2:
+            raise ValueError(f"Follow-up round {args.review_round} requires --previous-verdict")
     def render_packet():
         if args.review_round == 1 and not prior_gaps:
             return packet(gate.intent(data), plan, base, head)

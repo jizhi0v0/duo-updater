@@ -380,10 +380,20 @@ class Commands(unittest.TestCase):
             # Explicit override -> high on routine file
             self.scope["files"] = ["App/Sources/RemoteLinuxWorkbench.swift"]
             local.review(self.scope, "packet", self.work / "r3.json", effort="high")
+            # Explicit downward override -> medium on policy-only review
+            policy_scope = dict(self.scope, files=[], suites={}, policy=["scripts/acceptance.py"])
+            policy_answer = json.dumps(dict(
+                head=self.head, approved=True, analysis="Checked policy", gaps=[], notes=[],
+                coverage=[dict(case="@policy/" + name, observation="Verified " + name)
+                          for name in ("selection", "allow", "block", "freshness", "cleanup")],
+            ))
+            answer = policy_answer
+            local.review(policy_scope, "packet", self.work / "r4.json", effort="medium")
         self.assertEqual(recorded, [
             'model_reasoning_effort="medium"',
             'model_reasoning_effort="high"',
             'model_reasoning_effort="high"',
+            'model_reasoning_effort="medium"',
         ])
 
     def test_review_round_cap_and_follow_up_previous_verdict(self):
@@ -399,6 +409,20 @@ class Commands(unittest.TestCase):
         # Round 1 cannot accept --previous-verdict.
         with self.assertRaisesRegex(ValueError, "round 2 or 3"):
             self.command("plan", "--round", "1", "--previous-verdict", str(prev), "--packet", str(packet_path))
+        # Rounds 2 and 3 require --previous-verdict before creating a packet or calling Codex.
+        for follow_round in ("2", "3"):
+            with patch.object(subprocess, "run") as proc, self.assertRaisesRegex(ValueError, "--previous-verdict"):
+                self.command("plan", "--round", follow_round, "--packet", str(packet_path))
+            proc.assert_not_called()
+            self.assertFalse(packet_path.exists())
+        # Empty or non-string prior gaps are rejected before creating a packet or calling Codex.
+        for bad_gaps in ([], [""], [123], ["ok", 456]):
+            bad_prev = self.work / "bad-prev.review.json"
+            bad_prev.write_text(json.dumps(dict(head=self.head, approved=False, gaps=bad_gaps)), encoding="utf-8")
+            with patch.object(subprocess, "run") as proc, self.assertRaisesRegex(ValueError, "non-empty blocking gap"):
+                self.command("plan", "--round", "2", "--previous-verdict", str(bad_prev), "--packet", str(packet_path))
+            proc.assert_not_called()
+            self.assertFalse(packet_path.exists())
         # Round 2 forwards prior gaps to packet renderer.
         seen = {}
 
@@ -419,6 +443,12 @@ class Commands(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "prior failed review"):
             self.command("approve-override", "--verdict", str(verdict), "--reason", "Disputed nitpick after round 3")
         self.assertFalse(self.status)
+        # Cannot override when the latest failed review belongs to a different account.
+        self.status.insert(0, dict(context=gate.context(self.pr, "review"), id=99,
+                                   state="failure", owner=2, description="Incomplete review"))
+        with self.assertRaisesRegex(ValueError, "prior failed review"):
+            self.command("approve-override", "--verdict", str(verdict), "--reason", "Other owner failed")
+        self.assertEqual(len(self.status), 1)
         # Record a prior failed review attempt by owner.
         self.post(self.pr, self.head, "review", "failure", "Incomplete review")
         # Reject empty reason or mismatched head or approved verdict.
@@ -444,9 +474,9 @@ class Commands(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Expected one Mac and VM acceptance record"):
             gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED)
         record_path = self.work / "record"
-        record = dict(head=self.head, attempt=4,
-                      results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
-        with patch.object(local, "exercise", return_value=record):
+        with patch.object(local, "exercise", side_effect=lambda plan, vm, number: dict(
+                head=self.head, attempt=number,
+                results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})):
             self.command("run", "--vm", "guest", "--record", str(record_path))
         self.assertIn("verified", gate.verify(self.scope, local.REPO, self.pr, 1, self.status,
                                               DATED + record_path.read_text()))

@@ -132,8 +132,8 @@ def paths(rows, total):
 PROJECT = "App/project.yml"
 ENGLISH = "CHANGELOG.md"
 RELEASE_PAIR = re.compile(
-    r'^        MARKETING_VERSION: "((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"\n'
-    r'        CURRENT_PROJECT_VERSION: "([1-9][0-9]*)"$', re.M)
+    r'^        MARKETING_VERSION: "([^"\r\n]*)"\n'
+    r'        CURRENT_PROJECT_VERSION: "([^"\r\n]*)"$', re.M)
 
 
 def release_metadata(base, head, changed):
@@ -185,6 +185,14 @@ def release_metadata(base, head, changed):
     old, new = RELEASE_PAIR.findall(before), RELEASE_PAIR.findall(after)
     if len(old) != 2 or len(set(old)) != 1 or len(new) != 2 or len(set(new)) != 1:
         raise ValueError("App and helper must have matching release versions and builds")
+    # Compare both targets before routing synchronized beta builds to
+    # normal review. A single beta target is an inconsistent release.
+    stable_version = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
+    for number, counter in (old[0], new[0]):
+        if not re.fullmatch(stable_version + r"(?:-beta\.[1-9][0-9]*)?", number) or not re.fullmatch(r"[1-9][0-9]*", counter):
+            raise ValueError("Invalid release version or build")
+    if any("-beta." in number for number, _ in (old[0], new[0])):
+        return False
     version, build = new[0]
     if (tuple(map(int, version.split("."))) <= tuple(map(int, old[0][0].split(".")))
             or int(build) <= int(old[0][1])):

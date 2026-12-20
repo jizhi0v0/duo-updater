@@ -189,6 +189,17 @@ class Coverage(unittest.TestCase):
             with self.subTest(notes=notes), self.assertRaises(ValueError):
                 self.plan()
 
+    def test_stable_and_beta_targets_cannot_be_mixed(self):
+        self.release_fixture()
+        for app, helper in [("1.10.0", "1.10.0-beta.1"), ("1.10.0-beta.1", "1.10.0")]:
+            self.write("App/project.yml", self.project(helper, 41).replace(helper, app, 1))
+            with self.subTest(app=app), self.assertRaisesRegex(ValueError, "matching"):
+                self.plan()
+        for version, build in [("1.10.0-beta.0", 41), ("1.10.0", "0"), ("invalid", 41)]:
+            self.write("App/project.yml", self.project(version, build))
+            with self.subTest(version=version, build=build), self.assertRaisesRegex(ValueError, "Invalid"):
+                self.plan()
+
     def test_only_translations_may_use_localized_categories(self):
         self.release_fixture()
         self.write("CHANGELOG.md", self.notes.replace("### Changed", "### Geändert"))

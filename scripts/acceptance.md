@@ -120,13 +120,31 @@ The local supervisor derives the review checklist from the committed
 plan. It requires one specific observation per registered case and one
 Release build trace for each general suite. For policy changes it also
 requires a separate assessment of selection, correct approval, refusal,
-freshness and cleanup. A reviewer must identify the relevant success and
-failure fixtures or explain which outcomes stay unchanged. Any changed
-behavior left uncovered still blocks approval. Cases with equivalent
-outcomes can share a fixture.
+freshness and cleanup. Reasoning effort defaults to `medium` for routine
+product suites and escalates automatically to `high` for policy, scan-folder,
+privileged-helper, signing, install and manifest changes (`--effort` can
+override between `medium` and `high`). Only concrete blocking defects belong
+in `gaps`; speculative corner cases, equivalent variants and optional notes go
+in non-blocking `notes` and do not block approval.
+
+Automatic review is capped at 3 rounds. For follow-up rounds after a
+rejection, pass `--round 2` (or `--round 3`) and `--previous-verdict` to both
+`plan` and `review` so the follow-up focuses on the prior blocking gaps and
+regressions without widening scope (`scripts/acceptance.py` rejects `--round`
+above 3 and refuses more than 3 failed owner attempts on the same head; callers
+advance `--round` across fix commits). After round 3, stop automatic iteration
+and escalate to the repository owner. When an owner inspects a rejected
+verdict on the current head and determines that only disputed or non-blocking
+items remain, they may record an explicit override bound to the exact plan
+digest; product suites still require full Mac and VM execution records.
 
 ```sh
 python3 "$runner" review --pr "$PR" --packet "$work/input"
+# Follow-up after addressing round-1 blocking gaps (max 3 rounds):
+python3 "$runner" plan --pr "$PR" --round 2 --previous-verdict "$work/input.<attempt>.review.json" --packet "$work/input-r2"
+python3 "$runner" review --pr "$PR" --round 2 --previous-verdict "$work/input.<attempt>.review.json" --packet "$work/input-r2"
+# Owner-only escape hatch after inspecting a rejected verdict on this head:
+python3 "$runner" approve-override --pr "$PR" --verdict "$work/input.<attempt>.review.json" --reason "<why>"
 python3 "$runner" run --pr "$PR" --vm "$VM" --record "$work/record"
 ```
 
@@ -184,8 +202,10 @@ head, intent, scope review, attempt, archive digests and the results on each
 machine. An owner's commit status commits to the exact result digest after
 the local runner finishes. No signing credential or review transcript goes
 to Actions. The existing written, risk and build checks still apply.
-Changes outside the covered paths, including pure nightly data, need no
-additional acceptance record. A general suite's top-level `README.md` is
+Changes outside the covered paths, including pure nightly data and pure
+stable release preparation (synchronized app and helper version/build bumps
+plus matching localized changelog entries), need no additional acceptance
+record. A general suite's top-level `README.md` is
 documentation. Files inside its fixture directories trigger the suite.
 The scan-folder pilot still checks every change in its own directory.
 For an automated product edit, add the intent and mapping, then use the same

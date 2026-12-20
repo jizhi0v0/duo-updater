@@ -1171,7 +1171,7 @@ cp Generated/name "$1/Acceptance"
             expected = pilot_cases + extra
             self.assertCountEqual(local.review_items(plan), expected)
             rows = [dict(case=k, observation="Observed " + k) for k in expected]
-            verdict = dict(approved=True, analysis="Checked all cases", head=plan["head"], gaps=[], coverage=rows)
+            verdict = dict(approved=True, analysis="Checked all cases", head=plan["head"], gaps=[], notes=[], coverage=rows)
             local.assess(plan, verdict)
             for i, name in enumerate(expected):
                 with self.subTest(extra=extra, omitted=name), self.assertRaisesRegex(ValueError, "account"):
@@ -1365,7 +1365,7 @@ cp Generated/name "$1/Acceptance"
             self.assertIn("Check new files.", kwargs["input"])
             result = command[command.index("--output-last-message") + 1]
             result.write_text(json.dumps(dict(head=head, approved=approved, analysis="Reviewed protocol.",
-                                              gaps=[] if approved else ["missing path"],
+                                              gaps=[] if approved else ["missing path"], notes=[],
                                               coverage=[dict(case="@policy/" + name, observation="checked " + name)
                                                         for name in ("selection", "allow", "block", "freshness", "cleanup")])))
 
@@ -1792,16 +1792,19 @@ class Supervisor(unittest.TestCase):
                          base={"ref": "main", "sha": "0" * 40})
         self.plan = dict(**gate.revision(self.data), suites={"pausing": ["pause", "resume"]},
                          added=["pausing/pause"], files=[NEW], policy=[])
-        self.verdict = dict(head=self.plan["head"], approved=True, analysis="behaviors covered", gaps=[],
+        self.verdict = dict(head=self.plan["head"], approved=True, analysis="behaviors covered", gaps=[], notes=[],
                             coverage=[dict(case="pausing/" + name, observation="checked " + name)
                                       for name in ("pause", "resume")])
         self.verdict["coverage"].append(dict(case="@release/pausing", observation="swiftc -O in build.sh"))
 
     def test_fresh_verdict_must_explain_every_case(self):
         local.assess(self.plan, self.verdict)
+        # Non-blocking notes do not fail approval.
+        local.assess(self.plan, dict(self.verdict, notes=["Consider also checking empty input"]))
         rows = self.verdict["coverage"]
         for changes in [dict(head="c" * 40), dict(approved=False), dict(analysis=""),
-                        dict(gaps=["missing button test"]), dict(coverage=[]),
+                        dict(gaps=["missing button test"]), dict(notes="not a list"), dict(notes=[123]),
+                        dict(coverage=[]),
                         dict(coverage=rows[:-1]), dict(coverage=rows[:1] * len(rows)),
                         dict(coverage=[rows[0], dict(rows[1], observation="  "), rows[2]]),
                         dict(coverage=[*rows[:-1], dict(rows[-1], observation=" ")]),
@@ -1905,6 +1908,180 @@ class Supervisor(unittest.TestCase):
                         return "complete"
                     local.attempt(PR, self.plan, "run", None, finish)
                 self.assertEqual([call.args[3] for call in publish.call_args_list], ["pending"])
+
+    def test_review_effort_tiers_by_risk(self):
+        base = dict(self.plan, policy=[], suites={"ui": ["row"]}, files=["App/Sources/RemoteLinuxWorkbench.swift"])
+        self.assertEqual(local.review_effort(base), "medium")
+        self.assertEqual(local.review_effort(dict(base, files=["App/Sources/DesignView.swift"])), "medium")
+        self.assertEqual(local.review_effort(base, "high"), "high")
+        self.assertEqual(local.review_effort(dict(base, policy=["scripts/acceptance.py"])), "high")
+        self.assertEqual(local.review_effort(dict(base, suites={"scan-folders": ["add-folder"]})), "high")
+        for high_file in (
+            "App/Helper/HelperService.swift",
+            "App/Shared/OwnTeamIdentifier.swift",
+            "App/Sources/Signing/Verifier.swift",
+            "App/project.yml",
+            "CLI/Package.swift",
+            "DuoUpdaterCore/Package.resolved",
+            "DuoUpdaterCore/Package@swift-6.2.swift",
+            "LinuxCLI/Cargo.toml",
+            "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/VendorInstaller.swift",
+            "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/UpdatePolicy.swift",
+            "App/Sources/PrivilegedHelperClient.swift",
+            "App/Sources/BrewSudoPasswordPanel.swift",
+        ):
+            with self.subTest(file=high_file):
+                self.assertEqual(local.review_effort(dict(base, files=[high_file])), "high")
+        self.assertEqual(local.review_effort(dict(base, policy=["scripts/acceptance.py"]), "medium"), "medium")
+        with self.assertRaisesRegex(ValueError, "Unsupported review effort"):
+            local.review_effort(base, "low")
+
+    def test_owner_override_stamp_respects_owner_plan_and_machine_evidence(self):
+        expected_override = "Owner-approved " + gate.digest([REPO, PR, self.plan])
+        self.assertEqual(gate.override_stamp(REPO, PR, self.plan), expected_override)
+        self.assertNotEqual(expected_override, gate.review_stamp(REPO, PR, self.plan))
+        override = dict(context=gate.context(PR, "review"), id=10, state="success", owner=1,
+                        description=expected_override)
+        run_start = dict(context=gate.context(PR, "run"), id=20, state="pending", owner=1)
+        evidence = dict(head=self.plan["head"], attempt=20,
+                        results={"pausing": {"artifact": "b" * 64, "mac": ["pause", "resume"], "vm": ["pause", "resume"]}})
+        run_end = dict(run_start, id=21, state="success",
+                       description=gate.acceptance_stamp(REPO, PR, self.plan, evidence))
+        line = gate.PREFIX + gate.json_text(evidence) + " -->"
+        # Valid owner override + Mac/VM run passes.
+        self.assertIn("2 scenarios each", gate.verify(self.plan, REPO, PR, 1, [run_end, run_start, override], DATED + line))
+        # Owner override cannot skip Mac/VM evidence on product suites.
+        with self.assertRaisesRegex(ValueError, "Expected one Mac and VM acceptance record"):
+            gate.verify(self.plan, REPO, PR, 1, [override], DATED)
+        # Non-owner override is rejected.
+        with self.assertRaisesRegex(ValueError, "review"):
+            gate.verify(self.plan, REPO, PR, 1, [run_end, run_start, dict(override, owner=2)], DATED + line)
+        # Reusing an owner override after intent, target, base or head changes is rejected.
+        for field, value in (("intent", "e" * 64), ("target", "release"), ("base", "1" * 40), ("head", "c" * 40)):
+            with self.subTest(changed=field), self.assertRaisesRegex(ValueError, "review"):
+                gate.verify(dict(self.plan, **{field: value}), REPO, PR, 1, [run_end, run_start, override], DATED + line)
+        # Policy-only PR passes with owner override.
+        policy_plan = dict(self.plan, files=[], suites={}, policy=["scripts/acceptance.py"])
+        policy_override = dict(override, description=gate.override_stamp(REPO, PR, policy_plan))
+        self.assertIn("Scope reviewed", gate.verify(policy_plan, REPO, PR, 1, [policy_override], ""))
+
+
+class FollowUpReviewRounds(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root = Path(d.name)
+        self.git("init", "-q")
+        self.write("App/Sources/Demo.swift", "v1\n")
+        self.write("scripts/acceptance/demo/TEST_MAPPING", json.dumps({"paths": ["App/Sources/Demo.swift"], "presubmit": ["ok"]}))
+        self.write("scripts/acceptance/demo/build.sh", "swiftc -O")
+        self.base = self.commit()
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+             "-c", "commit.gpgsign=false", "-C", self.root, *args], text=True).strip()
+
+    def write(self, path, text):
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-qm", "fixture")
+        return self.git("rev-parse", "HEAD")
+
+    def plan(self):
+        head = self.commit()
+        changed = self.git("diff", "--name-only", "--no-renames", self.base, head).splitlines()
+        return gate.plan(gate.Tree(self.root, self.base), gate.Tree(self.root, head), changed)
+
+    def test_follow_up_packet_locks_scope_and_enforces_three_round_cap(self):
+        self.write("App/Sources/Demo.swift", "v2\n")
+        p = self.plan()
+        p1 = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
+        self.assertIn("report these in notes, NOT gaps, and do not reject for them", p1)
+        self.assertIn("set approved to true iff gaps is empty", p1)
+        p2 = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
+                          review_round=2, prior_gaps=("missing error path",))
+        self.assertIn("Follow-up round 2 of 3", p2)
+        self.assertIn("verify that the prior blocking gaps are resolved and check for regressions", p2)
+        self.assertIn("instead of widening scope", p2)
+        self.assertIn("missing error path", p2)
+        p3 = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
+                          review_round=3, prior_gaps=("missing error path",))
+        self.assertIn("Final follow-up round 3 of 3", p3)
+        self.assertIn("block ONLY on unresolved prior gaps or regressions introduced by the latest fix", p3)
+        self.assertIn("missing error path", p3)
+        # Also verify cross-commit follow-up (rejection on head A -> fix commit head B) through real local.packet + CLI review.
+        head_a = p["head"]
+        self.write("App/Sources/Demo.swift", "v3\n")
+        p_b = self.plan()
+        head_b = p_b["head"]
+        self.assertNotEqual(head_a, head_b)
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            prev = work / "prev-head-a.review.json"
+            prev.write_text(json.dumps(dict(head=head_a, approved=False, analysis="Missing error path",
+                                            gaps=["missing error path"], notes=[], coverage=[])), encoding="utf-8")
+            pkt = work / "r3.packet"
+            data = dict(state="open", title="Demo", body="## Intent\nCheck demo.",
+                        base=dict(ref="main", sha=self.base, repo={"owner": {"id": 1}}),
+                        head={"sha": head_b})
+            seen = []
+            statuses = []
+            published_heads = []
+            native = subprocess.run
+
+            def run_codex(command, **kwargs):
+                if command[0] != "codex":
+                    return native(command, **kwargs)
+                seen.append(kwargs["input"])
+                command[command.index("--output-last-message") + 1].write_text(json.dumps(dict(
+                    head=head_b, approved=True, analysis="Resolved.", gaps=[], notes=["Minor note"],
+                    coverage=[dict(case="demo/ok", observation="Checked"),
+                              dict(case="@release/demo", observation="swiftc -O")],
+                )))
+
+            def post(pr, head, stage, state, desc):
+                published_heads.append(head)
+                statuses.insert(0, dict(context=gate.context(pr, stage), id=len(statuses) + 1,
+                                        state=state, owner=1, description=desc))
+                return statuses[0]["id"]
+
+            with patch.object(local, "ROOT", self.root), patch.object(local, "GIT", ["git", "-C", self.root]), \
+                    patch.object(local, "require_protocol"), \
+                    patch.object(gate, "request", return_value=(data, ["App/Sources/Demo.swift"])), \
+                    patch.object(gate, "statuses", side_effect=lambda *_: statuses), \
+                    patch.object(gate, "gh", side_effect=lambda path, *_: "1" if path == "user" else json.dumps(data)), \
+                    patch.object(local, "output", return_value=""), \
+                    patch.object(local, "publish", side_effect=post), \
+                    patch.object(subprocess, "run", side_effect=run_codex), patch("builtins.print"):
+                with patch("sys.argv", ["acceptance", "plan", "--pr", str(PR), "--round", "3",
+                                        "--previous-verdict", str(prev), "--packet", str(pkt)]):
+                    local.main()
+                with patch("sys.argv", ["acceptance", "review", "--pr", str(PR), "--round", "3",
+                                        "--previous-verdict", str(prev), "--packet", str(pkt)]):
+                    local.main()
+            self.assertEqual(len(seen), 1)
+            self.assertIn("Final follow-up round 3 of 3", seen[0])
+            self.assertIn("missing error path", seen[0])
+            self.assertIn(head_b, seen[0])
+            self.assertIn("report these in notes, NOT gaps, and do not reject for them", seen[0])
+            self.assertEqual(set(published_heads), {head_b})
+            self.assertEqual(statuses[0]["state"], "success")
+            expected_plan = dict(p_b, **gate.revision(data))
+            self.assertEqual(statuses[0]["description"], gate.review_stamp(local.REPO, PR, expected_plan))
+        with self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+            local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
+                         review_round=4)
+        with self.assertRaisesRegex(ValueError, "requires prior blocking gaps"):
+            local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
+                         review_round=3)
+        with self.assertRaisesRegex(ValueError, "Round 1"):
+            local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
+                         review_round=1, prior_gaps=("x",))
 
 
 if __name__ == "__main__":

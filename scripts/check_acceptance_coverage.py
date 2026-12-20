@@ -351,6 +351,15 @@ def review_stamp(repo, pr, plan):
     return "Reviewed " + digest([repo, pr, plan])
 
 
+def override_stamp(repo, pr, plan):
+    return "Owner-approved " + digest([repo, pr, plan])
+
+
+def review_accepted(record, owner, repo, pr, plan):
+    return bool(owner and record and record["owner"] == owner and record["state"] == "success"
+                and record["description"] in {review_stamp(repo, pr, plan), override_stamp(repo, pr, plan)})
+
+
 def acceptance_stamp(repo, pr, plan, evidence):
     return "Passed " + digest([repo, pr, plan, evidence])
 
@@ -390,8 +399,7 @@ def verify(plan, repo, pr, owner, records, body):
     if plan is None:
         return "No additional acceptance records required"
     review = latest(records, pr, "review")
-    if not (owner and review and review["owner"] == owner and review["state"] == "success"
-            and review["description"] == review_stamp(repo, pr, plan)):
+    if not review_accepted(review, owner, repo, pr, plan):
         raise ValueError("Missing current independent acceptance review for " + digest(plan))
     general = expected(plan)
     line = None

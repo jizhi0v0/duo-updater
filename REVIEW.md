@@ -8,6 +8,20 @@ Read by Codex code review through the root `AGENTS.md`, and by other AI reviewer
 - Style, naming, optional refactors and problems that predate the change are not blocking. Don't report them.
 - A claim about something outside the repository (a vendor endpoint's response, a third-party tool's default, OS behavior) that can't be checked from the code is **unverified**, not wrong. List it as unverified.
 
+## Follow-up reviews
+
+Use the PR's stated intent, affected production behavior and required checks
+to decide what blocks this PR. Only report a blocker when a concrete supported
+input fails or a required check is missing or weakened. Put speculative corner
+cases outside the PR intent, equivalent test variants and optional improvements
+in non-blocking notes (`notes` in `scripts/acceptance.py`), never as blocking
+`gaps`.
+
+On round 2, verify fixes, regressions and missing required evidence without
+opening unrelated scope. On round 3, check only unresolved blockers and
+regressions introduced by the latest fix. Stop automatic iteration after round
+3 and hand any remaining disagreement to the repository owner.
+
 ## Checks by changed behavior
 
 Use these examples selectively. For each finding, show the triggering input,
@@ -78,14 +92,17 @@ both the counterexample and the behavior that must keep working.
 
 ## Acceptance scope
 
-For [mapped behavior](scripts/acceptance.md), derive the required outcomes
-from the PR's intent and production changes before reading its plan. Identify
-the closest working path, a counterexample, and any cleanup, refresh or
-persistence obligations. For each outcome, find a real assertion in the
-drivers. Report a missing behavior or an assertion that still reports
-success when the behavior is absent. If no new scenario is needed, say
-which existing observation catches a regression. Never accept a duplicate
-count or the PR author's summary in place of the machine records.
+For [mapped behavior](scripts/acceptance.md), verify that the registered
+scenarios and assertions cover the changed user behaviors required by the PR's
+intent and diff. Check that each required observation maps to a real assertion
+in the suite (not a weakened check, substitute implementation, external helper,
+Debug build, or digest-only binary check). Report only concrete blocking
+coverage gaps in `gaps`; put speculative edge cases, equivalent variants of an
+already-exercised outcome, style ideas and pre-existing issues in `notes`.
+Pure stable release preparation (synchronized app/helper version-build bump
+plus matching localized changelog entries) uses the deterministic verifier
+without unrelated machine suites. Never accept a duplicate count or the PR
+author's summary in place of the machine records.
 
 ## Records in the PR description
 

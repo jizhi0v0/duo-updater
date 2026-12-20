@@ -34,7 +34,7 @@ class Commands(unittest.TestCase):
         self.unreachable = False
         self.authenticated = "1"
         self.dirty = ""
-        self.render = lambda goal, *_: goal + "\nDiff and assertions"
+        self.render = lambda goal, *_, **__: goal + "\nDiff and assertions"
 
     def post(self, pr, head, stage, state, description):
         self.assertEqual((pr, head), (self.pr, self.head))
@@ -45,7 +45,7 @@ class Commands(unittest.TestCase):
                                    state=state, owner=1, description=description))
         return num
 
-    def command(self, *args):
+    def command(self, *args, on_print=None):
         def api(path, *opts):
             if path == "user":
                 return self.authenticated
@@ -57,7 +57,8 @@ class Commands(unittest.TestCase):
                 raise OSError("unreachable")
             return self.status
 
-        with patch("sys.argv", ["acceptance", *args, "--pr", str(self.pr)]), patch("builtins.print"), \
+        with patch("sys.argv", ["acceptance", *args, "--pr", str(self.pr)]), \
+                patch("builtins.print", side_effect=on_print), \
                 patch.object(gate, "Tree", return_value=Mock(sha=self.head)), \
                 patch.object(gate, "request", return_value=(self.data, ["App/Sources/Test.swift"])), \
                 patch.object(local, "require_protocol"), \
@@ -97,6 +98,9 @@ class Commands(unittest.TestCase):
             self.assertIn("--ephemeral", command)
             self.assertEqual(command[command.index("--sandbox") + 1], "read-only")
             self.assertEqual(input.encode(), original)
+            schema_data = json.loads(command[command.index("--output-schema") + 1].read_text(encoding="utf-8"))
+            self.assertIn("notes", schema_data["required"])
+            self.assertEqual(schema_data["properties"]["notes"], {"type": "array", "items": {"type": "string"}})
             output = command[command.index("--output-last-message") + 1]
             self.assertEqual(output.parent, cwd)
             output.write_text(answer)
@@ -112,7 +116,7 @@ class Commands(unittest.TestCase):
             with self.assertRaises(json.JSONDecodeError):
                 self.command("review", "--packet", str(path))
             self.assertEqual(self.status[0]["state"], "failure")
-            answer = json.dumps(dict(head=self.head, approved=True, analysis="Check a visible row.", gaps=[],
+            answer = json.dumps(dict(head=self.head, approved=True, analysis="Check a visible row.", gaps=[], notes=[],
                                      coverage=[dict(case="folders/add", observation="Row appears after add."),
                                                dict(case="@release/folders", observation="Build uses swiftc -O.")]))
             self.command("review", "--packet", str(path))
@@ -122,7 +126,7 @@ class Commands(unittest.TestCase):
 
     def test_verdict_writes_are_exclusive_and_failed_writes_are_retryable(self):
         destination = self.work / "verdict.json"
-        answer = json.dumps(dict(head=self.head, approved=True, analysis="Visible row", gaps=[],
+        answer = json.dumps(dict(head=self.head, approved=True, analysis="Visible row", gaps=[], notes=[],
                                  coverage=[dict(case="folders/add", observation="New row"),
                                            dict(case="@release/folders", observation="Build uses swiftc -O.")]))
 
@@ -358,6 +362,236 @@ class Commands(unittest.TestCase):
         self.assertEqual(path.read_text(), gate.PREFIX + gate.json_text(record) + " -->\n")
         with self.assertRaisesRegex(ValueError, "Unconfirmed"):
             gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED + path.read_text())
+
+    def test_review_effort_defaults_to_medium_and_escalates_on_high_risk(self):
+        recorded = []
+        answer = json.dumps(dict(head=self.head, approved=True, analysis="Checked", gaps=[],
+                                 notes=["Optional extra variant"],
+                                 coverage=[dict(case="folders/add", observation="Row appears"),
+                                           dict(case="@release/folders", observation="swiftc -O")]))
+
+        def reviewer(command, **kwargs):
+            recorded.append(command[command.index("-c") + 1])
+            command[command.index("--output-last-message") + 1].write_text(answer)
+
+        with patch.object(subprocess, "run", side_effect=reviewer):
+            # Routine UI file -> medium
+            self.scope["files"] = ["App/Sources/RemoteLinuxWorkbench.swift"]
+            local.review(self.scope, "packet", self.work / "r1.json")
+            # High-risk helper file -> high
+            self.scope["files"] = ["App/Helper/HelperService.swift"]
+            local.review(self.scope, "packet", self.work / "r2.json")
+            # Explicit override -> high on routine file
+            self.scope["files"] = ["App/Sources/RemoteLinuxWorkbench.swift"]
+            local.review(self.scope, "packet", self.work / "r3.json", effort="high")
+            # Explicit downward override -> medium on policy-only review
+            policy_scope = dict(self.scope, files=[], suites={}, policy=["scripts/acceptance.py"])
+            policy_answer = json.dumps(dict(
+                head=self.head, approved=True, analysis="Checked policy", gaps=[], notes=[],
+                coverage=[dict(case="@policy/" + name, observation="Verified " + name)
+                          for name in ("selection", "allow", "block", "freshness", "cleanup")],
+            ))
+            answer = policy_answer
+            local.review(policy_scope, "packet", self.work / "r4.json", effort="medium")
+        self.assertEqual(recorded, [
+            'model_reasoning_effort="medium"',
+            'model_reasoning_effort="high"',
+            'model_reasoning_effort="high"',
+            'model_reasoning_effort="medium"',
+        ])
+        # Exercise --effort through the CLI command boundary (upward and downward).
+        cli_efforts = []
+        packet_path = self.work / "effort-packet"
+        self.scope["files"] = ["App/Sources/RemoteLinuxWorkbench.swift"]
+        self.command("plan", "--packet", str(packet_path))
+
+        def cli_reviewer(command, **kwargs):
+            cli_efforts.append(command[command.index("-c") + 1])
+            command[command.index("--output-last-message") + 1].write_text(cli_answer)
+
+        cli_answer = json.dumps(dict(head=self.head, approved=True, analysis="Checked", gaps=[],
+                                     notes=["Non-blocking note"],
+                                     coverage=[dict(case="folders/add", observation="Row appears"),
+                                               dict(case="@release/folders", observation="swiftc -O")]))
+        printed = []
+        with patch.object(subprocess, "run", side_effect=cli_reviewer):
+            self.command("review", "--effort", "high", "--packet", str(packet_path),
+                         on_print=lambda *a, **k: printed.append(" ".join(map(str, a))))
+        self.assertTrue(any("Non-blocking review notes:" in line and "Non-blocking note" in line for line in printed))
+        self.status.clear()
+        self.scope = dict(self.scope, files=[], suites={}, policy=["scripts/acceptance.py"])
+        policy_packet = self.work / "policy-effort-packet"
+        self.command("plan", "--packet", str(policy_packet))
+        cli_answer = json.dumps(dict(head=self.head, approved=True, analysis="Policy checked", gaps=[], notes=[],
+                                     coverage=[dict(case="@policy/" + name, observation="Verified " + name)
+                                               for name in ("selection", "allow", "block", "freshness", "cleanup")]))
+        with patch.object(subprocess, "run", side_effect=cli_reviewer):
+            self.command("review", "--effort", "medium", "--packet", str(policy_packet))
+        self.assertEqual(cli_efforts, ['model_reasoning_effort="high"', 'model_reasoning_effort="medium"'])
+
+    def test_review_round_cap_and_follow_up_previous_verdict(self):
+        packet_path = self.work / "input-r2"
+        prev = self.work / "prev.review.json"
+        prev.write_text(json.dumps(dict(head=self.head, approved=False, analysis="Missing case",
+                                        gaps=["missing resume assertion"], notes=[], coverage=[])), encoding="utf-8")
+        # Round 4 is rejected before touching GitHub statuses or Codex.
+        with patch.object(subprocess, "run") as proc, self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+            self.command("review", "--round", "4", "--packet", str(packet_path))
+        proc.assert_not_called()
+        self.assertFalse(self.status)
+        # Round 1 cannot accept --previous-verdict.
+        with self.assertRaisesRegex(ValueError, "round 2 or 3"):
+            self.command("plan", "--round", "1", "--previous-verdict", str(prev), "--packet", str(packet_path))
+        # Rounds 2 and 3 require --previous-verdict before creating a packet or calling Codex.
+        for follow_round in ("2", "3"):
+            with patch.object(subprocess, "run") as proc, self.assertRaisesRegex(ValueError, "--previous-verdict"):
+                self.command("plan", "--round", follow_round, "--packet", str(packet_path))
+            proc.assert_not_called()
+            self.assertFalse(packet_path.exists())
+        # Empty, non-string, or non-rejected prior verdicts are rejected before creating a packet or calling Codex.
+        for payload, pattern in (
+            (dict(head=self.head, approved=False, gaps=[]), "non-empty blocking gap"),
+            (dict(head=self.head, approved=False, gaps=[""]), "non-empty blocking gap"),
+            (dict(head=self.head, approved=False, gaps=[123]), "non-empty blocking gap"),
+            (dict(head=self.head, approved=False, gaps=["ok", 456]), "non-empty blocking gap"),
+            (dict(gaps=["missing resume assertion"]), "rejected review JSON"),
+            (dict(head=self.head, approved=True, gaps=["missing resume assertion"]), "rejected review JSON"),
+        ):
+            bad_prev = self.work / "bad-prev.review.json"
+            bad_prev.write_text(json.dumps(payload), encoding="utf-8")
+            with patch.object(subprocess, "run") as proc, self.assertRaisesRegex(ValueError, pattern):
+                self.command("plan", "--round", "2", "--previous-verdict", str(bad_prev), "--packet", str(packet_path))
+            proc.assert_not_called()
+            self.assertFalse(packet_path.exists())
+        # Round 2 forwards prior gaps to packet renderer.
+        seen = {}
+
+        def capture(goal, *_, review_round=1, prior_gaps=()):
+            seen["round"] = review_round
+            seen["gaps"] = prior_gaps
+            return goal + "\nround=" + str(review_round)
+
+        self.render = capture
+        self.command("plan", "--round", "2", "--previous-verdict", str(prev), "--packet", str(packet_path))
+        self.assertEqual(seen, {"round": 2, "gaps": ("missing resume assertion",)})
+        # End-to-end round-1 rejection -> saved verdict -> round-2 review command with narrowed packet and mismatch refusal.
+        self.render = lambda goal, *_, review_round=1, prior_gaps=(): (
+            f"{goal}\nFollow-up round {review_round} of 3\nPrior blocking gaps: {gate.json_text(list(prior_gaps))}"
+        )
+        p1 = self.work / "r1-packet"
+        self.command("plan", "--packet", str(p1))
+        r1_verdict = json.dumps(dict(head=self.head, approved=False, analysis="Missing case",
+                                     gaps=["missing resume assertion"], notes=[], coverage=[]))
+        r2_verdict = json.dumps(dict(head=self.head, approved=True, analysis="Fixed", gaps=[],
+                                     notes=["Optional extra check"],
+                                     coverage=[dict(case="folders/add", observation="Row appears"),
+                                               dict(case="@release/folders", observation="swiftc -O")]))
+        received = []
+
+        def run_codex(command, *, input, **kwargs):
+            received.append(input)
+            command[command.index("--output-last-message") + 1].write_text(r1_verdict if len(received) == 1 else r2_verdict)
+
+        with patch.object(subprocess, "run", side_effect=run_codex):
+            with self.assertRaisesRegex(ValueError, "did not approve"):
+                self.command("review", "--packet", str(p1))
+            saved = sorted(self.work.glob("r1-packet.*.review.json"))[-1]
+            self.assertTrue(saved.is_file())
+            p2 = self.work / "r2-packet"
+            self.command("plan", "--round", "2", "--previous-verdict", str(saved), "--packet", str(p2))
+            p2_bytes = p2.read_bytes()
+            p2.write_bytes(p2_bytes + b"\ntampered")
+            with self.assertRaisesRegex(ValueError, "exact packet"):
+                self.command("review", "--round", "2", "--previous-verdict", str(saved), "--packet", str(p2))
+            self.assertEqual(len(received), 1)
+            p2.write_bytes(p2_bytes)
+            self.command("review", "--round", "2", "--previous-verdict", str(saved), "--packet", str(p2))
+        self.assertEqual(len(received), 2)
+        self.assertIn("Follow-up round 2 of 3", received[1])
+        self.assertIn("missing resume assertion", received[1])
+        self.assertEqual(self.status[0]["state"], "success")
+        # After 2 failed owner reviews plus unrelated failures (foreign owner / other PR), the 3rd legitimate review still succeeds.
+        self.status.clear()
+        self.post(self.pr, self.head, "review", "failure", "Incomplete review")
+        self.post(self.pr, self.head, "review", "failure", "Incomplete review")
+        self.status.insert(0, dict(context=gate.context(self.pr, "review"), id=901,
+                                   state="failure", owner=2, description="Foreign failure"))
+        self.status.insert(0, dict(context=gate.context(self.pr + 1, "review"), id=902,
+                                   state="failure", owner=1, description="Other PR failure"))
+        p3_ok = self.work / "r3-allowed-packet"
+        self.command("plan", "--round", "3", "--previous-verdict", str(saved), "--packet", str(p3_ok))
+        third_calls = []
+
+        def run_third(command, *, input, **kwargs):
+            third_calls.append(input)
+            command[command.index("--output-last-message") + 1].write_text(r2_verdict)
+
+        with patch.object(subprocess, "run", side_effect=run_third):
+            self.command("review", "--round", "3", "--previous-verdict", str(saved), "--packet", str(p3_ok))
+        self.assertEqual(len(third_calls), 1)
+        self.assertEqual(self.status[0]["state"], "success")
+        # After 3 failed owner reviews on the same head, a 4th attempt (even with --round 3) is refused before Codex.
+        self.status.clear()
+        for _ in range(local.MAX_REVIEW_ROUNDS):
+            self.post(self.pr, self.head, "review", "failure", "Incomplete review")
+        p3 = self.work / "r3-blocked-packet"
+        self.command("plan", "--round", "3", "--previous-verdict", str(saved), "--packet", str(p3))
+        before_count = len(self.status)
+        with patch.object(subprocess, "run") as proc, self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+            self.command("review", "--round", "3", "--previous-verdict", str(saved), "--packet", str(p3))
+        proc.assert_not_called()
+        self.assertEqual(len(self.status), before_count)
+
+    def test_owner_override_requires_prior_failure_and_valid_verdict_and_still_requires_run(self):
+        verdict = self.work / "rejected.json"
+        verdict.write_text(json.dumps(dict(head=self.head, approved=False, analysis="Disputed",
+                                           gaps=["speculative corner case"], notes=[], coverage=[])), encoding="utf-8")
+        # Cannot override before any failed review attempt on this head.
+        with self.assertRaisesRegex(ValueError, "prior failed review"):
+            self.command("approve-override", "--verdict", str(verdict), "--reason", "Disputed nitpick after round 3")
+        self.assertFalse(self.status)
+        # Cannot override when the latest failed review belongs to a different account.
+        self.status.insert(0, dict(context=gate.context(self.pr, "review"), id=99,
+                                   state="failure", owner=2, description="Incomplete review"))
+        with self.assertRaisesRegex(ValueError, "prior failed review"):
+            self.command("approve-override", "--verdict", str(verdict), "--reason", "Other owner failed")
+        self.assertEqual(len(self.status), 1)
+        # Record a prior failed review attempt by owner.
+        self.post(self.pr, self.head, "review", "failure", "Incomplete review")
+        # Reject empty reason, mismatched head, approved verdict, or rejected verdict with no substantive gaps.
+        for bad_verdict, reason, msg in [
+            (dict(head="d" * 40, approved=False, gaps=["x"]), "reason", "exact head"),
+            (dict(head=self.head, approved=True, gaps=[]), "reason", "rejected review"),
+            (dict(head=self.head, approved=False, gaps=[]), "reason", "rejected review"),
+            (dict(head=self.head, approved=False, gaps=["   "]), "reason", "rejected review"),
+            (dict(head=self.head, approved=False, gaps=["disputed", 123]), "reason", "rejected review"),
+            (dict(head=self.head, approved=False, gaps=["x"]), "   ", "non-empty reason"),
+        ]:
+            bad_path = self.work / "bad.json"
+            bad_path.write_text(json.dumps(bad_verdict), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, msg):
+                self.command("approve-override", "--verdict", str(bad_path), "--reason", reason)
+        # Non-owner cannot override.
+        self.authenticated = "2"
+        with self.assertRaisesRegex(ValueError, "owner"):
+            self.command("approve-override", "--verdict", str(verdict), "--reason", "Reviewed manually")
+        self.authenticated = "1"
+        # Valid owner override publishes distinct Owner-approved prefix + exact plan digest and unlocks run.
+        self.command("approve-override", "--verdict", str(verdict), "--reason", "Reviewed manually after 3 rounds")
+        self.assertEqual(self.status[0]["state"], "success")
+        expected_desc = "Owner-approved " + gate.digest([local.REPO, self.pr, self.scope])
+        self.assertEqual(self.status[0]["description"], expected_desc)
+        self.assertNotEqual(self.status[0]["description"], gate.review_stamp(local.REPO, self.pr, self.scope))
+        # Product suite still requires Mac and VM run evidence.
+        with self.assertRaisesRegex(ValueError, "Expected one Mac and VM acceptance record"):
+            gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED)
+        record_path = self.work / "record"
+        with patch.object(local, "exercise", side_effect=lambda plan, vm, number: dict(
+                head=self.head, attempt=number,
+                results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})):
+            self.command("run", "--vm", "guest", "--record", str(record_path))
+        self.assertIn("verified", gate.verify(self.scope, local.REPO, self.pr, 1, self.status,
+                                              DATED + record_path.read_text()))
 
 
 class PairedProbes(unittest.TestCase):

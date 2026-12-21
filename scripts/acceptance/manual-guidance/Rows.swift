@@ -761,6 +761,9 @@ func checkRows(_ language: Language) {
         }
         defaults.register(defaults: [UpdateSettings.testFlightDetectionKey: "off"])
         let model = AppListModel(prefs: Preferences(defaults: defaults))
+        if language == .en {
+            await check("source-section-refresh") { try await model.checkSourceSections() }
+        }
         model.prefs.vendorInstallPolicy = .deferWhenRunning
         await check("manual-guidance-model-\(language.rawValue)") {
             try await checkModel(model, language: language)

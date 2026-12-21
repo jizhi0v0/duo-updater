@@ -55,6 +55,45 @@ struct ScanRowAssemblyTests {
     }
     private var noProofs: Proofs { Proofs() }
 
+    @Test func failedChecksKeepOnlyTheSectionOfTheSameCopy() {
+        let app = utm("1", build: "10")
+        let otherBuild = utm("1", build: "11")
+        var groups = CheckedSourceGroups()
+        let failed = UpdateResult(app: app, remote: nil, status: .error("TLS"))
+        #expect(groups.group(for: failed) == .other)
+        var offered = UpdateResult(app: app, remote: remote("2", channel: nil), status: .updateAvailable(latest: "2"))
+        groups.record(offered)
+        groups.record(failed)
+        #expect(groups.group(for: failed) == .gitHub)
+        let changed = UpdateResult(app: otherBuild, remote: nil, status: failed.status)
+        #expect(groups.group(for: changed) == .other)
+        groups.retainCopies(in: [changed])
+        #expect(groups.group(for: failed) == .other)
+
+        offered.homebrewSourceIdentifier = "utm"
+        var current = UpdateResult(app: app, remote: remote("1", channel: nil), status: .upToDate)
+        current.homebrewSourceIdentifier = "utm"
+        groups.record(current)
+        #expect(groups.group(for: failed) == .homebrew)
+        groups.record(offered)
+        #expect(groups.group(for: failed) == .gitHub)
+        groups.record(UpdateResult(app: app, remote: nil, status: .unknown))
+        #expect(groups.group(for: failed) == .other)
+    }
+
+    @Test func sourceSectionTracksDistributionButNotSpotlightIndexing() {
+        func copy(store: Bool, adamID: Int? = nil, feed: URL? = nil) -> InstalledApp {
+            InstalledApp(name: "Sample", bundleID: "example.source", shortVersion: "1", buildVersion: "2",
+                         path: URL(fileURLWithPath: "/Applications/Sample.app"), isMASApp: store,
+                         sparkleFeedURL: feed, appStoreAdamID: adamID)
+        }
+        let store = copy(store: true)
+        #expect(store.sharesSourceSection(with: copy(store: true, adamID: 123)))
+        let direct = copy(store: false)
+        #expect(!store.sharesSourceSection(with: direct))
+        #expect(!direct.sharesSourceSection(with: copy(store: false, feed: URL(string: "https://example.invalid/feed"))))
+    }
+
     @Test func switchingToCinetryPreviewDropsTheStableOfferAndItsNotes() throws {
         func copy(_ version: String, channel: ReleaseChannel) -> InstalledApp {
             InstalledApp(

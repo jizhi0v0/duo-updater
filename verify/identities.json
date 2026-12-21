@@ -3012,10 +3012,11 @@
       "bundleIdentifier" : "com.nickustinov.itsypad",
       "firstSeenAt" : "2026-10-22T10:43:03Z",
       "firstSeenVersion" : "1.18.0",
-      "lastSeenAt" : "2026-12-01T08:42:16Z",
-      "lastSeenURLSHA256" : "a0a4a42605a42dce3189bfd918da9b52291336fc2ae2fa7ef1711201b5183ea4",
-      "lastSeenVersion" : "1.19.0",
+      "lastSeenAt" : "2026-12-21T05:39:55Z",
+      "lastSeenURLSHA256" : "4561a307b19b3901ad3a712e213accedb9d316c1f779533e6b6b4514a7d5a289",
+      "lastSeenVersion" : "1.20.0",
       "signedIdentifier" : "com.nickustinov.itsypad",
+      "sparklePublicKey" : "V6gzc4O3+xXui\/9vWzPjQDevwkeuaRgiog28aCB9EHc=",
       "teamIdentifier" : "R892A93W42"
     },
     "github:nickustinov\/itsytv-macos:stable" : {
@@ -3026,10 +3027,11 @@
       "bundleIdentifier" : "com.itsytv.app",
       "firstSeenAt" : "2026-10-22T10:43:03Z",
       "firstSeenVersion" : "1.6.2",
-      "lastSeenAt" : "2026-12-01T08:42:16Z",
-      "lastSeenURLSHA256" : "2adf4d55ae75f5045382ec4682e12ff677704972de05aa607f014e197341de93",
-      "lastSeenVersion" : "1.10.0",
+      "lastSeenAt" : "2026-12-21T05:39:55Z",
+      "lastSeenURLSHA256" : "87b32845a8d7dd32579ba35194311bfc171833ea3a3110ec32ed20b0aeab3edc",
+      "lastSeenVersion" : "1.11.2",
       "signedIdentifier" : "com.itsytv.app",
+      "sparklePublicKey" : "PyW56wd83Q4gEUVYTq1FHfclHB5ecekBPUeoos0TQdc=",
       "teamIdentifier" : "R892A93W42"
     },
     "github:nks-hub\/nks-macpad:stable" : {
@@ -3363,10 +3365,11 @@
       "bundleIdentifier" : "com.retty.app",
       "firstSeenAt" : "2026-12-18T03:42:28Z",
       "firstSeenVersion" : "0.1.9",
-      "lastSeenAt" : "2026-12-18T03:42:28Z",
-      "lastSeenURLSHA256" : "3c639bab9beff5c066ec6456f3535d9a17636523752313119c36febd0dc72e01",
-      "lastSeenVersion" : "0.1.9",
-      "signedIdentifier" : "com.retty.app"
+      "lastSeenAt" : "2026-12-21T05:39:55Z",
+      "lastSeenURLSHA256" : "bb8a29c3d9ead67db472ea10e671240eb4ad491bc838f6a329cb74d6a991e4f4",
+      "lastSeenVersion" : "0.1.27",
+      "signedIdentifier" : "com.retty.app",
+      "teamIdentifier" : "SGZE33W2XX"
     },
     "github:ramboxapp\/download:stable" : {
       "architectures" : [
@@ -5375,6 +5378,21 @@
       "sparklePublicKey" : "vQcDqAHLjt7XG1\/lsRHMsQ5342HBiz0XPYogO8GrwO0=",
       "teamIdentifier" : "CU2ZY4UU43"
     },
+    "sparkle:com.itsytv.app:stable" : {
+      "architectures" : [
+        "arm64",
+        "x86_64"
+      ],
+      "bundleIdentifier" : "com.itsytv.app",
+      "firstSeenAt" : "2026-12-21T05:39:55Z",
+      "firstSeenVersion" : "1.11.2",
+      "lastSeenAt" : "2026-12-21T05:39:55Z",
+      "lastSeenURLSHA256" : "87b32845a8d7dd32579ba35194311bfc171833ea3a3110ec32ed20b0aeab3edc",
+      "lastSeenVersion" : "1.11.2",
+      "signedIdentifier" : "com.itsytv.app",
+      "sparklePublicKey" : "PyW56wd83Q4gEUVYTq1FHfclHB5ecekBPUeoos0TQdc=",
+      "teamIdentifier" : "R892A93W42"
+    },
     "sparkle:com.izual.Easydict:beta" : {
       "architectures" : [
         "arm64",
@@ -5769,6 +5787,21 @@
       "signedIdentifier" : "com.mowglii.ItsycalApp",
       "sparklePublicKey" : "TxKIjUS10OYKgZaAQlRvDjFNEc28hG82wtRWlcNUYSc=",
       "teamIdentifier" : "HFT3T55WND"
+    },
+    "sparkle:com.nickustinov.itsypad:stable" : {
+      "architectures" : [
+        "arm64",
+        "x86_64"
+      ],
+      "bundleIdentifier" : "com.nickustinov.itsypad",
+      "firstSeenAt" : "2026-12-21T05:39:55Z",
+      "firstSeenVersion" : "1.20.0",
+      "lastSeenAt" : "2026-12-21T05:39:55Z",
+      "lastSeenURLSHA256" : "4561a307b19b3901ad3a712e213accedb9d316c1f779533e6b6b4514a7d5a289",
+      "lastSeenVersion" : "1.20.0",
+      "signedIdentifier" : "com.nickustinov.itsypad",
+      "sparklePublicKey" : "V6gzc4O3+xXui\/9vWzPjQDevwkeuaRgiog28aCB9EHc=",
+      "teamIdentifier" : "R892A93W42"
     },
     "sparkle:com.nikitaverba.Seawall:stable" : {
       "architectures" : [
@@ -9710,9 +9743,9 @@
       "bundleIdentifier" : "com.tencent.codebuddycn",
       "firstSeenAt" : "2026-12-08T06:45:22Z",
       "firstSeenVersion" : "5.0.0",
-      "lastSeenAt" : "2026-12-08T06:45:22Z",
-      "lastSeenURLSHA256" : "5754d3bf957d352005fdee80d4514a3fbc94d8e0d374e25851e5a15e441a3e67",
-      "lastSeenVersion" : "5.0.0",
+      "lastSeenAt" : "2026-12-21T05:39:55Z",
+      "lastSeenURLSHA256" : "aebc8e10737766424872e27f474eaecf859afab3aed26239ced957dba95ba3a3",
+      "lastSeenVersion" : "5.1.0",
       "signedIdentifier" : "com.tencent.codebuddycn",
       "teamIdentifier" : "FN2V63AD2J"
     },

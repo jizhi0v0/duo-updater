@@ -6,7 +6,7 @@ enum com_tencent_codebuddycn {
     private static let build = #"[0-9]+(?:\.[0-9]+){2}"#
 
     // The download button's IDE endpoint publishes the bundle's
-    // genieUpdateVersion and the matching ZIP and SHA-256.
+    // genieUpdateVersion and matching ZIP. Use SHA-256 when published.
     // History: docs/app-audits/com-tencent-codebuddycn.md#历史与实测
     static let set = AppRecipeSet(
         family: "com-tencent-codebuddycn",
@@ -24,7 +24,7 @@ enum com_tencent_codebuddycn {
                 publishedAtPattern: #""timestamp"\s*:\s*([0-9]{9,})"#,
                 install: VendorInstallSpec(
                     urlSource: .bodyPattern(
-                        #""url"\s*:\s*"(https://download\.codebuddy\.cn/aiide/darwin-arm64/CodeBuddy-darwin-arm64-\#(build)\.[0-9]+-[0-9a-f]+-cn\.zip)""#),
+                        #""url"\s*:\s*"(https://download\.codebuddy\.cn/aiide/darwin-arm64/(?:CodeBuddy|WorkBuddyCode)-darwin-arm64-\#(build)\.[0-9]+-[0-9a-f]+-cn\.zip)""#),
                     kind: .zip,
                     checksumPattern: #""sha256hash"\s*:\s*"([0-9a-fA-F]{64})""#,
                     checksumFormat: .sha256Hex),

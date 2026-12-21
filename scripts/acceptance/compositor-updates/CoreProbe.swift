@@ -102,3 +102,15 @@ public enum CompositorCoreProbe {
         print("CASE compositor-changelog-rejects-prerelease")
     }
 }
+
+extension CompositorCoreProbe {
+    public static func decodedHeading(_ recipe: ChangelogRecipe, version: String) throws -> String {
+        let body = recipe.bundleID == "notion.id"
+            ? #"{"recordMap":{"block":{"p":{"value":{"value":{"type":"page","content":["h","b"]}}},"h":{"value":{"value":{"type":"header","properties":{"title":[["v\#(version)"]]}}}},"b":{"value":{"value":{"type":"bulleted_list","properties":{"title":[["Desktop fixes"]]}}}}}}}"#
+            : #"<section><h2>MongoDB Compass<!-- --> \#(version)<a class="headerlink"></a></h2><ul><li>Desktop fixes</li></ul></section>"#
+        guard let first = ChangelogService.parse(recipe, body: body)?.entries.first else {
+            throw ProbeFailure(description: "Missing changelog heading")
+        }
+        return first.version
+    }
+}

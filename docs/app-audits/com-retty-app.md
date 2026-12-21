@@ -2,6 +2,10 @@
 
 2026-12-18 核对[官方仓库](https://github.com/qiudaomao/Retty)和[发布记录](https://github.com/qiudaomao/Retty/releases)。这是 Rex 客户端，更新目标仅为 Retty.app。
 
+## 签名变化（2026-12-21）
+
+[0.1.27](https://github.com/qiudaomao/Retty/releases/tag/v0.1.27) 的 arm64 归档通过 GitHub 摘要检查，仍为 `com.retty.app`，Team 为 `SGZE33W2XX`，严格深度验签和 Gatekeeper 公证检查通过。夜扫记录这一身份。保留现有摘要安装选项和身份检查，旧 ad-hoc 副本首次迁往签名版需要手动安装，已有 Team 的副本仍须通过同 Team 检查。
+
 ## 覆盖与真包
 
 v0.1.0 到 v0.1.8 共九个正式版，每版仅一个 macOS 资产 `Retty-macos-arm64.tar.gz`。未发现独立测试轨、旧 ID、其他官方 Mac 发行渠道或分系统包。排除 Linux、Windows 和校验文件。

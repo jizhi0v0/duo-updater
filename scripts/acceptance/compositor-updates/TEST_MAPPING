@@ -2,11 +2,21 @@
   "paths": [
     "CLI/Sources/DuoKit/AuditedUpdateFeeds.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/AppRecipeIndex.swift",
-    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-wonderassembly-compositor.swift"
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-wonderassembly-compositor.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-tencent-codebuddycn.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-axosoft-gitkraken.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/notion-id.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-mongodb-compass.swift"
   ],
   "presubmit": [
     "compositor-changelog-recipe",
     "compositor-changelog-rejects-prerelease",
-    "compositor-sparkle-monitors"
+    "compositor-sparkle-monitors",
+    "codebuddy-renamed-zip",
+    "codebuddy-legacy-and-decoys",
+    "gitkraken-stable-query",
+    "exact-changelog-lag",
+    "itsy-sparkle-stable",
+    "installer-identity-continuity"
   ]
 }

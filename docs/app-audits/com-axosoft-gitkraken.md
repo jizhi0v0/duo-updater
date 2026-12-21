@@ -44,8 +44,7 @@ Axosoft 的 Git 客户端，Electron 套壳，用 Electron 自带的 `autoUpdate
     query `?v=<当前版本>&darwin=<os.release()>`，交给 `autoUpdater.setFeedURL`。
   - 应答 `{"name":"12.6.0","url":"https://api.gitkraken.dev/releases/production/darwin/arm64/12.6.0/GitKraken-v12.6.0.zip"}`；
     带上已是最新的 `v=12.6.0` 时回 204。
-  - recipe 不带 query：裸路径、`v=0.0.0`、`v=12.5.0`、`darwin=19.0.0/25.0.0/999` 答的都是同一份 JSON，
-    带 `channel=beta` 也一样。去掉 query 可以避开 204，也不会把版本号写进 URL。
+  - recipe 同时传 `v=0.0.0&darwin=24.0.0`，从旧版本请求 macOS 15 基线可用的更新。省略参数可能返回旧版本。
 - `name` 是 marketing 版本，等于 `CFBundleShortVersionString`；包里没有 `CFBundleVersion`，所以不是 `versionIsBuild`。
 - 读的是**人人可手动下载的 GA**：请求里没有任何设备标识，cask 和官网下载的也是这一个 zip（12.6.0 的 SHA-256 与 cask 一致）。
 - 按 OS 分轨：应答里没有系统版本字段，`darwin=19.0.0` 与 `25.0.0` 答案相同；包内 floor `10.10.0` 低于我们的 deployment target。
@@ -138,6 +137,8 @@ swift run --package-path application-test channel-verify "<12.6.0>/GitKraken.app
 - 两次的 `changelog pane` 都是上面 Changelog 一节那行。
 
 ## 历史与实测
+
+2026-12-21，arm64 RELEASES 裸路径、仅传 v=0.0.0、仅传 darwin=25.0.0 均返回 12.7.0。v=0.0.0 搭配 Darwin 24.0.0、24.6.0、25.0.0、26.0.0 均返回 12.8.0。Darwin 25.0.0 下从 12.7.0 查询也返回 12.8.0，从 12.8.0 查询则返回 204。仍由 `vendor:com.axosoft.gitkraken:stable`、`install:vendor:com.axosoft.gitkraken:stable` 和 `changelog:com.axosoft.gitkraken:-` 监测。
 
 ### 2026-10-16 · 接入
 - 包：12.6.0 arm64 zip 217,689,863 bytes，SHA-256 `4c3a0485823d8c84fc7f66099d8abfac6a241f0bd2a3c86ca974063f9e265c45`（= cask）；

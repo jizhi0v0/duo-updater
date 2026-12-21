@@ -5863,33 +5863,7 @@ final class AppListModel {
             installing[id] = nil
             return .notInstalled
         }
-        // A regressed answer must NOT become the row. Writing it in replaces a
-        // real "1.0.9 available" with "1.0.8, up to date", and an up-to-date row
-        // filters out of the list entirely — which is exactly how a swallowed
-        // click came to look like a finished one. Every other ending still
-        // replaces the row: those are answers, and the row should show them.
-        //
-        // Only the REMOTE half is in doubt, though, so the disk read the re-check
-        // just did is kept and the status recomputed from it. Dropping the whole
-        // result would leave the row describing a bundle that may have moved under
-        // it — if the app updated itself in the same window, the row would go on
-        // offering a version it already has, on every click, until the next full
-        // refresh rebuilt it.
-        if decision == .answerRegressed, let offeredRemote = offered.remote {
-            var row = result.carriedForward(
-                onto: result.app, remote: offeredRemote,
-                status: UpdateChecker.evaluate(installed: result.app, remote: offeredRemote),
-                proven: result.provenChannel)
-            // The re-check read the Team ID only if it found an update; the
-            // offered row's reading holds while the copy is the same one.
-            row.installedLacksTeamIdentifier = result.installedLacksTeamIdentifier
-                || (offered.installedLacksTeamIdentifier
-                    && offered.app.shortVersion == result.app.shortVersion
-                    && offered.app.buildVersion == result.app.buildVersion)
-            replaceRow(row)
-        } else {
-            replaceRow(result)
-        }
+        publishPreInstallCheck(result, offered: offered, decision: decision)
         if decision != .proceed {
             switch decision {
             case .alreadyCurrent:
@@ -12757,6 +12731,38 @@ final class AppListModel {
         Log.app.info("retry done: \(updated.app.name, privacy: .public) → \(String(describing: updated.status), privacy: .public)")
     }
 
+    private func publishPreInstallCheck(
+        _ result: UpdateResult, offered: UpdateResult, decision: PreInstallDecision
+    ) {
+        // A regressed answer must NOT become the row. Writing it in replaces a
+        // real "1.0.9 available" with "1.0.8, up to date", and an up-to-date row
+        // filters out of the list entirely — which is exactly how a swallowed
+        // click came to look like a finished one. Every other ending still
+        // replaces the row: those are answers, and the row should show them.
+        //
+        // Only the REMOTE half is in doubt, though, so the disk read the re-check
+        // just did is kept and the status recomputed from it. Dropping the whole
+        // result would leave the row describing a bundle that may have moved under
+        // it — if the app updated itself in the same window, the row would go on
+        // offering a version it already has, on every click, until the next full
+        // refresh rebuilt it.
+        if decision == .answerRegressed, let offeredRemote = offered.remote {
+            var row = result.carriedForward(
+                onto: result.app, remote: offeredRemote,
+                status: UpdateChecker.evaluate(installed: result.app, remote: offeredRemote),
+                proven: result.provenChannel)
+            // The re-check read the Team ID only if it found an update; the
+            // offered row's reading holds while the copy is the same one.
+            row.installedLacksTeamIdentifier = result.installedLacksTeamIdentifier
+                || (offered.installedLacksTeamIdentifier
+                    && offered.app.shortVersion == result.app.shortVersion
+                    && offered.app.buildVersion == result.app.buildVersion)
+            replaceRow(row, carryingOffer: true)
+        } else {
+            replaceRow(result)
+        }
+    }
+
     private func publishCheckRound(_ checked: [UpdateResult], baseline: [UpdateResult]) {
         let published = CheckRoundWriteBack.publishing(checked, changedSince: baseline, live: results)
         // A retry can finish during the sweep. Never learn from a discarded answer.
@@ -12767,9 +12773,9 @@ final class AppListModel {
     }
 
     /// Replace a single row by id and re-sort.
-    private func replaceRow(_ updated: UpdateResult) {
+    private func replaceRow(_ updated: UpdateResult, carryingOffer: Bool = false) {
         if let idx = results.firstIndex(where: { $0.id == updated.id }) {
-            checkedSourceGroups.record(updated)
+            if !carryingOffer { checkedSourceGroups.record(updated) }
             results[idx] = updated
             results = sorted(results)
         }

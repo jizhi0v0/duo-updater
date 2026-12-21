@@ -81,6 +81,19 @@ struct ScanRowAssemblyTests {
         #expect(groups.group(for: failed) == .other)
     }
 
+    @Test func sourceSectionTracksDistributionButNotSpotlightIndexing() {
+        func copy(store: Bool, adamID: Int? = nil, feed: URL? = nil) -> InstalledApp {
+            InstalledApp(name: "Sample", bundleID: "example.source", shortVersion: "1", buildVersion: "2",
+                         path: URL(fileURLWithPath: "/Applications/Sample.app"), isMASApp: store,
+                         sparkleFeedURL: feed, appStoreAdamID: adamID)
+        }
+        let store = copy(store: true)
+        #expect(store.sharesSourceSection(with: copy(store: true, adamID: 123)))
+        let direct = copy(store: false)
+        #expect(!store.sharesSourceSection(with: direct))
+        #expect(!direct.sharesSourceSection(with: copy(store: false, feed: URL(string: "https://example.invalid/feed"))))
+    }
+
     @Test func switchingToCinetryPreviewDropsTheStableOfferAndItsNotes() throws {
         func copy(_ version: String, channel: ReleaseChannel) -> InstalledApp {
             InstalledApp(

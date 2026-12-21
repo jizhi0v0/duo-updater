@@ -266,7 +266,7 @@ struct CheckedSourceGroups {
 
     mutating func record(_ row: UpdateResult) {
         if case .error = row.status, row.remote == nil {
-            if known[row.id]?.app != row.app { known[row.id] = nil }
+            if known[row.id]?.app.sharesSourceSection(with: row.app) != true { known[row.id] = nil }
             return
         }
         let group = UpdateSourceGroup(row)
@@ -278,7 +278,7 @@ struct CheckedSourceGroups {
         var retained: [String: (app: InstalledApp, group: UpdateSourceGroup)] = [:]
         retained.reserveCapacity(known.count)
         for row in rows {
-            if let entry = known[row.id], entry.app == row.app {
+            if let entry = known[row.id], entry.app.sharesSourceSection(with: row.app) {
                 retained[row.id] = entry
             }
         }
@@ -287,7 +287,7 @@ struct CheckedSourceGroups {
 
     func group(for row: UpdateResult) -> UpdateSourceGroup {
         if case .error = row.status, row.remote == nil,
-           let entry = known[row.id], entry.app == row.app {
+           let entry = known[row.id], entry.app.sharesSourceSection(with: row.app) {
             return entry.group
         }
         return UpdateSourceGroup(row)

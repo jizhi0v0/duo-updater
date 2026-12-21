@@ -8,6 +8,7 @@
     "App/Sources/RowActionViews.swift",
     "App/project.yml",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/UpdatePolicy.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Models/InstalledApp.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Models/UpdateResult.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift"
   ],

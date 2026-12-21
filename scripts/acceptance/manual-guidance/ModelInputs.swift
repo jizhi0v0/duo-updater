@@ -107,8 +107,39 @@ extension AppListModel {
         replaceRow(current)
         replaceRow(failed)
         try expect(.homebrew, failed)
+        var available = github
+        available.homebrewSourceIdentifier = "sample"
+        replaceRow(available)
+        try expect(.gitHub, available)
+        replaceRow(failed)
+        try expect(.gitHub, failed)
         results = mergeScanned([])
         results = mergeScanned([app])
+        replaceRow(failed)
+        try expect(.other, failed)
+
+        replaceRow(vendor)
+        let older = RemoteVersion(shortVersion: "1", version: "11", downloadURL: nil, sourceName: "Vendor")
+        let confirmed = UpdateResult(app: copy("11"), remote: older, status: .upToDate)
+        let decision = PreInstallGate.decision(offered: vendor, confirmed: confirmed)
+        try require(decision == .answerRegressed, "Expected a regressed pre-install answer")
+        publishPreInstallCheck(confirmed, offered: vendor, decision: decision)
+        try require(results.first?.app.buildVersion == "11" && results.first?.remote == vendor.remote,
+                    "Pre-install recheck lost the disk read or the original offer")
+        replaceRow(changed)
+        try expect(.other, changed)
+
+        func storeCopy(_ adamID: Int?) -> InstalledApp {
+            InstalledApp(name: "Sample", bundleID: app.bundleID, shortVersion: "1", buildVersion: "10",
+                         path: path, isMASApp: true, sparkleFeedURL: nil, appStoreAdamID: adamID)
+        }
+        let store = UpdateResult(app: storeCopy(nil), remote: nil, status: .appStoreManaged)
+        replaceRow(store)
+        try expect(.appStore, store)
+        results = mergeScanned([storeCopy(123)])
+        let lookupError = UpdateResult(app: storeCopy(123), remote: nil, status: failed.status)
+        replaceRow(lookupError)
+        try expect(.appStore, lookupError)
         replaceRow(failed)
         try expect(.other, failed)
     }

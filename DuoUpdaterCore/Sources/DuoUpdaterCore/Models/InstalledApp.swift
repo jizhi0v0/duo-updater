@@ -278,21 +278,6 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
     /// (sideloaded copies report 0).
     public let appStoreAdamID: Int?
 
-    /// A previous section is display evidence for this build and distribution
-    /// only. Descriptive metadata (notably Spotlight's optional store ID) can
-    /// arrive between scans without changing the installed copy.
-    public func sharesSourceSection(with other: InstalledApp) -> Bool {
-        path == other.path && bundleID == other.bundleID && recipeBundleID == other.recipeBundleID
-            && shortVersion == other.shortVersion && buildVersion == other.buildVersion
-            && vendorBuildVersion == other.vendorBuildVersion && vendorBuildDate == other.vendorBuildDate
-            && releaseChannel == other.releaseChannel && scannedRecipeOwner == other.scannedRecipeOwner
-            && isiOSAppOnMac == other.isiOSAppOnMac && isTestFlightApp == other.isTestFlightApp
-            && isToolboxManaged == other.isToolboxManaged && toolboxInstalledBuild == other.toolboxInstalledBuild
-            && sparkleFeedURL == other.sparkleFeedURL && sparkleChannelNames == other.sparkleChannelNames
-            && sparkleEdPublicKey == other.sparkleEdPublicKey
-            && electronUpdate == other.electronUpdate && myGoUpdate == other.myGoUpdate
-    }
-
     /// Only these recipes need a Caskroom lookup to distinguish a managed
     /// copy from an otherwise identical direct release at a different path.
     var recipeCaskToken: String? {

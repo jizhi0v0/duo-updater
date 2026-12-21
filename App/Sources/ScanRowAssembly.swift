@@ -18,6 +18,20 @@ extension ResolvedChannelStore.Snapshot: ChannelProofSource {
 }
 
 extension InstalledApp {
+    /// Match the copy for display purposes only. Direct builds need the
+    /// full scan identity, including recipe-specific Homebrew receipts.
+    /// Store builds are identified by their distribution and build even
+    /// before Spotlight supplies the optional product-page ID.
+    func sharesSourceSection(with other: InstalledApp) -> Bool {
+        guard isMASApp || isTestFlightApp else { return self == other }
+        return path == other.path && bundleID == other.bundleID
+            && isMASApp == other.isMASApp && isTestFlightApp == other.isTestFlightApp
+            && isiOSAppOnMac == other.isiOSAppOnMac && isToolboxManaged == other.isToolboxManaged
+            && shortVersion == other.shortVersion && buildVersion == other.buildVersion
+            && vendorBuildVersion == other.vendorBuildVersion && vendorBuildDate == other.vendorBuildDate
+            && releaseChannel == other.releaseChannel
+    }
+
     // The scanner and TestFlight may report different copies with the same
     // bundle ID. Only the direct copy uses the vendor's channel preference.
     var usesDirectUpdateChannel: Bool { !isMASApp && !isTestFlightApp }

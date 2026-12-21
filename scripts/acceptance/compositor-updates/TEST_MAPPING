@@ -1,0 +1,12 @@
+{
+  "paths": [
+    "CLI/Sources/DuoKit/AuditedUpdateFeeds.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/AppRecipeIndex.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-wonderassembly-compositor.swift"
+  ],
+  "presubmit": [
+    "compositor-changelog-recipe",
+    "compositor-changelog-rejects-prerelease",
+    "compositor-sparkle-monitors"
+  ]
+}

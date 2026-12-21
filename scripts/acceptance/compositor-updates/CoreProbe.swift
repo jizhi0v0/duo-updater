@@ -1,0 +1,104 @@
+import Foundation
+
+public enum CompositorCoreProbe {
+    private struct ProbeFailure: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    private static func expect(_ condition: Bool, _ message: String) throws {
+        if !condition {
+            throw ProbeFailure(description: message)
+        }
+    }
+
+    public static func run() throws {
+        let bundleID = "com.wonderassembly.compositor"
+        let expectedSource = "https://api.github.com/repos/robbietilton/compositor/releases?per_page=40"
+        let expectedFeed = "https://raw.githubusercontent.com/robbietilton/Compositor/main/appcast.xml"
+
+        // 1. compositor-changelog-recipe
+        guard let recipe = ChangelogRecipeRegistry.recipe(forBundleID: bundleID, channel: .stable) else {
+            throw ProbeFailure(description: "Missing stable ChangelogRecipe for \(bundleID)")
+        }
+        try expect(ChangelogRecipeRegistry.recipe(forBundleID: "com.wonderassembly.unknown", channel: .stable) == nil,
+                   "Expected no ChangelogRecipe for unrelated bundle ID")
+        try expect(recipe.source.absoluteString == expectedSource,
+                   "Unexpected changelog source: \(recipe.source.absoluteString)")
+        let stablePayload = #"""
+        [
+          {"tag_name":"v2.0","prerelease":false,"draft":false,"published_at":"2026-12-19T22:16:20Z","body":"- Retro Print filter.\n- Bloom Threshold slider."},
+          {"tag_name":"v1.9.5","prerelease":false,"draft":false,"published_at":"2026-12-17T05:33:21Z","body":"- Smoother Warp mesh curves."}
+        ]
+        """#
+        guard let history = ChangelogService.parse(recipe, body: stablePayload) else {
+            throw ProbeFailure(description: "ChangelogService.parse returned nil for stable releases")
+        }
+        try expect(history.entries.map(\.version) == ["2.0", "1.9.5"],
+                   "Unexpected parsed versions: \(history.entries.map(\.version))")
+        try expect(history.entries[0].items == ["Retro Print filter.", "Bloom Threshold slider."],
+                   "Unexpected 2.0 items: \(history.entries[0].items)")
+        try expect(history.entries[1].items == ["Smoother Warp mesh curves."],
+                   "Unexpected 1.9.5 items: \(history.entries[1].items)")
+
+        let feedURL = URL(string: expectedFeed)!
+        let appcastXML = """
+        <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+          <channel><item>
+            <sparkle:version>92</sparkle:version>
+            <sparkle:shortVersionString>2.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <changes><![CDATA[Retro Print filter.]]></changes>
+            <enclosure url="https://github.com/robbietilton/Compositor/releases/download/v2.0/Compositor.dmg" type="application/octet-stream" />
+          </item></channel>
+        </rss>
+        """
+        let items = SparkleAppcastSource.parsedItems(Data(appcastXML.utf8), feedURL: feedURL, bundleID: bundleID)
+        try expect(items.count == 1, "Expected 1 parsed Sparkle item, got \(items.count)")
+        let installed = InstalledApp(
+            name: "Compositor", bundleID: bundleID, shortVersion: "1.9.5", buildVersion: "91",
+            path: URL(fileURLWithPath: "/Applications/Compositor.app"),
+            isMASApp: false, sparkleFeedURL: feedURL)
+        guard let best = SparkleAppcastSource.bestItem(
+            for: installed, from: items, osVersion: "26.0", hostArch: .arm64
+        ) else {
+            throw ProbeFailure(description: "SparkleAppcastSource.bestItem returned nil for 1.9.5 copy")
+        }
+        try expect(best.shortVersionString == "2.0" && best.version == "92",
+                   "Unexpected selected Sparkle item: \(String(describing: best.shortVersionString)) (\(String(describing: best.version)))")
+        let inlineChangelog = SparkleAppcastSource.structuredChangelog(from: items, bundleID: bundleID)
+        try expect(inlineChangelog == nil,
+                   "Expected non-standard <changes> tag to produce no inline Sparkle changelog")
+        let remote = RemoteVersion(shortVersion: best.shortVersionString, version: best.version,
+                                   downloadURL: best.enclosureURL, sourceName: "Sparkle",
+                                   structuredChangelog: inlineChangelog)
+        let oldStatus = UpdateChecker.evaluate(installed: installed, remote: remote)
+        try expect(oldStatus == .updateAvailable(latest: "2.0"),
+                   "Expected 1.9.5 copy to report updateAvailable(2.0), got \(oldStatus)")
+        let current = InstalledApp(
+            name: "Compositor", bundleID: bundleID, shortVersion: "2.0", buildVersion: "92",
+            path: URL(fileURLWithPath: "/Applications/Compositor.app"),
+            isMASApp: false, sparkleFeedURL: feedURL)
+        let currentStatus = UpdateChecker.evaluate(installed: current, remote: remote)
+        try expect(currentStatus == .upToDate,
+                   "Expected 2.0 copy to report upToDate, got \(currentStatus)")
+        let update = UpdateResult(app: installed, remote: remote, status: oldStatus)
+        try expect(ChangelogRecipeSelection.recipe(for: update)?.bundleID == bundleID,
+                   "Expected ChangelogRecipeSelection to select Compositor GitHub changelog recipe")
+        print("CASE compositor-changelog-recipe")
+
+        // 2. compositor-changelog-rejects-prerelease
+        let mixedPayload = #"""
+        [
+          {"tag_name":"v2.1-rc.1","prerelease":false,"draft":false,"published_at":"2026-12-20T08:00:00Z","body":"- Unflagged RC"},
+          {"tag_name":"release-2.1","prerelease":false,"draft":false,"published_at":"2026-12-20T07:00:00Z","body":"- Non-matching tag"},
+          {"tag_name":"v2.0","prerelease":false,"draft":false,"published_at":"2026-12-19T22:16:20Z","body":"- Stable release"}
+        ]
+        """#
+        guard let filtered = ChangelogService.parse(recipe, body: mixedPayload) else {
+            throw ProbeFailure(description: "ChangelogService.parse returned nil for mixed payload")
+        }
+        try expect(filtered.entries.map(\.version) == ["2.0"],
+                   "Expected prerelease and non-matching tags to be rejected, got \(filtered.entries.map(\.version))")
+        print("CASE compositor-changelog-rejects-prerelease")
+    }
+}

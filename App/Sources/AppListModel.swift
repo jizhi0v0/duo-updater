@@ -2374,7 +2374,8 @@ final class AppListModel {
     /// at least one actionable App Store update is waiting on it — i.e. a setup nudge
     /// is genuinely warranted (vs. nagging users who don't use that route).
     var needsAccessibilitySetup: Bool {
-        guard prefs.appStoreUpdateStrategy == .incremental, !accessibilityTrusted else { return false }
+        guard prefs.appStoreUpdateStrategy == .incremental, !accessibilityTrusted,
+              !AppStoreGate.requiresStoreHandoff() else { return false }
         return results.contains {
             isActionableUpdate($0) && $0.remote?.appStore?.trackID != nil
         }
@@ -6168,6 +6169,10 @@ final class AppListModel {
         // backup timestamp hadn't moved.
         let backupRoute = InstallCoordinator.route(
             for: result, requiresInstaller: requiresInstaller(result))
+        if backupRoute == .appStore, AppStoreGate.requiresStoreHandoff() {
+            installing[id] = nil
+            return .notInstalled
+        }
         // Another store copy of this product is already at the target: the store
         // has nothing to install, and would write whatever it does install there,
         // not here. Before the backup, because backing up a copy nothing is about

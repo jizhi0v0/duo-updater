@@ -40203,6 +40203,71 @@
         }
       }
     },
+    "App Store updates in DuoUpdater are temporarily disabled on macOS 27.4. Update these apps in the App Store.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Store-Updates sind in DuoUpdater unter macOS 27.4 vorübergehend deaktiviert. Aktualisiere diese Apps im App Store."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las actualizaciones del App Store están desactivadas temporalmente en DuoUpdater en macOS 27.4. Actualiza estas apps en el App Store."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sous macOS 27.4, les mises à jour de l’App Store sont temporairement désactivées dans DuoUpdater. Mettez ces apps à jour dans l’App Store."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Su macOS 27.4 gli aggiornamenti dell’App Store sono temporaneamente disattivati in DuoUpdater. Aggiorna queste app nell’App Store."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 27.4 では、DuoUpdater からの App Store アプリのアップデートを一時的に停止しています。App Store でアップデートしてください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No macOS 27.4, as atualizações da App Store estão temporariamente desativadas no DuoUpdater. Atualize esses apps na App Store."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В macOS 27.4 обновление приложений из App Store через DuoUpdater временно отключено. Обновляйте их в App Store."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 27.4’te App Store güncellemeleri DuoUpdater’da geçici olarak devre dışı. Bu uygulamaları App Store’dan güncelleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 macOS 27.4 上，DuoUpdater 已暂时停用 App Store 应用更新。请前往 App Store 更新这些应用。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 macOS 27.4 上，DuoUpdater 已暫時停用 App Store App 更新。請前往 App Store 更新這些 App。"
+          }
+        }
+      }
+    },
     "App Store updates": {
       "extractionState": "manual",
       "localizations": {

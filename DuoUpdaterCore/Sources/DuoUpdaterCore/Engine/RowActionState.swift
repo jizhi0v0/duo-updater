@@ -240,6 +240,13 @@ public enum AppleSignInNeed: Sendable, Equatable {
 /// installed from here. `.none` outranks nothing — a view checks it before
 /// deciding between a one-click button and an explanatory badge.
 public enum AppStoreGate: Sendable, Equatable {
+    // mas-cli/mas#1375: storedownloadd rejects mas on 27.4 beta. Leave
+    // installation to the App Store on 27.4 until compatibility is verified.
+    public static func requiresStoreHandoff(on version: String = HostOS.numericVersion()) -> Bool {
+        version == "27.4" || version.hasPrefix("27.4.")
+    }
+
+    case storeOnly
     /// Nothing blocks it — a one-click install or redirect, per `managedHere`.
     case none
     /// Not listed in the signed-in account's storefront (`AppStoreAvailability.isRegionMismatch`).
@@ -296,6 +303,7 @@ extension AppStoreGate {
            !SignatureVerifier.canRun(minimumSystemVersion: minimum, on: osVersion) {
             return .needsNewerMacOS(minimum: minimum)
         }
+        if requiresStoreHandoff(on: osVersion) { return .storeOnly }
         if info.isRegionMismatch { return .region }
         return .none
     }

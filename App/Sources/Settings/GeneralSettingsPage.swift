@@ -133,17 +133,26 @@ struct GeneralSettingsPage: View {
         VStack(alignment: .leading, spacing: SettingsMetrics.cardSpacing) {
             SettingsCard(header: "Install routing") {
                 VStack(alignment: .leading, spacing: 4) {
-                    AdaptivePickerRow(title: Text("App Store updates")) {
-                        Picker("App Store updates", selection: $prefs.appStoreUpdateStrategy) {
-                            ForEach(Preferences.AppStoreUpdateStrategy
-                                .visibleCases(current: prefs.appStoreUpdateStrategy)) { strategy in
-                                Text(strategy.label).tag(strategy)
+                    if AppStoreGate.requiresStoreHandoff() {
+                        Label(
+                            "App Store updates in DuoUpdater are temporarily disabled on macOS 27.4. Update these apps in the App Store.",
+                            systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        AdaptivePickerRow(title: Text("App Store updates")) {
+                            Picker("App Store updates", selection: $prefs.appStoreUpdateStrategy) {
+                                ForEach(Preferences.AppStoreUpdateStrategy
+                                    .visibleCases(current: prefs.appStoreUpdateStrategy)) { strategy in
+                                    Text(strategy.label).tag(strategy)
+                                }
                             }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
                         }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
+                        PickerOptionDetail(appStoreStrategyDetail)
                     }
-                    PickerOptionDetail(appStoreStrategyDetail)
                 }
                 .settingsRow()
                 .settingsAnchor(.appStoreUpdates)

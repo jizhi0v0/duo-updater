@@ -58,6 +58,7 @@ final class AppListModel {
         // derived fact in this model lives in.
         didSet {
             cachedHiddenCasks = nil
+            checkedSourceGroups.retainCopies(in: results)
             resultsGeneration &+= 1
             reobservePathFacts()
             orphanedStoreCopiesCache = nil
@@ -4053,8 +4054,7 @@ final class AppListModel {
         // should pick that up. A second read of a small file, once per round.
         let provenNow = ResolvedChannelStore.Snapshot()
         let checked = checkedRows + ScanRowAssembly.unchecked(ignored, proofs: provenNow)
-        results = sorted(CheckRoundWriteBack.publishing(
-            checked, changedSince: roundBaseline, live: results))
+        publishCheckRound(checked, baseline: roundBaseline)
         let automaticSetappUpdates = SetappAutomation.automaticUpdateCandidates(
             in: results,
             ignoredApps: ignored,
@@ -12757,9 +12757,19 @@ final class AppListModel {
         Log.app.info("retry done: \(updated.app.name, privacy: .public) → \(String(describing: updated.status), privacy: .public)")
     }
 
+    private func publishCheckRound(_ checked: [UpdateResult], baseline: [UpdateResult]) {
+        let published = CheckRoundWriteBack.publishing(checked, changedSince: baseline, live: results)
+        // A retry can finish during the sweep. Never learn from a discarded answer.
+        for (answer, winner) in zip(checked, published) where answer == winner {
+            checkedSourceGroups.record(answer)
+        }
+        results = sorted(published)
+    }
+
     /// Replace a single row by id and re-sort.
     private func replaceRow(_ updated: UpdateResult) {
         if let idx = results.firstIndex(where: { $0.id == updated.id }) {
+            checkedSourceGroups.record(updated)
             results[idx] = updated
             results = sorted(results)
         }
@@ -12827,10 +12837,14 @@ final class AppListModel {
     /// rows without changing `results`, and the lists must redraw then.
     private var pinnedSourceGroups: [String: UpdateSourceGroup] = [:]
 
+    // Session-only presentation state. The failed result itself keeps its
+    // error and has no offer, download URL or installation authority.
+    @ObservationIgnored private var checkedSourceGroups = CheckedSourceGroups()
+
     /// The section `row` is listed under when the apps list is grouped by update
     /// source: the one it had when the order was frozen, while it is.
     func sourceGroup(for row: UpdateResult) -> UpdateSourceGroup {
-        pinnedSourceGroups[row.id] ?? UpdateSourceGroup(row)
+        pinnedSourceGroups[row.id] ?? checkedSourceGroups.group(for: row)
     }
 
     /// Freeze the current order, if it isn't already. Called wherever work starts
@@ -12846,7 +12860,7 @@ final class AppListModel {
             results.enumerated().map { ($0.element.id, $0.offset) },
             uniquingKeysWith: { first, _ in first })
         pinnedSourceGroups = Dictionary(
-            results.map { ($0.id, UpdateSourceGroup($0)) },
+            results.map { ($0.id, sourceGroup(for: $0)) },
             uniquingKeysWith: { first, _ in first })
         // A freeze that failed to lift looks exactly like a freeze that never
         // engaged — from outside, both are "the list stopped re-sorting". Say when

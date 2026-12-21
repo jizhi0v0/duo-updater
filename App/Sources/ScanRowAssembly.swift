@@ -258,3 +258,38 @@ enum ScanRowAssembly {
         return (await check(plan.check, store) + plan.carried, plan.carried)
     }
 }
+
+/// Only a completed check can establish a section. A local rescan may carry
+/// an old offer onto a different build, which isn't a check of that build.
+struct CheckedSourceGroups {
+    private var known: [String: (app: InstalledApp, group: UpdateSourceGroup)] = [:]
+
+    mutating func record(_ row: UpdateResult) {
+        if case .error = row.status, row.remote == nil {
+            if known[row.id]?.app != row.app { known[row.id] = nil }
+            return
+        }
+        let group = UpdateSourceGroup(row)
+        known[row.id] = group == .other ? nil : (row.app, group)
+    }
+
+    mutating func retainCopies(in rows: [UpdateResult]) {
+        guard !known.isEmpty else { return }
+        var retained: [String: (app: InstalledApp, group: UpdateSourceGroup)] = [:]
+        retained.reserveCapacity(known.count)
+        for row in rows {
+            if let entry = known[row.id], entry.app == row.app {
+                retained[row.id] = entry
+            }
+        }
+        known = retained
+    }
+
+    func group(for row: UpdateResult) -> UpdateSourceGroup {
+        if case .error = row.status, row.remote == nil,
+           let entry = known[row.id], entry.app == row.app {
+            return entry.group
+        }
+        return UpdateSourceGroup(row)
+    }
+}

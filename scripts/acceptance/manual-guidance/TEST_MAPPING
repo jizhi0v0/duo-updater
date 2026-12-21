@@ -2,6 +2,7 @@
   "paths": [
     "App/Resources/Localizable.xcstrings",
     "App/Sources/AppListModel.swift",
+    "App/Sources/ScanRowAssembly.swift",
     "App/Sources/AutomaticUpdateReasonText.swift",
     "App/Sources/PopoverRowAction.swift",
     "App/Sources/RowActionViews.swift",
@@ -11,6 +12,7 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift"
   ],
   "presubmit": [
+    "source-section-refresh",
     "manual-guidance-catalog",
     "manual-guidance-fallback",
     "manual-guidance-model-en",

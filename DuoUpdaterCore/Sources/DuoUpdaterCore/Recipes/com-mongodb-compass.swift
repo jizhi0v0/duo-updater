@@ -55,6 +55,8 @@ enum com_mongodb_compass {
                 + #"(?:<p[^>]*><em>Released (?<date>[^<]+)</em></p>)?"#
                 + #"(?<body>.*?)(?=<h2|</section>)"#,
             itemPatterns: [#"<li[^>]*>(?<item>.*?)</li>"#],
-            maxEntries: 20),
+            maxEntries: 20,
+            // The docs stop at this heading while the download center is ahead.
+            acknowledgedStaleEntry: "1.53.4"),
         ])
 }

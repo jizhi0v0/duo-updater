@@ -65,6 +65,19 @@ private let compassReleaseNotesFixture = #"""
         return try #require(ChangelogService.parse(recipe, body: compassReleaseNotesFixture))
     }
 
+    @Test func lagAcknowledgementMatchesOnlyTheCurrentDocsHeading() throws {
+        let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "com.mongodb.compass"))
+        let body = """
+        <section><h2 data-display="h3">MongoDB Compass<!-- --> 1.53.4<a class="headerlink" href="#mongodb-compass-1534"></a></h2>
+        <p><em>Released December 1, 2026</em></p><ul><li>Escape apostrophes in Python object keys (COMPASS-11398)</li></ul></section>
+        """
+        let latest = try #require(ChangelogService.parse(recipe, body: body)?.entries.first)
+        #expect(latest.version == "1.53.4")
+        #expect(recipe.acknowledgedStaleEntry == latest.version)
+        let earlier = try parsed()
+        #expect(recipe.acknowledgedStaleEntry != earlier.entries.first?.version)
+    }
+
     @Test func readsEachReleaseSection() throws {
         let entries = try parsed().entries
         #expect(entries.map(\.version) == ["1.52.0", "1.51.0"])

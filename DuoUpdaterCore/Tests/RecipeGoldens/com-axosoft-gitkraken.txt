@@ -12,7 +12,7 @@ probes[0].hostRequirement = nil
 probes[0].installedVersionPattern = nil
 probes[0].buildLineage = nil
 probes[0].headBuildPattern = nil
-probes[0].url = URL("https://release.gitkraken.com/darwin-arm64/RELEASES")
+probes[0].url = URL("https://release.gitkraken.com/darwin-arm64/RELEASES?v=0.0.0&darwin=24.0.0")
 probes[0].identities = Array(count: 0)
 probes[0].track = nil
 probes[0].mode = .responseBody

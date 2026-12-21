@@ -13,10 +13,21 @@ done
 
 cp "$scenario/CoreProbe.swift" "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/CompositorCoreProbe.swift"
 cp "$scenario/Probe.swift" "$stage/CLI/Sources/DuoKit/CompositorAcceptanceProbe.swift"
+cp "$scenario/RecipeProbe.swift" "$stage/CLI/Sources/DuoKit/RecipeProbe.swift"
+# Embed the actual committed scan records for offline identity comparisons.
+python3 - <<'PYTHON' > "$stage/CLI/Sources/DuoKit/RecipeIdentities.swift"
+import json
+from pathlib import Path
+data = json.loads(Path("verify/identities.json").read_text())
+data["entries"] = {k: v for k, v in data["entries"].items()
+                   if v.get("bundleIdentifier") in {"com.itsytv.app", "com.nickustinov.itsypad", "com.retty.app"}}
+print('let recipeIdentityJSON = #' + '"' + json.dumps(data) + '"#')
+PYTHON
 cat > "$stage/CLI/Sources/duo/main.swift" <<'SWIFT'
 import DuoKit
 
 try CompositorAcceptanceProbe.run()
+try await RecipeProbe.run()
 SWIFT
 
 swift build --package-path "$stage/CLI" -c release --force-resolved-versions --product duo

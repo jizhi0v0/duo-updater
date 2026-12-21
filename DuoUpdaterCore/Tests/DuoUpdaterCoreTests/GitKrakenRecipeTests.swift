@@ -3,10 +3,10 @@ import Testing
 
 @testable import DuoUpdaterCore
 
-/// `release.gitkraken.com/darwin-arm64/RELEASES`, fetched 2026-10-16, verbatim —
+/// `release.gitkraken.com/darwin-arm64/RELEASES`, fetched 2026-12-21, verbatim —
 /// the Squirrel.Mac JSON the app's own updater reads.
 private let gitKrakenReleasesBody = #"""
-{"name":"12.6.0","url":"https://api.gitkraken.dev/releases/production/darwin/arm64/12.6.0/GitKraken-v12.6.0.zip"}
+{"name":"12.8.0","url":"https://api.gitkraken.dev/releases/production/darwin/arm64/12.8.0/GitKraken-v12.8.0.zip"}
 """#
 
 /// Two releases and the page footer from `help.gitkraken.com/gitkraken-desktop/current/`,
@@ -51,8 +51,11 @@ private let gitKrakenNotesFixture = #"""
     let recipe = try #require(
         VendorProbeRegistry.recipes.first { $0.bundleID == "com.axosoft.gitkraken" })
     #expect(recipe.channel == .stable)
+    let query = try #require(URLComponents(url: recipe.url, resolvingAgainstBaseURL: false)?.queryItems)
+    #expect(query.contains(URLQueryItem(name: "v", value: "0.0.0")))
+    #expect(query.contains(URLQueryItem(name: "darwin", value: "24.0.0")))
     #expect(VendorProbeRecipe.extractVersion(
-        from: gitKrakenReleasesBody, pattern: recipe.versionPattern) == "12.6.0")
+        from: gitKrakenReleasesBody, pattern: recipe.versionPattern) == "12.8.0")
     // A prerelease string in `name` reads as nothing, never as its stable prefix.
     #expect(VendorProbeRecipe.extractVersion(
         from: #"{"name":"12.7.0-beta.1","url":"x"}"#, pattern: recipe.versionPattern) == nil)
@@ -67,7 +70,7 @@ private let gitKrakenNotesFixture = #"""
         return
     }
     // The template resolves to exactly the URL the endpoint names for that version.
-    let resolved = template.replacingOccurrences(of: "{version}", with: "12.6.0")
+    let resolved = template.replacingOccurrences(of: "{version}", with: "12.8.0")
     #expect(gitKrakenReleasesBody.contains(#""url":"\#(resolved)""#))
 }
 

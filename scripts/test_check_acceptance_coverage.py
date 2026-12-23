@@ -36,6 +36,9 @@ class Coverage(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.root = Path(d.name)
+        state = patch.object(local, "REVIEW_STATE", self.root / ".git/reviews")
+        state.start()
+        self.addCleanup(state.stop)
         self.git("init", "-q")
         self.write(SCAN + "TEST_MAPPING", self.mapping([PICKER], ["add-folder"]))
         self.write(PICKER, "original picker")
@@ -1382,6 +1385,11 @@ cp Generated/name "$1/Acceptance"
                     local.main()
                 self.assertEqual(history[0]["state"], "failure")
                 approved = True
+                args[1] = "plan"
+                args[-1] = str(Path(temp) / "follow-up")
+                local.main()
+                self.assertIn("Follow-up round 2", Path(args[-1]).read_text())
+                args[1] = "review"
                 local.main()
             scope = gate.plan(gate.Tree(self.root, self.base), gate.Tree(self.root, head), files)
             scope.update(gate.revision(data))
@@ -1971,6 +1979,9 @@ class FollowUpReviewRounds(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.root = Path(d.name)
+        state = patch.object(local, "REVIEW_STATE", self.root / ".git/reviews")
+        state.start()
+        self.addCleanup(state.stop)
         self.git("init", "-q")
         self.write("App/Sources/Demo.swift", "v1\n")
         self.write("scripts/acceptance/demo/TEST_MAPPING", json.dumps({"paths": ["App/Sources/Demo.swift"], "presubmit": ["ok"]}))
@@ -1996,6 +2007,141 @@ class FollowUpReviewRounds(unittest.TestCase):
         head = self.commit()
         changed = self.git("diff", "--name-only", "--no-renames", self.base, head).splitlines()
         return gate.plan(gate.Tree(self.root, self.base), gate.Tree(self.root, head), changed)
+
+    def test_rebase_reuses_only_matching_material_and_needs_new_machine_results(self):
+        path = "App/Sources/Demo.swift"
+        self.write(path, "v2\n")
+        first = self.plan()
+        data = dict(state="open", title="Demo", body="## Intent\nCheck demo.",
+                    base=dict(ref="main", sha=self.base, repo={"owner": {"id": 1}}),
+                    head={"sha": first["head"]})
+        first.update(gate.revision(data))
+        history = {}
+
+        def post(pr, head, stage, state, desc):
+            rows = history.setdefault(head, [])
+            number = sum(map(len, history.values())) + 1
+            rows.insert(0, dict(context=gate.context(pr, stage), id=number,
+                                state=state, owner=1, description=desc))
+            return number
+
+        def refresh(key, *_):
+            if key == "user":
+                return "1"
+            if invalidate_source:
+                history[first["head"]].insert(0, dict(history[first["head"]][0], state="failure"))
+            return json.dumps(data)
+
+        invalidate_source = False
+
+        def command(action, file, *extra, checkout=self.root):
+            with patch("sys.argv", ["acceptance", action, "--pr", str(PR), "--packet",
+                                    str(self.root / ".git" / file), *extra]), patch("builtins.print"), \
+                    patch.object(local, "ROOT", checkout), patch.object(local, "GIT", ["git", "-C", checkout]), \
+                    patch.object(gate, "request", return_value=(data, [path])), \
+                    patch.object(gate, "statuses", side_effect=lambda repo, sha: history.get(sha, [])), \
+                    patch.object(gate, "gh", side_effect=refresh), \
+                    patch.object(local, "publish", side_effect=post):
+                local.main()
+
+        command("plan", "initial")
+        native = subprocess.run
+
+        def reviewer(cmd, **kwargs):
+            if cmd[0] != "codex":
+                return native(cmd, **kwargs)
+            cmd[cmd.index("--output-last-message") + 1].write_text(json.dumps(dict(
+                head=data["head"]["sha"], approved=True, analysis="Checked", gaps=[], notes=[],
+                coverage=[dict(case="demo/ok", observation="Visible demo"),
+                          dict(case="@release/demo", observation="swiftc -O")])))
+
+        with patch.object(subprocess, "run", side_effect=reviewer):
+            command("review", "initial")
+
+        def rebase(name, content):
+            self.git("checkout", "-q", "--detach", first["base"])
+            self.write(name, content)
+            data["base"]["sha"] = self.commit()
+            self.write(path, "v2\n")
+            data["head"]["sha"] = self.commit()
+
+        rebase("README.md", "unrelated")
+        old_status = history[first["head"]][0]
+        for change in [dict(owner=2), dict(state="pending"), dict(state="failure"),
+                       dict(description=gate.override_stamp(local.REPO, PR, first))]:
+            history[first["head"]].insert(0, dict(old_status, **change))
+            with self.assertRaisesRegex(ValueError, "independent approval"):
+                command("plan", "check", "--revalidate")
+            history[first["head"]].pop(0)
+        with self.assertRaisesRegex(ValueError, "insufficient"):
+            command("plan", "check", "--revalidate", "--effort", "high")
+        data["title"] = "Different goal"
+        with self.assertRaisesRegex(ValueError, "independent approval"):
+            command("plan", "check", "--revalidate")
+        data["title"] = "Demo"
+        command("plan", "check", "--revalidate")
+        check = self.root / ".git/check"
+        self.assertIn("README.md", check.read_text())
+        with self.assertRaisesRegex(ValueError, "reason"):
+            command("review", "check", "--revalidate")
+        opts = ("--revalidate", "--reason", "Only the guide changed")
+        with self.assertRaisesRegex(ValueError, "exact packet"):
+            command("review", "initial", *opts)
+        self.assertNotIn(data["head"]["sha"], history)
+        with patch.object(local, "review") as model:
+            command("review", "check", *opts)
+            model.assert_not_called()
+        current = dict(first, **gate.revision(data))
+        rows = history[current["head"]]
+        with local.review_history(PR) as (directory, last):
+            record = directory / f"revalidated-{rows[1]['id']}.json"
+            self.assertEqual(json.loads(record.read_text()),
+                             dict(source=first["head"], plan=current, reason="Only the guide changed"))
+            self.assertEqual(last["round"], 1)
+            self.assertEqual(last["head"], first["head"])
+        self.assertEqual(rows[0]["description"], gate.revalidation_stamp(local.REPO, PR, current))
+        self.assertFalse(gate.review_accepted(rows[0], 1, local.REPO, PR, first))
+        self.assertFalse(gate.review_accepted(rows[0], 2, local.REPO, PR, current))
+        with self.assertRaisesRegex(ValueError, "Expected one Mac and VM"):
+            gate.verify(current, local.REPO, PR, 1, rows, "")
+        with self.assertRaisesRegex(ValueError, "unattempted"):
+            command("review", "check", *opts)
+        rebase("README.md", "another guide")
+        command("plan", "later", "--revalidate")
+        invalidate_source = True
+        with self.assertRaisesRegex(ValueError, "independent approval"):
+            command("review", "later", *opts)
+        self.assertEqual(history[data["head"]["sha"]][0]["state"], "failure")
+        invalidate_source = False
+        history[first["head"]].pop(0)
+        self.write(path, "v2 \n")
+        data["head"]["sha"] = self.commit()
+        with self.assertRaisesRegex(ValueError, "inputs changed"):
+            command("plan", "whitespace", "--revalidate")
+        rebase("scripts/acceptance/demo/build.sh", "swiftc -Onone")
+        with self.assertRaisesRegex(ValueError, "inputs changed"):
+            command("plan", "assertions", "--revalidate")
+        rebase("README.md", "new baseline")
+        self.write(path, "v3\n")
+        data["head"]["sha"] = self.commit()
+        # A material change needs a fresh review, even from another checkout.
+        with tempfile.TemporaryDirectory() as tmp:
+            linked = Path(tmp) / "linked"
+            self.git("worktree", "add", "-q", "--detach", str(linked), data["head"]["sha"])
+            with patch.object(local, "ROOT", self.root), local.review_history(PR):
+                with self.assertRaisesRegex(ValueError, "Another scope review is active"):
+                    command("plan", "followup", checkout=linked)
+            command("plan", "followup", checkout=linked)
+            followup = (self.root / ".git/followup").read_text()
+            self.assertIn(f"Follow-up round 2 of 3 after approval of {first['head']}", followup)
+            self.assertIn("Check the current diff and assertions for changed coverage or regressions", followup)
+            self.assertIn("Report only remaining blockers. Do not reopen optional observations", followup)
+            self.assertIn(data["head"]["sha"], followup)
+            with patch.object(subprocess, "run", side_effect=reviewer):
+                command("review", "followup", checkout=linked)
+            with local.review_history(PR) as (_, last):
+                self.assertEqual(last["round"], 2)
+                self.assertEqual(last["head"], data["head"]["sha"])
 
     def test_follow_up_packet_locks_scope_and_enforces_three_round_cap(self):
         self.write("App/Sources/Demo.swift", "v2\n")

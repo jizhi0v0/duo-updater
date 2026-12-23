@@ -2034,10 +2034,10 @@ class FollowUpReviewRounds(unittest.TestCase):
 
         invalidate_source = False
 
-        def command(action, file, *extra):
+        def command(action, file, *extra, checkout=self.root):
             with patch("sys.argv", ["acceptance", action, "--pr", str(PR), "--packet",
                                     str(self.root / ".git" / file), *extra]), patch("builtins.print"), \
-                    patch.object(local, "ROOT", self.root), patch.object(local, "GIT", ["git", "-C", self.root]), \
+                    patch.object(local, "ROOT", checkout), patch.object(local, "GIT", ["git", "-C", checkout]), \
                     patch.object(gate, "request", return_value=(data, [path])), \
                     patch.object(gate, "statuses", side_effect=lambda repo, sha: history.get(sha, [])), \
                     patch.object(gate, "gh", side_effect=refresh), \
@@ -2051,7 +2051,7 @@ class FollowUpReviewRounds(unittest.TestCase):
             if cmd[0] != "codex":
                 return native(cmd, **kwargs)
             cmd[cmd.index("--output-last-message") + 1].write_text(json.dumps(dict(
-                head=first["head"], approved=True, analysis="Checked", gaps=[], notes=[],
+                head=data["head"]["sha"], approved=True, analysis="Checked", gaps=[], notes=[],
                 coverage=[dict(case="demo/ok", observation="Visible demo"),
                           dict(case="@release/demo", observation="swiftc -O")])))
 
@@ -2093,6 +2093,12 @@ class FollowUpReviewRounds(unittest.TestCase):
             model.assert_not_called()
         current = dict(first, **gate.revision(data))
         rows = history[current["head"]]
+        with local.review_history(PR) as (directory, last):
+            record = directory / f"revalidated-{rows[1]['id']}.json"
+            self.assertEqual(json.loads(record.read_text()),
+                             dict(source=first["head"], plan=current, reason="Only the guide changed"))
+            self.assertEqual(last["round"], 1)
+            self.assertEqual(last["head"], first["head"])
         self.assertEqual(rows[0]["description"], gate.revalidation_stamp(local.REPO, PR, current))
         self.assertFalse(gate.review_accepted(rows[0], 1, local.REPO, PR, first))
         self.assertFalse(gate.review_accepted(rows[0], 2, local.REPO, PR, current))
@@ -2115,6 +2121,27 @@ class FollowUpReviewRounds(unittest.TestCase):
         rebase("scripts/acceptance/demo/build.sh", "swiftc -Onone")
         with self.assertRaisesRegex(ValueError, "inputs changed"):
             command("plan", "assertions", "--revalidate")
+        rebase("README.md", "new baseline")
+        self.write(path, "v3\n")
+        data["head"]["sha"] = self.commit()
+        # A material change needs a fresh review, even from another checkout.
+        with tempfile.TemporaryDirectory() as tmp:
+            linked = Path(tmp) / "linked"
+            self.git("worktree", "add", "-q", "--detach", str(linked), data["head"]["sha"])
+            with patch.object(local, "ROOT", self.root), local.review_history(PR):
+                with self.assertRaisesRegex(ValueError, "Another scope review is active"):
+                    command("plan", "followup", checkout=linked)
+            command("plan", "followup", checkout=linked)
+            followup = (self.root / ".git/followup").read_text()
+            self.assertIn(f"Follow-up round 2 of 3 after approval of {first['head']}", followup)
+            self.assertIn("Check the current diff and assertions for changed coverage or regressions", followup)
+            self.assertIn("Report only remaining blockers. Do not reopen optional observations", followup)
+            self.assertIn(data["head"]["sha"], followup)
+            with patch.object(subprocess, "run", side_effect=reviewer):
+                command("review", "followup", checkout=linked)
+            with local.review_history(PR) as (_, last):
+                self.assertEqual(last["round"], 2)
+                self.assertEqual(last["head"], data["head"]["sha"])
 
     def test_follow_up_packet_locks_scope_and_enforces_three_round_cap(self):
         self.write("App/Sources/Demo.swift", "v2\n")

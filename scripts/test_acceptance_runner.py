@@ -695,14 +695,16 @@ class Commands(unittest.TestCase):
             self.command("review", "--round", "3", "--previous-verdict", str(saved), "--packet", str(p3_ok))
         self.assertEqual(len(third_calls), 1)
         self.assertEqual(self.status[0]["state"], "success")
-        # After 3 failed owner reviews on the same head, a 4th attempt (even with --round 3) is refused before Codex.
-        self.status.clear()
+
+    def test_same_head_failure_limit_without_completed_rounds(self):
+        packet = self.work / "first-packet"
+        self.command("plan", "--packet", str(packet))
         for _ in range(local.MAX_REVIEW_ROUNDS):
             self.post(self.pr, self.head, "review", "failure", "Incomplete review")
-        p3 = p3_ok
         before_count = len(self.status)
-        with patch.object(subprocess, "run") as proc, self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
-            self.command("review", "--round", "3", "--previous-verdict", str(saved), "--packet", str(p3))
+        with patch.object(subprocess, "run", side_effect=AssertionError("Unexpected review")) as proc, \
+                self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+            self.command("review", "--packet", str(packet))
         proc.assert_not_called()
         self.assertEqual(len(self.status), before_count)
 

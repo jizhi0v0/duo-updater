@@ -2,7 +2,8 @@
 """Supervised local commands. The only code run by Actions is the separate verifier."""
 
 import argparse
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
+import fcntl
 import hashlib
 import json
 import os
@@ -11,6 +12,7 @@ import plistlib
 import re
 import secrets
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -26,6 +28,7 @@ VMPAL = "/Applications/VMPal.app/Contents/Helpers/VMPalMachine.app/Contents/MacO
 GIT = ["git", "-C", ROOT]
 BUILD_TIMEOUT = 1800
 MAX_REVIEW_ROUNDS = 3
+REVIEW_STATE = Path.home() / ".local/state/duo-updater/scope-reviews"
 REVIEW_EFFORTS = ("medium", "high")
 HIGH_RISK_PREFIXES = (
     "App/Helper/",
@@ -119,7 +122,7 @@ def review_items(plan):
     return items
 
 
-def packet(goal, plan, base, head, *, review_round=1, prior_gaps=()):
+def packet(goal, plan, base, head, *, review_round=1, prior_gaps=(), approved_head=None):
     """Show the reviewer the diff and the assertions that would actually run."""
     if type(review_round) is not int or review_round < 1 or review_round > MAX_REVIEW_ROUNDS:
         raise ValueError(
@@ -127,7 +130,7 @@ def packet(goal, plan, base, head, *, review_round=1, prior_gaps=()):
         )
     if review_round == 1 and prior_gaps:
         raise ValueError("Round 1 review cannot accept prior gaps")
-    if review_round >= 2 and not prior_gaps:
+    if review_round >= 2 and not prior_gaps and not approved_head:
         raise ValueError(f"Follow-up round {review_round} requires prior blocking gaps")
     comparison = base.sha + "..." + head.sha
     # Include both sides of moves, even when the only change is the name.
@@ -150,7 +153,13 @@ def packet(goal, plan, base, head, *, review_round=1, prior_gaps=()):
         "speculative edge cases outside the PR goal, equivalent variants of an already-exercised "
         "outcome, pre-existing issues, style or refactor suggestions, and optional mutation tests.",
     ]
-    if review_round == 2:
+    if approved_head:
+        parts.append(
+            f"Follow-up round {review_round} of 3 after approval of {approved_head}. "
+            "Check the current diff and assertions for changed coverage or regressions. "
+            "Report only remaining blockers. Do not reopen optional observations."
+        )
+    elif review_round == 2:
         parts.append(
             "Follow-up round 2 of 3: verify that the prior blocking gaps are resolved and check for "
             "regressions or broken checklist assertions introduced by those fixes. Put secondary "
@@ -257,7 +266,7 @@ def assess(plan, verdict):
         raise ValueError("Review did not account for every required assertion exactly once")
 
 
-def review(plan, text, destination, *, effort="auto", review_round=1):
+def review(plan, text, destination, *, effort="auto", review_round=1, recovery=None):
     if type(review_round) is not int or review_round < 1 or review_round > MAX_REVIEW_ROUNDS:
         raise ValueError(
             f"Automatic review is limited to {MAX_REVIEW_ROUNDS} rounds; stop iterating and escalate to the owner"
@@ -265,7 +274,8 @@ def review(plan, text, destination, *, effort="auto", review_round=1):
     selected = review_effort(plan, effort)
     # A fresh review reads the inspected packet on stdin. Neither a PR section
     # nor a hand-written local verdict is an input to this command.
-    with reserve(destination) as write, tempfile.TemporaryDirectory() as directory:
+    workspace = nullcontext(recovery) if recovery else tempfile.TemporaryDirectory()
+    with workspace as directory, reserve(destination) as write:
         work = Path(directory)
         spec, answer = work / "schema.json", work / "verdict.json"
         spec.write_text(json.dumps(schema()), encoding="utf-8")
@@ -276,8 +286,9 @@ def review(plan, text, destination, *, effort="auto", review_round=1):
         raw = answer.read_text(encoding="utf-8")
         verdict = json.loads(raw, object_pairs_hook=gate.unique)
         write(raw)
-    # Keep a completed reviewer's rejection available for diagnosis.
-    assess(plan, verdict)
+    # The supervisor records the decision before reporting a rejection.
+    if not recovery:
+        assess(plan, verdict)
     return verdict
 
 
@@ -285,13 +296,15 @@ def validate_override(plan, verdict_path, reason):
     if not reason or not reason.strip():
         raise ValueError("Owner override requires a non-empty reason")
     verdict = json.loads(Path(verdict_path).read_text(encoding="utf-8"), object_pairs_hook=gate.unique)
-    gaps = verdict.get("gaps") if isinstance(verdict, dict) else None
-    if (not isinstance(verdict, dict) or verdict.get("head") != plan["head"]
-            or verdict.get("approved") is not False
-            or not isinstance(gaps, list) or not gaps
-            or not all(isinstance(item, str) and item.strip() for item in gaps)):
+    if not rejected(plan, verdict):
         raise ValueError("Owner override requires a rejected review verdict for this exact head")
     return verdict
+
+
+def rejected(plan, verdict):
+    return (isinstance(verdict, dict) and verdict.get("head") == plan["head"]
+            and verdict.get("approved") is False and isinstance(verdict.get("gaps"), list)
+            and bool(verdict["gaps"]) and all(isinstance(gap, str) and gap.strip() for gap in verdict["gaps"]))
 
 
 def observations(transcript):
@@ -437,7 +450,7 @@ def reserve(path):
         raise
 
 
-def attempt(pr, plan, stage, prior, perform):
+def attempt(pr, plan, stage, prior, perform, *, before_publish=None):
     head = plan["head"]
     if prior and prior["state"] in {"success", "pending"}:
         raise ValueError("Attempt already active or complete on this head. Use a new revision to start over.")
@@ -452,6 +465,10 @@ def attempt(pr, plan, stage, prior, perform):
         data = json.loads(gate.gh(f"repos/{REPO}/pulls/{pr}"))
         if data["state"] != "open" or any(plan[k] != v for k, v in gate.revision(data).items()):
             raise ValueError("The PR comparison changed")
+        if before_publish:
+            if not active():
+                raise ValueError("The active attempt changed")
+            before_publish()
     except BaseException:
         if active():
             publish(pr, head, stage, "failure", "Incomplete " + stage)
@@ -477,6 +494,110 @@ def attempt(pr, plan, stage, prior, perform):
         raise UnconfirmedPublication("Check the latest attempt before using this result") from error
 
 
+@contextmanager
+def review_history(pr):
+    """Serialize supervised scope reviews across worktrees and CLI sessions."""
+    directory = REVIEW_STATE / REPO / str(pr)
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / "lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("Another scope review is active for this PR") from None
+        records = sorted(directory.glob("round-*.json"))
+        last = json.loads(records[-1].read_text(), object_pairs_hook=gate.unique) if records else None
+        if last and last.get("pending"):
+            raise ValueError(f"Interrupted review. Reconcile {records[-1]} with the verdict and GitHub before retrying")
+        yield directory, last
+
+
+def save_round(path, record):
+    # Never expose a partial JSON file to the next process.
+    with tempfile.TemporaryDirectory(dir=path.parent) as work:
+        temp = Path(work) / "record"
+        with reserve(temp) as write:
+            write(gate.json_text(record))
+        temp.replace(path)
+
+
+def invalid_answer(plan, answer):
+    # A write failure can raise the same exception as an invalid verdict.
+    # Only the model's private answer can tell us whether a decision exists.
+    raw = answer.read_bytes()
+    try:
+        verdict = json.loads(raw.decode("utf-8"), object_pairs_hook=gate.unique)
+        if not rejected(plan, verdict):
+            assess(plan, verdict)
+    except (ValueError, KeyError, TypeError):
+        return True
+    return False
+
+
+def independent_round(directory, current, args, plan, text, number):
+    path = directory / f"round-{current}.json"
+    work = Path(tempfile.mkdtemp(dir=directory, prefix=f"attempt-{number}-"))
+    record = dict(round=current, head=plan["head"], base=plan["base"], attempt=number,
+                  effort=review_effort(plan, args.effort))
+    save_round(path, dict(record, pending=True, recovery=work.name))
+    try:
+        verdict = review(plan, text, args.packet.with_name(f"{args.packet.name}.{number}.review.json"),
+                         effort=args.effort, review_round=current, recovery=work)
+        if not rejected(plan, verdict):
+            assess(plan, verdict)
+    except BaseException as error:
+        # No answer or an invalid verdict is retryable. If processing stopped
+        # with a possible decision, retain both the reservation and raw answer.
+        answer = work / "verdict.json"
+        if (not answer.exists() or not answer.stat().st_size
+                or (isinstance(error, (ValueError, KeyError, TypeError)) and invalid_answer(plan, answer))):
+            path.unlink()
+            shutil.rmtree(work)
+        raise
+    save_round(path, dict(record, approved=verdict["approved"], gaps=verdict["gaps"]))
+    shutil.rmtree(work)
+    if not verdict["approved"]:
+        raise ValueError("Independent reviewer did not approve the complete change")
+    return verdict
+
+
+def check_source(pr, owner, previous):
+    status = gate.latest(gate.statuses(REPO, previous["head"]), pr, "review")
+    if not (status and status["owner"] == owner and status["state"] == "success"
+            and status["description"] == gate.review_stamp(REPO, pr, previous)):
+        raise ValueError("Require the latest independent approval on the original head")
+
+
+def revalidation(pr, owner, last, plan, base, head, goal, effort):
+    """Only an unchanged independent review input can support a new base assessment."""
+    if not last or not last["approved"] or last["head"] == plan["head"]:
+        raise ValueError("Require a previous independent approval on a different head")
+    if REVIEW_EFFORTS.index(last["effort"]) < REVIEW_EFFORTS.index(review_effort(plan, effort)):
+        raise ValueError("Previous review effort is insufficient")
+    previous = dict(plan, head=last["head"], base=last["base"])
+    check_source(pr, owner, previous)
+    old_base = gate.Tree(ROOT, previous["base"])
+    old_head = gate.Tree(ROOT, previous["head"])
+    require_protocol(old_base)
+
+    def material(target, candidate):
+        # Preserve whitespace, modes, full blob IDs and binary inputs. Normalize
+        # only the two revision fields, never strings inside the PR or goal.
+        changes = candidate.raw("diff", "--raw", "--no-abbrev", "--no-renames", "-z",
+                                target.sha + "..." + candidate.sha)
+        return changes, packet(goal, dict(plan, base="", head=""), target, candidate)
+
+    if material(old_base, old_head) != material(base, head):
+        raise ValueError("Review inputs changed. Require independent review")
+    lines = ["Previously reviewed head " + old_head.sha,
+             "Inspect both comparisons for effects on the reviewed behavior and coverage."]
+    for before, after in [(old_base, base), (old_head, head)]:
+        lines.append(f"git diff --no-ext-diff --no-textconv {before.sha} {after.sha}")
+        lines.append(head.git("diff", "--no-ext-diff", "--no-textconv", "--stat",
+                              before.sha, after.sha))
+    lines.append(packet(goal, plan, base, head))
+    return previous, "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["plan", "review", "approve-override", "run"])
@@ -488,11 +609,16 @@ def main():
                         help="Prior failed review verdict JSON for follow-up rounds (2 or 3)")
     parser.add_argument("--effort", choices=("auto", *REVIEW_EFFORTS), default="auto",
                         help="Reasoning effort for independent review (default: auto by risk)")
+    parser.add_argument("--revalidate", action="store_true",
+                        help="Inspect an unchanged scope after rebase with plan, then confirm with review --reason")
     parser.add_argument("--verdict", type=Path, help="Completed review verdict JSON for this head (approve-override)")
-    parser.add_argument("--reason", help="Explicit owner rationale for approve-override")
+    parser.add_argument("--reason", help="Owner rationale for approve-override or revalidation")
     parser.add_argument("--vm", help="Running macOS VMPal guest")
     parser.add_argument("--record", type=Path, help="New local file for the PR record")
     args = parser.parse_args()
+    if args.revalidate and (args.command not in {"plan", "review"} or args.review_round != 1
+                            or args.previous_verdict or not args.packet):
+        parser.error("--revalidate requires plan or review with --packet and no follow-up options")
     os.umask(0o077)
     head = gate.Tree(ROOT, "HEAD")
     data, changed = gate.request(REPO, args.pr, head.sha)
@@ -516,16 +642,34 @@ def main():
             prior_gaps = load_prior_gaps(args.previous_verdict)
         elif args.review_round >= 2:
             raise ValueError(f"Follow-up round {args.review_round} requires --previous-verdict")
-    def render_packet():
-        if args.review_round == 1 and not prior_gaps:
-            return packet(gate.intent(data), plan, base, head)
-        return packet(gate.intent(data), plan, base, head,
-                      review_round=args.review_round, prior_gaps=prior_gaps)
+
+    def render_packet(last):
+        current = max(args.review_round, last["round"] + 1 if last else 1)
+        if current > MAX_REVIEW_ROUNDS:
+            raise ValueError("Automatic review is limited to 3 rounds; stop and escalate to the owner")
+        gaps = prior_gaps
+        if last and not last["approved"]:
+            recorded = tuple(gap.strip() for gap in last["gaps"])
+            if gaps and gaps != recorded:
+                raise ValueError("Use the latest blocking gaps from this PR")
+            gaps = recorded
+        if current > 1 and not gaps:
+            # An approved scope can need another independent assessment after
+            # a material change. Anchor the follow-up to that change.
+            return current, packet(gate.intent(data), plan, base, head,
+                                   review_round=current, approved_head=last["head"])
+        return current, packet(gate.intent(data), plan, base, head,
+                               review_round=current, prior_gaps=gaps)
 
     if args.command == "plan":
         if args.packet:
-            with reserve(args.packet) as write:
-                write(render_packet())
+            with review_history(args.pr) as (_, last), reserve(args.packet) as write:
+                if args.revalidate:
+                    _, text = revalidation(args.pr, data["base"]["repo"]["owner"]["id"], last,
+                                           plan, base, head, gate.intent(data), args.effort)
+                else:
+                    _, text = render_packet(last)
+                write(text)
         return
 
     if output(*GIT, "status", "--porcelain", "--untracked-files=all", "--", "scripts"):
@@ -533,48 +677,70 @@ def main():
     owner = data["base"]["repo"]["owner"]["id"]
     if str(owner) != gate.gh("user", "--jq", ".id"):
         raise ValueError("Only the repository owner may attest to a reviewed revision")
-    history = gate.statuses(REPO, head.sha)
-    stage = "review" if args.command == "approve-override" else args.command
-    prior = gate.latest(history, args.pr, stage)
     if args.command == "review":
-        failed_reviews = sum(
-            1 for s in history
-            if s["context"].casefold() == gate.context(args.pr, "review")
-            and s["owner"] == owner and s["state"] == "failure"
-        )
-        if failed_reviews >= MAX_REVIEW_ROUNDS:
-            raise ValueError(
-                f"Automatic review is limited to {MAX_REVIEW_ROUNDS} rounds; stop iterating and escalate to the owner"
-            )
-        text = render_packet()
-        if not args.packet or args.packet.read_bytes() != text.encode("utf-8"):
-            raise ValueError("Inspect the exact packet produced by plan first")
+        with review_history(args.pr) as (directory, last):
+            history = gate.statuses(REPO, head.sha)
+            prior = gate.latest(history, args.pr, "review")
+            if args.revalidate:
+                if prior or not args.reason or not args.reason.strip():
+                    raise ValueError("Require an unattempted head and a reason for the baseline assessment")
+                previous, text = revalidation(args.pr, owner, last, plan, base, head,
+                                              gate.intent(data), args.effort)
+            else:
+                failed_reviews = sum(
+                    1 for s in history
+                    if s["context"].casefold() == gate.context(args.pr, "review")
+                    and s["owner"] == owner and s["state"] == "failure"
+                )
+                if failed_reviews >= MAX_REVIEW_ROUNDS:
+                    raise ValueError("Automatic review is limited to 3 rounds; stop and escalate to the owner")
+                current, text = render_packet(last)
+            if not args.packet or args.packet.read_bytes() != text.encode("utf-8"):
+                raise ValueError("Inspect the exact packet produced by plan first")
 
-        def inspect(number):
-            verdict = review(plan, text, args.packet.with_name(f"{args.packet.name}.{number}.review.json"),
-                             effort=args.effort, review_round=args.review_round)
-            if verdict["notes"]:
-                print("Non-blocking review notes:", gate.json_text(verdict["notes"]), flush=True)
-            return gate.review_stamp(REPO, args.pr, plan)
+            def inspect(number):
+                if args.revalidate:
+                    with reserve(directory / f"revalidated-{number}.json") as write:
+                        write(gate.json_text(dict(source=previous["head"], plan=plan, reason=args.reason)))
+                    return gate.revalidation_stamp(REPO, args.pr, plan)
 
-        attempt(args.pr, plan, "review", prior, inspect)
+                if current > (last["round"] if last else 0) + 1:
+                    # An explicit handoff already accounts for earlier rounds,
+                    # even when this model invocation returns no answer.
+                    save_round(directory / f"round-{current - 1}.json",
+                               dict(round=current - 1, approved=False, gaps=prior_gaps))
+                verdict = independent_round(directory, current, args, plan, text, number)
+                if verdict["notes"]:
+                    print("Non-blocking review notes:", gate.json_text(verdict["notes"]), flush=True)
+                return gate.review_stamp(REPO, args.pr, plan)
+
+            def confirm():
+                check_source(args.pr, owner, previous)
+
+            if gate.latest(gate.statuses(REPO, head.sha), args.pr, "review") != prior:
+                raise ValueError("The destination review changed during preparation")
+            attempt(args.pr, plan, "review", prior, inspect, before_publish=confirm if args.revalidate else None)
         print("Scope approved. Submit the machine records or rerun acceptance-coverage for a policy-only change.")
         return
 
     if args.command == "approve-override":
-        if not args.verdict or not args.reason:
-            parser.error("approve-override requires --verdict and --reason")
-        if not (prior and prior["owner"] == owner and prior["state"] == "failure"):
-            raise ValueError("Owner override requires a prior failed review attempt on this head")
-        validate_override(plan, args.verdict, args.reason)
+        with review_history(args.pr):
+            history = gate.statuses(REPO, head.sha)
+            prior = gate.latest(history, args.pr, "review")
+            if not args.verdict or not args.reason:
+                parser.error("approve-override requires --verdict and --reason")
+            if not (prior and prior["owner"] == owner and prior["state"] == "failure"):
+                raise ValueError("Owner override requires a prior failed review attempt on this head")
+            validate_override(plan, args.verdict, args.reason)
 
-        def certify(_number):
-            return gate.override_stamp(REPO, args.pr, plan)
+            def certify(_number):
+                return gate.override_stamp(REPO, args.pr, plan)
 
-        attempt(args.pr, plan, "review", prior, certify)
-        print("Owner override recorded. Product suites still require Mac and VM machine records.")
-        return
+            attempt(args.pr, plan, "review", prior, certify)
+            print("Owner override recorded. Product suites still require Mac and VM machine records.")
+            return
 
+    history = gate.statuses(REPO, head.sha)
     if not gate.expected(plan):
         raise ValueError("No additional probes. Use the scan-folder driver when required.")
     reviewed = gate.latest(history, args.pr, "review")
@@ -588,7 +754,7 @@ def main():
             write(gate.PREFIX + gate.json_text(evidence) + " -->\n")
             return gate.acceptance_stamp(REPO, args.pr, plan, evidence)
 
-        attempt(args.pr, plan, "run", prior, run)
+        attempt(args.pr, plan, "run", gate.latest(history, args.pr, "run"), run)
     print("Include this record once in the dated real-machine results. Replace any earlier record.")
 
 

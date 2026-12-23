@@ -128,11 +128,24 @@ in `gaps`; speculative corner cases, equivalent variants and optional notes go
 in non-blocking `notes` and do not block approval.
 
 Automatic review is capped at 3 rounds. For follow-up rounds after a
-rejection, pass `--round 2` (or `--round 3`) and `--previous-verdict` to both
+rejection the next packet uses locally recorded gaps and advances the round
+automatically. To carry an earlier decision into a new environment, pass
+`--round 2` (or `--round 3`) and `--previous-verdict` to both
 `plan` and `review` so the follow-up focuses on the prior blocking gaps and
 regressions without widening scope (`scripts/acceptance.py` rejects `--round`
-above 3 and refuses more than 3 failed owner attempts on the same head; callers
-advance `--round` across fix commits). After round 3, stop automatic iteration
+above 3 and a fourth failed owner attempt on one head). The supervisor
+also counts completed independent scope decisions across heads and worktrees
+in `~/.local/state/duo-updater/scope-reviews/<repo>/<pr>/`. One local review
+can run per PR at a time. A higher explicit round advances the count.
+Retrying after a tool returned no verdict does not add a local decision.
+Carry the count and prior findings across machines, preflights and separate
+code reviews manually. A new checkout on another host cannot see that history.
+A crash or storage failure can leave a pending round. Stop and have the
+owner reconcile the local attempt number with GitHub and the raw
+`verdict.json` under the record's `recovery` directory, if present.
+Keep that directory private. Do not reset the counter on a new head.
+
+After round 3, stop automatic iteration
 and escalate to the repository owner. When an owner inspects a rejected
 verdict on the current head and determines that only disputed or non-blocking
 items remain, they may record an explicit override bound to the exact plan
@@ -161,6 +174,37 @@ A failed stage may be retried. For an abandoned pending or already successful
 stage use a new commit to start over.
 If GitHub cannot confirm publication, keep the local file and check the latest
 status for the same attempt. A file alone cannot authorize a merge.
+
+## Scope revalidation
+
+After a rebase, check whether the last independent scope approval still
+covers the change before starting another full review. Use this only for
+an unchanged PR on a new, unattempted head. The trusted supervisor needs
+the original Git objects, its local decision history, and the latest owner
+success on the original head. A prior override or revalidation cannot serve
+as the independent decision. It checks the target, intent, plan, effort,
+supervisor, complete file changes (including modes and blob IDs), diff
+and assertion sources. It compares the scope without the two commit IDs
+and without follow-up instructions about already resolved findings.
+
+```sh
+python3 "$runner" plan --pr "$PR" --revalidate --packet "$work/rebase"
+# Inspect the current packet and both git comparisons printed in the file.
+# Set REASON to the specific evidence that the base changes are unrelated.
+python3 "$runner" review --pr "$PR" --revalidate --packet "$work/rebase" --reason "$REASON"
+```
+
+The owner must review the **full** base and head comparisons, including
+dependencies outside the packet. If a change could affect behavior, build
+inputs or coverage, or any check fails, stop revalidation. Use a fresh
+independent review within the remaining budget or escalate. Never generate
+the reason from a matching patch ID alone.
+
+This supervised decision does not launch Codex or consume an automatic
+round. The rationale stays local. A distinct Revalidated status binds
+the decision to the current PR and plan. Run all required CI, adversarial
+review and machine checks for that revision. Only the scope assessment
+can be carried forward.
 
 ## Enforcement and limits
 

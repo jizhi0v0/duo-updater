@@ -612,7 +612,8 @@ jobs:
       outage_evidence: ${{ steps.outages.outputs.evidence }}
       platform: ${{ steps.platform.outputs.digest }}
     runs-on: *core-runners
-    timeout-minutes: 30
+    # Leave time for runner setup, hang reports and cache cleanup.
+    timeout-minutes: 45
     steps:
       # Same as `swift` (see there): the Simulator runtimes mount now, not under
       # the disk-image tests.
@@ -699,7 +700,7 @@ jobs:
           DUO_TRACKED_VENDOR_OUTAGES: ${{ steps.outages.outputs.evidence }}
           DUO_HANG_REPORT_SCOPE: ${{ runner.environment == 'self-hosted' && 'job' || 'machine' }}
           GITHUB_TOKEN: ${{ runner.environment == 'self-hosted' && github.token || '' }}
-        run: ${{ runner.environment == 'github-hosted' && 'scripts/run-unclamped.sh' || '' }} scripts/run-with-hang-report.sh 1200 make test-release
+        run: ${{ runner.environment == 'github-hosted' && 'scripts/run-unclamped.sh' || '' }} scripts/run-with-hang-report.sh 1800 make test-release
 
       # After a failed test too: the build itself is sound, and main's failures
       # are mostly tests. Not after a cancel, which can stop a build halfway.

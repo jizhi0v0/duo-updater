@@ -112,7 +112,7 @@ public enum AutomaticUpdateFailurePolicy {
             lock.withLock {
                 self.stage = stage
                 switch stage {
-                case .queued, .checking, .backingUp, .downloading:
+                case .queued, .checking, .backingUp, .temporaryBackup, .downloading:
                     break
                 case .verifyingSignature, .extracting, .verifyingCodeSignature,
                      .installing, .runningCommand, .done:

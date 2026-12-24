@@ -90,7 +90,7 @@ kit = Path("CLI/Sources/DuoKit")
 settings = (kit / "Settings.swift").read_text()
 parser = (kit / "ArgParser.swift").read_text()
 install = (kit / "Install.swift").read_text()
-start = install.index("            if InstallCoordinator.wantsInstallRollbackPoint(")
+start = install.index("            if keepBackups, toInstall.remote?.vendorInstallerApp == nil,")
 stop = install.index("            // Cancelled during the copy", start)
 (sources / "ProtectionCLI.swift").write_text("""
 import Foundation
@@ -98,18 +98,26 @@ import DuoUpdaterCore
 enum ProtectionCLI {
 """ + parser[parser.index("public struct UsageError:"):parser.index("public func die(")]
     + settings[settings.index("public struct Settings:"):] + """
-    static func prepare(_ toInstall: UpdateResult, domain: String) async throws -> Bool {
+    private static func loadPreferences(_ domain: String) async throws -> Settings {
         guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("Missing CLI defaults") }
-        let settings = await Settings.load(defaults: defaults, githubTokenOverride: "fixture",
+        return await Settings.load(defaults: defaults, githubTokenOverride: "fixture",
                                            keychain: { _ in nil }, store: { _, _ in })
+    }
+
+    @MainActor
+    static func prepare(_ toInstall: UpdateResult, domain: String,
+                        inspect: (InstallStage?) throws -> Void) async throws -> InstallAttemptOutcome {
+        let settings = try await loadPreferences(domain)
         let keepBackups = settings.keepBackups
         let route = InstallCoordinator.route(for: toInstall, requiresInstaller: false)
         let stages = InstallStageTracker(.checking)
         let journal: InstallJournal.Recording? = nil
-        let applied = false
+        let json = true
+        var applied = false
 """ + install[start:stop] + """
-        let key = BackupStore.key(bundleID: toInstall.app.bundleID, path: toInstall.app.path)
-        return BackupStore.rollbackPoint(forKey: key) != nil
+        try inspect(stages.stage)
+        applied = true
+        return .installed
     }
 }
 """)

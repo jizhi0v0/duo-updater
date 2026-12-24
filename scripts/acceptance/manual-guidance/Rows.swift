@@ -848,7 +848,8 @@ private func protection(_ model: AppListModel, defaults: UserDefaults, domain: S
     try require(BackupStore.rollbackPointsRoot.path.hasPrefix(root.path + "/")
                 && BackupStore.pendingBackupsRoot.path.hasPrefix(root.path + "/"), "Unisolated backup storage")
 
-    func attempt(_ source: String, _ expected: InstallStage, once: Bool = false, track: Bool = true) async throws {
+    func attempt(_ source: String, _ expected: InstallStage, once: Bool = false,
+                 track: Bool = true, cli: Bool = false) async throws {
         let id = "org.example.protection." + UUID().uuidString
         let path = root.appendingPathComponent(id + ".app")
         let contents = path.appendingPathComponent("Contents")
@@ -865,16 +866,13 @@ private func protection(_ model: AppListModel, defaults: UserDefaults, domain: S
                                     trackID: 1, availableRegion: "us", homeRegion: "us", storeName: nil) : nil)
         let result = UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: "2"))
         let key = BackupStore.key(bundleID: id, path: path)
-        if source == "Homebrew" {
-            let copied = try await ProtectionCLI.prepare(result, domain: domain)
-            try require(copied == (expected == .temporaryBackup) && BackupStore.rollbackPoint(forKey: key) == nil,
-                        "CLI did not follow or settle the app protection choice")
-        }
         let pending = BackupStore.pendingListing().count
         var inspected = false
-        let outcome = try await model.prepareProtectionFixture(result, once: once) { stage in
+        func inspectAndReplace(_ stage: InstallStage?) throws {
             inspected = true
-            try require(stage == expected, "Wrong progress for \(source), expected \(expected), saw \(String(describing: stage))")
+            // CLI logs both copy types as backingUp. The disk checks distinguish them.
+            let progress: InstallStage = cli && expected == .temporaryBackup ? .backingUp : expected
+            try require(stage == progress, "Wrong progress for \(source), expected \(progress), saw \(String(describing: stage))")
             try require((BackupStore.rollbackPoint(forKey: key) != nil) == (expected == .temporaryBackup),
                         "Wrong temporary copy for \(source)")
             try require(BackupStore.pendingListing().count == pending + (expected == .backingUp ? 1 : 0),
@@ -891,6 +889,12 @@ private func protection(_ model: AppListModel, defaults: UserDefaults, domain: S
             try FileManager.default.moveItem(at: path, to: root.appendingPathComponent(id + "-original"))
             try FileManager.default.moveItem(at: replacement, to: path)
         }
+        let outcome: InstallAttemptOutcome
+        if cli {
+            outcome = try await ProtectionCLI.prepare(result, domain: domain, inspect: inspectAndReplace)
+        } else {
+            outcome = try await model.prepareProtectionFixture(result, once: once, inspect: inspectAndReplace)
+        }
         let installed = try PropertyListSerialization.propertyList(
             from: Data(contentsOf: contents.appendingPathComponent("Info.plist")), format: nil) as? [String: String]
         try require(inspected && outcome == .installed && installed?["CFBundleVersion"] == "2",
@@ -900,18 +904,26 @@ private func protection(_ model: AppListModel, defaults: UserDefaults, domain: S
         let retained = BackupStore.backup(forKey: key)
         try require(expected == .backingUp ? retained?.version == "1" : retained == nil, "Wrong rollback version")
     }
-    for route in ["App Store", "Homebrew"] { try await attempt(route, .checking) }
-    try await attempt("App Store", .backingUp, once: true)
-    try await toggle(to: true)
-    try require(Preferences(defaults: defaults).installProtection && UpdateSettings.installProtection(in: defaults),
-                "Protection did not re-enable")
-    for route in ["App Store", "Homebrew"] { try await attempt(route, .temporaryBackup) }
+    // Every call starts with a distinct version-1 bundle. The CLI and the
+    // GUI each settle their own replacement before the next case starts.
+    for enabled in [false, true] {
+        if enabled { try await toggle(to: true) }
+        try require(Preferences(defaults: defaults).installProtection == enabled
+                    && UpdateSettings.installProtection(in: defaults) == enabled, "Wrong reloaded protection")
+        for keep in [false, true] {
+            prefs.keepBackups = keep
+            let expected: InstallStage = keep ? .backingUp : (enabled ? .temporaryBackup : .checking)
+            try await attempt("App Store", expected)
+            try await attempt("Homebrew", expected)
+            try await attempt("Homebrew", expected, cli: true)
+        }
+        prefs.keepBackups = false
+        try await attempt("App Store", .backingUp, once: true)
+        try await attempt("Homebrew", .backingUp, once: true)
+    }
     try await attempt("App Store", .checking, track: false)
     try await attempt("Vendor", .checking)
-    prefs.keepBackups = true
-    try await attempt("Homebrew", .backingUp)
     try await checkProtectionHints(language)
-    prefs.keepBackups = false
 }
 
 @MainActor

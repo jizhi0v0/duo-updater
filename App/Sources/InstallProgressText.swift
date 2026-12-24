@@ -9,7 +9,7 @@ func installProgressLabel(_ stage: InstallStage, cancel: InstallCancelState?) ->
 }
 
 func installProgressHelp(_ stage: InstallStage, cancel: InstallCancelState?, appName: String) -> String {
-    let title = "\(installProgressLabel(stage, cancel: cancel)) \(appName)"
+    let title = String(localized: "\(installProgressLabel(stage, cancel: cancel)) \(appName)")
     guard cancel != .cancelling else { return title }
     switch stage {
     case .backingUp:

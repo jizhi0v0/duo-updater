@@ -269,6 +269,12 @@ import CryptoKit
                 withKnownIssue("vendor outage on a recipe the nightly sweep resolved on \(lastGoodAt) — see excusesVendorOutage") {
                     Issue.record(Comment(rawValue: message))
                 }
+            } else if let outcome, temporarilyKnownJanNightly403(
+                outcome, inActions: ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+            ) {
+                withKnownIssue("Jan Nightly feed HTTP 403 (#2632), expires 2026-12-31 06:20 UTC") {
+                    Issue.record(Comment(rawValue: message))
+                }
             } else if !LiveProbe.recordTracked(outcome, message) {
                 Issue.record(Comment(rawValue: message))
             }
@@ -511,6 +517,42 @@ private func committedLastGoodDates() -> [String: Date] {
     else { return [:] }
     let iso = ISO8601DateFormatter()
     return entries.compactMapValues { ($0["lastGoodAt"] as? String).flatMap(iso.date(from:)) }
+}
+
+// #2632. Both architecture variants read this feed. Report the known
+// failure only after the normal retry. The scheduled verifier is independent.
+private func temporarilyKnownJanNightly403(
+    _ outcome: ProbeOutcome, inActions: Bool, now: Date = Date()
+) -> Bool {
+    let start = Date(timeIntervalSince1970: 1_798_093_200) // 2026-12-24 06:20 UTC
+    guard inActions, (0..<(7 * 86400.0)).contains(now.timeIntervalSince(start)),
+          outcome.failure == .httpStatus(403),
+          let recipe = jan_ai_app.set.probes.first(where: { $0.recipeID == outcome.recipeID })
+    else { return false }
+    return recipe.bundleID == "jan-nightly.ai.app" && recipe.channel == .nightly
+        && recipe.url.absoluteString == "https://delta.jan.ai/nightly/latest.json"
+}
+
+@Test func janNightly403WindowIsLimitedToTheFeedAndSevenDays() throws {
+    let start = try #require(ISO8601DateFormatter().date(from: "2026-12-24T06:20:00Z"))
+    let end = try #require(ISO8601DateFormatter().date(from: "2026-12-31T06:20:00Z"))
+    func matches(_ id: String, _ failure: ProbeFailure, at time: Date, ci: Bool = true) -> Bool {
+        let outcome = ProbeOutcome(recipeID: id, bundleID: "jan-nightly.ai.app", channel: .nightly,
+                                   remote: nil, failure: failure)
+        return temporarilyKnownJanNightly403(outcome, inActions: ci, now: time)
+    }
+    for arch in ["arm64", "x86_64"] {
+        let id = "vendor:jan-nightly.ai.app:nightly:\(arch)"
+        #expect(!matches(id, .httpStatus(403), at: start.addingTimeInterval(-1)))
+        #expect(matches(id, .httpStatus(403), at: start))
+        #expect(matches(id, .httpStatus(403), at: end.addingTimeInterval(-1)))
+        #expect(!matches(id, .httpStatus(403), at: end))
+        #expect(!matches(id, .httpStatus(403), at: start, ci: false))
+        #expect(!matches(id, .httpStatus(404), at: start))
+        #expect(!matches(id, .versionPatternNoMatch(sampleBytes: 1), at: start))
+    }
+    #expect(!matches("vendor:jan.ai.app:stable", .httpStatus(403), at: start))
+    #expect(!matches("vendor:other.app:nightly:arm64", .httpStatus(403), at: start))
 }
 
 @Test func trackedVendorReportMatchesOnlyTheUnchangedFailingVariant() throws {

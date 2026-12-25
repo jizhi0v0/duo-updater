@@ -25,9 +25,23 @@ print('let recipeIdentityJSON = #' + '"' + json.dumps(data) + '"#')
 PYTHON
 cat > "$stage/CLI/Sources/duo/main.swift" <<'SWIFT'
 import DuoKit
+import Foundation
 
-try CompositorAcceptanceProbe.run()
-try await RecipeProbe.run()
+let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+do {
+    guard setenv("CFFIXED_USER_HOME", home.path, 1) == 0,
+          URL.applicationSupportDirectory.resolvingSymlinksInPath().path ==
+            home.resolvingSymlinksInPath().appending(path: "Library/Application Support").path else {
+        throw CocoaError(.fileWriteNoPermission)
+    }
+    try CompositorAcceptanceProbe.run()
+    try await RecipeProbe.run()
+} catch {
+    try FileManager.default.removeItem(at: home)
+    throw error
+}
+try FileManager.default.removeItem(at: home)
 SWIFT
 
 swift build --package-path "$stage/CLI" -c release --force-resolved-versions --product duo

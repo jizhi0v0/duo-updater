@@ -112,6 +112,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Multi-channel families (audit covers all channels)
 
+- [x] [**Unic Desktop**](app-uniclipboard-desktop.md) · P · Stable / Alpha，签名整包更新 · 2026-12-25
 - [x] [**MusicFree**](fun-upup-musicfree.md) · G C · GitHub releases, opt-in digest updates and structured notes with manual beta upgrades · 2026-12-14
 - [x] [**Screen Studio**](com-timpler-screenstudio.md) · `com.timpler.screenstudio` — P+C · Electron stable 与 Native beta 同 ID、分轨更新 · 2026-12-10
 - [x] [**Recordly**](dev-recordly-app.md) · G(stable/beta) · 官网 ARM64 DMG、更新检测与结构化日志 · 2026-12-05
@@ -352,6 +353,10 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — GitHub Releases
 
+- [x] [**Deskflow**](org-deskflow-deskflow.md) · G · ARM64 DMG，须匹配团队 · 2026-12-25
+- [x] [**milkup**](com-auto-plugin-milkup.md) · G · 仅提醒 · 2026-12-25
+- [x] [**Notepad--**](www-itdp-cn.md) · G · 仅提醒 · 2026-12-25
+- [x] [**Sparkle**](sparkle-app.md) · G · 仅提醒 · 2026-12-25
 - [x] [**AYA**](io-liriliri-aya.md) · `io.liriliri.aya` — G · Stable arm64 DMG, detection only for the historical ID · 2026-12-13
 - [x] [**ECHO**](io-liriliri-echo.md) · `io.liriliri.echo` — G · Stable arm64 DMG, detection only for the historical ID · 2026-12-13
 - [x] [**REM**](io-liriliri-rem.md) · `io.liriliri.rem` — G · Stable arm64 DMG, detection only for the historical ID · 2026-12-13

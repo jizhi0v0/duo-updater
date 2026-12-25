@@ -138,3 +138,115 @@ extension CompositorCoreProbe {
         return first.version
     }
 }
+
+extension CompositorCoreProbe {
+    public static func scannedUnic(_ config: String?, build: String) throws -> InstalledApp {
+        // The acceptance entry point checks the isolated Application Support path first.
+        let folder = URL.applicationSupportDirectory.appending(path: "unic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "config.toml")
+        if let config { try Data(config.utf8).write(to: file) }
+        let app = folder.appending(path: "Unic.app")
+        let contents = app.appending(path: "Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        let info = ["CFBundleIdentifier": "app.uniclipboard.desktop", "CFBundleShortVersionString": "2.7.0",
+                    "CFBundleVersion": build, "CFBundleName": "Unic"]
+        let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try data.write(to: contents.appending(path: "Info.plist"))
+        guard let scanned = AppScanner(locations: [folder]).readApp(at: app), scanned.channelIsAuthoritative
+        else { throw ProbeFailure(description: "missing Unic scanner channel") }
+        return scanned
+    }
+
+    public static func verifyDesktopPackages(_ remote: RemoteVersion) async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = root.appending(path: "Unic.app")
+        let contents = app.appending(path: "Contents")
+        let resources = contents.appending(path: "Resources")
+        try fm.createDirectory(at: resources, withIntermediateDirectories: true)
+        defer { if fm.fileExists(atPath: root.path) { try? fm.removeItem(at: root) } }
+        let id = "app.uniclipboard.desktop"
+        let plist = contents.appending(path: "Info.plist")
+        let info = ["CFBundleIdentifier": id, "CFBundleShortVersionString": "2.7.0", "CFBundleVersion": "9"]
+        let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try data.write(to: plist)
+        for (target, number) in [("darwin-arm64", 9), ("darwin-amd64", 9), ("darwin-arm64", 7)] {
+            try Data("""
+            {"product":"desktop","version":"2.7.0","build_number":\(number),"target":"\(target)"}
+            """.utf8).write(to: resources.appending(path: "release-identity.json"))
+            let valid = number == 9 && target == "darwin-arm64"
+            do {
+                try VendorInstaller.verifyOfferedPackageVersion(app: app, remote: remote, expectedBundleID: id)
+                try expect(valid, "wrong desktop identity accepted")
+            } catch VendorInstaller.InstallError.packageVersionMismatch {
+                try expect(!valid, "correct desktop identity refused")
+            }
+        }
+
+        // Use the digest of an empty file so a size mismatch cannot pass by
+        // reporting a checksum failure from the digest check instead.
+        let file = root.appending(path: "empty.tar.gz")
+        try Data().write(to: file)
+        let download = DownloadedUpdate(archiveURL: file, bytesDownloaded: 0, workDir: root)
+        let wrongSize = RemoteVersion(shortVersion: "2.7.0", version: "9", downloadURL: remote.downloadURL,
+                                      downloadSize: 1, sourceName: "Vendor", vendorInstallerKind: .tarGz,
+                                      expectedSHA256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        do {
+            _ = try await VendorInstaller.unpackVerified(
+                wrongSize, download: download, bundleName: "Unic", recipeBundleID: id,
+                onStage: { _ in }, vetStub: { _ in })
+            throw ProbeFailure(description: "wrong archive size accepted")
+        } catch VendorInstaller.InstallError.checksumMismatch {}
+
+        let wrongDigest = RemoteVersion(shortVersion: "2.7.0", version: "9", downloadURL: remote.downloadURL,
+                                        downloadSize: 0, sourceName: "Vendor", vendorInstallerKind: .tarGz,
+                                        expectedSHA256: remote.expectedSHA256)
+        do {
+            _ = try await VendorInstaller.unpackVerified(
+                wrongDigest, download: download, bundleName: "Unic", recipeBundleID: id,
+                onStage: { _ in }, vetStub: { _ in })
+            throw ProbeFailure(description: "wrong archive digest accepted")
+        } catch VendorInstaller.InstallError.checksumMismatch {}
+
+        // Portable data appearing between discovery and apply must stop the swap.
+        let original = InstalledApp(name: "Unic", bundleID: id, shortVersion: "2.7.0", buildVersion: "7",
+                                    path: app, isMASApp: false, sparkleFeedURL: nil, releaseChannel: .stable)
+        let marker = contents.appending(path: "MacOS/portable.dat")
+        try fm.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: marker)
+        guard let copy = AppScanner(locations: [root]).readApp(at: app), copy.releaseChannel == .undetermined else {
+            throw ProbeFailure(description: "portable copy inherited the default channel")
+        }
+        let result = UpdateResult(app: original, remote: remote, status: .updateAvailable(latest: "2.7.0 (9)"))
+        do {
+            try await VendorInstaller().apply(result, download: download, digestOnlyAllowed: false, onStage: { _ in })
+            throw ProbeFailure(description: "channel change ignored")
+        } catch VendorInstaller.InstallError.packageEditionMismatch {}
+        try expect(try Data(contentsOf: plist) == data && fm.fileExists(atPath: marker.path), "portable data changed")
+        try fm.removeItem(at: root)
+        print("CASE unic-package-refusal")
+    }
+}
+
+extension CompositorCoreProbe {
+    public static func rejectDesktopDecoys() throws {
+        let asset = """
+        {"platform":"darwin-arm64","format":"app.tar.gz","updater":true,"size":60172797,
+         "downloadUrl":"https://release.uniclipboard.app/artifacts/desktop/2.7.0/build.9/uniclipboard-2.7.0-build.9-darwin-arm64.app.tar.gz",
+         "sha256":"e42d4266dc20cdfb2e2ba0bd1c07725f504574f5943e23ae1db9231781426fd7",
+         "signature":"NtPsF7twx5eEN5aoFcbqdmzpchyd9gttTeZKpIkSy6eYlzMyER7OJ8Uhh4tQ6fNZMhvpENLNC4G2Uz6Ae+qFAg=="}
+        """
+        func offer(_ assets: String, product: String = "desktop") -> RemoteVersion? {
+            app_uniclipboard_desktop.offer("""
+            {"product":"\(product)","version":"2.7.0","buildNumber":"9","channel":"stable","artifacts":[\(assets)]}
+            """, channel: .stable, allowInstall: true)
+        }
+        try expect(offer(asset) != nil && offer(asset, product: "ios") == nil, "desktop product")
+        for invalid in [asset + "," + asset, asset.replacingOccurrences(of: "e42d", with: "a42d"),
+                        asset.replacingOccurrences(of: "https:", with: "http:"),
+                        asset.replacingOccurrences(of: "darwin-arm64", with: "darwin-amd64")] {
+            try expect(offer(invalid) == nil, "unsafe Unic archive accepted")
+        }
+    }
+}

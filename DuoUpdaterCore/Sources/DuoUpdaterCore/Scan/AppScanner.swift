@@ -937,6 +937,10 @@ public struct AppScanner: Sendable {
             releaseChannel = channel
             channelIsAuthoritative = true
         }
+        if bundleID == app_uniclipboard_desktop.bundleID {
+            releaseChannel = app_uniclipboard_desktop.configuredChannel(for: bundleURL)
+            channelIsAuthoritative = true
+        }
         // Apifox declares Alpha in its Electron configuration. The feed
         // already reads that track, and the changelog must follow it too.
         if bundleID == cn_apifox_app.bundleID, electronUpdate?.channel == "alpha" {

@@ -1,0 +1,9 @@
+{
+  "paths": [
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/app-uniclipboard-desktop.swift"
+  ],
+  "presubmit": [
+    "unic-corrupt-archive-preserves-original",
+    "unic-signed-replacement"
+  ]
+}

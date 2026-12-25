@@ -9,7 +9,16 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-axosoft-gitkraken.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/dev-kdrag0n-MacVirt.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/notion-id.swift",
-    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-mongodb-compass.swift"
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-mongodb-compass.swift",
+    "CLI/Sources/DuoKit/Verify.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/app-uniclipboard-desktop.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-auto-plugin-milkup.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/org-deskflow-deskflow.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/sparkle-app.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/www-itdp-cn.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan/AppScanner.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/GitHubReleasesSource.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/RecipeSanity.swift"
   ],
   "presubmit": [
     "compositor-changelog-recipe",
@@ -23,6 +32,11 @@
     "orbstack-channel-isolation",
     "exact-changelog-lag",
     "itsy-sparkle-stable",
-    "installer-identity-continuity"
+    "installer-identity-continuity",
+    "desktop-manual-releases",
+    "deskflow-stable-image",
+    "unic-channel-and-archive",
+    "unic-build-order",
+    "unic-package-refusal"
   ]
 }

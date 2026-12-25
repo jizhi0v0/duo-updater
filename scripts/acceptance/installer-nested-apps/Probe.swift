@@ -24,9 +24,16 @@ public enum NestedAppReportProbe {
         try await tool("/usr/bin/codesign", ["--force", "--sign", "-", app.path])
     }
 
-    private static func target(_ root: URL, id: String, folder: String) async throws -> InstallVerify.Target {
+    private static func target(_ root: URL, id: String, folder: String, resources: Int = 0) async throws -> InstallVerify.Target {
         let app = root.appendingPathComponent(id + ".app")
         try await seal(app.appendingPathComponent("Contents/" + folder + "/UnreportedName.app"), id: id + ".helper")
+        if resources > 0 {
+            let files = app.appendingPathComponent("Contents/Resources")
+            try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+            for index in 0..<resources {
+                try Data().write(to: files.appendingPathComponent(String(index)))
+            }
+        }
         try await seal(app, id: id)
         let zip = root.appendingPathComponent(id + ".zip")
         try await tool("/usr/bin/ditto", ["-c", "-k", "--keepParent", app.path, zip.path])
@@ -83,12 +90,15 @@ public enum NestedAppReportProbe {
               !InstallVerify.markdown(report).contains("### Nested apps to review") else { throw Failure.skipped }
         print("CASE excluded-and-skipped-payloads")
 
-        // A partial walk with no hits must remain visible even on a clean item.
-        item.nestedApps = try JSONDecoder().decode(
-            ArtifactInspection.NestedAppScan.self, from: Data(#"{"candidates":0,"complete":false}"#.utf8))
-        report.items = [item]
-        guard InstallVerify.markdown(report).contains("| `vendor:org.example.worker:stable` | incomplete (found 0) |"),
-              InstallVerify.finding(item).status == .ok else { throw Failure.incomplete }
+        // Exceed the shipping scan budget with real entries outside the excluded subtree.
+        let large = try await Self.target(root, id: "org.example.large", folder: "Library/LoginItems", resources: 20_001)
+        let partial = await InstallVerify.verify(large, disk: disk)
+        report.items = [partial]
+        let saved = try JSONDecoder().decode(InstallVerify.Report.self, from: JSONEncoder().encode(report))
+        guard partial.status == .ok, partial.warnings.isEmpty,
+              saved.items.first?.nestedApps?.complete == false, saved.items.first?.nestedApps?.candidates == 0,
+              InstallVerify.markdown(saved).contains("| `vendor:org.example.large:stable` | incomplete (found 0) |"),
+              InstallVerify.finding(partial).status == .ok else { throw Failure.incomplete }
         print("CASE partial-inventory")
     }
 }

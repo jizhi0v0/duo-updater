@@ -640,6 +640,89 @@ import Testing
         #expect(rotation.targetIsUntouched)
     }
 
+    /// An independent updater starts only when the input method is staged.
+    /// Dropping the last check in rotateContents lands the first attempt.
+    @Test func vendorRotationCanRetryAfterAnUpdaterAppearsDuringStaging() async throws {
+        let fixture = try SwapFixture(directory: "Library/Input Methods")
+        defer { fixture.remove() }
+        let fm = FileManager.default
+        let target = fixture.target
+        let contents = target.appendingPathComponent("Contents")
+        let staged = target.appendingPathComponent(InPlaceSwap.rotationStagedName)
+        let result = Self.result(at: target)
+        let helper = Self.process(
+            701, "Contents/Helpers/ZZFixtureUpdater.app/Contents/MacOS/ZZFixtureUpdater",
+            bundle: target.resolvingSymlinksInPath().path)
+        let exited = Flag()
+        let vendor = VendorInstaller()
+        let coordinator = InstallCoordinator(runningProcesses: {
+            !exited.value && FileManager.default.fileExists(atPath: staged.appendingPathComponent("new").path)
+                ? [helper] : []
+        }, vendor: vendor)
+
+        func inode(_ url: URL) throws -> UInt64 {
+            let attributes = try fm.attributesOfItem(atPath: url.path)
+            return try #require(attributes[.systemFileNumber] as? NSNumber).uint64Value
+        }
+        // Supply a fresh unpacked payload for each attempt. The coordinator
+        // owns its work directory and the vendor installer commits the exchange.
+        func attempt() async throws -> InstallCoordinator.Outcome {
+            let work = fixture.work.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            let unpacked = work.appendingPathComponent(target.lastPathComponent, isDirectory: true)
+            return try await coordinator.fetchThenSwap(
+                result, spaceToApply: 0, progress: { _ in }, releaseAfterDownload: {},
+                download: { _, _ in
+                    try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+                    try FileManager.default.copyItem(at: fixture.incoming, to: unpacked)
+                    return DownloadedUpdate(
+                        archiveURL: work.appendingPathComponent("fixture.zip"), bytesDownloaded: 1, workDir: work)
+                },
+                apply: { update, _, _ in
+                    try await vendor.installApp(unpacked, over: update, stagedCheck: nil, refuseElevation: true)
+                })
+        }
+
+        try #require(InPlaceSwap.usesContentsRotation(target: target))
+        let outer = try inode(target)
+        let original = try inode(contents)
+        await #expect(throws: NestedAppRunningError(
+            appName: result.app.name, blockers: [.init(name: "ZZFixtureUpdater", pid: 701)])) {
+            _ = try await attempt()
+        }
+        #expect(fixture.targetIsUntouched)
+        #expect(try inode(target) == outer)
+        #expect(try inode(contents) == original)
+        #expect(try fm.contentsOfDirectory(atPath: target.path) == ["Contents"])
+
+        exited.set()
+        let outcome = try await attempt()
+        #expect(outcome.applied)
+        #expect(try inode(target) == outer)
+        #expect(try inode(contents) != original)
+        #expect(fm.fileExists(atPath: contents.appendingPathComponent("new").path))
+        #expect(!fm.fileExists(atPath: contents.appendingPathComponent("old").path))
+    }
+
+    /// An independent worker still mapped from the previous install has only
+    /// its saved launch path. A second copy with the same ID must remain usable.
+    @Test func aSurvivingWorkerBlocksOnlyItsOriginalCopyOnTheNextInstall() throws {
+        let original = try SwapFixture()
+        defer { original.remove() }
+        let other = try SwapFixture()
+        defer { other.remove() }
+        let path = original.target.resolvingSymlinksInPath()
+            .appendingPathComponent("Contents/Helpers/ZZFixtureWorker.app/Contents/MacOS/ZZFixtureWorker")
+        let survivor = NestedAppGuard.RunningProcess(
+            pid: 702, parentPID: 1, executablePath: nil, launchedPath: path.path, isRegularApp: false)
+        let first = Self.result(at: original.target)
+        let second = Self.result(at: other.target)
+        let refusal = InstallCoordinator.processRefusal(for: first, route: .vendor) { [survivor] }
+        #expect(refusal as? NestedAppRunningError == NestedAppRunningError(
+            appName: first.app.name, blockers: [.init(name: "ZZFixtureWorker", pid: 702)]))
+        #expect(InstallCoordinator.processRefusal(for: second, route: .vendor) { [survivor] } == nil)
+        #expect(InstallCoordinator.processRefusal(for: first, route: .vendor) { [] } == nil)
+    }
+
     /// Refused inside a patch-route apply: not wrapped for the full-archive
     /// retry, so the refusal is reported as itself. (A retry would be refused
     /// again by `fetchThenSwap`'s first check, before downloading anything.)

@@ -1,6 +1,6 @@
 # Winc
 
-## 历史与实测
+## 发布渠道与实包核验
 
 2026-12-25 检查[官网下载页](https://winc.si/downloads/)、[GitHub Releases](https://github.com/DEEIX-AI/Winc/releases) 和 [Homebrew winc](https://formulae.brew.sh/cask/winc)。Cask 指向同一稳定版 GitHub DMG，另建命令行链接，未实测由 Homebrew 管理的升级。未发现独立商店版或其他 Bundle ID。
 

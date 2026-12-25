@@ -81,6 +81,21 @@ private enum Acceptance {
                 try runChild()
                 return
             }
+            for (id, reason) in [
+                ("sparkle.app", "The official Sparkle installer checked for this integration was unsigned."),
+                ("www.itdp.cn", "The official Notepad-- app failed signature verification."),
+                ("com.auto-plugin.milkup", "The official milkup app failed signature verification.")
+            ] {
+                let page = URL(string: "https://github.com/example/app/releases")!
+                let app = InstalledApp(name: id, bundleID: id, shortVersion: "1.0", buildVersion: nil,
+                                       path: URL(fileURLWithPath: "/Applications/Fixture.app"),
+                                       isMASApp: false, sparkleFeedURL: nil)
+                let remote = RemoteVersion(shortVersion: "2.0", version: nil, downloadURL: page,
+                                           pageURL: page, sourceName: "GitHub", requiresManualInstaller: true)
+                let result = UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: "2.0"))
+                try require(detectionOnlyHelp(.openPage(page), result: result) == reason, id)
+            }
+            observe("desktop-package-help")
             let resources = Set(Bundle.main.localizations).subtracting(["Base"])
             let supported = ["en", "de", "es", "fr", "it", "ja", "pt-BR", "ru", "tr", "zh-Hans", "zh-Hant"]
             try require(resources.isSuperset(of: supported), "Missing a supported language")

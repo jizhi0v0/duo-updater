@@ -3,6 +3,7 @@ import Foundation
 enum org_deskflow_deskflow {
     static let bundleID = "org.deskflow.deskflow"
 
+    // History: docs/app-audits/org-deskflow-deskflow.md#历史与实测
     static let set = AppRecipeSet(
         family: "org-deskflow-deskflow",
         githubRules: [

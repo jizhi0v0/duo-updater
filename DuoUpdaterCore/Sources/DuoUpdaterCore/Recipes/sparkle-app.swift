@@ -4,6 +4,7 @@ enum sparkle_app {
     static let bundleID = "sparkle.app"
     static let manualReason = "The official Sparkle installer checked for this integration was unsigned."
 
+    // History: docs/app-audits/sparkle-app.md#历史与实测
     static let set = AppRecipeSet(
         family: "sparkle-app",
         githubRules: [

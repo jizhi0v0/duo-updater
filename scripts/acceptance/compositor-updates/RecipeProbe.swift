@@ -59,6 +59,86 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
               <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack_v2.2.5_21124_arm64.dmg" />
             </item>
             """
+        case "https://release.uniclipboard.app/v1/desktop/stable.json":
+            body = #"""
+            {
+              "product": "desktop",
+              "channel": "stable",
+              "version": "2.7.0",
+              "buildNumber": "9",
+              "artifacts": [
+                {
+                  "platform": "darwin-amd64",
+                  "format": "app.tar.gz",
+                  "downloadUrl": "https://release.uniclipboard.app/artifacts/desktop/2.7.0/build.9/uniclipboard-2.7.0-build.9-darwin-amd64.app.tar.gz",
+                  "updater": true,
+                  "size": 65406890,
+                  "signature": "n1gLGCOUfJCKf/il99RW23Xr9fG+AD/ux/kJCBBntF8NAxcJnI2fzagMZBd2LQPvt2ZgG15n8N9j5UQnvso8Cw==",
+                  "sha256": "945e3159e4dbe285ebb239233c157ef4d50459b0e8edc8262387075c46945096"
+                },
+                {
+                  "platform": "darwin-arm64",
+                  "format": "app.tar.gz",
+                  "downloadUrl": "https://release.uniclipboard.app/artifacts/desktop/2.7.0/build.9/uniclipboard-2.7.0-build.9-darwin-arm64.app.tar.gz",
+                  "updater": true,
+                  "size": 60172797,
+                  "signature": "NtPsF7twx5eEN5aoFcbqdmzpchyd9gttTeZKpIkSy6eYlzMyER7OJ8Uhh4tQ6fNZMhvpENLNC4G2Uz6Ae+qFAg==",
+                  "sha256": "e42d4266dc20cdfb2e2ba0bd1c07725f504574f5943e23ae1db9231781426fd7"
+                }
+              ]
+            }
+            """#
+        case "https://release.uniclipboard.app/v1/desktop/alpha.json":
+            body = #"""
+            {
+              "product": "desktop",
+              "channel": "alpha",
+              "version": "2.8.0",
+              "buildNumber": "2",
+              "artifacts": [
+                {
+                  "platform": "darwin-amd64",
+                  "format": "app.tar.gz",
+                  "downloadUrl": "https://release.uniclipboard.app/artifacts/desktop/2.8.0/build.2/uniclipboard-2.8.0-build.2-darwin-amd64.app.tar.gz",
+                  "updater": true,
+                  "size": 65613755,
+                  "signature": "uvrA6zm7fTZM/2rPtv172/hN+A7kZu3X5mrwkblcNQig8aNS3g1ENAR5suzFQzMqbKPFSIt+w3wj8xqEk7XbCA==",
+                  "sha256": "9546defc845c1d553ab7f9c02d6eaaf288cd8e14a74044d25b0f56d1fe6decbd"
+                },
+                {
+                  "platform": "darwin-arm64",
+                  "format": "app.tar.gz",
+                  "downloadUrl": "https://release.uniclipboard.app/artifacts/desktop/2.8.0/build.2/uniclipboard-2.8.0-build.2-darwin-arm64.app.tar.gz",
+                  "updater": true,
+                  "size": 60373602,
+                  "signature": "NddbxP6jPLALyRD0LMZKe+v7YcqtHfqkCqX/bxVNECYx+1S2fVPeGZtRSsS0n/5Eh45u1ALi8+snO7qzV6aeCQ==",
+                  "sha256": "29a73765e371e1857377e287feb0aab00f8cea6cebf6f762085a58fc7c478054"
+                }
+              ]
+            }
+            """#
+        case "https://api.github.com/repos/xishang0128/sparkle/releases/latest":
+            body = #"{"tag_name":"1.26.11","draft":false,"prerelease":false,"assets":[]}"#
+        case "https://api.github.com/repos/cxasm/notepad--/releases/latest":
+            body = #"{"tag_name":"notepad-v3.9.3","draft":false,"prerelease":false,"assets":[]}"#
+        case "https://api.github.com/repos/Auto-Plugin/milkup/releases/latest":
+            body = #"{"tag_name":"v1.0.18","draft":false,"prerelease":false,"assets":[]}"#
+        case "https://api.github.com/repos/deskflow/deskflow/releases/latest",
+             "https://api.github.com/repos/deskflow/deskflow/releases?per_page=20":
+            func release(_ tag: String, file: String, count: Int = 1, preview: Bool = false) -> String {
+                let name = "deskflow-\(file)-macos-arm64.dmg"
+                let link = "https://github.com/deskflow/deskflow/releases/download/\(tag)/\(name)"
+                let asset = #"{"name":"\#(name)","browser_download_url":"\#(link)"}"#
+                let assets = Array(repeating: asset, count: count).joined(separator: ",")
+                return #"{"tag_name":"\#(tag)","draft":false,"prerelease":\#(preview),"assets":[\#(assets)]}"#
+            }
+            let stale = release("v1.28.0", file: "1.24.0")
+            body = url.lastPathComponent == "latest" ? stale : "[" + [
+                stale, release("continuous", file: "continuous", preview: true),
+                release("v1.30.0", file: "1.30.0", preview: true),
+                release("v1.29.0", file: "1.29.0", count: 2),
+                release("v1.25.0", file: "1.25.0"), release("v1.27.0", file: "1.27.0")
+            ].joined(separator: ",") + "]"
         case "https://fixtures.invalid/beta":
             body = #"{"name":"12.9.0-beta.1"}"#
         default:
@@ -83,6 +163,7 @@ public enum RecipeProbe {
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let source = VendorProbeSource(session: session)
+        try await desktopReleases(session, source)
         guard let cn = VendorProbeRegistry.recipes.first(where: { $0.bundleID == "com.tencent.codebuddycn" && $0.channel == .stable }),
               let git = VendorProbeRegistry.recipes.first(where: { $0.bundleID == "com.axosoft.gitkraken" && $0.channel == .stable })
         else { throw Failure.mismatch("stable probes") }
@@ -199,5 +280,90 @@ public enum RecipeProbe {
             }
         }
         print("CASE installer-identity-continuity")
+    }
+}
+
+extension RecipeProbe {
+    private static func desktopReleases(_ session: URLSession, _ vendor: VendorProbeSource) async throws {
+        let github = GitHubReleasesSource(token: "fixture", session: session)
+        let settings = Settings(
+            updateSettings: UpdateSettings(appStoreUpdateStrategy: .full, vendorInstallPolicy: .deferWhenRunning,
+                                           allowsDigestOnlyInstalls: true),
+            ignoredKeys: [], skippedVersions: [:], customScanPaths: [], maxConcurrency: 1,
+            testFlightDetection: .off, keepBackups: true, githubToken: nil, alcove: nil)
+        let env = InstallEnvironment(isHelperEnabled: false, runningAppPaths: [], stagedSelfUpdates: [:])
+        func copy(_ id: String, _ version: String, _ build: String? = nil,
+                  _ track: ReleaseChannel = .stable) -> InstalledApp {
+            InstalledApp(name: id, bundleID: id, shortVersion: version, buildVersion: build,
+                         path: URL(fileURLWithPath: "/Applications/Fixture.app"), isMASApp: false,
+                         sparkleFeedURL: nil, releaseChannel: track, channelIsAuthoritative: true)
+        }
+        for (id, old, new, reason) in [
+            ("sparkle.app", "1.26.10", "1.26.11", "unsigned"),
+            ("www.itdp.cn", "3.9.1", "3.9.3", "failed signature verification"),
+            ("com.auto-plugin.milkup", "1.0.17", "1.0.18", "failed signature verification")
+        ] {
+            let app = copy(id, old)
+            guard let offer = try await github.latestVersion(for: app),
+                  offer.shortVersion == new, offer.requiresManualInstaller, offer.vendorInstallerKind == nil,
+                  offer.pageURL?.host == "github.com",
+                  case .updateAvailable = UpdateChecker.evaluate(installed: app, remote: offer) else {
+                throw Failure.mismatch(id)
+            }
+            let result = UpdateResult(app: app, remote: offer, status: .updateAvailable(latest: new))
+            guard case .refuse(let why, nil) = Install.classify(result, settings: settings, environment: env),
+                  why.contains(reason) else { throw Failure.mismatch("manual refusal for " + id) }
+        }
+        let rolling = GitHubReleaseRegistry.rules.first { $0.bundleID == "sparkle.app" }
+        try check(rolling.map { VendorProbeRecipe.extractVersion(from: "rolling", pattern: $0.versionPattern) == nil } == true,
+                  "rolling accepted")
+        print("CASE desktop-manual-releases")
+        let desk = "org.deskflow.deskflow"
+        let old = copy(desk, "1.26.0.0")
+        guard let image = try await github.latestVersion(for: old), image.shortVersion == "1.27.0.0",
+              image.downloadURL?.lastPathComponent == "deskflow-1.27.0-macos-arm64.dmg",
+              image.vendorInstallerKind == .dmg, image.installTrust == .developerID,
+              image.requiresExactPackageVersion, !image.requiresManualInstaller,
+              case .updateAvailable = UpdateChecker.evaluate(installed: old, remote: image),
+              UpdateChecker.evaluate(installed: copy(desk, "1.27.0.0"), remote: image) == .upToDate
+        else { throw Failure.mismatch("Deskflow tag or installer") }
+        var unsigned = UpdateResult(app: old, remote: image, status: .updateAvailable(latest: "1.27.0.0"))
+        unsigned.installedLacksTeamIdentifier = true
+        guard case .refuse(let why, _) = Install.classify(unsigned, settings: settings, environment: env),
+              why.contains("Team ID") else { throw Failure.mismatch("Deskflow unsigned copy") }
+        print("CASE deskflow-stable-image")
+
+        let id = "app.uniclipboard.desktop"
+        let stable = CompositorCoreProbe.unicChannel("")
+        let alpha = CompositorCoreProbe.unicChannel("[desktop]\n\"update_channel\" = \"alpha\"")
+        let current = copy(id, "2.7.0", "7", stable)
+        guard stable == .stable, alpha == .alpha,
+              CompositorCoreProbe.unicChannel("[desktop]\nupdate_channel='other'") == .undetermined,
+              let offer = try await vendor.latestVersion(for: current),
+              let next = try await vendor.latestVersion(for: copy(id, "2.7.0", "9", alpha)),
+              offer.version == "9", offer.shortVersion == "2.7.0", offer.releaseChannel == .stable,
+              offer.downloadSize == 60172797, offer.vendorInstallerKind == .tarGz,
+              offer.expectedSHA256 == "e42d4266dc20cdfb2e2ba0bd1c07725f504574f5943e23ae1db9231781426fd7",
+              offer.downloadURL?.lastPathComponent == "uniclipboard-2.7.0-build.9-darwin-arm64.app.tar.gz",
+              next.shortVersion == "2.8.0", next.version == "2", next.releaseChannel == .alpha
+        else { throw Failure.mismatch("Unic channel or archive") }
+        try CompositorCoreProbe.rejectDesktopDecoys()
+        print("CASE unic-channel-and-archive")
+        guard case .updateAvailable = UpdateChecker.evaluate(installed: current, remote: offer),
+              UpdateChecker.evaluate(installed: copy(id, "2.7.0", "10"), remote: offer) == .upToDate,
+              case .updateAvailable = UpdateChecker.evaluate(installed: copy(id, "2.7.0", "9", alpha), remote: next),
+              UpdateChecker.evaluate(installed: copy(id, "2.8.0", "2"), remote: offer) == .upToDate,
+              let recipe = VendorProbeRegistry.recipes.first(where: { $0.bundleID == id && $0.channel == .alpha })
+        else { throw Failure.mismatch("Unic build order") }
+        let outcome = await vendor.probeDiagnostic(recipe)
+        for (version, build, expected) in [("2.7.0", "9", FindingStatus.ok), ("2.8.0", "10", .warn)] {
+            let finding = Verify.classify(outcome, registry: .vendor, host: "release.uniclipboard.app",
+                                          pattern: nil, attempts: 1, gatewayRetries: 0,
+                                          installed: InstalledVersion(marketing: version, build: build, vendorBuild: nil),
+                                          sanity: { _, _ in [] })
+            try check(finding.status == expected, "Unic sweep build order")
+        }
+        print("CASE unic-build-order")
+        try await CompositorCoreProbe.verifyDesktopPackages(offer)
     }
 }

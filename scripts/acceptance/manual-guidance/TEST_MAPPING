@@ -23,6 +23,7 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift"
   ],
   "presubmit": [
+    "desktop-package-help",
     "source-section-refresh",
     "manual-guidance-catalog",
     "manual-guidance-fallback",

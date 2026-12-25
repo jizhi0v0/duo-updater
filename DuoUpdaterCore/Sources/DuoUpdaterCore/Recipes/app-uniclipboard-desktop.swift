@@ -3,6 +3,7 @@ import Foundation
 
 enum app_uniclipboard_desktop {
     static let bundleID = "app.uniclipboard.desktop"
+    // History: docs/app-audits/app-uniclipboard-desktop.md#历史与实测
     static let set = AppRecipeSet(
         family: "app-uniclipboard-desktop",
         probes: [probe(.stable), probe(.alpha)],

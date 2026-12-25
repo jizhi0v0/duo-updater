@@ -806,6 +806,9 @@ func checkRows(_ language: Language, store: Bool) {
                 await check("nested-retry-\(surface.rawValue)-\(language.rawValue)") {
                     do {
                         try await surface.exercise(AppListModel(prefs: model.prefs), language: language)
+                        if language == .en {
+                            try await surface.exercise(AppListModel(prefs: model.prefs), language: language, changeOffer: true)
+                        }
                     } catch let error as Failure {
                         throw error
                     } catch {

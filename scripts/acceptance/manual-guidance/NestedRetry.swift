@@ -5,17 +5,26 @@ import SwiftUI
 
 struct NestedFeed: UpdateSource {
     let name = "GitHub"
-    static let offer = RemoteVersion(
-        shortVersion: "1.1", version: nil,
-        downloadURL: URL(string: "https://example.invalid/sample.zip"), sourceName: "GitHub",
-        vendorInstallerKind: .zip, expectedSHA256: String(repeating: "a", count: 64),
-        installTrust: .publishedDigestOnly)
+    static let offer = release("1.1")
+    static func release(_ version: String) -> RemoteVersion {
+        RemoteVersion(
+            shortVersion: version, version: nil,
+            downloadURL: URL(string: "https://example.invalid/sample.zip"), sourceName: "GitHub",
+            vendorInstallerKind: .zip, expectedSHA256: String(repeating: "a", count: 64),
+            installTrust: .publishedDigestOnly)
+    }
 
-    func latestVersion(for app: InstalledApp) async throws -> RemoteVersion? { Self.offer }
+    func latestVersion(for app: InstalledApp) async throws -> RemoteVersion? {
+        await MainActor.run {
+            NestedProbe.checks += 1
+            return NestedProbe.release
+        }
+    }
 }
 
 @MainActor
 enum NestedProbe {
+    static var release = NestedFeed.offer
     static var checks = 0
     static var handoffs: [UpdateResult] = []
 
@@ -45,8 +54,9 @@ enum NestedSurface: String, CaseIterable {
     case menu, workbench
 
     @MainActor
-    func exercise(_ model: AppListModel, language: Language) async throws {
-        let app = DuoStateDirectory.base.appendingPathComponent("Sample-\(rawValue).app", isDirectory: true)
+    func exercise(_ model: AppListModel, language: Language, changeOffer: Bool = false) async throws {
+        let prefix = changeOffer ? "Changed" : "Sample"
+        let app = DuoStateDirectory.base.appendingPathComponent("\(prefix)-\(rawValue).app", isDirectory: true)
         let plist = app.appendingPathComponent("Contents/Info.plist")
         let helper = app.appendingPathComponent("Contents/Helpers/Companion.app/Contents/MacOS/Companion")
         try FileManager.default.createDirectory(at: helper.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -65,6 +75,7 @@ enum NestedSurface: String, CaseIterable {
         guard let installed = scanner.scan(bundlesAt: [app]).first else { throw Failure("Missing nested fixture") }
         let offer = UpdateResult(app: installed, remote: NestedFeed.offer,
                                  status: UpdateChecker.evaluate(installed: installed, remote: NestedFeed.offer))
+        NestedProbe.release = NestedFeed.offer
         NestedProbe.checks = 0
         NestedProbe.handoffs = []
         model.selectNestedFixture(offer)
@@ -78,11 +89,11 @@ enum NestedSurface: String, CaseIterable {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         let retry = language == .en ? "Check and Retry" : "检查并重试"
-        func action(_ retrying: Bool, enabled: Bool = true) async throws -> ButtonInfo {
+        func action(_ retrying: Bool, enabled: Bool = true, version: String = "1.1") async throws -> ButtonInfo {
             var match: ButtonInfo?
             try await waitFor("Missing or stale nested install action") {
                 let buttons = ButtonInfo.current().buttons.filter {
-                    $0.label == retry || $0.label == language.update || $0.label == "\(language.update) 1.1"
+                    $0.label == retry || $0.label == language.update || $0.label == "\(language.update) \(version)"
                 }
                 guard buttons.count == 1, let button = buttons.first,
                       (button.label == retry) == retrying, button.enabled == enabled else { return false }
@@ -139,6 +150,30 @@ enum NestedSurface: String, CaseIterable {
         try await Task.sleep(for: .milliseconds(150))
         try require(NestedProbe.checks == before && NestedProbe.handoffs.isEmpty, "Retried on helper exit")
         let next = try await action(true)
+        if changeOffer {
+            let newer = NestedFeed.release("1.2")
+            NestedProbe.release = newer
+            if self == .menu {
+                // The list still shows 1.1 when the user clicks. Only the feed changed.
+                try next.press()
+                try await settled(after: before)
+                try require(NestedProbe.checks == before + 1 && model.installNotes[offer.id] != nil
+                            && model.results.first?.remote?.shortVersion == "1.2",
+                            "Did not stop on the changed feed")
+                _ = try await action(false, version: "1.2")
+            } else {
+                // A refresh publishes the new actionable offer before the click.
+                let refreshed = UpdateResult(app: installed, remote: newer,
+                    status: UpdateChecker.evaluate(installed: installed, remote: newer))
+                model.supplyGuidanceResult(refreshed, digest: true)
+                _ = try await action(false, version: "1.2")
+                try require(model.installErrors[offer.id] == nil && NestedProbe.checks == before,
+                            "Refreshed offer kept the previous refusal or retried automatically")
+            }
+            try require(NestedProbe.handoffs.isEmpty && (try Data(contentsOf: plist)) == bytes,
+                        "Changed release reached installation preparation")
+            return
+        }
         // Replace the bundle at the same path with the same version and ID.
         // No refresh has told the rendered button that the original copy is gone.
         if language == .zh {

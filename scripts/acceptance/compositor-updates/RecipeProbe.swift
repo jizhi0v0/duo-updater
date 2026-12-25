@@ -19,6 +19,8 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
             <enclosure url="https://dldir1v6.qq.com/weixin/Universal/Mac/xWeChatMac_universal_4.2.2.13_270861.dmg?t=1"/></item>
             <item><sparkle:version>268853</sparkle:version><sparkle:shortVersionString>4.1.10.53</sparkle:shortVersionString>
             <enclosure url="https://dldir1.qq.com/weixin/Universal/Mac/xWeChatMac_universal_4.1.10.53_39917.dmg"/></item>
+            <item><sparkle:version>270861</sparkle:version><sparkle:shortVersionString>4.2.2.12</sparkle:shortVersionString>
+            <enclosure url="https://dldir1.qq.com/weixin/Universal/Mac/xWeChatMac_universal_4.2.2.14_270865.dmg"/></item>
             </channel></rss>
             """
         case "https://www.codebuddy.cn/v2/update?platform=ide-darwin-arm64":

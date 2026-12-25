@@ -321,7 +321,8 @@ extension CompositorCoreProbe {
         }
         let check = try checker("4.2.1.100,270692")
         let rows = await check.check([current], freshening: true)
-        try expect(rows.count == 1 && rows[0].status == .upToDate && rows[0].homebrewSourceIdentifier == "wechat",
+        try expect(rows.count == 1 && rows[0].status == .upToDate && rows[0].homebrewSourceIdentifier == "wechat"
+                   && rows[0].remote?.sourceName == VendorProbeSource.sourceName,
                    "WeChat fallback lost owner")
         let ahead = await check.check(app("4.2.2", "270900"))
         try expect(ahead.status == .upToDate, "Offered older WeChat build")
@@ -342,8 +343,9 @@ extension CompositorCoreProbe {
         print("CASE wechat-brew-upgrade")
 
         let mismatch = try await checker("4.2.1.100,270692", target: "4.2.2.13,270862").check(current)
+        let wrongRelease = try await checker("4.2.1.100,270692", target: "4.2.2.14,270865").check(current)
         let other = await check.check(app("4.2.2", "270861", id: "org.example.other"))
-        for row in [mismatch, other] {
+        for row in [mismatch, wrongRelease, other] {
             try expect(row.hasUpdate && row.remote?.version == nil && row.remote?.sourceName == "Homebrew",
                        "Applied unconfirmed WeChat build")
         }

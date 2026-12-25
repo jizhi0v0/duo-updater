@@ -846,7 +846,9 @@ public struct UpdateChecker: Sendable {
         }
         if remote.sourceName == "Homebrew" {
             if remote.homebrewPinned { return .upToDate }
-            if !remote.requiresManualInstaller,
+            // A verified WeChat appcast build takes precedence over the opaque
+            // packaging suffix, even when only that suffix changed in Brew.
+            if remote.version == nil, !remote.requiresManualInstaller,
                let latest = remote.homebrewCaskVersion,
                let recorded = remote.homebrewInstalledCaskVersion,
                latest != recorded,

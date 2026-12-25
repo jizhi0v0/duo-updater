@@ -12,6 +12,17 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
         let url = request.url!
         let body: String
         switch url.absoluteString {
+        case "https://dldir1.qq.com/weixin/mac/mac-release.xml":
+            body = """
+            <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
+            <item><sparkle:version>270861</sparkle:version><sparkle:shortVersionString>4.2.2.13</sparkle:shortVersionString>
+            <enclosure url="https://dldir1v6.qq.com/weixin/Universal/Mac/xWeChatMac_universal_4.2.2.13_270861.dmg?t=1"/></item>
+            <item><sparkle:version>268853</sparkle:version><sparkle:shortVersionString>4.1.10.53</sparkle:shortVersionString>
+            <enclosure url="https://dldir1.qq.com/weixin/Universal/Mac/xWeChatMac_universal_4.1.10.53_39917.dmg"/></item>
+            <item><sparkle:version>270861</sparkle:version><sparkle:shortVersionString>4.2.2.12</sparkle:shortVersionString>
+            <enclosure url="https://dldir1.qq.com/weixin/Universal/Mac/xWeChatMac_universal_4.2.2.14_270865.dmg"/></item>
+            </channel></rss>
+            """
         case "https://www.codebuddy.cn/v2/update?platform=ide-darwin-arm64":
             body = #"{"version":"5.1.0.46905490","url":"https://download.codebuddy.cn/aiide/darwin-arm64/WorkBuddyCode-darwin-arm64-5.1.0.46905490-03118aa3-cn.zip","productVersion":"5.1.0.46905490","sha256hash":""}"#
         case "https://fixtures.invalid/legacy":
@@ -209,6 +220,7 @@ public enum RecipeProbe {
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let source = VendorProbeSource(session: session)
+        try await CompositorCoreProbe.checkWeChat(session)
         try await raycastNotes()
         try await desktopReleases(session, source)
         guard let cn = VendorProbeRegistry.recipes.first(where: { $0.bundleID == "com.tencent.codebuddycn" && $0.channel == .stable }),

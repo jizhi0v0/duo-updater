@@ -16,6 +16,7 @@ import Foundation
 public actor HomebrewCaskSource: UpdateSource {
     public nonisolated let name = "Homebrew"
 
+    private let session: URLSession
     private let catalog: HomebrewCaskCatalog
     private let inventory: BrewLocalInventory
     private var ownershipTask: Task<[ThirdPartyCaskSource.Ownership], Never>?
@@ -44,8 +45,10 @@ public actor HomebrewCaskSource: UpdateSource {
         inventory: BrewLocalInventory,
         hostOSVersion: String = HostOS.numericVersion(),
         hostArchitecture: HostArch = .current,
+        session: URLSession = .updates,
         ownership: @escaping @Sendable ([String]) async -> [ThirdPartyCaskSource.Ownership]
     ) {
+        self.session = session
         self.catalog = catalog
         self.inventory = inventory
         self.hostOSVersion = hostOSVersion
@@ -193,9 +196,11 @@ public actor HomebrewCaskSource: UpdateSource {
             marketing = String(marketing[..<dash])
         }
 
+        let pinned = inventory.isPinned(caskToken: installedToken, brewPrefix: owner?.brewPrefix)
+        let build = pinned ? nil : await weChatBuild(for: entry, app: app, recorded: recorded)
         var remote = RemoteVersion(
             shortVersion: marketing,
-            version: nil,
+            version: build,
             // No URL is what keeps a detection-only cask off the package route
             // (`UpdatePolicy.requiresInstaller`), the same way Xcode Releases
             // marks one: the download would be fetched in full only to be refused.
@@ -242,9 +247,48 @@ public actor HomebrewCaskSource: UpdateSource {
             .map(String.init)
         remote.homebrewCaskVersion = entry.version
         remote.homebrewInstalledCaskVersion = recorded
-        remote.homebrewPinned = inventory.isPinned(caskToken: installedToken, brewPrefix: owner?.brewPrefix)
+        remote.homebrewPinned = pinned
         remote.homebrewIncompatibility = entry.incompatibility(
             osVersion: hostOSVersion, hostArchitecture: hostArchitecture)
         return remote
+    }
+
+    // WeChat drops the fourth component on disk. The filename suffix has
+    // sometimes been a download ID (39917 for build 268853), so only the
+    // matching Tencent appcast item can supply a comparable bundle build.
+    private func weChatBuild(for entry: CaskEntry, app: InstalledApp, recorded: String?) async -> String? {
+        guard entry.token == "wechat", entry.installKind == .brew, recorded != entry.version,
+              let recipe = com_tencent_xinWeChat.set.probes.first, app.bundleID == recipe.bundleID,
+              app.buildVersion?.wholeMatch(of: #/[1-9][0-9]*/#) != nil,
+              let match = entry.version.wholeMatch(of: #/(([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+),[0-9]+/#),
+              app.shortVersion == String(match.2),
+              let dmg = entry.url, Self.isWeChatDMG(dmg),
+              dmg.lastPathComponent == "xWeChatMac_universal_\(entry.version.replacingOccurrences(of: ",", with: "_")).dmg"
+        else { return nil }
+
+        if let prior = recorded?.split(separator: ",").first,
+           VersionComparator.isNewer(String(prior), than: String(match.1)) { return nil }
+
+        let request = URLRequest(url: recipe.url, cachePolicy: URLRequest.versionFeedCachePolicy, timeoutInterval: 10)
+        guard let (data, response) = try? await session.versionFeedData(for: request, label: "WeChat"),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return Self.weChatBuild(in: data, release: String(match.1), dmg: dmg)
+    }
+
+    private static func isWeChatDMG(_ url: URL) -> Bool {
+        url.scheme == "https" && (url.host == "dldir1.qq.com" || url.host == "dldir1v6.qq.com")
+            && url.deletingLastPathComponent().path == "/weixin/Universal/Mac"
+    }
+
+    static func weChatBuild(in data: Data, release: String, dmg: URL) -> String? {
+        var build: String?
+        for item in SparkleAppcastParser.parse(data, requireCompleteDocument: true) {
+            guard item.shortVersionString == release, item.channel == nil,
+                  let url = item.enclosureURL, isWeChatDMG(url), url.path == dmg.path else { continue }
+            guard let value = item.version, value.wholeMatch(of: #/[1-9][0-9]*/#) != nil,
+                  build == nil || build == value else { return nil }
+            build = value
+        }
+        return build
     }
 }

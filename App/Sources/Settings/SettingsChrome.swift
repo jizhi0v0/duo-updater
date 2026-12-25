@@ -51,7 +51,7 @@ enum SettingsAnchor: Hashable, Sendable {
     // Notifications
     case notifyApps, notifyCLITools, notifyHomebrew
     // Backups
-    case keepBackups, pruneOrphanBackups, backupLocation
+    case keepBackups, installProtection, pruneOrphanBackups, backupLocation
     // Storage
     case storageCaches, storageAppData, storageSystem
     // Folders
@@ -80,7 +80,7 @@ enum SettingsAnchor: Hashable, Sendable {
              .appStoreUpdates, .selfUpdatingApps, .setappBackgroundUpdates, .brewFallback, .digestOnlyInstalls: .general
         case .automaticUpdates: .automaticUpdates
         case .notifyApps, .notifyCLITools, .notifyHomebrew: .notifications
-        case .backups, .keepBackups, .pruneOrphanBackups, .backupLocation: .backups
+        case .backups, .keepBackups, .installProtection, .pruneOrphanBackups, .backupLocation: .backups
         case .storageCaches, .storageAppData, .storageSystem: .storage
         case .scanFolders, .builtInFolders: .folders
         case .selfUpdateCheck, .releaseChannel, .silentSelfUpdate, .reportProblem: .updates

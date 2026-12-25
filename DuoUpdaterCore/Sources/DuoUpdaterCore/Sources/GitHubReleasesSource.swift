@@ -585,6 +585,8 @@ public struct GitHubReleaseRule: Sendable {
             { ["NipaPlay_\($0)_macOS_Universal.dmg"] }
         case com_xbyboxplayer_app.bundleID, com_xbyboxplayer_app.originalID:
             { ["boxplayer-\($0)-mac-arm64.dmg", "boxplayer-\($0)-mac-universal.dmg"] }
+        case org_deskflow_deskflow.bundleID:
+            { ["deskflow-\($0)-macos-arm64.dmg"] }
         case me_hyliu_fluentreader.bundleID:
             { ["Fluent.Reader.\($0).dmg"] }
         default: nil
@@ -594,6 +596,8 @@ public struct GitHubReleaseRule: Sendable {
     func taggedMacImages(in release: GitHubReleasesSource.Release) -> [(name: String, url: URL, size: Int64?)] {
         guard let names = taggedMacImageNames, release.tag.hasPrefix("v") else { return [] }
         let files = names(String(release.tag.dropFirst()))
+        if bundleID == org_deskflow_deskflow.bundleID,
+           release.assets.filter({ files.contains($0.name) }).count != 1 { return [] }
         return release.assets.filter { asset in
             files.contains(asset.name) && asset.url == URL(
                 string: "https://github.com/\(slug)/releases/download/\(release.tag)/\(asset.name)")
@@ -1788,6 +1792,10 @@ public struct GitHubReleasesSource: UpdateSource {
         // Drafts are never releases, even when an authenticated token can see
         // them, and no scope should be able to offer one.
         releases = rule.ranksStableList ? Self.stableOnly(releases) : releases.filter { !$0.isDraft }
+        if [org_deskflow_deskflow.bundleID, sparkle_app.bundleID,
+            www_itdp_cn.bundleID, com_auto_plugin_milkup.bundleID].contains(rule.bundleID) {
+            releases = Self.stableOnly(releases)
+        }
         if rule.bundleID == niteo_co_Pareto.bundleID, rule.channel == .beta,
            niteo_co_Pareto.betaRequiresPrerelease(installedVersion: installedVersion) {
             // Apply this before history, notes and install-asset walk-back.
@@ -2052,6 +2060,8 @@ public struct GitHubReleasesSource: UpdateSource {
                     tagVersion: version, asset: asset.flatMap { chosen in
                         release.assets.first { $0.url == chosen.url }?.name
                     }, pattern: rule.assetVersionPattern)
+                // Deskflow expands its three-component tag to four fields in Info.plist.
+                if rule.bundleID == org_deskflow_deskflow.bundleID { offered += ".0" }
                 var offeredBuild: String?
                 if isNagram {
                     offeredBuild = xyz_nextalone_nagram.build(forTag: release.tag)

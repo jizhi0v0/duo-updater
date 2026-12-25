@@ -1,6 +1,262 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Install protection": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installationsschutz"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protección de la instalación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protection de l’installation"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protezione installazione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "インストール保護"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proteção da instalação"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Защита при установке"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yükleme koruması"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装保护"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝保護"
+          }
+        }
+      }
+    },
+    "Without a regular backup, App Store and Homebrew updates try to create a temporary copy for recovery if interrupted. It’s deleted after a successful update.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne reguläres Backup versucht DuoUpdater bei Updates über den App Store oder Homebrew, eine temporäre Kopie zur Wiederherstellung bei Abbruch anzulegen. Nach erfolgreichem Update wird sie gelöscht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si no haces una copia normal, las actualizaciones del App Store y Homebrew intentan crear una copia temporal para recuperar la app en caso de interrupción. Se elimina al completarse la actualización."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sans sauvegarde classique, les mises à jour de l’App Store et de Homebrew tentent de créer une copie temporaire pour restaurer l’app en cas d’interruption. Elle est supprimée une fois la mise à jour réussie."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senza un backup normale, gli aggiornamenti da App Store e Homebrew tentano di creare una copia temporanea per il ripristino in caso di interruzione. La copia viene eliminata se l’aggiornamento riesce."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通常のバックアップを作成しない場合、App Store と Homebrew の更新では中断時の復旧用に一時コピーの作成を試みます。更新に成功すると自動的に削除されます。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem um backup comum, as atualizações da App Store e do Homebrew tentam criar uma cópia temporária para recuperação em caso de interrupção. Ela é apagada quando a atualização é concluída com sucesso."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если обычная резервная копия не создаётся, при обновлении через App Store и Homebrew DuoUpdater пытается создать временную копию на случай прерывания установки. После успешного обновления она удаляется."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normal yedek alınmadığında App Store ve Homebrew güncellemelerinde kesinti durumunda kurtarma için geçici bir kopya oluşturulmaya çalışılır. Güncelleme başarılı olduğunda kopya silinir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果本次不保留旧版本，更新 App Store 和 Homebrew 应用时会尝试创建临时副本，方便在安装中断后恢复应用。更新成功后自动删除临时副本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果這次不保留舊版本，更新 App Store 和 Homebrew App 時會嘗試建立暫存副本，以便在安裝中斷後復原 App。更新成功後會自動刪除暫存副本。"
+          }
+        }
+      }
+    },
+    "Keeping the previous version so you can roll back after the update.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die vorherige Version wird gesichert, damit du das Update rückgängig machen kannst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se guarda la versión anterior para que puedas volver a ella tras actualizar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La version précédente est conservée pour pouvoir annuler la mise à jour."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La versione precedente viene salvata per consentirti di annullare l’aggiornamento."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新後に元に戻せるように、以前のバージョンを保存しています。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A versão anterior será salva para que você possa desfazer a atualização."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохраняется предыдущая версия, чтобы можно было отменить обновление."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncellemeyi geri alabilmeniz için önceki sürüm saklanıyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在保留旧版本，以便更新后回退。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在保留舊版本，以便更新後還原。"
+          }
+        }
+      }
+    },
+    "This temporary copy helps recover the app if installation is interrupted. It’s deleted after success. Turn off install protection in Settings → Backups.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese temporäre Kopie hilft bei einem Installationsabbruch und wird nach erfolgreichem Update gelöscht. Unter Einstellungen → Backups kannst du den Installationsschutz deaktivieren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta copia temporal permite recuperar la app si se interrumpe la instalación. Se elimina al completarse la actualización. Puedes desactivar la protección en Ajustes → Copias de seguridad."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette copie temporaire aide à restaurer l’app en cas d’interruption. Elle est supprimée après une mise à jour réussie. Désactivez la protection dans Réglages → Sauvegardes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa copia temporanea aiuta a ripristinare l’app in caso di interruzione e viene eliminata se l’aggiornamento riesce. Disattiva la protezione in Impostazioni → Backup."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "インストール中断時の復旧用に一時コピーを作成しています。更新に成功すると削除されます。「設定 → バックアップ」でインストール保護をオフにできます。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta cópia temporária ajuda a recuperar o app em caso de interrupção. Ela é apagada após uma atualização bem-sucedida. Desative a proteção em Ajustes → Backups."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Временная копия поможет восстановить приложение при прерывании установки. После успешного обновления она удаляется. Отключить защиту можно в разделе «Настройки → Резервные копии»."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu geçici kopya yükleme kesilirse uygulamayı kurtarmaya yardımcı olur. Başarılı güncellemeden sonra silinir. Korumayı Ayarlar → Yedekler bölümünden kapatabilirsiniz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是临时副本，用于在安装中断后恢复应用，更新成功后自动删除。可在「设置 → 备份」中关闭「安装保护」。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這是暫存副本，供安裝中斷後復原 App，更新成功後會自動刪除。可在「設定 → 備份」中關閉「安裝保護」。"
+          }
+        }
+      }
+    },
     "Remote Linux is in beta. It lists manually installed APT and DNF5 packages and checks for updates over SSH. It never installs or upgrades system packages.\n\nAfter confirmation, Duo CLI is copied to the SSH account at ~/.local/share/duo/builds/<SHA-256>/duo. To uninstall, choose Remove Host and select the verified CLI, or delete only the corresponding duo file on the host. Use a non-root account when possible.": {
       "localizations": {
         "de": {

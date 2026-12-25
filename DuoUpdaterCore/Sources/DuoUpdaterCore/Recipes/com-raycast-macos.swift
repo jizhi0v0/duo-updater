@@ -1,6 +1,10 @@
 import Foundation
 
 enum com_raycast_macos {
+    // Raycast publishes one article per minor. The old v1 index redirects to v2,
+    // and page numbers in the combined archive shift as new releases arrive.
+    private static let v1Notes = URL(string: "https://www.raycast.com/changelog/macos/1-104-0")!
+
     static let set = AppRecipeSet(
         family: "com-raycast-macos",
         probes: [
@@ -33,11 +37,7 @@ enum com_raycast_macos {
             mode: .responseBody,
             versionPattern: #""version"\s*:\s*"([0-9]+(?:\.[0-9]+){1,3})""#,
             downloadURL: URL(string: "https://www.raycast.com/"),
-            // /changelog and /changelog/macos both serve the V2 notes; the v1
-            // archive is /changelog/macos-v1 ("Raycast - macOS V1 Changelog",
-            // checked 2026-09-14). This is the page a v1 user's notes actually
-            // live on, so it is the one linked here.
-            changelogURL: URL(string: "https://www.raycast.com/changelog/macos-v1"),
+            changelogURL: v1Notes,
             install: VendorInstallSpec(
                 urlSource: .bodyPattern(#""downloadURL"\s*:\s*"(https://[^"]+)""#),
                 kind: .dmg),
@@ -88,8 +88,7 @@ enum com_raycast_macos {
         changelogs: [
         // Raycast v2 — www.raycast.com/changelog, server-rendered (the full notes
         // are in the initial HTML; no hydration step to chase). Since v2 shipped
-        // this URL is the **v2** macOS changelog, as is /changelog/macos; the v1
-        // archive is /changelog/macos-v1 (checked 2026-09-14).
+        // this URL is the **v2** macOS changelog, as is /changelog/macos.
         //
         // Both trains keep the one bundle id and the one `.stable` channel, so the
         // pair is separated by a version window instead — and this recipe is the
@@ -145,34 +144,15 @@ enum com_raycast_macos {
             maxEntries: 20,
             imagePattern: #"<img\b[^>]*\bsrc="(?<image>https://[^"]+)"#),
 
-        // Raycast v1 archive — /changelog/macos-v1, the page titled "Raycast - macOS
-        // V1 Changelog". Byte-for-byte the same component as the v2 page above, so
-        // the patterns are the same three strings; only `source` and the version
-        // window differ. They parse every entry on that page (checked 2026-09-14;
-        // History has the count and the version range).
-        //
-        // The archive has moved twice: to /changelog/macos when v2 took over
-        // /changelog, then here once /changelog/macos became a second copy of the
-        // v2 page, which this recipe went on
-        // parsing cleanly — v2 notes for v1 installs. `duo verify` now fails a
-        // windowed recipe any of whose entries fall outside its window.
-        //
-        // The window is `[1, 2)`, and the LOWER bound is the load-bearing half: a
-        // bare `belowAppVersion: "2"` would also swallow the 0.63–0.71 v2 beta
-        // builds, whose notes are on the v2 page above, not here.
-        //
-        // A newest entry older than what the v1 endpoint serves does not make this
-        // a stale page (History has both versions when this was written). Raycast
-        // publishes one set of notes per MINOR and ships patches under it, and v1
-        // has been on patches alone since v2 development took over; 1.104.x
-        // installs belong under the 1.104.0 entry. (The same grouping is visible
-        // on the v2 side; History has the builds.)
+        // Show the last v1 minor article under its published version, including
+        // for patch updates. The window selects the target train. Also check the
+        // article itself in case the permalink starts redirecting to v2.
         ChangelogRecipe(
             bundleID: "com.raycast.macos",
-            source: URL(string: "https://www.raycast.com/changelog/macos-v1")!,
+            source: v1Notes,
             entryPattern:
-                #"<span id="(?<version>[0-9][0-9.]*)"></span>.*?"#
-                + #"changelogDate">(?<date>[^<]+)</span>.*?"#
+                #"<span id="(?<version>1\.[0-9]+\.[0-9]+)"></span>(?:(?!</article>).)*?"#
+                + #"changelogDate">(?<date>[^<]+)</span>(?:(?!</article>).)*?"#
                 + #"changelogBody">(?<body>.*?)</article>"#,
             itemPatterns: [#"<(?:h2|li)\b[^>]*>(?<item>.*?)</(?:h2|li)>"#],
             maxEntries: 20,

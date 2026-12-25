@@ -1251,6 +1251,18 @@ public struct UpdateResult: Sendable, Identifiable, Equatable {
         return gate.reason
     }
 
+    public var manualPackageReason: String? {
+        if case .updateAvailable = status, remote?.sourceName == "GitHub", remote?.requiresManualInstaller == true {
+            switch app.bundleID {
+            case sparkle_app.bundleID: return sparkle_app.manualReason
+            case www_itdp_cn.bundleID: return www_itdp_cn.manualReason
+            case com_auto_plugin_milkup.bundleID: return com_auto_plugin_milkup.manualReason
+            default: break
+            }
+        }
+        return nil
+    }
+
     private var requiresSeparateGenerationInstall: Bool {
         guard remote?.pageURL != nil,
               let gate = OneClickGateRegistry.withholding(app, offering: remote),

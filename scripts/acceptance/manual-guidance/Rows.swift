@@ -154,7 +154,8 @@ private struct ButtonInfo {
     }
 
     @MainActor
-    static func current() -> (buttons: [ButtonInfo], labels: Set<String>) {
+    static func current(includeCheckboxes: Bool = false) -> (buttons: [ButtonInfo], labels: Set<String>, hints: Set<String>) {
+        var hints: Set<String> = []
         var buttons: [ButtonInfo] = []
         var labels: Set<String> = []
         func read(_ node: AXUIElement, _ name: String) -> AnyObject? {
@@ -163,10 +164,12 @@ private struct ButtonInfo {
             return value
         }
         func collect(_ node: AXUIElement) {
+            if let hint = read(node, kAXHelpAttribute) as? String { hints.insert(hint) }
             switch read(node, kAXRoleAttribute) as? String {
             case kAXStaticTextRole:
                 if let value = read(node, kAXValueAttribute) as? String { labels.insert(value) }
-            case kAXButtonRole:
+            case kAXCheckBoxRole where !includeCheckboxes: break
+            case kAXButtonRole, kAXCheckBoxRole:
                 let description = read(node, kAXDescriptionAttribute) as? String ?? ""
                 let title = read(node, kAXTitleAttribute) as? String ?? ""
                 buttons.append(ButtonInfo(element: node, label: description.isEmpty ? title : description,
@@ -181,7 +184,7 @@ private struct ButtonInfo {
         }
         let own = AXUIElementCreateApplication(getpid())
         for window in read(own, kAXWindowsAttribute) as? [AXUIElement] ?? [] { collect(window) }
-        return (buttons, labels)
+        return (buttons, labels, hints)
     }
 }
 
@@ -761,6 +764,9 @@ func checkRows(_ language: Language) {
         }
         defaults.register(defaults: [UpdateSettings.testFlightDetectionKey: "off"])
         let model = AppListModel(prefs: Preferences(defaults: defaults))
+        if language == .en {
+            await check("source-section-refresh") { try await model.checkSourceSections() }
+        }
         model.prefs.vendorInstallPolicy = .deferWhenRunning
         await check("manual-guidance-model-\(language.rawValue)") {
             try await checkModel(model, language: language)
@@ -791,6 +797,9 @@ func checkRows(_ language: Language) {
                 .oneSwitch("1.35.2", offer: "2.0", .migrate),
             ], language: language, model: model)
         }
+        await check("install-protection-\(language.rawValue)") {
+            try await protection(model, defaults: defaults, domain: domain, language: language)
+        }
         await AppIconCache.revalidationSettled()
         defaults.removePersistentDomain(forName: domain)
         if defaults.persistentDomain(forName: domain)?.isEmpty == false {
@@ -800,4 +809,157 @@ func checkRows(_ language: Language) {
         exit(failed ? 1 : 0)
     }
     application.run()
+}
+
+@MainActor
+private func protection(_ model: AppListModel, defaults: UserDefaults, domain: String, language: Language) async throws {
+    let prefs = model.prefs
+    let title = language == .en ? "Install protection" : "安装保护"
+    let hits = SettingsSearch.settings(matching: title, prefs: prefs)
+    try require(hits.contains { $0.anchor == .installProtection && $0.anchor.section == .backups },
+                "Missing localized Backups search result")
+    try require(prefs.installProtection, "New profile has no protection")
+    prefs.keepBackups = false
+    let settings = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 500),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+    settings.isReleasedWhenClosed = false
+    settings.ignoresMouseEvents = true
+    settings.contentView = NSHostingView(rootView: BackupsSettingsPage(prefs: prefs, model: model))
+    settings.orderFrontRegardless()
+    defer { settings.close() }
+    func toggle(to value: Bool) async throws {
+        var control: ButtonInfo?
+        try await waitFor("No protection toggle") {
+            let ui = ButtonInfo.current(includeCheckboxes: true)
+            control = ui.buttons.first { $0.label == title }
+            return control != nil && ui.labels.contains { $0.contains("Homebrew") && $0.contains("App Store")
+                && $0.contains(language == .en ? "try to create" : "尝试创建") }
+        }
+        try control?.press()
+        try await waitFor("Wrong protection preference after press") {
+            prefs.installProtection == value && !prefs.keepBackups
+        }
+    }
+    try await toggle(to: false)
+    let reopened = Preferences(defaults: defaults)
+    try require(!reopened.installProtection && !UpdateSettings.installProtection(in: defaults),
+                "Protection opt-out did not persist")
+    let root = DuoStateDirectory.base
+    try require(BackupStore.rollbackPointsRoot.path.hasPrefix(root.path + "/")
+                && BackupStore.pendingBackupsRoot.path.hasPrefix(root.path + "/"), "Unisolated backup storage")
+
+    func attempt(_ source: String, _ expected: InstallStage, once: Bool = false,
+                 track: Bool = true, cli: Bool = false) async throws {
+        let id = "org.example.protection." + UUID().uuidString
+        let path = root.appendingPathComponent(id + ".app")
+        let contents = path.appendingPathComponent("Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        let info = ["CFBundleIdentifier": id, "CFBundlePackageType": "APPL", "CFBundleExecutable": "Sample",
+                    "CFBundleName": "Sample", "CFBundleShortVersionString": "1", "CFBundleVersion": "1"]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: contents.appendingPathComponent("Info.plist"))
+        let store = source == "App Store"
+        let app = InstalledApp(name: "Sample", bundleID: id, shortVersion: "1", buildVersion: "1",
+                               path: path, isMASApp: store, sparkleFeedURL: nil)
+        let remote = RemoteVersion(shortVersion: "2", version: "2", downloadURL: nil, sourceName: source,
+                                   appStore: store && track ? AppStoreAvailability(
+                                    trackID: 1, availableRegion: "us", homeRegion: "us", storeName: nil) : nil)
+        let result = UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: "2"))
+        let key = BackupStore.key(bundleID: id, path: path)
+        let pending = BackupStore.pendingListing().count
+        var inspected = false
+        func inspectAndReplace(_ stage: InstallStage?) throws {
+            inspected = true
+            // CLI logs both copy types as backingUp. The disk checks distinguish them.
+            let progress: InstallStage = cli && expected == .temporaryBackup ? .backingUp : expected
+            try require(stage == progress, "Wrong progress for \(source), expected \(progress), saw \(String(describing: stage))")
+            try require((BackupStore.rollbackPoint(forKey: key) != nil) == (expected == .temporaryBackup),
+                        "Wrong temporary copy for \(source)")
+            try require(BackupStore.pendingListing().count == pending + (expected == .backingUp ? 1 : 0),
+                        "Wrong regular copy for \(source)")
+            // Simulate the external installer. Replace the fixture
+            // with a new bundle so settlement observes a different installation.
+            let replacement = root.appendingPathComponent(id + "-new.app")
+            try FileManager.default.copyItem(at: path, to: replacement)
+            var updated = info
+            updated["CFBundleShortVersionString"] = "2"
+            updated["CFBundleVersion"] = "2"
+            try PropertyListSerialization.data(fromPropertyList: updated, format: .xml, options: 0)
+                .write(to: replacement.appendingPathComponent("Contents/Info.plist"))
+            try FileManager.default.moveItem(at: path, to: root.appendingPathComponent(id + "-original"))
+            try FileManager.default.moveItem(at: replacement, to: path)
+        }
+        let outcome: InstallAttemptOutcome
+        if cli {
+            outcome = try await ProtectionCLI.prepare(result, domain: domain, inspect: inspectAndReplace)
+        } else {
+            outcome = try await model.prepareProtectionFixture(result, once: once, inspect: inspectAndReplace)
+        }
+        let installed = try PropertyListSerialization.propertyList(
+            from: Data(contentsOf: contents.appendingPathComponent("Info.plist")), format: nil) as? [String: String]
+        try require(inspected && outcome == .installed && installed?["CFBundleVersion"] == "2",
+                    "Fixture did not reach its new version")
+        try require(BackupStore.rollbackPoint(forKey: key) == nil && BackupStore.pendingListing().count == pending,
+                    "Did not settle readable app")
+        let retained = BackupStore.backup(forKey: key)
+        try require(expected == .backingUp ? retained?.version == "1" : retained == nil, "Wrong rollback version")
+    }
+    // Every call starts with a distinct version-1 bundle. The CLI and the
+    // GUI each settle their own replacement before the next case starts.
+    for enabled in [false, true] {
+        if enabled { try await toggle(to: true) }
+        try require(Preferences(defaults: defaults).installProtection == enabled
+                    && UpdateSettings.installProtection(in: defaults) == enabled, "Wrong reloaded protection")
+        for keep in [false, true] {
+            prefs.keepBackups = keep
+            let expected: InstallStage = keep ? .backingUp : (enabled ? .temporaryBackup : .checking)
+            try await attempt("App Store", expected)
+            try await attempt("Homebrew", expected)
+            try await attempt("Homebrew", expected, cli: true)
+        }
+        prefs.keepBackups = false
+        try await attempt("App Store", .backingUp, once: true)
+        try await attempt("Homebrew", .backingUp, once: true)
+    }
+    try await attempt("App Store", .checking, track: false)
+    try await attempt("Vendor", .checking)
+    try await checkProtectionHints(language)
+}
+
+@MainActor
+private func checkProtectionHints(_ language: Language) async throws {
+    let sample = try Sample.breeze("3.1.2", digest: true, .install).result
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 120),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.ignoresMouseEvents = true
+    let host = NSHostingView(rootView: AnyView(EmptyView()))
+    window.contentView = host
+    window.orderFrontRegardless()
+    defer { window.close() }
+    let short = language == .en ? "Backing Up" : "正在备份"
+    for surface in ["menu", "compact", "workbench"] {
+        for stage in [InstallStage.temporaryBackup, .backingUp] {
+            let state = RowActionState.installing(stage)
+            let marker = "\(surface) \(stage)"
+            host.rootView = AnyView(VStack {
+                Text(verbatim: marker)
+                if surface == "workbench" {
+                    WorkbenchRowAction(state: state, result: sample)
+                } else {
+                    PopoverRowAction(state: state, result: sample, showsStageLabel: { _ in surface == "menu" })
+                }
+            })
+            let words = stage == .temporaryBackup
+                ? (language == .en ? ["temporary copy", "Settings → Backups"] : ["临时副本", "设置 → 备份"])
+                : (language == .en ? ["previous version", "roll back"] : ["旧版本", "回退"])
+            try await waitFor("Missing \(marker) help") {
+                let ui = ButtonInfo.current()
+                return ui.labels.contains(marker) && (surface == "compact" || ui.labels.contains(short))
+                    && ui.hints.contains { hint in
+                        hint.contains(sample.app.name) && hint.contains(short) && words.allSatisfy { hint.contains($0) }
+                    }
+            }
+        }
+    }
 }

@@ -11,6 +11,8 @@ public enum InstallStage: Sendable, Equatable {
     /// is fetched. Set by the host, which takes the backup; no installer
     /// reports it.
     case backingUp
+    /// Display only. Logs and cancellation retain the backingUp stage.
+    case temporaryBackup
     case downloading(fraction: Double)
     case verifyingSignature
     case extracting
@@ -28,7 +30,7 @@ public enum InstallStage: Sendable, Equatable {
         switch self {
         case .queued: return "queued"
         case .checking: return "checking"
-        case .backingUp: return "backingUp"
+        case .backingUp, .temporaryBackup: return "backingUp"
         case .downloading: return "downloading"
         case .verifyingSignature: return "verifyingSignature"
         case .extracting: return "extracting"

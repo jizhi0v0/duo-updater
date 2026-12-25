@@ -289,6 +289,7 @@ struct PopoverRowAction: View {
             downloadProgress(f)
         } else {
             stageProgress(stage)
+                .help(installProgressHelp(stage, cancel: installCancel, appName: result.app.name))
         }
     }
 
@@ -379,7 +380,6 @@ struct PopoverRowAction: View {
             .frame(minWidth: 64, alignment: .center)
         } else {
             ProgressView().controlSize(.small)
-                .help("\(installProgressLabel(stage, cancel: installCancel)) \(result.app.name)")
         }
     }
 

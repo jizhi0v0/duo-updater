@@ -71,6 +71,7 @@ targets:
       # How the workbench names where an app's updates come from. Foundation + Core.
       - path: Sources/UpdateSourceLabel.swift
       # The Events tab's translation of stored deferral reasons. Foundation only.
+      - path: Sources/InstallProgressText.swift
       - path: Sources/AutomaticUpdateReasonText.swift
       # When the CLI tab's Homebrew group is open. Foundation only.
       - path: Sources/HomebrewGroupState.swift
@@ -171,6 +172,7 @@ targets:
       - path: Sources/AppIconCache.swift
       - path: Sources/PopoverRowAction.swift
       - path: Sources/UpdateSourceLabel.swift
+      - path: Sources/InstallProgressText.swift
       - path: Sources/AutomaticUpdateReasonText.swift
     dependencies:
       - package: DuoUpdaterCore

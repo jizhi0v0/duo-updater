@@ -70,6 +70,7 @@ enum SettingsSearch {
 
             Setting(anchor: .keepBackups, title: String(localized: "Keep a backup of the previous version"), card: rollback),
             Setting(anchor: .pruneOrphanBackups, title: String(localized: "Delete a backup once its app is uninstalled"), card: rollback),
+            Setting(anchor: .installProtection, title: String(localized: "Install protection"), card: nil),
             Setting(anchor: .backupLocation, title: String(localized: "Where backups are kept"), card: nil),
 
             Setting(anchor: .storageCaches, title: String(localized: "Clear Caches"), card: String(localized: "Caches")),

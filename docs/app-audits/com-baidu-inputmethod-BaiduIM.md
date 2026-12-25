@@ -4,7 +4,7 @@
 
 ## 更新检测与覆盖
 
-[官网 Mac 下载入口](https://srf.baidu.com/?c=j&e=d&platform=mac) 以 302 指向 imeres.baidu.com 的 Mac DMG。文件名给出 6.0.3.66，末尾 1000e 不计入版本。输入法短版本为 6.0，构建号为 6.0.3.66，按构建号比较。未确认独立测试渠道或旧 Bundle ID，旧版构建号格式没有实包验证。
+[官网 Mac 下载入口](https://srf.baidu.com/?c=j&e=d&platform=mac) 以 302 指向 imeres.baidu.com 或 imeresvrf.baidu.com 的 Mac DMG。仅从文件名提取构建号，跳转中的临时 auth_key 不参与比较。文件名给出 6.0.3.66，末尾 1000e 不计入版本。输入法短版本为 6.0，构建号为 6.0.3.66，按构建号比较。未确认独立测试渠道或旧 Bundle ID，旧版构建号格式没有实包验证。
 
 ## 一键安装
 

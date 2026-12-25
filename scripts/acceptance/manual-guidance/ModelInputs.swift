@@ -24,3 +24,123 @@ extension AppListModel {
 enum GuidanceLaunchLog {
     static var paths: [URL] = []
 }
+
+private struct FailedFeed: UpdateSource {
+    let name = "Vendor"
+    func latestVersion(for app: InstalledApp) async throws -> RemoteVersion? {
+        throw URLError(.secureConnectionFailed)
+    }
+}
+
+extension AppListModel {
+    func checkSourceSections() async throws {
+        let path = DuoStateDirectory.base.appendingPathComponent("Breeze.app")
+        func copy(_ build: String) -> InstalledApp {
+            InstalledApp(name: "Sample", bundleID: "example.source", shortVersion: "1", buildVersion: build,
+                         path: path, isMASApp: false, sparkleFeedURL: nil)
+        }
+        let app = copy("10")
+        let checker = UpdateChecker(sources: [FailedFeed()])
+        let failed = await checker.check(app)
+        guard case .error(let message) = failed.status else { throw Failure("Expected a TLS failure") }
+        func offer(_ source: String) -> UpdateResult {
+            let remote = RemoteVersion(shortVersion: "2", version: nil,
+                                       downloadURL: URL(string: "https://example.invalid/sample.dmg"),
+                                       sourceName: source)
+            return UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: "2"))
+        }
+        func expect(_ group: UpdateSourceGroup, _ expected: UpdateResult) throws {
+            let sections = AppListSection.sections(results, standIns: [], grouping: .source, group: sourceGroup(for:))
+            try require(sections.count == 1 && sections.first?.kind == .source(group)
+                        && sections.first?.rows == [expected], "Wrong section or result: expected \(group)")
+        }
+        defer {
+            pendingSelfUpdate = [:]
+            runningAppPaths = []
+            releaseRowOrder()
+            results = []
+        }
+        publishCheckRound([failed], baseline: results)
+        try expect(.other, failed)
+        let vendor = offer("Vendor")
+        publishCheckRound([vendor], baseline: results)
+        try expect(.vendor, vendor)
+        try require(isActionableUpdate(vendor), "Missing initial offer")
+        results = mergeScanned([app])
+        publishCheckRound([failed], baseline: results)
+        try expect(.vendor, failed)
+        try require(rowState(for: failed) == .checkFailed(message: message, rateLimited: false)
+                    && !isActionableUpdate(failed) && !canAutoInstall(failed) && failed.remote == nil,
+                    "An error must leave only a retry, no stale update")
+        results = mergeScanned([app])
+        replaceRow(failed)
+        try expect(.vendor, failed)
+        runningAppPaths = [UpdatePolicy.runtimeBundlePath(path)]
+        pendingSelfUpdate[app.id] = StagedSelfUpdate(
+            version: "2", buildVersion: nil, stagedBundlePath: path, updater: .sparkle)
+        guard case .relaunchToApplyStaged = rowState(for: failed) else { throw Failure("Missing Relaunch") }
+        try expect(.vendor, failed)
+        pinRowOrder()
+        let baseline = results
+        let github = offer("GitHub")
+        replaceRow(github)
+        try expect(.vendor, github)
+        publishCheckRound([vendor], baseline: baseline)
+        releaseRowOrder()
+        try expect(.gitHub, github)
+        replaceRow(failed)
+        try expect(.gitHub, failed)
+
+        pendingSelfUpdate = [:]
+        publishCheckRound([vendor], baseline: results)
+        results = mergeScanned([copy("11")])
+        try require(results.first?.remote?.sourceName == "Vendor", "Expected a carried offer")
+        let changed = await checker.check(copy("11"))
+        publishCheckRound([changed], baseline: results)
+        try expect(.other, changed)
+        publishCheckRound([vendor], baseline: results)
+        replaceRow(UpdateResult(app: app, remote: nil, status: .unknown))
+        replaceRow(failed)
+        try expect(.other, failed)
+        var current = UpdateResult(app: app, remote: github.remote, status: .upToDate)
+        current.homebrewSourceIdentifier = "sample"
+        replaceRow(current)
+        replaceRow(failed)
+        try expect(.homebrew, failed)
+        var available = github
+        available.homebrewSourceIdentifier = "sample"
+        replaceRow(available)
+        try expect(.gitHub, available)
+        replaceRow(failed)
+        try expect(.gitHub, failed)
+        results = mergeScanned([])
+        results = mergeScanned([app])
+        replaceRow(failed)
+        try expect(.other, failed)
+
+        replaceRow(vendor)
+        let older = RemoteVersion(shortVersion: "1", version: "11", downloadURL: nil, sourceName: "Vendor")
+        let confirmed = UpdateResult(app: copy("11"), remote: older, status: .upToDate)
+        let decision = PreInstallGate.decision(offered: vendor, confirmed: confirmed)
+        try require(decision == .answerRegressed, "Expected a regressed pre-install answer")
+        publishPreInstallCheck(confirmed, offered: vendor, decision: decision)
+        try require(results.first?.app.buildVersion == "11" && results.first?.remote == vendor.remote,
+                    "Pre-install recheck lost the disk read or the original offer")
+        replaceRow(changed)
+        try expect(.other, changed)
+
+        func storeCopy(_ adamID: Int?) -> InstalledApp {
+            InstalledApp(name: "Sample", bundleID: app.bundleID, shortVersion: "1", buildVersion: "10",
+                         path: path, isMASApp: true, sparkleFeedURL: nil, appStoreAdamID: adamID)
+        }
+        let store = UpdateResult(app: storeCopy(nil), remote: nil, status: .appStoreManaged)
+        replaceRow(store)
+        try expect(.appStore, store)
+        results = mergeScanned([storeCopy(123)])
+        let lookupError = UpdateResult(app: storeCopy(123), remote: nil, status: failed.status)
+        replaceRow(lookupError)
+        try expect(.appStore, lookupError)
+        replaceRow(failed)
+        try expect(.other, failed)
+    }
+}

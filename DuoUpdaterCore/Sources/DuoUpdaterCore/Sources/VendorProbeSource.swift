@@ -736,6 +736,20 @@ public struct VendorProbeSource: UpdateSource {
         case .success(let fetched):
             body = fetched
         }
+        if recipe.bundleID == app_uniclipboard_desktop.bundleID {
+            guard let remote = app_uniclipboard_desktop.offer(body.text, channel: recipe.channel,
+                                                              allowInstall: allowInstall) else {
+                return fail(.versionPatternNoMatch(sampleBytes: body.text.utf8.count), status: body.status)
+            }
+            var warnings: [ProbeWarning] = []
+            if checkInstallURL, let url = remote.downloadURL, let spec = recipe.install,
+               let warning = Self.warning(for: await installURLReachability(url, spec: spec), host: url.host) {
+                warnings.append(warning)
+            }
+            return ProbeOutcome(
+                recipeID: recipe.recipeID, bundleID: recipe.bundleID, channel: recipe.channel,
+                remote: remote, failure: nil, warnings: warnings, httpStatus: body.status, elapsedMs: elapsed())
+        }
         if body.status == 204, let installedVersion {
             var current = RemoteVersion(
                 shortVersion: nil, version: nil, downloadURL: nil,
@@ -1803,6 +1817,7 @@ public struct VendorProbeSource: UpdateSource {
                 || recipe.bundleID == com_gemd_iting.bundleID
                 || recipe.bundleID == com_quark_desktop.bundleID
                 || recipe.bundleID == com_tencent_yuanbao.bundleID
+                || recipe.bundleID == dev_kdrag0n_MacVirt.bundleID
                 || recipe.bundleID == com_yuque_app.bundleID
                 || recipe.bundleID == com_cmic_mcloudformacosv2.bundleID
                 || recipe.bundleID == com_tencent_Foxmail.bundleID

@@ -3,14 +3,28 @@
     "App/Resources/Localizable.xcstrings",
     "App/Sources/AppListModel.swift",
     "App/Sources/AutomaticUpdateReasonText.swift",
+    "App/Sources/InstallProgressText.swift",
     "App/Sources/PopoverRowAction.swift",
+    "App/Sources/Preferences.swift",
     "App/Sources/RowActionViews.swift",
+    "App/Sources/ScanRowAssembly.swift",
+    "App/Sources/Settings/BackupsSettingsPage.swift",
+    "App/Sources/Settings/SettingsChrome.swift",
+    "App/Sources/Settings/SettingsSearch.swift",
     "App/project.yml",
+    "CLI/Sources/DuoKit/Install.swift",
+    "CLI/Sources/DuoKit/Settings.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/UpdatePolicy.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/UpdateSettings.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/AutomaticUpdateFailurePolicy.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InstallCoordinator.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/SparkleInstaller.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Models/UpdateResult.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift"
   ],
   "presubmit": [
+    "desktop-package-help",
+    "source-section-refresh",
     "manual-guidance-catalog",
     "manual-guidance-fallback",
     "manual-guidance-model-en",
@@ -37,6 +51,8 @@
     "breeze-backup-en",
     "one-switch-migration-en",
     "breeze-backup-zh",
-    "one-switch-migration-zh"
+    "one-switch-migration-zh",
+    "install-protection-en",
+    "install-protection-zh"
   ]
 }

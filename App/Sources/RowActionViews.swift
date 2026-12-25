@@ -344,6 +344,7 @@ func detectionOnlyHelp(_ affordance: DetectionOnlyAffordance, result: UpdateResu
     let appName = result.app.name
     switch affordance {
     case .openPage:
+        if let reason = result.manualPackageReason { return reason }
         return OneClickGateRegistry.versionWarning(for: result.app, offering: result.remote)
             .map(AutomaticUpdateReasonText.manualGuidance)
             ?? String(localized: "Open the official download page")
@@ -354,13 +355,6 @@ func detectionOnlyHelp(_ affordance: DetectionOnlyAffordance, result: UpdateResu
             : String(localized: "Open this app in Setapp")
     case .revealInFinder: return String(localized: "Reveal in Finder")
     }
-}
-
-/// The word beside a running install's spinner: its stage, or "Cancelling…"
-/// once its Cancel was accepted, until the row settles. Shared so the popover
-/// row measures the text it will draw (`AppRow.showsStageLabel`).
-func installProgressLabel(_ stage: InstallStage, cancel: InstallCancelState?) -> String {
-    cancel == .cancelling ? String(localized: "Cancelling…") : installStageLabel(stage)
 }
 
 /// The Cancel beside a running install's progress, where the row's Update
@@ -490,20 +484,6 @@ private extension SlotSwapClickGuard {
     /// Double-click speed, per Apple's Mac User Guide).
     mutating func observe(_ occupant: Occupant, at now: Instant) {
         observe(occupant, now: now, interval: .milliseconds(Int(NSEvent.doubleClickInterval * 1000)))
-    }
-}
-
-func installStageLabel(_ stage: InstallStage) -> String {
-    switch stage {
-    case .queued: return String(localized: "Queued")
-    case .checking: return String(localized: "Checking")
-    case .backingUp: return String(localized: "Backing Up")
-    case .downloading(let f): return String(localized: "\(Int(f * 100))%")
-    case .verifyingSignature, .verifyingCodeSignature: return String(localized: "Verifying")
-    case .extracting: return String(localized: "Extracting")
-    case .installing: return String(localized: "Installing")
-    case .runningCommand: return String(localized: "Installing")
-    case .done: return String(localized: "Installed")
     }
 }
 
@@ -796,6 +776,7 @@ struct WorkbenchRowAction: View {
         case .installing(let stage):
             HStack(spacing: 8) {
                 installProgress(stage)
+                    .help(installProgressHelp(stage, cancel: installCancel, appName: result.app.name))
                 if let cancel = controls.cancel {
                     InstallCancelButton(
                         state: cancel, pending: installCancelPending, action: actions.cancelInstall)

@@ -490,6 +490,10 @@ public actor VendorInstaller {
                 onStage: onStage)
         } else {
             let installed = result.app.path
+            if result.app.recipeBundleID == app_uniclipboard_desktop.bundleID,
+               app_uniclipboard_desktop.configuredChannel(for: installed) != remote.releaseChannel {
+                throw InstallError.packageEditionMismatch
+            }
             newApp = try await Self.unpackVerified(
                 remote, download: download,
                 // The installed copy names the bundle, not the archive.
@@ -559,6 +563,10 @@ public actor VendorInstaller {
         else { return }
         let expected = remote.versionSide
         let downloaded = StagedRelaunch.diskVersionSide(app)
+        if expectedBundleID == app_uniclipboard_desktop.bundleID,
+           !app_uniclipboard_desktop.matchesIdentity(app, offer: remote) {
+            throw InstallError.packageVersionMismatch(expected: expected, downloaded: downloaded)
+        }
         let downloadedMarketing = if expectedBundleID == re_rizin_cutter.bundleID, remote.sourceName == "GitHub" {
             downloaded.marketing.flatMap(re_rizin_cutter.stablePackageVersion)
         } else {
@@ -594,6 +602,11 @@ public actor VendorInstaller {
         onStage: @Sendable @escaping (InstallStage) -> Void,
         vetStub: @Sendable @escaping (URL) throws -> Void
     ) async throws -> URL {
+        if recipeBundleID == app_uniclipboard_desktop.bundleID {
+            guard download.localStash == nil, let size = remote.downloadSize,
+                  try download.archiveURL.resourceValues(forKeys: [.fileSizeKey]).fileSize == Int(exactly: size)
+            else { throw InstallError.checksumMismatch }
+        }
         if remote.vendorInstallerApp != nil {
             guard remote.installTrust == .developerID, remote.expectedSHA256 != nil,
                   download.localStash == nil else { throw InstallError.checksumMismatch }

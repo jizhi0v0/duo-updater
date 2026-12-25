@@ -24,6 +24,9 @@ class Commands(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.work = Path(self.temp.name)
+        state = patch.object(local, "REVIEW_STATE", self.work / "reviews")
+        state.start()
+        self.addCleanup(state.stop)
         self.pr = 4
         self.head = "c" * 40
         self.data = dict(state="open", title="Add folders", body="## Intent\r\nAdd a folder.\r\nKeep existing ones.",
@@ -429,6 +432,168 @@ class Commands(unittest.TestCase):
             self.command("review", "--effort", "medium", "--packet", str(policy_packet))
         self.assertEqual(cli_efforts, ['model_reasoning_effort="high"', 'model_reasoning_effort="medium"'])
 
+    def test_scope_rounds_survive_new_heads_and_default_round_numbers(self):
+        packet = self.work / "input"
+        self.command("plan", "--packet", str(packet))
+        calls = []
+        self.render = lambda goal, *_, **kw: gate.json_text(kw)
+
+        def reject(command, **kwargs):
+            calls.append(json.loads(kwargs["input"]))
+            command[command.index("--output-last-message") + 1].write_text(json.dumps(dict(
+                head=self.head, approved=False, analysis="Missing case", gaps=["error path"],
+                notes=[], coverage=[])))
+
+        with patch.object(subprocess, "run", side_effect=reject):
+            with local.review_history(self.pr):
+                with self.assertRaisesRegex(ValueError, "already|active"):
+                    self.command("review", "--packet", str(packet))
+            for i in range(4):
+                self.head = str(i) * 40
+                self.data["head"]["sha"] = self.head
+                self.status.clear()
+                # Independent GitHub attempts have different packet filenames.
+                current = self.work / f"input-{i}"
+                if i == 3:
+                    with self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+                        self.command("plan", "--packet", str(current))
+                    with self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+                        self.command("review", "--packet", str(packet))
+                    break
+                self.command("plan", "--packet", str(current))
+                with self.assertRaisesRegex(ValueError, "did not approve"):
+                    self.command("review", "--packet", str(current))
+        self.assertEqual([c["review_round"] for c in calls], [1, 2, 3])
+        self.assertEqual([c["prior_gaps"] for c in calls], [[], ["error path"], ["error path"]])
+        self.assertFalse(self.status)
+
+    def test_interrupted_round_and_failed_decision_storage(self):
+        packet = self.work / "packet"
+        self.command("plan", "--packet", str(packet))
+        with patch.object(subprocess, "run", side_effect=TimeoutError):
+            for _ in range(2):
+                with self.assertRaises(TimeoutError):
+                    self.command("review", "--packet", str(packet))
+        with local.review_history(self.pr) as (directory, last):
+            self.assertIsNone(last)
+
+        def reject(command, **kwargs):
+            command[command.index("--output-last-message") + 1].write_text(json.dumps(dict(
+                head=self.head, approved=False, analysis="Missing case", gaps=["missing"], notes=[], coverage=[])))
+
+        save = local.save_round
+
+        def fail_final(path, record):
+            if not record.get("pending"):
+                raise OSError("disk full")
+            save(path, record)
+
+        with patch.object(subprocess, "run", side_effect=reject), patch.object(local, "save_round", side_effect=fail_final):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                self.command("review", "--packet", str(packet))
+        pending = json.loads((directory / "round-1.json").read_text())
+        self.assertTrue(pending["pending"])
+        self.assertEqual(json.loads((directory / pending["recovery"] / "verdict.json").read_text())["gaps"],
+                         ["missing"])
+        self.assertEqual(json.loads(next(self.work.glob("packet.*.review.json")).read_text())["gaps"],
+                         ["missing"])
+        self.head = "e" * 40
+        self.data["head"]["sha"] = self.head
+        self.status.clear()
+        with self.assertRaisesRegex(ValueError, "Interrupted review"):
+            self.command("review", "--packet", str(packet))
+        self.assertFalse(self.status)
+
+    def test_retry_preserves_imported_round_and_rejects_empty_findings(self):
+        self.render = lambda goal, *_, **kw: gate.json_text(kw)
+        prev = self.work / "prior"
+        prev.write_text(json.dumps(dict(head="a" * 40, approved=False, gaps=["missing path"])))
+        packet = self.work / "third"
+        opts = ("--round", "3", "--previous-verdict", str(prev), "--packet", str(packet))
+        self.command("plan", *opts)
+        with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("codex", 1200)):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.command("review", *opts)
+
+        def blank(command, **kwargs):
+            command[command.index("--output-last-message") + 1].write_text(json.dumps(dict(
+                head=self.head, approved=False, analysis="Missing", gaps=["  "], notes=[], coverage=[])))
+
+        with patch.object(subprocess, "run", side_effect=blank):
+            with self.assertRaisesRegex(ValueError, "did not approve"):
+                self.command("review", "--packet", str(packet))
+        retry = self.work / "retry"
+        self.command("plan", "--packet", str(retry))
+        self.assertEqual(json.loads(retry.read_text()), dict(review_round=3, prior_gaps=["missing path"]))
+
+    def test_truncated_utf8_verdict_retries_in_same_round(self):
+        packet = self.work / "packet"
+        self.command("plan", "--packet", str(packet))
+        verdict = dict(head=self.head, approved=True, analysis="已核对", gaps=[], notes=[],
+                       coverage=[dict(case="folders/add", observation="Visible row"),
+                                 dict(case="@release/folders", observation="Optimized build")])
+        raw = json.dumps(verdict, ensure_ascii=False).encode("utf-8")
+        answers = iter([raw[:raw.index("已".encode("utf-8")) + 2], raw])
+
+        def reviewer(command, **kwargs):
+            command[command.index("--output-last-message") + 1].write_bytes(next(answers))
+
+        with patch.object(subprocess, "run", side_effect=reviewer):
+            with self.assertRaises(UnicodeDecodeError):
+                self.command("review", "--packet", str(packet))
+            self.assertEqual(self.status[0]["state"], "failure")
+            self.command("review", "--packet", str(packet))
+        self.assertEqual(self.status[0]["state"], "success")
+        with local.review_history(self.pr) as (_, last):
+            self.assertEqual(last["round"], 1)
+            self.assertTrue(last["approved"])
+
+    def test_replaced_review_output_preserves_decision_and_blocks_duplicate(self):
+        packet = self.work / "packet"
+        self.command("plan", "--packet", str(packet))
+        raw = json.dumps(dict(head=self.head, approved=False, analysis="Missing case",
+                              gaps=["missing observation"], notes=[], coverage=[]))
+        destination = self.work / "packet.1.review.json"
+
+        def replace(command, **kwargs):
+            command[command.index("--output-last-message") + 1].write_text(raw)
+            destination.unlink()
+            destination.write_text("other process")
+
+        with patch.object(subprocess, "run", side_effect=replace) as model:
+            with self.assertRaisesRegex(ValueError, "output file was replaced"):
+                self.command("review", "--packet", str(packet))
+            self.assertEqual(destination.read_text(), "other process")
+            self.assertEqual([s["state"] for s in self.status], ["failure", "pending"])
+            with self.assertRaisesRegex(ValueError, "Interrupted review"):
+                self.command("review", "--packet", str(packet))
+            model.assert_called_once()
+        record = next(local.REVIEW_STATE.rglob("round-1.json"))
+        entry = json.loads(record.read_text())
+        self.assertTrue(entry["pending"])
+        self.assertEqual((record.parent / entry["recovery"] / "verdict.json").read_text(), raw)
+
+    def test_interruption_after_answer_preserves_it_and_prevents_duplicate(self):
+        packet = self.work / "packet"
+        self.command("plan", "--packet", str(packet))
+        raw = json.dumps(dict(head=self.head, approved=False, gaps=["missing"]))
+
+        def interrupt(command, **kwargs):
+            command[command.index("--output-last-message") + 1].write_text(raw)
+            raise KeyboardInterrupt
+
+        with patch.object(subprocess, "run", side_effect=interrupt), self.assertRaises(KeyboardInterrupt):
+            self.command("review", "--packet", str(packet))
+        with self.assertRaisesRegex(ValueError, "Interrupted review"):
+            self.command("review", "--packet", str(packet))
+        self.assertEqual(next(local.REVIEW_STATE.rglob("verdict.json")).read_text(), raw)
+        self.assertEqual(self.status[0]["state"], "failure")
+
+    def test_override_serializes_with_scope_review(self):
+        with local.review_history(self.pr), self.assertRaisesRegex(ValueError, "active"):
+            self.command("approve-override", "--verdict", "verdict", "--reason", "disputed")
+        self.assertFalse(self.status)
+
     def test_review_round_cap_and_follow_up_previous_verdict(self):
         packet_path = self.work / "input-r2"
         prev = self.work / "prev.review.json"
@@ -530,15 +695,16 @@ class Commands(unittest.TestCase):
             self.command("review", "--round", "3", "--previous-verdict", str(saved), "--packet", str(p3_ok))
         self.assertEqual(len(third_calls), 1)
         self.assertEqual(self.status[0]["state"], "success")
-        # After 3 failed owner reviews on the same head, a 4th attempt (even with --round 3) is refused before Codex.
-        self.status.clear()
+
+    def test_same_head_failure_limit_without_completed_rounds(self):
+        packet = self.work / "first-packet"
+        self.command("plan", "--packet", str(packet))
         for _ in range(local.MAX_REVIEW_ROUNDS):
             self.post(self.pr, self.head, "review", "failure", "Incomplete review")
-        p3 = self.work / "r3-blocked-packet"
-        self.command("plan", "--round", "3", "--previous-verdict", str(saved), "--packet", str(p3))
         before_count = len(self.status)
-        with patch.object(subprocess, "run") as proc, self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
-            self.command("review", "--round", "3", "--previous-verdict", str(saved), "--packet", str(p3))
+        with patch.object(subprocess, "run", side_effect=AssertionError("Unexpected review")) as proc, \
+                self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+            self.command("review", "--packet", str(packet))
         proc.assert_not_called()
         self.assertEqual(len(self.status), before_count)
 

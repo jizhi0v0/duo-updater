@@ -35,7 +35,18 @@ import Testing
     @Test func baiduReadsTheFullInputMethodBuild() throws {
         let recipe = try #require(com_baidu_inputmethod_BaiduIM.set.probes.first)
         let url = "https://imeres.baidu.com/mac/baiduinput_mac_v6.0.3.66_1000e.dmg"
+        let signed = "https://imeresvrf.baidu.com/mac/baiduinput_mac_v6.0.3.66_1000e.dmg?auth_key=123-0-0-abc"
         #expect(recipe.versionIsBuild)
+        #expect(VendorProbeRecipe.extractVersion(from: signed, pattern: recipe.versionPattern) == "6.0.3.66")
+        for decoy in [
+            signed.replacingOccurrences(of: "imeresvrf.", with: "other."),
+            signed.replacingOccurrences(of: "/mac/", with: "/win/"),
+            signed.replacingOccurrences(of: "6.0.3.66", with: "6.0.3"),
+            signed.replacingOccurrences(of: ".dmg?", with: ".dmg.zip?"),
+            signed + "&version=9.9.9.9",
+        ] {
+            #expect(VendorProbeRecipe.extractVersion(from: decoy, pattern: recipe.versionPattern) == nil)
+        }
         #expect(VendorProbeRecipe.extractVersion(from: url, pattern: recipe.versionPattern) == "6.0.3.66")
     }
 

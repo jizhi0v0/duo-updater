@@ -55,3 +55,69 @@ replace(model, "let helperClient = PrivilegedHelperClient()",
 # Replace only the LaunchServices side effect for the synthetic Sparkle offer.
 replace(model, "Task { await AppRestarter.launchApp(path, activates: activating) }",
         "GuidanceLaunchLog.paths.append(path)")
+
+# Drive the production preparation and settlement with a local bundle. Stop
+# exactly at the installer boundary, before launching a store or a brew process.
+source = (sources / model).read_text()
+begin = source.index("        let backupRoute = InstallCoordinator.route(", source.index("    private func performInstall("))
+end = source.index("        // Cancelled during the copy", begin)
+with (sources / model).open("a") as stream:
+    stream.write("""
+extension AppListModel {
+    func prepareProtectionFixture(_ result: UpdateResult, once backUpOnce: Bool,
+                                  inspect: (InstallStage?) throws -> Void) async throws -> InstallAttemptOutcome {
+        let id = result.id
+        let stages = InstallStageTracker(.checking)
+        let journal: InstallJournal.Recording? = nil
+        var applied = false
+        installing[id] = .checking
+        defer { installing[id] = nil }
+""" + source[begin:end] + """
+        try inspect(installing[id])
+        applied = true
+        return .installed
+    }
+}
+""")
+
+# Render the real backup controls without starting volume discovery or transfers.
+page = "Settings/BackupsSettingsPage.swift"
+end_initializer_at(page, "    var body: some View {", "            locationCard.settingsAnchor", "        }")
+
+# Keep the CLI's settings loader and Homebrew preparation in the same process
+# as the isolated defaults. Do not invoke the CLI entry point or launch brew.
+kit = Path("CLI/Sources/DuoKit")
+settings = (kit / "Settings.swift").read_text()
+parser = (kit / "ArgParser.swift").read_text()
+install = (kit / "Install.swift").read_text()
+start = install.index("            if keepBackups, toInstall.remote?.vendorInstallerApp == nil,")
+stop = install.index("            // Cancelled during the copy", start)
+(sources / "ProtectionCLI.swift").write_text("""
+import Foundation
+import DuoUpdaterCore
+enum ProtectionCLI {
+""" + parser[parser.index("public struct UsageError:"):parser.index("public func die(")]
+    + settings[settings.index("public struct Settings:"):] + """
+    private static func loadPreferences(_ domain: String) async throws -> Settings {
+        guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("Missing CLI defaults") }
+        return await Settings.load(defaults: defaults, githubTokenOverride: "fixture",
+                                           keychain: { _ in nil }, store: { _, _ in })
+    }
+
+    @MainActor
+    static func prepare(_ toInstall: UpdateResult, domain: String,
+                        inspect: (InstallStage?) throws -> Void) async throws -> InstallAttemptOutcome {
+        let settings = try await loadPreferences(domain)
+        let keepBackups = settings.keepBackups
+        let route = InstallCoordinator.route(for: toInstall, requiresInstaller: false)
+        let stages = InstallStageTracker(.checking)
+        let journal: InstallJournal.Recording? = nil
+        let json = true
+        var applied = false
+""" + install[start:stop] + """
+        try inspect(stages.stage)
+        applied = true
+        return .installed
+    }
+}
+""")

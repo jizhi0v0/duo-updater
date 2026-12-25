@@ -118,11 +118,31 @@ public enum RecipeProbe {
             let expected = "https://cdn-updates.orbstack.dev/arm64/OrbStack_v\(version)_\(build)_arm64.dmg"
             try check(result.remote?.shortVersion == version && result.remote?.downloadURL?.absoluteString == expected &&
                       result.remote?.vendorInstallerKind == .dmg, "OrbStack \(track) version and DMG")
+            guard let remote = result.remote, remote.version == build, let number = Int(build) else {
+                throw Failure.mismatch("OrbStack channel build")
+            }
+            func installed(_ marketing: String, _ local: Int) -> InstalledApp {
+                InstalledApp(name: "OrbStack", bundleID: recipe.bundleID, shortVersion: marketing,
+                             buildVersion: String(local), path: URL(fileURLWithPath: "/Applications/OrbStack.app"),
+                             isMASApp: false, sparkleFeedURL: nil, releaseChannel: track)
+            }
+            let previous = installed(version, number - 1)
+            try check(UpdateChecker.evaluate(installed: previous, remote: remote)
+                      == .updateAvailable(latest: "\(version) (\(build))"), "OrbStack newer build")
+            try check(UpdateChecker.reachedInstallTarget(installed: previous, remote: remote) == false,
+                      "OrbStack old build still on disk")
+            for copy in [installed(version, number), installed(version, number + 1), installed("3.0.0", 1)] {
+                try check(UpdateChecker.evaluate(installed: copy, remote: remote) == .upToDate,
+                          "OrbStack equal build or downgrade")
+            }
+            try check(UpdateChecker.reachedInstallTarget(installed: installed(version, number), remote: remote) == true,
+                      "OrbStack target reached")
             if track == .canary {
                 let invalid = await source.probeDiagnostic(recipe.with(url: URL(string: "https://fixtures.invalid/orbstack")!))
                 try check(invalid.remote == nil && invalid.failure != nil, "OrbStack borrowed a sibling or non-arm64 installer")
             }
         }
+        print("CASE orbstack-build-update")
         print("CASE orbstack-item-order")
         print("CASE orbstack-channel-isolation")
 

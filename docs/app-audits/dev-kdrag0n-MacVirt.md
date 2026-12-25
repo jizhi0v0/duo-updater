@@ -31,7 +31,7 @@
 
 ## 更新检测
 - 端点: `https://cdn-updates.orbstack.dev/arm64/appcast.new.xml`（三 channel 共用）
-- versionPattern: `(?s)<sparkle:channel><tag></sparkle:channel>(?:(?!</item>).)*?OrbStack_v([0-9.]+)_`
+- 在同一个 `<item>` 内查找目标频道和完整 arm64 DMG，允许频道标签位于下载地址前后。版本和安装地址都取自该 DMG，跳过增量包。
 - 旧 appcast.xml 冻结于 2.1.2，已弃用，勿混用
 
 ## Changelog
@@ -54,6 +54,8 @@ swift run --package-path application-test channel-verify --scan dev.kdrag0n.MacV
 ```
 
 ## 历史与实测
+
+2026-12-25 复测 `appcast.new.xml`，stable、beta、canary 的 2.3.0 条目均先列出 `OrbStack_v2.3.0_25366_arm64.dmg` 和增量包，再写频道标签。旧版 2.2.5 的频道标签在前。原规则会漏掉 canary，并给 stable 和 beta 返回旧版本。调整后，三个频道都解析到 2.3.0 的完整安装包。
 
 从 recipe 注释迁出（2026-09-14）。正文逐字，只去掉了行首 `// `；每组标明出处。
 

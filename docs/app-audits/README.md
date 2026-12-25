@@ -690,6 +690,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Clipstack**](com-chiranjeebhub-clipstack.md) · `com.chiranjeebhub.clipstack` — S+C · Stable release, changelog and archive monitoring · 2026-12-13
 - [x] [**Compositor**](com-wonderassembly-compositor.md) · `com.wonderassembly.compositor` — S+C · Stable release, changelog and archive monitoring · 2026-12-20
 - [x] [**Device Hub Pro**](io-github-gitemre-devicehubpro.md) · `io.github.gitemre.devicehubpro` — S+C · Stable release, changelog and archive monitoring · 2026-12-13
+- [x] [**Winc**](com-deeix-winc.md) · `com.deeix.winc` — Stable / Nightly 分别使用包内签名 Sparkle 源，稳定版读取 GitHub 更新日志 · 2026-12-25
 - [x] [**Dimmerly**](rs-in-olujic-dimmerly.md) · `rs.in.olujic.dimmerly` — S+C · Stable and early builds, release notes and archive monitoring · 2026-12-13
 - [x] [**Fader**](dev-pantafive-fader.md) · `dev.pantafive.fader` — S+G+C · Stable and early builds, release notes and archive monitoring · 2026-12-13
 - [x] [**Farol**](dev-farol-Farol.md) · `dev.farol.Farol` — S+C · Stable and early builds, release notes and archive monitoring · 2026-12-13

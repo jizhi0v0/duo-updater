@@ -141,6 +141,7 @@ public enum AppRecipeIndex {
         com_culturedcode_ThingsMac.set,
         com_DanPristupov_Fork.set,
         com_deeflect_typeset.set,
+        com_deeix_winc.set,
         com_deepseek_dsh.set,
         com_dejal_timeout.set,
         com_depthpicture_PixPin.set,

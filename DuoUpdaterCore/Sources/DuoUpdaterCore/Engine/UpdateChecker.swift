@@ -1084,6 +1084,7 @@ public struct UpdateChecker: Sendable {
     private static func comparesMarketingBeforeBuild(installed: InstalledApp, remote: RemoteVersion) -> Bool {
         remote.sourceName == "Vendor"
             && (installed.bundleID == com_tencent_yuanbao.bundleID
+                || installed.bundleID == dev_kdrag0n_MacVirt.bundleID
                 || (installed.bundleID == me_saffer_sill_mac.bundleID && installed.releaseChannel == .nightly))
     }
 

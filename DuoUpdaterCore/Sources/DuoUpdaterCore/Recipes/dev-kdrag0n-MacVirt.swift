@@ -1,6 +1,8 @@
 import Foundation
 
 enum dev_kdrag0n_MacVirt {
+    static let bundleID = "dev.kdrag0n.MacVirt"
+
     static let set = AppRecipeSet(
         family: "dev-kdrag0n-MacVirt",
         probes: [
@@ -25,7 +27,7 @@ enum dev_kdrag0n_MacVirt {
         // is "v{version} ({month} {day})", followed immediately by a <ul>. The id
         // slug uses month names (e.g. "v2-1-3-may-10") so [\w-]+ is needed.
         ChangelogRecipe(
-            bundleID: "dev.kdrag0n.MacVirt",
+            bundleID: bundleID,
             source: URL(string: "https://docs.orbstack.dev/release-notes")!,
             entryPattern:
                 #"<h2[^>]+id="v[\w-]+"[^>]*>v(?<version>[\d.]+)\s*\((?<date>[^)]+)\).*?</a></h2>\s*"#
@@ -37,32 +39,36 @@ enum dev_kdrag0n_MacVirt {
         // promotes the same dmg across channels (History has a dated case where
         // all three carried the same build). The channel tag the patterns are
         // anchored to is the proof.
-        // Both patterns must check the channel in the item that supplies
+        // All three patterns must check the channel in the item that supplies
         // the DMG. Checking only the version could install a sibling build.
-        ChannelProofKey("dev.kdrag0n.MacVirt", .beta):
-            .recipeAnchor(#"<sparkle:channel>beta"#, in: ["versionPattern", "install"]),
-        ChannelProofKey("dev.kdrag0n.MacVirt", .canary):
-            .recipeAnchor(#"<sparkle:channel>canary"#, in: ["versionPattern", "install"]),
+        ChannelProofKey(bundleID, .beta):
+            .recipeAnchor(#"<sparkle:channel>beta"#, in: ["versionPattern", "displayVersionPattern", "install"]),
+        ChannelProofKey(bundleID, .canary):
+            .recipeAnchor(#"<sparkle:channel>canary"#, in: ["versionPattern", "displayVersionPattern", "install"]),
         ])
 
     /// The newest items can put the channel after the enclosure, older ones
     /// before it. Check the channel from the start of each item, then read
-    /// both captures from the first matching full DMG in that same item.
+    /// the marketing version, CFBundleVersion and URL from its first full
+    /// DMG. OrbStack can publish multiple builds of one marketing version.
     private static func orbStackRecipe(_ channel: ReleaseChannel, tag: String) -> VendorProbeRecipe {
         let withinItem = #"(?:(?!</?item\b).)*?"#
         let enclosure = #"(?s)<item\b[^>]*>(?=\#(withinItem)<sparkle:channel>\#(tag)</sparkle:channel>)"#
             + #"\#(withinItem)<enclosure url=""#
         let prefix = #"https://cdn-updates\.orbstack\.dev/arm64/OrbStack_v"#
         let version = #"[0-9]+(?:\.[0-9]+)+"#
-        let suffix = #"_[0-9]+_arm64\.dmg"#
+        let build = #"[0-9]+"#
+        let suffix = #"_arm64\.dmg"#
         return VendorProbeRecipe(
-            bundleID: "dev.kdrag0n.MacVirt",
+            bundleID: bundleID,
             url: URL(string: "https://cdn-updates.orbstack.dev/arm64/appcast.new.xml")!,
             mode: .responseBody,
-            versionPattern: enclosure + #"\#(prefix)(\#(version))\#(suffix)""#,
+            versionPattern: enclosure + #"\#(prefix)\#(version)_(\#(build))\#(suffix)""#,
             changelogURL: URL(string: "https://docs.orbstack.dev/release-notes"),
+            versionIsBuild: true,
+            displayVersionPattern: enclosure + #"\#(prefix)(\#(version))_\#(build)\#(suffix)""#,
             install: VendorInstallSpec(
-                urlSource: .bodyPattern(enclosure + #"(\#(prefix)\#(version)\#(suffix))""#),
+                urlSource: .bodyPattern(enclosure + #"(\#(prefix)\#(version)_\#(build)\#(suffix))""#),
                 kind: .dmg),
             channel: channel)
     }

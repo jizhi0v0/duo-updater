@@ -1803,6 +1803,7 @@ public struct VendorProbeSource: UpdateSource {
                 || recipe.bundleID == com_gemd_iting.bundleID
                 || recipe.bundleID == com_quark_desktop.bundleID
                 || recipe.bundleID == com_tencent_yuanbao.bundleID
+                || recipe.bundleID == dev_kdrag0n_MacVirt.bundleID
                 || recipe.bundleID == com_yuque_app.bundleID
                 || recipe.bundleID == com_cmic_mcloudformacosv2.bundleID
                 || recipe.bundleID == com_tencent_Foxmail.bundleID

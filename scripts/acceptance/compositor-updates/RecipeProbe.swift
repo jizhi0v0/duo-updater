@@ -126,7 +126,10 @@ public enum RecipeProbe {
                              buildVersion: String(local), path: URL(fileURLWithPath: "/Applications/OrbStack.app"),
                              isMASApp: false, sparkleFeedURL: nil, releaseChannel: track)
             }
+            try check(remote.requiresExactPackageVersion, "OrbStack requires matching package versions")
             let previous = installed(version, number - 1)
+            try check(UpdateChecker.evaluate(installed: installed("2.1.0", 30000), remote: remote)
+                      == .updateAvailable(latest: "\(version) (\(build))"), "OrbStack newer marketing version")
             try check(UpdateChecker.evaluate(installed: previous, remote: remote)
                       == .updateAvailable(latest: "\(version) (\(build))"), "OrbStack newer build")
             try check(UpdateChecker.reachedInstallTarget(installed: previous, remote: remote) == false,

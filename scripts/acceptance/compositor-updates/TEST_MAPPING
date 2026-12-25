@@ -1,5 +1,7 @@
 {
   "paths": [
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/UpdateChecker.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/VendorProbeSource.swift",
     "CLI/Sources/DuoKit/AuditedUpdateFeeds.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/AppRecipeIndex.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-wonderassembly-compositor.swift",

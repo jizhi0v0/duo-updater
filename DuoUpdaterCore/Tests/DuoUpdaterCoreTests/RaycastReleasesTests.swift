@@ -284,13 +284,30 @@ private let raycastChangelogFixture = #"""
             forBundleID: "com.raycast.macos", channel: .stable, version: "1.104.25"))
     }
 
+    @Test func v1ArticleRejectsOtherTrains() throws {
+        let recipe = try v1ChangelogRecipe()
+        #expect(try v1().changelogURL == recipe.source)
+        #expect(try v2().changelogURL == changelogRecipe().source)
+        let article = #"""
+        <article><span id="1.104.0"></span><div class="p4g-ca_changelogMeta"><span class="p4g-ca_changelogDate">December 16, 2025</span></div><div class="markdown p4g-ca_changelogBody"><h2>🎁 Raycast Wrapped 2025</h2></div></article>
+        """#
+        #expect(ChangelogExtractor.extract(from: raycastChangelogFixture, using: recipe) == nil)
+        let history = try #require(ChangelogExtractor.extract(
+            from: raycastChangelogFixture + article, using: recipe, version: "1.104.39"))
+        #expect(history.entries.map(\.version) == ["1.104.0"])
+        #expect(history.entries.first?.date == "December 16, 2025")
+        #expect(history.entries.first?.items == ["🎁 Raycast Wrapped 2025"])
+        let broken = #"<article><span id="1.104.0"></span></article>"#
+        #expect(ChangelogExtractor.extract(from: broken + raycastChangelogFixture, using: recipe) == nil)
+    }
+
     /// The two trains' notes live on two pages that share a bundle id AND a
     /// channel, so only the version can pick between them.
     @Test func theVersionPicksTheTrainsChangelogPage() throws {
         #expect(try changelogRecipe().source.absoluteString
             == "https://www.raycast.com/changelog")
         #expect(try v1ChangelogRecipe().source.absoluteString
-            == "https://www.raycast.com/changelog/macos-v1")
+            == "https://www.raycast.com/changelog/macos/1-104-0")
         // The two trains' numbers are NOT two contiguous halves of a line: v1 runs
         // 1.95–1.104, while v2 ran 0.63–0.71 in beta before jumping to 2.0 at GA.
         // So the archive claims exactly [1, 2) and the v2 page takes everything
@@ -303,7 +320,7 @@ private let raycastChangelogFixture = #"""
         for v in ["1.104.25", "1.104.0", "1.99.0", "1.0"] {
             #expect(ChangelogRecipeRegistry.recipe(
                 forBundleID: "com.raycast.macos", version: v)?.source.absoluteString
-                == "https://www.raycast.com/changelog/macos-v1", "\(v) should read the archive")
+                == "https://www.raycast.com/changelog/macos/1-104-0", "\(v) should read the archive")
         }
     }
 
@@ -318,7 +335,7 @@ private let raycastChangelogFixture = #"""
         #expect(catchAll.source.absoluteString == "https://www.raycast.com/changelog")
         #expect(catchAll.covers(appVersion: "1.104.25"))   // it does not exclude 1.x…
         #expect(ChangelogRecipeRegistry.scoped(group, toVersion: "1.104.25")
-            .map(\.source.absoluteString) == ["https://www.raycast.com/changelog/macos-v1"])
+            .map(\.source.absoluteString) == ["https://www.raycast.com/changelog/macos/1-104-0"])
     }
 
     /// With no version in hand the lookup must still answer, and answer with the

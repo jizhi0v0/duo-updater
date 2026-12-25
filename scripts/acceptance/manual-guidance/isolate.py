@@ -61,10 +61,17 @@ replace(model, "Task { await AppRestarter.launchApp(path, activates: activating)
 source = (sources / model).read_text()
 begin = source.index("        let backupRoute = InstallCoordinator.route(", source.index("    private func performInstall("))
 end = source.index("        // Cancelled during the copy", begin)
+# Detect even a transient attempt, before either copy can be settled or removed.
+preparation = source[begin:end]
+stage = "stages.enter(.backingUp)"
+if preparation.count(stage) != 2:
+    raise ValueError("Expected both backup branches")
+preparation = preparation.replace(stage, "try beforeBackup()\n                " + stage)
 with (sources / model).open("a") as stream:
     stream.write("""
 extension AppListModel {
     func prepareProtectionFixture(_ result: UpdateResult, once backUpOnce: Bool,
+                                  beforeBackup: () throws -> Void = {},
                                   inspect: (InstallStage?) throws -> Void) async throws -> InstallAttemptOutcome {
         let id = result.id
         let stages = InstallStageTracker(.checking)
@@ -72,7 +79,7 @@ extension AppListModel {
         var applied = false
         installing[id] = .checking
         defer { installing[id] = nil }
-""" + source[begin:end] + """
+""" + preparation + """
         try inspect(installing[id])
         applied = true
         return .installed

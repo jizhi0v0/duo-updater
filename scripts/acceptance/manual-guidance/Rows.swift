@@ -975,6 +975,21 @@ private func checkStore(_ model: AppListModel, language: Language) async throws 
     let app = InstalledApp(name: "Store fixture", bundleID: "example.store", shortVersion: "1.0",
                            buildVersion: "1", path: DuoStateDirectory.base.appendingPathComponent("Store.app"),
                            isMASApp: true, sparkleFeedURL: nil)
+    let contents = app.path.appendingPathComponent("Contents")
+    let binaries = contents.appendingPathComponent("MacOS")
+    try FileManager.default.createDirectory(at: binaries, withIntermediateDirectories: true)
+    try FileManager.default.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"),
+                                     to: binaries.appendingPathComponent("Store"))
+    let metadata = ["CFBundleIdentifier": "example.store", "CFBundlePackageType": "APPL",
+                    "CFBundleExecutable": "Store", "CFBundleName": "Store",
+                    "CFBundleShortVersionString": "1.0", "CFBundleVersion": "1"]
+    let plist = contents.appendingPathComponent("Info.plist")
+    let original = try PropertyListSerialization.data(fromPropertyList: metadata, format: .xml, options: 0)
+    try original.write(to: plist)
+    try require(Bundle(url: app.path)?.executableURL != nil, "Invalid store fixture")
+    let key = BackupStore.key(bundleID: "example.store", path: app.path)
+    let pending = BackupStore.pendingListing().count
+    model.prefs.installProtection = true
     let other = try Sample.breeze("3.1.2", digest: true, .install).result
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 740),
                           styleMask: [.titled], backing: .buffered, defer: false)
@@ -1004,33 +1019,49 @@ private func checkStore(_ model: AppListModel, language: Language) async throws 
             }
             try require(model.mixedTargets(result, other) == [other.id] && !model.needsAccessibilitySetup
                         && model.installsAutomatically(result) != true, "Store update in batch, automation or AX setup")
-            let outcome = try await model.prepareProtectionFixture(result, once: false) { _ in
-                throw Failure("Store install reached preparation")
+            for keep in [false, true] {
+                model.prefs.keepBackups = keep
+                let outcome = try await model.prepareProtectionFixture(result, once: false, beforeBackup: {
+                    throw Failure("Store install entered backup preparation")
+                }) { _ in
+                    throw Failure("Store install reached the installer")
+                }
+                let retained = try Data(contentsOf: plist)
+                try require(outcome == .notInstalled && retained == original
+                            && BackupStore.pendingListing().count == pending
+                            && BackupStore.backup(forKey: key) == nil && BackupStore.rollbackPoint(forKey: key) == nil,
+                            "Direct store install was not refused cleanly")
             }
-            try require(outcome == .notInstalled, "Direct install was not refused")
         }
-        let state = model.rowState(for: result)
-        guard case .updateAvailable(.appStore(_, .storeOnly)) = state else { throw Failure("Unexpected store row \(state)") }
-        let marker = "Offer \(index)"
-        host.rootView = AnyView(VStack {
-            Text(verbatim: marker)
-            PopoverRowAction(state: state, result: result, actions: actions)
-            WorkbenchRowAction(state: state, result: result, actions: actions)
-        })
-        let expected = region == "us" ? "macappstore://apps.apple.com/app/id\(123 + index)" : "macappstore://showUpdatesPage"
-        let hint = language == .en
-            ? (region == "us" ? "Update manually" : "Updates tab")
-            : (region == "us" ? "手动更新" : "“更新”页")
-        try await waitFor("Missing refreshed store buttons") {
-            let ui = ButtonInfo.current()
-            return ui.labels.contains(marker) && ui.buttons.filter { $0.label == "App Store" }.count == 2
+        func pressBoth(_ result: UpdateResult, pending: Bool) async throws {
+            let state = model.rowState(for: result)
+            guard case .updateAvailable(.appStore(_, .storeOnly)) = state else { throw Failure("Unexpected store row \(state)") }
+            let marker = "Offer \(index) pending \(pending)"
+            host.rootView = AnyView(VStack {
+                Text(verbatim: marker)
+                PopoverRowAction(state: state, result: result, actions: actions)
+                WorkbenchRowAction(state: state, result: result, actions: actions)
+            })
+            let expected = region == "us" ? "macappstore://apps.apple.com/app/id\(123 + index)" : "macappstore://showUpdatesPage"
+            let hint = language == .en
+                ? (region == "us" ? "Update manually" : "Updates tab")
+                : (region == "us" ? "手动更新" : "“更新”页")
+            try await waitFor("Missing refreshed store buttons") {
+                let ui = ButtonInfo.current()
+                return ui.labels.contains(marker) && ui.buttons.filter { $0.label == "App Store" }.count == 2
+            }
+            for button in ButtonInfo.current().buttons.filter({ $0.label == "App Store" }) {
+                try require(["mas", "27.4", hint].allSatisfy { button.help.contains($0) }, "Wrong store help: \(button.help)")
+                StoreLaunchLog.urls = []
+                try require(model.isRefreshing == pending && model.isChecking == pending, "Wrong refresh phase")
+                try button.press()
+                try await waitFor("No store URL") { !StoreLaunchLog.urls.isEmpty }
+                try require(StoreLaunchLog.urls.map(\.absoluteString) == [expected] && installs == 0, "Wrong store target")
+            }
         }
-        for button in ButtonInfo.current().buttons.filter({ $0.label == "App Store" }) {
-            try require(["mas", "27.4", hint].allSatisfy { button.help.contains($0) }, "Wrong store help: \(button.help)")
-            StoreLaunchLog.urls = []
-            try button.press()
-            try await waitFor("No store URL") { !StoreLaunchLog.urls.isEmpty }
-            try require(StoreLaunchLog.urls.map(\.absoluteString) == [expected] && installs == 0, "Wrong store target")
+        try await pressBoth(result, pending: false)
+        try await model.duringStoreCheck(app) { carried in
+            try await pressBoth(carried, pending: true)
         }
     }
     host.rootView = AnyView(GeneralSettingsPage(prefs: model.prefs, model: model).routingCard)

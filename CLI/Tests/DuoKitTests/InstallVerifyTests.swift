@@ -100,6 +100,26 @@ import DuoUpdaterCore
         return item
     }
 
+    @Test func nestedAppHintsAreAdvisoryAndSeparateFromFindings() throws {
+        let decoder = JSONDecoder()
+        var clean = item(.ok)
+        clean.nestedApps = try decoder.decode(
+            ArtifactInspection.NestedAppScan.self, from: Data(#"{"candidates":2,"complete":true}"#.utf8))
+        var partial = item(.warn, warnings: ["noTeamIdentifier"])
+        partial.recipeID = "vendor:partial"
+        partial.nestedApps = try decoder.decode(
+            ArtifactInspection.NestedAppScan.self, from: Data(#"{"candidates":0,"complete":false}"#.utf8))
+        let report = InstallVerify.Report(
+            generatedAt: Date(), seconds: 1, bytes: 0, minimumFreeBytes: nil, hostConcurrency: 1,
+            items: [clean, partial])
+        let markdown = InstallVerify.markdown(report)
+        #expect(markdown.contains("| `vendor:com.example.app:stable` | 2 |"))
+        #expect(markdown.contains("| `vendor:partial` | incomplete (found 0) |"))
+        #expect(InstallVerify.finding(clean).status == .ok)
+        #expect(InstallVerify.finding(partial).status == .warn)
+        #expect(InstallVerify.finding(partial).warnings == ["noTeamIdentifier"])
+    }
+
     /// Its own namespace, so it never shares a streak or an issue with the
     /// sweep's finding for the same recipe.
     @Test func idsAreNamespaced() {

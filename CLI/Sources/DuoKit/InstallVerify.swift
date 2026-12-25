@@ -81,6 +81,8 @@ public enum InstallVerify {
         public var seconds: Double = 0
         public var identity: ArtifactInspection.Identity?
         public var packageTeamIdentifier: String?
+        /// Report-only, never part of signing history or issue streaks.
+        public var nestedApps: ArtifactInspection.NestedAppScan?
     }
 
     public struct Report: Codable, Sendable {
@@ -445,6 +447,7 @@ public enum InstallVerify {
             item.finalHost = inspected.finalHost
             item.identity = inspected.identity
             item.packageTeamIdentifier = inspected.packageTeamIdentifier
+            item.nestedApps = inspected.nestedApps
             item.notes = inspected.notes
             if inspected.sparkleSignatureVerified {
                 item.notes.append("sparkleArchiveSignatureVerified: the full archive verifies against "
@@ -814,6 +817,18 @@ public enum InstallVerify {
                 out += "| `\(item.recipeID)` | \(item.status.rawValue) | \(item.stage?.rawValue ?? "") | \(detail) |\n"
             }
             out += "\n"
+        }
+        let review = report.items.compactMap { item -> String? in
+            guard let scan = item.nestedApps, scan.candidates > 0 || !scan.complete else { return nil }
+            let count = scan.complete ? String(scan.candidates) : "incomplete (found \(scan.candidates))"
+            return "| `\(item.recipeID)` | \(count) |"
+        }
+        if !review.isEmpty {
+            out += "### Nested apps to review\n\n"
+            out += "Static directory hints from app payloads inspected this run. "
+                + "Skipped downloads are unexamined. Check whether helpers run independently before changing update policy.\n\n"
+            out += "| recipe | candidate app directories |\n|---|---|\n"
+            out += review.joined(separator: "\n") + "\n\n"
         }
         let largest = report.items.sorted { $0.bytes > $1.bytes }.prefix(10).filter { $0.bytes > 0 }
         if !largest.isEmpty {

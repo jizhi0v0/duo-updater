@@ -38,6 +38,7 @@ cat >> "$work/project.yml" <<'YAML'
       - ../scripts/acceptance/manual-guidance/Acceptance.swift
       - ../scripts/acceptance/manual-guidance/Rambox.swift
       - ../scripts/acceptance/manual-guidance/Rows.swift
+      - ../scripts/acceptance/manual-guidance/NestedRetry.swift
       - path: Resources/Localizable.xcstrings
         buildPhase: resources
       - path: GalleryProduct.txt

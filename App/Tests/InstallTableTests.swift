@@ -100,3 +100,82 @@ struct InstallTableTests {
         #expect(owned == ["a"])
     }
 }
+
+struct NestedInstallRetryTests {
+    private func offer(_ path: URL, bundleID: String = "example.app", build: String = "10",
+                       target: String = "11", source: String = "Vendor", version: String = "1.1",
+                       installedCask: String? = nil, offeredCask: String? = nil) -> UpdateResult {
+        let app = InstalledApp(name: "Example", bundleID: bundleID, shortVersion: "1.0",
+                               buildVersion: build, path: path, isMASApp: false, sparkleFeedURL: nil)
+        var remote = RemoteVersion(shortVersion: version, version: target,
+                                   downloadURL: nil, sourceName: source)
+        remote.homebrewInstalledCaskVersion = installedCask
+        remote.homebrewCaskVersion = offeredCask
+        return UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: version))
+    }
+
+    @Test func publishesANewLicenseBoundaryOnlyOverTheOriginalOffer() throws {
+        let path = FileManager.default.temporaryDirectory
+        let original = offer(path, source: "Sparkle")
+        let major = offer(path, target: "20", source: "Sparkle", version: "2.0")
+        let retry = try #require(NestedInstallRetry(original))
+        #expect(UpdatePolicy.installConfirmation(for: original) == nil)
+        #expect(UpdatePolicy.installConfirmation(for: major) == .licenseBoundary)
+        #expect(retry.canPublish(major, over: [original], refreshing: false))
+        #expect(!retry.matches(major))
+        let current = UpdateResult(app: offer(path, build: "11").app, remote: original.remote, status: .upToDate)
+        #expect(retry.canPublish(current, over: [original], refreshing: false))
+        #expect(!retry.matches(current))
+        #expect(!retry.canPublish(major, over: [original], refreshing: true))
+        #expect(!retry.canPublish(major, over: [offer(path, target: "12", source: "Sparkle")], refreshing: false))
+        #expect(!retry.canPublish(offer(path, bundleID: "other.app"), over: [original], refreshing: false))
+    }
+
+    @Test func homebrewRevisionsRemainDistinctAtTheSameBundleVersions() throws {
+        let path = FileManager.default.temporaryDirectory
+        func cask(_ installed: String, _ target: String) -> UpdateResult {
+            offer(path, source: "Homebrew", version: "1.0", installedCask: installed, offeredCask: target)
+        }
+        let retry = try #require(NestedInstallRetry(cask("1.0,101", "1.0,102")))
+        #expect(retry.matches(cask("1.0,101", "1.0,102")))
+        #expect(!retry.matches(cask("1.0,101", "1.0,103")))
+        #expect(!retry.matches(cask("1.0,100", "1.0,102")))
+    }
+
+    @Test func bindsTheCopyAndBothBuilds() throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let path = folder.appendingPathComponent("Example.app")
+        let other = folder.appendingPathComponent("Other.app")
+        try files.createDirectory(at: path, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: folder) }
+        let retry = try #require(NestedInstallRetry(offer(path)))
+        #expect(retry.matches(offer(path)))
+        #expect(retry.stillOnDisk())
+        #expect(!retry.matches(offer(other)))
+        #expect(!retry.matches(offer(path, bundleID: "other.app")))
+        #expect(!retry.matches(offer(path, build: "9")))
+        #expect(!retry.matches(offer(path, target: "12")))
+        #expect(!retry.matches(offer(path, source: "Homebrew")))
+        let advanced = offer(path, target: "12", version: "1.2")
+        let repeated = try #require(retry.afterRefusal(advanced))
+        #expect(repeated.matches(advanced))
+        #expect(!repeated.matches(offer(path)))
+        #expect(retry.afterRefusal(offer(path, bundleID: "other.app")) == nil)
+        try files.moveItem(at: path, to: other)
+        #expect(!retry.stillOnDisk())
+        #expect(NestedInstallRetry(offer(path)) == nil)
+        try files.createDirectory(at: path, withIntermediateDirectories: false)
+        #expect(!retry.stillOnDisk())
+        let replacement = try #require(NestedInstallRetry(offer(path)))
+        #expect(retry.matches(retry))
+        #expect(!replacement.matches(retry))
+        #expect(!retry.matches(replacement))
+        #expect(retry.afterRefusal(offer(path)) == nil)
+        #expect(repeated.afterRefusal(offer(path)) == nil)
+        #expect(repeated.afterRefusal(advanced) == nil)
+        let major = offer(path, target: "20", source: "Sparkle", version: "2.0")
+        #expect(retry.canPublish(major, over: [offer(path)], refreshing: false))
+        #expect(!retry.matches(major))
+    }
+}

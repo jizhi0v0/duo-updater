@@ -4,6 +4,10 @@
     "App/Sources/AppListModel.swift",
     "App/Sources/AutomaticUpdateReasonText.swift",
     "App/Sources/InstallProgressText.swift",
+    "App/Sources/InstallTable.swift",
+    "App/Sources/MenuContentView.swift",
+    "App/Sources/WorkbenchWindowView.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/NestedAppGuard.swift",
     "App/Sources/PopoverRowAction.swift",
     "App/Sources/Preferences.swift",
     "App/Sources/RowActionViews.swift",
@@ -56,6 +60,10 @@
     "one-switch-migration-en",
     "breeze-backup-zh",
     "one-switch-migration-zh",
+    "nested-retry-menu-en",
+    "nested-retry-menu-zh",
+    "nested-retry-workbench-en",
+    "nested-retry-workbench-zh",
     "install-protection-en",
     "install-protection-zh"
   ]

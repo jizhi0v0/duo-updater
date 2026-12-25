@@ -134,12 +134,18 @@ struct GeneralSettingsPage: View {
             SettingsCard(header: "Install routing") {
                 VStack(alignment: .leading, spacing: 4) {
                     if AppStoreGate.requiresStoreHandoff() {
-                        Label(
-                            "App Store updates in DuoUpdater are temporarily disabled on macOS 27.4. Update these apps in the App Store.",
-                            systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
+                        AdaptivePickerRow(title: Text("App Store updates")) {
+                            HStack(spacing: 5) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                                Text("Manual update required")
+                                SettingsInfoButton(
+                                    "Updates with mas may stall on macOS 27.4. DuoUpdater has temporarily paused installation of App Store updates. You can still check for updates and click “App Store” next to an app to update it manually.",
+                                    hint: "Updates with mas may stall on macOS 27.4. Click for details.")
+                            }
                             .font(.callout)
-                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                        PickerOptionDetail(String(localized: "DuoUpdater still checks for updates. Install them in the App Store."))
                     } else {
                         AdaptivePickerRow(title: Text("App Store updates")) {
                             Picker("App Store updates", selection: $prefs.appStoreUpdateStrategy) {

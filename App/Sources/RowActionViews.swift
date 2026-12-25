@@ -223,6 +223,13 @@ func appleSignInHelp(_ need: AppleSignInNeed) -> String {
     }
 }
 
+func storeHandoffHelp(_ info: AppStoreAvailability?) -> String {
+    if info?.isRegionMismatch == true {
+        return String(localized: "Updates with mas may stall on macOS 27.4. Open the Updates tab in the App Store.")
+    }
+    return String(localized: "Updates with mas may stall on macOS 27.4. Update manually in the App Store.")
+}
+
 /// A region-locked product page is unavailable, but the Updates list can
 /// still offer an update for an installed copy.
 @MainActor
@@ -1104,6 +1111,7 @@ struct WorkbenchRowAction: View {
             case .storeOnly:
                 Button("App Store") { openStoreForManualUpdate(info) }
                     .buttonStyle(.bordered)
+                    .help(storeHandoffHelp(info))
             case .macIncompatible:
                 // The popover explains this in a popover of its own; this window
                 // names the gate and stays out of the way. Same title the popover

@@ -40203,67 +40203,392 @@
         }
       }
     },
-    "App Store updates in DuoUpdater are temporarily disabled on macOS 27.4. Update these apps in the App Store.": {
+    "Updates with mas may stall on macOS 27.4. Open the Updates tab in the App Store.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "App Store-Updates sind in DuoUpdater unter macOS 27.4 vorübergehend deaktiviert. Aktualisiere diese Apps im App Store."
+            "value": "Updates mit mas können unter macOS 27.4 hängen bleiben. Öffne „Updates“ im App Store."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las actualizaciones del App Store están desactivadas temporalmente en DuoUpdater en macOS 27.4. Actualiza estas apps en el App Store."
+            "value": "Las actualizaciones con mas pueden bloquearse en macOS 27.4. Abre Actualizaciones en el App Store."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sous macOS 27.4, les mises à jour de l’App Store sont temporairement désactivées dans DuoUpdater. Mettez ces apps à jour dans l’App Store."
+            "value": "Les mises à jour avec mas peuvent se bloquer sous macOS 27.4. Ouvrez « Mises à jour » dans l’App Store."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Su macOS 27.4 gli aggiornamenti dell’App Store sono temporaneamente disattivati in DuoUpdater. Aggiorna queste app nell’App Store."
+            "value": "Gli aggiornamenti con mas possono bloccarsi su macOS 27.4. Apri Aggiornamenti nell’App Store."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS 27.4 では、DuoUpdater からの App Store アプリのアップデートを一時的に停止しています。App Store でアップデートしてください。"
+            "value": "macOS 27.4 では mas によるアップデートが止まる場合があります。App Store の「アップデート」を開いてください。"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "No macOS 27.4, as atualizações da App Store estão temporariamente desativadas no DuoUpdater. Atualize esses apps na App Store."
+            "value": "As atualizações com mas podem travar no macOS 27.4. Abra Atualizações na App Store."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "В macOS 27.4 обновление приложений из App Store через DuoUpdater временно отключено. Обновляйте их в App Store."
+            "value": "В macOS 27.4 обновление через mas может зависнуть. Откройте раздел «Обновления» в App Store."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS 27.4’te App Store güncellemeleri DuoUpdater’da geçici olarak devre dışı. Bu uygulamaları App Store’dan güncelleyin."
+            "value": "macOS 27.4’te mas ile güncelleme takılabilir. App Store’da Güncellemeler’i açın."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 macOS 27.4 上，DuoUpdater 已暂时停用 App Store 应用更新。请前往 App Store 更新这些应用。"
+            "value": "macOS 27.4 上，mas 更新可能卡住。请前往 App Store 的“更新”页。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 macOS 27.4 上，DuoUpdater 已暫時停用 App Store App 更新。請前往 App Store 更新這些 App。"
+            "value": "在 macOS 27.4 上，mas 更新可能會卡住。請前往 App Store 的「更新」頁面。"
+          }
+        }
+      }
+    },
+    "Updates with mas may stall on macOS 27.4. Update manually in the App Store.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates mit mas können unter macOS 27.4 hängen bleiben. Aktualisiere die App manuell im App Store."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las actualizaciones con mas pueden bloquearse en macOS 27.4. Actualiza la app manualmente en el App Store."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les mises à jour avec mas peuvent se bloquer sous macOS 27.4. Mettez l’app à jour manuellement dans l’App Store."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gli aggiornamenti con mas possono bloccarsi su macOS 27.4. Aggiorna manualmente nell’App Store."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 27.4 では mas によるアップデートが止まる場合があります。App Store で手動でアップデートしてください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As atualizações com mas podem travar no macOS 27.4. Atualize manualmente na App Store."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В macOS 27.4 обновление через mas может зависнуть. Обновите приложение вручную в App Store."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 27.4’te mas ile güncelleme takılabilir. App Store’da elle güncelleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 27.4 上，mas 更新可能卡住。请前往 App Store 手动更新。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 macOS 27.4 上，mas 更新可能會卡住。請前往 App Store 手動更新。"
+          }
+        }
+      }
+    },
+    "Manual update required": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manuelles Update erforderlich"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualización manual necesaria"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mise à jour manuelle requise"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiornamento manuale richiesto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手動アップデートが必要です"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualização manual necessária"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Требуется обновление вручную"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elle güncelleme gerekli"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需手动更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需手動更新"
+          }
+        }
+      }
+    },
+    "Updates with mas may stall on macOS 27.4. DuoUpdater has temporarily paused installation of App Store updates. You can still check for updates and click “App Store” next to an app to update it manually.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates mit mas können unter macOS 27.4 hängen bleiben. DuoUpdater hat die Installation von App Store-Updates vorübergehend ausgesetzt. Du kannst weiterhin nach Updates suchen und neben einer App auf „App Store“ klicken, um sie manuell zu aktualisieren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las actualizaciones con mas pueden bloquearse en macOS 27.4. DuoUpdater ha pausado temporalmente la instalación de actualizaciones del App Store. Puedes seguir buscando actualizaciones y hacer clic en «App Store» junto a una app para actualizarla manualmente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les mises à jour avec mas peuvent se bloquer sous macOS 27.4. DuoUpdater a temporairement suspendu l’installation des mises à jour de l’App Store. Vous pouvez toujours rechercher des mises à jour et cliquer sur « App Store » à côté d’une app pour la mettre à jour manuellement."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gli aggiornamenti con mas possono bloccarsi su macOS 27.4. DuoUpdater ha sospeso temporaneamente l’installazione degli aggiornamenti dell’App Store. Puoi ancora cercare aggiornamenti e fare clic su “App Store” accanto a un’app per aggiornarla manualmente."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 27.4 では mas によるアップデートが止まる場合があるため、DuoUpdater は App Store のアップデートのインストールを一時停止しています。引き続きアップデートを確認し、アプリの横の「App Store」をクリックして手動でアップデートできます。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As atualizações com mas podem travar no macOS 27.4. O DuoUpdater suspendeu temporariamente a instalação de atualizações da App Store. Você ainda pode buscar atualizações e clicar em “App Store” ao lado de um app para atualizá-lo manualmente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В macOS 27.4 обновление через mas может зависнуть. DuoUpdater временно приостановил установку обновлений из App Store. Вы по-прежнему можете проверять наличие обновлений и нажимать «App Store» рядом с приложением, чтобы обновить его вручную."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 27.4’te mas ile güncelleme takılabilir. DuoUpdater, App Store güncellemelerinin yüklenmesini geçici olarak durdurdu. Güncellemeleri denetlemeye devam edebilir ve uygulamanın yanındaki “App Store” düğmesine tıklayarak elle güncelleyebilirsiniz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 27.4 上，mas 更新可能卡住。为避免更新一直等待，DuoUpdater 已暂停安装 App Store 应用更新。你仍可检查新版本，点击应用旁的“App Store”手动更新。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 macOS 27.4 上，mas 更新可能會卡住。DuoUpdater 已暫停安裝 App Store 更新。你仍可檢查更新，並點按 App 旁的「App Store」手動更新。"
+          }
+        }
+      }
+    },
+    "Updates with mas may stall on macOS 27.4. Click for details.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates mit mas können unter macOS 27.4 hängen bleiben. Klicke für Details."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las actualizaciones con mas pueden bloquearse en macOS 27.4. Haz clic para ver los detalles."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les mises à jour avec mas peuvent se bloquer sous macOS 27.4. Cliquez pour en savoir plus."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gli aggiornamenti con mas possono bloccarsi su macOS 27.4. Fai clic per i dettagli."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 27.4 では mas によるアップデートが止まる場合があります。クリックして詳細を表示します。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As atualizações com mas podem travar no macOS 27.4. Clique para ver detalhes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В macOS 27.4 обновление через mas может зависнуть. Нажмите, чтобы узнать больше."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 27.4’te mas ile güncelleme takılabilir. Ayrıntılar için tıklayın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 27.4 上，mas 更新可能卡住。点击查看详情。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 macOS 27.4 上，mas 更新可能會卡住。點按以查看詳細資訊。"
+          }
+        }
+      }
+    },
+    "DuoUpdater still checks for updates. Install them in the App Store.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater sucht weiterhin nach Updates. Installiere sie im App Store."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater sigue buscando actualizaciones. Instálalas en el App Store."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater recherche toujours les mises à jour. Installez-les dans l’App Store."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater continua a cercare aggiornamenti. Installali nell’App Store."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater は引き続きアップデートを確認します。App Store でインストールしてください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O DuoUpdater continua buscando atualizações. Instale-as na App Store."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater продолжает искать обновления. Устанавливайте их в App Store."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater güncellemeleri denetlemeye devam eder. Güncellemeleri App Store’dan yükleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater 仍会检查更新。请前往 App Store 安装更新。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DuoUpdater 仍會檢查更新。請前往 App Store 安裝更新。"
           }
         }
       }

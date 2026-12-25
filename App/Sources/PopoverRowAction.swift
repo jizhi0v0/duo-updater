@@ -771,6 +771,7 @@ struct PopoverRowAction: View {
             Button { openStoreForManualUpdate(info) } label: { Text("App Store").rowButtonLabel() }
                 .controlSize(.small)
                 .buttonStyle(.bordered)
+                .help(storeHandoffHelp(info))
         case .macIncompatible:
             // A newer build exists but Apple has marked it as no longer running on
             // Macs — installing it here is impossible, so flag it rather than

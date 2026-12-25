@@ -163,5 +163,4 @@ replace(model, """        let toolbox = await Task.detached(priority: .userIniti
         """        let toolbox = ToolboxInventory(managedPaths: [])
         let resolved = GitHubTokenForRecheck(token: nil, generation: 0)""")
 replace(model, "        let sources = await makeSources(token: githubToken)",
-        """        NestedProbe.checks += 1
-        let sources: [any UpdateSource] = [NestedFeed()]""")
+        "        let sources: [any UpdateSource] = [NestedFeed()]")

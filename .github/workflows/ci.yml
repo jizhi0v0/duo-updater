@@ -195,7 +195,7 @@ jobs:
             sw_vers -buildVersion
             uname -m
             xcodebuild -version
-            xcrun --show-sdk-build-version
+            xcrun --sdk macosx --show-sdk-build-version
             swift --version
             make -s ci-python-version
           } > "$facts"

@@ -51,6 +51,11 @@ enum NestedSurface: String, CaseIterable {
         let helper = app.appendingPathComponent("Contents/Helpers/Companion.app/Contents/MacOS/Companion")
         try FileManager.default.createDirectory(at: helper.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/sleep"), to: helper)
+        // The platform signature on a relocated system binary can cause
+        // macOS to kill it at launch. Seal only the temporary helper copy.
+        let seal = try await ChildProcess.run(
+            "/usr/bin/codesign", ["--force", "--sign", "-", helper.path], onCancel: .terminateChild)
+        try require(seal.succeeded, "Could not seal nested helper")
         let info = ["CFBundleIdentifier": "example.nested.\(rawValue)", "CFBundleName": "Sample",
                     "CFBundleShortVersionString": "1.0", "CFBundleVersion": "1"]
         let bytes = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)

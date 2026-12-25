@@ -1102,7 +1102,7 @@ struct WorkbenchRowAction: View {
             let info = result.remote?.appStore
             switch gate {
             case .storeOnly:
-                Button("Open App Store") { openStoreForManualUpdate(info) }
+                Button("App Store") { openStoreForManualUpdate(info) }
                     .buttonStyle(.bordered)
             case .macIncompatible:
                 // The popover explains this in a popover of its own; this window

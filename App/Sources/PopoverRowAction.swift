@@ -768,7 +768,7 @@ struct PopoverRowAction: View {
     private func appStoreTrailing(_ info: AppStoreAvailability, gate: AppStoreGate) -> some View {
         switch gate {
         case .storeOnly:
-            Button { openStoreForManualUpdate(info) } label: { Text("Open App Store").rowButtonLabel() }
+            Button { openStoreForManualUpdate(info) } label: { Text("App Store").rowButtonLabel() }
                 .controlSize(.small)
                 .buttonStyle(.bordered)
         case .macIncompatible:

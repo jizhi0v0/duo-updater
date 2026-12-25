@@ -144,3 +144,11 @@ extension AppListModel {
         try expect(.other, failed)
     }
 }
+
+extension AppListModel {
+    func mixedTargets(_ store: UpdateResult, _ other: UpdateResult) -> [String] {
+        supplyGuidanceResult(store, digest: true)
+        results = [store, other]
+        return installAllTargets().map(\.id)
+    }
+}

@@ -10,6 +10,8 @@
     "App/Sources/ScanRowAssembly.swift",
     "App/Sources/Settings/BackupsSettingsPage.swift",
     "App/Sources/Settings/SettingsChrome.swift",
+    "App/Sources/Settings/GeneralSettingsPage.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/RowActionState.swift",
     "App/Sources/Settings/SettingsSearch.swift",
     "App/project.yml",
     "CLI/Sources/DuoKit/Install.swift",
@@ -23,6 +25,8 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift"
   ],
   "presubmit": [
+    "store-handoff-en",
+    "store-handoff-zh",
     "desktop-package-help",
     "source-section-refresh",
     "manual-guidance-catalog",

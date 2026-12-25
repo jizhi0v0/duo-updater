@@ -119,6 +119,7 @@ private enum Acceptance {
                 failed = true
             }
             for language in Language.allCases {
+                if try !launch("store", language: language.identifier) { failed = true }
                 if try !launch("rows", language: language.identifier) { failed = true }
             }
             if failed { exit(1) }
@@ -189,11 +190,11 @@ private enum Acceptance {
         switch arguments[1] {
         case "catalog": try checkCatalog(arguments[2])
         case "fallback": try checkFallback()
-        case "rows":
+        case "rows", "store":
             guard let language = Language.allCases.first(where: { $0.identifier == arguments[2] }) else {
                 throw Failure("Unexpected language for the controls")
             }
-            checkRows(language)
+            checkRows(language, store: arguments[1] == "store")
         default: throw Failure("Unexpected check")
         }
     }

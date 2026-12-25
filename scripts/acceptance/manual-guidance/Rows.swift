@@ -734,7 +734,7 @@ private func checkModel(_ model: AppListModel, language: Language) async throws 
 }
 
 @MainActor
-func checkRows(_ language: Language) {
+func checkRows(_ language: Language, store: Bool) {
     let application = NSApplication.shared
     application.setActivationPolicy(.accessory)
     Task { @MainActor in
@@ -764,41 +764,47 @@ func checkRows(_ language: Language) {
         }
         defaults.register(defaults: [UpdateSettings.testFlightDetectionKey: "off"])
         let model = AppListModel(prefs: Preferences(defaults: defaults))
-        if language == .en {
-            await check("source-section-refresh") { try await model.checkSourceSections() }
-        }
-        model.prefs.vendorInstallPolicy = .deferWhenRunning
-        await check("manual-guidance-model-\(language.rawValue)") {
-            try await checkModel(model, language: language)
-        }
-        await check("rambox-edition-settings-\(language.rawValue)") {
-            try await RamboxOffers().checkSettings(model, language: language)
-        }
-        for scenario in NoteScenario.allCases {
-            await check("\(scenario.rawValue)-\(language.rawValue)") {
-                try await checkNoteRows(model, language: language, scenario: scenario)
+        if store {
+            await check("store-handoff-\(language.rawValue)") {
+                try await checkStore(model, language: language)
             }
-        }
-        await check("breeze-backup-\(language.rawValue)") {
-            try await exercise([
-                .breeze("2.12.7", digest: false, .backup),
-                .breeze("3.1.2", digest: false, .download),
-                .breeze("3.1.2", digest: true, .install),
-                .breeze("2.12.7", digest: true, .backup),
-                .breeze("2.12.7", digest: false, .backup),
-            ], language: language, model: model)
-        }
-        await check("one-switch-migration-\(language.rawValue)") {
-            try await exercise([
-                .oneSwitch("1.35.2", offer: "2.0", .migrate),
-                .oneSwitch("2.0", offer: "2.1", .running),
-                .oneSwitch("2.0", offer: "2.1", .install),
-                .oneSwitch("1.35.2", offer: "1.35.3", .install),
-                .oneSwitch("1.35.2", offer: "2.0", .migrate),
-            ], language: language, model: model)
-        }
-        await check("install-protection-\(language.rawValue)") {
-            try await protection(model, defaults: defaults, domain: domain, language: language)
+        } else {
+            if language == .en {
+                await check("source-section-refresh") { try await model.checkSourceSections() }
+            }
+            model.prefs.vendorInstallPolicy = .deferWhenRunning
+            await check("manual-guidance-model-\(language.rawValue)") {
+                try await checkModel(model, language: language)
+            }
+            await check("rambox-edition-settings-\(language.rawValue)") {
+                try await RamboxOffers().checkSettings(model, language: language)
+            }
+            for scenario in NoteScenario.allCases {
+                await check("\(scenario.rawValue)-\(language.rawValue)") {
+                    try await checkNoteRows(model, language: language, scenario: scenario)
+                }
+            }
+            await check("breeze-backup-\(language.rawValue)") {
+                try await exercise([
+                    .breeze("2.12.7", digest: false, .backup),
+                    .breeze("3.1.2", digest: false, .download),
+                    .breeze("3.1.2", digest: true, .install),
+                    .breeze("2.12.7", digest: true, .backup),
+                    .breeze("2.12.7", digest: false, .backup),
+                ], language: language, model: model)
+            }
+            await check("one-switch-migration-\(language.rawValue)") {
+                try await exercise([
+                    .oneSwitch("1.35.2", offer: "2.0", .migrate),
+                    .oneSwitch("2.0", offer: "2.1", .running),
+                    .oneSwitch("2.0", offer: "2.1", .install),
+                    .oneSwitch("1.35.2", offer: "1.35.3", .install),
+                    .oneSwitch("1.35.2", offer: "2.0", .migrate),
+                ], language: language, model: model)
+            }
+            await check("install-protection-\(language.rawValue)") {
+                try await protection(model, defaults: defaults, domain: domain, language: language)
+            }
         }
         await AppIconCache.revalidationSettled()
         defaults.removePersistentDomain(forName: domain)
@@ -960,6 +966,89 @@ private func checkProtectionHints(_ language: Language) async throws {
                         hint.contains(sample.app.name) && hint.contains(short) && words.allSatisfy { hint.contains($0) }
                     }
             }
+        }
+    }
+}
+
+@MainActor
+private func checkStore(_ model: AppListModel, language: Language) async throws {
+    let app = InstalledApp(name: "Store fixture", bundleID: "example.store", shortVersion: "1.0",
+                           buildVersion: "1", path: DuoStateDirectory.base.appendingPathComponent("Store.app"),
+                           isMASApp: true, sparkleFeedURL: nil)
+    let other = try Sample.breeze("3.1.2", digest: true, .install).result
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 740),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.ignoresMouseEvents = true
+    let host = NSHostingView(rootView: AnyView(EmptyView()))
+    window.contentView = host
+    window.orderFrontRegardless()
+    defer { window.close() }
+    let env = InstallEnvironment(isHelperEnabled: true, runningAppPaths: [], stagedSelfUpdates: [:],
+                                 elevationRequiredPaths: [], runningBundleIDs: [])
+    var installs = 0
+    let actions = RowActions(install: { installs += 1 })
+    for (index, region) in ["us", "cn", "us"].enumerated() {
+        let info = AppStoreAvailability(trackID: 123 + index, availableRegion: region, homeRegion: "us", storeName: nil)
+        let offer = RemoteVersion(shortVersion: "2.0", version: nil, downloadURL: nil,
+                                  sourceName: "App Store", appStore: info)
+        let result = UpdateResult(app: app, remote: offer, status: UpdateChecker.evaluate(installed: app, remote: offer))
+        for strategy in [AppStoreUpdateStrategy.full, .incremental] {
+            model.prefs.appStoreUpdateStrategy = strategy
+            let settings = UpdateSettings(appStoreUpdateStrategy: strategy, vendorInstallPolicy: .deferWhenRunning,
+                                          declinedElevationKeys: [])
+            for version in ["27.3.0", "27.4", "27.4.1", "27.5.0", "27.40.0"] {
+                let ordinary = region == "us" && !["27.4", "27.4.1"].contains(version)
+                try require(UpdatePolicy.canAutoInstall(result, settings: settings, environment: env,
+                                                        osVersion: version) == ordinary, "Wrong store policy at \(version)")
+            }
+            try require(model.mixedTargets(result, other) == [other.id] && !model.needsAccessibilitySetup
+                        && model.installsAutomatically(result) != true, "Store update in batch, automation or AX setup")
+            let outcome = try await model.prepareProtectionFixture(result, once: false) { _ in
+                throw Failure("Store install reached preparation")
+            }
+            try require(outcome == .notInstalled, "Direct install was not refused")
+        }
+        let state = model.rowState(for: result)
+        guard case .updateAvailable(.appStore(_, .storeOnly)) = state else { throw Failure("Unexpected store row \(state)") }
+        let marker = "Offer \(index)"
+        host.rootView = AnyView(VStack {
+            Text(verbatim: marker)
+            PopoverRowAction(state: state, result: result, actions: actions)
+            WorkbenchRowAction(state: state, result: result, actions: actions)
+        })
+        let expected = region == "us" ? "macappstore://apps.apple.com/app/id\(123 + index)" : "macappstore://showUpdatesPage"
+        let hint = language == .en
+            ? (region == "us" ? "Update manually" : "Updates tab")
+            : (region == "us" ? "手动更新" : "“更新”页")
+        try await waitFor("Missing refreshed store buttons") {
+            let ui = ButtonInfo.current()
+            return ui.labels.contains(marker) && ui.buttons.filter { $0.label == "App Store" }.count == 2
+        }
+        for button in ButtonInfo.current().buttons.filter({ $0.label == "App Store" }) {
+            try require(["mas", "27.4", hint].allSatisfy { button.help.contains($0) }, "Wrong store help: \(button.help)")
+            StoreLaunchLog.urls = []
+            try button.press()
+            try await waitFor("No store URL") { !StoreLaunchLog.urls.isEmpty }
+            try require(StoreLaunchLog.urls.map(\.absoluteString) == [expected] && installs == 0, "Wrong store target")
+        }
+    }
+    host.rootView = AnyView(GeneralSettingsPage(prefs: model.prefs, model: model).routingCard)
+    let status = language == .en ? "Manual update required" : "需手动更新"
+    let detail = language == .en ? "DuoUpdater still checks" : "DuoUpdater 仍会检查"
+    try await waitFor("Missing store status, guidance or help") {
+        let ui = ButtonInfo.current()
+        return ui.labels.contains(status) && ui.labels.contains { $0.contains(detail) }
+            && ui.hints.contains { $0.contains("mas") && $0.contains("27.4") }
+    }
+    guard let info = ButtonInfo.current().buttons.first(where: { $0.help.contains("27.4") }) else {
+        throw Failure("Missing store information button")
+    }
+    try info.press()
+    try await waitFor("Missing store details after pressing info") {
+        ButtonInfo.current().labels.contains { text in
+            text.contains("27.4") && text.contains("mas") && text.contains("App Store")
+                && text.contains(language == .en ? "manually" : "手动更新")
         }
     }
 }

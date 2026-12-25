@@ -35,7 +35,45 @@ public enum CompositorCoreProbe {
         }
     }
 
+    private static func checkBaiduRedirects() throws {
+        let id = "com.baidu.inputmethod.BaiduIM"
+        guard let recipe = VendorProbeRegistry.recipes.first(where: { $0.bundleID == id && $0.channel == .stable }),
+              case .redirectFilename = recipe.mode, !recipe.followRedirects, recipe.install == nil else {
+            throw ProbeFailure(description: "Missing Baidu input method detection-only redirect")
+        }
+        let signed = "https://imeresvrf.baidu.com/mac/baiduinput_mac_v6.0.3.66_1000e.dmg?auth_key=123-0-0-abc"
+        let legacy = "https://imeres.baidu.com/mac/baiduinput_mac_v6.0.3.66_1000e.dmg"
+        for location in [signed, legacy] {
+            guard let build = VendorProbeRecipe.extractVersion(from: location, pattern: recipe.versionPattern) else {
+                throw ProbeFailure(description: "Missing Baidu input method build")
+            }
+            let remote = VendorProbeSource.makeRemoteVersion(
+                recipe: recipe, version: build, install: recipe.install, plan: nil, resolvedDownload: URL(string: location))
+            try expect(remote.requiresManualInstaller && remote.downloadURL?.absoluteString == "https://srf.baidu.com/input/mac.html",
+                       "Expected the public Baidu download page")
+            func installed(_ build: String) -> InstalledApp {
+                InstalledApp(name: "BaiduIM", bundleID: id, shortVersion: "6.0", buildVersion: build,
+                             path: URL(fileURLWithPath: "/Library/Input Methods/BaiduIM.app"),
+                             isMASApp: false, sparkleFeedURL: nil)
+            }
+            try expect(UpdateChecker.evaluate(installed: installed("6.0.3.65"), remote: remote)
+                       == .updateAvailable(latest: "6.0.3.66"), "Missing Baidu build update")
+            try expect(UpdateChecker.evaluate(installed: installed("6.0.3.66"), remote: remote)
+                       == .upToDate, "Spurious Baidu build update")
+        }
+        for decoy in [signed.replacingOccurrences(of: "imeresvrf.", with: "other."),
+                      signed.replacingOccurrences(of: "/mac/", with: "/win/"),
+                      signed.replacingOccurrences(of: "6.0.3.66", with: "6.0.3"),
+                      signed + "&version=9.9.9.9"] {
+            try expect(VendorProbeRecipe.extractVersion(from: decoy, pattern: recipe.versionPattern) == nil,
+                       "Unexpected Baidu redirect accepted")
+        }
+        print("CASE baidu-ime-redirects")
+    }
+
     public static func run() throws {
+        try checkBaiduRedirects()
+
         let bundleID = "com.wonderassembly.compositor"
         let expectedSource = "https://api.github.com/repos/robbietilton/compositor/releases?per_page=40"
         let expectedFeed = "https://raw.githubusercontent.com/robbietilton/Compositor/main/appcast.xml"

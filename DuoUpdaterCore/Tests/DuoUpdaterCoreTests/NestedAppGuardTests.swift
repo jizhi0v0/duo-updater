@@ -656,7 +656,7 @@ import Testing
         let exited = Flag()
         let vendor = VendorInstaller()
         let coordinator = InstallCoordinator(runningProcesses: {
-            !exited.value && fm.fileExists(atPath: staged.appendingPathComponent("new").path)
+            !exited.value && FileManager.default.fileExists(atPath: staged.appendingPathComponent("new").path)
                 ? [helper] : []
         }, vendor: vendor)
 
@@ -672,8 +672,8 @@ import Testing
             return try await coordinator.fetchThenSwap(
                 result, spaceToApply: 0, progress: { _ in }, releaseAfterDownload: {},
                 download: { _, _ in
-                    try fm.createDirectory(at: work, withIntermediateDirectories: true)
-                    try fm.copyItem(at: fixture.incoming, to: unpacked)
+                    try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+                    try FileManager.default.copyItem(at: fixture.incoming, to: unpacked)
                     return DownloadedUpdate(
                         archiveURL: work.appendingPathComponent("fixture.zip"), bytesDownloaded: 1, workDir: work)
                 },

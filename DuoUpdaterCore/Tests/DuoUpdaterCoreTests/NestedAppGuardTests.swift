@@ -359,6 +359,10 @@ import Testing
                             to: agents + "/zz.linked.plist")
         try Self.writePlist(["Program": bundle + "/Contents/Helpers/ZZFixtureMachine.app/Contents/MacOS/ZZFixtureMachine"],
                             to: agents + "/zz.program.plist")
+        // Create the outside sibling executable so `realpath` succeeds and the
+        // containment guard itself is what rejects `../ZZFixtureOutside/tool`.
+        let parentDir = (bundle as NSString).deletingLastPathComponent
+        try Self.makeExecutable(parentDir + "/ZZFixtureOutside/tool")
         try Self.writePlist(["BundleProgram": "../ZZFixtureOutside/tool"], to: agents + "/zz.outside.plist")
         // A `ProgramArguments` with a non-string skips the plist rather than
         // reading as no arguments. Mutation: `as? [String] ?? []` → red.
@@ -950,6 +954,156 @@ import Testing
         #expect(NestedAppGuard.resolvedPath(gone) == real + "/ZZFixtureMachine")
     }
 
+    /// On macOS, `proc_pidpath` reports `/private/var/…` and `/private/tmp/…`
+    /// while Foundation's `resolvingSymlinksInPath()` strips `/private`. Both
+    /// spellings must match as the same bundle while preserving sibling and
+    /// host-child boundaries. Mutation: drop `comparisonPath` → red.
+    @Test func systemDirectoryAliasesMatchAcrossPrivatePrefix() {
+        let varBundle = "/var/folders/zz/Sample.app"
+        let privateVarHelper = NestedAppGuard.RunningProcess(
+            pid: 801, parentPID: 1,
+            executablePath: "/private/var/folders/zz/Sample.app/Contents/Helpers/Companion.app/Contents/MacOS/Companion",
+            isRegularApp: false)
+        let privateVarSibling = NestedAppGuard.RunningProcess(
+            pid: 802, parentPID: 1,
+            executablePath: "/private/var/folders/zz/Sample.app.old/Contents/Helpers/Other.app/Contents/MacOS/Other",
+            isRegularApp: false)
+        let privateVarHost = NestedAppGuard.RunningProcess(
+            pid: 803, parentPID: 1,
+            executablePath: "/private/var/folders/zz/Sample.app/Contents/MacOS/Sample",
+            isRegularApp: true)
+        let privateVarChild = NestedAppGuard.RunningProcess(
+            pid: 804, parentPID: 803,
+            executablePath: "/private/var/folders/zz/Sample.app/Contents/Helpers/Child.app/Contents/MacOS/Child",
+            isRegularApp: false)
+        #expect(NestedAppGuard.blockers(
+            bundlePath: varBundle,
+            processes: [privateVarHelper, privateVarSibling, privateVarHost, privateVarChild]
+        ) == [.init(name: "Companion", pid: 801)])
+
+        let tmpBundle = "/private/tmp/Sample.app"
+        let tmpHelper = NestedAppGuard.RunningProcess(
+            pid: 805, parentPID: 1,
+            executablePath: "/tmp/Sample.app/Contents/Helpers/Companion.app/Contents/MacOS/Companion",
+            isRegularApp: false)
+        #expect(NestedAppGuard.blockers(bundlePath: tmpBundle, processes: [tmpHelper])
+            == [.init(name: "Companion", pid: 805)])
+
+        let agent = NestedAppGuard.LaunchAgent(
+            program: "/private/tmp/Sample.app/Contents/Resources/Agent.app/Contents/MacOS/Agent",
+            arguments: ["Agent", "--run"])
+        let agentProc = NestedAppGuard.RunningProcess(
+            pid: 806, parentPID: 1,
+            executablePath: "/tmp/Sample.app/Contents/Resources/Agent.app/Contents/MacOS/Agent",
+            isRegularApp: false, arguments: ["Agent", "--run"])
+        #expect(NestedAppGuard.blockers(
+            bundlePath: "/tmp/Sample.app", processes: [agentProc], launchAgents: [agent]).isEmpty)
+
+        let etcHelper = NestedAppGuard.RunningProcess(
+            pid: 807, parentPID: 1,
+            executablePath: "/private/etc/Sample.app/Contents/Helpers/Companion.app/Contents/MacOS/Companion",
+            isRegularApp: false)
+        let etcAgent = NestedAppGuard.LaunchAgent(
+            program: "/private/etc/Sample.app/Contents/Resources/Agent.app/Contents/MacOS/Agent",
+            arguments: ["Agent", "--etc"])
+        let etcAgentProc = NestedAppGuard.RunningProcess(
+            pid: 808, parentPID: 1,
+            executablePath: "/etc/Sample.app/Contents/Resources/Agent.app/Contents/MacOS/Agent",
+            isRegularApp: false, arguments: ["Agent", "--etc"])
+        #expect(NestedAppGuard.blockers(
+            bundlePath: "/etc/Sample.app",
+            processes: [etcHelper, etcAgentProc],
+            launchAgents: [etcAgent]
+        ) == [.init(name: "Companion", pid: 807)])
+    }
+
+    /// A combining mark immediately after `/` must not fuse with the separator
+    /// in Swift's grapheme-cluster comparison and hide a nested blocker,
+    /// misclassify an excluded subtree, or disable live-process metadata lookup.
+    @Test func combiningMarkAfterSlashPreservesContainmentAndExclusions() {
+        let bundle = "/var/folders/zz/Sample.app"
+        let combinedNestedPath = "/private/var/folders/zz/Sample.app/\u{0301}Helpers/Companion.app/Contents/MacOS/Companion"
+        let combinedNested = NestedAppGuard.RunningProcess(
+            pid: 811, parentPID: 1,
+            executablePath: combinedNestedPath,
+            isRegularApp: false)
+        let combinedFramework = NestedAppGuard.RunningProcess(
+            pid: 812, parentPID: 1,
+            executablePath: "/private/var/folders/zz/Sample.app/Contents/Frameworks/\u{0301}Helper.app/Contents/MacOS/Helper",
+            isRegularApp: false)
+        #expect(NestedAppGuard.isNestedAppPath(combinedNestedPath))
+        #expect(!NestedAppGuard.isNestedAppPath("/private/var/folders/zz/Sample.app/Contents/MacOS/Sample"))
+        #expect(NestedAppGuard.blockers(
+            bundlePath: bundle, processes: [combinedNested, combinedFramework]
+        ) == [.init(name: "Companion", pid: 811)])
+    }
+
+    /// `launchAgents(inBundle:)` must accept `/private/var/…` spellings and
+    /// reject absolute paths, NUL-truncated paths, outside siblings, dangling
+    /// symlinks, or `..` traversal over missing directories.
+    @Test func launchAgentsHandlesPrivateAliasAndRejectsInvalidPrograms() throws {
+        let bundle = try Self.fixtureBundle()
+        defer { Self.removeBundleFixture(bundle) }
+        let agents = bundle + "/Contents/Library/LaunchAgents"
+        try Self.writePlist(["BundleProgram": Self.agentProgram, "ProgramArguments": ["Agent", "--ok"]],
+                            to: agents + "/zz.ok.plist")
+        // Leading slash targeting the existing in-bundle executable: removing
+        // the leading-slash guard would resolve to the real file and fail.
+        try Self.writePlist(["BundleProgram": "/" + Self.agentProgram], to: agents + "/zz.abs.plist")
+        // Embedded NUL before an existing executable must be rejected before C realpath.
+        let nulData = try PropertyListSerialization.data(
+            fromPropertyList: ["BundleProgram": Self.agentProgram + "\0/Other"],
+            format: .binary, options: 0)
+        try nulData.write(to: URL(fileURLWithPath: agents + "/zz.nul.plist"))
+        // Existing sibling file outside the bundle exercises containment itself.
+        let parentDir = (bundle as NSString).deletingLastPathComponent
+        try Self.makeExecutable(parentDir + "/ZZFixtureOutside/tool")
+        try Self.writePlist(["BundleProgram": "../ZZFixtureOutside/tool"], to: agents + "/zz.outside.plist")
+        try Self.writePlist(["BundleProgram": "Contents/Missing/../Resources/ZZFixtureWallpaper.app/Contents/MacOS/ZZFixtureWallpaper"],
+                            to: agents + "/zz.missing-dotdot.plist")
+        let dangling = bundle + "/Contents/Resources/Dangling.app"
+        try FileManager.default.createSymbolicLink(atPath: dangling, withDestinationPath: "/nonexistent/Outside.app")
+        try Self.writePlist(["BundleProgram": "Contents/Resources/Dangling.app"], to: agents + "/zz.dangling.plist")
+
+        let privateBundle = bundle.hasPrefix("/var/") ? "/private" + bundle : bundle
+        #expect(NestedAppGuard.launchAgents(inBundle: privateBundle) == [
+            .init(program: bundle + "/" + Self.agentProgram, arguments: ["Agent", "--ok"]),
+        ])
+    }
+
+    /// End-to-end live-process check: a real nested helper spawned under
+    /// `FileManager.default.temporaryDirectory` (`/var/folders/…`) is reported
+    /// by `proc_pidpath` with `/private/var/…` and must still trigger `refusal`.
+    @Test func liveRefusalCatchesRealNestedHelperUnderTemporaryDirectory() async throws {
+        let parent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ZZFixture-live-var-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let bundle = parent.appendingPathComponent("ZZFixtureSample.app", isDirectory: true)
+        let helper = bundle.appendingPathComponent("Contents/Helpers/Companion.app/Contents/MacOS/Companion")
+        try FileManager.default.createDirectory(
+            at: helper.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(atPath: "/bin/sleep", toPath: helper.path)
+        let signed = try await ChildProcess.run(
+            "/usr/bin/codesign", ["-s", "-", "-f", helper.path], onCancel: .terminateChild)
+        try #require(signed.succeeded)
+
+        let seen = SeenRefusal()
+        _ = try await ChildProcess.run(helper.path, ["60"], onCancel: .terminateChild, onLaunch: { pid in
+            let viaVar = NestedAppGuard.refusal(bundle, appName: "ZZFixtureSample",
+                                                processes: NestedAppGuard.liveProcesses)
+            let privateURL = URL(fileURLWithPath: bundle.path.hasPrefix("/var/")
+                ? "/private" + bundle.path : bundle.path)
+            let viaPrivate = NestedAppGuard.refusal(privateURL, appName: "ZZFixtureSample",
+                                                    processes: NestedAppGuard.liveProcesses)
+            seen.set(pid: pid, viaVar: viaVar, viaPrivate: viaPrivate)
+            kill(pid, SIGTERM)
+        })
+        let result = try #require(seen.value)
+        #expect(result.viaVar == NestedAppRunningError(
+            appName: "ZZFixtureSample", blockers: [.init(name: "Companion", pid: result.pid)]))
+        #expect(result.viaPrivate == result.viaVar)
+    }
+
     // MARK: - Fixtures
 
     private static let agentProgram =
@@ -1067,6 +1221,20 @@ private final class SeenProcess: @unchecked Sendable {
     private var seen: NestedAppGuard.RunningProcess?
     func set(_ process: NestedAppGuard.RunningProcess?) { lock.withLock { seen = process } }
     var value: NestedAppGuard.RunningProcess? { lock.withLock { seen } }
+}
+
+private final class SeenRefusal: @unchecked Sendable {
+    struct Snapshot: Sendable {
+        let pid: pid_t
+        let viaVar: NestedAppRunningError?
+        let viaPrivate: NestedAppRunningError?
+    }
+    private let lock = NSLock()
+    private var snapshot: Snapshot?
+    func set(pid: pid_t, viaVar: NestedAppRunningError?, viaPrivate: NestedAppRunningError?) {
+        lock.withLock { snapshot = Snapshot(pid: pid, viaVar: viaVar, viaPrivate: viaPrivate) }
+    }
+    var value: Snapshot? { lock.withLock { snapshot } }
 }
 
 private final class Flag: @unchecked Sendable {

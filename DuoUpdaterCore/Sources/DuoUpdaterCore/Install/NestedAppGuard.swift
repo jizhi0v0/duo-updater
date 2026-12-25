@@ -219,6 +219,46 @@ import Darwin
 /// it is not only VMPal's staging path.
 public enum NestedAppGuard {
 
+    /// Foundation's `resolvingSymlinksInPath()` strips `/private` from macOS
+    /// system directory aliases where `proc_pidpath` retains it. Normalize only
+    /// those aliases for path comparison without re-reading disk, because a
+    /// running executable may already have been unlinked or replaced.
+    static func comparisonPath(_ path: String) -> String {
+        guard path.utf8.starts(with: "/private/tmp/".utf8)
+                || path.utf8.starts(with: "/private/var/".utf8)
+                || path.utf8.starts(with: "/private/etc/".utf8)
+        else { return path }
+        return String(path.unicodeScalars.dropFirst("/private".unicodeScalars.count))
+    }
+
+    private static func trimmingTrailingSlashes(_ path: String) -> String {
+        var scalars = path.unicodeScalars[...]
+        while scalars.count > 1, scalars.last == "/" {
+            scalars = scalars.dropLast()
+        }
+        return String(scalars)
+    }
+
+    /// Returns the path after `prefix` (which must end in `/`), comparing at
+    /// scalar separator boundaries so a combining mark after `/` cannot fuse
+    /// with the slash and hide containment.
+    private static func relativePath(_ path: String, under prefix: String) -> String? {
+        let bytes = path.utf8
+        if bytes.starts(with: prefix.utf8) {
+            let first = bytes.index(bytes.startIndex, offsetBy: prefix.utf8.count)
+            return String(path.unicodeScalars[first...])
+        }
+        var directory = prefix.unicodeScalars[...]
+        var remainder = path.unicodeScalars[...]
+        while let slash = directory.firstIndex(of: "/") {
+            guard let end = remainder.firstIndex(of: "/"),
+                  String(directory[..<slash]) == String(remainder[..<end]) else { return nil }
+            directory = directory[directory.index(after: slash)...]
+            remainder = remainder[remainder.index(after: end)...]
+        }
+        return String(remainder)
+    }
+
     /// One process, as much as this guard needs to know about it.
     public struct RunningProcess: Equatable, Sendable {
         public let pid: pid_t
@@ -263,7 +303,7 @@ public enum NestedAppGuard {
         /// The path this guard places the process by: what the kernel names now,
         /// or — when it names nothing — where the process was launched from.
         /// Empty when neither, which no bundle claims.
-        var path: String { executablePath ?? launchedPath ?? "" }
+        var path: String { comparisonPath(executablePath ?? launchedPath ?? "") }
     }
 
     /// One plist in the bundle's own `Contents/Library/LaunchAgents/`.
@@ -282,7 +322,7 @@ public enum NestedAppGuard {
         /// Whether `process` is an instance of this agent: the same executable,
         /// and the same argv after `argv[0]`.
         func isInstance(_ process: RunningProcess) -> Bool {
-            guard process.path == program, let argv = process.arguments else { return false }
+            guard process.path == comparisonPath(program), let argv = process.arguments else { return false }
             return argv.dropFirst().elementsEqual(arguments.dropFirst())
         }
     }
@@ -312,14 +352,14 @@ public enum NestedAppGuard {
     public static func blockers(
         bundlePath: String, processes: [RunningProcess], launchAgents: [LaunchAgent] = []
     ) -> [Blocker] {
-        let root = bundlePath.hasSuffix("/") ? String(bundlePath.dropLast()) : bundlePath
-        let prefix = root + "/"
+        let root = trimmingTrailingSlashes(comparisonPath(bundlePath))
+        let prefix = root == "/" ? "/" : root + "/"
         // An agent instance or a relay outlives the app, so what it spawns does
         // not go away with the app: it is no parent for the parent rule. The
         // same goes for a helper the host replaces at launch — measured to
         // outlive it — whose own subtree the exemption already covers.
         let fromThisBundle = Set(processes.lazy
-            .filter { $0.path.hasPrefix(prefix) }
+            .filter { relativePath($0.path, under: prefix) != nil }
             .filter { process in
                 !launchAgents.contains(where: { $0.isInstance(process) })
                     && !neverBlocks(process, insideBundle: prefix)
@@ -379,9 +419,8 @@ public enum NestedAppGuard {
     /// Whether `process` is a known MCP relay instance.
     /// `bundlePrefix` ends in `/`.
     static func neverBlocks(_ process: RunningProcess, insideBundle bundlePrefix: String) -> Bool {
-        let path = process.path
-        guard path.hasPrefix(bundlePrefix), let argv = process.arguments else { return false }
-        let relative = path.dropFirst(bundlePrefix.count)
+        guard let relative = relativePath(process.path, under: comparisonPath(bundlePrefix)),
+              let argv = process.arguments else { return false }
         // VMPal also exposes a per-machine MCP connection. Measured 2026-11-13:
         // Codex keeps `--mcp <UUID>` running even with no VMs in the library.
         // Match the entire argv so a VM or an unknown mode still blocks.
@@ -390,7 +429,7 @@ public enum NestedAppGuard {
             return true
         }
         return nestedAppInstancesThatNeverBlock.contains {
-            relative.hasPrefix($0.app + "/") && argv.dropFirst().elementsEqual($0.arguments)
+            relativePath(relative, under: $0.app + "/") != nil && argv.dropFirst().elementsEqual($0.arguments)
         }
     }
 
@@ -398,7 +437,7 @@ public enum NestedAppGuard {
     /// `.vmpal` ("/Volumes/VM/macOS VM 1.vmpal" → "macOS VM 1"). Nil for any
     /// other process, and when its argv was not read. `bundlePrefix` ends in `/`.
     static func vmName(of process: RunningProcess, insideBundle bundlePrefix: String) -> String? {
-        guard process.path.hasPrefix(bundlePrefix + "Contents/Helpers/VMPalMachine.app/"),
+        guard relativePath(process.path, under: comparisonPath(bundlePrefix) + "Contents/Helpers/VMPalMachine.app/") != nil,
               let argv = process.arguments,
               let flag = argv.dropFirst().firstIndex(of: "--machine"), flag + 1 < argv.count
         else { return nil }
@@ -411,39 +450,45 @@ public enum NestedAppGuard {
     /// Whether `executablePath` is code from one of `nestedAppsThatExitWithHost`.
     /// `bundlePrefix` ends in `/`.
     static func exitsWithHost(executablePath: String, insideBundle bundlePrefix: String) -> Bool {
-        guard executablePath.hasPrefix(bundlePrefix) else { return false }
-        let relative = executablePath.dropFirst(bundlePrefix.count)
-        return nestedAppsThatExitWithHost.contains { relative.hasPrefix($0 + "/") }
+        guard let relative = relativePath(comparisonPath(executablePath), under: comparisonPath(bundlePrefix)) else {
+            return false
+        }
+        return nestedAppsThatExitWithHost.contains { relativePath(relative, under: $0 + "/") != nil }
     }
 
     /// Whether `executablePath` is code from one of
     /// `nestedAppsTheHostReplacesOnLaunch`. `bundlePrefix` ends in `/`.
     static func replacedOnLaunch(executablePath: String, insideBundle bundlePrefix: String) -> Bool {
-        guard executablePath.hasPrefix(bundlePrefix) else { return false }
-        let relative = executablePath.dropFirst(bundlePrefix.count)
-        return nestedAppsTheHostReplacesOnLaunch.contains { relative.hasPrefix($0 + "/") }
+        guard let relative = relativePath(comparisonPath(executablePath), under: comparisonPath(bundlePrefix)) else {
+            return false
+        }
+        return nestedAppsTheHostReplacesOnLaunch.contains { relativePath(relative, under: $0 + "/") != nil }
     }
 
     /// Whether `executablePath` is directly in the bundle's own `Contents/MacOS/`.
     /// `bundlePrefix` ends in `/`.
     static func isMainAppExecutable(_ executablePath: String, insideBundle bundlePrefix: String) -> Bool {
-        guard executablePath.hasPrefix(bundlePrefix + "Contents/MacOS/") else { return false }
-        return !executablePath.dropFirst((bundlePrefix + "Contents/MacOS/").count).contains("/")
+        guard let relative = relativePath(
+            comparisonPath(executablePath), under: comparisonPath(bundlePrefix) + "Contents/MacOS/") else {
+            return false
+        }
+        return !relative.isEmpty && !relative.unicodeScalars.contains("/")
     }
 
     /// The name of the nested `.app` whose code `executablePath` is, or nil when
     /// it is not code from a nested app this guard counts. `bundlePrefix` ends
     /// in `/`.
     static func nestedAppName(executablePath: String, insideBundle bundlePrefix: String) -> String? {
-        guard executablePath.hasPrefix(bundlePrefix) else { return nil }
-        let relative = executablePath.dropFirst(bundlePrefix.count)
-        if relative.hasPrefix("Contents/Frameworks/") { return nil }
+        guard let relative = relativePath(comparisonPath(executablePath), under: comparisonPath(bundlePrefix)) else {
+            return nil
+        }
+        if relativePath(relative, under: "Contents/Frameworks/") != nil { return nil }
         // Login items (SMAppService agents, AppCleaner's SmartDelete) run for as
         // long as the user is logged in, so refusing on them would block the app
         // for good. A stale one is replaced at the next login.
-        if relative.hasPrefix("Contents/Library/LoginItems/") { return nil }
+        if relativePath(relative, under: "Contents/Library/LoginItems/") != nil { return nil }
         // Everything above the executable's file name, outermost first.
-        let components = relative.split(separator: "/").dropLast()
+        let components = relative.unicodeScalars.split(separator: "/").dropLast().map(String.init)
         for component in components {
             if component.hasSuffix(".framework") || component.hasSuffix(".xpc")
                 || component.hasSuffix(".appex") {
@@ -456,23 +501,53 @@ public enum NestedAppGuard {
         return nil
     }
 
+    private static func resolveLaunchAgentProgram(_ raw: String) -> String? {
+        if let resolved = realpath(raw, nil) {
+            defer { free(resolved) }
+            return comparisonPath(String(cString: resolved))
+        }
+        // Reject dangling symlinks; only resolve an existing parent directory
+        // when a regular executable was unlinked, without folding ".." over
+        // missing directories.
+        var linkInfo = stat()
+        if lstat(raw, &linkInfo) == 0, linkInfo.st_mode & S_IFMT == S_IFLNK {
+            return nil
+        }
+        let bytes = raw.utf8
+        guard let slash = bytes.lastIndex(of: UInt8(ascii: "/")) else { return nil }
+        let leaf = String(decoding: bytes[bytes.index(after: slash)...], as: UTF8.self)
+        let parent = String(decoding: bytes[..<slash], as: UTF8.self)
+        var info = stat()
+        guard !leaf.isEmpty, leaf != ".", leaf != "..",
+              stat(parent, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+              let resolved = realpath(parent, nil)
+        else { return nil }
+        defer { free(resolved) }
+        let base = trimmingTrailingSlashes(comparisonPath(String(cString: resolved)))
+        return (base == "/" ? "/" : base + "/") + leaf
+    }
+
     /// The agents the bundle's own `Contents/Library/LaunchAgents/*.plist`
     /// describe with a `BundleProgram`, symlinks resolved as `proc_pidpath`
     /// resolves them. Only those that stay inside the bundle count. Unreadable
     /// plists are skipped, which leaves their agents refused.
     public static func launchAgents(inBundle bundlePath: String) -> [LaunchAgent] {
-        let root = bundlePath.hasSuffix("/") ? String(bundlePath.dropLast()) : bundlePath
-        let directory = root + "/Contents/Library/LaunchAgents"
+        let root = trimmingTrailingSlashes(resolvedPath(bundlePath))
+        let prefix = root == "/" ? "/" : root + "/"
+        let directory = prefix + "Contents/Library/LaunchAgents"
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory) else { return [] }
         var agents: [LaunchAgent] = []
         for name in names.sorted() where name.hasSuffix(".plist") {
             guard let data = FileManager.default.contents(atPath: directory + "/" + name),
                   let plist = try? PropertyListSerialization.propertyList(from: data, format: nil)
                     as? [String: Any],
-                  let program = plist["BundleProgram"] as? String
+                  let program = plist["BundleProgram"] as? String,
+                  !program.isEmpty,
+                  !program.utf8.contains(0),
+                  program.utf8.first != UInt8(ascii: "/"),
+                  let path = resolveLaunchAgentProgram(prefix + program),
+                  relativePath(path, under: prefix) != nil
             else { continue }
-            let path = URL(fileURLWithPath: root + "/" + program).resolvingSymlinksInPath().path
-            guard path.hasPrefix(root + "/") else { continue }
             // A `ProgramArguments` that is not a list of strings skips the
             // plist, like any unreadable one; only a missing key means none.
             let arguments: [String]
@@ -650,7 +725,7 @@ public enum NestedAppGuard {
             // Only a process inside some `.app` below another `.app` can matter,
             // and asking LaunchServices or reading argv for every pid would be
             // wasted work.
-            let nested = path.components(separatedBy: ".app/").count > 2
+            let nested = isNestedAppPath(path)
             let regular = nested
                 && NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular
             processes.append(RunningProcess(
@@ -661,6 +736,14 @@ public enum NestedAppGuard {
                 userID: userID))
         }
         return processes
+    }
+
+    /// Whether `path` lies inside a nested `.app` below another `.app`,
+    /// splitting on Unicode scalar `/` so a combining mark immediately after
+    /// `/` cannot hide the nested bundle from argument/activation inspection.
+    static func isNestedAppPath(_ path: String) -> Bool {
+        path.unicodeScalars.split(separator: "/").dropLast()
+            .filter { String($0).hasSuffix(".app") }.count >= 2
     }
 
     /// `path` with the symlinks above its last component resolved, as far as
@@ -679,17 +762,19 @@ public enum NestedAppGuard {
             ancestor = (ancestor as NSString).deletingLastPathComponent
         }
         guard !ancestor.isEmpty else { return path }
-        var resolved = URL(fileURLWithPath: ancestor).resolvingSymlinksInPath().path
-        if resolved.count > 1, resolved.hasSuffix("/") { resolved = String(resolved.dropLast()) }
-        for component in tail.reversed() { resolved += "/" + component }
-        return resolved
+        var resolved = trimmingTrailingSlashes(URL(fileURLWithPath: ancestor).resolvingSymlinksInPath().path)
+        for component in tail.reversed() {
+            if resolved != "/" { resolved += "/" }
+            resolved += component
+        }
+        return comparisonPath(resolved)
     }
 
     /// Why `bundle` cannot be replaced right now, or nil when it can.
     public static func refusal(
         _ bundle: URL, appName: String, processes: () -> [RunningProcess]
     ) -> NestedAppRunningError? {
-        let path = bundle.resolvingSymlinksInPath().path
+        let path = resolvedPath(bundle.path)
         let found = blockers(
             bundlePath: path, processes: processes(),
             launchAgents: launchAgents(inBundle: path))

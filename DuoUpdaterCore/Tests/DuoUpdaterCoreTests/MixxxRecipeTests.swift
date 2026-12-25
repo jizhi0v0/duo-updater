@@ -63,6 +63,15 @@ struct MixxxRecipeTests {
         #expect(VendorProbeRecipe.extractVersion(from: missingDigest, pattern: recipe.versionPattern) == nil)
     }
 
+    @Test func manualFollowsTheTargetMinorRelease() throws {
+        let recipe = try #require(org_mixxx_mixxx.set.changelogs.first)
+        #expect(recipe.resolvedSource(forVersion: "2.5.7").absoluteString ==
+            "https://manual.mixxx.org/2.5/en/chapters/appendix/changelog")
+        #expect(recipe.resolvedSource(forVersion: "2.6.1").absoluteString ==
+            "https://manual.mixxx.org/2.6/en/chapters/appendix/changelog")
+        #expect(recipe.resolvedSource(forVersion: nil) == recipe.source)
+    }
+
     @Test func manualKeepsReleasedVersionsAndOriginalHeadings() throws {
         let html = #"""
             <h2><a class="reference external" href="https://github.com/mixxxdj/mixxx/milestone/56">2.5.7</a> (unreleased)<a class="headerlink" href="#unreleased"></a></h2>

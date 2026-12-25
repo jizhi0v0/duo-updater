@@ -359,6 +359,10 @@ import Testing
                             to: agents + "/zz.linked.plist")
         try Self.writePlist(["Program": bundle + "/Contents/Helpers/ZZFixtureMachine.app/Contents/MacOS/ZZFixtureMachine"],
                             to: agents + "/zz.program.plist")
+        // Create the outside sibling executable so `realpath` succeeds and the
+        // containment guard itself is what rejects `../ZZFixtureOutside/tool`.
+        let parentDir = (bundle as NSString).deletingLastPathComponent
+        try Self.makeExecutable(parentDir + "/ZZFixtureOutside/tool")
         try Self.writePlist(["BundleProgram": "../ZZFixtureOutside/tool"], to: agents + "/zz.outside.plist")
         // A `ProgramArguments` with a non-string skips the plist rather than
         // reading as no arguments. Mutation: `as? [String] ?? []` → red.
@@ -994,35 +998,67 @@ import Testing
             isRegularApp: false, arguments: ["Agent", "--run"])
         #expect(NestedAppGuard.blockers(
             bundlePath: "/tmp/Sample.app", processes: [agentProc], launchAgents: [agent]).isEmpty)
+
+        let etcHelper = NestedAppGuard.RunningProcess(
+            pid: 807, parentPID: 1,
+            executablePath: "/private/etc/Sample.app/Contents/Helpers/Companion.app/Contents/MacOS/Companion",
+            isRegularApp: false)
+        let etcAgent = NestedAppGuard.LaunchAgent(
+            program: "/private/etc/Sample.app/Contents/Resources/Agent.app/Contents/MacOS/Agent",
+            arguments: ["Agent", "--etc"])
+        let etcAgentProc = NestedAppGuard.RunningProcess(
+            pid: 808, parentPID: 1,
+            executablePath: "/etc/Sample.app/Contents/Resources/Agent.app/Contents/MacOS/Agent",
+            isRegularApp: false, arguments: ["Agent", "--etc"])
+        #expect(NestedAppGuard.blockers(
+            bundlePath: "/etc/Sample.app",
+            processes: [etcHelper, etcAgentProc],
+            launchAgents: [etcAgent]
+        ) == [.init(name: "Companion", pid: 807)])
     }
 
     /// A combining mark immediately after `/` must not fuse with the separator
-    /// in Swift's grapheme-cluster comparison and hide a nested blocker or
-    /// misclassify an excluded subtree.
+    /// in Swift's grapheme-cluster comparison and hide a nested blocker,
+    /// misclassify an excluded subtree, or disable live-process metadata lookup.
     @Test func combiningMarkAfterSlashPreservesContainmentAndExclusions() {
         let bundle = "/var/folders/zz/Sample.app"
+        let combinedNestedPath = "/private/var/folders/zz/Sample.app/\u{0301}Helpers/Companion.app/Contents/MacOS/Companion"
         let combinedNested = NestedAppGuard.RunningProcess(
             pid: 811, parentPID: 1,
-            executablePath: "/private/var/folders/zz/Sample.app/\u{0301}Helpers/Companion.app/Contents/MacOS/Companion",
+            executablePath: combinedNestedPath,
             isRegularApp: false)
         let combinedFramework = NestedAppGuard.RunningProcess(
             pid: 812, parentPID: 1,
             executablePath: "/private/var/folders/zz/Sample.app/Contents/Frameworks/\u{0301}Helper.app/Contents/MacOS/Helper",
             isRegularApp: false)
+        #expect(NestedAppGuard.isNestedAppPath(combinedNestedPath))
+        #expect(!NestedAppGuard.isNestedAppPath("/private/var/folders/zz/Sample.app/Contents/MacOS/Sample"))
         #expect(NestedAppGuard.blockers(
             bundlePath: bundle, processes: [combinedNested, combinedFramework]
         ) == [.init(name: "Companion", pid: 811)])
     }
 
     /// `launchAgents(inBundle:)` must accept `/private/var/…` spellings and
-    /// reject dangling symlinks or `..` traversal over missing directories.
+    /// reject absolute paths, NUL-truncated paths, outside siblings, dangling
+    /// symlinks, or `..` traversal over missing directories.
     @Test func launchAgentsHandlesPrivateAliasAndRejectsInvalidPrograms() throws {
         let bundle = try Self.fixtureBundle()
         defer { Self.removeBundleFixture(bundle) }
         let agents = bundle + "/Contents/Library/LaunchAgents"
         try Self.writePlist(["BundleProgram": Self.agentProgram, "ProgramArguments": ["Agent", "--ok"]],
                             to: agents + "/zz.ok.plist")
-        try Self.writePlist(["BundleProgram": "/etc/hosts"], to: agents + "/zz.abs.plist")
+        // Leading slash targeting the existing in-bundle executable: removing
+        // the leading-slash guard would resolve to the real file and fail.
+        try Self.writePlist(["BundleProgram": "/" + Self.agentProgram], to: agents + "/zz.abs.plist")
+        // Embedded NUL before an existing executable must be rejected before C realpath.
+        let nulData = try PropertyListSerialization.data(
+            fromPropertyList: ["BundleProgram": Self.agentProgram + "\0/Other"],
+            format: .binary, options: 0)
+        try nulData.write(to: URL(fileURLWithPath: agents + "/zz.nul.plist"))
+        // Existing sibling file outside the bundle exercises containment itself.
+        let parentDir = (bundle as NSString).deletingLastPathComponent
+        try Self.makeExecutable(parentDir + "/ZZFixtureOutside/tool")
+        try Self.writePlist(["BundleProgram": "../ZZFixtureOutside/tool"], to: agents + "/zz.outside.plist")
         try Self.writePlist(["BundleProgram": "Contents/Missing/../Resources/ZZFixtureWallpaper.app/Contents/MacOS/ZZFixtureWallpaper"],
                             to: agents + "/zz.missing-dotdot.plist")
         let dangling = bundle + "/Contents/Resources/Dangling.app"

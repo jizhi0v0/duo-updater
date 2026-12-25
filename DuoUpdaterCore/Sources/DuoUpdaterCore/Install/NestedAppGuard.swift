@@ -543,6 +543,7 @@ public enum NestedAppGuard {
                     as? [String: Any],
                   let program = plist["BundleProgram"] as? String,
                   !program.isEmpty,
+                  !program.utf8.contains(0),
                   program.utf8.first != UInt8(ascii: "/"),
                   let path = resolveLaunchAgentProgram(prefix + program),
                   relativePath(path, under: prefix) != nil
@@ -724,7 +725,7 @@ public enum NestedAppGuard {
             // Only a process inside some `.app` below another `.app` can matter,
             // and asking LaunchServices or reading argv for every pid would be
             // wasted work.
-            let nested = path.components(separatedBy: ".app/").count > 2
+            let nested = isNestedAppPath(path)
             let regular = nested
                 && NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular
             processes.append(RunningProcess(
@@ -735,6 +736,14 @@ public enum NestedAppGuard {
                 userID: userID))
         }
         return processes
+    }
+
+    /// Whether `path` lies inside a nested `.app` below another `.app`,
+    /// splitting on Unicode scalar `/` so a combining mark immediately after
+    /// `/` cannot hide the nested bundle from argument/activation inspection.
+    static func isNestedAppPath(_ path: String) -> Bool {
+        path.unicodeScalars.split(separator: "/").dropLast()
+            .filter { String($0).hasSuffix(".app") }.count >= 2
     }
 
     /// `path` with the symlinks above its last component resolved, as far as

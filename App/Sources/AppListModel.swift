@@ -5516,6 +5516,20 @@ final class AppListModel {
         return await install(current, nestedRetry: target)
     }
 
+    /// Capture the copy when the row is claimed, before the queue, recheck
+    /// or download can suspend. A retry keeps the original claim's identity.
+    private struct InstallClaim: Sendable {
+        let run: InstallRowRuns.Claim
+        let target: NestedInstallRetry?
+        let isRetry: Bool
+
+        init(_ run: InstallRowRuns.Claim, result: UpdateResult, retry: NestedInstallRetry? = nil) {
+            self.run = run
+            target = retry ?? NestedInstallRetry(result)
+            isRetry = retry != nil
+        }
+    }
+
     /// Install an update, routing to the right installer for its source. `notify`
     /// is false for the batch path so "Update All" posts one summary banner
     /// instead of one per app. Returns `.installed` only when a bundle was actually
@@ -5570,11 +5584,11 @@ final class AppListModel {
         // Live from here, through an Xcode row's sign-in check too: a click
         // before the job registers is answered "not found" for a claimed
         // row, which `runInstall` turns into a cancel before it starts.
-        let claim = rowRuns.claim(id)
+        let claim = InstallClaim(rowRuns.claim(id), result: result, retry: nestedRetry)
         let automatic = AutomaticInstall.active
         if automatic {
             cancelAutomaticRow = { [weak self] in
-                guard let self, rowRuns.isLatest(id, claim) else { return }
+                guard let self, rowRuns.isLatest(id, claim.run) else { return }
                 cancelInstall(result, stopBeforeRetry: true)
             }
         }
@@ -5582,7 +5596,7 @@ final class AppListModel {
         installCancels[id] = .available
         guard isXcodeRow(result) else {
             return await runInstall(result, claim: claim, notify: notify, deferBookkeeping: deferBookkeeping,
-                              backUpOnce: backUpOnce, nestedRetry: nestedRetry)
+                                    backUpOnce: backUpOnce)
         }
         // Ask Apple before the rollback copy of a ~4 GB bundle and the download,
         // not after. Expired → the row turns to "Sign In…" and nothing starts.
@@ -5591,11 +5605,11 @@ final class AppListModel {
         await session.check()
         guard session.signInNeed == nil else {
             installing[id] = nil
-            if rowRuns.isLatest(id, claim) { installCancels[id] = nil }
+            if rowRuns.isLatest(id, claim.run) { installCancels[id] = nil }
             return .notInstalled
         }
         let outcome = await runInstall(result, claim: claim, notify: notify, deferBookkeeping: deferBookkeeping,
-                              backUpOnce: backUpOnce, nestedRetry: nestedRetry)
+                                    backUpOnce: backUpOnce)
         // Expired mid-download: the row already says so and offers Sign In…,
         // so the downloader's copy of that message would only repeat it.
         if session.signInNeed != nil, installErrors[id] == AppleDeveloperSession.expiredMessage {
@@ -5611,8 +5625,8 @@ final class AppListModel {
     /// the re-entrancy guard blocks a manual click) while the gates here still pace
     /// the actual installs.
     private func runInstall(
-        _ result: UpdateResult, claim: InstallRowRuns.Claim, notify: Bool, deferBookkeeping: Bool,
-        backUpOnce: Bool = false, nestedRetry: NestedInstallRetry? = nil
+        _ result: UpdateResult, claim: InstallClaim, notify: Bool, deferBookkeeping: Bool,
+        backUpOnce: Bool = false
     ) async -> InstallAttemptOutcome {
         let id = result.id
         // A job of its own (`InstallJobs.run`): the row's Cancel and Cancel All
@@ -5624,8 +5638,8 @@ final class AppListModel {
         // The row's previous run may still be wrapping up after it freed the
         // row: wait for it. The claim (`install`, `installAll`) already made
         // this run's Cancel its own.
-        await rowRuns.enter(id, claim)
-        defer { rowRuns.leave(id, claim) }
+        await rowRuns.enter(id, claim.run)
+        defer { rowRuns.leave(id, claim.run) }
         // Cancelled between Update All starting it and this task running,
         // before there was a job to cancel (`InstallCancelState.after`), or
         // while it waited for the previous run.
@@ -5640,10 +5654,10 @@ final class AppListModel {
         }) { @MainActor [self] in
             await self.runInstallJob(
                 result, notify: notify, deferBookkeeping: deferBookkeeping, backUpOnce: backUpOnce,
-                nestedRetry: nestedRetry)
+                claim: claim)
         }
         // A next run waiting for this one owns the row's Cancel by now.
-        if rowRuns.isLatest(id, claim) { installCancels[id] = nil }
+        if rowRuns.isLatest(id, claim.run) { installCancels[id] = nil }
         // The install's own journal entry is settled by now: one that left the
         // app cut off is an interrupted install from here, and a reinstall that
         // repaired one cleared it.
@@ -5661,7 +5675,7 @@ final class AppListModel {
     /// `runInstall`'s body, run as the row's job.
     private func runInstallJob(
         _ result: UpdateResult, notify: Bool, deferBookkeeping: Bool, backUpOnce: Bool,
-        nestedRetry: NestedInstallRetry?
+        claim: InstallClaim
     ) async -> InstallAttemptOutcome {
         let id = result.id
         // Hold the list still for the duration — this row's rank is about to change
@@ -5780,7 +5794,7 @@ final class AppListModel {
             await performInstall(
                 result, notify: notify, deferBookkeeping: deferBookkeeping,
                 releaseAfterDownload: isAppStore ? nil : hostGate, backUpOnce: backUpOnce,
-                nestedRetry: nestedRetry, journal: journal, applied: &applied, failureDiagnostic: &failureDiagnostic)
+                claim: claim, journal: journal, applied: &applied, failureDiagnostic: &failureDiagnostic)
         }
         // After `performInstall`'s rollback-point settle, which reads it.
         await journal?.finish(succeeded: applied)
@@ -5822,10 +5836,11 @@ final class AppListModel {
     private func performInstall(
         _ result: UpdateResult, notify: Bool, deferBookkeeping: Bool,
         releaseAfterDownload: GateHandle? = nil, backUpOnce: Bool = false,
-        nestedRetry: NestedInstallRetry?, journal: InstallJournal.Recording?,
+        claim: InstallClaim, journal: InstallJournal.Recording?,
         applied: inout Bool, failureDiagnostic: inout String?
     ) async -> InstallAttemptOutcome {
         let id = result.id
+        let nestedRetry = claim.isRetry ? claim.target : nil
         // The span in which this install may replace the bundle (`bundleChanges`).
         // Ended early, right before the post-install disposition, so the
         // install's own auto-restart there is not refused as a restart mid-swap;
@@ -5905,14 +5920,14 @@ final class AppListModel {
             installing[id] = nil
             return .notInstalled
         }
-        // An ordinary Update can follow a newer offer. A retry is consent
-        // for the blocked offer only. Check both the live row and the fresh
-        // disk/source answer before publishing it or touching the bundle.
+        // Show a changed offer (including any new license confirmation)
+        // without authorizing it. Never overwrite a concurrent refresh.
+        let canPublish = nestedRetry?.canPublish(
+            result, over: results, refreshing: isRefreshing || isScanning || isChecking) ?? true
+        if canPublish { publishPreInstallCheck(result, offered: offered, decision: decision) }
         if let nestedRetry, decision == .proceed {
             refreshRunningApps()
-            guard !isRefreshing, !isScanning, !isChecking,
-                  results.contains(where: nestedRetry.matches),
-                  nestedRetry.matches(result), nestedRetry.stillOnDisk(),
+            guard canPublish, nestedRetry.matches(result),
                   isActionableUpdate(result), rowRoute(for: result) == .autoInstall
             else {
                 installing[id] = nil
@@ -5920,7 +5935,6 @@ final class AppListModel {
                 return .notInstalled
             }
         }
-        publishPreInstallCheck(result, offered: offered, decision: decision)
         if decision != .proceed {
             switch decision {
             case .alreadyCurrent:
@@ -6051,7 +6065,7 @@ final class AppListModel {
                 return .deferred(reason: reason)
             }
             installErrors[id] = refused.errorDescription
-            if refused is NestedAppRunningError { nestedInstallRetries[id] = NestedInstallRetry(result) }
+            if refused is NestedAppRunningError { nestedInstallRetries[id] = claim.target?.afterRefusal(result) }
             return .notInstalled
         }
 
@@ -6950,7 +6964,7 @@ final class AppListModel {
             } else {
                 installErrors[id] = error.localizedDescription
                 if error is NestedAppRunningError, !AutomaticInstall.active {
-                    nestedInstallRetries[id] = NestedInstallRetry(result)
+                    nestedInstallRetries[id] = claim.target?.afterRefusal(result)
                 }
                 failureDiagnostic = (error as? MASInstaller.MASError)?.diagnostic
             }
@@ -10258,7 +10272,7 @@ final class AppListModel {
     }
 
     private func installInParallel(
-        _ targets: [UpdateResult], claims: [String: InstallRowRuns.Claim], limit: Int, queue: InstallBatchQueue
+        _ targets: [UpdateResult], claims: [String: InstallClaim], limit: Int, queue: InstallBatchQueue
     ) async -> InstallBatchSummary {
         var summary = InstallBatchSummary()
         guard !targets.isEmpty, limit > 0 else { return summary }
@@ -10364,17 +10378,17 @@ final class AppListModel {
         // cancelled batch, or serial targets after an App Management gate breaks the
         // loop) is released in the `defer` so no row is left with a phantom spinner.
         // Each target's claim on its row (`InstallRowRuns`).
-        var claims: [String: InstallRowRuns.Claim] = [:]
+        var claims: [String: InstallClaim] = [:]
         for target in targets {
             installErrors[target.id] = nil  // clear a prior attempt's error up front (see `install`)
             installNotes[target.id] = nil
             installing[target.id] = .queued
             installCancels[target.id] = .available
-            claims[target.id] = rowRuns.claim(target.id)
+            claims[target.id] = InstallClaim(rowRuns.claim(target.id), result: target)
         }
         let queue = InstallBatchQueue(targets.map(\.id))
         batchQueue = queue
-        batchClaims = claims
+        batchClaims = claims.mapValues(\.run)
         defer {
             isInstallingAll = false
             isCancellingAll = false
@@ -10385,7 +10399,7 @@ final class AppListModel {
             // Not a row its own Cancel released and a click queued again
             // since: that click's claim is the row's latest now.
             for target in targets where installing[target.id] == .queued
-                && claims[target.id].map({ rowRuns.isLatest(target.id, $0) }) == true {
+                && claims[target.id].map({ rowRuns.isLatest(target.id, $0.run) }) == true {
                 installing[target.id] = nil
                 installCancels[target.id] = nil
             }

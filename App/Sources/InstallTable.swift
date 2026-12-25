@@ -86,10 +86,14 @@ struct NestedInstallRetry: Sendable {
         inode = info.st_ino
     }
 
+    private func sameIdentity(_ row: UpdateResult) -> Bool {
+        row.id == offer.id && row.app.bundleID == offer.app.bundleID
+    }
+
     /// No disk I/O while rendering the rows. Download URLs can be short-lived,
     /// so compare source and release, and use the freshly checked download.
     func matches(_ row: UpdateResult) -> Bool {
-        row.hasUpdate && row.id == offer.id && row.app.bundleID == offer.app.bundleID
+        row.hasUpdate && sameIdentity(row)
             && row.app.versionSide == offer.app.versionSide
             && row.app.vendorBuildVersion == offer.app.vendorBuildVersion
             && row.app.vendorBuildDate == offer.app.vendorBuildDate
@@ -97,9 +101,23 @@ struct NestedInstallRetry: Sendable {
             && row.homebrewSourceIdentifier == offer.homebrewSourceIdentifier
             && row.remote?.sourceName == offer.remote?.sourceName
             && row.remote?.sourceIdentifier == offer.remote?.sourceIdentifier
+            && row.remote?.homebrewInstalledCaskVersion == offer.remote?.homebrewInstalledCaskVersion
+            && row.remote?.homebrewCaskVersion == offer.remote?.homebrewCaskVersion
             && row.remote?.offeredChannel == offer.remote?.offeredChannel
             && row.remote?.buildNamespace == offer.remote?.buildNamespace
             && row.remote?.versionSide == offer.remote?.versionSide
+    }
+
+    /// A new offer may replace the old one on screen without inheriting its
+    /// authorization. A refresh or a different copy owns its own result.
+    func canPublish(_ answer: UpdateResult, over current: [UpdateResult], refreshing: Bool) -> Bool {
+        !refreshing && current.contains(where: matches) && sameIdentity(answer) && stillOnDisk()
+    }
+
+    /// A refusal can happen after download. Never mint a fresh retry for a
+    /// different app that arrived at this path while the install was running.
+    func afterRefusal(_ row: UpdateResult) -> Self? {
+        matches(row) && stillOnDisk() ? self : nil
     }
 
     func stillOnDisk() -> Bool {

@@ -413,7 +413,10 @@ struct PopoverRowAction: View {
     }
 
     private var autoUpdateButton: some View {
-        Button { actions.install() } label: { Text("Update").rowButtonLabel() }
+        Button(action: actions.nestedRetry?.perform ?? actions.install) {
+            (actions.nestedRetry == nil ? Text("Update") : Text("Check and Retry")).rowButtonLabel()
+        }
+            .disabled(actions.nestedRetry?.enabled == false)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .controlSize(.small)

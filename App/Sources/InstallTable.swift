@@ -69,3 +69,41 @@ final class InstallRowDisplays {
         }
     }
 }
+
+/// A process refusal belongs to one copy and one offer. A scan identifies rows
+/// by path, so even a replacement with the very same build needs a new click.
+struct NestedInstallRetry: Sendable {
+    private let offer: UpdateResult
+    private let device: dev_t
+    private let inode: ino_t
+
+    init?(_ result: UpdateResult) {
+        var info = stat()
+        guard result.hasUpdate, result.remote != nil,
+              lstat(result.id, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
+        offer = result
+        device = info.st_dev
+        inode = info.st_ino
+    }
+
+    /// No disk I/O while rendering the rows. Download URLs can be short-lived,
+    /// so compare source and release, and use the freshly checked download.
+    func matches(_ row: UpdateResult) -> Bool {
+        row.hasUpdate && row.id == offer.id && row.app.bundleID == offer.app.bundleID
+            && row.app.versionSide == offer.app.versionSide
+            && row.app.vendorBuildVersion == offer.app.vendorBuildVersion
+            && row.app.vendorBuildDate == offer.app.vendorBuildDate
+            && row.effectiveReleaseChannel == offer.effectiveReleaseChannel
+            && row.homebrewSourceIdentifier == offer.homebrewSourceIdentifier
+            && row.remote?.sourceName == offer.remote?.sourceName
+            && row.remote?.sourceIdentifier == offer.remote?.sourceIdentifier
+            && row.remote?.offeredChannel == offer.remote?.offeredChannel
+            && row.remote?.buildNamespace == offer.remote?.buildNamespace
+            && row.remote?.versionSide == offer.remote?.versionSide
+    }
+
+    func stillOnDisk() -> Bool {
+        var info = stat()
+        return lstat(offer.id, &info) == 0 && info.st_dev == device && info.st_ino == inode
+    }
+}

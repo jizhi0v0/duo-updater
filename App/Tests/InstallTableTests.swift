@@ -100,3 +100,36 @@ struct InstallTableTests {
         #expect(owned == ["a"])
     }
 }
+
+struct NestedInstallRetryTests {
+    private func offer(_ path: URL, bundleID: String = "example.app", build: String = "10",
+                       target: String = "11", source: String = "Vendor") -> UpdateResult {
+        let app = InstalledApp(name: "Example", bundleID: bundleID, shortVersion: "1.0",
+                               buildVersion: build, path: path, isMASApp: false, sparkleFeedURL: nil)
+        let remote = RemoteVersion(shortVersion: "1.1", version: target,
+                                   downloadURL: nil, sourceName: source)
+        return UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: "1.1"))
+    }
+
+    @Test func bindsTheCopyAndBothBuilds() throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let path = folder.appendingPathComponent("Example.app")
+        let other = folder.appendingPathComponent("Other.app")
+        try files.createDirectory(at: path, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: folder) }
+        let retry = try #require(NestedInstallRetry(offer(path)))
+        #expect(retry.matches(offer(path)))
+        #expect(retry.stillOnDisk())
+        #expect(!retry.matches(offer(other)))
+        #expect(!retry.matches(offer(path, bundleID: "other.app")))
+        #expect(!retry.matches(offer(path, build: "9")))
+        #expect(!retry.matches(offer(path, target: "12")))
+        #expect(!retry.matches(offer(path, source: "Homebrew")))
+        try files.moveItem(at: path, to: other)
+        #expect(!retry.stillOnDisk())
+        #expect(NestedInstallRetry(offer(path)) == nil)
+        try files.createDirectory(at: path, withIntermediateDirectories: false)
+        #expect(!retry.stillOnDisk())
+    }
+}

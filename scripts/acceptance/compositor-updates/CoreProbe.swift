@@ -140,8 +140,22 @@ extension CompositorCoreProbe {
 }
 
 extension CompositorCoreProbe {
-    public static func unicChannel(_ text: String) -> ReleaseChannel {
-        app_uniclipboard_desktop.channel(in: text)
+    public static func scannedUnic(_ config: String?, build: String) throws -> InstalledApp {
+        // The acceptance entry point checks the isolated Application Support path first.
+        let folder = URL.applicationSupportDirectory.appending(path: "unic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "config.toml")
+        if let config { try Data(config.utf8).write(to: file) }
+        let app = folder.appending(path: "Unic.app")
+        let contents = app.appending(path: "Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        let info = ["CFBundleIdentifier": "app.uniclipboard.desktop", "CFBundleShortVersionString": "2.7.0",
+                    "CFBundleVersion": build, "CFBundleName": "Unic"]
+        let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try data.write(to: contents.appending(path: "Info.plist"))
+        guard let scanned = AppScanner(locations: [folder]).readApp(at: app), scanned.channelIsAuthoritative
+        else { throw ProbeFailure(description: "missing Unic scanner channel") }
+        return scanned
     }
 
     public static func verifyDesktopPackages(_ remote: RemoteVersion) async throws {

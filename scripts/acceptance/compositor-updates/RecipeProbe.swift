@@ -328,19 +328,21 @@ extension RecipeProbe {
               UpdateChecker.evaluate(installed: copy(desk, "1.27.0.0"), remote: image) == .upToDate
         else { throw Failure.mismatch("Deskflow tag or installer") }
         var unsigned = UpdateResult(app: old, remote: image, status: .updateAvailable(latest: "1.27.0.0"))
+        guard case .install(.vendor) = Install.classify(unsigned, settings: settings, environment: env)
+        else { throw Failure.mismatch("Deskflow signed copy cannot install") }
         unsigned.installedLacksTeamIdentifier = true
         guard case .refuse(let why, _) = Install.classify(unsigned, settings: settings, environment: env),
               why.contains("Team ID") else { throw Failure.mismatch("Deskflow unsigned copy") }
         print("CASE deskflow-stable-image")
 
         let id = "app.uniclipboard.desktop"
-        let stable = CompositorCoreProbe.unicChannel("")
-        let alpha = CompositorCoreProbe.unicChannel("[desktop]\n\"update_channel\" = \"alpha\"")
-        let current = copy(id, "2.7.0", "7", stable)
-        guard stable == .stable, alpha == .alpha,
-              CompositorCoreProbe.unicChannel("[desktop]\nupdate_channel='other'") == .undetermined,
+        let current = try CompositorCoreProbe.scannedUnic(nil, build: "7")
+        let unknown = try CompositorCoreProbe.scannedUnic("[desktop]\nupdate_channel='other'", build: "7")
+        let preview = try CompositorCoreProbe.scannedUnic("[desktop]\n\"update_channel\" = \"alpha\"", build: "9")
+        guard current.releaseChannel == .stable, preview.releaseChannel == .alpha,
+              unknown.releaseChannel == .undetermined, try await vendor.latestVersion(for: unknown) == nil,
               let offer = try await vendor.latestVersion(for: current),
-              let next = try await vendor.latestVersion(for: copy(id, "2.7.0", "9", alpha)),
+              let next = try await vendor.latestVersion(for: preview),
               offer.version == "9", offer.shortVersion == "2.7.0", offer.releaseChannel == .stable,
               offer.downloadSize == 60172797, offer.vendorInstallerKind == .tarGz,
               offer.expectedSHA256 == "e42d4266dc20cdfb2e2ba0bd1c07725f504574f5943e23ae1db9231781426fd7",
@@ -351,7 +353,7 @@ extension RecipeProbe {
         print("CASE unic-channel-and-archive")
         guard case .updateAvailable = UpdateChecker.evaluate(installed: current, remote: offer),
               UpdateChecker.evaluate(installed: copy(id, "2.7.0", "10"), remote: offer) == .upToDate,
-              case .updateAvailable = UpdateChecker.evaluate(installed: copy(id, "2.7.0", "9", alpha), remote: next),
+              case .updateAvailable = UpdateChecker.evaluate(installed: preview, remote: next),
               UpdateChecker.evaluate(installed: copy(id, "2.8.0", "2"), remote: offer) == .upToDate,
               let recipe = VendorProbeRegistry.recipes.first(where: { $0.bundleID == id && $0.channel == .alpha })
         else { throw Failure.mismatch("Unic build order") }

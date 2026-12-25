@@ -65,6 +65,15 @@ class DigestOnlyNamesTests(unittest.TestCase):
         swift = settings("Alacritty and Lokii")
         self.assertEqual(run({"a.swift": ALACRITTY, "l.swift": LOKII}, swift), [])
 
+    def test_sparkle_framework_pair_does_not_hide_an_extra_app(self):
+        swift = settings("Lokii").replace("MyGo", "Sparkle or MyGo")
+        literal, _ = cd.listed_names(swift)
+        sources = {"l.swift": LOKII, "s.swift": 'GitHubReleaseRule(owner: "xishang0128", repo: "sparkle")'}
+        self.assertEqual(run(sources, swift, xcstrings(literal, zh="Lokii。使用 Sparkle 或 MyGo")), [])
+        found = run(sources, swift, xcstrings(literal, zh="Lokii、Sparkle。使用 Sparkle 或 MyGo"))
+        self.assertEqual(len(found), 1)
+        self.assertIn("still names sparkle", found[0])
+
     def test_missing_lokii(self):
         # Mutation: onboard a digest-only app, leave the list alone.
         found = run({"a.swift": ALACRITTY, "l.swift": LOKII}, settings("Alacritty"))

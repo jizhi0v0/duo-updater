@@ -126,6 +126,10 @@ def problems(repos: dict[str, str], literal: str, names: list[str], xcstrings: d
             # (OpenMouse Desktop). Check the rest of the translation for extras.
             for alias in set(ALIASES.values()).intersection(names):
                 value = value.replace(alias, "")
+            # Sparkle is also an app. Exclude the framework pair in the
+            # explanation once, keeping any extra list mention detectable.
+            if "Sparkle or MyGo" in literal:
+                value = re.sub(r"(?<![\w-])Sparkle\s+\w+\s+MyGo(?![\w-])", "", value, count=1)
             extra = names_in(value, set(universe) - have.keys())
             if extra:
                 out.append(f"{XCSTRINGS.relative_to(ROOT)} [{lang}] still names {', '.join(extra)}, "

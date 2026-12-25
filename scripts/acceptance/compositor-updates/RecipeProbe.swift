@@ -141,6 +141,7 @@ public enum RecipeProbe {
             try check(UpdateChecker.reachedInstallTarget(installed: installed(version, number), remote: remote) == true,
                       "OrbStack target reached")
             if track == .canary {
+                try CompositorCoreProbe.checkOrbStackPackage(remote)
                 let invalid = await source.probeDiagnostic(recipe.with(url: URL(string: "https://fixtures.invalid/orbstack")!))
                 try check(invalid.remote == nil && invalid.failure != nil, "OrbStack borrowed a sibling or non-arm64 installer")
             }

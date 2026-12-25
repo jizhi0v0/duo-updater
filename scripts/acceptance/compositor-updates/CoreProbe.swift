@@ -11,6 +11,30 @@ public enum CompositorCoreProbe {
         }
     }
 
+    // Exercise the package version gate after the independent signature check.
+    public static func checkOrbStackPackage(_ remote: RemoteVersion) throws {
+        let app = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString).appendingPathExtension("app")
+        let contents = app.appendingPathComponent("Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: app) }
+        let id = "dev.kdrag0n.MacVirt"
+        for (version, build) in [("2.3.0", "25365"), ("2.2.5", "25366"), ("2.3.0", "25366")] {
+            let info = ["CFBundleIdentifier": id, "CFBundleShortVersionString": version, "CFBundleVersion": build]
+            let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            try data.write(to: contents.appendingPathComponent("Info.plist"))
+            let matches = version == "2.3.0" && build == "25366"
+            do {
+                try VendorInstaller.verifyOfferedPackageVersion(app: app, remote: remote, expectedBundleID: id)
+                try expect(matches, "Accepted mismatched OrbStack package")
+            } catch VendorInstaller.InstallError.packageVersionMismatch(let expected, let downloaded) {
+                try expect(!matches && expected == VersionSide(marketing: "2.3.0", build: "25366")
+                           && downloaded == VersionSide(marketing: version, build: build),
+                           "Wrong OrbStack package mismatch")
+            }
+        }
+    }
+
     public static func run() throws {
         let bundleID = "com.wonderassembly.compositor"
         let expectedSource = "https://api.github.com/repos/robbietilton/compositor/releases?per_page=40"

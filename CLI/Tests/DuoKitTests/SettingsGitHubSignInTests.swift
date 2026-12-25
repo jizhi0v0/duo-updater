@@ -31,6 +31,21 @@ import DuoUpdaterCore
         if let previous { setenv("GH_TOKEN", previous, 1) } else { unsetenv("GH_TOKEN") }
     }
 
+    @Test func installProtectionLoadsIndependentlyOfKeepingBackups() async {
+        let scratch = ScratchDefaults("install-protection")
+        defer { scratch.clear() }
+        scratch.defaults.set(false, forKey: GitHubToken.usesCLIKey)
+        scratch.defaults.set(false, forKey: UpdateSettings.keepBackupsKey)
+        await withEnvironmentToken(nil) {
+            let initial = await Settings.load(defaults: scratch.defaults, keychain: { _ in nil }, store: { _, _ in })
+            #expect(initial.installProtection && !initial.keepBackups)
+            scratch.defaults.set(false, forKey: UpdateSettings.installProtectionKey)
+            scratch.defaults.set(true, forKey: UpdateSettings.keepBackupsKey)
+            let changed = await Settings.load(defaults: scratch.defaults, keychain: { _ in nil }, store: { _, _ in })
+            #expect(!changed.installProtection && changed.keepBackups)
+        }
+    }
+
     @Test func brewFallbackPreferenceReachesChecker() async {
         let scratch = ScratchDefaults("brew-fallback-load")
         defer { scratch.clear() }

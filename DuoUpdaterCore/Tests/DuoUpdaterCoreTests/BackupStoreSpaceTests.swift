@@ -314,6 +314,16 @@ struct BackupStoreSpaceTests {
 /// Backups are off unless chosen; a Mac that finished onboarding before the
 /// choice existed keeps them on.
 @Suite(.serialized) struct KeepBackupsDefaultTests {
+    @Test func protectionDefaultsOnAndRespectsOptOut() {
+        withDefaults {
+            #expect(UpdateSettings.installProtection(in: $0))
+            $0.set(false, forKey: UpdateSettings.installProtectionKey)
+            #expect(!UpdateSettings.installProtection(in: $0))
+            $0.set(true, forKey: UpdateSettings.installProtectionKey)
+            #expect(UpdateSettings.installProtection(in: $0))
+        }
+    }
+
     private func withDefaults(_ body: (UserDefaults) -> Void) {
         let scratch = ScratchDefaults("keepbackups")
         defer { scratch.clear() }

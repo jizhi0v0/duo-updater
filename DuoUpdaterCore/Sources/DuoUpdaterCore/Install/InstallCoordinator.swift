@@ -294,8 +294,10 @@ public actor InstallCoordinator {
     ///
     /// Never when a user backup is being taken for this install: that backup
     /// IS the rollback point, and a second copy would buy nothing.
-    public static func wantsInstallRollbackPoint(_ route: Route, takingUserBackup: Bool) -> Bool {
-        guard !takingUserBackup else { return false }
+    public static func wantsInstallRollbackPoint(
+        _ route: Route, takingUserBackup: Bool, protectionEnabled: Bool
+    ) -> Bool {
+        guard protectionEnabled, !takingUserBackup else { return false }
         // Exhaustive for the same reason as `wantsBackup`: a new route has to
         // state whether someone else does its swap.
         switch route {
@@ -304,9 +306,8 @@ public actor InstallCoordinator {
         }
     }
 
-    /// Take the install rollback point for `app`. Silent by design — the user
-    /// asked for no backup, and this is not one to be told about unless it is
-    /// needed — so the outcome is logged and returned, never surfaced. A copy
+    /// Take the install rollback point for `app`. The UI explains the
+    /// temporary copy during progress. Its outcome is only logged. A copy
     /// that fails does not stop the install, exactly as a failed backup does
     /// not.
     ///

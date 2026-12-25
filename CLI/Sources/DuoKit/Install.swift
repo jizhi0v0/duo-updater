@@ -1252,11 +1252,10 @@ public enum Install {
                     if !json { print("   could not back up — installing without a restore point") }
                 }
             }
-            // Without a backup, a route that hands the swap to someone else
-            // (brew) still gets the menu-bar app's silent install
-            // rollback point — see `wantsInstallRollbackPoint`.
+            // Match the app's temporary protection for Homebrew.
             if InstallCoordinator.wantsInstallRollbackPoint(
-                route, takingUserBackup: keepBackups && InstallCoordinator.wantsBackup(route)) {
+                route, takingUserBackup: keepBackups && InstallCoordinator.wantsBackup(route),
+                protectionEnabled: settings.installProtection) {
                 stages.enter(.backingUp)
                 await InstallCoordinator.takeInstallRollbackPoint(toInstall.app, route: route)
             }
@@ -1665,7 +1664,7 @@ public enum Install {
         switch stage {
         case .queued: return "cancelled before it started — not updated"
         case .checking: return "cancelled while re-checking — not updated"
-        case .backingUp: return "cancelled while backing up — not updated, and no partial backup was kept"
+        case .backingUp, .temporaryBackup: return "cancelled while backing up — not updated, and no partial backup was kept"
         case .downloading: return "cancelled while downloading — not updated"
         default: return "cancelled at \(stage.name) — not updated"
         }

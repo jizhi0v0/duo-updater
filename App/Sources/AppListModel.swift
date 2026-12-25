@@ -6168,8 +6168,7 @@ final class AppListModel {
         }
         // `backUpOnce`: the major-upgrade confirmation's "Back Up & Update", for a
         // user who keeps backups off but wants a rollback point for this one update.
-        // Without either, a route that hands the swap to someone else still gets
-        // a silent install rollback point — see `wantsInstallRollbackPoint`.
+        // Without either, install protection can take a temporary copy.
         // Over an earlier install that was cut off both copy nothing: the
         // bundle is the damaged one, and a copy of it would replace the good
         // one the user would restore from (`InstallCoordinator.backUp`).
@@ -6187,9 +6186,9 @@ final class AppListModel {
                     return .deferred(reason: "Automatic update deferred: a complete backup could not be created.")
                 }
             } else if InstallCoordinator.wantsInstallRollbackPoint(
-                backupRoute, takingUserBackup: takingUserBackup) {
+                backupRoute, takingUserBackup: takingUserBackup, protectionEnabled: prefs.installProtection) {
                 stages.enter(.backingUp)
-                installing[id] = .backingUp
+                installing[id] = .temporaryBackup
                 await InstallCoordinator.takeInstallRollbackPoint(result.app, route: backupRoute)
             }
         }

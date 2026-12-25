@@ -445,6 +445,12 @@ public struct UpdateSettings: Sendable {
     /// the same update archived two different ways depending on who ran it.
     public static let backupCompressionDefault: BundleArchive.Compression = .fast
 
+    public static let installProtectionKey = "InstallProtection"
+
+    public static func installProtection(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: installProtectionKey) as? Bool ?? true
+    }
+
     public static let keepBackupsKey = "KeepBackups"
     /// Set by the welcome window's Get Started button.
     public static let hasCompletedOnboardingKey = "hasCompletedOnboarding"

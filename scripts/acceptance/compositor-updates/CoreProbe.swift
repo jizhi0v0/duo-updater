@@ -288,3 +288,77 @@ extension CompositorCoreProbe {
         }
     }
 }
+
+extension CompositorCoreProbe {
+    public static func checkWeChat(_ session: URLSession) async throws {
+        func app(_ version: String, _ build: String, id: String = "com.tencent.xinWeChat") -> InstalledApp {
+            InstalledApp(name: "WeChat", bundleID: id, shortVersion: version, buildVersion: build,
+                         path: URL(fileURLWithPath: "/Applications/WeChat.app"), isMASApp: false, sparkleFeedURL: nil)
+        }
+        let current = app("4.2.2", "270861")
+        let latest = "4.2.2.13,270861"
+        func checker(_ receipt: String, target: String = "4.2.2.13,270861", brewOnly: Bool = false) throws -> UpdateChecker {
+            let file = target.replacingOccurrences(of: ",", with: "_")
+            let json = """
+            [{"token":"wechat","version":"\(target)","auto_updates":true,"artifacts":[{"app":["WeChat.app"]}],
+              "url":"https://dldir1.qq.com/weixin/Universal/Mac/xWeChatMac_universal_\(file).dmg"}]
+            """
+            let source = HomebrewCaskSource(
+                catalog: HomebrewCaskCatalog(testIndex: try HomebrewCaskCatalog.index(fromCatalogJSON: Data(json.utf8))),
+                inventory: BrewLocalInventory(installedTokens: ["wechat"], installedVersions: ["wechat": receipt]),
+                session: session, ownership: { _ in [] })
+            let key = InstallPreferenceKey.key(for: current)
+            let policy = BrewFallbackPolicy(blockedKeys: brewOnly ? [key] : [])
+            return UpdateChecker(sources: [source, VendorProbeSource(recipes: com_tencent_xinWeChat.set.probes, session: session)],
+                                 brewFallback: policy, installedTeam: { _ in nil })
+        }
+        for receipt in ["4.2.1.100,270692", "4.2.2.10,270800", "4.2.2.13,270800"] {
+            let check = try checker(receipt, brewOnly: true)
+            let row = await check.check(current)
+            try expect(row.status == .upToDate && row.remote?.version == "270861"
+                       && row.remote?.homebrewCaskVersion == latest && row.remote?.homebrewInstalledCaskVersion == receipt
+                       && row.homebrewSourceIdentifier == "wechat", "WeChat repeated offer")
+        }
+        let check = try checker("4.2.1.100,270692")
+        let rows = await check.check([current], freshening: true)
+        try expect(rows.count == 1 && rows[0].status == .upToDate && rows[0].homebrewSourceIdentifier == "wechat",
+                   "WeChat fallback lost owner")
+        let ahead = await check.check(app("4.2.2", "270900"))
+        try expect(ahead.status == .upToDate, "Offered older WeChat build")
+        let historic = try await checker("4.1.10.31,39618", target: "4.1.10.53,39917", brewOnly: true)
+            .check(app("4.1.10", "268853"))
+        try expect(historic.status == .upToDate && historic.remote?.version == "268853", "Used a download ID as a build")
+        print("CASE wechat-brew-current")
+
+        let old = app("4.2.2", "270860")
+        let update = await check.check(old)
+        try expect(update.status == .updateAvailable(latest: "4.2.2.13") && update.remote?.sourceName == "Homebrew"
+                   && update.remote?.sourceIdentifier == "wechat" && update.remote?.homebrewCaskVersion == latest
+                   && UpdateChecker.reachedInstallTarget(installed: old, remote: update.remote) == false
+                   && UpdateChecker.reachedInstallTarget(installed: current, remote: update.remote) == true,
+                   "Lost WeChat build upgrade or target")
+        let older = await check.check(app("4.2.1", "270861"))
+        try expect(older.hasUpdate && older.remote?.version == nil, "Suppressed a marketing update")
+        print("CASE wechat-brew-upgrade")
+
+        let mismatch = try await checker("4.2.1.100,270692", target: "4.2.2.13,270862").check(current)
+        let other = await check.check(app("4.2.2", "270861", id: "org.example.other"))
+        for row in [mismatch, other] {
+            try expect(row.hasUpdate && row.remote?.version == nil && row.remote?.sourceName == "Homebrew",
+                       "Applied unconfirmed WeChat build")
+        }
+        let settled = try await checker(latest, brewOnly: true).check(old)
+        try expect(settled.status == .upToDate && settled.remote?.version == nil, "Reopened a settled Brew receipt")
+        let dmg = URL(string: "https://dldir1.qq.com/weixin/Universal/Mac/xWeChatMac_universal_4.2.2.13_270861.dmg")!
+        let partial = """
+        <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
+        <item><sparkle:version>270861</sparkle:version><sparkle:shortVersionString>4.2.2.13</sparkle:shortVersionString>
+        <enclosure url="\(dmg.absoluteString)"/></item>
+        """
+        let data = Data(partial.utf8)
+        try expect(SparkleAppcastParser.parse(data).first?.version == "270861"
+                   && HomebrewCaskSource.weChatBuild(in: data, release: "4.2.2.13", dmg: dmg) == nil,
+                   "Trusted incomplete feed or changed normal Sparkle parsing")
+        print("CASE wechat-brew-unconfirmed")
+    }
+}

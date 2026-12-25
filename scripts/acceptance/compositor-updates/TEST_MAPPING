@@ -19,7 +19,9 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/www-itdp-cn.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan/AppScanner.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/GitHubReleasesSource.swift",
-    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/RecipeSanity.swift"
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/RecipeSanity.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/HomebrewCaskSource.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/SparkleAppcastSource.swift"
   ],
   "presubmit": [
     "compositor-changelog-recipe",
@@ -39,6 +41,9 @@
     "deskflow-stable-image",
     "unic-channel-and-archive",
     "unic-build-order",
-    "unic-package-refusal"
+    "unic-package-refusal",
+    "wechat-brew-current",
+    "wechat-brew-upgrade",
+    "wechat-brew-unconfirmed"
   ]
 }

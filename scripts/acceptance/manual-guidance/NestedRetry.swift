@@ -10,6 +10,7 @@ struct NestedFeed: UpdateSource {
         RemoteVersion(
             shortVersion: version, version: nil,
             downloadURL: URL(string: "https://example.invalid/sample.zip"), sourceName: "GitHub",
+            minimumAutoupdateVersion: version == "2.0" ? "2" : nil,
             vendorInstallerKind: .zip, expectedSHA256: String(repeating: "a", count: 64),
             installTrust: .publishedDigestOnly)
     }
@@ -128,11 +129,16 @@ enum NestedSurface: String, CaseIterable {
         }
         defer { if pid > 0 { _ = closeHelper() } }
 
+        // An ordinary click may discover a newer release before refusal.
+        if language == .zh { NestedProbe.release = NestedFeed.release("1.2") }
         try await action(false).press()
         try await settled(after: 0)
         _ = try await action(true)
         try require(model.installErrors[offer.id]?.contains("Companion") == true && NestedProbe.handoffs.isEmpty,
                     "Initial refusal did not name the running helper")
+        if language == .zh {
+            try require(model.results.first?.remote?.shortVersion == "1.2", "Refusal lost the new offer")
+        }
         let checks = NestedProbe.checks
         try await model.duringGuidanceRefresh(installed) { _ in
             _ = try await action(true, enabled: false)
@@ -180,11 +186,20 @@ enum NestedSurface: String, CaseIterable {
             let original = app.appendingPathExtension("original")
             try FileManager.default.moveItem(at: app, to: original)
             try FileManager.default.copyItem(at: original, to: app)
+            if self == .menu { NestedProbe.release = NestedFeed.release("2.0") }
             try next.press()
             try await settled(after: before)
             try require(NestedProbe.handoffs.isEmpty && model.installNotes[offer.id] != nil
                         && (try Data(contentsOf: plist)) == bytes, "Retried on a replacement copy")
-            _ = try await action(false)
+            if self == .menu {
+                try await waitFor("Replacement left a stale one-click update") {
+                    guard let row = model.results.first, row.remote?.shortVersion == "2.0",
+                          model.rowState(for: row) == .updateAvailable(.majorUpgrade) else { return false }
+                    return !ButtonInfo.current().buttons.contains { $0.label == language.update || $0.label == retry }
+                }
+            } else {
+                _ = try await action(false, version: "1.2")
+            }
             return
         }
         try next.press()

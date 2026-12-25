@@ -5927,7 +5927,7 @@ final class AppListModel {
         if canPublish { publishPreInstallCheck(result, offered: offered, decision: decision) }
         if let nestedRetry, decision == .proceed {
             refreshRunningApps()
-            guard canPublish, nestedRetry.matches(result),
+            guard canPublish, nestedRetry.stillOnDisk(), nestedRetry.matches(result),
                   isActionableUpdate(result), rowRoute(for: result) == .autoInstall
             else {
                 installing[id] = nil

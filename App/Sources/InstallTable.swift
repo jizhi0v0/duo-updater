@@ -73,7 +73,7 @@ final class InstallRowDisplays {
 /// A process refusal belongs to one copy and one offer. A scan identifies rows
 /// by path, so even a replacement with the very same build needs a new click.
 struct NestedInstallRetry: Sendable {
-    private let offer: UpdateResult
+    private var offer: UpdateResult
     private let device: dev_t
     private let inode: ino_t
 
@@ -108,16 +108,21 @@ struct NestedInstallRetry: Sendable {
             && row.remote?.versionSide == offer.remote?.versionSide
     }
 
-    /// A new offer may replace the old one on screen without inheriting its
-    /// authorization. A refresh or a different copy owns its own result.
+    /// Refresh the action (including a new major upgrade warning) even if
+    /// the bundle was replaced. Only installation requires the original inode.
     func canPublish(_ answer: UpdateResult, over current: [UpdateResult], refreshing: Bool) -> Bool {
-        !refreshing && current.contains(where: matches) && sameIdentity(answer) && stillOnDisk()
+        !refreshing && current.contains(where: matches) && sameIdentity(answer)
     }
 
     /// A refusal can happen after download. Never mint a fresh retry for a
     /// different app that arrived at this path while the install was running.
     func afterRefusal(_ row: UpdateResult) -> Self? {
-        matches(row) && stillOnDisk() ? self : nil
+        guard row.hasUpdate, row.remote != nil, sameIdentity(row), stillOnDisk() else { return nil }
+        // An ordinary Update may follow a newer offer during its recheck.
+        // Bind to the release that was actually refused, retaining the original inode.
+        var refused = self
+        refused.offer = row
+        return refused
     }
 
     func stillOnDisk() -> Bool {

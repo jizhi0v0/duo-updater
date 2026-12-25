@@ -157,7 +157,11 @@ struct NestedInstallRetryTests {
         #expect(!retry.matches(offer(path, build: "9")))
         #expect(!retry.matches(offer(path, target: "12")))
         #expect(!retry.matches(offer(path, source: "Homebrew")))
-        let repeated = try #require(retry.afterRefusal(offer(path)))
+        let advanced = offer(path, target: "12", version: "1.2")
+        let repeated = try #require(retry.afterRefusal(advanced))
+        #expect(repeated.matches(advanced))
+        #expect(!repeated.matches(offer(path)))
+        #expect(retry.afterRefusal(offer(path, bundleID: "other.app")) == nil)
         try files.moveItem(at: path, to: other)
         #expect(!retry.stillOnDisk())
         #expect(NestedInstallRetry(offer(path)) == nil)
@@ -165,6 +169,9 @@ struct NestedInstallRetryTests {
         #expect(!retry.stillOnDisk())
         #expect(retry.afterRefusal(offer(path)) == nil)
         #expect(repeated.afterRefusal(offer(path)) == nil)
-        #expect(!retry.canPublish(offer(path), over: [offer(path)], refreshing: false))
+        #expect(repeated.afterRefusal(advanced) == nil)
+        let major = offer(path, target: "20", source: "Sparkle", version: "2.0")
+        #expect(retry.canPublish(major, over: [offer(path)], refreshing: false))
+        #expect(!retry.matches(major))
     }
 }

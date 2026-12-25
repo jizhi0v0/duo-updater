@@ -12,6 +12,11 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
         let url = request.url!
         let body: String
         switch url.absoluteString {
+        case "https://api.github.com/repos/DEEIX-AI/Winc/releases?per_page=40":
+            body = #"""
+            [{"tag_name":"v0.3.1031-nightly.3","draft":false,"prerelease":true,"body":"- Nightly only."},
+             {"tag_name":"v0.3.1030","draft":false,"prerelease":false,"published_at":"2026-12-21T00:00:00Z","body":"- Open the worktree picker."}]
+            """#
         case "https://dldir1.qq.com/weixin/mac/mac-release.xml":
             body = """
             <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
@@ -214,6 +219,40 @@ public enum RecipeProbe {
         print("CASE raycast-cached-notes")
     }
 
+    private static func winc(_ session: URLSession) async throws {
+        let id = "com.deeix.winc"
+        let monitors = AuditedUpdateFeeds.entries.filter { $0.bundleID == id }
+        try check(monitors.count == 2, "Winc feed count")
+        for (channel, path, version, key) in [
+            (ReleaseChannel.stable, "", "0.3.978", "pDwr7YaErUmEOeCdhnTiUuSiYrbtcE2Ty0on+1b1VVA="),
+            (.nightly, "nightly/", "0.3.1031-nightly.2", "C+9eRFvSVtBx1CQOu+XzK678WCBsLhron9uq/wfgPwE=")
+        ] {
+            let prefix = "https://winc.si/releases/\(path)appcast-macos-"
+            try check(monitors.contains {
+                $0.app.releaseChannel == channel && $0.signedFeedPublicKey == key &&
+                $0.app.sparkleFeedURL?.absoluteString == prefix + "arm64.xml"
+            }, "Winc signed monitor")
+            for arch in ["arm64", "x86_64"] {
+                let detected = ReleaseChannel.detect(
+                    name: "winc", bundleID: id, keystoneChannel: nil, version: version,
+                    sparkleFeedURL: prefix + arch + ".xml")
+                try check(detected == channel, "Winc installed channel")
+                let recipe = ChangelogRecipeRegistry.recipe(forBundleID: id, channel: detected, version: version)
+                if channel == .nightly {
+                    try check(recipe == nil, "Nightly inherited stable notes")
+                } else {
+                    guard let recipe,
+                          let notes = await ChangelogService.loadUncached(recipe, feedPage: nil, session: session)
+                    else { throw Failure.mismatch("Winc missing release notes") }
+                    try check(notes.entries.map(\.version) == ["0.3.1030"], "Winc stable notes")
+                }
+            }
+        }
+        print("CASE winc-stable-notes")
+        print("CASE winc-nightly-isolation")
+        print("CASE winc-signed-monitors")
+    }
+
     public static func run() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RecipeResponse.self]
@@ -222,6 +261,7 @@ public enum RecipeProbe {
         let source = VendorProbeSource(session: session)
         try await CompositorCoreProbe.checkWeChat(session)
         try await raycastNotes()
+        try await winc(session)
         try await desktopReleases(session, source)
         guard let cn = VendorProbeRegistry.recipes.first(where: { $0.bundleID == "com.tencent.codebuddycn" && $0.channel == .stable }),
               let git = VendorProbeRegistry.recipes.first(where: { $0.bundleID == "com.axosoft.gitkraken" && $0.channel == .stable })

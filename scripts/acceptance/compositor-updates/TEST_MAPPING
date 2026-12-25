@@ -24,7 +24,9 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/GitHubReleasesSource.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/RecipeSanity.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/HomebrewCaskSource.swift",
-    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/SparkleAppcastSource.swift"
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/SparkleAppcastSource.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Models/ReleaseChannel.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-deeix-winc.swift"
   ],
   "presubmit": [
     "compositor-changelog-recipe",
@@ -49,6 +51,9 @@
     "unic-package-refusal",
     "wechat-brew-current",
     "wechat-brew-upgrade",
-    "wechat-brew-unconfirmed"
+    "wechat-brew-unconfirmed",
+    "winc-stable-notes",
+    "winc-nightly-isolation",
+    "winc-signed-monitors"
   ]
 }

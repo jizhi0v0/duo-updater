@@ -296,6 +296,59 @@ private func orbStackVersionPattern(_ channel: ReleaseChannel) -> String {
     #expect(VendorProbeRecipe.extractVersion(from: feed, pattern: orbStackVersionPattern(.beta)) == "9.9.9")
 }
 
+/// The same appcast has new items with the enclosure first and older ones with
+/// the channel first. Give each channel a distinct build to expose cross-talk.
+@Test func orbStackBindsVersionAndInstallerRegardlessOfChannelOrder() throws {
+    let feed = """
+    <item>
+      <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack_v2.3.0_25366_arm64.dmg" length="379210467" />
+      <sparkle:deltas>
+        <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack25366-25365.delta" sparkle:deltaFrom="25365" />
+      </sparkle:deltas>
+      <sparkle:channel>canary</sparkle:channel>
+    </item>
+    <item>
+      <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack_v2.2.6_21126_arm64.dmg" />
+      <sparkle:channel>stable</sparkle:channel>
+    </item>
+    <item>
+      <sparkle:channel>stable</sparkle:channel>
+      <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack_v2.2.5_21124_arm64.dmg" />
+    </item>
+    <item>
+      <sparkle:channel>beta</sparkle:channel>
+      <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack_v2.2.7_21127_arm64.dmg" />
+    </item>
+    """
+    let expected: [(ReleaseChannel, String, String)] = [
+        (.stable, "2.2.6", "21126"), (.beta, "2.2.7", "21127"), (.canary, "2.3.0", "25366")
+    ]
+    for (channel, version, build) in expected {
+        let recipe = try #require(VendorProbeRegistry.recipes.first {
+            $0.bundleID == "dev.kdrag0n.MacVirt" && $0.channel == channel
+        })
+        guard case .bodyPattern(let urlPattern) = recipe.install?.urlSource else {
+            Issue.record("Expected OrbStack to resolve its installer from the appcast")
+            continue
+        }
+        #expect(VendorProbeRecipe.extractVersion(from: feed, pattern: recipe.versionPattern) == version)
+        #expect(VendorProbeRecipe.extractVersion(from: feed, pattern: urlPattern)
+            == "https://cdn-updates.orbstack.dev/arm64/OrbStack_v\(version)_\(build)_arm64.dmg")
+
+        let noFullDMG = """
+        <item><enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack_v9.9.9_99999_arm64.dmg" /></item>
+        <item>
+          <sparkle:channel>\(channel.rawValue)</sparkle:channel>
+          <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack_v2.3.0_25366_x86_64.dmg" />
+          <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack25366-25365.delta" />
+        </item>
+        <item><enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack_v9.9.8_99998_arm64.dmg" /></item>
+        """
+        #expect(VendorProbeRecipe.extractVersion(from: noFullDMG, pattern: recipe.versionPattern) == nil)
+        #expect(VendorProbeRecipe.extractVersion(from: noFullDMG, pattern: urlPattern) == nil)
+    }
+}
+
 // MARK: - Source behaviour
 
 @Test func sourceReturnsNilWhenNoRecipeForApp() async throws {

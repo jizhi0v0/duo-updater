@@ -5,6 +5,7 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-wonderassembly-compositor.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-tencent-codebuddycn.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-axosoft-gitkraken.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/dev-kdrag0n-MacVirt.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/notion-id.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-mongodb-compass.swift"
   ],
@@ -15,6 +16,8 @@
     "codebuddy-renamed-zip",
     "codebuddy-legacy-and-decoys",
     "gitkraken-stable-query",
+    "orbstack-item-order",
+    "orbstack-channel-isolation",
     "exact-changelog-lag",
     "itsy-sparkle-stable",
     "installer-identity-continuity"

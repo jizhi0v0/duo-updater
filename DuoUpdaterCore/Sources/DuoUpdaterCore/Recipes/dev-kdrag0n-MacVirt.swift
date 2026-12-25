@@ -37,30 +37,32 @@ enum dev_kdrag0n_MacVirt {
         // promotes the same dmg across channels (History has a dated case where
         // all three carried the same build). The channel tag the patterns are
         // anchored to is the proof.
-        // Both halves named, like WeChat RC and for the same reason: one appcast
-        // serves all three channels, and the `<sparkle:channel>` prefix on the
-        // version pattern and on the install pattern is what confines each to its
-        // own `<item>`. Losing it from the install pattern alone would let the
-        // enclosure match the first item in the feed regardless of channel.
+        // Both patterns must check the channel in the item that supplies
+        // the DMG. Checking only the version could install a sibling build.
         ChannelProofKey("dev.kdrag0n.MacVirt", .beta):
             .recipeAnchor(#"<sparkle:channel>beta"#, in: ["versionPattern", "install"]),
         ChannelProofKey("dev.kdrag0n.MacVirt", .canary):
             .recipeAnchor(#"<sparkle:channel>canary"#, in: ["versionPattern", "install"]),
         ])
 
-    /// One OrbStack recipe for a given channel: same appcast, regex anchored to
-    /// that `<sparkle:channel>` tag (newest-first → first match is correct), and
-    /// the install enclosure pulled from the same channel block.
+    /// The newest items can put the channel after the enclosure, older ones
+    /// before it. Check the channel from the start of each item, then read
+    /// both captures from the first matching full DMG in that same item.
     private static func orbStackRecipe(_ channel: ReleaseChannel, tag: String) -> VendorProbeRecipe {
-        VendorProbeRecipe(
+        let withinItem = #"(?:(?!</?item\b).)*?"#
+        let enclosure = #"(?s)<item\b[^>]*>(?=\#(withinItem)<sparkle:channel>\#(tag)</sparkle:channel>)"#
+            + #"\#(withinItem)<enclosure url=""#
+        let prefix = #"https://cdn-updates\.orbstack\.dev/arm64/OrbStack_v"#
+        let version = #"[0-9]+(?:\.[0-9]+)+"#
+        let suffix = #"_[0-9]+_arm64\.dmg"#
+        return VendorProbeRecipe(
             bundleID: "dev.kdrag0n.MacVirt",
             url: URL(string: "https://cdn-updates.orbstack.dev/arm64/appcast.new.xml")!,
             mode: .responseBody,
-            versionPattern: #"(?s)<sparkle:channel>\#(tag)</sparkle:channel>(?:(?!</item>).)*?OrbStack_v([0-9.]+)_"#,
+            versionPattern: enclosure + #"\#(prefix)(\#(version))\#(suffix)""#,
             changelogURL: URL(string: "https://docs.orbstack.dev/release-notes"),
             install: VendorInstallSpec(
-                urlSource: .bodyPattern(
-                    #"(?s)<sparkle:channel>\#(tag)</sparkle:channel>(?:(?!</item>).)*?<enclosure url="(https://cdn-updates\.orbstack\.dev/arm64/OrbStack_v[0-9.]+_[0-9]+_arm64\.dmg)""#),
+                urlSource: .bodyPattern(enclosure + #"(\#(prefix)\#(version)\#(suffix))""#),
                 kind: .dmg),
             channel: channel)
     }

@@ -606,6 +606,7 @@ struct RowActions {
     /// so adding an action breaks the build at both sites instead of going
     /// quiet at whichever one was forgotten.
     var install: () -> Void = {}
+    var nestedRetry: (enabled: Bool, perform: () -> Void)?
     /// Install with a rollback point even though backups are off — the
     /// major-upgrade confirmation's "Back Up & Update". Leaves the setting off.
     var installBackingUpOnce: () -> Void = {}
@@ -645,6 +646,7 @@ struct RowActions {
     /// is a dead control rather than a deliberate omission.
     static func live(
         install: @escaping () -> Void,
+        nestedRetry: (enabled: Bool, perform: () -> Void)?,
         installBackingUpOnce: @escaping () -> Void,
         openStagedPackage: @escaping () -> Void,
         retry: @escaping () -> Void,
@@ -664,7 +666,7 @@ struct RowActions {
         retryPausedUntil: Date?
     ) -> RowActions {
         RowActions(
-            install: install, installBackingUpOnce: installBackingUpOnce,
+            install: install, nestedRetry: nestedRetry, installBackingUpOnce: installBackingUpOnce,
             openStagedPackage: openStagedPackage, retry: retry,
             retryPausedUntil: retryPausedUntil,
             restart: restart, relaunchStaged: relaunchStaged, confirmQuit: confirmQuit,
@@ -1053,9 +1055,15 @@ struct WorkbenchRowAction: View {
 
         case .autoInstall:
             withChannelSwitchHint {
-                Button("Update \(result.offeredDisplay ?? "")") { actions.install() }
-                    .buttonStyle(.borderedProminent)
-                    .help("Download and install \(result.app.name) \(result.offeredDisplay ?? "")")
+                if let retry = actions.nestedRetry {
+                    Button("Check and Retry", action: retry.perform)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!retry.enabled)
+                } else {
+                    Button("Update \(result.offeredDisplay ?? "")") { actions.install() }
+                        .buttonStyle(.borderedProminent)
+                        .help("Download and install \(result.app.name) \(result.offeredDisplay ?? "")")
+                }
             }
 
         case .installer(let stagedFileName):

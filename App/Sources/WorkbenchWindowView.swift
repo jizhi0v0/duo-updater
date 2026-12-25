@@ -3833,6 +3833,7 @@ private struct DetailHeader: View {
                     result: result,
                     actions: RowActions.live(
                         install: { Task { await model.install(result) } },
+                        nestedRetry: model.nestedInstallRetryAction(for: result),
                         installBackingUpOnce: { Task { await model.install(result, backUpOnce: true) } },
                         openStagedPackage: { Task { await model.openStagedPackage(result) } },
                         retry: { Task { await model.retry(result) } },

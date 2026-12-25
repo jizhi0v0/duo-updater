@@ -176,7 +176,8 @@ public struct Changelog: Codable, Sendable, Hashable {
     ///   uses its own official notes instead of any cached 6.x entries.
     /// - 29: PPSSPP reads single-release articles from their detailed list.
     /// - 30: Diri strips the Odin tag prefix from cached release versions.
-    public static let parserGeneration = 30
+    /// - 31: Discard v2 notes cached for Raycast v1 after its archive redirected.
+    public static let parserGeneration = 31
 
     public let entries: [Entry]
 

@@ -157,12 +157,59 @@ public enum RecipeProbe {
         guard ok else { throw Failure.mismatch(name) }
     }
 
+    private static func raycastNotes() async throws {
+        let id = "com.raycast.macos"
+        let app = InstalledApp(
+            name: "Raycast", bundleID: id, shortVersion: "1.99.0", buildVersion: "0",
+            path: URL(fileURLWithPath: "/Applications/Raycast.app"), isMASApp: false, sparkleFeedURL: nil)
+        func selected(_ version: String) throws -> ChangelogRecipe {
+            let remote = RemoteVersion(shortVersion: version, version: nil, downloadURL: nil, sourceName: "Vendor")
+            let row = UpdateResult(app: app, remote: remote, status: UpdateChecker.evaluate(installed: app, remote: remote))
+            guard let recipe = ChangelogRecipeSelection.recipe(for: row) else { throw Failure.mismatch("Raycast target") }
+            return recipe
+        }
+        let v1 = try selected("1.104.39")
+        let v2 = try selected("2.18.0.0")
+        let fallback = VendorProbeRegistry.recipes.first { $0.bundleID == id && $0.variant == "v1" }
+        try check(v1.source.absoluteString == "https://www.raycast.com/changelog/macos/1-104-0"
+                  && fallback?.changelogURL == v1.source && v2.source.absoluteString == "https://www.raycast.com/changelog",
+                  "Raycast article and web links")
+        func article(_ version: String, _ heading: String) -> String {
+            #"<article><span id="\#(version)"></span><span class="p4g-ca_changelogDate">December 16, 2025</span><div class="markdown p4g-ca_changelogBody"><h2>\#(heading)</h2></div></article>"#
+        }
+        let foreign = article("2.18", "Agents") + article("0.71", "Beta")
+        guard let other = ChangelogExtractor.extract(from: foreign, using: v2),
+              let notes = ChangelogExtractor.extract(from: foreign + article("1.104.0", "Wrapped"), using: v1)
+        else { throw Failure.mismatch("Raycast notes") }
+        try check(other.entries.map(\.version) == ["2.18", "0.71"] &&
+                  ChangelogExtractor.extract(from: foreign, using: v1) == nil &&
+                  notes.entries.map(\.version) == ["1.104.0"] && notes.entries.first?.items == ["Wrapped"],
+                  "Raycast versions and headings")
+        print("CASE raycast-release-article")
+
+        let directory = URL.applicationSupportDirectory.appending(path: "raycast-cache")
+        let key = ChangelogDiskCache.Key(bundleID: id, channel: "default", version: "1.104.39")
+        await ChangelogDiskCache(directory: directory).set(other, for: key)
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        guard files.count == 1, let file = files.first,
+              var stored = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+        else { throw Failure.mismatch("Raycast cache entry") }
+        stored["parserGeneration"] = 30
+        try JSONSerialization.data(withJSONObject: stored).write(to: file)
+        let reopened = ChangelogDiskCache(directory: directory)
+        try check(await reopened.get(for: key) == nil, "Raycast stale v2 notes")
+        await reopened.set(notes, for: key)
+        try check(await ChangelogDiskCache(directory: directory).get(for: key) == notes, "Raycast fresh v1 notes")
+        print("CASE raycast-cached-notes")
+    }
+
     public static func run() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RecipeResponse.self]
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let source = VendorProbeSource(session: session)
+        try await raycastNotes()
         try await desktopReleases(session, source)
         guard let cn = VendorProbeRegistry.recipes.first(where: { $0.bundleID == "com.tencent.codebuddycn" && $0.channel == .stable }),
               let git = VendorProbeRegistry.recipes.first(where: { $0.bundleID == "com.axosoft.gitkraken" && $0.channel == .stable })

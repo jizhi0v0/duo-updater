@@ -56,7 +56,8 @@ enum org_mixxx_mixxx {
                 installedVersionPattern: #"\A(?:\#(MixxxBuild.legacyVersionAlternatives))\z"#),
         ],
         changelogs: [
-            // The current manual contains unreleased and skipped headings too.
+            // The latest alias can lag a stable release. Each minor manual
+            // covers its patches and can include unreleased or skipped headings.
             // Only dated entries are releases, and every H2 ends a release.
             ChangelogRecipe(
                 bundleID: MixxxBuild.bundleID,
@@ -66,6 +67,7 @@ enum org_mixxx_mixxx {
                 itemPatterns: [#"<li><p>(?<item>.*?)</p></li>"#],
                 channel: .stable,
                 excludedChannels: [.beta, .alpha, .nightly],
+                sourceTemplate: "https://manual.mixxx.org/{majorMinor}/en/chapters/appendix/changelog",
                 headingPattern: #"<h3>(?<heading>[^<]+)<a\b[^>]*class="headerlink""#),
         ])
 }

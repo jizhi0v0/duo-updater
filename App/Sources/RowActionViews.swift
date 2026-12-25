@@ -329,6 +329,7 @@ func detectionOnlyHelp(_ affordance: DetectionOnlyAffordance, result: UpdateResu
     let appName = result.app.name
     switch affordance {
     case .openPage:
+        if let reason = result.manualPackageReason { return reason }
         return OneClickGateRegistry.versionWarning(for: result.app, offering: result.remote)
             .map(AutomaticUpdateReasonText.manualGuidance)
             ?? String(localized: "Open the official download page")

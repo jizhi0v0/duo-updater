@@ -129,4 +129,10 @@ struct NestedInstallRetry: Sendable {
         var info = stat()
         return lstat(offer.id, &info) == 0 && info.st_dev == device && info.st_ino == inode
     }
+
+    /// Whether `other` refers to the same on-disk copy and the same offered
+    /// release, so a retained UI action cannot rebind to a replacement copy.
+    func matches(_ other: Self) -> Bool {
+        device == other.device && inode == other.inode && matches(other.offer)
+    }
 }

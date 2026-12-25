@@ -5496,7 +5496,7 @@ final class AppListModel {
     func nestedInstallRetryAction(for result: UpdateResult) -> (enabled: Bool, perform: () -> Void)? {
         guard let target = nestedInstallRetries[result.id], target.matches(result) else { return nil }
         return (canRetryNestedInstall(result), {
-            Task { await self.retryNestedInstall(result) }
+            Task { await self.retryNestedInstall(result, expected: target) }
         })
     }
 
@@ -5510,8 +5510,9 @@ final class AppListModel {
     }
 
     @discardableResult
-    func retryNestedInstall(_ result: UpdateResult) async -> InstallAttemptOutcome {
+    func retryNestedInstall(_ result: UpdateResult, expected: NestedInstallRetry? = nil) async -> InstallAttemptOutcome {
         guard canRetryNestedInstall(result), let target = nestedInstallRetries[result.id],
+              expected.map({ target.matches($0) }) ?? true,
               let current = results.first(where: target.matches) else { return .notInstalled }
         return await install(current, nestedRetry: target)
     }

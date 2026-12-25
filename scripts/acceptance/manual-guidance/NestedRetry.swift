@@ -183,6 +183,8 @@ enum NestedSurface: String, CaseIterable {
         // Replace the bundle at the same path with the same version and ID.
         // No refresh has told the rendered button that the original copy is gone.
         if language == .zh {
+            let staleRetry = model.results.first.flatMap { model.nestedInstallRetryAction(for: $0) }
+            try require(staleRetry?.enabled == true, "Missing original retry action before replacement")
             let original = app.appendingPathExtension("original")
             try FileManager.default.moveItem(at: app, to: original)
             try FileManager.default.copyItem(at: original, to: app)
@@ -198,7 +200,40 @@ enum NestedSurface: String, CaseIterable {
                     return !ButtonInfo.current().buttons.contains { $0.label == language.update || $0.label == retry }
                 }
             } else {
-                _ = try await action(false, version: "1.2")
+                let replacementUpdate = try await action(false, version: "1.2")
+                // Start the replacement copy's helper and let an ordinary click
+                // register a second retry identity, then verify the retained
+                // action from the original copy cannot authorize the replacement.
+                var secondPID: pid_t = 0
+                var secondArgv = [strdup(helper.path), strdup("60"), nil]
+                defer { secondArgv.forEach { free($0) } }
+                var secondEnv: [UnsafeMutablePointer<CChar>?] = [nil]
+                guard secondArgv[0] != nil, secondArgv[1] != nil,
+                      posix_spawn(&secondPID, helper.path, nil, nil, &secondArgv, &secondEnv) == 0 else {
+                    throw Failure("Could not start replacement nested helper")
+                }
+                var secondReaped = false
+                func closeSecondHelper() -> Bool {
+                    guard secondPID > 0, !secondReaped else { return false }
+                    let target = secondPID
+                    let signalled = kill(target, SIGTERM) == 0
+                    var status: Int32 = 0
+                    var child: pid_t
+                    repeat { child = waitpid(target, &status, 0) } while child == -1 && errno == EINTR
+                    if child == target { secondReaped = true; secondPID = 0 }
+                    return signalled && child == target && status == SIGTERM
+                }
+                defer { if secondPID > 0, !secondReaped { _ = closeSecondHelper() } }
+                let beforeSecond = NestedProbe.checks
+                try replacementUpdate.press()
+                try await settled(after: beforeSecond)
+                _ = try await action(true)
+                try require(closeSecondHelper(), "Replacement helper exited without user action or was not reaped")
+                let afterSecond = NestedProbe.checks
+                staleRetry?.perform()
+                try await Task.sleep(for: .milliseconds(150))
+                try require(NestedProbe.checks == afterSecond && NestedProbe.handoffs.isEmpty,
+                            "Retained retry action authorized a replacement copy")
             }
             return
         }

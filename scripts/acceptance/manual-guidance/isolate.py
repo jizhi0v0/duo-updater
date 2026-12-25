@@ -67,6 +67,15 @@ stage = "stages.enter(.backingUp)"
 if preparation.count(stage) != 2:
     raise ValueError("Expected both backup branches")
 preparation = preparation.replace(stage, "try beforeBackup()\n                " + stage)
+# Record the handoff after process and staging checks, before backup or download.
+# This target must never apply an update or claim it installed anything.
+anchor = "        let backupRoute = InstallCoordinator.route("
+replace(model, anchor, """        if NestedProbe.stopBeforeDownload(result) {
+            installing[id] = nil
+            return .notInstalled
+        }
+""" + anchor)
+
 with (sources / model).open("a") as stream:
     stream.write("""
 extension AppListModel {
@@ -144,3 +153,15 @@ replace("Settings/GeneralSettingsPage.swift", "private var routingCard:", "var r
 # RowStateGallery also builds this file without AppListModel.
 with (sources / "RowActionViews.swift").open("a") as stream:
     stream.write("\n@MainActor enum StoreLaunchLog { static var urls: [URL] = [] }\n")
+
+# Use the normal install gate, bundle scanner, UpdateChecker and process list.
+# Keep the per-row recheck offline and outside credentials and Toolbox.
+replace("WorkbenchWindowView.swift", "private struct DetailHeader:", "struct DetailHeader:")
+replace(model, """        let toolbox = await Task.detached(priority: .userInitiated) { Self.toolboxInventory() }.value
+        let resolved = await githubTokenForRecheck()
+        let githubToken = resolved.token""",
+        """        let toolbox = ToolboxInventory(managedPaths: [])
+        let resolved = GitHubTokenForRecheck(token: nil, generation: 0)""")
+replace(model, "        let sources = await makeSources(token: githubToken)",
+        """        NestedProbe.checks += 1
+        let sources: [any UpdateSource] = [NestedFeed()]""")

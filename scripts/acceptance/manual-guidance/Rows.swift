@@ -141,7 +141,7 @@ private struct Press: Hashable {
     let action: String
 }
 
-private struct ButtonInfo {
+struct ButtonInfo {
     let element: AXUIElement
     let label: String
     let help: String
@@ -189,7 +189,7 @@ private struct ButtonInfo {
 }
 
 @MainActor
-private func waitFor(_ failure: String, until ready: () -> Bool) async throws {
+func waitFor(_ failure: String, until ready: () -> Bool) async throws {
     for _ in 0..<80 {
         if ready() { return }
         try await Task.sleep(for: .milliseconds(25))
@@ -802,6 +802,17 @@ func checkRows(_ language: Language, store: Bool) {
                     .oneSwitch("1.35.2", offer: "2.0", .migrate),
                 ], language: language, model: model)
             }
+            for surface in NestedSurface.allCases {
+                await check("nested-retry-\(surface.rawValue)-\(language.rawValue)") {
+                    do {
+                        try await surface.exercise(AppListModel(prefs: model.prefs), language: language)
+                    } catch let error as Failure {
+                        throw error
+                    } catch {
+                        throw Failure("Nested fixture I/O error (code \((error as NSError).code))")
+                    }
+                }
+            }
             await check("install-protection-\(language.rawValue)") {
                 try await protection(model, defaults: defaults, domain: domain, language: language)
             }
@@ -1060,7 +1071,7 @@ private func checkStore(_ model: AppListModel, language: Language) async throws 
             }
         }
         try await pressBoth(result, pending: false)
-        try await model.duringStoreCheck(app) { carried in
+        try await model.duringGuidanceRefresh(app) { carried in
             try await pressBoth(carried, pending: true)
         }
     }

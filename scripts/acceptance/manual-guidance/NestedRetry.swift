@@ -1,0 +1,159 @@
+import AppKit
+import Darwin
+import DuoUpdaterCore
+import SwiftUI
+
+struct NestedFeed: UpdateSource {
+    let name = "GitHub"
+    static let offer = RemoteVersion(
+        shortVersion: "1.1", version: nil,
+        downloadURL: URL(string: "https://example.invalid/sample.zip"), sourceName: "GitHub",
+        vendorInstallerKind: .zip, expectedSHA256: String(repeating: "a", count: 64),
+        installTrust: .publishedDigestOnly)
+
+    func latestVersion(for app: InstalledApp) async throws -> RemoteVersion? { Self.offer }
+}
+
+@MainActor
+enum NestedProbe {
+    static var checks = 0
+    static var handoffs: [UpdateResult] = []
+
+    static func stopBeforeDownload(_ result: UpdateResult) -> Bool {
+        handoffs.append(result)
+        return true
+    }
+}
+
+private struct NestedRow: View {
+    let model: AppListModel
+    let surface: NestedSurface
+
+    var body: some View {
+        if let result = model.results.first {
+            switch surface {
+            case .menu:
+                AppRow(result: result, model: model, matchedBundleID: nil, onMenuTrackingChange: { _ in })
+            case .workbench:
+                DetailHeader(result: result, model: model)
+            }
+        }
+    }
+}
+
+enum NestedSurface: String, CaseIterable {
+    case menu, workbench
+
+    @MainActor
+    func exercise(_ model: AppListModel, language: Language) async throws {
+        let app = DuoStateDirectory.base.appendingPathComponent("Sample-\(rawValue).app", isDirectory: true)
+        let plist = app.appendingPathComponent("Contents/Info.plist")
+        let helper = app.appendingPathComponent("Contents/Helpers/Companion.app/Contents/MacOS/Companion")
+        try FileManager.default.createDirectory(at: helper.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/sleep"), to: helper)
+        let info = ["CFBundleIdentifier": "example.nested.\(rawValue)", "CFBundleName": "Sample",
+                    "CFBundleShortVersionString": "1.0", "CFBundleVersion": "1"]
+        let bytes = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try bytes.write(to: plist)
+        let scanner = AppScanner(toolbox: ToolboxInventory(managedPaths: []),
+                                 testflight: TestFlightInventory(macRows: [], accessible: false))
+        guard let installed = scanner.scan(bundlesAt: [app]).first else { throw Failure("Missing nested fixture") }
+        let offer = UpdateResult(app: installed, remote: NestedFeed.offer,
+                                 status: UpdateChecker.evaluate(installed: installed, remote: NestedFeed.offer))
+        NestedProbe.checks = 0
+        NestedProbe.handoffs = []
+        model.selectNestedFixture(offer)
+
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: self == .menu ? 420 : 800, height: 320),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        window.contentView = NSHostingView(rootView: NestedRow(model: model, surface: self).padding())
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        let retry = language == .en ? "Check and Retry" : "检查并重试"
+        func action(_ retrying: Bool, enabled: Bool = true) async throws -> ButtonInfo {
+            var match: ButtonInfo?
+            try await waitFor("Missing or stale nested install action") {
+                let buttons = ButtonInfo.current().buttons.filter {
+                    $0.label == retry || $0.label == language.update || $0.label == "\(language.update) 1.1"
+                }
+                guard buttons.count == 1, let button = buttons.first,
+                      (button.label == retry) == retrying, button.enabled == enabled else { return false }
+                match = button
+                return true
+            }
+            guard let match else { throw Failure("Missing install action") }
+            return match
+        }
+        func settled(after previous: Int) async throws {
+            try await waitFor("Click did not finish a fresh check") {
+                NestedProbe.checks > previous && model.installing.isEmpty && model.installCancels.isEmpty
+            }
+        }
+
+        // Spawn in the supervisor's process group. Only the probe closes this child.
+        var pid: pid_t = 0
+        var argv = [strdup(helper.path), strdup("60"), nil]
+        defer { argv.forEach { free($0) } }
+        var envp: [UnsafeMutablePointer<CChar>?] = [nil]
+        guard argv[0] != nil, argv[1] != nil, posix_spawn(&pid, helper.path, nil, nil, &argv, &envp) == 0 else {
+            throw Failure("Could not start nested helper")
+        }
+        func closeHelper() -> Bool {
+            guard pid > 0 else { return false }
+            let signalled = kill(pid, SIGTERM) == 0
+            var status: Int32 = 0
+            var child: pid_t
+            repeat { child = waitpid(pid, &status, 0) } while child == -1 && errno == EINTR
+            defer { pid = 0 }
+            return signalled && child == pid && status == SIGTERM
+        }
+        defer { if pid > 0 { _ = closeHelper() } }
+
+        try await action(false).press()
+        try await settled(after: 0)
+        _ = try await action(true)
+        try require(model.installErrors[offer.id]?.contains("Companion") == true && NestedProbe.handoffs.isEmpty,
+                    "Initial refusal did not name the running helper")
+        let checks = NestedProbe.checks
+        try await model.duringGuidanceRefresh(installed) { _ in
+            _ = try await action(true, enabled: false)
+        }
+        let button = try await action(true)
+        try require(NestedProbe.checks == checks, "Refresh retried an installation")
+        try button.press()
+        try await settled(after: checks)
+        _ = try await action(true)
+        try require(NestedProbe.handoffs.isEmpty && model.installErrors[offer.id]?.contains("Companion") == true
+                    && (try Data(contentsOf: plist)) == bytes, "Still occupied but entered install preparation")
+        try require(closeHelper(), "Nested helper exited without user action or was not reaped")
+
+        let before = NestedProbe.checks
+        try await Task.sleep(for: .milliseconds(150))
+        try require(NestedProbe.checks == before && NestedProbe.handoffs.isEmpty, "Retried on helper exit")
+        let next = try await action(true)
+        // Replace the bundle at the same path with the same version and ID.
+        // No refresh has told the rendered button that the original copy is gone.
+        if language == .zh {
+            let original = app.appendingPathExtension("original")
+            try FileManager.default.moveItem(at: app, to: original)
+            try FileManager.default.copyItem(at: original, to: app)
+            try next.press()
+            try await settled(after: before)
+            try require(NestedProbe.handoffs.isEmpty && model.installNotes[offer.id] != nil
+                        && (try Data(contentsOf: plist)) == bytes, "Retried on a replacement copy")
+            _ = try await action(false)
+            return
+        }
+        try next.press()
+        try await settled(after: before)
+        try require(NestedProbe.handoffs.count == 1, "Expected exactly one handoff after explicit retry")
+        let handoff = NestedProbe.handoffs[0]
+        try require(handoff.id == offer.id && handoff.app.bundleID == installed.bundleID
+                    && handoff.app.shortVersion == "1.0" && handoff.remote?.shortVersion == "1.1",
+                    "Retry targeted the wrong copy or version")
+        _ = try await action(false)
+    }
+}

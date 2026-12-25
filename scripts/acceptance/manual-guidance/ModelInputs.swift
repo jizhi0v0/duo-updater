@@ -155,12 +155,20 @@ extension AppListModel {
 
 extension AppListModel {
     // Use the rescan's actual carry-forward logic while the next offer is pending.
-    func duringStoreCheck(_ app: InstalledApp, inspect: (UpdateResult) async throws -> Void) async throws {
+    func duringGuidanceRefresh(_ app: InstalledApp, inspect: (UpdateResult) async throws -> Void) async throws {
         isRefreshing = true
         defer { isChecking = false; isRefreshing = false }
         results = mergeScanned(results.map(\.app))
         isChecking = true
         guard let carried = results.first(where: { $0.id == app.id }) else { throw Failure("Lost pending row") }
         try await inspect(carried)
+    }
+}
+
+extension AppListModel {
+    func selectNestedFixture(_ result: UpdateResult) {
+        // Never sweep /Applications or the system Input Methods directory.
+        didRecoverSwaps = true
+        supplyGuidanceResult(result, digest: true)
     }
 }

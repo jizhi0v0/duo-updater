@@ -223,6 +223,21 @@ func appleSignInHelp(_ need: AppleSignInNeed) -> String {
     }
 }
 
+func storeHandoffHelp(_ info: AppStoreAvailability?) -> String {
+    if info?.isRegionMismatch == true {
+        return String(localized: "Updates with mas may stall on macOS 27.4. Open the Updates tab in the App Store.")
+    }
+    return String(localized: "Updates with mas may stall on macOS 27.4. Update manually in the App Store.")
+}
+
+/// A region-locked product page is unavailable, but the Updates list can
+/// still offer an update for an installed copy.
+@MainActor
+func openStoreForManualUpdate(_ info: AppStoreAvailability?) {
+    let url = info?.isRegionMismatch == true ? URL(string: "macappstore://showUpdatesPage") : info?.deepLink
+    if let url { NSWorkspace.shared.open(url) }
+}
+
 /// An App Store redirect's button title, shared by both windows: "App Store"
 /// for a wrapped iPhone/iPad app, which goes to its product page, else "Update"
 /// — what the store itself calls an installed app's pending update.
@@ -1074,6 +1089,10 @@ struct WorkbenchRowAction: View {
             // (a deep link, a version number), never to choose a branch.
             let info = result.remote?.appStore
             switch gate {
+            case .storeOnly:
+                Button("App Store") { openStoreForManualUpdate(info) }
+                    .buttonStyle(.bordered)
+                    .help(storeHandoffHelp(info))
             case .macIncompatible:
                 // The popover explains this in a popover of its own; this window
                 // names the gate and stays out of the way. Same title the popover

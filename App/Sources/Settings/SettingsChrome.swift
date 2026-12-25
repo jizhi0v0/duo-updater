@@ -648,7 +648,12 @@ struct SettingsInfoButton: View {
     private let text: LocalizedStringKey
     @State private var shown = false
 
-    init(_ text: LocalizedStringKey) { self.text = text }
+    private let hint: LocalizedStringKey
+
+    init(_ text: LocalizedStringKey, hint: LocalizedStringKey = "More information") {
+        self.text = text
+        self.hint = hint
+    }
 
     var body: some View {
         Button { shown.toggle() } label: {
@@ -656,7 +661,7 @@ struct SettingsInfoButton: View {
                 .foregroundStyle(.secondary)
         }
         .buttonStyle(.borderless)
-        .help("More information")
+        .help(hint)
         .accessibilityLabel("More information")
         // Above, not below: what the ⓘ explains is the control underneath it, and a
         // popover opening downwards covers exactly that (Alcove's key row) or runs

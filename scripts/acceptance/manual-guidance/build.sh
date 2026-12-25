@@ -3,10 +3,10 @@
 set -euo pipefail
 out="$1"
 test -n "$DUO_TEAM_ID"
-work="$(mktemp -d "$PWD/.manual-guidance.XXXXXXXX")"
+root="$(mktemp -d "$PWD/.manual-guidance.XXXXXXXX")"
 cleanup() {
-    rm -r -- "$work"
-    test ! -e "$work"
+    rm -r -- "$root"
+    test ! -e "$root"
 }
 trap cleanup EXIT
 
@@ -15,10 +15,15 @@ trap cleanup EXIT
 version="$(awk -F'"' '/^XCODEGEN_VERSION=/ { print $2 }' scripts/pinned-xcodegen.sh)"
 archive="$HOME/Library/Caches/duo-updater/xcodegen-$version/xcodegen.zip"
 test -s "$archive" || { echo 'Missing the pinned XcodeGen cache' >&2; exit 1; }
-generator="$(HOME="$work" DUO_XCODEGEN_TEST_URL="file://$archive" scripts/pinned-xcodegen.sh)"
+generator="$(HOME="$root" DUO_XCODEGEN_TEST_URL="file://$archive" scripts/pinned-xcodegen.sh)"
 
 suite=scripts/acceptance/manual-guidance
+# Give the probe a private Core copy so its OS input never changes the checkout.
+work="$root/App"
 ditto App "$work"
+ditto DuoUpdaterCore "$root/DuoUpdaterCore"
+ditto CLI "$root/CLI"
+ditto "$suite" "$root/$suite"
 python3 "$suite/isolate.py" "$work/Sources"
 cat "$suite/ModelInputs.swift" >> "$work/Sources/AppListModel.swift"
 touch "$work/GalleryProduct.txt"

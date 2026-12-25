@@ -144,3 +144,23 @@ extension AppListModel {
         try expect(.other, failed)
     }
 }
+
+extension AppListModel {
+    func mixedTargets(_ store: UpdateResult, _ other: UpdateResult) -> [String] {
+        supplyGuidanceResult(store, digest: true)
+        results = [store, other]
+        return installAllTargets().map(\.id)
+    }
+}
+
+extension AppListModel {
+    // Use the rescan's actual carry-forward logic while the next offer is pending.
+    func duringStoreCheck(_ app: InstalledApp, inspect: (UpdateResult) async throws -> Void) async throws {
+        isRefreshing = true
+        defer { isChecking = false; isRefreshing = false }
+        results = mergeScanned(results.map(\.app))
+        isChecking = true
+        guard let carried = results.first(where: { $0.id == app.id }) else { throw Failure("Lost pending row") }
+        try await inspect(carried)
+    }
+}

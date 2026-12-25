@@ -22,6 +22,43 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
             body = #"{"url":"https://download.codebuddy.cn/aiide/darwin-x64/WorkBuddyCode-darwin-x64-5.1.0.46905490-03118aa3-cn.zip","productVersion":"5.1.0.46905490"}"#
         case "https://release.gitkraken.com/darwin-arm64/RELEASES?v=0.0.0&darwin=24.0.0":
             body = #"{"name":"12.8.0","url":"https://api.gitkraken.dev/releases/production/darwin/arm64/12.8.0/GitKraken-v12.8.0.zip"}"#
+        case "https://cdn-updates.orbstack.dev/arm64/appcast.new.xml":
+            // Distinct versions make a match in the wrong item observable.
+            body = """
+            <item>
+              <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack_v2.3.0_25366_arm64.dmg" />
+              <sparkle:deltas><enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack25366-25365.delta" /></sparkle:deltas>
+              <sparkle:channel>canary</sparkle:channel>
+            </item>
+            <item>
+              <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack_v2.2.6_22000_arm64.dmg" />
+              <sparkle:channel>stable</sparkle:channel>
+            </item>
+            <item>
+              <sparkle:channel>beta</sparkle:channel>
+              <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack_v2.2.7_23000_arm64.dmg" />
+            </item>
+            <item>
+              <sparkle:channel>stable</sparkle:channel>
+              <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack_v2.2.5_21124_arm64.dmg" />
+            </item>
+            """
+        case "https://fixtures.invalid/orbstack":
+            body = """
+            <item>
+              <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack_v3.0.0_30000_arm64.dmg" />
+              <sparkle:channel>beta</sparkle:channel>
+            </item>
+            <item>
+              <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack_v2.3.0_25366_x64.dmg" />
+              <sparkle:channel>canary</sparkle:channel>
+              <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack25366-25365.delta" />
+            </item>
+            <item>
+              <sparkle:channel>stable</sparkle:channel>
+              <enclosure url="https://cdn-updates.orbstack.dev/arm64/OrbStack_v2.2.5_21124_arm64.dmg" />
+            </item>
+            """
         case "https://fixtures.invalid/beta":
             body = #"{"name":"12.9.0-beta.1"}"#
         default:
@@ -70,6 +107,24 @@ public enum RecipeProbe {
         let beta = await source.probeDiagnostic(git.with(url: URL(string: "https://fixtures.invalid/beta")!))
         try check(beta.remote == nil && beta.failure != nil, "prerelease")
         print("CASE gitkraken-stable-query")
+
+        for (track, version, build) in [
+            (ReleaseChannel.canary, "2.3.0", "25366"), (.stable, "2.2.6", "22000"), (.beta, "2.2.7", "23000")
+        ] {
+            guard let recipe = VendorProbeRegistry.recipes.first(where: {
+                $0.bundleID == "dev.kdrag0n.MacVirt" && $0.channel == track
+            }) else { throw Failure.mismatch("missing OrbStack \(track)") }
+            let result = await source.probeDiagnostic(recipe)
+            let expected = "https://cdn-updates.orbstack.dev/arm64/OrbStack_v\(version)_\(build)_arm64.dmg"
+            try check(result.remote?.shortVersion == version && result.remote?.downloadURL?.absoluteString == expected &&
+                      result.remote?.vendorInstallerKind == .dmg, "OrbStack \(track) version and DMG")
+            if track == .canary {
+                let invalid = await source.probeDiagnostic(recipe.with(url: URL(string: "https://fixtures.invalid/orbstack")!))
+                try check(invalid.remote == nil && invalid.failure != nil, "OrbStack borrowed a sibling or non-arm64 installer")
+            }
+        }
+        print("CASE orbstack-item-order")
+        print("CASE orbstack-channel-isolation")
 
         for (id, heading, older, detected) in [
             ("notion.id", "7.46.0", "7.45.0", "7.48.0"),

@@ -10,8 +10,8 @@ import Foundation
 /// permits recycle even as tasks drain on cancellation; with finite producers this
 /// never deadlocks.
 ///
-/// `waitOrCancel()` is the form for a queue the user can walk away from (the
-/// install gates): a task cancelled while queued leaves the queue at once and
+/// `waitOrCancel()` is the form for a queue the user can walk away from (installs
+/// and changelog prewarms): a task cancelled while queued leaves the queue at once and
 /// throws `CancellationError` holding no permit, and one already cancelled throws
 /// without taking one. Both forms share one FIFO queue.
 actor AsyncSemaphore {
@@ -48,6 +48,18 @@ actor AsyncSemaphore {
             return
         }
         await withCheckedContinuation { waiters.append(Waiter(ticket: nil, continuation: .plain($0))) }
+    }
+
+    /// Skip a cancelled prewarm even if the hand-off beat cancellation.
+    /// Once started, a load can be shared with another reader: let it finish.
+    func withPermitUnlessCancelled<T: Sendable>(
+        isolation: isolated (any Actor)? = #isolation,
+        _ operation: () async -> T?
+    ) async -> T? {
+        do { try await waitOrCancel() } catch { return nil }
+        let result = Task.isCancelled ? nil : await operation()
+        await signal()
+        return result
     }
 
     /// Acquire a permit, or throw `CancellationError` holding none — at once if

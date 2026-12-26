@@ -532,7 +532,8 @@ public enum ChangelogService {
     ///   `anExplicitTokenDoesNotRaceTheDeadline` proves the settings token is
     ///   answered without entering the race at all.
     static func gitHubToken(
-        now: Date = Date(), timeout: Duration = GitHubToken.cliDeadline
+        now: Date = Date(), timeout: Duration = GitHubToken.cliDeadline,
+        environment: [String: String]? = nil, cli: (@Sendable () async -> String?)? = nil
     ) async -> String? {
         let generation = GitHubCredentials.current.generation
         let (explicit, usesCLI, hit) = rememberedToken(now: now, generation: generation)
@@ -540,29 +541,21 @@ public enum ChangelogService {
 
         let resolved: String?
         if let cheap = GitHubToken.preresolved(
-            explicit: explicit, usesCLI: usesCLI, environment: ProcessInfo.processInfo.environment) {
+            explicit: explicit, usesCLI: usesCLI, environment: environment ?? ProcessInfo.processInfo.environment) {
             // A settings value or an env var: two memory reads, no subprocess, so
             // no hop and no deadline. Racing it was a real regression — on a
             // loaded 3-core runner the hop's queue admission lost to the 2s
             // timeout and a valid settings token resolved to nil. See
             // `GitHubToken.preresolved`.
             resolved = cheap
+        } else if !usesCLI {
+            resolved = nil
         } else {
-            // Only `gh auth token` is left, and it runs to completion with no
-            // timeout of its own — so this half is resolved *outside* the lock,
-            // and with a deadline. A wedged credential
-            // helper (a keychain prompt nobody answers) would otherwise pin the
-            // lock forever and pile the whole changelog prewarm fan-out up behind
-            // it. `AppListModel.resolveGitHubToken` learned this already — "don't
-            // let a wedged `gh auth token` hold the whole refresh hostage
-            // forever" — and the lesson belongs here too.
-            let loader = Task.detached(priority: .utility) {
-                await GitHubToken.resolve(explicit: explicit, usesCLI: usesCLI)
-            }
-            guard let answered = await firstResult(of: loader, within: timeout) else {
-                // Timed out: deliberately *not* cached. Caching would extend one
-                // wedged `gh` into ten minutes of unauthenticated fetches; falling
-                // through unauthenticated for this one request is enough.
+            guard let answer = await cliLookup.load(generation: generation, timeout: timeout, resolve: {
+                if let cli { return await cli() }
+                return await GitHubToken.resolve(explicit: explicit, usesCLI: usesCLI)
+            }) else {
+                // A deadline is not a completed "no token" answer. Do not cache it.
                 Log.source.error("changelog GitHub token resolve timed out — continuing anonymous")
                 return nil
             }
@@ -571,10 +564,10 @@ public enum ChangelogService {
             // counted under the new ones (`countedData` reads the generation when
             // it is made) — a 401 to it would reject the new token. Ask again
             // under the new settings instead (review, #1064).
-            guard GitHubCredentials.current.generation == generation else {
-                return await gitHubToken(now: now, timeout: timeout)
+            guard answer.generation == generation, GitHubCredentials.current.generation == generation else {
+                return await gitHubToken(now: now, timeout: timeout, environment: environment, cli: cli)
             }
-            resolved = answered
+            resolved = answer.token
         }
 
         rememberToken(resolved, generation: generation, explicit: explicit, usesCLI: usesCLI, at: now)
@@ -588,23 +581,47 @@ public enum ChangelogService {
         return resolved
     }
 
-    /// The value of `task` if it lands within `timeout`, else nil. The task is a
-    /// detached one on purpose (see the call site): cancelling the group does not
-    /// reach it, so a deadline that wins leaves `gh` to finish into a discarded
-    /// result rather than killing it — which is what it did when the wait was a
-    /// Dispatch thread that could not be cancelled either.
-    private static func firstResult<T: Sendable>(
-        of task: Task<T, Never>, within timeout: Duration
-    ) async -> T? {
-        await withTaskGroup(of: T?.self) { group in
-            group.addTask { await task.value }
-            group.addTask {
-                try? await Task.sleep(for: timeout)
-                return nil
+    static let cliLookup = CLILookup()
+
+    /// One helper and one deadline for a burst of changelog requests. A task
+    /// group would join the blocked helper even after its deadline won. Instead,
+    /// release the callers and keep the slot occupied until the helper exits:
+    /// a stuck Keychain prompt must not start one process per subsequent request.
+    actor CLILookup {
+        typealias Answer = (generation: Int, token: String?)
+        private var waiters: [CheckedContinuation<Answer?, Never>] = []
+        private(set) var isRunning = false
+        var waiterCount: Int { waiters.count }
+
+        func load(
+            generation: Int, timeout: Duration,
+            resolve: @escaping @Sendable () async -> String?
+        ) async -> Answer? {
+            if isRunning && waiters.isEmpty { return nil }  // Already timed out.
+            return await withCheckedContinuation { waiter in
+                waiters.append(waiter)
+                guard !isRunning else { return }
+                isRunning = true
+                let alarm = Task {
+                    try? await Task.sleep(for: timeout)
+                    if !Task.isCancelled { resumeAll(nil) }
+                }
+                Task.detached(priority: .utility) {
+                    let token = await resolve()
+                    await self.finished((generation, token), alarm: alarm)
+                }
             }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+        }
+
+        private func finished(_ answer: Answer, alarm: Task<Void, Never>) {
+            alarm.cancel()
+            isRunning = false
+            resumeAll(answer)  // No waiters remain for an answer past the deadline.
+        }
+
+        private func resumeAll(_ answer: Answer?) {
+            for waiter in waiters { waiter.resume(returning: answer) }
+            waiters.removeAll()
         }
     }
 

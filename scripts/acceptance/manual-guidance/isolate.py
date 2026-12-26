@@ -51,6 +51,12 @@ for permission in ["appManagementStatus", "fullDiskAccessStatus"]:
 replace(model, "let helperClient = PrivilegedHelperClient()",
         "let helperClient = PrivilegedHelperClient(readStatus: { .notRegistered }, probe: { _ in false })")
 
+# Deterministic network eligibility. Count entries to the changelog loader
+# without contacting a vendor. Leave the model's scheduling and cache reads intact.
+replace(model, "let mayFetch = NetworkMonitor.shared.path.allowsDiscretionaryTraffic",
+        "let mayFetch = true")
+replace(model, "await ChangelogService.load(\n", "await PrewarmFixture.load(\n")
+
 # Run the production self-update handoff, including its note registration.
 # Replace only the LaunchServices side effect for the synthetic Sparkle offer.
 replace(model, "Task { await AppRestarter.launchApp(path, activates: activating) }",

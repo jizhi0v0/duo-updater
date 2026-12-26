@@ -26,6 +26,8 @@ ditto CLI "$root/CLI"
 ditto "$suite" "$root/$suite"
 python3 "$suite/isolate.py" "$work/Sources"
 cat "$suite/ModelInputs.swift" >> "$work/Sources/AppListModel.swift"
+# Only the exported Core exposes the synthetic CLI fixture to the app.
+cat "$suite/ChangelogDeadline.swift" >> "$root/DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/ChangelogService.swift"
 touch "$work/GalleryProduct.txt"
 cat >> "$work/project.yml" <<'YAML'
 

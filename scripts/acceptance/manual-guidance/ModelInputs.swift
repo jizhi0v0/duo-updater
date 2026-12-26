@@ -172,3 +172,52 @@ extension AppListModel {
         supplyGuidanceResult(result, digest: true)
     }
 }
+
+@MainActor
+private enum PrewarmFixture {
+    static var requests: [String?] = []
+
+    static func load(_ recipe: ChangelogRecipe, version: String?, feedPage: URL?) async -> Changelog? {
+        requests.append(RequestAttribution.appID)
+        return nil
+    }
+}
+
+extension AppListModel {
+    func checkChangelogCancellation() async throws {
+        let id = "com.microsoft.VSCode"
+        let app = InstalledApp(name: "Fixture", bundleID: id, shortVersion: "1.99.0", buildVersion: nil,
+                               path: DuoStateDirectory.base.appendingPathComponent("Fixture.app"),
+                               isMASApp: false, sparkleFeedURL: nil)
+        let result = UpdateResult(app: app, remote: nil, status: .upToDate)
+        guard let key = changelogKey(for: result) else { throw Failure("Missing changelog recipe") }
+        let gate = Self.prewarmNetworkGate
+        let slots = await gate.availablePermits
+        try require(slots == 4, "Unexpected initial prewarm capacity")
+        for _ in 0..<slots { await gate.wait() }
+        prewarmChangelogs(for: [result])
+        guard let old = changelogTasks[key] else {
+            for _ in 0..<slots { await gate.signal() }
+            throw Failure("No prewarm started")
+        }
+        while await gate.parkedWaiters == 0 {
+            guard changelogTasks[key] != nil else {
+                for _ in 0..<slots { await gate.signal() }
+                throw Failure("Prewarm did not reach the queue")
+            }
+            await Task.yield()
+        }
+        invalidateChangelog(forBundleID: id)
+        for _ in 0..<slots { await gate.signal() }
+        await old.value
+        try require(PrewarmFixture.requests.isEmpty && changelogState[key] == nil,
+                    "Cancelled work started a load or republished state")
+        prewarmChangelogs(for: [result])
+        guard let retry = changelogTasks[key] else { throw Failure("Missing retry") }
+        await retry.value
+        try require(PrewarmFixture.requests == [app.id], "Lost or misattributed retry")
+        guard case .failed = changelogState[key] else { throw Failure("Retry left the row loading") }
+        try require(await gate.availablePermits == slots, "Prewarm leaked a permit")
+        invalidateChangelog(forBundleID: id)
+    }
+}

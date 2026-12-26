@@ -3098,12 +3098,12 @@ final class AppListModel {
                     // fan out one fetch per recipe-backed app at once. Disk hits that
                     // owe nothing skip the gate; only genuine network fetches queue
                     // through it.
-                    await Self.prewarmNetworkGate.wait()
-                    let fresh = await RequestAttribution.withApp(result.app.id) {
-                        await ChangelogService.load(
-                            recipe, version: targetVersion, feedPage: feedPage)
+                    let fresh = await Self.prewarmNetworkGate.withPermitUnlessCancelled {
+                        await RequestAttribution.withApp(result.app.id) {
+                            await ChangelogService.load(
+                                recipe, version: targetVersion, feedPage: feedPage)
+                        }
                     }
-                    await Self.prewarmNetworkGate.signal()
                     if let fresh {
                         changelog = fresh
                         fetched = true

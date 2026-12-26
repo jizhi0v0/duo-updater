@@ -37,27 +37,35 @@ extension FxScanner {
         var roots = Set<String>()
         var matches: [FxInstall] = []
         for folder in folders where folder.hasPrefix("/") {
-            let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath()
-            guard roots.insert(root.path).inserted, Self.allowsIdentityScan(root.path),
+            let selected = URL(fileURLWithPath: folder, isDirectory: true)
+            let root = selected.resolvingSymlinksInPath()
+            guard Self.allowsIdentityScan(selected.path), Self.allowsIdentityScan(root.path),
+                  roots.insert(root.path).inserted,
                   let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [],
                       options: [.skipsSubdirectoryDescendants]) else { continue }
-            let children = files.prefix(4096).compactMap { $0 as? URL }.sorted { $0.path < $1.path }
-            for url in children {
-                let path = url.path
-                guard url.lastPathComponent != "fx", let file = LocalCLIFile(path),
-                      !seen.contains(file.object), FileManager.default.isExecutableFile(atPath: path),
+            let children = files.prefix(4096).compactMap { ($0 as? URL)?.path }.sorted()
+            for path in children {
+                guard let file = LocalCLIFile(path), !seen.contains(file.object) else { continue }
+                let url = URL(fileURLWithPath: path, isDirectory: false)
+                guard url.lastPathComponent != "fx", url.pathExtension.lowercased() != "app",
+                      FileManager.default.isExecutableFile(atPath: path),
                       checkIdentifier(url), checkSignature(url) == .vercel else { continue }
                 let quarantined = isQuarantined(url)
-                guard LocalCLIFile(path) == file else { continue }
+                let entry = selected.appendingPathComponent(url.lastPathComponent, isDirectory: false)
+                // Directory enumeration can spell /var as /private/var.
+                let executable = root.appendingPathComponent(url.lastPathComponent, isDirectory: false).path
+                guard entry.resolvingSymlinksInPath().path == executable, LocalCLIFile(entry.path) == file else { continue }
                 seen.insert(file.object)
-                matches.append(FxInstall(path: path, origin: .identified, executable: path,
+                matches.append(FxInstall(path: entry.path, origin: .identified, executable: executable,
                                          version: nil, signature: .vercel, quarantined: quarantined))
             }
         }
         return matches.sorted { $0.path < $1.path }
     }
 
-    static func allowsIdentityScan(_ path: String) -> Bool {
+    static func allowsIdentityScan(_ directory: String) -> Bool {
+        // Existing ownership rules match a directory prefix including the slash.
+        let path = directory.hasSuffix("/") ? directory : directory + "/"
         let parts = path.lowercased().split(separator: "/")
         return !parts.contains("caskroom") && !parts.contains("node_modules")
             && !parts.contains("cellar") && !parts.contains(where: { $0.hasSuffix(".app") })

@@ -66,6 +66,27 @@ import Testing
         #expect(CLIIdentification.resolve(artifact: nil, native: nil, association: .fx)?.version == nil)
     }
 
+    @Test func bothSidesOfFolderAliasesRespectOwnership() throws {
+        let box = try FxTests.Sandbox()
+        let bin = try box.write("bin/renamed", "vercel")
+        let inner = try box.write("Demo.app/Contents/renamed", "vercel")
+        for file in [bin, inner] {
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        }
+        try box.symlink("Demo.app/Contents/out", to: "../../bin")
+        try box.symlink("in", to: "Demo.app/Contents")
+        try box.symlink("allowed", to: "bin")
+        var probe = FxTests().scanner(box)
+        probe.checkIdentifier = { _ in true }
+        let excluded = [box.path("Demo.app/Contents/out"), box.path("in")]
+        #expect(probe.identifiedCopies(in: excluded, excluding: []).isEmpty)
+        let rows = probe.identifiedCopies(in: excluded + [box.path("allowed"), box.path("bin")], excluding: [])
+        #expect(rows.map(\.path) == [box.path("allowed/renamed")])
+        #expect(rows.first?.executable == bin.resolvingSymlinksInPath().path)
+        #expect(!FxScanner.allowsIdentityScan("/nix/store"))
+        #expect(FxScanner.allowsIdentityScan("/nix/store-backup"))
+    }
+
     @Test func renamedCopyRequiresSignatureAndNeverAcquiresProviderRights() async throws {
         let box = try FxTests.Sandbox()
         let folder = box.root.appending(path: "bin")

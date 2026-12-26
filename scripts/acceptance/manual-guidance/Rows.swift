@@ -788,7 +788,11 @@ func checkRows(_ language: Language, store: Bool) {
                     try require(try await InputMethodHandoff.checkVendorFixture(ime.offer()), "Wave or signer gate")
                 }
                 await check("doubao-backup-refusal") {
-                    try await ime.checkBackup(AppListModel(prefs: Preferences(defaults: defaults)))
+                    try await ime.checkBackup(Preferences(defaults: defaults))
+                }
+                await check("doubao-quit-and-reopen") {
+                    try require(try await InputMethodHandoff.Request.checkRouteFixture(ime.offer()),
+                                "Expected quit before exchange and recovery on success and cancellation")
                 }
                 await check("doubao-cancelled-recovery") {
                     try require(try await InputMethodHandoff.Request.checkRecoveryFixture(ime.offer()),

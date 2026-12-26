@@ -7,6 +7,12 @@ extension InputMethodHandoff {
         processRefusal(for: app, processes: snapshot, beforeExchange: true) == nil
     }
 
+    static func fixturePayload() -> [String: Any] {
+        ["CFBundleIdentifier": "com.bytedance.inputmethod.doubaoime", "CFBundleExecutable": "DoubaoIme",
+         "CHANNEL_NAME": "release", "CFBundleVersion": "1", "CFBundleShortVersionString": "1.2.1",
+         "Wave Build Version Number": "1020102"]
+    }
+
     @MainActor public static func checkVendorFixture(_ result: UpdateResult) async throws -> Bool {
         var info: [String: Any] = ["CFBundleIdentifier": "com.bytedance.inputmethod.doubaoime",
                                    "CFBundleExecutable": "DoubaoIme", "CHANNEL_NAME": "release",
@@ -15,8 +21,7 @@ extension InputMethodHandoff {
         let team = "96L78H6LMH"
         guard matchesInstalledCopy(result.app, info: info, team: team),
               !matchesInstalledCopy(result.app, info: info, team: "OTHER") else { return false }
-        info["CFBundleShortVersionString"] = "1.2.1"
-        info["Wave Build Version Number"] = "1020102"
+        info = fixturePayload()
         guard !matchesInstalledCopy(result.app, info: info, team: team) else { return false }
         try checkPayload(info, for: result)
         for (key, value) in [("Wave Build Version Number", "1020103"), ("CHANNEL_NAME", "beta"),
@@ -75,6 +80,77 @@ extension InputMethodHandoff.Request {
                 }.value
                 guard recovered else { return false }
             }
+        }
+        return true
+    }
+}
+
+// The only terminate/launch implementation available to the exported request.
+// The PID confirms that the probe is live. All mutations are in memory.
+@MainActor private final class ProbeApplication {
+    let processIdentifier: pid_t
+    let bundleIdentifier: String?
+    let bundleURL: URL
+    let executableURL: URL?
+    let held = false
+    var isTerminated = false
+    var installedHash = "old"
+    var events: [String] = []
+    var process: NestedAppGuard.RunningProcess {
+        .init(pid: processIdentifier, parentPID: 1, executablePath: executableURL?.path,
+              isRegularApp: false, startedAt: Date(), userID: geteuid())
+    }
+
+    init?(_ pid: pid_t, app: InstalledApp) {
+        guard pid == getpid(), NSRunningApplication(processIdentifier: pid) != nil else { return nil }
+        processIdentifier = pid
+        bundleIdentifier = app.bundleID
+        bundleURL = app.path
+        executableURL = app.path.appendingPathComponent("Contents/MacOS/DoubaoIme")
+    }
+
+    func terminate() -> Bool {
+        events.append("quit")
+        isTerminated = true
+        return true
+    }
+
+    func launch(_ path: URL, activates: Bool) -> Bool {
+        guard path == bundleURL, !activates, isTerminated else { return false }
+        events.append("reopen")
+        isTerminated = false
+        return true
+    }
+}
+
+extension InputMethodHandoff.Request {
+    public static func checkRouteFixture(_ result: UpdateResult) async throws -> Bool {
+        guard let pin = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: Bundle.main.bundleURL)
+        else { return false }
+        for cancel in [false, true] {
+            guard let plan = Self(for: result, observed: [getpid()], permits: { true }),
+                  let process = plan.original else { return false }
+            let passed = try await Task { @MainActor in
+                do {
+                    let outcome = try await InstallCoordinator.handoffRoute(result, inputMethodRequest: plan) {
+                        try await InputMethodHandoff.beforeSwap(result, pin: pin)
+                        if cancel {
+                            process.events.append("cancel")
+                            withUnsafeCurrentTask { $0?.cancel() }
+                            throw CancellationError()
+                        }
+                        process.events.append("swap")
+                        process.installedHash = pin
+                        return .init(bytesDownloaded: 0, finalHost: nil, stagedPackageURL: nil, applied: true)
+                    }
+                    guard !cancel, outcome.applied, outcome.appNotRestored == nil else { return false }
+                } catch is CancellationError {
+                    guard cancel, Task.isCancelled else { return false }
+                }
+                return !plan.needsManualRecovery && !process.isTerminated
+                    && process.events == ["quit", cancel ? "cancel" : "swap", "reopen"]
+            }.value
+            guard passed else { return false }
         }
         return true
     }

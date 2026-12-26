@@ -40,6 +40,7 @@
     "doubao-exchange-processes",
     "doubao-wave-and-signer",
     "doubao-backup-refusal",
+    "doubao-quit-and-reopen",
     "doubao-cancelled-recovery",
     "store-handoff-en",
     "store-handoff-zh",

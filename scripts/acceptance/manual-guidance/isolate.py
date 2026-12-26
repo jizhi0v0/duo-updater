@@ -77,17 +77,24 @@ stage = "stages.enter(.backingUp)"
 if preparation.count(stage) != 2:
     raise ValueError("Expected both backup branches")
 preparation = preparation.replace(stage, "try beforeBackup()\n                " + stage)
-# The input method fixture injects the backup result, never reading a real
-# input method or user dictionary. Leave the production decision and UI intact.
+# Inject only the copy result. Let backupCurrent publish its real warning
+# before the install decision clears it. No transfers from a synthetic copy.
+replace(model, "route: InstallCoordinator.Route, transferNow: Bool = true",
+        """route: InstallCoordinator.Route, transferNow: Bool = true,
+        fixtureOutcome: InstallCoordinator.BackupOutcome? = nil""")
+replace(model, "let outcome = await InstallCoordinator.backUp(result.app, route: route)",
+        """let outcome: InstallCoordinator.BackupOutcome
+        if let fixtureOutcome {
+            outcome = fixtureOutcome
+        } else {
+            outcome = await InstallCoordinator.backUp(result.app, route: route)
+        }""")
 backup = "let backup = await backupCurrent(result, route: backupRoute)"
 if preparation.count(backup) != 1:
     raise ValueError("Missing backup observation point")
-preparation = preparation.replace(backup, """let backup: InstallCoordinator.BackupOutcome
-                if let imeFixture {
-                    backup = imeFixture.outcome
-                } else {
-                    backup = await backupCurrent(result, route: backupRoute)
-                }""")
+preparation = preparation.replace(backup, """let backup = await backupCurrent(
+                    result, route: backupRoute, transferNow: imeFixture == nil, fixtureOutcome: imeFixture?.outcome)
+                afterBackup(installNotes[id])""")
 # Record the handoff after process and staging checks, before backup or download.
 # This target must never apply an update or claim it installed anything.
 anchor = "        let backupRoute = InstallCoordinator.route("
@@ -110,6 +117,7 @@ extension AppListModel {
                                   imeFixture: (request: InputMethodHandoff.Request,
                                                outcome: InstallCoordinator.BackupOutcome)? = nil,
                                   beforeBackup: () throws -> Void = {},
+                                  afterBackup: (String?) -> Void = { _ in },
                                   inspect: (InstallStage?) throws -> Void) async throws -> InstallAttemptOutcome {
         let id = result.id
         let inputMethodRequest = imeFixture?.request
@@ -194,3 +202,61 @@ replace(model, """        let toolbox = await Task.detached(priority: .userIniti
         let resolved = GitHubTokenForRecheck(token: nil, generation: 0)""")
 replace(model, "        let sources = await makeSources(token: githubToken)",
         "        let sources: [any UpdateSource] = [NestedFeed()]")
+
+# Exercise the coordinator's production success/error paths with a local route.
+# Stop the vendor path immediately before the first filesystem operation.
+install = host.parent.parent / "Install"
+transition = (install / "InputMethodTransition.swift").resolve()
+coordinator = (install / "InstallCoordinator.swift").read_text()
+start = coordinator.index("                    let request = route == .vendor && !AutomaticInstall.active")
+end = coordinator.index("\n                }", start)
+route = coordinator[start:end]
+first = route.index("try await performRoute(")
+last = route.index("\n                        }", first)
+route = route[:first] + "try await performRoute()" + route[last:]
+vendor = (install / "VendorInstaller.swift").read_text()
+first = vendor.index("        let handoff = InputMethodHandoff.request")
+last = vendor.index("        do {\n            _ = try await InstallCommit.run", first)
+beforeSwap = vendor[first:last].replace("SignatureVerifier.infoPlist(of: newApp)", "fixturePayload()")
+
+# Only the exported Request sees a synthetic process. Its identity, preflight
+# snapshot, on-disk hash and launch are all confined to the test double.
+replace(transition, "private let original: NSRunningApplication?", "private let original: ProbeApplication?")
+replace(transition, "NSRunningApplication(processIdentifier: observed[0])",
+        "ProbeApplication(observed[0], app: result.app)")
+replace(transition, "await OpenConfirmationHold.isHeld([original])", "original.held")
+text = transition.read_text()
+first = text.index("            let (main, old) = try await offCooperativePool")
+last = text.index("            try Task.checkCancellation()", first)
+replace(transition, text[first:last], """            let old = original.installedHash
+            let main = mainProcess(for: result, processes: [original.process])
+""")
+replace(transition, "let verified = try? await offCooperativePool {",
+        """let verified: String?
+                if let original {
+                    verified = original.installedHash
+                } else {
+                    verified = try? await offCooperativePool {""")
+replace(transition, "                guard verified == expected", "                }\n                guard verified == expected")
+replace(transition, "guard AppRestarter.runningInstances(of: app).isEmpty",
+        "guard original?.isTerminated ?? AppRestarter.runningInstances(of: app).isEmpty")
+replace(transition, "await AppRestarter.launchApp(app.path, activates: false)",
+        "original?.launch(app.path, activates: false) ?? false")
+with transition.open("a") as stream:
+    stream.write("""
+extension InstallCoordinator {
+    static func handoffRoute(_ result: UpdateResult, inputMethodRequest: InputMethodHandoff.Request,
+                                       performRoute: @MainActor @Sendable () async throws -> Outcome) async throws -> Outcome {
+        let route = Route.vendor
+""" + route + """
+    }
+}
+extension InputMethodHandoff {
+    static func beforeSwap(_ result: UpdateResult, pin: String) async throws {
+        let target = result.app.path
+        let newApp = Bundle.main.bundleURL
+        let stagedCheck: InPlaceSwap.StagedCopyRequirement? = .init(text: "unused", pinnedCdhash: pin)
+""" + beforeSwap + """
+    }
+}
+""")

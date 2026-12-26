@@ -82,24 +82,33 @@ struct InputMethodProbe {
                     "Settings did not prevent the main quit")
     }
 
-    func checkBackup(_ model: AppListModel) async throws {
+    func checkBackup(_ prefs: Preferences) async throws {
         let result = offer()
         guard let request = InputMethodHandoff.Request(for: result, observed: [], permits: { false })
         else { throw Failure("Missing backup request") }
+        let root = DuoStateDirectory.base.appendingPathComponent("DuoUpdater/Backups")
+        try require(BackupStore.outboxRoot.path == root.path
+                    && BackupStore.rollbackPointsRoot.deletingLastPathComponent().path == root.path
+                    && BackupStore.pendingBackupsRoot.deletingLastPathComponent().path == root.path,
+                    "Backup settlement outside the isolated state directory")
         let outcomes: [(InstallCoordinator.BackupOutcome, Bool)] = [
             (.saved, true), (.savedWithoutRuntimeState(omitted: 1), true),
             (.skippedForEarlierInstall(.interrupted), true), (.savedWithoutUserData(missing: 1), false),
             (.failed, false), (.insufficientSpace, false),
         ]
         for (backup, proceed) in outcomes {
+            let model = AppListModel(prefs: prefs)
+            var warning: String?
             var entered = false
             var continued = false
             let attempt = try await model.prepareProtectionFixture(
                 result, once: true, imeFixture: (request, backup),
-                beforeBackup: { entered = true }, inspect: { _ in continued = true })
+                beforeBackup: { entered = true }, afterBackup: { warning = $0 },
+                inspect: { _ in continued = true })
             try require(entered && continued == proceed && attempt == (proceed ? .installed : .notInstalled),
                         "Unexpected outcome for input method backup")
             if !proceed {
+                try require(warning?.isEmpty == false, "No backup warning was produced before refusal")
                 try require(model.installErrors[result.id]?.contains("could not be fully backed up") == true
                             && model.installNotes[result.id] == nil,
                             "The row failed to explain why installation stopped")

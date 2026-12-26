@@ -791,6 +791,27 @@ class Coverage(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "removes"):
                 self.plan()
 
+    def test_unchanged_mapping_reads_are_local_to_one_plan_and_repository(self):
+        self.write(PICKER, "changed picker")
+        head = gate.Tree(self.root, self.commit())
+        base = gate.Tree(self.root, self.base)
+        oid = base.blobs[SCAN + "TEST_MAPPING"]
+        with patch.object(head, "git", wraps=head.git) as reads:
+            plan = gate.plan(base, head, [PICKER])
+            self.assertEqual(plan["suites"], {"scan-folders": ["add-folder"]})
+            self.assertNotIn(("cat-file", "blob", oid), [c.args for c in reads.call_args_list])
+
+        # Neither a new comparison nor a separate checkout may borrow a
+        # previous successful read when its own object is unavailable.
+        missing = subprocess.CalledProcessError(128, ["git", "cat-file", "blob", oid])
+        with patch.object(base, "git", side_effect=missing), self.assertRaises(subprocess.CalledProcessError):
+            gate.plan(base, head, [PICKER])
+        with tempfile.TemporaryDirectory() as other:
+            self.git("clone", "-q", "--no-checkout", "--local", ".", other)
+            candidate = gate.Tree(other, head.sha)
+            with patch.object(candidate, "git", side_effect=missing), self.assertRaises(subprocess.CalledProcessError):
+                gate.plan(base, candidate, [PICKER])
+
     def test_driver_required_and_its_changes_trigger_all_cases(self):
         self.write(NEW, "pause")
         self.register()

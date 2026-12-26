@@ -72,7 +72,11 @@ def main():
         trace = json.loads(result)
         if trace["digest"] != build["sha256"]:
             raise ValueError("Trace was not collected from the selected executable")
-        (folder / f"fixture-{abi}.json").write_bytes(result)
+        # Independent schema 2 responses are replayed at the same SSH boundary.
+        samples = Path("LinuxCLI/tests/fixtures/v2")
+        trace["packageChecks"] = {"apt": (samples / "updates.ndjson").read_text(),
+                                  "dnf5": (samples / "dnf5.ndjson").read_text()}
+        (folder / f"fixture-{abi}.json").write_text(json.dumps(trace))
 
 
 if __name__ == "__main__":

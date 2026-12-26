@@ -85,12 +85,13 @@ private enum ObservationAcceptance {
         let summary = RemoteGroupWarnings(model: model, group: source.group)
         try require(model.visiblePackages.count == 2 && summary.currentReason() == nil)
         try rendered(window, including: [hard, links, 1.formatted(), 2.formatted(), "Graff"],
-                     excluding: [limit, warning, attention])
+                     excluding: [limit, warning, attention], rows: [hard: 1.formatted(), links: 2.formatted()])
         print("CASE links-in-details")
 
         try model.accept(.success(samples.partial), source: source, round: 2)
         try require(model.visiblePackages.count == 2 && summary.currentReason() == limit)
-        try rendered(window, including: [hard, links, limit, warning, attention])
+        try rendered(window, including: [hard, links, limit, warning, attention],
+                     rows: [hard: 1.formatted(), links: 2.formatted()])
         try model.accept(.success(samples.complete), source: source, round: 3)
         try rendered(window, including: [hard, links], excluding: [limit, warning, attention])
         print("CASE partial-host-warning")
@@ -103,16 +104,25 @@ private enum ObservationAcceptance {
     }
 
     private static func rendered(_ window: NSWindow, including expected: Set<String>,
-                                 excluding forbidden: Set<String> = [], line: Int = #line) throws {
+                                 excluding forbidden: Set<String> = [], rows: [String: String] = [:],
+                                 line: Int = #line) throws {
         func attribute(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
             var value: CFTypeRef?
             guard AXUIElementCopyAttributeValue(node, key as CFString, &value) == .success else { return nil }
             return value
         }
         var values = Set<String>()
+        var positions: [String: [CGFloat]] = [:]
         func collect(_ node: AXUIElement) {
             for key in [kAXValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute] {
-                if let value = attribute(node, key) as? String { values.insert(value) }
+                guard let value = attribute(node, key) as? String else { continue }
+                values.insert(value)
+                guard rows[value] != nil || rows.values.contains(value),
+                      let raw = attribute(node, kAXPositionAttribute), CFGetTypeID(raw) == AXValueGetTypeID() else { continue }
+                var point = CGPoint.zero
+                if AXValueGetValue(raw as! AXValue, .cgPoint, &point) {
+                    positions[value, default: []].append(point.y)
+                }
             }
             for child in attribute(node, kAXChildrenAttribute) as? [AXUIElement] ?? [] { collect(child) }
         }
@@ -122,8 +132,14 @@ private enum ObservationAcceptance {
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
             window.displayIfNeeded()
             values.removeAll()
+            positions.removeAll()
             collect(AXUIElementCreateApplication(getpid()))
-            let matches = values.isSuperset(of: expected) && values.isDisjoint(with: forbidden)
+            let aligned = rows.allSatisfy { label, count in
+                positions[label, default: []].contains { y in
+                    positions[count, default: []].contains { abs($0 - y) < 4 }
+                }
+            }
+            let matches = aligned && values.isSuperset(of: expected) && values.isDisjoint(with: forbidden)
             if matches && seen { return }
             seen = matches
         } while Date() < end

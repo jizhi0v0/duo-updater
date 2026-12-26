@@ -45,6 +45,9 @@ def verify(run, home, entry, raw, snapshot):
     assert all(r["observation"] == "matched" and r["artifactID"] == artifact for r in initial)
     tracked = dict(objects=[original], entries=[r["entryToken"] for r in initial],
                    priorRoot=header["coverage"]["rootToken"])
+    unanchored = dict(objects=tracked["objects"], entries=tracked["entries"])
+    first, present = observe(**unanchored)
+    assert first["coverage"]["state"] == "complete" and present == initial
     assert {token("userBin", x) for x in (b"alias", b"renamed")} == set(tracked["entries"])
     _, isolated = observe(scopeSalt="f" * 64)
     assert all(r["objectToken"] != original and r["entryToken"] not in tracked["entries"] for r in isolated)
@@ -74,6 +77,9 @@ def verify(run, home, entry, raw, snapshot):
     (directory / "alias").unlink()
     _, rows = observe(**tracked)
     assert dict(objectToken=original, observation="missing") in rows
+    header, rows = observe(**unanchored)
+    assert header["coverage"]["state"] == "partial" and "unavailable" in header["coverage"]["reasons"]
+    assert rows and all(r["observation"] == "matched" for r in rows)
     header, rows = observe(**dict(tracked, priorRoot="1" * 64))
     assert header["coverage"]["state"] == "partial" and "rootChanged" in header["coverage"]["reasons"]
     assert not any(r["observation"] == "missing" for r in rows)

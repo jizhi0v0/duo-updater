@@ -387,6 +387,14 @@ fn scan(home: &Path, request: &Request, index: &Index, budget: u64) -> Observed<
             report.rows.push(row);
         }
     }
+    // A first lookup can find a target, but absence needs the previous
+    // directory's identity even when this listing is otherwise complete.
+    if request.root.is_none()
+        && report.issues.is_empty()
+        && (!absent_objects.is_empty() || !absent_entries.is_empty())
+    {
+        report.issues.insert(Issue::Unavailable);
+    }
     if report.issues.is_empty() {
         for object in absent_objects {
             report

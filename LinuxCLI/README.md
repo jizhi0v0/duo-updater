@@ -223,9 +223,11 @@ It reports coverage of the direct children of `$HOME/.local/bin`, with a
 salted root token, state and reasons. Missing or inaccessible roots and
 unstable listings cannot prove absence. If the root identity changes, the
 new listing can supply positive matches only. A partial scan can retain
-independently verified matches. Only a complete response explicitly
-accounting for the requested objects and entries can confirm absence.
-Schema 3 never supplies such evidence.
+independently verified matches. An initial request without `priorRoot`
+can find a target. If any target is absent, that request returns partial
+coverage without missing rows. Confirming absence requires a matching
+`priorRoot` and a complete response explicitly accounting for the requested
+objects and entries. Schema 3 never supplies such evidence.
 
 Rows describe entries, so several rows can name one object. The first
 direct name is marked regular, other direct names are hard links. This

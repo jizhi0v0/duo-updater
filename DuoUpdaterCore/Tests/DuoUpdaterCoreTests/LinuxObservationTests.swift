@@ -83,6 +83,34 @@ import Testing
         }
     }
 
+    @Test func liveEntriesAndUnreportedExecutablesShareOneLimit() throws {
+        let index = try catalog()
+        defer { try? index.input.close() }
+        let artifact = try #require(index.releases.values.first)
+        let direct = ["objectToken": object, "entryToken": entry, "observation": "matched",
+                      "linkKind": "regular", "artifactID": artifact.artifactID]
+        let alias = direct.merging(["entryToken": other, "linkKind": "hardLink"]) { $1 }
+        let full = try response(index, [direct, alias], edits: ["unmatched": 4094])
+        #expect(full.packages.count == 1)
+        #expect(throws: RemoteLinuxError.self) {
+            try response(index, [direct, alias], edits: ["unmatched": 4095])
+        }
+
+        var target = request
+        target.entries = [entry]
+        var tracked = ["objectToken": object, "entryToken": entry, "observation": "changed", "linkKind": "regular"]
+        let included = try response(index, [tracked], context: target, edits: ["unmatched": 4096])
+        #expect(included.observationCoverage?.state == .complete)
+        for kind in ["hardLink", "symlink"] {
+            tracked["linkKind"] = kind
+            let visible = try response(index, [tracked], context: target, edits: ["unmatched": 4095])
+            #expect(visible.packages.isEmpty)
+            #expect(throws: RemoteLinuxError.self) {
+                try response(index, [tracked], context: target, edits: ["unmatched": 4096])
+            }
+        }
+    }
+
     @Test func completenessRequiresTargetedProofForBothObjectAndEntries() throws {
         let index = try catalog()
         defer { try? index.input.close() }
@@ -114,6 +142,10 @@ import Testing
         #expect(throws: RemoteLinuxError.self) { try response(index, [link], context: target) }
         target.priorRoot = other
         #expect(throws: RemoteLinuxError.self) { try response(index, [absent, gone], context: target) }
+        target.priorRoot = nil
+        #expect(throws: RemoteLinuxError.self) { try response(index, [absent, gone], context: target) }
+        let present = try response(index, [changed], context: target, edits: ["unmatched": 1])
+        #expect(present.observationCoverage?.state == .complete)
     }
 
     @Test func rejectsStaleMislabeledOrTruncatedObservations() throws {

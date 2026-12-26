@@ -9,27 +9,34 @@ public struct LinuxTrace: Decodable, Sendable {
     let initial: String
     let partial: String
     let links: String
+    let copies: String
     let replaced: String
     let denied: String
     let missing: String
+    let changedRoot: String
+    let unanchored: String
+    let homeChecks: [String]
+    let packageChecks: [String: String]
+
+    public enum Scenario: Sendable { case legacy, initial, partial, copies, systemChecks }
 
     private struct Replay: Sendable {
         let trace: LinuxTrace
         let catalog: Data
-        let legacy: Bool
+        let scenario: Scenario
         var managed: String?
-        var partial = false
+        var legacy: Bool { scenario == .legacy }
     }
     @TaskLocal private static var replay: Replay?
 
-    public static func withCommand(_ manifest: LinuxCLIManifest, legacy: Bool, partial: Bool,
+    public static func withCommand(_ manifest: LinuxCLIManifest, scenario: Scenario,
                                    run: @Sendable (RemoteLinuxClient, URL) async -> Int32) async throws -> Int32 {
         let directory = manifest.directory
         let trace = try JSONDecoder().decode(Self.self, from: Data(contentsOf: directory.appending(path: "fixture-aarch64.json")))
         guard let build = manifest.builds.first(where: { $0.abi == "aarch64" }), build.sha256 == trace.digest
         else { throw RemoteLinuxError.invalidResponse }
         let catalog = try Data(contentsOf: directory.appending(path: "fingerprints-r4.json"))
-        let fixture = Replay(trace: trace, catalog: catalog, legacy: legacy, managed: build.sha256, partial: partial)
+        let fixture = Replay(trace: trace, catalog: catalog, scenario: scenario, managed: build.sha256)
         let client = RemoteLinuxClient(destination: try .init(host: "fixture.invalid"))
         return await $replay.withValue(fixture) { await run(client, directory.appending(path: "manifest.json")) }
     }
@@ -64,7 +71,24 @@ public struct LinuxTrace: Decodable, Sendable {
                 var handshake = try JSONSerialization.jsonObject(with: data) as! [String: Any]
                 handshake.removeValue(forKey: "fingerprintObservations")
                 data = try JSONSerialization.data(withJSONObject: handshake)
+            } else if replay.scenario == .systemChecks {
+                // The offline Debian images advertise APT. Add a second schema 2 backend.
+                guard var handshake = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      var directory = handshake["directory"] as? [String: Any],
+                      var sources = directory["sources"] as? [[String: Any]] else { throw invalid }
+                sources.append(["id": "dnf5", "group": "DNF", "operations": ["list": [2], "check": [2]]])
+                directory["sources"] = sources
+                handshake["directory"] = directory
+                data = try JSONSerialization.data(withJSONObject: handshake)
             }
+        } else if replay.scenario == .systemChecks {
+            guard inputFile == nil, args.contains("-n"), let onOutputChunk,
+                  let id = ["apt", "dnf5"].first(where: { id in
+                      let check = "exec '/fixture/duo' check --source '\(id)' --json --schema 2"
+                      return command == "/bin/sh -c '" + check.replacingOccurrences(of: "'", with: "'\\''") + "'"
+                  }), let reply = replay.trace.packageChecks[id] else { throw invalid }
+            data = Data(reply.utf8)
+            onOutputChunk(data)
         } else {
             let schema = replay.legacy ? 3 : 4
             guard command.contains("list --source"), command.contains("fingerprints"),
@@ -80,8 +104,14 @@ public struct LinuxTrace: Decodable, Sendable {
                       let scan = info["scanID"] as? String, LinuxCLIManifest.isSHA256(scan),
                       let salt = info["scopeSalt"] as? String, LinuxCLIManifest.isSHA256(salt),
                       info["objects"] as? [String] == [], info["entries"] as? [String] == [] else { throw invalid }
-                let echo = String(format: "%064x", replay.partial ? 11 : 1)
-                let wire = replay.partial ? replay.trace.partial : replay.trace.initial
+                let number: Int, wire: String
+                switch replay.scenario {
+                case .initial: (number, wire) = (1, replay.trace.initial)
+                case .partial: (number, wire) = (11, replay.trace.partial)
+                case .copies: (number, wire) = (12, replay.trace.copies)
+                default: throw invalid
+                }
+                let echo = String(format: "%064x", number)
                 data = Data(wire.replacingOccurrences(of: echo, with: scan).utf8)
             }
         }
@@ -103,7 +133,7 @@ public struct LinuxTrace: Decodable, Sendable {
                   capabilities.supportsObservations else { throw invalid }
             let client = RemoteLinuxClient(destination: try .init(host: "fixture.invalid"))
             for legacy in [true, false] {
-                let replay = Replay(trace: trace, catalog: catalog, legacy: legacy)
+                let replay = Replay(trace: trace, catalog: catalog, scenario: legacy ? .legacy : .initial)
                 let result = try await $replay.withValue(replay) {
                     try await client.query(.list, using: .existing(absolutePath: "/fixture/duo"), sourceID: "fingerprints",
                                            captureWireOutput: true, catalogDirectories: [manifest.directory])
@@ -115,6 +145,28 @@ public struct LinuxTrace: Decodable, Sendable {
                       let publicDigest = tool.fingerprint?.sha256, let wire = result.wireOutput,
                       String(decoding: wire, as: UTF8.self).contains(publicDigest) == legacy else { throw invalid }
             }
+
+            let checks = Replay(trace: trace, catalog: catalog, scenario: .systemChecks)
+            try await $replay.withValue(checks) {
+                let selection = RemoteLinuxClient.Selection.existing(absolutePath: "/fixture/duo")
+                do {
+                    _ = try await client.query(.list, using: selection, sourceID: "fingerprints", catalogDirectories: [])
+                    throw invalid
+                } catch RemoteLinuxError.invalidFingerprintIndex {}
+                for (id, name, version, count) in [("apt", "duo-independent", "1.1-1", 3),
+                                                   ("dnf5", "vim-minimal", "2:9.2.1302-3.fc43", 1)] {
+                    let result = try await client.query(.check, using: selection, sourceID: id,
+                                                        captureWireOutput: true, catalogDirectories: [])
+                    guard result.operation == .check, result.sourceID == id, result.schema == 2,
+                          result.fingerprints == nil, result.observations == nil, result.summary?.complete == true,
+                          result.packages.count == count, result.packages.contains(where: {
+                              $0.name == name && $0.candidateVersion == version && $0.fingerprint == nil
+                          }), let bytes = result.wireOutput, String(decoding: bytes, as: UTF8.self) == trace.packageChecks[id]
+                    else { throw invalid }
+                }
+            }
+            let scans = ["capabilities", "legacy"] + [1, 2, 3, 4, 5, 6, 7, 11, 12].map { "scan-\($0)" }
+            guard Set(scans).isSubset(of: trace.homeChecks) else { throw invalid }
 
             var target = LinuxObservationRequest(scopeSalt: String(repeating: "a", count: 64))
             func parse(_ wire: String, _ number: Int) throws -> LinuxPackageSnapshot {
@@ -149,8 +201,23 @@ public struct LinuxTrace: Decodable, Sendable {
                   denied.observations?.rows.map(\.observation) == [.unreadable],
                   missing.observationCoverage?.state == .complete,
                   missing.observations?.rows.map(\.observation) == [.missing, .missing] else { throw invalid }
+            let changed = try parse(trace.changedRoot, 6)
+            target.priorRoot = nil
+            let unanchored = try parse(trace.unanchored, 7)
+            guard changed.observationCoverage?.reasons == [.rootChanged],
+                  changed.observationCoverage?.rootToken != root,
+                  unanchored.observationCoverage?.reasons == [.unavailable],
+                  unanchored.observationCoverage?.rootToken == changed.observationCoverage?.rootToken else { throw invalid }
+            for result in [changed, unanchored] {
+                guard result.observationCoverage?.state == .partial,
+                      result.packages.map(\.name) == ["Graff"], result.observations?.rows.map(\.observation) == [.matched],
+                      result.observations?.rows.first?.entryToken == target.entryToken("private-fresh") else { throw invalid }
+            }
         }
         print("CASE packaged-linux-observations")
         print("CASE production-client-negotiation")
+        print("CASE replaced-root-positive-only")
+        print("CASE package-checks-without-inventory")
+        print("CASE temporary-home-unchanged")
     }
 }

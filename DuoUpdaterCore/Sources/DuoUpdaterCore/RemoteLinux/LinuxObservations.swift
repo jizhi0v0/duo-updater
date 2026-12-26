@@ -191,8 +191,8 @@ struct LinuxObservations: Sendable {
                 guard tracked, !coverage.reasons.contains(.rootChanged) else { throw invalid }
             }
             if row.observation == .missing {
-                guard coverage.state == .complete, (row.objectToken == nil) != (row.entryToken == nil),
-                      row.linkKind == nil else { throw invalid }
+                guard coverage.state == .complete, request.priorRoot == coverage.rootToken,
+                      (row.objectToken == nil) != (row.entryToken == nil), row.linkKind == nil else { throw invalid }
                 if let id = row.objectToken, !missing.insert(id).inserted { throw invalid }
                 continue
             }
@@ -223,7 +223,10 @@ struct LinuxObservations: Sendable {
                                   candidateVersion: nil, candidateSources: nil,
                                   entryID: Data(id.utf8), fingerprint: release))
         }
-        guard live.count <= 4096, unknown.count <= unmatched, missing.isDisjoint(with: objects.keys),
+        // Each unknown executable needs a direct name. A targeted alias can
+        // appear without that name, which still consumes a directory entry.
+        let unreported = unmatched - unknown.intersection(regular).count
+        guard unknown.count <= unmatched, live.count + unreported <= 4096, missing.isDisjoint(with: objects.keys),
               objects.allSatisfy({ id, row in row.observation != .matched || regular.contains(id) }) else { throw invalid }
         if coverage.state == .complete {
             guard targets.isSubset(of: missing.union(objects.keys)), entries.isSubset(of: seen) else { throw invalid }

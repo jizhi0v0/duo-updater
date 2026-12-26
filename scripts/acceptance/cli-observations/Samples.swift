@@ -148,6 +148,20 @@ public struct ObservationSamples: Sendable {
         try reject { try parse(gone) }
         try reject { try parse([gone[0]], context: target) }
         try reject { try parse(gone, context: target, reasons: ["unreadable"]) }
+        var unanchored = target
+        unanchored.priorRoot = nil
+        try reject { try parse(gone, context: unanchored) }
+        for (scope, observed) in [("userBin", token(11)), ("elsewhere", root)] {
+            let coverage: [String: Any] = ["scope": scope, "state": "complete", "reasons": [], "rootToken": observed]
+            try reject { try parse(gone, context: target, changes: ["coverage": coverage]) }
+        }
+        print("CASE require-matching-absence-scope")
+
+        let aliases = Array(rows.prefix(2))
+        let full = try parse(aliases, changes: ["unmatched": 4094])
+        try require(full.packages.count == 1 && full.observations?.rows.count == 2)
+        try reject { try parse(aliases, changes: ["unmatched": 4095]) }
+        print("CASE combined-entry-limit")
         try reject { try parse(rows, changes: ["scanID": token(15)]) }
         try reject { try parse(rows, changes: ["catalogDigest": token(15)]) }
         try reject { try parse(rows + [rows[0]]) }

@@ -65,6 +65,20 @@ replace(model, "Task { await AppRestarter.launchApp(path, activates: activating)
 # Drive the production preparation and settlement with a local bundle. Stop
 # exactly at the installer boundary, before launching a store or a brew process.
 source = (sources / model).read_text()
+# Keep the user's actual restart preference and eligibility checks. Supply
+# observable PIDs without asking LaunchServices to find a real input method.
+request = source.index("        let inputMethodRequest = InputMethodHandoff.Request(")
+requestBody = source[request:source.index("        defer {", request)]
+# Replay both production recovery branches, recording the notification
+# body instead of delivering a system notification.
+cancel = source[source.index("        defer {", request):source.index("        if defersToSelfUpdater(result)", request)]
+success = source[source.index("                if let name = outcome.appNotRestored {", request):
+                 source.index("                recordEffectiveHost(result, finalHost: outcome.finalHost)", request)]
+notify = "UpdateNotifier.agentsNotRestarted(app: result.app.name, body: note, rowID: id)"
+if cancel.count(notify) != 1 or success.count(notify) != 1:
+    raise ValueError("Missing input method recovery notification")
+cancel = cancel.replace(notify, "capture(note)")
+success = success.replace(notify, "capture(note)")
 begin = source.index("        let backupRoute = InstallCoordinator.route(", source.index("    private func performInstall("))
 end = source.index("        // Cancelled during the copy", begin)
 # Detect even a transient attempt, before either copy can be settled or removed.
@@ -73,6 +87,24 @@ stage = "stages.enter(.backingUp)"
 if preparation.count(stage) != 2:
     raise ValueError("Expected both backup branches")
 preparation = preparation.replace(stage, "try beforeBackup()\n                " + stage)
+# Inject only the copy result. Let backupCurrent publish its real warning
+# before the install decision clears it. No transfers from a synthetic copy.
+replace(model, "route: InstallCoordinator.Route, transferNow: Bool = true",
+        """route: InstallCoordinator.Route, transferNow: Bool = true,
+        fixtureOutcome: InstallCoordinator.BackupOutcome? = nil""")
+replace(model, "let outcome = await InstallCoordinator.backUp(result.app, route: route)",
+        """let outcome: InstallCoordinator.BackupOutcome
+        if let fixtureOutcome {
+            outcome = fixtureOutcome
+        } else {
+            outcome = await InstallCoordinator.backUp(result.app, route: route)
+        }""")
+backup = "let backup = await backupCurrent(result, route: backupRoute)"
+if preparation.count(backup) != 1:
+    raise ValueError("Missing backup observation point")
+preparation = preparation.replace(backup, """let backup = await backupCurrent(
+                    result, route: backupRoute, transferNow: imeFixture == nil, fixtureOutcome: imeFixture?.outcome)
+                afterBackup(installNotes[id])""")
 # Record the handoff after process and staging checks, before backup or download.
 # This target must never apply an update or claim it installed anything.
 anchor = "        let backupRoute = InstallCoordinator.route("
@@ -85,10 +117,31 @@ replace(model, anchor, """        if NestedProbe.stopBeforeDownload(result) {
 with (sources / model).open("a") as stream:
     stream.write("""
 extension AppListModel {
+    func prepareHandoffFixture(_ result: UpdateResult, observed preInstallPIDs: [pid_t],
+                               nestedRetry: NestedInstallRetry? = nil) -> InputMethodHandoff.Request? {
+""" + requestBody + """
+        return inputMethodRequest
+    }
+
+    func publishRecoveryFixture(_ result: UpdateResult, request inputMethodRequest: InputMethodHandoff.Request?,
+                                outcome: InstallCoordinator.Outcome, capture: (String) -> Void) {
+        let id = result.id
+        let applied = outcome.applied
+        var needsManualRecovery = false
+""" + cancel + """
+        guard applied else { return }
+""" + success + """
+        _ = needsManualRecovery
+    }
+
     func prepareProtectionFixture(_ result: UpdateResult, once backUpOnce: Bool,
+                                  imeFixture: (request: InputMethodHandoff.Request,
+                                               outcome: InstallCoordinator.BackupOutcome)? = nil,
                                   beforeBackup: () throws -> Void = {},
+                                  afterBackup: (String?) -> Void = { _ in },
                                   inspect: (InstallStage?) throws -> Void) async throws -> InstallAttemptOutcome {
         let id = result.id
+        let inputMethodRequest = imeFixture?.request
         let stages = InstallStageTracker(.checking)
         let journal: InstallJournal.Recording? = nil
         var applied = false
@@ -170,3 +223,43 @@ replace(model, """        let toolbox = await Task.detached(priority: .userIniti
         let resolved = GitHubTokenForRecheck(token: nil, generation: 0)""")
 replace(model, "        let sources = await makeSources(token: githubToken)",
         "        let sources: [any UpdateSource] = [NestedFeed()]")
+
+# Keep perform, swap, preExchangeCheck, Request.quit/restore and the actual
+# signature verifier. Feed only OS observations, a local zip and a private
+# filesystem destination. Never substitute the vendor's ID in a signed file.
+install = (host.parent.parent / "Install").resolve()
+transition = install / "InputMethodTransition.swift"
+policy = install / "InputMethodHandoff.swift"
+vendor = install / "VendorInstaller.swift"
+replace(transition, "private let original: NSRunningApplication?", "private let original: ProbeApplication?")
+replace(transition, "NSRunningApplication(processIdentifier: observed[0])",
+        "ProbeApplication(observed[0], app: result.app)")
+replace(transition, "OpenConfirmationHold.isHeld([original])",
+        """OpenConfirmationHold.isHeld([original], read: { @Sendable _ in
+                    .init(finishedLaunching: true, windows: 0, quarantinePending: false)
+                }, settle: { @Sendable in })""")
+replace(transition, "NestedAppGuard.liveProcesses(includeUninspectable: true)", "ProbeOS.snapshot()")
+replace(transition, "AppRestarter.runningInstances(of: app)", "ProbeOS.instances(of: app)")
+replace(transition, "await AppRestarter.launchApp(app.path, activates: false)",
+        "ProbeOS.launch(app.path, activates: false)")
+for path in ["result.app.path", "app.path"]:
+    replace(transition, f"verifyCodeSignatureCapturingCdhash(appAt: {path})",
+            f"verifyCodeSignatureCapturingCdhash(appAt: ProbeOS.signatureRead({path}))")
+replace(policy, "SignatureVerifier.infoPlist(of: app.path)", "ProbeOS.info(of: app.path)")
+replace(policy, "SignatureVerifier.teamIdentifier(at: app.path)", "ProbeOS.team(at: app.path)")
+replace(vendor, "InputMethodHandoff.checkPayload(SignatureVerifier.infoPlist(of: newApp)",
+        "InputMethodHandoff.checkPayload(ProbeOS.info(of: newApp)")
+replace(vendor, "        // Bytes this app's OWN updater has already fetched for exactly this release.",
+        """        if result.app.path.path == ProbeOS.logicalPath {
+            return try ProbeOS.download(downloadURL)
+        }
+        // Bytes this app's OWN updater has already fetched for exactly this release.""")
+replace(vendor, "let installed = result.app.path", "let installed = ProbeOS.physical(result.app.path)")
+replace(vendor, "installedApp: result.app.path,\n            trust: trust",
+        "installedApp: ProbeOS.physical(result.app.path),\n            trust: trust")
+replace(vendor, "let installedApp = result.app.path, finalTrust = trust",
+        "let installedApp = ProbeOS.physical(result.app.path), finalTrust = trust")
+replace(vendor, "let target = result.app.path", "let target = try ProbeOS.destination(result.app.path)")
+replace(install / "DiskSpaceGuard.swift", "let path = app.path", "let path = ProbeOS.physical(app.path)")
+replace(install / "NestedAppGuard.swift", "launchAgents: launchAgents(inBundle: path)",
+        "launchAgents: launchAgents(inBundle: ProbeOS.physical(URL(fileURLWithPath: path)).path)")

@@ -26,8 +26,41 @@ ditto CLI "$root/CLI"
 ditto "$suite" "$root/$suite"
 python3 "$suite/isolate.py" "$work/Sources"
 cat "$suite/ModelInputs.swift" >> "$work/Sources/AppListModel.swift"
+# Exercise internal handoff checks and seed the post-quit state without
+# terminating an input method or touching the user's real application.
+cat "$suite/InputMethodCore.swift" >> "$root/DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodTransition.swift"
 # Only the exported Core exposes the synthetic CLI fixture to the app.
 cat "$suite/ChangelogDeadline.swift" >> "$root/DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/ChangelogService.swift"
+# Small, offline, distinct Developer ID signatures. These private test apps
+# never run. The nested archive follows the vendor's packaging convention.
+identity=$(security find-identity -v -p codesigning | awk -v team="($DUO_TEAM_ID)" '$0 ~ /Developer ID Application/ && index($0, team) { print $2; exit }')
+test -n "$identity"
+printf 'int main(void) { return 1; }\n' | xcrun clang -arch arm64 -mmacosx-version-min=15.0 -x c - -o "$root/inert"
+fixture() {
+    local folder="$root/$1.app" version="$2" wave="$3" archive="$4"
+    mkdir -p "$folder/Contents/MacOS"
+    cp "$root/inert" "$folder/Contents/MacOS/DoubaoIme"
+    cat > "$folder/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.duoupdater.acceptance.ime-fixture</string>
+<key>CFBundleExecutable</key><string>DoubaoIme</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CHANNEL_NAME</key><string>release</string>
+<key>Wave Build Version Number</key><string>$wave</string>
+</dict></plist>
+PLIST
+    codesign --force --options runtime --timestamp=none --sign "$identity" "$folder"
+    codesign --verify --strict "$folder"
+    ditto -c -k --keepParent "$folder" "$archive"
+}
+mkdir -p "$root/Installer.app/Contents/Resources"
+fixture Original 1.0.2 1000207 "$work/Original.zip"
+fixture DoubaoIme 1.2.1 1020102 "$root/Installer.app/Contents/Resources/DoubaoIme.zip"
+fixture Installer 1.2.1 1020102 "$work/Installer.zip"
+
 touch "$work/GalleryProduct.txt"
 cat >> "$work/project.yml" <<'YAML'
 
@@ -41,7 +74,12 @@ cat >> "$work/project.yml" <<'YAML'
       - ../scripts/acceptance/manual-guidance/Rambox.swift
       - ../scripts/acceptance/manual-guidance/Rows.swift
       - ../scripts/acceptance/manual-guidance/NestedRetry.swift
+      - ../scripts/acceptance/manual-guidance/InputMethod.swift
       - path: Resources/Localizable.xcstrings
+        buildPhase: resources
+      - path: Original.zip
+        buildPhase: resources
+      - path: Installer.zip
         buildPhase: resources
       - path: GalleryProduct.txt
         buildPhase: resources

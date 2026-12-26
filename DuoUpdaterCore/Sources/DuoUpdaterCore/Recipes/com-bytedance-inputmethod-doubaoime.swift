@@ -138,5 +138,13 @@ enum com_bytedance_inputmethod_doubaoime {
             mode: .json,
             stripTags: false,
             maxEntries: 20),
+        ],
+        oneClickGates: [
+            // 1.2.1 refuses to run from the per-user Input Methods folder.
+            // The installer puts the bundle at this exact system path.
+            OneClickGate(
+                bundleID: "com.bytedance.inputmethod.doubaoime",
+                requirement: .installedAt(path: "/Library/Input Methods/DoubaoIme.app"),
+                reason: "Doubao Input Method requires its official installation location. Use the vendor installer."),
         ])
 }

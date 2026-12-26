@@ -776,6 +776,63 @@ func checkRows(_ language: Language, store: Bool) {
                     try require(await ChangelogService.checkDeadline(), "Changelog deadline or retry failed")
                 }
                 await check("source-section-refresh") { try await model.checkSourceSections() }
+                let ime = InputMethodProbe()
+                await check("doubao-install-location") {
+                    try ime.checkRows(AppListModel(prefs: Preferences(defaults: defaults)))
+                }
+                await check("doubao-quit-authority") {
+                    try ime.checkAuthority(AppListModel(prefs: Preferences(defaults: defaults)))
+                }
+                await check("doubao-exchange-processes") { try ime.checkExchange() }
+                await check("doubao-wave-and-signer") {
+                    try require(try await InputMethodHandoff.checkVendorFixture(ime.offer()), "Wave or signer gate")
+                }
+                await check("doubao-backup-refusal") {
+                    try await ime.checkBackup(Preferences(defaults: defaults))
+                }
+                func route(_ scenario: InputMethodHandoff.ProbeCase) async throws {
+                    try require(try await InputMethodHandoff.Request.checkRouteFixture(ime.offer(), scenario),
+                                "Unexpected signed exchange or process events for \(scenario)")
+                }
+                await check("doubao-quit-and-reopen") {
+                    try await route(.running)
+                    try await route(.cancellation)
+                }
+                await check("doubao-signature-and-process-races") {
+                    try await route(.damagedBeforeQuit)
+                    try await route(.changedBeforeQuit)
+                    try await route(.damagedAfterQuit)
+                }
+                await check("doubao-final-exchange-guard") {
+                    try await route(.relaunched)
+                    try await route(.settings)
+                    try await route(.writer)
+                }
+                await check("doubao-stopped-update") {
+                    try await route(.stopped)
+                    try await route(.startedWhileStaged)
+                }
+                await check("doubao-cli-without-request") { try await route(.cli) }
+                await check("doubao-cancelled-recovery") {
+                    try require(try await InputMethodHandoff.Request.checkRecoveryFixture(ime.offer()),
+                                "Cancelled recovery lost its signature check or selected the wrong build")
+                }
+            } else if language == .zh {
+                await check("doubao-guidance-zh") {
+                    let ime = InputMethodProbe()
+                    let result = ime.offer()
+                    try await ime.checkBackup(Preferences(defaults: defaults), expected: "无法完整备份输入法，更新已停止。")
+                    for applied in [false, true] {
+                        let model = AppListModel(prefs: Preferences(defaults: defaults))
+                        guard let (request, outcome) = await InputMethodHandoff.Request.failedRecovery(result, applied: applied)
+                        else { throw Failure("Missing recovery failure") }
+                        var notices: [String] = []
+                        model.publishRecoveryFixture(result, request: request, outcome: outcome) { notices.append($0) }
+                        let expected = "无法恢复输入法。请在“键盘”设置中检查该输入法。"
+                        try require(model.installNotes[result.id] == expected && notices == [expected],
+                                    "Missing Chinese input method recovery guidance")
+                    }
+                }
             }
             model.prefs.vendorInstallPolicy = .deferWhenRunning
             await check("manual-guidance-model-\(language.rawValue)") {

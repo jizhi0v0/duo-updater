@@ -1,0 +1,112 @@
+import AppKit
+
+extension InputMethodHandoff {
+    // Only an interactive update with the user's relaunch permission may
+    // initiate a quit here. Automatic installs own their own quit and reopen.
+    @TaskLocal static var request: Request?
+    static var enabled: Bool { request != nil }
+
+    @MainActor public final class Request {
+        private let original: NSRunningApplication?
+        private let permits: @MainActor @Sendable () -> Bool
+        public private(set) var needsManualRecovery = false
+        nonisolated let mayQuit: Bool
+        private var recoveryHashes: (old: String, new: String)?
+
+        public init?(for result: UpdateResult, observed: [pid_t],
+                     permits: @escaping @MainActor @Sendable () -> Bool) {
+            guard !AutomaticInstall.active, supports(result) else { return nil }
+            // Even a stopped input method can start during the download. Keep
+            // the final guard armed without granting permission to quit it.
+            original = observed.count == 1 && permits()
+                ? NSRunningApplication(processIdentifier: observed[0]) : nil
+            mayQuit = original != nil
+            self.permits = permits
+        }
+
+        func quit(_ result: UpdateResult, pinnedCdhash: String?) async throws {
+            let refusal = AppMustQuitBeforeUpdate(appName: result.app.name)
+            guard let original, !original.isTerminated else { return }
+            guard original.bundleIdentifier == result.app.bundleID,
+                  AppRestarter.matchesBundlePath(original.bundleURL,
+                      target: UpdatePolicy.runtimeBundlePath(result.app.path)) else { throw refusal }
+            guard !(await OpenConfirmationHold.isHeld([original])) else { throw refusal }
+            guard let new = pinnedCdhash else { throw refusal }
+            let (main, old) = try await offCooperativePool {
+                guard let old = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: result.app.path)
+                else { throw refusal }
+                let processes = NestedAppGuard.liveProcesses(includeUninspectable: true)
+                if let error = InputMethodHandoff.refusal(for: result, processes: processes, beforeExchange: false) {
+                    throw error
+                }
+                return (mainProcess(for: result, processes: processes), old)
+            }
+            try Task.checkCancellation()
+            guard !original.isTerminated else { return }
+            guard permits(), let main, main.pid == original.processIdentifier,
+                  original.bundleIdentifier == result.app.bundleID,
+                  original.executableURL?.resolvingSymlinksInPath().path == main.executablePath,
+                  original.terminate() else { throw refusal }
+            // Wait through cancellation so the caller knows who must reopen it.
+            let exited = await Task {
+                for _ in 0..<150 {
+                    if original.isTerminated { return true }
+                    // cancel-ok: bounded wait in an independent task
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                return original.isTerminated
+            }.value
+            recoveryHashes = (old, new)
+            try Task.checkCancellation()
+            guard exited else { throw refusal }
+        }
+
+        // Run after the apply permit is released, including on cancellation.
+        // Never launch a path rejected by the exchange without revalidating it.
+        func restore(_ app: InstalledApp, applied: Bool) async {
+            guard let hashes = recoveryHashes else { return }
+            recoveryHashes = nil
+            let expected = applied ? hashes.new : hashes.old
+            needsManualRecovery = await Task {
+                // A quit can finish after the initial wait. The apply permit
+                // is already available to other installs during this grace period.
+                if let original, !original.isTerminated {
+                    for _ in 0..<90 {
+                        // cancel-ok: independent task with a bounded wait
+                        try? await Task.sleep(for: .seconds(1))
+                        if original.isTerminated { break }
+                    }
+                    guard original.isTerminated else { return true }
+                }
+                let verified = try? await offCooperativePool {
+                    try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: app.path)
+                }
+                guard verified == expected else { return true }
+                guard AppRestarter.runningInstances(of: app).isEmpty else { return false }
+                return !(await AppRestarter.launchApp(app.path, activates: false))
+            }.value
+        }
+    }
+
+    public static func backupPermitsInstall(_ outcome: InstallCoordinator.BackupOutcome) -> Bool {
+        switch outcome {
+        case .saved, .savedWithoutRuntimeState, .skippedForEarlierInstall(.interrupted): true
+        default: false
+        }
+    }
+
+    static func checkPayload(_ info: [String: Any], for result: UpdateResult) throws {
+        guard let remote = result.remote else { throw AppMustQuitBeforeUpdate(appName: result.app.name) }
+        let received = VersionSide(marketing: info["CFBundleShortVersionString"] as? String,
+                                   build: AppScanner.waveBuildVersionNumber(info))
+        let expected = remote.versionSide
+        guard info["CFBundleIdentifier"] as? String == result.app.bundleID,
+              info["CFBundleExecutable"] as? String == "DoubaoIme",
+              info["CHANNEL_NAME"] as? String == "release",
+              let build = received.build, build == expected.build,
+              let current = result.app.buildVersion, let from = UInt64(current), let to = UInt64(build), to > from,
+              expected.marketing == nil || expected.marketing == received.marketing else {
+            throw VendorInstaller.InstallError.packageVersionMismatch(expected: expected, downloaded: received)
+        }
+    }
+}

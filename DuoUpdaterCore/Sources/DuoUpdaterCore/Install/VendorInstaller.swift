@@ -890,7 +890,17 @@ public actor VendorInstaller {
         // cases mean the new version is live, and a cleanup failure's reason is
         // logged by `replace` itself, in its `defer` —
         // `aCleanupFailureReasonReachesTheInstallLog` reads it back.
+        let handoff = InputMethodHandoff.request
+        if handoff != nil {
+            try await offCooperativePool {
+                guard let pin = stagedCheck?.pinnedCdhash,
+                      try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: newApp) == pin
+                else { throw InPlaceSwap.SwapError.invalidTarget("The input method download could not be verified.") }
+                try InputMethodHandoff.checkPayload(SignatureVerifier.infoPlist(of: newApp), for: result)
+            }
+        }
         try await AutomaticInstall.quitPlannedApp(before: target)
+        try await handoff?.quit(result, pinnedCdhash: stagedCheck?.pinnedCdhash)
         do {
             _ = try await InstallCommit.run("swap") {
                 // The administrator panel can stay open after the process check.

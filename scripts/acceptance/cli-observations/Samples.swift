@@ -1,9 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// Built only in the acceptance export. Native Linux runs exercise these
-/// binaries separately. On macOS inspect the packaged executable selected by
-/// the real manifest, then feed the Mac client its negotiated wire format.
+/// Built only in the acceptance export. Check the embedded binaries, replay
+/// responses from the supported Linux targets, then vary hostile wire fields.
 public struct ObservationSamples: Sendable {
     public let source: LinuxPackageSource
     public let complete: LinuxPackageSnapshot
@@ -83,6 +82,7 @@ public struct ObservationSamples: Sendable {
                     && prefix["scanID"] as? String == request.scanID)
         try require(request.scopeSalt != LinuxObservationRequest().scopeSalt && request.objects.isEmpty && request.entries.isEmpty)
         print("CASE private-scoped-input")
+        try await LinuxTrace.verify(manifest, index: index, catalog: catalog)
 
         let release = index.releases.values.first { $0.name == "Graff" && $0.architecture == "aarch64" }!
         let marker = "unrecognized-private-field"

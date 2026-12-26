@@ -23,6 +23,8 @@
   ],
   "presubmit": [
     "verify-embedded-elf-builds",
+    "packaged-linux-observations",
+    "production-client-negotiation",
     "negotiate-v4-or-legacy",
     "private-scoped-input",
     "linked-entities-and-copies",

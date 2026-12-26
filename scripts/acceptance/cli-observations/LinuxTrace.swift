@@ -1,0 +1,136 @@
+import Foundation
+
+/// Public fixture data produced from the exact signed app's archived ELF
+/// executables at build time. Neither Mac needs a live remote host.
+struct LinuxTrace: Decodable, Sendable {
+    let digest: String
+    let capabilities: String
+    let legacy: String
+    let initial: String
+    let links: String
+    let replaced: String
+    let denied: String
+    let missing: String
+
+    private struct Replay: Sendable {
+        let trace: LinuxTrace
+        let catalog: Data
+        let legacy: Bool
+    }
+    @TaskLocal private static var replay: Replay?
+
+    /// Only the SSH launch in the exported test target is replaced. Bind the
+    /// reply's echo to this query's fresh scan ID. Targeted traces below are
+    /// also decoded verbatim, against their exact original requests.
+    static func run(
+        _ executable: String, _ args: [String], environment: [String: String],
+        standardOutput: ChildProcess.OutputPolicy, deadline: ChildProcess.Deadline,
+        onCancel: ChildProcess.Cancellation, onOutputChunk: (@Sendable (Data) -> Void)?,
+        inputFile: FileHandle?, outputLimits: ChildProcess.OutputLimits
+    ) async throws -> ChildProcess.Outcome {
+        let invalid = RemoteLinuxError.invalidResponse
+        guard let replay, executable == "/usr/bin/ssh", let command = args.last else { throw invalid }
+        var data = Data()
+        if args.contains("-vvvG") || args.contains("-G") || args.contains("-O") {
+            // No local overrides or live socket.
+        } else if let index = args.firstIndex(of: "-E"), args.indices.contains(index + 1) {
+            let log = URL(fileURLWithPath: args[index + 1])
+            guard command == "true", args.contains("fixture.invalid"), log.lastPathComponent == "log",
+                  log.deletingLastPathComponent().lastPathComponent.hasPrefix("duo-ssh-") else { throw invalid }
+            let info = "debug1: Server host key: fixture SHA256:fixture\ndebug1: Authenticating to fixture as 'test'\n"
+            try Data(info.utf8).write(to: log, options: .withoutOverwriting)
+        } else if command.contains("capabilities --json") {
+            data = Data(replay.trace.capabilities.utf8)
+            if replay.legacy {
+                var handshake = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+                handshake.removeValue(forKey: "fingerprintObservations")
+                data = try JSONSerialization.data(withJSONObject: handshake)
+            }
+        } else {
+            let schema = replay.legacy ? 3 : 4
+            guard command.contains("list --source"), command.contains("fingerprints"),
+                  command.contains("--json --schema \(schema) --index-stdin current " + BundledFingerprintIndex.digest),
+                  let input = try inputFile?.readToEnd() else { throw invalid }
+            if replay.legacy {
+                guard input == replay.catalog, let onOutputChunk else { throw invalid }
+                data = Data(replay.trace.legacy.utf8)
+                onOutputChunk(data)
+            } else {
+                guard let split = input.firstIndex(of: 10), input.dropFirst(split + 1) == replay.catalog,
+                      let info = try JSONSerialization.jsonObject(with: input[..<split]) as? [String: Any],
+                      let scan = info["scanID"] as? String, LinuxCLIManifest.isSHA256(scan),
+                      let salt = info["scopeSalt"] as? String, LinuxCLIManifest.isSHA256(salt),
+                      info["objects"] as? [String] == [], info["entries"] as? [String] == [] else { throw invalid }
+                let echo = String(format: "%064x", 1)
+                data = Data(replay.trace.initial.replacingOccurrences(of: echo, with: scan).utf8)
+            }
+        }
+        guard data.count <= outputLimits.stdout else { throw invalid }
+        return .init(terminationStatus: 0, uncaughtSignal: false, timedOut: false,
+                     standardOutput: data, standardError: Data())
+    }
+
+    static func verify(_ manifest: LinuxCLIManifest, index: BundledFingerprintIndex, catalog: Data) async throws {
+        let invalid = RemoteLinuxError.invalidResponse
+        for abi in ["aarch64", "x86_64"] {
+            let resource = manifest.directory.appending(path: "fixture-\(abi).json")
+            let trace = try JSONDecoder().decode(Self.self, from: Data(contentsOf: resource))
+            let capabilities = try JSONDecoder().decode(LinuxCapabilities.self, from: Data(trace.capabilities.utf8))
+            try capabilities.validate()
+            guard let build = manifest.builds.first(where: { $0.abi == abi }),
+                  build.sha256 == trace.digest, capabilities.build == build.build,
+                  capabilities.version == build.version, capabilities.channel == build.channel,
+                  capabilities.supportsObservations else { throw invalid }
+            let client = RemoteLinuxClient(destination: try .init(host: "fixture.invalid"))
+            for legacy in [true, false] {
+                let replay = Replay(trace: trace, catalog: catalog, legacy: legacy)
+                let result = try await $replay.withValue(replay) {
+                    try await client.query(.list, using: .existing(absolutePath: "/fixture/duo"), sourceID: "fingerprints",
+                                           captureWireOutput: true, catalogDirectories: [manifest.directory])
+                }
+                guard result.schema == (legacy ? 3 : 4), result.packages.count == 1,
+                      let tool = result.packages.first, tool.name == "Graff", tool.architecture == abi,
+                      tool.installedVersion == "0.302.74.110", tool.candidateVersion == nil,
+                      let key = tool.entryID, result.identifications[key]?.product == .graff,
+                      let publicDigest = tool.fingerprint?.sha256, let wire = result.wireOutput,
+                      String(decoding: wire, as: UTF8.self).contains(publicDigest) == legacy else { throw invalid }
+            }
+
+            var target = LinuxObservationRequest(scopeSalt: String(repeating: "a", count: 64))
+            func parse(_ wire: String, _ number: Int) throws -> LinuxPackageSnapshot {
+                target.scanID = String(format: "%064x", number)
+                let bytes = Data(wire.utf8)
+                let response = try LinuxObservations.snapshot(bytes, request: target, index: index, cli: build.identity,
+                    peer: .init(hostKey: "fixture", account: "test"), capture: true)
+                guard response.wireOutput == bytes else { throw invalid }
+                return response
+            }
+            let first = try parse(trace.initial, 1)
+            let entry = target.entryToken("private-tool")
+            guard let initial = first.observations?.rows.first, initial.entryToken == entry,
+                  let object = initial.objectToken, let root = first.observationCoverage?.rootToken else { throw invalid }
+            target.priorRoot = root
+            target.entries = [entry]
+            target.objects = [object]
+            let linked = try parse(trace.links, 2)
+            guard linked.packages.count == 2, let rows = linked.observations?.rows,
+                  rows.contains(where: { $0.observation == .missing && $0.entryToken == entry }),
+                  rows.contains(where: { $0.entryToken == target.entryToken("private-moved") && $0.objectToken == object }),
+                  rows.contains(where: { $0.entryToken == target.entryToken("private-copy") && $0.objectToken != object }),
+                  rows.filter({ $0.objectToken == object && $0.linkKind == .hardLink }).count == 1,
+                  rows.filter({ $0.objectToken == object && $0.linkKind == .symlink }).count == 1 else { throw invalid }
+            let replaced = try parse(trace.replaced, 3)
+            let denied = try parse(trace.denied, 4)
+            let missing = try parse(trace.missing, 5)
+            guard let new = replaced.observations?.rows.first(where: { $0.observation == .matched }),
+                  new.objectToken != object, new.entryToken == entry,
+                  replaced.observations?.rows.contains(where: { $0.objectToken == object && $0.observation == .missing }) == true,
+                  denied.observationCoverage?.state == .partial, denied.observationCoverage?.reasons == [.unreadable],
+                  denied.observations?.rows.map(\.observation) == [.unreadable],
+                  missing.observationCoverage?.state == .complete,
+                  missing.observations?.rows.map(\.observation) == [.missing, .missing] else { throw invalid }
+        }
+        print("CASE packaged-linux-observations")
+        print("CASE production-client-negotiation")
+    }
+}

@@ -470,7 +470,7 @@ private func batchVersion(_ bundleID: String, in body: String) -> String? {
     #expect(batchVersion("com.bjango.istatmenus", in: prefix + "iStatMenus7.50.1.zip") == "7.50.1")
     #expect(batchVersion("com.bjango.istatmenus", in: prefix + "iStatMenus7.20.7.zip") == "7.20.7")
     let recipe = try #require(batchRecipe("com.bjango.istatmenus"))
-    guard case .redirectArchiveInfoPlist(let entry) = recipe.mode else {
+    guard case .redirectArchiveInfoPlist(let entry, nil) = recipe.mode else {
         Issue.record("expected .redirectArchiveInfoPlist, got \(recipe.mode)")
         return
     }

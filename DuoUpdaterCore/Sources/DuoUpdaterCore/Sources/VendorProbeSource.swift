@@ -865,12 +865,14 @@ public struct VendorProbeSource: UpdateSource {
         // holds. Failing here fails the probe: answering with the filename instead
         // is the phantom update (or the missed one) this mode exists to end.
         var bundleVersion = scoped.bundleVersion
-        if case .redirectArchiveInfoPlist(let entry) = recipe.mode {
+        if case .redirectArchiveInfoPlist(let entry, let pattern) = recipe.mode {
             guard let artifact = body.resolvedDownload else {
                 return fail(.malformedResolvedURL("the redirect resolved no artifact URL"),
                             status: body.status, sample: sample)
             }
-            switch await archiveBundleVersion(recipe, artifact: artifact, entry: entry) {
+            switch await archiveBundleVersion(
+                recipe, artifact: artifact, entry: entry, marketingFromBuildPattern: pattern
+            ) {
             case .failure(let failure):
                 Log.source.notice(
                     "vendor probe \(recipe.bundleID, privacy: .public): \(version, privacy: .public) resolved, its archive's \(entry, privacy: .public) did not: \(failure.detail, privacy: .public)")
@@ -2140,7 +2142,7 @@ public struct VendorProbeSource: UpdateSource {
     /// infra, anything else a recipe fault — including a host that answers a range
     /// with the whole archive, since the recipe then cannot work at all.
     private func archiveBundleVersion(
-        _ recipe: VendorProbeRecipe, artifact: URL, entry: String
+        _ recipe: VendorProbeRecipe, artifact: URL, entry: String, marketingFromBuildPattern: String?
     ) async -> Result<VersionSide, ProbeFailure> {
         let url = Self.preferHTTPS(artifact)
         let session = self.session
@@ -2184,6 +2186,11 @@ public struct VendorProbeSource: UpdateSource {
         }
         guard let build = VersionSide.plistVersionField(plist["CFBundleVersion"]) else {
             return .failure(.plistKeyMissing(entry: entry, key: "CFBundleVersion"))
+        }
+        if let pattern = marketingFromBuildPattern,
+           VendorProbeRecipe.extractVersion(from: build, pattern: pattern) != marketing {
+            return .failure(.archiveExtractionFailed(
+                "'\(entry)' has an unexpected build format or a mismatched marketing version"))
         }
         return .success(VersionSide(marketing: marketing, build: build))
     }

@@ -7,8 +7,66 @@ import Foundation
 /// shown as stored.
 enum AutomaticUpdateReasonText {
     /// Whether `display` has a translation for this reason (for tests).
-    static func isKnown(_ reason: String) -> Bool {
-        fixed[reason] != nil || patterns.contains { text(in: reason, $0) != nil }
+    static func isKnown(_ reason: String, appName: String? = nil) -> Bool {
+        fixed[reason] != nil || manualUpdateReasons[reason] != nil
+            || deskPortGuidance(reason, appName: appName) != nil
+            || patterns.contains { text(in: reason, $0) != nil }
+    }
+
+    private static let deskPortManual: LocalizedStringResource =
+        "This DeskPort update needs administrator authorization. Quit DeskPort and install the new version from its release page."
+
+    /// A live row and a saved failure both have a bundle ID. A different
+    /// app can occupy the same path or have the same display name.
+    static func installGuidance(_ reason: String, appName: String, bundleID: String?) -> String? {
+        guard bundleID == "io.github.keithxc.DeskPort" else { return nil }
+        return deskPortGuidance(reason, appName: appName)
+    }
+
+    /// Core records the installed copy's display name, which can differ from
+    /// its executable name. Automatic-update events have no bundle ID, so
+    /// match the complete instruction against the event's own app name.
+    private static func deskPortGuidance(_ reason: String, appName: String?) -> String? {
+        if reason == deskPortManual.key { return String(localized: deskPortManual) }
+        guard let appName, !appName.isEmpty, reason == "Quit \(appName), then update again." else { return nil }
+        return String(localized: "Quit \(appName), then update again.")
+    }
+
+    /// The exact English reasons also identify stored notes and CLI events.
+    /// Keep the keys extractable by the compiler and check them against the
+    /// installed-version and major-migration gates in the App tests.
+    static let manualUpdateReasons: [String: String] = {
+        let resources: [LocalizedStringResource] = [
+            "a Memoh build from GitHub, which may run its own local server; download the current build from memoh.ai",
+            "this is a Hyper canary build; one-click installs only stable over stable",
+            "the Classic update requires a Classic installation",
+            "the Next update requires a Next Alpha installation",
+            "a Readest nightly build; update it from Readest's own updater",
+            "the Mac App Store copy has no readable version",
+            "use Cinetry’s own updater for preview builds",
+            "Panic removed Transmit Disk in Transmit 5.6. Review Panic's migration instructions before updating",
+            "this is Rambox 2 and the update is Rambox 3, which moves your account one way; install Rambox 3 yourself when you are ready to switch",
+            "this copy is not Rambox 2 and the update is a Rambox 2 build; update it from Rambox's own updater",
+            "the update on offer is not a package DuoUpdater has tied to this copy's edition; update it from its own updater",
+            "install Alfred 6 separately and follow its Migration Assistant",
+            "this package is for the Alfred 5 update track",
+            "Install StrokeMouse 0.0.40 or later manually once to switch to its Developer ID signature.",
+            "BoxPlayer 6 is a rewrite. Review the migration before installing it from the release page",
+            "back up your Breeze data before updating from version 2 to 3 on the release page",
+            "this is the first-generation Hoppscotch app; install the current one from hoppscotch.com/download",
+            "massCode 6 cannot open a library from massCode 4 or earlier; migrate it with massCode 5.12.0 first (see the v6.0.0 release notes), then update by hand",
+            "Museeks 0.20 replaced the Electron app with a rewrite whose library and playlists do not carry over; export playlists first, then install it from museeks.io",
+            "this is a Ferdium nightly or beta build; update it from Ferdium's own updater",
+            "MuseScore 4 installs beside MuseScore 3, not over it; download it from musescore.org",
+            "open One Switch and use Check for Updates to migrate its Keep Awake helper",
+        ]
+        return Dictionary(uniqueKeysWithValues: resources.map { ($0.key, String(localized: $0)) })
+    }()
+
+    /// Row notes can also contain an installer's own text. Only translate
+    /// an entire known manual-update reason, leaving that other text alone.
+    static func manualGuidance(_ reason: String) -> String {
+        manualUpdateReasons[reason] ?? reason
     }
 
     private static let patterns = [
@@ -20,8 +78,9 @@ enum AutomaticUpdateReasonText {
         #"^Background processes are still running \((.+)\)\. Automatic updating is paused for this app\.$"#,
     ]
 
-    static func display(_ reason: String) -> String {
-        if let fixed = fixed[reason] { return fixed }
+    static func display(_ reason: String, appName: String? = nil) -> String {
+        if let text = fixed[reason] ?? manualUpdateReasons[reason] { return text }
+        if let text = deskPortGuidance(reason, appName: appName) { return text }
         if let n = number(in: reason, patterns[0]) {
             return String(localized: "The app is running, and its update has been waiting less than \(n) minutes.")
         }

@@ -6,14 +6,25 @@ import DuoUpdaterCore
 /// the day the vendor *published*, newest first, with the exact time of day on
 /// every row (the seed for "what time do these apps like to ship?").
 ///
-/// Only releases carrying a trustworthy vendor timestamp appear here (Sparkle,
-/// GitHub, Alcove); see `ReleaseTimelineStore`. Apps that update through their own
-/// built-in updater, the App Store, or Homebrew can't supply an honest release
-/// date, so they're absent rather than plotted against our own polling clock.
+/// The timeline includes date-only and estimated releases. Only trustworthy
+/// vendor timestamps contribute to the weekday and hour grid in Patterns.
 struct ReleaseLogView: View {
     static let windowID = "release-log"
 
     @Bindable var model: AppListModel
+    @Environment(\.calendar) private var calendar
+    @Environment(\.timeZone) private var timeZone
+
+    var body: some View {
+        var local = calendar
+        local.timeZone = timeZone
+        return ReleaseLogContent(snapshot: ReleaseLogSnapshot(timelines: model.releaseTimelines, calendar: local))
+    }
+}
+
+// Keep the mode below the snapshot owner so a tab change only swaps the views.
+private struct ReleaseLogContent: View {
+    let snapshot: ReleaseLogSnapshot
 
     /// The two ways to read the log: a chronological feed, or the aggregate
     /// "when do they ship?" pattern view.
@@ -37,13 +48,10 @@ struct ReleaseLogView: View {
         VStack(spacing: 0) {
             header
             Divider()
-            if events.isEmpty {
+            if snapshot.apps.isEmpty {
                 emptyState
             } else {
-                switch mode {
-                case .timeline: feed
-                case .patterns: ReleasePatternsView(events: events)
-                }
+                ReleaseLogPanes(snapshot: snapshot, showingPatterns: mode == .patterns)
             }
         }
         .frame(minWidth: 460, minHeight: 420)
@@ -58,7 +66,7 @@ struct ReleaseLogView: View {
                 Text(summary).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            if !events.isEmpty {
+            if !snapshot.apps.isEmpty {
                 Picker("", selection: $mode) {
                     ForEach(Mode.allCases) { Text($0.displayName).tag($0) }
                 }
@@ -72,47 +80,10 @@ struct ReleaseLogView: View {
     }
 
     private var summary: String {
-        let releases = events.count
-        let apps = Set(events.map(\.appID)).count
+        let releases = snapshot.count
+        let apps = snapshot.apps.count
         guard releases > 0 else { return String(localized: "Releases appear here as the apps you track ship them") }
         return String(localized: "\(releases) releases across \(apps) apps")
-    }
-
-    // MARK: - Feed
-
-    private var feed: some View {
-        // A native List recycles a bounded set of rows and can jump straight to
-        // the scrollbar's target. ScrollView + LazyVStack only realizes views near
-        // its current position; on a long log, a fast scrollbar drag could outrun
-        // that work and briefly leave the viewport empty while SwiftUI caught up.
-        List {
-            ForEach(groups, id: \.day) { group in
-                Section {
-                    ForEach(group.events) { row in
-                        ReleaseRow(event: row)
-                            .listRowInsets(EdgeInsets())
-                            .listRowSeparator(row.id == group.events.last?.id ? .hidden : .visible)
-                            .alignmentGuide(.listRowSeparatorLeading) { _ in 52 }
-                    }
-                } header: {
-                    dayHeader(group.day)
-                }
-            }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-    }
-
-    private func dayHeader(_ day: Date) -> some View {
-        HStack {
-            Text(day.formatted(.dateTime.weekday(.wide).month().day().year()))
-                .font(.caption).fontWeight(.semibold)
-                .foregroundStyle(.secondary)
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-        .background(.bar)
     }
 
     private var emptyState: some View {
@@ -128,52 +99,121 @@ struct ReleaseLogView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()
     }
+}
 
-    // MARK: - Data
+/// Ask AppKit for the visible rows, including when the thumb jumps across
+/// years of releases. A SwiftUI section per day builds a list tree for the
+/// entire history on every switch, even when only a dozen rows are on screen.
+private struct ReleaseLogPanes: NSViewRepresentable {
+    let snapshot: ReleaseLogSnapshot
+    let showingPatterns: Bool
 
-    /// One flattened release, carrying the app identity alongside the event so the
-    /// global feed can render an icon and name per row.
-    struct Row: Identifiable {
-        let appID: String
-        let appName: String
-        let event: ReleaseEvent
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
-        /// The version is NOT unique within an app, so it cannot be the id on its
-        /// own: `ReleaseTimelineStore.record` dedupes on the version PLUS the
-        /// vendor date, because several releases can ship under one marketing
-        /// version (Surge has shipped four called "6.9.0"). Two rows with the same
-        /// `Identifiable` id is SwiftUI's undefined-behaviour case, and this id
-        /// also decides which row hides its separator (`feed`).
-        ///
-        /// So the id is exactly the store's dedupe key with the app in front of
-        /// it, which makes it unique by construction rather than by luck: a dated
-        /// release cannot repeat that triple, and an estimated release (both date
-        /// fields nil) is still deduped on the version alone.
-        var id: String {
-            let published = event.publishedAt?.timeIntervalSince1970 ?? -1
-            let day = event.vendorDay?.timeIntervalSince1970 ?? -1
-            return "\(appID)|\(event.version)|\(published)|\(day)"
+    func makeNSView(context: Context) -> NSView {
+        let container = NSView()
+        let scroll = context.coordinator.scroll
+        scroll.autoresizingMask = [.width, .height]
+        container.addSubview(scroll)
+        let table = context.coordinator.table
+        table.configureHistory(in: scroll, estimate: 44)
+        table.floatsGroupRows = true
+        table.delegate = context.coordinator
+        table.dataSource = context.coordinator
+        return container
+    }
+
+    func updateNSView(_ container: NSView, context: Context) {
+        let panes = context.coordinator
+        // Keep both scroll positions, but only update the visible pane. Native
+        // hiding also takes the inactive controls out of the key view loop.
+        panes.scroll.isHidden = showingPatterns
+        panes.patterns?.isHidden = !showingPatterns
+        if !showingPatterns {
+            panes.updateFeed(with: snapshot)
+        } else if let patterns = panes.patterns {
+            if patterns.rootView.snapshot !== snapshot {
+                patterns.rootView = ReleasePatternsView(snapshot: snapshot)
+            }
+        } else {
+            let patterns = NSHostingView(rootView: ReleasePatternsView(snapshot: snapshot))
+            patterns.sizingOptions = []
+            patterns.frame = container.bounds
+            patterns.autoresizingMask = [.width, .height]
+            container.addSubview(patterns)
+            panes.patterns = patterns
         }
     }
 
-    private struct DayGroup {
-        let day: Date
-        let events: [Row]
+    @MainActor
+    final class Coordinator: NSObject, NSTableViewDelegate, NSTableViewDataSource {
+        let scroll = NSScrollView()
+        let table = NSTableView()
+        var patterns: NSHostingView<ReleasePatternsView>?
+        var snapshot: ReleaseLogSnapshot?
+
+        func updateFeed(with next: ReleaseLogSnapshot) {
+            guard snapshot !== next else { return }
+            let anchor = readingPosition(in: table)
+            snapshot = next
+            table.reloadData()
+            guard let anchor, let row = next.lines.firstIndex(ofRelease: anchor.id) else { return }
+            table.scrollRowToVisible(row)
+            table.scroll(NSPoint(x: 0, y: table.rect(ofRow: row).minY - anchor.offset))
+        }
+
+        // A check can prepend releases while the user reads another day,
+        // even with Patterns in front. Keep the same release at the same
+        // height, but let the top of the feed follow new arrivals.
+        private func readingPosition(in table: NSTableView) -> (id: ReleaseLogSnapshot.Row.ID, offset: CGFloat)? {
+            let visible = table.visibleRect
+            guard visible.minY > 0, let rows = snapshot?.lines else { return nil }
+            let range = table.rows(in: visible)
+            for row in range.location..<NSMaxRange(range) {
+                if case .release(let item, _) = rows[row] {
+                    return (item.id, table.rect(ofRow: row).minY - visible.minY)
+                }
+            }
+            return nil
+        }
+
+        func numberOfRows(in tableView: NSTableView) -> Int { snapshot?.lines.count ?? 0 }
+
+        func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool {
+            snapshot?.lines.isHeader(at: row) ?? false
+        }
+
+        func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
+
+        func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+            guard let snapshot else { return nil }
+            return tableView.historyView(tableColumn == nil ? "day" : "event", content: Cell(entry: snapshot.lines[row]))
+        }
     }
 
-    /// Every recorded release across all apps, newest first (by best-known time).
-    private var events: [Row] {
-        model.releaseTimelines
-            .flatMap { tl in tl.events.map { Row(appID: tl.appID, appName: tl.appName, event: $0) } }
-            .sorted { $0.event.timestamp > $1.event.timestamp }
-    }
+    private struct Cell: View {
+        let entry: ReleaseLogSnapshot.Line
+        var body: some View {
+            switch entry {
+            case .header(let day): dayHeader(day)
+            case .release(let row, let last):
+                ReleaseRow(event: row)
+                    .overlay(alignment: .bottom) {
+                        if !last { Divider().padding(.leading, 52) }
+                    }
+            }
+        }
 
-    /// The feed grouped into day buckets (by the user's calendar), newest day first.
-    private var groups: [DayGroup] {
-        let cal = Calendar.current
-        let buckets = Dictionary(grouping: events) { cal.startOfDay(for: $0.event.timestamp) }
-        return buckets.keys.sorted(by: >).map { day in
-            DayGroup(day: day, events: buckets[day] ?? [])
+        private func dayHeader(_ day: Date) -> some View {
+            HStack {
+                Text(day.formatted(.dateTime.weekday(.wide).month().day().year()))
+                    .font(.caption).fontWeight(.semibold)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(.bar)
         }
     }
 }
@@ -182,7 +222,7 @@ struct ReleaseLogView: View {
 /// timing — an exact publish time, or an "≈" estimated window for detection-only
 /// apps (which is shown muted so it never reads as a precise claim).
 private struct ReleaseRow: View {
-    let event: ReleaseLogView.Row
+    let event: ReleaseLogSnapshot.Row
 
     var body: some View {
         HStack(spacing: 10) {
@@ -279,35 +319,126 @@ enum ReleaseTiming {
 /// heatmap over every recorded release, plus the headline peak. All buckets use
 /// the local clock (`Calendar.current`), so a row at "3 PM" means 3 PM here.
 private struct ReleasePatternsView: View {
-    let rows: [ReleaseLogView.Row]
+    let snapshot: ReleaseLogSnapshot
+    @State private var selection: AppPattern?
 
-    init(events: [ReleaseLogView.Row]) { self.rows = events }
+    private enum Entry: Identifiable {
+        case summary
+        case version(ReleaseLogSnapshot.Row, last: Bool)
 
-    /// nil = all apps combined; otherwise an appID to focus a single app's pattern.
-    @State private var selectedAppID: String? = nil
-
-    /// The rows feeding the heatmap — every app, or just the selected one.
-    private var scoped: [ReleaseLogView.Row] {
-        guard let id = selectedAppID else { return rows }
-        return rows.filter { $0.appID == id }
-    }
-
-    private var stats: ReleaseStats {
-        ReleaseStats(events: scoped.map(\.event), calendar: .current)
-    }
-
-    /// Apps that have recorded releases, most-active first — so a fast-moving app
-    /// (lots of releases) surfaces at the top of the picker.
-    private var apps: [(id: String, name: String, count: Int)] {
-        var byID: [String: (name: String, count: Int)] = [:]
-        for row in rows {
-            let cur = byID[row.appID]
-            byID[row.appID] = (row.appName, (cur?.count ?? 0) + 1)
+        var id: ReleaseLogSnapshot.Row.ID? {
+            if case .version(let row, _) = self { return row.id }
+            return nil
         }
-        return byID.map { (id: $0.key, name: $0.value.name, count: $0.value.count) }
-            .sorted { $0.count != $1.count ? $0.count > $1.count
-                : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
+
+    // Keep only the chosen app's chart and list. A check for an unrelated
+    // app can update the menu without sorting the same thousands of versions.
+    private struct AppPattern {
+        let timeline: AppReleaseTimeline
+        let calendar: Calendar
+        let stats: ReleaseStats
+        let entries: [Entry]
+
+        init(_ timeline: AppReleaseTimeline, calendar: Calendar) {
+            self.timeline = timeline
+            self.calendar = calendar
+            stats = ReleaseStats(events: timeline.events, calendar: calendar)
+            let rows = timeline.events.sorted { $0.timestamp > $1.timestamp }
+            var entries: [Entry] = [.summary]
+            entries.reserveCapacity(rows.count + 1)
+            for (index, event) in rows.enumerated() {
+                let row = ReleaseLogSnapshot.Row(appID: timeline.appID, appName: timeline.appName, event: event)
+                entries.append(.version(row, last: index + 1 == rows.count))
+            }
+            self.entries = entries
+        }
+    }
+
+    private var selectedAppID: Binding<String?> {
+        Binding(get: { selection?.timeline.id }, set: select)
+    }
+
+    private func select(_ id: String?) {
+        guard let id, let app = snapshot.apps.first(where: { $0.id == id }) else {
+            selection = nil
+            return
+        }
+        if selection?.timeline != app || selection?.calendar != snapshot.calendar {
+            selection = AppPattern(app, calendar: snapshot.calendar)
+        }
+    }
+
+    var body: some View {
+        HistoryTable(entries: selection?.entries ?? [.summary], estimatedHeight: 26) { entry in
+            switch entry {
+            case .summary:
+                VStack(alignment: .leading, spacing: 16) {
+                    appPicker
+                    ReleasePatternDetails(stats: selection?.stats ?? snapshot.stats,
+                                          isSingleApp: selection != nil).equatable()
+                    if selection != nil {
+                        Text("Versions")
+                            .font(.caption).fontWeight(.semibold).foregroundStyle(.secondary)
+                            .padding(.top, 4)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+                .padding(.bottom, selection == nil ? 16 : 6)
+            case .version(let row, let last):
+                versionRow(row, last: last)
+            }
+        }
+        .onChange(of: ObjectIdentifier(snapshot)) {
+            if let selection { select(selection.timeline.id) }
+        }
+    }
+
+    // MARK: App picker
+
+    private var appPicker: some View {
+        HStack {
+            Text("App")
+            ReleaseAppPicker(snapshot: snapshot, selection: selectedAppID)
+                .fixedSize()
+        }
+    }
+
+    private func versionRow(_ row: ReleaseLogSnapshot.Row, last: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(row.event.version)
+                    .font(.callout).monospacedDigit()
+                Spacer()
+                if let published = row.event.trustedPublishedAt {
+                    Text(published.formatted(date: .abbreviated, time: .shortened))
+                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                } else if row.event.publishedAfterDetection {
+                    Text(row.event.detectedAt.formatted(date: .abbreviated, time: .shortened))
+                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        .help(ReleaseTiming.futureDatedHelp(row.event))
+                } else if let day = row.event.vendorDay {
+                    Text(day.formatted(ReleaseTiming.vendorDayStyle))
+                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        .help(ReleaseTiming.vendorDayHelp(day))
+                } else if let range = row.event.estimatedRange {
+                    Text(range.end.formatted(date: .abbreviated, time: .omitted) + " " + ReleaseTiming.approxLabel(range))
+                        .font(.caption).foregroundStyle(.tertiary).monospacedDigit()
+                        .help(ReleaseTiming.approxHelp(range))
+                }
+            }
+            .padding(.vertical, 5)
+            if !last { Divider() }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, last ? 16 : 0)
+    }
+}
+
+private struct ReleasePatternDetails: View, Equatable {
+    let stats: ReleaseStats
+    let isSingleApp: Bool
 
     /// Weekday indices (0 = Sunday) in the user's preferred display order, so a
     /// Monday-first locale reads Mon→Sun.
@@ -319,19 +450,19 @@ private struct ReleasePatternsView: View {
     private let hours = Array(0..<24)
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                appPicker
-                if stats.total > 0 {
-                    insight
-                    heatmap
-                    legend
-                } else {
-                    noExactDatesNote
-                }
-                if selectedAppID != nil { versionList }
-            }
-            .padding(16)
+        VStack(alignment: .leading, spacing: 16) {
+            chart(stats)
+        }
+    }
+
+    @ViewBuilder
+    private func chart(_ stats: ReleaseStats) -> some View {
+        if stats.total > 0 {
+            insight(stats)
+            heatmap(stats)
+            legend
+        } else {
+            noExactDatesNote
         }
     }
 
@@ -341,7 +472,7 @@ private struct ReleasePatternsView: View {
     private var noExactDatesNote: some View {
         HStack(spacing: 8) {
             Image(systemName: "clock.badge.questionmark").foregroundStyle(.secondary)
-            Text(selectedAppID == nil
+            Text(!isSingleApp
                  ? String(localized: "No exact release times recorded yet — the heatmap fills in as Sparkle/GitHub apps ship.")
                  : String(localized: "This app reports versions but no exact release time, so there's no habit heatmap — only the estimated windows below."))
                 .font(.callout).foregroundStyle(.secondary)
@@ -352,37 +483,23 @@ private struct ReleasePatternsView: View {
         .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
     }
 
-    // MARK: App picker
-
-    private var appPicker: some View {
-        Picker("App", selection: $selectedAppID) {
-            Text("All apps").tag(String?.none)
-            Divider()
-            ForEach(apps, id: \.id) { app in
-                Text("\(app.name)  ·  \(app.count)").tag(String?.some(app.id))
-            }
-        }
-        .pickerStyle(.menu)
-        .fixedSize()
-    }
-
     // MARK: Insight headline
 
     @ViewBuilder
-    private var insight: some View {
+    private func insight(_ stats: ReleaseStats) -> some View {
         if let peak = stats.peakCell {
             VStack(alignment: .leading, spacing: 3) {
                 Text(peakSentence(peak)).font(.title3).fontWeight(.medium)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                Text(subtitle(stats)).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
 
-    private var subtitle: String {
+    private func subtitle(_ stats: ReleaseStats) -> String {
         // A single-app pattern only means something with a handful of releases; say
         // so plainly rather than over-reading one or two points. Each branch is a
         // full sentence (rather than a concatenation) so it translates cleanly.
-        if selectedAppID != nil && stats.total < 5 {
+        if isSingleApp && stats.total < 5 {
             return String(localized: "Across \(stats.total) recorded releases. Times in your local zone. The pattern sharpens as this app ships more.")
         }
         return String(localized: "Across \(stats.total) recorded releases. Times in your local zone.")
@@ -408,45 +525,9 @@ private struct ReleasePatternsView: View {
         return String(localized: "Peak: \(day), around \(time)")
     }
 
-    // MARK: Per-app version list
-
-    private var versionList: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Versions")
-                .font(.caption).fontWeight(.semibold).foregroundStyle(.secondary)
-                .padding(.bottom, 6)
-            ForEach(Array(scoped.sorted { $0.event.timestamp > $1.event.timestamp }.enumerated()), id: \.element.id) { idx, row in
-                HStack {
-                    Text(row.event.version)
-                        .font(.callout).monospacedDigit()
-                    Spacer()
-                    if let published = row.event.trustedPublishedAt {
-                        Text(published.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                    } else if row.event.publishedAfterDetection {
-                        Text(row.event.detectedAt.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                            .help(ReleaseTiming.futureDatedHelp(row.event))
-                    } else if let day = row.event.vendorDay {
-                        Text(day.formatted(ReleaseTiming.vendorDayStyle))
-                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                            .help(ReleaseTiming.vendorDayHelp(day))
-                    } else if let range = row.event.estimatedRange {
-                        Text(range.end.formatted(date: .abbreviated, time: .omitted) + " " + ReleaseTiming.approxLabel(range))
-                            .font(.caption).foregroundStyle(.tertiary).monospacedDigit()
-                            .help(ReleaseTiming.approxHelp(range))
-                    }
-                }
-                .padding(.vertical, 5)
-                if idx != scoped.count - 1 { Divider() }
-            }
-        }
-        .padding(.top, 4)
-    }
-
     // MARK: Heatmap grid
 
-    private var heatmap: some View {
+    private func heatmap(_ stats: ReleaseStats) -> some View {
         let maxCount = max(stats.maxCellCount, 1)
         return VStack(alignment: .leading, spacing: 3) {
             // Hour axis labels (sparse: every 6 hours) aligned over the columns.
@@ -455,8 +536,8 @@ private struct ReleasePatternsView: View {
                 ForEach(hours, id: \.self) { h in
                     Text(h % 6 == 0 ? hourLabel(h, long: false) : "")
                         .font(.system(size: 8)).foregroundStyle(.secondary)
-                        .frame(width: cellSize)
                         .fixedSize()
+                        .frame(minWidth: 0, maxWidth: cellSize)
                 }
             }
             ForEach(weekdayOrder, id: \.self) { wd in
@@ -475,7 +556,8 @@ private struct ReleasePatternsView: View {
     private func cell(count: Int, maxCount: Int) -> some View {
         RoundedRectangle(cornerRadius: 2)
             .fill(cellColor(count: count, maxCount: maxCount))
-            .frame(width: cellSize, height: cellSize)
+            .frame(minWidth: 0, maxWidth: cellSize)
+            .frame(height: cellSize)
             .help(count > 0 ? String(localized: "\(count) releases") : "")
     }
 

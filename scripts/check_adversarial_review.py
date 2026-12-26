@@ -24,8 +24,9 @@ A change is high-risk when, in the Swift that ships (`COVERED`, as the
 real-machine check), it touches a file in `RISK_FILES`, or adds a line matching
 one of `RISK_LINES`. Each match names a risk: process-control, data-loss,
 privilege, trust, secrets, untrusted-input. A diff GitHub does not show (too
-large) counts as high-risk under `unread-diff`. Branches in `EXEMPT_BRANCHES`
-pass, as in the real-machine check.
+large) counts as high-risk under `unread-diff`. A file moved into shipped
+code from outside it also counts as unread because the patch omits unchanged
+lines. Check both paths on every branch, including releases and automation.
 
 A high-risk PR's description must have one of:
 
@@ -74,15 +75,6 @@ COVERED = (
     "App/Helper/",
     "App/Shared/",
     "CLI/Sources/",
-)
-
-EXEMPT_BRANCHES = (
-    "release/",
-    "appcast/",
-    "verify/baseline-",
-    "verify/install-",
-    "recipe-autofix/",
-    "bench/",
 )
 
 # Files any change to is high-risk, by what they decide.
@@ -245,13 +237,10 @@ def _show(found):
     return out
 
 
-def evaluate(body, head_ref, files, compare):
+def evaluate(body, files, compare):
     """(passed, message). `files`: the PR's [(path, patch)]. `compare(sha)`:
     None when `sha` is not in the PR's history, else the [(path, patch)] from
     it to the head."""
-    for prefix in EXEMPT_BRANCHES:
-        if head_ref.startswith(prefix):
-            return True, "exempt: branch %s starts with %s" % (head_ref, prefix)
     found = risks(files)
     if not found:
         return True, "exempt: no high-risk change"
@@ -313,7 +302,18 @@ def _gh(args):
 
 
 def _pairs(entries):
-    return [(f["filename"], f.get("patch")) for f in entries]
+    pairs = []
+    for entry in entries:
+        name, old, patch = entry["filename"], entry.get("previous_filename"), entry.get("patch")
+        if old and _risky(old):
+            # Old names can carry file-level risks. Added lines only ship at
+            # the destination. A missing patch stays unread, even at zero
+            # line changes. That count cannot prove binary content identical.
+            pairs.append((old, None if patch is None else ""))
+        elif old and _risky(name) and patch is not None:
+            pairs.append((name, None))
+        pairs.append((name, patch))
+    return pairs
 
 
 def fetch(repo, pr):
@@ -322,7 +322,7 @@ def fetch(repo, pr):
         "api", "--paginate", "repos/%s/pulls/%s/files" % (repo, pr), "--jq", ".[] | tojson",
     ]).strip().replace("\n", ",") + "]")
     files = _pairs(pages)
-    if len(files) >= 3000 or len(files) != data["changed_files"]:
+    if len(pages) >= 3000 or len(pages) != data["changed_files"]:
         # The files endpoint lists at most 3000 ("Responses include a maximum
         # of 3000 files"): the rest is unread. The docs do not say whether
         # `changed_files` is capped too, so a full list counts on its own.
@@ -336,15 +336,16 @@ def fetch(repo, pr):
             return None
         if c.get("status") not in ("ahead", "identical"):
             return None
-        later = _pairs(c.get("files") or [])
+        entries = c.get("files") or []
+        later = _pairs(entries)
         # A compare lists at most 300 changed files: the rest is unread.
         # Short shas resolve (measured: `808bbd8b` → "ahead"); an unknown one
         # makes `gh` exit non-zero.
-        if c.get("ahead_by", 0) and len(later) >= 300:
+        if c.get("ahead_by", 0) and len(entries) >= 300:
             later.append(("DuoUpdaterCore/Sources/(files beyond the compare list)", None))
         return later
 
-    return data.get("body") or "", data["head"]["ref"], files, compare
+    return data.get("body") or "", files, compare
 
 
 def main(argv=None):
@@ -352,8 +353,7 @@ def main(argv=None):
     ap.add_argument("--pr", required=True)
     ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "jizhi0v0/duo-updater"))
     args = ap.parse_args(argv)
-    body, head_ref, files, compare = fetch(args.repo, args.pr)
-    passed, message = evaluate(body, head_ref, files, compare)
+    passed, message = evaluate(*fetch(args.repo, args.pr))
     print("#%s: %s" % (args.pr, "PASS" if passed else "FAIL"))
     print(message)
     return 0 if passed else 1

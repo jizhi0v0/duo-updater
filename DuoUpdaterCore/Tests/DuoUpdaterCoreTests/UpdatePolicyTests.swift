@@ -368,9 +368,24 @@ private func storeAvailability(
         ),
     ]
     for c in cases {
-        let actual = UpdatePolicy.canAutoInstall(c.result, settings: c.settings, environment: c.environment)
+        let actual = UpdatePolicy.canAutoInstall(c.result, settings: c.settings, environment: c.environment, osVersion: "27.3.0")
         #expect(actual == c.expected, "\(c.name): expected \(c.expected), got \(actual)")
     }
+}
+
+@Test func appStoreHandoffOnMacOS274() {
+    let info = storeAvailability()
+    let result = fixtureResult(source: "App Store", appStore: info)
+    for version in ["27.3.0", "27.4", "27.4.1", "27.5.0", "27.40.0"] {
+        let handoff = version == "27.4" || version == "27.4.1"
+        #expect(AppStoreGate.resolve(info, osVersion: version) == (handoff ? .storeOnly : .none))
+        for strategy in [AppStoreUpdateStrategy.full, .incremental] {
+            #expect(UpdatePolicy.canAutoInstall(result, settings: defaultSettings(strategy: strategy),
+                environment: environment(helperEnabled: true), osVersion: version) == !handoff)
+        }
+    }
+    let otherRegion = storeAvailability(availableRegion: "cn", homeRegion: "us")
+    #expect(AppStoreGate.resolve(otherRegion, osVersion: "27.4.0") == .storeOnly)
 }
 
 /// #546, found by an adversarial review of that PR rather than by a live

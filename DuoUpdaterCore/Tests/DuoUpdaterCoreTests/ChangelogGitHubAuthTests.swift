@@ -32,6 +32,179 @@ import Foundation
 /// stop them overlapping rather than to weaken what they check.
 @Suite(.serialized) struct ChangelogGitHubTokenResolutionTests {
 
+    /// As in InstallPermitsTests, wait for an observed state. The deadline
+    /// only breaks a hang if the state is never reached.
+    private static func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
+        let watchdog = ContinuousClock.now + .seconds(60)
+        while ContinuousClock.now < watchdog {
+            if await condition() { return true }
+            do { try await Task.sleep(for: .milliseconds(1)) } catch { return false }
+        }
+        return false
+    }
+
+    /// Only the callers can release the CLI. Both must be waiting on the
+    /// same helper before we let its alarm fire.
+    @Test func timeoutReturnsBeforeTheCLIAndDiscardsItsLateAnswer() async {
+        ChangelogService.setExplicitGitHubToken(nil)
+        ChangelogService.resetGitHubTokenCache()
+        defer { ChangelogService.resetGitHubTokenCache() }
+
+        let (blocked, release) = AsyncStream<Void>.makeStream()
+        let (alarm, fire) = AsyncStream<Void>.makeStream()
+        let cli = GitHubTokenOrderTests.CLI()
+        let lookup: @Sendable () async -> String? = {
+            await ChangelogService.gitHubToken(environment: [:], sleepUntil: { _ in
+                for await _ in alarm {}
+            }, cli: {
+                let token = cli.token()
+                for await _ in blocked {}
+                return token
+            })
+        }
+        let watchdog = Task {
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            Issue.record("a timed-out request waited for the blocked CLI")
+            release.finish()
+            fire.finish()
+        }
+        defer { watchdog.cancel(); release.finish() }
+        async let first = lookup()
+        async let second = lookup()
+        let joined = await Self.eventually {
+            await ChangelogService.cliLookup.waiterCount == 2 && cli.count == 1
+        }
+        #expect(joined)
+        fire.finish()
+        let answers = await [first, second]
+        #expect(answers == [nil, nil])
+        #expect(cli.count == 1)
+        #expect(ChangelogService.rememberedToken(now: Date()).hit == nil)
+
+        // Another changelog in the same cold-cache burst must not spawn a
+        // second blocked helper or cache a negative answer.
+        let retry = await ChangelogService.gitHubToken(environment: [:], cli: {
+            Issue.record("started another CLI while the first was still blocked")
+            return "duplicate"
+        })
+        #expect(retry == nil)
+        #expect(ChangelogService.rememberedToken(now: Date()).hit == nil)
+        release.finish()
+
+        // Once the helper exits a fresh request can resolve and cache again.
+        let stopped = await Self.eventually { await !ChangelogService.cliLookup.isRunning }
+        #expect(stopped)
+        guard stopped else { return }
+        #expect(ChangelogService.rememberedToken(now: Date()).hit == nil)
+        let answer = await ChangelogService.gitHubToken(environment: [:], cli: { "fresh" })
+        #expect(answer == "fresh")
+        #expect(ChangelogService.rememberedToken(now: Date()).hit == .some("fresh"))
+    }
+
+    @Test func lateAnswerLosesEvenWhenTheTimerHasNotRun() async {
+        ChangelogService.setExplicitGitHubToken(nil)
+        ChangelogService.resetGitHubTokenCache()
+        defer { ChangelogService.resetGitHubTokenCache() }
+        let cli = GitHubTokenOrderTests.CLI()
+        let (alarm, fire) = AsyncStream<Void>.makeStream()
+        defer { fire.finish() }
+        let answer = await ChangelogService.gitHubToken(
+            timeout: .zero, environment: [:],
+            sleepUntil: { _ in for await _ in alarm {} }, cli: { cli.token() })
+        #expect(cli.count == 1)
+        #expect(answer == nil)
+        #expect(ChangelogService.rememberedToken(now: Date()).hit == nil)
+    }
+
+    /// A request can observe a cold cache, pause, then enter the actor after
+    /// another lookup has completed. Reproduce that second entry directly.
+    @Test func theCLIResultIsPublishedBeforeReopeningTheSlot() async {
+        ChangelogService.setExplicitGitHubToken(nil)
+        ChangelogService.resetGitHubTokenCache()
+        defer { ChangelogService.resetGitHubTokenCache() }
+        let cli = GitHubTokenOrderTests.CLI()
+        let now = Date()
+        for _ in 0..<2 {
+            let answer = await ChangelogService.cliLookup.load(
+                generation: GitHubCredentials.current.generation, now: now,
+                timeout: GitHubToken.cliDeadline,
+                sleepUntil: { try await Task.sleep(until: $0, clock: .continuous) },
+                resolve: { cli.token() })
+            guard case .resolved(_, "from-gh") = answer else {
+                Issue.record("the completed answer was lost")
+                return
+            }
+            #expect(ChangelogService.rememberedToken(now: now).hit == .some("from-gh"))
+        }
+        #expect(cli.count == 1)
+    }
+
+    @Test func disablingTheCLIAlsoSkipsEnvironmentCredentials() async {
+        ChangelogService.setExplicitGitHubToken(nil)
+        ChangelogService.resetGitHubTokenCache()
+        let previous = GitHubToken.usesCLI
+        defer {
+            GitHubToken.setUsesCLI(previous)
+            ChangelogService.resetGitHubTokenCache()
+        }
+        GitHubToken.setUsesCLI(false)
+        let cli = GitHubTokenOrderTests.CLI()
+        let answer = await ChangelogService.gitHubToken(
+            environment: ["GH_TOKEN": "environment"], cli: { cli.token() })
+        #expect(answer == nil)
+        #expect(cli.count == 0)
+    }
+
+    @Test(arguments: [false, true])
+    func concurrentRequestsShareTheCLIAndRespectSettingsChanges(rotate: Bool) async {
+        ChangelogService.setExplicitGitHubToken(nil)
+        ChangelogService.resetGitHubTokenCache()
+        defer {
+            ChangelogService.setExplicitGitHubToken(nil)
+            ChangelogService.resetGitHubTokenCache()
+        }
+        let credentials = GitHubCredentials()
+        await GitHubCredentials.$current.withValue(credentials) {
+            let (blocked, release) = AsyncStream<Void>.makeStream()
+            let cli = GitHubTokenOrderTests.CLI()
+            let resolve: @Sendable () async -> String? = {
+                let token = cli.token()
+                for await _ in blocked {}
+                return token
+            }
+            async let first = ChangelogService.gitHubToken(environment: [:], cli: resolve)
+            async let second = ChangelogService.gitHubToken(environment: [:], cli: resolve)
+            let joined = await Self.eventually { await ChangelogService.cliLookup.waiterCount == 2 }
+            #expect(joined)
+            if rotate {
+                ChangelogService.setExplicitGitHubToken("replacement")
+                credentials.changed()
+            }
+            release.finish()
+            let expected = rotate ? "replacement" : "from-gh"
+            let answers = await [first, second]
+            #expect(answers == [expected, expected])
+            #expect(cli.count == 1)
+            #expect(ChangelogService.rememberedToken(now: Date()).hit == .some(expected))
+        }
+    }
+
+    @Test func completedCLIAnswersIncludingAbsenceAreCached() async {
+        ChangelogService.setExplicitGitHubToken(nil)
+        defer { ChangelogService.resetGitHubTokenCache() }
+        for value: String? in ["from-cli", nil] {
+            ChangelogService.resetGitHubTokenCache()
+            let answer = await ChangelogService.gitHubToken(environment: [:], cli: { value })
+            #expect(answer == value)
+            #expect(ChangelogService.rememberedToken(now: Date()).hit == .some(value))
+            let cached = await ChangelogService.gitHubToken(environment: [:], cli: {
+                Issue.record("a completed answer should have been reused")
+                return "unexpected"
+            })
+            #expect(cached == value)
+        }
+    }
+
     /// The shipped GUI has neither a shell environment nor (necessarily) `gh`: it is
     /// started by launchd, and a user who pasted a token into Settings ▸ GitHub has
     /// it in the Keychain, which the core package cannot read. Without the explicit

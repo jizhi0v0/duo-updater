@@ -17,9 +17,24 @@ For a bounded change, start with one GPT-6.3 Astra Low agent to implement and te
 
 **When to increase effort.** If callers disagree or a failure is hard to reproduce, use Medium to trace both paths and isolate a failing example. Resolve unclear product behavior with the maintainer. File count alone does not justify escalation. Delegate only when authorized, with separate work and one owner for integration.
 
-**Independent review.** Use a fresh Medium session for routine code changes. Go straight to High for privileged helpers, signature or ownership decisions, destructive cleanup, install commits and rollback, or shared asynchronous state that can redirect a write. Give the reviewer the requirement and diff. Ask for the triggering input, execution path and consequence. Verify the finding, then retest the fix and the original success case.
+**Independent review.** Use a fresh Medium session for routine code changes. Go straight to High for privileged helpers, signature or ownership decisions, destructive cleanup, install commits and rollback, or shared asynchronous state that can redirect a write. Give the reviewer the requirement and diff. Ask for the triggering input, execution path and consequence. Verify the finding, then retest the fix and the original success case. `scripts/acceptance.py review` applies the same risk-based default (`medium` for routine suites, `high` for policy and high-risk paths), separates blocking `gaps` from non-blocking `notes`, narrows follow-up rounds to prior gaps, and caps automatic loops at 3 rounds.
 
 These are practical defaults informed by [cross-project results](https://github.com/jizhi0v0/gpt-coding-benchmarks/blob/main/gpt-6.3/README.md). The Duo experiments did not establish a winning reviewer tier. A model choice alone cannot satisfy the [local adversarial review](../../scripts/check_adversarial_review.py) or [real-machine evidence](../../.github/workflows/real-machine.yml) rules. Follow the repository's PR requirements and exceptions.
+
+## Local evaluations
+
+For scattered definitions, try `python3 scripts/swift_context.py App/Sources/AppListModel.swift openTestFlight openToolbox`. Add `--rev HEAD` to read committed source. The tool uses the local Swift parser, prints ranges from the declaration line through the closing brace and caps the combined source output at 8 KiB. Raise `--max-bytes` for longer bodies. For unsupported parser output or ambiguous branches, inspect the file directly. Check preceding attributes and relevant callers separately.
+
+To compare workflows, choose two trusted commits. From the repository root, repeat the following with a fresh directory for each revision.
+
+```sh
+trial=$(mktemp -d)
+python3 bench/workflows/evals.py prepare "$trial/repo" --rev HEAD > "$trial/task.txt"
+# Give task.txt to a fresh read-only agent in repo. Save its JSON outside repo.
+python3 bench/workflows/evals.py score "$trial/repo" < "$trial/answer.json"
+```
+
+The exercise uses synthetic inputs for revision selection, overloaded functions, stale links, parallel CI, recurring alerts and cancellation. Only the repository instructions, workflow skill and Swift helper present at the chosen revision accompany the fixtures. The script runs offline and never launches a model. Use the same prompt, model and effort, alternating order. The scorer checks the six answers and the dirty checkout. Inspect actual reads, output bytes and elapsed time separately. A correct range alone cannot prove that a function was read.
 
 ## Official guidance and local choices
 

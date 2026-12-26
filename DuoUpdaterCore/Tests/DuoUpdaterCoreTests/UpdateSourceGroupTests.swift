@@ -27,7 +27,7 @@ struct UpdateSourceGroupTests {
     @Test func eachKnownSourceNameHasItsGroup() {
         let expected: [String: UpdateSourceGroup] = [
             "Sparkle": .sparkle, "GitHub": .gitHub, "Electron": .appFeed,
-            MyGoUpdateSource.sourceName: .appFeed, "Vendor": .vendor,
+            MyGoUpdateSource.sourceName: .appFeed, NSHUpdateSource.sourceName: .appFeed, "Vendor": .vendor,
             "Homebrew": .homebrew, "App Store": .appStore, "Setapp": .setapp,
             "TestFlight": .testFlight, "Toolbox": .toolbox,
             "Xcode Releases": .xcodeReleases, "Something new": .other,

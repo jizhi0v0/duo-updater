@@ -1,0 +1,16 @@
+{
+  "paths": [
+    "App/Resources/Localizable.xcstrings",
+    "App/Sources/RemoteLinuxWorkbench.swift"
+  ],
+  "presubmit": [
+    "english-empty",
+    "english-singular",
+    "english-plural",
+    "english-incomplete",
+    "chinese-empty",
+    "chinese-singular",
+    "chinese-plural",
+    "chinese-incomplete"
+  ]
+}

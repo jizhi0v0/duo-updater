@@ -207,13 +207,13 @@ struct AppStoreGateResolutionTests {
     @Test("an ordinary listing resolves to none")
     func ordinaryListing() {
         let info = AppStoreAvailability(trackID: 1, availableRegion: "us", homeRegion: "us", storeName: nil)
-        #expect(AppStoreGate.resolve(info) == .none)
+        #expect(AppStoreGate.resolve(info, osVersion: "27.3.0") == .none)
     }
 
     @Test("a region mismatch resolves to region")
     func regionMismatch() {
         let info = AppStoreAvailability(trackID: 1, availableRegion: "cn", homeRegion: "us", storeName: nil)
-        #expect(AppStoreGate.resolve(info) == .region)
+        #expect(AppStoreGate.resolve(info, osVersion: "27.3.0") == .region)
     }
 
     @Test("a Mac-incompatible latest build resolves to macIncompatible")

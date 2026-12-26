@@ -455,9 +455,11 @@ struct InstallRollbackPointTests {
             case .installer, .vendor, .sparkle, .xcode: thirdParty = false
             }
             #expect(InstallCoordinator.wantsInstallRollbackPoint(
-                route, takingUserBackup: false) == thirdParty, "\(route)")
+                route, takingUserBackup: false, protectionEnabled: true) == thirdParty, "\(route)")
             #expect(!InstallCoordinator.wantsInstallRollbackPoint(
-                route, takingUserBackup: true), "\(route)")
+                route, takingUserBackup: true, protectionEnabled: true), "\(route)")
+            #expect(!InstallCoordinator.wantsInstallRollbackPoint(
+                route, takingUserBackup: false, protectionEnabled: false), "\(route)")
         }
     }
 

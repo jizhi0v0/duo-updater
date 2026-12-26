@@ -32,7 +32,7 @@ packages:
     path: ../CLI
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
-    exactVersion: 2.10.1
+    exactVersion: 2.11.0
 
 targets:
   # The first test target over `App/Sources`. Before it, those ~20k lines were
@@ -60,6 +60,10 @@ targets:
       - path: Tests
       - path: Sources/ScanRowAssembly.swift
       - path: Sources/RequestCoverageHonesty.swift
+      # The Release Log's shared timeline and heatmap data. Foundation + Core only.
+      - path: Sources/ReleaseLogSnapshot.swift
+      # Identities and ordering of the Downloads list.
+      - path: Sources/TrafficLedgerLine.swift
       # How the workbench's CLI tab words a Claude Code install. Foundation only.
       - path: Sources/ClaudeCodePresentation.swift
       # How it words an install of any other tool. Foundation only.
@@ -67,6 +71,7 @@ targets:
       # How the workbench names where an app's updates come from. Foundation + Core.
       - path: Sources/UpdateSourceLabel.swift
       # The Events tab's translation of stored deferral reasons. Foundation only.
+      - path: Sources/InstallProgressText.swift
       - path: Sources/AutomaticUpdateReasonText.swift
       # When the CLI tab's Homebrew group is open. Foundation only.
       - path: Sources/HomebrewGroupState.swift
@@ -166,6 +171,9 @@ targets:
       - path: Sources/RowActionViews.swift
       - path: Sources/AppIconCache.swift
       - path: Sources/PopoverRowAction.swift
+      - path: Sources/UpdateSourceLabel.swift
+      - path: Sources/InstallProgressText.swift
+      - path: Sources/AutomaticUpdateReasonText.swift
     dependencies:
       - package: DuoUpdaterCore
 
@@ -260,8 +268,8 @@ targets:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.duoupdater.app
-        MARKETING_VERSION: "0.5.48"
-        CURRENT_PROJECT_VERSION: "180"
+        MARKETING_VERSION: "0.5.50"
+        CURRENT_PROJECT_VERSION: "182"
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Info.plist
         # Info.plist's SUAllowsAutomaticUpdates. YES for every build made from
@@ -416,8 +424,8 @@ targets:
         # plist's BundleProgram points at Contents/MacOS/DuoUpdaterHelper. The bundle
         # *identifier* (for signing / XPC pinning) is com.duoupdater.helper.
         PRODUCT_BUNDLE_IDENTIFIER: com.duoupdater.helper
-        MARKETING_VERSION: "0.5.48"
-        CURRENT_PROJECT_VERSION: "180"
+        MARKETING_VERSION: "0.5.50"
+        CURRENT_PROJECT_VERSION: "182"
         SWIFT_VERSION: "6.0"
         # Embed a generated Info.plist into the binary's __TEXT,__info_plist so the
         # helper has a bundle id/version (Bundle.main reads it) without a wrapper.

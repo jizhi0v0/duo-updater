@@ -85,13 +85,18 @@ public enum RecipeSanity {
     ///   parameter list.
     public static func remoteBehindInstalled(
         remote: RemoteVersion, installedMarketing: String?, installedBuild: String?,
-        installedVendorBuild: String? = nil
+        installedVendorBuild: String? = nil, bundleID: String? = nil
     ) -> String? {
         let remoteValue: String
         let installedValue: String
         let comparableBuild = remote.buildNamespace == .vendor
             ? installedVendorBuild : installedBuild
-        if let rv = remote.version, let iv = comparableBuild {
+        // Unic restarts its build counter for each desktop version.
+        if bundleID == app_uniclipboard_desktop.bundleID, remote.sourceName == "Vendor",
+           let rs = remote.shortVersion, let isv = installedMarketing, rs != isv {
+            remoteValue = rs
+            installedValue = isv
+        } else if let rv = remote.version, let iv = comparableBuild {
             remoteValue = UpdateChecker.normalizedBuild(rv)
             installedValue = UpdateChecker.normalizedBuild(iv)
         } else if let rs = remote.shortVersion, let isv = installedMarketing {

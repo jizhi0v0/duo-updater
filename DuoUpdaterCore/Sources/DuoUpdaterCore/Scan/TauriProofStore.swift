@@ -71,7 +71,8 @@ final class TauriProofStore: @unchecked Sendable {
     ///
     /// One line per bump — what changed and why:
     /// - 1: baseline, introduced with the field itself.
-    static let proverGeneration = 1
+    /// - 2: smaller binary probe windows put the seams at different offsets.
+    static let proverGeneration = 2
 
     /// The on-disk shape: a generation stamp alongside the entries it stamps,
     /// so a mismatch — including the shape below, which has none at all — is a

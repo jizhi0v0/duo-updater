@@ -20,12 +20,14 @@ let package = Package(
     // compiling it into `duo`. SwiftPM still fetches it, because that manifest
     // declares the package unconditionally; `Package.resolved` pins its revision.
     dependencies: [
-        .package(url: "https://github.com/swiftlang/swift-subprocess", exact: "1.0.2"),
+        .package(url: "https://github.com/facebook/zstd", exact: "1.6.0"),
+        .package(url: "https://github.com/swiftlang/swift-subprocess", exact: "1.0.3"),
     ],
     targets: [
         .target(
             name: "DuoUpdaterCore",
             dependencies: [
+                .product(name: "libzstd", package: "zstd"),
                 .product(name: "Subprocess", package: "swift-subprocess"),
             ]
         ),

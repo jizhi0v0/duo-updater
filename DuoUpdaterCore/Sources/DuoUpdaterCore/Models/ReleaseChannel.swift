@@ -383,6 +383,15 @@ public enum ReleaseChannel: String, Codable, Sendable, Hashable, CaseIterable {
             return .nightly
         }
 
+        // Winc shares its name and bundle ID across both signed appcasts.
+        if bundleID == "com.deeix.winc",
+           let feed = sparkleFeedURL.flatMap(URL.init(string:)),
+           feed.host == "winc.si",
+           ["/releases/nightly/appcast-macos-arm64.xml",
+            "/releases/nightly/appcast-macos-x86_64.xml"].contains(feed.path) {
+            return .nightly
+        }
+
         // 0.98 calibre — its preview builds (`download.calibre-ebook.com/preview/`,
         //     typically weekly) ship the stable bundle id `net.kovidgoyal.calibre`,
         //     the name "calibre", the Team and the stable plist keys, so the

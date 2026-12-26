@@ -218,9 +218,8 @@ public enum ElectronArchiveCache {
 
     private static func digest(_ file: FileHandle) throws -> String {
         try file.seek(toOffset: 0)
-        var hash = SHA256()
-        while let bytes = try file.read(upToCount: 1024 * 1024), !bytes.isEmpty { hash.update(data: bytes) }
+        let digest = try BundleArchive.sha256(reading: file)
         try file.seek(toOffset: 0)
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        return digest
     }
 }

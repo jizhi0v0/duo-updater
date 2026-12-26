@@ -66,6 +66,7 @@ what to do when the number has already drifted once.
 - [`cli-identity-roadmap.md`](cli-identity-roadmap.md) — Shared macOS and Linux CLI identity model, observation protocol, retention and acceptance milestones
 - [`linux-readonly-cli-plan.md`](linux-readonly-cli-plan.md) — `DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/RemoteLinuxClient.swift` and the Linux CLI read-only SSH protocol
 - [`app-store-page-cache.md`](app-store-page-cache.md) — `DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/AppStorePageCache.swift`
+- [`nsh-updates.md`](nsh-updates.md) — `NSHUpdateSource.swift` and `NSHDelta.swift`, feed selection, archive verification and incremental fallback
 - [`sparkle-appcast-source.md`](sparkle-appcast-source.md) — `DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/SparkleAppcastSource.swift`, §1 how Foundation's `XMLParser` reports namespaces and why the appcast reader matches on (URI, local name) with a literal-prefix fallback
 - [`pre-install-gate.md`](pre-install-gate.md) — `DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/PreInstallGate.swift`
 - [`homebrew-cask-catalog.md`](homebrew-cask-catalog.md) — `DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/HomebrewCaskCatalog.swift`

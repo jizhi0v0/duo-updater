@@ -183,6 +183,18 @@ struct CLIRuntimeDetectionTests {
         #expect(CLIRuntimeDetector.machOVerdict(commands, at: url, cstringLimit: UInt64(strings.count - 1)).0 == nil)
     }
 
+    @Test func largeSectionRequiresEveryByteIncludingItsTail() throws {
+        let scratch = try Scratch()
+        defer { scratch.cleanUp() }
+        let url = scratch.root.appendingPathComponent("section")
+        let prefix = Data("outside the section".utf8)
+        let section = Data(repeating: 0x61, count: 2 << 20) + Data(rustPath.utf8)
+        try (prefix + section).write(to: url)
+        let start = UInt64(prefix.count)
+        #expect(CLIRuntimeDetector.readBytes(url, start, section.count) == section)
+        #expect(CLIRuntimeDetector.readBytes(url, start, section.count + 1) == nil)
+    }
+
     /// Section offsets count from the slice; a reader that forgot the slice
     /// offset would read the x86_64 slice's bytes instead and find nothing.
     @Test func fatBinaryReadsTheArm64Slice() throws {

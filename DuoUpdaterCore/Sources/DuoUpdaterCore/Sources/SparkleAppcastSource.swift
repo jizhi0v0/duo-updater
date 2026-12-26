@@ -1147,6 +1147,7 @@ final class SparkleAppcastParser: NSObject, XMLParserDelegate {
     static func parse(
         _ data: Data,
         relativeTo base: URL? = nil,
+        requireCompleteDocument: Bool = false,
         preferredLanguages: [String] = Locale.preferredLanguages
     ) -> [SparkleAppcastItem] {
         let parser = XMLParser(data: data)
@@ -1162,7 +1163,8 @@ final class SparkleAppcastParser: NSObject, XMLParserDelegate {
         parser.shouldReportNamespacePrefixes = true
         let delegate = SparkleAppcastParser(base: base, preferredLanguages: preferredLanguages)
         parser.delegate = delegate
-        parser.parse()
+        let complete = parser.parse()
+        if requireCompleteDocument && (!complete || parser.parserError != nil) { return [] }
         return delegate.items
     }
 

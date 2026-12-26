@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.5.50] - 2026-12-20
+
+### Geändert
+
+- Scans benötigen weniger Speicher. Lange Netzwerk- und Versionsprotokolle laden schneller.
+
+### Behoben
+
+- Die Einstellungen akzeptieren jetzt auch Ordner, die nur Befehlszeilenprogramme enthalten.
+- Tägliche Blender-Builds für Apple Silicon werden wieder erkannt.
+
+### Sicherheit
+
+- DuoUpdater prüft Signatur und App-Kennung des Update-Feeds sowie Downloads vor dem Entpacken.
+
+## [0.5.49] - 2026-12-18
+
+### Hinzugefügt
+
+- Suche nach Updates für Raycast Agents und Retty. Für Raycast Agents kannst du auch die Versionshinweise lesen und das Update mit einem Klick installieren.
+- Aktualisiere kompatible Mac-Apps, die NSH verwenden. Wenn ein kleinerer Patch verfügbar ist, kann DuoUpdater nur die Änderungen laden.
+
+### Geändert
+
+- Das Menüleistenfenster braucht weniger Platz, wenn es nichts anzuzeigen gibt. Mit erhöhtem Kontrast sind Statushinweise leichter lesbar.
+
 ## [0.5.48] - 2026-12-16
 
 ### Hinzugefügt

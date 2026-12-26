@@ -99,7 +99,7 @@ struct UpdateSourceLabel: Equatable {
             origin = String(localized: "Updates come from the project’s GitHub Releases.")
             installs = replaces
             sidebarName = nil
-        case "Electron", MyGoUpdateSource.sourceName:
+        case "Electron", MyGoUpdateSource.sourceName, NSHUpdateSource.sourceName:
             phrase = String(localized: "via the app’s update feed")
             origin = String(localized: "Updates come from the update feed the app itself reads.")
             installs = replaces

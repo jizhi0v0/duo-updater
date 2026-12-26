@@ -248,30 +248,47 @@ struct TrafficLedgerPane: View {
 
     // MARK: - Ledger
 
+    private enum Entry: Identifiable {
+        case line(TrafficLedgerLine, removed: Bool)
+        case removedHeader
+
+        var id: TrafficLedgerLine.ID? {
+            if case .line(let line, _) = self { return line.id }
+            return nil
+        }
+    }
+
     private var ledger: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                let present = sorted(model.trafficPresent)
-                // Hoisted: it scans the whole ledger for a maximum, and read from
-                // inside the `ForEach` it did that once per ROW.
-                let scale = maxBytes
-                ForEach(Array(present.enumerated()), id: \.element.id) { index, stat in
-                    TrafficRow(stat: stat, maxBytes: scale,
-                               isExpanded: expanded.contains(stat.id),
-                               isRemoved: false,
-                               toggle: { toggle(stat.id) })
-                    // Between rows only — a trailing rule would dangle under the
-                    // last row whenever there is no removed group beneath it.
-                    if index < present.count - 1 { Divider() }
-                }
-                if !model.trafficRemoved.isEmpty {
-                    // The group header carries only a background tint, so the rule
-                    // that separates it from the list has to be drawn here.
-                    Divider()
-                    removedGroup(scale: scale)
+        var entries = appRows(model.trafficPresent, removed: false)
+        if !model.trafficRemoved.isEmpty {
+            entries.append(.removedHeader)
+            if showRemoved { entries += appRows(model.trafficRemoved, removed: true) }
+        }
+        let scale = maxBytes
+        return HistoryTable(entries: entries, estimatedHeight: expanded.isEmpty ? 37 : 23) { entry in
+            switch entry {
+            case .removedHeader:
+                removedHeader
+            case .line(let line, let removed):
+                let stat = line.stat
+                switch line.content {
+                case .download(let index, let last):
+                    TrafficEventRow(stat: stat, event: stat.events[index], last: last)
+                case .app(let dividerAbove):
+                    VStack(spacing: 0) {
+                        if dividerAbove { Divider() }
+                        TrafficRow(stat: stat, maxBytes: scale,
+                                   isExpanded: expanded.contains(stat.id), isRemoved: removed,
+                                   toggle: { toggle(stat.id) })
+                    }
                 }
             }
         }
+    }
+
+    private func appRows(_ stats: [AppTrafficStat], removed: Bool) -> [Entry] {
+        TrafficLedgerLine.lines(for: sorted(stats), expanded: expanded, removed: removed)
+            .map { .line($0, removed: removed) }
     }
 
     /// Scale the proportion bars against the heaviest app in the *whole* log, not
@@ -306,8 +323,7 @@ struct TrafficLedgerPane: View {
     /// real measured traffic and still count toward the total — but grouped away,
     /// because next to the app's current entry they read as a duplicate rather
     /// than as history.
-    @ViewBuilder
-    private func removedGroup(scale: Int64) -> some View {
+    private var removedHeader: some View {
         Button {
             withAnimation(.easeOut(duration: 0.15)) { showRemoved.toggle() }
         } label: {
@@ -331,16 +347,7 @@ struct TrafficLedgerPane: View {
         }
         .buttonStyle(.plain)
         .background(Color(nsColor: .underPageBackgroundColor).opacity(0.6))
-
-        if showRemoved {
-            ForEach(sorted(model.trafficRemoved)) { stat in
-                Divider()
-                TrafficRow(stat: stat, maxBytes: scale,
-                           isExpanded: expanded.contains(stat.id),
-                           isRemoved: true,
-                           toggle: { toggle(stat.id) })
-            }
-        }
+        .overlay(alignment: .top) { Divider() }
     }
 
     private var removedBytes: Int64 {
@@ -396,59 +403,55 @@ private struct TrafficRow: View {
     let toggle: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Button(action: toggle) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                            .frame(width: 9)
-                        Image(nsImage: AppIconCache.icon(for: stat.appID))
-                            .resizable().frame(width: 24, height: 24)
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(stat.appName).font(.system(size: 13)).lineLimit(1)
-                                if isRemoved {
-                                    Text(stat.appID)
-                                        .font(.system(size: 10, design: .monospaced))
-                                        .foregroundStyle(.tertiary)
-                                        .lineLimit(1)
-                                        .truncationMode(.head)
-                                }
-                            }
-                            proportionBar
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                let exactBytes = String(localized: "\(stat.totalBytes) bytes")
-                HStack(spacing: 4) {
-                    Text(ByteFormat.string(stat.totalBytes))
-                        .font(.system(size: 13, weight: .semibold))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    SummaryDetailButton(content: .value(exactBytes), accessibilityTitle: exactBytes)
-                        .font(.caption)
+        HStack(spacing: 10) {
+            Button(action: toggle) {
+                HStack(spacing: 10) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .frame(width: 9)
+                    Image(nsImage: AppIconCache.icon(for: stat.appID))
+                        .resizable().frame(width: 24, height: 24)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(stat.appName).font(.system(size: 13)).lineLimit(1)
+                            if isRemoved {
+                                Text(stat.appID)
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                                    .truncationMode(.head)
+                            }
+                        }
+                        proportionBar
+                    }
                 }
-                .frame(width: 84, alignment: .trailing)
-                Text("\(stat.updateCount)×")
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                    .frame(width: 40, alignment: .trailing)
-                Text(lastUpdatedText)
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                    .frame(width: 58, alignment: .trailing)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, NetworkPaneMetrics.gutter)
-            .padding(.vertical, 6)
-            .opacity(isRemoved ? 0.62 : 1)
-
-            if isExpanded { events }
+            .buttonStyle(.plain)
+            let exactBytes = String(localized: "\(stat.totalBytes) bytes")
+            HStack(spacing: 4) {
+                Text(ByteFormat.string(stat.totalBytes))
+                    .font(.system(size: 13, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                SummaryDetailButton(content: .value(exactBytes), accessibilityTitle: exactBytes)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: 84, alignment: .trailing)
+            Text("\(stat.updateCount)×")
+                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                .frame(width: 40, alignment: .trailing)
+            Text(lastUpdatedText)
+                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                .frame(width: 58, alignment: .trailing)
         }
+        .padding(.horizontal, NetworkPaneMetrics.gutter)
+        .padding(.vertical, 6)
+        .opacity(isRemoved ? 0.62 : 1)
     }
 
     private var proportionBar: some View {
@@ -469,69 +472,69 @@ private struct TrafficRow: View {
         return Self.dayMonth.string(from: date)
     }
 
-    /// Newest first — the same order the old per-app pane used, and the order you
-    /// read a ledger in.
-    private var events: some View {
-        // Enumerated rather than keyed on the event itself: two downloads of the
-        // same size for the same version transition are equal values, and would
-        // collide as ForEach ids.
-        let ordered = Array(stat.events.sorted { $0.date > $1.date }.enumerated())
-        return VStack(spacing: 0) {
-            ForEach(ordered, id: \.offset) { index, event in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(versionTransition(event))
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    // Real bytes for no change. Only ever shown when both builds
-                    // were recorded, so it never guesses at an older event.
-                    if event.changedNothing {
-                        Text("no change")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(Color.orange.opacity(0.13),
-                                        in: RoundedRectangle(cornerRadius: 4))
-                    }
-                    if let source = event.sourceName {
-                        Text(source)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(TrafficLedgerPane.color(forSource: source))
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(TrafficLedgerPane.color(forSource: source).opacity(0.13),
-                                        in: RoundedRectangle(cornerRadius: 4))
-                    }
-                    if let evidence = stat.deltaEvidence(for: event) {
-                        Text("Delta")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.blue)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(Color.blue.opacity(0.13),
-                                        in: RoundedRectangle(cornerRadius: 4))
-                            .help(deltaHelp(evidence))
-                    }
-                    Text(Self.eventStamp.string(from: event.date))
-                        .font(.system(size: 11)).monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .frame(width: 108, alignment: .trailing)
-                    Text(ByteFormat.string(event.bytes))
-                        .font(.system(size: 11, design: .monospaced)).monospacedDigit()
-                        .frame(width: 72, alignment: .trailing)
-                        .help("\(event.bytes) bytes")
+    private static let dayMonth: DateFormatter = {
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate("Md")
+        return f
+    }()
+}
+
+private struct TrafficEventRow: View {
+    let stat: AppTrafficStat
+    let event: TrafficEvent
+    let last: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(versionTransition(event))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                // Real bytes for no change. Only ever shown when both builds
+                // were recorded, so it never guesses at an older event.
+                if event.changedNothing {
+                    Text("no change")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Color.orange.opacity(0.13),
+                                    in: RoundedRectangle(cornerRadius: 4))
                 }
-                .padding(.leading, 63)
-                .padding(.trailing, 20)
-                .padding(.vertical, 3)
-                // Between events only. A rule after the last one lands right above
-                // the next app's full-width divider and reads as a double line.
-                if index < ordered.count - 1 {
-                    Divider().padding(.leading, 63)
+                if let source = event.sourceName {
+                    Text(source)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(TrafficLedgerPane.color(forSource: source))
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(TrafficLedgerPane.color(forSource: source).opacity(0.13),
+                                    in: RoundedRectangle(cornerRadius: 4))
                 }
+                if let evidence = stat.deltaEvidence(for: event) {
+                    Text("Delta")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.blue)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Color.blue.opacity(0.13),
+                                    in: RoundedRectangle(cornerRadius: 4))
+                        .help(deltaHelp(evidence))
+                }
+                Text(Self.eventStamp.string(from: event.date))
+                    .font(.system(size: 11)).monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 108, alignment: .trailing)
+                Text(ByteFormat.string(event.bytes))
+                    .font(.system(size: 11, design: .monospaced)).monospacedDigit()
+                    .frame(width: 72, alignment: .trailing)
+                    .help("\(event.bytes) bytes")
             }
+            .padding(.leading, 63)
+            .padding(.trailing, 20)
+            .padding(.vertical, 3)
+            if !last { Divider().padding(.leading, 63) }
         }
-        .padding(.bottom, 6)
+        .padding(.bottom, last ? 6 : 0)
     }
 
     private func versionTransition(_ event: TrafficEvent) -> String {
@@ -553,12 +556,6 @@ private struct TrafficRow: View {
             return String(localized: "Likely a delta update based on its much smaller download. This event predates delta-route tracking.")
         }
     }
-
-    private static let dayMonth: DateFormatter = {
-        let f = DateFormatter()
-        f.setLocalizedDateFormatFromTemplate("Md")
-        return f
-    }()
 
     private static let eventStamp: DateFormatter = {
         let f = DateFormatter()

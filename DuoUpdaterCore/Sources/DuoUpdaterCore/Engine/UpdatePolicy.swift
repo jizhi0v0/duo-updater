@@ -252,7 +252,7 @@ public enum UpdatePolicy {
         case "Homebrew":
             return result.remote?.sourceIdentifier != nil
                 && result.remote?.requiresManualInstaller == false
-        case "Vendor", "GitHub", "Electron", MyGoUpdateSource.sourceName:
+        case "Vendor", "GitHub", "Electron", MyGoUpdateSource.sourceName, NSHUpdateSource.sourceName:
             // A vendor-website or GitHub-release app with a resolved installer
             // archive (zip/dmg/tar.gz), or an electron-builder manifest resolved
             // the same way — `VendorInstaller.download()` already vets all three
@@ -280,6 +280,10 @@ public enum UpdatePolicy {
             // to check it against. Not behind the setting: the key is the one in
             // the installed binary, the anchor the app's own updater uses — see
             // `InstallTrust.myGoSignatureOnly`.
+            if result.remote?.installTrust == .nshSignatureOnly {
+                guard result.remote?.nshArchive != nil,
+                      result.remote?.vendorInstallerKind == .tarGz else { return false }
+            }
             if result.remote?.installTrust == .myGoSignatureOnly {
                 guard result.remote?.myGoSignature?.signature != nil,
                       result.remote?.vendorInstallerKind != .pkg else { return false }
@@ -369,6 +373,8 @@ public enum UpdatePolicy {
             // Enabling digest installs cannot unlock a manual migration or another track.
             guard OneClickGateRegistry.withholding(result.app, offering: remote) == nil else { return nil }
             published = remote.expectedSHA256 != nil
+        case .nshSignatureOnly:
+            return remote.nshArchive != nil ? .offered : .noPublishedDigest
         case .myGoSignatureOnly:
             return remote.myGoSignature?.signature != nil ? .offered : .noPublishedDigest
         }
@@ -502,7 +508,7 @@ public enum UpdatePolicy {
             // A declared manual path is prepared by Brew, then handed to the
             // person. Normal PKGs use Brew directly, including its AskPass.
             return result.remote?.homebrewManualInstaller != nil
-        case "Vendor", "GitHub", "Electron", MyGoUpdateSource.sourceName:
+        case "Vendor", "GitHub", "Electron", MyGoUpdateSource.sourceName, NSHUpdateSource.sourceName:
             // electron-builder can publish a `.pkg` alongside (or instead of) the
             // Squirrel `.zip` — `ElectronManifestSource.kind(of:)` recognises it —
             // so this needs the same route as Vendor/GitHub: system installer, not
@@ -539,7 +545,7 @@ public enum UpdatePolicy {
         switch result.remote?.sourceName {
         case "Sparkle":
             return !sparkleKeyOnlyEligible(result)
-        case "Vendor", "GitHub", "Electron", MyGoUpdateSource.sourceName:
+        case "Vendor", "GitHub", "Electron", MyGoUpdateSource.sourceName, NSHUpdateSource.sourceName:
             return result.remote?.installTrust == .developerID
         case "Homebrew":
             return result.remote?.requiresManualInstaller == true
@@ -598,7 +604,7 @@ public enum UpdatePolicy {
     /// instead of silently offering nothing.
     public static func isRecognizedInstallSource(_ sourceName: String?) -> Bool {
         switch sourceName {
-        case "Sparkle", "Homebrew", "Vendor", "GitHub", "Electron", MyGoUpdateSource.sourceName,
+        case "Sparkle", "Homebrew", "Vendor", "GitHub", "Electron", MyGoUpdateSource.sourceName, NSHUpdateSource.sourceName,
              "App Store", "Xcode Releases":
             return true
         default:
@@ -681,7 +687,7 @@ public enum UpdatePolicy {
             // while the user explicitly asked us not to touch self-updating apps
             // that are open (see #192).
             return true
-        case MyGoUpdateSource.sourceName:
+        case MyGoUpdateSource.sourceName, NSHUpdateSource.sourceName:
             // A MyGo app's feed is the one its own updater reads — the source
             // answers only for apps whose binary links a feed — so it updates
             // itself from the same release, exactly like the Electron case above.
@@ -1137,7 +1143,7 @@ public enum UpdatePolicy {
     /// them.
     private static func routeCollidesWithSelfUpdater(_ result: UpdateResult) -> Bool {
         switch result.remote?.sourceName {
-        case "Vendor", "GitHub", "Sparkle", "Electron", MyGoUpdateSource.sourceName: return true
+        case "Vendor", "GitHub", "Sparkle", "Electron", MyGoUpdateSource.sourceName, NSHUpdateSource.sourceName: return true
         // Electron belongs on the protected side, not the excluded one: an
         // electron-builder app's own self-updater (electron-updater / Squirrel
         // .Mac, see `defersToSelfUpdater`) parks its staged build the same way

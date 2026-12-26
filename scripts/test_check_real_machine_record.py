@@ -7,15 +7,16 @@ Each passing case is paired with the nearest body that must fail, so a rule
 that stopped firing cannot pass both.
 """
 
+import json
 import pathlib
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import check_real_machine_record as rm  # noqa: E402
 
 CORE = ["DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/AppRecipeIndex.swift"]
-BRANCH = "onboard-example"
 
 RECORD = """\
 ## Status
@@ -29,8 +30,8 @@ Done on the dev Mac with this branch's `duo` (`make cli`).
 """
 
 
-def check(body, files=CORE, head_ref=BRANCH, complete=True):
-    return rm.evaluate(body, files, head_ref, complete)[0]
+def check(body, files=CORE, complete=True):
+    return rm.evaluate(body, files, complete)[0]
 
 
 class CheckRealMachineRecordTests(unittest.TestCase):
@@ -116,7 +117,7 @@ class CheckRealMachineRecordTests(unittest.TestCase):
 
     def test_the_failure_says_items_were_read_as_not_done(self):
         passed, msg = rm.evaluate(
-            "## Real-machine result (2026-10-22)\n- [ ] run it\n", CORE, BRANCH, True)
+            "## Real-machine result (2026-10-22)\n- [ ] run it\n", CORE)
         self.assertFalse(passed)
         self.assertIn("1 item(s) read as not done", msg)
 
@@ -151,20 +152,37 @@ class CheckRealMachineRecordTests(unittest.TestCase):
         self.assertFalse(check("", files=["docs/x.md"], complete=False))
         self.assertTrue(check(RECORD, files=["docs/x.md"], complete=False))
 
-    def test_an_exempt_branch_passes_without_a_record(self):
+    def test_automated_branches_are_judged_by_their_files(self):
+        def accepts(branch, name, previous=None, body=""):
+            meta = {"head": {"ref": branch}, "changed_files": 1, "body": body}
+            row = json.dumps([name, previous], ensure_ascii=False)
+            with patch.object(rm, "_gh", side_effect=[json.dumps(meta), row]):
+                return rm.evaluate(*rm.fetch("example/updater", 1))[0]
+
         for ref in ("release/0.5.13", "appcast/v0.5.12-20261021T173913Z-1",
                     "verify/baseline-20261022T022254Z", "verify/install-20261022T104308Z",
                     "recipe-autofix/x", "bench/run-1"):
-            self.assertTrue(check("", head_ref=ref), ref)
-        # Only as a prefix.
-        self.assertFalse(check("", head_ref="claude/release/x"))
+            self.assertTrue(accepts(ref, "verify/baseline.json"), ref)
+            self.assertTrue(accepts(ref, "docs/new name", "docs/old name"), ref)
+            self.assertTrue(accepts(ref, "docs/two\u0085lines"), ref)
+            self.assertFalse(accepts(ref, CORE[0]), ref)
+            self.assertFalse(accepts(ref, "docs/old source", CORE[0]), ref)
+            self.assertTrue(accepts(ref, CORE[0], body=RECORD), ref)
 
     def test_the_failure_says_what_to_add(self):
         passed, msg = rm.evaluate(
-            "## Real machine (lease held)\n- ran it\n", CORE, BRANCH, True)
+            "## Real machine (lease held)\n- ran it\n", CORE)
         self.assertFalse(passed)
         self.assertIn("has no date", msg)
         self.assertIn("Real-machine: not needed — <reason>", msg)
+
+    def test_a_product_rename_counts_once_and_a_complete_docs_page_is_exempt(self):
+        for count, changes, expected in (
+                (1, [["App/Sources/New.swift", CORE[0]]], "1 product file(s) changed"),
+                (3000, [["docs/%d" % i, None] for i in range(3000)], "exempt: no file")):
+            rows = "\n".join(map(json.dumps, changes))
+            with patch.object(rm, "_gh", side_effect=[json.dumps({"changed_files": count}), rows]):
+                self.assertIn(expected, rm.evaluate(*rm.fetch("example/updater", 1))[1])
 
 
 if __name__ == "__main__":

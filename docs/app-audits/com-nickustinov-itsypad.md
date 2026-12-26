@@ -1,6 +1,14 @@
 # Itsypad
 
-## 基本信息
+## 直装版更新（2026-12-21）
+
+Itsypad 1.20.0 的 GitHub DMG 内仍为 `com.nickustinov.itsypad`，Team `R892A93W42`，新增的 Sparkle 公钥和 [发行源码](https://github.com/nickustinov/itsypad-macos/blob/v1.20.0/project.yml) 一致。[稳定版 appcast](https://itsypad.app/appcast.xml) 的最新条目指向同一 DMG。夜扫同时检查 Sparkle 和旧版使用的 GitHub 路径。商店副本仍由 App Store 处理，旧签名副本仍受 Team 检查。
+
+## 夜扫覆盖
+
+2026-12-21，`duo verify-install --only com.nickustinov.itsypad` 检查 `install:github:nickustinov/itsypad-macos:stable` 和 `install:sparkle:com.nickustinov.itsypad:stable` 均通过。新源的完整 DMG 通过发行源码和签名包中公钥的 EdDSA 校验。
+
+## 基本信息（以下为 2026-10-22 的旧版审计）
 - App: Itsypad — 草稿本 + 剪贴板管理器（编辑器窗口 + 菜单栏图标），MIT 开源
 - Bundle ID: `com.nickustinov.itsypad`（31 个带资产的 GitHub 版本全部一致；Mac App Store 版同 id，见下）
 - 仓库: `nickustinov/itsypad-macos`（默认分支 `main`；2026-10-22 `main` 与 `v1.18.0` 之间没有差异，`compare v1.18.0...main` ahead_by 0）

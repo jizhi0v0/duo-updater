@@ -14,10 +14,22 @@ Define the observable result and the existing behavior to preserve. Choose
 try another approach. Ask before changing the acceptance criteria and report
 any verification that still needs a real machine.
 
+To read overloads or a group of scattered definitions in a large Swift file, use
+`python3 scripts/swift_context.py [--rev REF] FILE.swift NAME [NAME ...]`.
+Use a direct read for simple lookups. Expand for ambiguous results, attributes,
+callers, state changes and tests.
+
 See the [workflow guide](bench/workflows/) for examples and optional model choices.
+Use [duo-workflow](.agents/skills/duo-workflow/SKILL.md) for workflow evaluations.
 
 ## Code Review Rules
 
+- Pure stable release preparation needs no independent code review or Mac
+  and VM acceptance. The base verifier must confirm that only the app and
+  helper version/build pairs increase together and that one matching entry
+  is inserted in every source changelog. Preserve prior text and matching
+  category and bullet counts. Any other change follows normal review.
+  Keep full CI, signing, notarization and update feed verification.
 - Nightly scan state needs no code review: only owner-authored, same-repository
   `verify/baseline-<YYYYMMDDTHHMMSSZ>` PRs modifying `verify/baseline.json`, or
   `verify/install-<YYYYMMDDTHHMMSSZ>` PRs modifying `verify/identities.json`
@@ -52,13 +64,34 @@ See the [workflow guide](bench/workflows/) for examples and optional model choic
 Official GitHub Codex review is optional; see [the policy](.github/codex-review.md).
 CI and the real-machine and local adversarial-review records remain required.
 
+## Review limits
+
+- Count acceptance scope reviews and code reviews together for one change.
+  Round 1 reviews the full diff against the PR intent. Round 2 verifies
+  fixes, regressions and missing required evidence without widening scope.
+  Round 3 checks only unresolved blockers and regressions from the latest
+  fix.
+- Stop automatic iteration after round 3 (`scripts/acceptance.py` caps
+  completed scope rounds per PR on this machine as well as failed attempts
+  on one head). Track code review and preflight rounds alongside them.
+  For a rebase, check [scope revalidation](scripts/acceptance.md#scope-revalidation)
+  before spending another full review. Inspect the baseline changes and
+  retain all current-head requirements. Leave remaining gaps or disputed findings for the
+  repository owner to decide; see [REVIEW.md](REVIEW.md#follow-up-reviews)
+  and [scripts/acceptance.md](scripts/acceptance.md). All required checks
+  still apply to the latest head.
+
 ## PR completion
 
 - Use normal pushes and SHA-bound merges, respecting branch protection. Read
   the current head, checks and unresolved review threads before merging.
   Evidence for an older head never approves a newer one.
-- Require `test`, `real-machine` and `adversarial-review` to pass. Respect
-  drafts, explicit author holds and confirmed unresolved defects.
+- Require `test`, `real-machine`, `adversarial-review` and `acceptance-coverage`
+  to pass. Respect drafts, explicit author holds and confirmed unresolved defects.
+- Follow [the acceptance procedure](scripts/acceptance.md) for product changes.
+  Map every shipped path and add observations for new behavior. Check the
+  complete diff and local review packet before running tools on a signing
+  machine. Keep local transcripts private.
 - During a release, use `gh event listen` on the version-preparation or
   Sparkle appcast PR when its required checks are pending. Subscribe to
   `com.github.pull_request.check_suite.status.changed.v1`. After the listener

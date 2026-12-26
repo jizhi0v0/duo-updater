@@ -44,6 +44,30 @@ import Testing
         #expect(UpdateChecker.evaluate(installed: current, remote: remote) == .upToDate)
     }
 
+    @Test func codeBuddyRecognizesTheRenamedChineseIDEArchive() async throws {
+        let fixture = #"{"version":"5.1.0.46905490","url":"https://download.codebuddy.cn/aiide/darwin-arm64/WorkBuddyCode-darwin-arm64-5.1.0.46905490-03118aa3-cn.zip","productVersion":"5.1.0.46905490","sha256hash":"","timestamp":1797628690,"hash":"","name":"","supportsFastUpdate":false}"#
+        let recipe = try #require(com_tencent_codebuddycn.set.probes.first)
+        let old = try #require(AppScanner(testflight: TestFlightInventory(macRows: [])).readApp(
+            at: codeBuddy(version: "5.0.0", product: ["genieVersion": "5.0.0"])))
+        let server = try RecipeVerificationTests.StubServer(body: fixture)
+        defer { server.stop() }
+        let source = VendorProbeSource(recipes: [recipe.with(url: server.url)])
+        let result = try #require(await source.probeDiagnostic(for: old))
+        let remote = try #require(result.remote)
+        #expect(remote.version == "5.1.0.46905490")
+        #expect(remote.downloadURL?.lastPathComponent == "WorkBuddyCode-darwin-arm64-5.1.0.46905490-03118aa3-cn.zip")
+        #expect(remote.expectedSHA256 == nil)
+        #expect(result.warnings.contains(.checksumPatternNoMatch))
+        guard case .bodyPattern(let pattern) = recipe.install?.urlSource else {
+            Issue.record("Expected an IDE manifest URL")
+            return
+        }
+        for other in ["WorkBuddy", "WorkBuddyCode-darwin-x64", "WorkBuddyCode-darwin-arm64-beta"] {
+            let decoy = fixture.replacingOccurrences(of: "WorkBuddyCode-darwin-arm64", with: other)
+            #expect(VendorProbeRecipe.extractVersion(from: decoy, pattern: pattern) == nil)
+        }
+    }
+
     @Test func traeCNReadsTheLastVersionInTheChineseReleaseRange() throws {
         let body = """
         <h2 tabindex="-1">2026 年 11 月 12 日（功能发布）</h2>

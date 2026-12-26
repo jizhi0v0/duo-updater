@@ -2,6 +2,32 @@
 
 Esta é a tradução para o português do Brasil do arquivo CHANGELOG.md. A versão em inglês prevalece em caso de divergência. Os números de versão que não aparecem aqui são mostrados automaticamente em inglês na janela Novidades.
 
+## 0.5.50
+
+### Alterado
+
+- As verificações usam menos memória. Históricos extensos de rede e de versões carregam mais rápido.
+
+### Corrigido
+
+- Agora é possível adicionar pastas que contêm apenas ferramentas de linha de comando nos ajustes.
+- As compilações diárias do Blender para Apple Silicon voltaram a ser detectadas.
+
+### Segurança
+
+- O DuoUpdater verifica a assinatura e o identificador do app no feed de atualizações e valida os downloads antes da extração.
+
+## 0.5.49
+
+### Adicionado
+
+- Verifique se há atualizações para Raycast Agents e Retty. Você também pode ler as notas de versão do Raycast Agents e atualizá-lo com um clique.
+- Atualize apps compatíveis para Mac que usam NSH. Quando há um pacote menor, o DuoUpdater pode baixar apenas as alterações.
+
+### Alterado
+
+- O painel da barra de menus ocupa menos espaço quando está vazio. Os avisos de status ficam mais legíveis com a opção Aumentar Contraste ativada.
+
 ## 0.5.48
 
 ### Adicionado

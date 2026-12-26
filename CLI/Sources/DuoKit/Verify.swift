@@ -1823,7 +1823,8 @@ public enum Verify {
         warnings.append(contentsOf: sanity(version, remote))
         if let installed, let complaint = RecipeSanity.remoteBehindInstalled(
             remote: remote, installedMarketing: installed.marketing,
-            installedBuild: installed.build, installedVendorBuild: installed.vendorBuild) {
+            installedBuild: installed.build, installedVendorBuild: installed.vendorBuild,
+            bundleID: outcome.bundleID) {
             warnings.append(complaint)
         }
         // A vendor 5xx while resolving the installer URL is reported but is not

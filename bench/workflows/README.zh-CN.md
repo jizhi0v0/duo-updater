@@ -17,9 +17,24 @@
 
 **何时提高推理档位。** 调用方约定冲突或故障难以复现时，用 Medium 追踪两条路径并构造最小失败用例。产品行为有歧义时先与维护者确认。文件多本身无需升档。获得授权且工作可独立推进时再委派，由一人负责集成验收。
 
-**独立审查。** 常规代码改动用 Medium 新会话。涉及特权辅助程序、签名或归属判断、破坏性清理、安装提交与回滚，或可能写错目标的共享异步状态，直接用 High。提供需求和差异，要求指出触发输入、执行路径与后果。核实问题后再修改，同时回归反例和原有成功路径。
+**独立审查。** 常规代码改动用 Medium 新会话。涉及特权辅助程序、签名或归属判断、破坏性清理、安装提交与回滚，或可能写错目标的共享异步状态，直接用 High。提供需求和差异，要求指出触发输入、执行路径与后果。核实问题后再修改，同时回归反例和原有成功路径。`scripts/acceptance.py review` 沿用同样的风险分档默认策略（常规 suite 用 `medium`，策略与高风险路径用 `high`），区分阻断性 `gaps` 与非阻断 `notes`，复审轮次锁定先前缺口，并强制在 3 轮后停止自动循环。
 
 选档建议参考了[跨项目实验](https://github.com/jizhi0v0/gpt-coding-benchmarks/blob/main/gpt-6.3/README.zh-CN.md)。Duo 实验尚未确定哪一档最适合审查。模型档位本身不能满足[本地对抗审查](../../scripts/check_adversarial_review.py)或[真机验证](../../.github/workflows/real-machine.yml)的证据要求。提交 PR 时仍按仓库规则及其例外执行。
+
+## 本地评估
+
+查找分散的定义时，可以运行 `python3 scripts/swift_context.py App/Sources/AppListModel.swift openTestFlight openToolbox`。加 `--rev HEAD` 读取已提交的版本。工具调用本机 Swift 解析器，返回从函数声明行到闭括号的源码和行号，默认合计上限 8 KiB。函数较长时可调大 `--max-bytes`。遇到无法识别的解析结果或分支歧义，直接查原文。另行核对前面的属性和相关调用方。
+
+对比工作流时，选取两个可信的提交。在仓库根目录分别执行以下步骤，每次创建新目录。
+
+```sh
+trial=$(mktemp -d)
+python3 bench/workflows/evals.py prepare "$trial/repo" --rev HEAD > "$trial/task.txt"
+# 在 repo 中启动新的只读 Agent，交给它 task.txt 的内容，将答案另存到外部的 answer.json。
+python3 bench/workflows/evals.py score "$trial/repo" < "$trial/answer.json"
+```
+
+六个任务用合成数据检查版本选择、重载函数、失效链接、并行 CI、告警复发和取消重试。只复制选定提交中已有的仓库指引、工作流技能和 Swift 工具。脚本离线运行，不会启动模型。保持提示、模型和推理档位相同，交替运行顺序。评分器核对六项答案和工作区的未提交改动。另查实际读取内容、返回字节和耗时，仅凭行号正确无法证明读完了函数。
 
 ## 官方指导与本地选择
 

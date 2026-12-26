@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.5.50] - 2026-12-20
+
+### Cambiado
+
+- Los análisis usan menos memoria. Los historiales extensos de red y versiones se cargan más rápido.
+
+### Corregido
+
+- Ahora puedes añadir carpetas que solo contienen herramientas de línea de comandos en Ajustes.
+- Se vuelven a detectar las compilaciones diarias de Blender para Apple Silicon.
+
+### Seguridad
+
+- DuoUpdater comprueba la firma y el identificador de la app en la fuente de actualizaciones y verifica las descargas antes de descomprimirlas.
+
+## [0.5.49] - 2026-12-18
+
+### Añadido
+
+- Busca actualizaciones de Raycast Agents y Retty. También puedes leer las notas de Raycast Agents y actualizarlo con un clic.
+- Actualiza apps compatibles de Mac que usan NSH. Si hay un parche más pequeño, DuoUpdater puede descargar solo los cambios.
+
+### Cambiado
+
+- El panel de la barra de menús ocupa menos espacio cuando está vacío. Los mensajes de estado se leen mejor con Aumentar contraste activado.
+
 ## [0.5.48] - 2026-12-16
 
 ### Añadido

@@ -16,11 +16,11 @@ enum com_axosoft_gitkraken {
         // `darwin` + `-arm64` on Apple silicon + `/RELEASES`, query
         // `?v=<running version>&darwin=<os.release()>`. Squirrel's JSON answer is
         // `{"name":"<version>","url":"…/GitKraken-v<version>.zip"}`, or 204 when
-        // the asked-for version is current. The probe leaves the query off: the
-        // bare path answers the same JSON for everyone (no 204, no version in the
-        // URL for `RecipeSanity` to trip on), and nothing device-specific is ever
-        // sent, so this is the build every copy is offered — the same zip the
-        // cask and the website download. `name` is the marketing version and
+        // the asked-for version is current. Send both fields: the bare path
+        // and single-field requests can return an older build. Ask from zero
+        // to avoid 204, using the Darwin release at our macOS 15 floor.
+        // No installed version or machine information leaves the device.
+        // `name` is the marketing version and
         // equals `CFBundleShortVersionString`; the bundle has no
         // `CFBundleVersion` at all, so this is not `versionIsBuild`.
         //
@@ -45,7 +45,7 @@ enum com_axosoft_gitkraken {
         // `oneClickGates` entry below), since this build would swap its edition.
         VendorProbeRecipe(
             bundleID: "com.axosoft.gitkraken",
-            url: URL(string: "https://release.gitkraken.com/darwin-arm64/RELEASES")!,
+            url: URL(string: "https://release.gitkraken.com/darwin-arm64/RELEASES?v=0.0.0&darwin=24.0.0")!,
             mode: .responseBody,
             versionPattern: #""name"\s*:\s*"([0-9]+(?:\.[0-9]+)+)""#,
             downloadURL: URL(string: "https://www.gitkraken.com/download"),

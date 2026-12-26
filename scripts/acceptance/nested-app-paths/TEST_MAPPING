@@ -1,0 +1,10 @@
+{
+  "paths": [
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/NestedAppGuard.swift"
+  ],
+  "presubmit": [
+    "private-var-refusal",
+    "private-tmp-refusal",
+    "combining-mark-and-exemption"
+  ]
+}

@@ -15,6 +15,8 @@ struct AwesomeMacSparkleHistoryTests {
         ("com.bartuerdem.Bartu", "v1.3.1"),
         ("rs.in.olujic.dimmerly", "v1.5.1"),
         ("com.nikitaverba.Seawall", "v1.0.1"),
+        ("com.wonderassembly.compositor", "v2.0"),
+        ("com.wonderassembly.compositor", "v1.9.5"),
     ])
     func stableHistoryExcludesUnflaggedCandidates(bundleID: String, tag: String) throws {
         let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: bundleID, channel: .stable))

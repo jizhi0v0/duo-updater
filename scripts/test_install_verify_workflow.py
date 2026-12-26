@@ -1,93 +1,39 @@
-#!/usr/bin/env python3
-"""Exercise the actual issue-step shell block without GitHub or network access."""
-
-import os
+"""Replay the issue tracker handoff with a local baseline."""
+import json
+from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github/workflows/install-verify.yml"
 
 
-WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/install-verify.yml"
-STEP_NAME = "      - name: File and close issues"
-
-
-def extract_issue_step_run_block() -> str:
-    lines = WORKFLOW.read_text(encoding="utf-8").splitlines()
-    try:
-        step_start = lines.index(STEP_NAME)
-    except ValueError as error:
-        raise AssertionError("workflow File and close issues step was not found") from error
-
-    run_header = "        run: |"
-    try:
-        run_start = lines.index(run_header, step_start + 1)
-    except ValueError as error:
-        raise AssertionError("issue step's literal run block was not found") from error
-
-    command_lines = []
-    for line in lines[run_start + 1 :]:
-        if line.strip() and len(line) - len(line.lstrip(" ")) < 10:
-            break
-        command_lines.append(line[10:] if line.startswith("          ") else "")
-    if not command_lines or not any(line.strip() for line in command_lines):
-        raise AssertionError("issue step's run block is empty")
-    return "\n".join(command_lines).rstrip() + "\n"
-
-
-class InstallVerifyWorkflowRunBlockTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.run_block = extract_issue_step_run_block()
-
-    def setUp(self):
-        self.tempdir = tempfile.TemporaryDirectory()
-        self.root = Path(self.tempdir.name)
-        self.fake_cli = self.root / "CLI/.build/debug/duo"
-        self.fake_cli.parent.mkdir(parents=True)
-        self.fake_cli.write_text("#!/bin/sh\nexit \"$FAKE_RECONCILE_STATUS\"\n", encoding="utf-8")
-        self.fake_cli.chmod(0o755)
-        self.output = self.root / "github-output.txt"
-        self.output.touch()
-
-    def tearDown(self):
-        self.tempdir.cleanup()
-
-    def run_step(self, status, output_path=None):
-        environment = os.environ.copy()
-        environment["FAKE_RECONCILE_STATUS"] = str(status)
-        environment["GITHUB_OUTPUT"] = str(output_path or self.output)
-        return subprocess.run(
-            ["bash", "-e", "-o", "pipefail", "-c", self.run_block],
-            cwd=self.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-
-    def test_status_zero_output_write_failure_fails_the_step(self):
-        result = self.run_step(0, Path("/dev/null/receipt"))
-
-        self.assertNotEqual(result.returncode, 0, result.stderr)
-
-    def test_status_zero_writes_a_receipt_and_succeeds(self):
-        result = self.run_step(0)
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.output.read_text(encoding="utf-8"), "exit_code=0\n")
-
-    def test_status_one_writes_a_receipt_and_preserves_failure(self):
-        result = self.run_step(1)
-
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertEqual(self.output.read_text(encoding="utf-8"), "exit_code=1\n")
-
-    def test_status_two_writes_a_receipt_and_preserves_operational_failure(self):
-        result = self.run_step(2)
-
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertEqual(self.output.read_text(encoding="utf-8"), "exit_code=2\n")
+class InstallVerifyWorkflowTests(unittest.TestCase):
+    def test_detaches_only_legacy_open_pointers(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertNotIn("issues: write", workflow)
+        self.assertNotIn("duo reconcile", workflow)
+        self.assertIn("install-findings.json", workflow.split("name: Upload report")[1])
+        step = workflow.split("name: Detach legacy installer issue references")[1].split("run: |")[1]
+        command = step.strip().splitlines()[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").symlink_to(ROOT / "scripts")
+            (root / "verify").mkdir()
+            path = root / "verify/install-baseline.json"
+            closed = dict(issueNumber=1, closedAt="2026-12-10T12:00:00Z")
+            failed = dict(lastSignature="install.resolve", consecutiveActionable=3)
+            path.write_text(json.dumps(dict(schemaVersion=1, entries={
+                "install:a": dict(failed, issueNumber=9), "install:b": closed, "install:c": {}})))
+            for _ in range(2):
+                subprocess.run(["bash", "-ec", command], cwd=root, check=True)
+                self.assertEqual(json.loads(path.read_text())["entries"],
+                                 {"install:a": failed, "install:b": closed, "install:c": {}})
+            path.write_text("{}")
+            result = subprocess.run(["bash", "-ec", command], cwd=root, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(path.read_text(), "{}")
 
 
 if __name__ == "__main__":

@@ -482,6 +482,21 @@ class ArchiveURLTests(unittest.TestCase):
         self.assertEqual(ae.restore_archive_urls(old, new), new)
 
 
+class FeedIdentity(unittest.TestCase):
+    def test_only_channel_identifiers_count(self):
+        def feed(ids):
+            return ('<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">'
+                    '<channel>' + ids + '<item><description><![CDATA[<sparkle:bundleIdentifier>'
+                    'app</sparkle:bundleIdentifier>]]></description></item></channel></rss>')
+
+        correct = '<sparkle:bundleIdentifier>app</sparkle:bundleIdentifier>'
+        other = '<sparkle:bundleIdentifier>other</sparkle:bundleIdentifier>'
+        ae.check_feed_identity(feed(correct), 'app')
+        for ids in ('', other, correct + other, '<bundleIdentifier>app</bundleIdentifier>'):
+            with self.subTest(ids=ids), self.assertRaises(ValueError):
+                ae.check_feed_identity(feed(ids), 'app')
+
+
 class ReleaseChannels(unittest.TestCase):
     def test_beta_cannot_enter_stable_and_other_channel_is_preserved(self):
         stable = '<item><sparkle:version>10</sparkle:version><enclosure sparkle:edSignature="stable" /></item>'

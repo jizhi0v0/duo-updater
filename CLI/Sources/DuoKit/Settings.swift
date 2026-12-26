@@ -94,6 +94,7 @@ public struct Settings: Sendable {
     /// true when unset, matching the app — a CLI that defaulted the other way
     /// would silently install without the safety net the user believes they have.
     public var keepBackups: Bool
+    public var installProtection: Bool = true
     public var githubToken: String?
     public var alcove: AlcoveUpdateSource.Credentials?
 
@@ -214,6 +215,7 @@ public struct Settings: Sendable {
             // the right reading for that: read nothing until somebody has said to.
             testFlightDetection: testFlightDetection(from: defaults),
             keepBackups: UpdateSettings.keepBackups(in: defaults),
+            installProtection: UpdateSettings.installProtection(in: defaults),
             githubToken: githubToken,
             alcove: alcove)
     }

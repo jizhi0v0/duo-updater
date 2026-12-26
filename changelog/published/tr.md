@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.5.50] - 2026-12-20
+
+### Değişenler
+
+- Taramalar daha az bellek kullanıyor. Uzun ağ ve sürüm geçmişleri daha hızlı yükleniyor.
+
+### Düzeltilenler
+
+- Ayarlarda artık yalnızca komut satırı araçları içeren klasörler de eklenebiliyor.
+- Apple Silicon için günlük Blender derlemeleri yeniden algılanıyor.
+
+### Güvenlik
+
+- DuoUpdater güncelleme akışının imzasını ve uygulama kimliğini doğruluyor, indirilen dosyaları açmadan önce denetliyor.
+
+## [0.5.49] - 2026-12-18
+
+### Eklenenler
+
+- Raycast Agents ve Retty güncellemelerini denetleyin. Raycast Agents sürüm notlarını da okuyabilir ve uygulamayı tek tıkla güncelleyebilirsiniz.
+- NSH kullanan uyumlu Mac uygulamalarını güncelleyin. Daha küçük bir yama varsa DuoUpdater yalnızca değişiklikleri indirebilir.
+
+### Değişenler
+
+- Menü çubuğu paneli boşken daha az yer kaplar. Kontrastı Artır açıkken durum iletilerini okumak daha kolaydır.
+
 ## [0.5.48] - 2026-12-16
 
 ### Eklenenler

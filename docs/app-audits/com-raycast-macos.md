@@ -83,12 +83,10 @@ recipe 正是在维护这条前置条件，而不是绕过它。
 ## Changelog
 
 - 来源: `https://www.raycast.com/changelog` — ChangelogRecipe（HTML 正则），服务端渲染。
-- **路径是反直觉的**：v2 上线后 `/changelog` 就是 **v2** 的 macOS changelog。
-  v1 存档**搬过两次**：先在 `/changelog/macos`，后来那条路径也变成了 v2 页
-  （2026-09-14 实测：`<title>` 是 "Raycast - macOS Changelog"，10 条 `2.3` … `0.66`，
-  与 `/changelog` 相同），存档移到 `/changelog/macos-v1`（"Raycast - macOS V1 Changelog"，
-  10 条 `1.104.0` … `1.95.0`，v1 `entryPattern` 全部解析）。
-  v1 的 ChangelogRecipe `source` 和 v1 probe 的 `changelogURL` 都指 `/changelog/macos-v1`。
+- v1 的 ChangelogRecipe `source` 和 v1 probe 的 `changelogURL` 都指向
+  [1.104.0 发布页](https://www.raycast.com/changelog/macos/1-104-0)。
+  原 v1 存档已跳到 v2。只展示 v1 最新 minor 的一篇文章，保留发布时的版本号，
+  不为每个补丁生成独立说明。旧版历史已混入滚动分页，不能按固定页码读取。
 - **第二次搬家没有任何东西报出来**：`[1, 2)` recipe 在变成 v2 页的 `/changelog/macos` 上
   解析得干干净净，1.104.x 用户看到的是 2.x 的 notes；`duo verify` 的滞后检查只管
   「最新条目落后于检测版本」，2.3 领先于 1.104.x，于是 `verify/baseline.json` 里这条的 `lastGoodVersion`
@@ -128,11 +126,8 @@ recipe 正是在维护这条前置条件，而不是绕过它。
 
 ## 建议下一步
 
-1. 无。检测（两 train）、changelog、一键安装均已接入并对真实端点验证通过：
-   `duo verify --only raycast` → vendor ✓2 / changelog ✓2 / ✗0 ⚠0（2026-09-14，
-   v1 存档 recipe 读到 `1.104.0`、10 条；v2 读到 `2.3`、10 条）。
-2. 观察点：v1 train 停更那天，`vendor:com.raycast.macos:stable:v1` 会开始报
-   `remoteBehindInstalled` 之类的 advisory —— 那是把 v1 recipe 退役的信号，不是故障。
+继续用 `duo verify --only raycast` 观察两条发布线。若 v1 发布新 minor，
+核对官网对应的独立文章并更新链接。
 
 ## 历史与实测
 
@@ -211,7 +206,7 @@ through 2.0.3.0 share one note.)
 
 复测 2026-09-14（约 07:58 UTC，只读 GET）：`releases.raycast.com/releases/latest?build=universal` 回 `1.104.29`（2026-09-10）。`www.raycast.com/changelog/macos` 的 `<title>` 已是 "Raycast - macOS Changelog"，内容与 `/changelog` 相同——10 个 `<span id>`，依次是 `2.3`、`2.2`、`2.1`、`2.0`、`0.71` … `0.66`，没有一个 1.x 条目。也就是说复测时这张页已经不是 v1 存档。约 09:09 UTC 另读 `www.raycast.com/changelog/macos-v1`：200，130,061 B，`<title>` 是 "Raycast - macOS V1 Changelog"，10 个 `<span id>` 从 `1.104.0` 到 `1.95.0`——v1 存档搬到了这个地址。
 
-更正 2026-09-14：#622（squash 提交 `d58d0e00`）把 v1 ChangelogRecipe 的 `source` 和 v1 probe 的 `changelogURL` 改指 `/changelog/macos-v1`，并改写了代码里描述这几个地址的注释；本文件上面「Changelog」一节是 #622 写的现状。
+更正 2026-09-14：#622（squash 提交 `d58d0e00`）把 v1 ChangelogRecipe 的 `source` 和 v1 probe 的 `changelogURL` 改指当时的存档 `/changelog/macos-v1`。
 
 ### Recipes/com-raycast-macos.swift — ChangelogRecipe v1 存档（`/changelog/macos-v1`，收尾批次）
 
@@ -224,3 +219,12 @@ window differ. Verified against the live page 2026-09-14: 10 entries,
 1.104.0 back to 1.95.0, all parsing.
 
 复测 2026-09-15（UTC 2026-09-14 16:14，只读 GET `www.raycast.com/changelog/macos-v1`）：200、129,641 B、`<title>` "Raycast - macOS V1 Changelog"；10 个 `<span id>`，从 `1.104.0`（December 16, 2025）到 `1.95.0`（April 9, 2025），`entryPattern` 匹配 10 条。
+
+### Raycast v1 独立文章（2026-12-25）
+
+官网 `/changelog/macos-v1` 跳转到 `/changelog/macos`，首屏为 2.18 到 2.9。
+`/changelog/macos/5` 当时列出 1.104.0 到 1.95.0，前一页则是 0.x。
+`/sitemap.xml` 列出的最新 1.x 独立页为 `/changelog/macos/1-104-0`，
+标题版本 1.104.0，日期 2025-12-16，首个标题为「🎁 Raycast Wrapped 2025」。
+v1 universal 端点返回 1.104.39，正文为空。若发布新 minor，需要核对并更新文章地址。
+夜间任务继续检查 `changelog:com.raycast.macos:-:1-2`。

@@ -145,6 +145,11 @@ struct BackupsSettingsPage: View {
     var body: some View {
         SettingsPage(section: .backups) {
             rollbackCard.settingsAnchor(.backups)
+            SettingsCard(footer: "Without a regular backup, App Store and Homebrew updates try to create a temporary copy for recovery if interrupted. It’s deleted after a successful update.") {
+                Toggle("Install protection", isOn: $prefs.installProtection)
+                    .settingsRow()
+                    .settingsAnchor(.installProtection)
+            }
             locationCard.settingsAnchor(.backupLocation)
             storageCard
         }

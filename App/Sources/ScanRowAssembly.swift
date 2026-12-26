@@ -18,6 +18,20 @@ extension ResolvedChannelStore.Snapshot: ChannelProofSource {
 }
 
 extension InstalledApp {
+    /// Match the copy for display purposes only. Direct builds need the
+    /// full scan identity, including recipe-specific Homebrew receipts.
+    /// Store builds are identified by their distribution and build even
+    /// before Spotlight supplies the optional product-page ID.
+    func sharesSourceSection(with other: InstalledApp) -> Bool {
+        guard isMASApp || isTestFlightApp else { return self == other }
+        return path == other.path && bundleID == other.bundleID
+            && isMASApp == other.isMASApp && isTestFlightApp == other.isTestFlightApp
+            && isiOSAppOnMac == other.isiOSAppOnMac && isToolboxManaged == other.isToolboxManaged
+            && shortVersion == other.shortVersion && buildVersion == other.buildVersion
+            && vendorBuildVersion == other.vendorBuildVersion && vendorBuildDate == other.vendorBuildDate
+            && releaseChannel == other.releaseChannel
+    }
+
     // The scanner and TestFlight may report different copies with the same
     // bundle ID. Only the direct copy uses the vendor's channel preference.
     var usesDirectUpdateChannel: Bool { !isMASApp && !isTestFlightApp }
@@ -256,5 +270,40 @@ enum ScanRowAssembly {
             keepsPlaceholders: reads && store.accessible && store.isRebuilding,
             onScreen: merged(apps, prior: rows, proofs: proofs).filter { wereTestFlight.contains($0.id) })
         return (await check(plan.check, store) + plan.carried, plan.carried)
+    }
+}
+
+/// Only a completed check can establish a section. A local rescan may carry
+/// an old offer onto a different build, which isn't a check of that build.
+struct CheckedSourceGroups {
+    private var known: [String: (app: InstalledApp, group: UpdateSourceGroup)] = [:]
+
+    mutating func record(_ row: UpdateResult) {
+        if case .error = row.status, row.remote == nil {
+            if known[row.id]?.app.sharesSourceSection(with: row.app) != true { known[row.id] = nil }
+            return
+        }
+        let group = UpdateSourceGroup(row)
+        known[row.id] = group == .other ? nil : (row.app, group)
+    }
+
+    mutating func retainCopies(in rows: [UpdateResult]) {
+        guard !known.isEmpty else { return }
+        var retained: [String: (app: InstalledApp, group: UpdateSourceGroup)] = [:]
+        retained.reserveCapacity(known.count)
+        for row in rows {
+            if let entry = known[row.id], entry.app.sharesSourceSection(with: row.app) {
+                retained[row.id] = entry
+            }
+        }
+        known = retained
+    }
+
+    func group(for row: UpdateResult) -> UpdateSourceGroup {
+        if case .error = row.status, row.remote == nil,
+           let entry = known[row.id], entry.app.sharesSourceSection(with: row.app) {
+            return entry.group
+        }
+        return UpdateSourceGroup(row)
     }
 }

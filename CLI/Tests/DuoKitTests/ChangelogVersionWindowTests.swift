@@ -46,7 +46,11 @@ private let raycastV1ArchiveFixture = #"""
     /// and the sweep recorded 2.3 as the archive's healthy newest version.
     @Test func theArchiveRecipeReadingTheV2PageIsFlagged() throws {
         let recipe = try raycastArchive()
-        let versions = try entryVersions(raycastV2PageFixture, recipe)
+        // The v1 parser now rejects v2 itself. Exercise the verifier's independent
+        // guard with the versions that the general Raycast parser still extracts.
+        #expect(ChangelogExtractor.extract(from: raycastV2PageFixture, using: recipe) == nil)
+        let general = try #require(ChangelogRecipeRegistry.recipe(forBundleID: recipe.bundleID))
+        let versions = try entryVersions(raycastV2PageFixture, general)
         #expect(versions == ["2.3", "0.71"])
         let complaint = try #require(Verify.changelogWindowComplaint(recipe, entryVersions: versions))
         // Both sides of the window: a lower bound that only swallowed `< 2` would
@@ -63,10 +67,10 @@ private let raycastV1ArchiveFixture = #"""
         #expect(Verify.changelogWindowComplaint(recipe, entryVersions: versions) == nil)
     }
 
-    /// The recipe must point at the page the fixture above says is the archive.
+    /// The standalone release page survives the archive redirect.
     @Test func theArchiveRecipeReadsMacOSV1() throws {
         #expect(try raycastArchive().source.absoluteString
-            == "https://www.raycast.com/changelog/macos-v1")
+            == "https://www.raycast.com/changelog/macos/1-104-0")
     }
 
     // MARK: Derived from the registry

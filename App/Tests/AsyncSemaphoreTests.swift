@@ -7,6 +7,33 @@ import Testing
 /// `wait()` keeps ignoring cancellation, for the callers that want that.
 struct AsyncSemaphoreTests {
 
+    /// A prewarm can lose its subscriber just as a slot frees up. Even when
+    /// the hand-off wins, don't start a cache miss or strand the next refresh.
+    @Test func cancelledPrewarmSkipsTheLoadAndReturnsTheHandedOffPermit() async throws {
+        let gate = AsyncSemaphore(value: 1)
+        let loads = Order()
+        await gate.wait()
+        let stale = Task {
+            await gate.withPermitUnlessCancelled {
+                loads.append("stale")
+                return "old notes"
+            }
+        }
+        try #require(await Self.parked(gate, 1))
+        await gate.handOffAndCancel(stale)
+        #expect(await stale.value == nil)
+        #expect(loads.values.isEmpty)
+        try #require(await gate.availablePermits == 1)
+
+        let fresh = await gate.withPermitUnlessCancelled {
+            loads.append("fresh")
+            return "new notes"
+        }
+        #expect(fresh == "new notes")
+        #expect(loads.values == ["fresh"])
+        #expect(await gate.availablePermits == 1)
+    }
+
     /// Nothing is signalled before the cancelled waiter is expected back, so a wait
     /// that only notices cancellation on wake-up never returns inside the bound.
     /// The others keep their places, and the count is untouched by the one that left.
@@ -160,5 +187,14 @@ struct AsyncSemaphoreTests {
         private var value = false
         func set() { lock.withLock { value = true } }
         var isSet: Bool { lock.withLock { value } }
+    }
+}
+
+private extension AsyncSemaphore {
+    /// One actor turn: the waiter owns the slot but cannot resume inside
+    /// waitOrCancel() until after its caller has cancelled it.
+    func handOffAndCancel(_ waiter: Task<String?, Never>) {
+        signal()
+        waiter.cancel()
     }
 }

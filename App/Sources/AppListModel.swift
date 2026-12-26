@@ -58,6 +58,7 @@ final class AppListModel {
         // derived fact in this model lives in.
         didSet {
             cachedHiddenCasks = nil
+            checkedSourceGroups.retainCopies(in: results)
             resultsGeneration &+= 1
             reobservePathFacts()
             orphanedStoreCopiesCache = nil
@@ -98,6 +99,10 @@ final class AppListModel {
         UpdatePolicy.pruneInstallErrors(
             &errors, failedRestores: &failedRestores, exempt: ownRetraction,
             results: results, installing: Set(installing.keys))
+        // A still-actionable update may now belong to another build or copy.
+        for (id, retry) in nestedInstallRetries where !results.contains(where: retry.matches) {
+            errors[id] = nil
+        }
         if errors != installErrors { installErrors = errors }
         guard hadErrors else { return }
         retractLandedRelaunchFailures()
@@ -158,7 +163,23 @@ final class AppListModel {
                 installNotes[id] = nil
             }
         }
+        // While an update is still pending, its replacement offer may add
+        // or remove a mandatory migration. A running-app handoff must never
+        // keep suggesting direct installation across that change.
+        for (id, handoff) in selfUpdaterHandoffs {
+            guard inFlightNotes[id] == handoff.note, installNotes[id] == handoff.note,
+                  let row = results.first(where: { $0.id == id }) else { continue }
+            // A different application can take over the same path before the next scan.
+            guard row.app.bundleID == handoff.bundleID else {
+                installNotes[id] = nil
+                continue
+            }
+            guard row.hasUpdate, row.remote != nil else { continue }
+            let gate = OneClickGateRegistry.manualVersionGate(for: row.app, offering: row.remote)
+            if gate?.reason != handoff.migration { installNotes[id] = nil }
+        }
         inFlightNotes = inFlightNotes.filter { installNotes[$0.key] == $0.value }
+        selfUpdaterHandoffs = selfUpdaterHandoffs.filter { inFlightNotes[$0.key] == $0.value.note }
         relaunchRevertNotes = relaunchRevertNotes.filter { installNotes[$0.key] == $0.value.busy.text }
     }
     private(set) var isScanning = false
@@ -240,7 +261,14 @@ final class AppListModel {
     /// as standardized, so a row's id finds it either way.
     @ObservationIgnored private var interruptedByPath: [String: Bool] = [:]
     /// Per-app install error message, keyed by app id.
-    private(set) var installErrors: [String: String] = [:]
+    private(set) var installErrors: [String: String] = [:] {
+        didSet {
+            for id in nestedInstallRetries.keys where oldValue[id] != installErrors[id] {
+                nestedInstallRetries[id] = nil
+            }
+        }
+    }
+    private var nestedInstallRetries: [String: NestedInstallRetry] = [:]
     /// Per-app informational note (not an error), keyed by app id — e.g. "opened
     /// the running app so its own updater applies the update" under the
     /// defer-to-self-updater install policy. Cleared when a new action starts.
@@ -589,6 +617,10 @@ final class AppListModel {
     /// already taken down can never be acted on again, and the housekeeping pass
     /// in `pruneRetractedNotes` drops it on the next rebuild of the list.
     @ObservationIgnored private var inFlightNotes: [String: String] = [:]
+    /// Only foreground handoffs carry advice that depends on a migration.
+    /// Keep the original registration, including the exact localized text,
+    /// so a refresh doesn't retract a replacement note from another writer.
+    @ObservationIgnored private var selfUpdaterHandoffs: [String: (note: String, migration: String?, bundleID: String?)] = [:]
     /// id → the build version the running instance launched with, for display.
     private var runningVersionByID: [String: String] = [:]
     /// id → the marketing version the running (pre-self-update) build corresponds to,
@@ -2354,7 +2386,8 @@ final class AppListModel {
     /// at least one actionable App Store update is waiting on it — i.e. a setup nudge
     /// is genuinely warranted (vs. nagging users who don't use that route).
     var needsAccessibilitySetup: Bool {
-        guard prefs.appStoreUpdateStrategy == .incremental, !accessibilityTrusted else { return false }
+        guard prefs.appStoreUpdateStrategy == .incremental, !accessibilityTrusted,
+              !AppStoreGate.requiresStoreHandoff() else { return false }
         return results.contains {
             isActionableUpdate($0) && $0.remote?.appStore?.trackID != nil
         }
@@ -3065,12 +3098,12 @@ final class AppListModel {
                     // fan out one fetch per recipe-backed app at once. Disk hits that
                     // owe nothing skip the gate; only genuine network fetches queue
                     // through it.
-                    await Self.prewarmNetworkGate.wait()
-                    let fresh = await RequestAttribution.withApp(result.app.id) {
-                        await ChangelogService.load(
-                            recipe, version: targetVersion, feedPage: feedPage)
+                    let fresh = await Self.prewarmNetworkGate.withPermitUnlessCancelled {
+                        await RequestAttribution.withApp(result.app.id) {
+                            await ChangelogService.load(
+                                recipe, version: targetVersion, feedPage: feedPage)
+                        }
                     }
-                    await Self.prewarmNetworkGate.signal()
                     if let fresh {
                         changelog = fresh
                         fetched = true
@@ -4033,8 +4066,7 @@ final class AppListModel {
         // should pick that up. A second read of a small file, once per round.
         let provenNow = ResolvedChannelStore.Snapshot()
         let checked = checkedRows + ScanRowAssembly.unchecked(ignored, proofs: provenNow)
-        results = sorted(CheckRoundWriteBack.publishing(
-            checked, changedSince: roundBaseline, live: results))
+        publishCheckRound(checked, baseline: roundBaseline)
         let automaticSetappUpdates = SetappAutomation.automaticUpdateCandidates(
             in: results,
             ignoredApps: ignored,
@@ -4134,7 +4166,18 @@ final class AppListModel {
            result.remote?.appStore != nil, canAutoInstall(result) {
             return String(localized: "Confirming helper approval…")
         }
-        return installNotes[result.id] ?? stagedPackageNote(for: result)
+        if let note = installNotes[result.id], Self.noteApplies(note, to: result) {
+            return deskPortGuidance(note, for: result) ?? AutomaticUpdateReasonText.manualGuidance(note)
+        }
+        return stagedPackageNote(for: result)
+    }
+
+    // A note can outlive its offer or the installed version at this path.
+    // Keep the record. Only a complete warning for this app is conditional.
+    private static func noteApplies(_ note: String, to result: UpdateResult) -> Bool {
+        guard AutomaticUpdateReasonText.manualUpdateReasons[note] != nil else { return true }
+        return result.hasUpdate && result.remote != nil
+            && OneClickGateRegistry.manualVersionGate(for: result.app, offering: result.remote)?.reason == note
     }
 
     private var policyEnvironment: InstallEnvironment {
@@ -4244,7 +4287,7 @@ final class AppListModel {
         // A MyGo app is checked against its developer's own update signature
         // (`InstallTrust.myGoSignatureOnly`), not a GitHub hash, and is not behind
         // the setting: its own words, and never the "turned off" state.
-        if result.remote?.installTrust == .myGoSignatureOnly {
+        if result.remote?.installTrust == .myGoSignatureOnly || result.remote?.installTrust == .nshSignatureOnly {
             switch UpdatePolicy.digestOnlyOffer(result, settings: policySettings) {
             case nil, .turnedOff?:
                 return nil
@@ -4277,6 +4320,18 @@ final class AppListModel {
         result.remote?.sourceName == "Xcode Releases"
     }
 
+    // Keep the stored English text for failure reporting.
+    private func deskPortGuidance(_ message: String, for result: UpdateResult) -> String? {
+        AutomaticUpdateReasonText.installGuidance(message, appName: result.app.name, bundleID: result.app.bundleID)
+    }
+
+    /// Rollback rows show stored failures only. The update row can also
+    /// explain a sign-in action when there is no stored failure.
+    func storedInstallErrorText(for result: UpdateResult) -> String? {
+        guard let error = installErrors[result.id] else { return nil }
+        return deskPortGuidance(error, for: result) ?? error
+    }
+
     /// The red line under a row's name: its install error, else — on an Xcode
     /// row offering Sign In… because Apple ended the session — that. Keyed on
     /// the row's own route, so the line and the button appear together: an
@@ -4285,7 +4340,7 @@ final class AppListModel {
     /// session is still expired; this reads the session itself, so the line
     /// goes away exactly when signing in brings the Update button back.
     func installErrorText(for result: UpdateResult) -> String? {
-        if let error = installErrors[result.id] { return error }
+        if let error = storedInstallErrorText(for: result) { return error }
         guard isXcodeRow(result), isActionableUpdate(result),
               rowRoute(for: result) == .appleSignIn(.expired)
         else { return nil }
@@ -4346,9 +4401,11 @@ final class AppListModel {
             // is what the user actually waits on, and it lands immediately either way.
             let path = result.app.path
             Task { await AppRestarter.launchApp(path, activates: activating) }
-            let note = result.nativeUpdaterRequirementReason ?? String(localized: "\(result.app.name) is running — brought it to the front so its own updater applies the update. Quit it (or switch to “Always replace” in Settings) to install directly.")
+            let migration = result.nativeUpdaterRequirementReason
+            let note = migration ?? String(localized: "\(result.app.name) is running — brought it to the front so its own updater applies the update. Quit it (or switch to “Always replace” in Settings) to install directly.")
             installNotes[result.id] = note
             inFlightNotes[result.id] = note
+            selfUpdaterHandoffs[result.id] = (note, migration, result.app.bundleID)
         }
         Log.app.info("defer-to-self-updater: \(result.app.name, privacy: .public)")
     }
@@ -5434,6 +5491,46 @@ final class AppListModel {
     /// Entries remove themselves when the window ends.
     @ObservationIgnored private var justUpdatedTimers: [String: Task<Void, Never>] = [:]
 
+    /// Replace only the one-click Update action. A major upgrade still needs
+    /// its confirmation, and a staged self-update still owns Relaunch.
+    func nestedInstallRetryAction(for result: UpdateResult) -> (enabled: Bool, perform: () -> Void)? {
+        guard let target = nestedInstallRetries[result.id], target.matches(result) else { return nil }
+        return (canRetryNestedInstall(result), {
+            Task { await self.retryNestedInstall(result, expected: target) }
+        })
+    }
+
+    func canRetryNestedInstall(_ result: UpdateResult) -> Bool {
+        guard let target = nestedInstallRetries[result.id], target.matches(result),
+              !isRefreshing, !isScanning, !isChecking, !isInstallingAll,
+              installing[result.id] == nil,
+              let current = results.first(where: target.matches)
+        else { return false }
+        return rowState(for: current) == .updateAvailable(.autoInstall)
+    }
+
+    @discardableResult
+    func retryNestedInstall(_ result: UpdateResult, expected: NestedInstallRetry? = nil) async -> InstallAttemptOutcome {
+        guard canRetryNestedInstall(result), let target = nestedInstallRetries[result.id],
+              expected.map({ target.matches($0) }) ?? true,
+              let current = results.first(where: target.matches) else { return .notInstalled }
+        return await install(current, nestedRetry: target)
+    }
+
+    /// Capture the copy when the row is claimed, before the queue, recheck
+    /// or download can suspend. A retry keeps the original claim's identity.
+    private struct InstallClaim: Sendable {
+        let run: InstallRowRuns.Claim
+        let target: NestedInstallRetry?
+        let isRetry: Bool
+
+        init(_ run: InstallRowRuns.Claim, result: UpdateResult, retry: NestedInstallRetry? = nil) {
+            self.run = run
+            target = retry ?? NestedInstallRetry(result)
+            isRetry = retry != nil
+        }
+    }
+
     /// Install an update, routing to the right installer for its source. `notify`
     /// is false for the batch path so "Update All" posts one summary banner
     /// instead of one per app. Returns `.installed` only when a bundle was actually
@@ -5455,7 +5552,7 @@ final class AppListModel {
     /// next install from starting. `installAll` runs it once after the whole batch.
     @discardableResult
     func install(_ result: UpdateResult, notify: Bool = true, deferBookkeeping: Bool = false,
-                 backUpOnce: Bool = false) async -> InstallAttemptOutcome {
+                 backUpOnce: Bool = false, nestedRetry: NestedInstallRetry? = nil) async -> InstallAttemptOutcome {
         let id = result.id
         if AutomaticInstall.active && stoppingAutomaticUpdatesForQuit {
             return .deferred(reason: "Automatic updates are paused.")
@@ -5488,18 +5585,19 @@ final class AppListModel {
         // Live from here, through an Xcode row's sign-in check too: a click
         // before the job registers is answered "not found" for a claimed
         // row, which `runInstall` turns into a cancel before it starts.
-        let claim = rowRuns.claim(id)
+        let claim = InstallClaim(rowRuns.claim(id), result: result, retry: nestedRetry)
         let automatic = AutomaticInstall.active
         if automatic {
             cancelAutomaticRow = { [weak self] in
-                guard let self, rowRuns.isLatest(id, claim) else { return }
+                guard let self, rowRuns.isLatest(id, claim.run) else { return }
                 cancelInstall(result, stopBeforeRetry: true)
             }
         }
         defer { if automatic { cancelAutomaticRow = nil } }
         installCancels[id] = .available
         guard isXcodeRow(result) else {
-            return await runInstall(result, claim: claim, notify: notify, deferBookkeeping: deferBookkeeping, backUpOnce: backUpOnce)
+            return await runInstall(result, claim: claim, notify: notify, deferBookkeeping: deferBookkeeping,
+                                    backUpOnce: backUpOnce)
         }
         // Ask Apple before the rollback copy of a ~4 GB bundle and the download,
         // not after. Expired → the row turns to "Sign In…" and nothing starts.
@@ -5508,10 +5606,11 @@ final class AppListModel {
         await session.check()
         guard session.signInNeed == nil else {
             installing[id] = nil
-            if rowRuns.isLatest(id, claim) { installCancels[id] = nil }
+            if rowRuns.isLatest(id, claim.run) { installCancels[id] = nil }
             return .notInstalled
         }
-        let outcome = await runInstall(result, claim: claim, notify: notify, deferBookkeeping: deferBookkeeping, backUpOnce: backUpOnce)
+        let outcome = await runInstall(result, claim: claim, notify: notify, deferBookkeeping: deferBookkeeping,
+                                    backUpOnce: backUpOnce)
         // Expired mid-download: the row already says so and offers Sign In…,
         // so the downloader's copy of that message would only repeat it.
         if session.signInNeed != nil, installErrors[id] == AppleDeveloperSession.expiredMessage {
@@ -5527,7 +5626,7 @@ final class AppListModel {
     /// the re-entrancy guard blocks a manual click) while the gates here still pace
     /// the actual installs.
     private func runInstall(
-        _ result: UpdateResult, claim: InstallRowRuns.Claim, notify: Bool, deferBookkeeping: Bool,
+        _ result: UpdateResult, claim: InstallClaim, notify: Bool, deferBookkeeping: Bool,
         backUpOnce: Bool = false
     ) async -> InstallAttemptOutcome {
         let id = result.id
@@ -5540,8 +5639,8 @@ final class AppListModel {
         // The row's previous run may still be wrapping up after it freed the
         // row: wait for it. The claim (`install`, `installAll`) already made
         // this run's Cancel its own.
-        await rowRuns.enter(id, claim)
-        defer { rowRuns.leave(id, claim) }
+        await rowRuns.enter(id, claim.run)
+        defer { rowRuns.leave(id, claim.run) }
         // Cancelled between Update All starting it and this task running,
         // before there was a job to cancel (`InstallCancelState.after`), or
         // while it waited for the previous run.
@@ -5555,10 +5654,11 @@ final class AppListModel {
             Task { @MainActor in self?.followInstallPhase(id) }
         }) { @MainActor [self] in
             await self.runInstallJob(
-                result, notify: notify, deferBookkeeping: deferBookkeeping, backUpOnce: backUpOnce)
+                result, notify: notify, deferBookkeeping: deferBookkeeping, backUpOnce: backUpOnce,
+                claim: claim)
         }
         // A next run waiting for this one owns the row's Cancel by now.
-        if rowRuns.isLatest(id, claim) { installCancels[id] = nil }
+        if rowRuns.isLatest(id, claim.run) { installCancels[id] = nil }
         // The install's own journal entry is settled by now: one that left the
         // app cut off is an interrupted install from here, and a reinstall that
         // repaired one cleared it.
@@ -5575,7 +5675,8 @@ final class AppListModel {
 
     /// `runInstall`'s body, run as the row's job.
     private func runInstallJob(
-        _ result: UpdateResult, notify: Bool, deferBookkeeping: Bool, backUpOnce: Bool
+        _ result: UpdateResult, notify: Bool, deferBookkeeping: Bool, backUpOnce: Bool,
+        claim: InstallClaim
     ) async -> InstallAttemptOutcome {
         let id = result.id
         // Hold the list still for the duration — this row's rank is about to change
@@ -5694,7 +5795,7 @@ final class AppListModel {
             await performInstall(
                 result, notify: notify, deferBookkeeping: deferBookkeeping,
                 releaseAfterDownload: isAppStore ? nil : hostGate, backUpOnce: backUpOnce,
-                journal: journal, applied: &applied, failureDiagnostic: &failureDiagnostic)
+                claim: claim, journal: journal, applied: &applied, failureDiagnostic: &failureDiagnostic)
         }
         // After `performInstall`'s rollback-point settle, which reads it.
         await journal?.finish(succeeded: applied)
@@ -5736,9 +5837,11 @@ final class AppListModel {
     private func performInstall(
         _ result: UpdateResult, notify: Bool, deferBookkeeping: Bool,
         releaseAfterDownload: GateHandle? = nil, backUpOnce: Bool = false,
-        journal: InstallJournal.Recording?, applied: inout Bool, failureDiagnostic: inout String?
+        claim: InstallClaim, journal: InstallJournal.Recording?,
+        applied: inout Bool, failureDiagnostic: inout String?
     ) async -> InstallAttemptOutcome {
         let id = result.id
+        let nestedRetry = claim.isRetry ? claim.target : nil
         // The span in which this install may replace the bundle (`bundleChanges`).
         // Ended early, right before the post-install disposition, so the
         // install's own auto-restart there is not refused as a restart mid-swap;
@@ -5818,32 +5921,20 @@ final class AppListModel {
             installing[id] = nil
             return .notInstalled
         }
-        // A regressed answer must NOT become the row. Writing it in replaces a
-        // real "1.0.9 available" with "1.0.8, up to date", and an up-to-date row
-        // filters out of the list entirely — which is exactly how a swallowed
-        // click came to look like a finished one. Every other ending still
-        // replaces the row: those are answers, and the row should show them.
-        //
-        // Only the REMOTE half is in doubt, though, so the disk read the re-check
-        // just did is kept and the status recomputed from it. Dropping the whole
-        // result would leave the row describing a bundle that may have moved under
-        // it — if the app updated itself in the same window, the row would go on
-        // offering a version it already has, on every click, until the next full
-        // refresh rebuilt it.
-        if decision == .answerRegressed, let offeredRemote = offered.remote {
-            var row = result.carriedForward(
-                onto: result.app, remote: offeredRemote,
-                status: UpdateChecker.evaluate(installed: result.app, remote: offeredRemote),
-                proven: result.provenChannel)
-            // The re-check read the Team ID only if it found an update; the
-            // offered row's reading holds while the copy is the same one.
-            row.installedLacksTeamIdentifier = result.installedLacksTeamIdentifier
-                || (offered.installedLacksTeamIdentifier
-                    && offered.app.shortVersion == result.app.shortVersion
-                    && offered.app.buildVersion == result.app.buildVersion)
-            replaceRow(row)
-        } else {
-            replaceRow(result)
+        // Show a changed offer (including any new license confirmation)
+        // without authorizing it. Never overwrite a concurrent refresh.
+        let canPublish = nestedRetry?.canPublish(
+            result, over: results, refreshing: isRefreshing || isScanning || isChecking) ?? true
+        if canPublish { publishPreInstallCheck(result, offered: offered, decision: decision) }
+        if let nestedRetry, decision == .proceed {
+            refreshRunningApps()
+            guard canPublish, nestedRetry.stillOnDisk(), nestedRetry.matches(result),
+                  isActionableUpdate(result), rowRoute(for: result) == .autoInstall
+            else {
+                installing[id] = nil
+                installNotes[id] = String(localized: "Check the current update before trying again.")
+                return .notInstalled
+            }
         }
         if decision != .proceed {
             switch decision {
@@ -5936,6 +6027,21 @@ final class AppListModel {
         // app mid-install, and only a survivor needs a restart (see
         // `PostInstallDisposition.preInstallProcessStillRunning`).
         let preInstallPIDs = AppRestarter.runningInstances(of: result.app).map(\.processIdentifier)
+        let inputMethodRequest = InputMethodHandoff.Request(for: result, observed: preInstallPIDs) { [weak self] in
+            guard let self else { return false }
+            return nestedRetry == nil && self.prefs.autoRestartAfterUpdate && self.canAutoInstall(result)
+        }
+        defer {
+            if inputMethodRequest?.needsManualRecovery == true, !applied {
+                let note = String(localized: "The input method could not be restored. Check it in Keyboard settings.")
+                if let error = installErrors[id] {
+                    installErrors[id] = error + "\n" + note
+                } else {
+                    installNotes[id] = note
+                }
+                UpdateNotifier.agentsNotRestarted(app: result.app.name, body: note, rowID: id)
+            }
+        }
         if defersToSelfUpdater(result) {
             let migration = result.nativeUpdaterRequirementReason
             let detail = migration ?? "running, policy=deferWhenRunning"
@@ -5962,7 +6068,7 @@ final class AppListModel {
         // rollback point. An automatic plan can still quit the app before apply.
         if !AutomaticInstall.appQuitsBeforeApply, let refused = InstallCoordinator.processRefusal(
             for: result,
-            route: InstallCoordinator.route(for: result, requiresInstaller: requiresInstaller(result))) {
+            route: InstallCoordinator.route(for: result, requiresInstaller: requiresInstaller(result)), inputMethodRequest: inputMethodRequest) {
             if let nested = refused as? NestedAppRunningError {
                 Log.install.notice("install refused: \(result.app.name, privacy: .public) — \(nested.blockers.map { "\($0.name) pid \($0.pid)" }.joined(separator: ", "), privacy: .public) running from inside it")
             } else {
@@ -5975,6 +6081,7 @@ final class AppListModel {
                 return .deferred(reason: reason)
             }
             installErrors[id] = refused.errorDescription
+            if refused is NestedAppRunningError { nestedInstallRetries[id] = claim.target?.afterRefusal(result) }
             return .notInstalled
         }
 
@@ -6005,7 +6112,7 @@ final class AppListModel {
             result,
             staged: SelfUpdaterStaging.staged(
                 for: result.app, requireNewerThanInstalled: false))
-        if !AutomaticInstall.active, let staged = blockingStaged, UpdatePolicy.clearsStagedBuild(result, staged: staged) {
+        if nestedRetry == nil, !AutomaticInstall.active, let staged = blockingStaged, UpdatePolicy.clearsStagedBuild(result, staged: staged) {
             let outcome = await StagedBuildClearance.clear(for: result.app, staged: staged)
             switch outcome {
             case .cleared:
@@ -6056,14 +6163,20 @@ final class AppListModel {
         // and while it stays parked the app's own Sparkle never stages again.
         // Removed first; one that will not go yields, like a partial clearance.
         // See `SelfUpdaterStaging.sparkleInstallerOrphaned`.
-        if AutomaticInstall.active, SelfUpdaterStaging.sparkleInstallerOrphaned(for: result.app) {
+        let orphanedInstaller = SelfUpdaterStaging.sparkleInstallerOrphaned(for: result.app)
+        if nestedRetry != nil, orphanedInstaller {
+            installNotes[id] = String(localized: "Check the current update before trying again.")
+            installing[id] = nil
+            return .notInstalled
+        }
+        if AutomaticInstall.active, orphanedInstaller {
             installNotes[id] = "Automatic update deferred: the app’s own installer is active."
             installing[id] = nil
             return .deferred(reason: "Automatic update deferred: the app’s own installer is active.")
         }
         var clearedOrphanedInstaller = false
         if UpdatePolicy.armedInstallerBlocksInstall(
-            result, armed: SelfUpdaterStaging.sparkleInstallerOrphaned(for: result.app)) {
+            result, armed: orphanedInstaller) {
             switch await SparkleStagingClearance.clearOrphanedInstaller(for: result.app) {
             case .cleared:
                 clearedOrphanedInstaller = true
@@ -6123,6 +6236,10 @@ final class AppListModel {
         // backup timestamp hadn't moved.
         let backupRoute = InstallCoordinator.route(
             for: result, requiresInstaller: requiresInstaller(result))
+        if backupRoute == .appStore, AppStoreGate.requiresStoreHandoff() {
+            installing[id] = nil
+            return .notInstalled
+        }
         // Another store copy of this product is already at the target: the store
         // has nothing to install, and would write whatever it does install there,
         // not here. Before the backup, because backing up a copy nothing is about
@@ -6149,8 +6266,7 @@ final class AppListModel {
         }
         // `backUpOnce`: the major-upgrade confirmation's "Back Up & Update", for a
         // user who keeps backups off but wants a rollback point for this one update.
-        // Without either, a route that hands the swap to someone else still gets
-        // a silent install rollback point — see `wantsInstallRollbackPoint`.
+        // Without either, install protection can take a temporary copy.
         // Over an earlier install that was cut off both copy nothing: the
         // bundle is the damaged one, and a copy of it would replace the good
         // one the user would restore from (`InstallCoordinator.backUp`).
@@ -6162,15 +6278,21 @@ final class AppListModel {
                 stages.enter(.backingUp)
                 installing[id] = .backingUp
                 let backup = await backupCurrent(result, route: backupRoute)
+                if inputMethodRequest != nil, !InputMethodHandoff.backupPermitsInstall(backup), !Task.isCancelled {
+                    installing[id] = nil
+                    installNotes[id] = nil
+                    installErrors[id] = String(localized: "Update stopped because the input method could not be fully backed up.")
+                    return .notInstalled
+                }
                 if AutomaticInstall.active, !AutomaticInstall.backupPermitsInstall(backup) {
                     installNotes[id] = "Automatic update deferred: a complete backup could not be created."
                     installing[id] = nil
                     return .deferred(reason: "Automatic update deferred: a complete backup could not be created.")
                 }
             } else if InstallCoordinator.wantsInstallRollbackPoint(
-                backupRoute, takingUserBackup: takingUserBackup) {
+                backupRoute, takingUserBackup: takingUserBackup, protectionEnabled: prefs.installProtection) {
                 stages.enter(.backingUp)
-                installing[id] = .backingUp
+                installing[id] = .temporaryBackup
                 await InstallCoordinator.takeInstallRollbackPoint(result.app, route: backupRoute)
             }
         }
@@ -6254,9 +6376,10 @@ final class AppListModel {
                         // Read now, after the re-check: the row's offer may predate
                         // the user turning this off.
                         digestOnlyAllowed: prefs.allowsDigestOnlyInstalls,
+                        inputMethodRequest: inputMethodRequest,
                         allowsNativeRelaunch: { [weak self] in
                             guard let self else { return false }
-                            return self.prefs.autoRestartAfterUpdate && self.canAutoInstall(result)
+                            return nestedRetry == nil && self.prefs.autoRestartAfterUpdate && self.canAutoInstall(result)
                         },
                         // Xcode asks before it quits a running copy — the row turns
                         // into the same Relaunch control the App Store route raises,
@@ -6295,7 +6418,9 @@ final class AppListModel {
                 if let name = outcome.appNotRestored {
                     needsManualRecovery = true
                     if isInstallingAll { batchManualRecovery.insert(id) }
-                    let note = String(localized: "The update finished. Reopen \(name) manually.")
+                    let note = inputMethodRequest?.needsManualRecovery == true
+                        ? String(localized: "The input method could not be restored. Check it in Keyboard settings.")
+                        : String(localized: "The update finished. Reopen \(name) manually.")
                     installNotes[id] = [installNotes[id], note].compactMap { $0 }.joined(separator: "\n")
                     UpdateNotifier.agentsNotRestarted(app: result.app.name, body: note, rowID: id)
                 }
@@ -6746,7 +6871,7 @@ final class AppListModel {
                 // whole set once at the end (so parallel installs don't quit apps out
                 // from under each other mid-run). `restart()` is graceful — it honors
                 // save prompts and leaves the badge if the app won't quit.
-                if !needsManualRecovery, !AutomaticInstall.active, prefs.autoRestartAfterUpdate, !deferBookkeeping {
+                if nestedRetry == nil, !needsManualRecovery, !AutomaticInstall.active, prefs.autoRestartAfterUpdate, !deferBookkeeping {
                     await restart(updated)
                 }
             case .complete:
@@ -6863,6 +6988,9 @@ final class AppListModel {
                 userFixableErrors[id] = installErrors[id]
             } else {
                 installErrors[id] = error.localizedDescription
+                if error is NestedAppRunningError, !AutomaticInstall.active {
+                    nestedInstallRetries[id] = claim.target?.afterRefusal(result)
+                }
                 failureDiagnostic = (error as? MASInstaller.MASError)?.diagnostic
             }
         }
@@ -10161,7 +10289,7 @@ final class AppListModel {
         guard !requiresInstaller(result) else { return false }
         guard appManagementStatus == .granted else { return false }
         switch result.remote?.sourceName {
-        case "Sparkle", "Vendor", "GitHub", "Electron", MyGoUpdateSource.sourceName:
+        case "Sparkle", "Vendor", "GitHub", "Electron", MyGoUpdateSource.sourceName, NSHUpdateSource.sourceName:
             return true
         default:
             return false
@@ -10169,7 +10297,7 @@ final class AppListModel {
     }
 
     private func installInParallel(
-        _ targets: [UpdateResult], claims: [String: InstallRowRuns.Claim], limit: Int, queue: InstallBatchQueue
+        _ targets: [UpdateResult], claims: [String: InstallClaim], limit: Int, queue: InstallBatchQueue
     ) async -> InstallBatchSummary {
         var summary = InstallBatchSummary()
         guard !targets.isEmpty, limit > 0 else { return summary }
@@ -10275,17 +10403,17 @@ final class AppListModel {
         // cancelled batch, or serial targets after an App Management gate breaks the
         // loop) is released in the `defer` so no row is left with a phantom spinner.
         // Each target's claim on its row (`InstallRowRuns`).
-        var claims: [String: InstallRowRuns.Claim] = [:]
+        var claims: [String: InstallClaim] = [:]
         for target in targets {
             installErrors[target.id] = nil  // clear a prior attempt's error up front (see `install`)
             installNotes[target.id] = nil
             installing[target.id] = .queued
             installCancels[target.id] = .available
-            claims[target.id] = rowRuns.claim(target.id)
+            claims[target.id] = InstallClaim(rowRuns.claim(target.id), result: target)
         }
         let queue = InstallBatchQueue(targets.map(\.id))
         batchQueue = queue
-        batchClaims = claims
+        batchClaims = claims.mapValues(\.run)
         defer {
             isInstallingAll = false
             isCancellingAll = false
@@ -10296,7 +10424,7 @@ final class AppListModel {
             // Not a row its own Cancel released and a click queued again
             // since: that click's claim is the row's latest now.
             for target in targets where installing[target.id] == .queued
-                && claims[target.id].map({ rowRuns.isLatest(target.id, $0) }) == true {
+                && claims[target.id].map({ rowRuns.isLatest(target.id, $0.run) }) == true {
                 installing[target.id] = nil
                 installCancels[target.id] = nil
             }
@@ -11253,13 +11381,13 @@ final class AppListModel {
             return String(localized: "Needs an installer, so not automatically")
         }
         if let reason = UpdatePolicy.manualDeskPortUpdateReason(result, environment: policyEnvironment) {
-            return reason
+            return deskPortGuidance(reason, for: result) ?? reason
         }
         if needsAdministratorForAutomaticUpdate(result) {
             return String(localized: "Automatic update needs administrator authorization.")
         }
         if let gate = OneClickGateRegistry.withholding(result.app, offering: result.remote) {
-            return gate.reason
+            return AutomaticUpdateReasonText.manualGuidance(gate.reason)
         }
         if UpdatePolicy.withheldForMissingTeamIdentifier(result, settings: policySettings, environment: policyEnvironment) {
             return String(localized: "The installed copy has no developer identity that DuoUpdater can verify for this update. Install it manually from the developer.")
@@ -12712,9 +12840,51 @@ final class AppListModel {
         Log.app.info("retry done: \(updated.app.name, privacy: .public) → \(String(describing: updated.status), privacy: .public)")
     }
 
+    private func publishPreInstallCheck(
+        _ result: UpdateResult, offered: UpdateResult, decision: PreInstallDecision
+    ) {
+        // A regressed answer must NOT become the row. Writing it in replaces a
+        // real "1.0.9 available" with "1.0.8, up to date", and an up-to-date row
+        // filters out of the list entirely — which is exactly how a swallowed
+        // click came to look like a finished one. Every other ending still
+        // replaces the row: those are answers, and the row should show them.
+        //
+        // Only the REMOTE half is in doubt, though, so the disk read the re-check
+        // just did is kept and the status recomputed from it. Dropping the whole
+        // result would leave the row describing a bundle that may have moved under
+        // it — if the app updated itself in the same window, the row would go on
+        // offering a version it already has, on every click, until the next full
+        // refresh rebuilt it.
+        if decision == .answerRegressed, let offeredRemote = offered.remote {
+            var row = result.carriedForward(
+                onto: result.app, remote: offeredRemote,
+                status: UpdateChecker.evaluate(installed: result.app, remote: offeredRemote),
+                proven: result.provenChannel)
+            // The re-check read the Team ID only if it found an update; the
+            // offered row's reading holds while the copy is the same one.
+            row.installedLacksTeamIdentifier = result.installedLacksTeamIdentifier
+                || (offered.installedLacksTeamIdentifier
+                    && offered.app.shortVersion == result.app.shortVersion
+                    && offered.app.buildVersion == result.app.buildVersion)
+            replaceRow(row, carryingOffer: true)
+        } else {
+            replaceRow(result)
+        }
+    }
+
+    private func publishCheckRound(_ checked: [UpdateResult], baseline: [UpdateResult]) {
+        let published = CheckRoundWriteBack.publishing(checked, changedSince: baseline, live: results)
+        // A retry can finish during the sweep. Never learn from a discarded answer.
+        for (answer, winner) in zip(checked, published) where answer == winner {
+            checkedSourceGroups.record(answer)
+        }
+        results = sorted(published)
+    }
+
     /// Replace a single row by id and re-sort.
-    private func replaceRow(_ updated: UpdateResult) {
+    private func replaceRow(_ updated: UpdateResult, carryingOffer: Bool = false) {
         if let idx = results.firstIndex(where: { $0.id == updated.id }) {
+            if !carryingOffer { checkedSourceGroups.record(updated) }
             results[idx] = updated
             results = sorted(results)
         }
@@ -12782,10 +12952,14 @@ final class AppListModel {
     /// rows without changing `results`, and the lists must redraw then.
     private var pinnedSourceGroups: [String: UpdateSourceGroup] = [:]
 
+    // Session-only presentation state. The failed result itself keeps its
+    // error and has no offer, download URL or installation authority.
+    @ObservationIgnored private var checkedSourceGroups = CheckedSourceGroups()
+
     /// The section `row` is listed under when the apps list is grouped by update
     /// source: the one it had when the order was frozen, while it is.
     func sourceGroup(for row: UpdateResult) -> UpdateSourceGroup {
-        pinnedSourceGroups[row.id] ?? UpdateSourceGroup(row)
+        pinnedSourceGroups[row.id] ?? checkedSourceGroups.group(for: row)
     }
 
     /// Freeze the current order, if it isn't already. Called wherever work starts
@@ -12801,7 +12975,7 @@ final class AppListModel {
             results.enumerated().map { ($0.element.id, $0.offset) },
             uniquingKeysWith: { first, _ in first })
         pinnedSourceGroups = Dictionary(
-            results.map { ($0.id, UpdateSourceGroup($0)) },
+            results.map { ($0.id, sourceGroup(for: $0)) },
             uniquingKeysWith: { first, _ in first })
         // A freeze that failed to lift looks exactly like a freeze that never
         // engaged — from outside, both are "the list stopped re-sorting". Say when

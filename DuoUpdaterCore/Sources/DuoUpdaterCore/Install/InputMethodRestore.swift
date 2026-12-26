@@ -1,10 +1,32 @@
 import Foundation
+import Synchronization
 
 extension InputMethodHandoff {
+    /// ProcessInstallLock excludes other processes but intentionally lets
+    /// local callers join. Never let a launch sweep inspect an in-flight
+    /// restore, including the hidden stage of a missing bundle.
+    struct RestoreClaim: Sendable {
+        private static let active = Mutex(Set<String>())
+        private let paths: [String]
+
+        init?(_ targets: [URL]) {
+            let keys = targets.map { NestedAppGuard.resolvedPath($0.path) }
+            guard Self.active.withLock({ busy in
+                guard busy.isDisjoint(with: keys) else { return false }
+                busy.formUnion(keys)
+                return true
+            }) else { return nil }
+            paths = keys
+        }
+
+        func release() { Self.active.withLock { $0.subtract(paths) } }
+    }
+
     /// Unlike an update, a restore can be requested with no offer, including
     /// from the CLI. Only the GUI supplies a request to quit an observed app.
     struct Restore {
         let app: InstalledApp
+        let target: URL
         let method: Method
         let bundleID: String
         let restoredHash: String
@@ -35,6 +57,7 @@ extension InputMethodHandoff {
             originalContents = try InputMethodDataBackup.PreparedRestore.Identity.read(target.appendingPathComponent("Contents"))
             originalInfo = try? Data(contentsOf: target.appendingPathComponent("Contents/Info.plist"))
             self.app = installed
+            self.target = target
             self.method = method
             self.bundleID = id
             restoredHash = hash
@@ -58,6 +81,10 @@ extension InputMethodHandoff {
 
         func apply(staged: URL, data: InputMethodDataBackup.PreparedRestore,
                    request: Request?) async throws {
+            guard let claim = RestoreClaim([target]) else {
+                throw InPlaceSwap.SwapError.invalidTarget("Input method recovery is in progress. Try again after it finishes.")
+            }
+            defer { claim.release() }
             do {
                 if let result = request?.restoreTarget {
                     try await request?.quit(result, pinnedCdhash: restoredHash)
@@ -69,14 +96,14 @@ extension InputMethodHandoff {
                         try check()
                     }) {
                         if missing {
-                            try await InPlaceSwap.placeBack(newApp: staged, at: app.path,
+                            try await InPlaceSwap.placeBack(newApp: staged, at: target,
                                                            refuseElevationWithoutCheck: true, restoringData: data)
                         } else {
-                            _ = try await InPlaceSwap.replace(newApp: staged, over: app.path,
+                            _ = try await InPlaceSwap.replace(newApp: staged, over: target,
                                                              refuseElevation: true, restoringData: data)
                         }
                     }
-                    InstallJournal.resolveInterrupted(at: app.path)
+                    InstallJournal.resolveInterrupted(at: target)
                     await request?.restore(app, applied: true)
                 }
             } catch {

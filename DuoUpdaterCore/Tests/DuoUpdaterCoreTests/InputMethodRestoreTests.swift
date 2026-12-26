@@ -182,10 +182,21 @@ import Testing
                     if !landed { break }
                 }
                 #expect(try Data(contentsOf: f.words) == Data("saved".utf8))
+                let claim = try #require(InputMethodHandoff.RestoreClaim([f.app]))
+                let lock = ProcessInstallLock(url: f.home.appendingPathComponent("install.lock"))
+                let swept = await InPlaceSwap.recoverInterruptedSwaps(in: f.app.deletingLastPathComponent(), lock: lock)
+                claim.release()
+                #expect(!swept)
+                #expect(try Data(contentsOf: f.words) == Data("saved".utf8))
+                #expect(FileManager.default.fileExists(atPath: directory.path))
                 if landed {
                     let staged = f.app.appendingPathComponent(InPlaceSwap.rotationStagedName)
                     _ = try FileManager.default.replaceItemAt(f.app.appendingPathComponent("Contents"),
                                                              withItemAt: staged, backupItemName: InPlaceSwap.rotationBackupName)
+                } else {
+                    // The preference was never exchanged. Preserve a later
+                    // write even though it changed the live file's identity.
+                    try Data("later".utf8).write(to: f.pref, options: .atomic)
                 }
                 try InputMethodDataBackup.recoverRestore(in: f.app)
                 try InputMethodDataBackup.recoverRestore(in: f.app)
@@ -195,8 +206,32 @@ import Testing
                     #expect(try Data(contentsOf: f.words) == Data("saved".utf8))
                     #expect(try Data(contentsOf: f.pref) == Data("saved".utf8))
                 } else {
-                    try f.verifyCurrent()
+                    #expect(try Data(contentsOf: f.words) == Data("current".utf8))
+                    #expect(try Data(contentsOf: f.cache) == Data("current".utf8))
+                    #expect(try Data(contentsOf: f.pref) == Data("later".utf8))
                 }
+            }
+        }
+    }
+
+    @Test func refusesRedirectedJournalBeforeQuitAndBeforeCreation() async throws {
+        for redirectEarly in [true, false] {
+            try await withSnapshot { f in
+                let manager = FileManager.default
+                let parent = f.home.appendingPathComponent("Library/Application Support/DuoUpdater")
+                let other = f.home.appendingPathComponent("Unrelated")
+                try manager.createDirectory(at: other, withIntermediateDirectories: false)
+                let prepared = redirectEarly ? nil : try await f.prepare()
+                try manager.createSymbolicLink(at: parent, withDestinationURL: other)
+                if let prepared {
+                    #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) {
+                        try prepared.exchange(over: f.app, check: {}, finish: { Issue.record("Must not commit") })
+                    }
+                } else {
+                    await #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) { try await f.prepare() }
+                }
+                #expect(try manager.contentsOfDirectory(atPath: other.path).isEmpty)
+                try f.verifyCurrent()
             }
         }
     }

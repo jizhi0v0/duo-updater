@@ -14,7 +14,7 @@ extension InputMethodHandoff {
     }
 
     public enum RestoreCase: Sendable {
-        case absent, unreadable, beforeRotation, afterRotation, latePreference
+        case absent, unreadable, beforeRotation, duringRotation, afterRotation, latePreference, redirected
         case ambiguous, damagedAfterQuit, damagedAfterSwap
         case running, stopped, cli, permission, settings, updater, relaunched, cancellation, missing, lateWriter, weType
     }
@@ -34,7 +34,8 @@ extension InputMethodHandoff.Request {
         rollback: @escaping @MainActor (UpdateResult, BackupStore.Backup) async -> Bool
     ) async throws -> Bool {
         let product: ProbeOS.Product = scenario == .weType ? .weType : .doubao
-        let running = ![.stopped, .absent, .unreadable, .beforeRotation, .afterRotation, .latePreference].contains(scenario)
+        let running = ![.stopped, .absent, .unreadable, .beforeRotation, .duringRotation,
+                        .afterRotation, .latePreference].contains(scenario)
         let observed: ProbeOS.Scenario = switch scenario {
         case .damagedAfterQuit: .damagedAfterQuit
         case .damagedAfterSwap: .damagedAfterSwap
@@ -105,7 +106,7 @@ extension InputMethodHandoff.Request {
                         return true
                     }
                 }
-                if scenario == .beforeRotation || scenario == .afterRotation {
+                if [.beforeRotation, .duringRotation, .afterRotation].contains(scenario) {
                     // Seed an interrupted exchange with the real journal and the
                     // two signed builds. Only the launch sweep may settle it.
                     let work = root.appendingPathComponent("Interrupted")
@@ -121,7 +122,22 @@ extension InputMethodHandoff.Request {
                                          UInt32(RENAME_SWAP)) == 0 else { throw ProbeOS.Failure() }
                         if scenario == .beforeRotation { break }
                     }
-                    if scenario == .afterRotation {
+                    if scenario == .beforeRotation {
+                        try Data("later".utf8).write(to: ProbeOS.preference, options: .atomic)
+                    } else if scenario == .duringRotation {
+                        // Both siblings survive with no Contents. A damaged
+                        // original must keep both copies and the pending data.
+                        let original = target.appendingPathComponent(InPlaceSwap.rotationBackupName)
+                        try fm.moveItem(at: contents, to: original)
+                        let plist = original.appendingPathComponent("Info.plist")
+                        let clean = try Data(contentsOf: plist)
+                        try (clean + Data([10])).write(to: plist, options: .atomic)
+                        guard await InPlaceSwap.recoverInterruptedSwaps(in: target.deletingLastPathComponent()),
+                              !fm.fileExists(atPath: contents.path), fm.fileExists(atPath: alias.path),
+                              fm.fileExists(atPath: original.path), fm.fileExists(atPath: directory.path),
+                              try Data(contentsOf: ProbeOS.words) == Data("old".utf8) else { return false }
+                        try clean.write(to: plist, options: .atomic)
+                    } else {
                         _ = try fm.replaceItemAt(contents, withItemAt: alias, backupItemName: InPlaceSwap.rotationBackupName)
                     }
                     guard try Data(contentsOf: ProbeOS.words) == Data("old".utf8),
@@ -134,6 +150,8 @@ extension InputMethodHandoff.Request {
                     for item in data {
                         if scenario == .afterRotation && item == ProbeOS.download {
                             guard !fm.fileExists(atPath: item.path) else { return false }
+                        } else if scenario == .beforeRotation && item == ProbeOS.preference {
+                            guard try Data(contentsOf: item) == Data("later".utf8) else { return false }
                         } else if try Data(contentsOf: item) != Data((scenario == .afterRotation ? "old" : "new").utf8) {
                             return false
                         }
@@ -142,13 +160,32 @@ extension InputMethodHandoff.Request {
                 }
                 if scenario == .unreadable { try fm.removeItem(at: target.appendingPathComponent("Contents/Info.plist")) }
                 if scenario == .absent { try fm.removeItem(at: target) }
+                let unrelated = root.appendingPathComponent("Unrelated")
+                if scenario == .redirected {
+                    try fm.createDirectory(at: unrelated, withIntermediateDirectories: false)
+                    try fm.createSymbolicLink(at: root.appendingPathComponent("Library/Application Support/DuoUpdater"),
+                                              withDestinationURL: unrelated)
+                }
                 let gui = ![.cli, .unreadable, .absent].contains(scenario)
                 let request = gui ? prepare(result) : nil
                 if gui, request?.mayQuit != (running && scenario != .permission && scenario != .ambiguous) { return false }
                 let success = [.running, .stopped, .weType, .damagedAfterSwap, .unreadable, .absent].contains(scenario)
                 let damaged = scenario == .damagedAfterSwap || scenario == .damagedAfterQuit
                 let correct = try await Task { @MainActor in
-                    if damaged || scenario == .running || scenario == .ambiguous {
+                    if scenario == .running {
+                        // Attempt a launch sweep from inside the transaction
+                        // after the restored dictionary has gone live.
+                        let deferred = Mutex(false)
+                        let resultOK = await InPlaceSwap.$preExchangeCheck.withValue({
+                            if (try? Data(contentsOf: ProbeOS.words)) == Data("old".utf8) {
+                                guard !InPlaceSwap.sweepInterruptedSwaps(in: target.deletingLastPathComponent())
+                                else { throw ProbeOS.Failure() }
+                                deferred.withLock { $0 = true }
+                            }
+                        }) { await rollback(result, backup) }
+                        return resultOK && deferred.withLock { $0 }
+                    }
+                    if damaged || scenario == .ambiguous {
                         return await rollback(result, backup)
                     }
                     do {
@@ -158,13 +195,14 @@ extension InputMethodHandoff.Request {
                     } catch is CancellationError {
                         return scenario == .cancellation && Task.isCancelled
                     } catch is InputMethodDataBackup.UnavailableSnapshot {
+                        if scenario == .redirected { return try fm.contentsOfDirectory(atPath: unrelated.path).isEmpty }
                         return scenario == .missing
                     } catch InPlaceSwap.SwapError.invalidTarget(let reason) {
                         return !success && reason.contains("input source")
                     }
                 }.value
                 let state = ProbeOS.state.withLock { $0 }
-                let quit = running && ![.permission, .cli, .missing, .ambiguous].contains(scenario)
+                let quit = running && ![.permission, .cli, .missing, .redirected, .ambiguous].contains(scenario)
                 let events = quit ? ["verify", "quit", "verify"] + (product == .weType || damaged ? [] :
                     ["open-" + (success ? product.oldBuild : product.newBuild)]) : []
                 let disk = try? SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)

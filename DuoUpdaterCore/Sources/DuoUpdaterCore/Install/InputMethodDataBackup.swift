@@ -596,10 +596,12 @@ public enum InputMethodDataBackup {
                     let live = URL(fileURLWithPath: entry.target)
                     let parked = directory.appendingPathComponent(entry.stored)
                     do {
-                        let current = try Identity.read(live)
                         let saved = try Identity.read(parked)
-                        if current == entry.original, saved == entry.replacement { continue }
-                        guard current == entry.replacement, saved == entry.original,
+                        // Still parked (or already put back): this entry holds
+                        // no displaced user data. A preference daemon may have
+                        // rewritten the untouched live file in the meantime.
+                        if saved == entry.replacement { continue }
+                        guard try Identity.read(live) == entry.replacement, saved == entry.original,
                               renamex_np(live.path, parked.path,
                                          UInt32(saved == nil ? RENAME_EXCL : RENAME_SWAP)) == 0 else {
                             throw UnavailableSnapshot()
@@ -614,19 +616,24 @@ public enum InputMethodDataBackup {
             home.appendingPathComponent("Library/Application Support/DuoUpdater/Input Method Restores/\(method.rawValue)")
         }
 
-        static func checkParent(_ directory: URL, method: InputMethodHandoff.Method, home: URL) throws {
-            // Never retire a vendor directory through a redirected journal parent.
-            let expected = pending(method, home: home.resolvingSymlinksInPath()).deletingLastPathComponent()
-            guard directory.deletingLastPathComponent().resolvingSymlinksInPath().path == expected.path
-            else { throw UnavailableSnapshot() }
+        static func checkParent(_ method: InputMethodHandoff.Method, home: URL) throws {
+            // Check each existing ancestor even if the journal directory
+            // does not exist yet. Never create a child through a redirection.
+            let directory = pending(method, home: home)
+            var ancestor = home
+            for component in directory.deletingLastPathComponent().pathComponents.dropFirst(home.pathComponents.count) {
+                ancestor.appendPathComponent(component)
+                guard try Identity.read(ancestor) != nil else { break }
+            }
         }
 
         func publish(over app: URL, placement: URL? = nil) throws -> (Journal, URL) {
             let directory = Self.pending(method, home: userHome)
             let fm = FileManager.default
             let parent = directory.deletingLastPathComponent()
+            try Self.checkParent(method, home: userHome)
             try fm.createDirectory(at: parent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try Self.checkParent(directory, method: method, home: userHome)
+            try Self.checkParent(method, home: userHome)
             let before = try Identity.read(app.appendingPathComponent("Contents"))
             let replacement = placement?.appendingPathComponent("Contents")
                 ?? app.appendingPathComponent(InPlaceSwap.rotationStagedName)
@@ -708,7 +715,7 @@ public enum InputMethodDataBackup {
         else { return }
         let directory = Plan.pending(method, home: home)
         guard try Plan.Identity.read(directory) != nil else { return }
-        try Plan.checkParent(directory, method: method, home: home)
+        try Plan.checkParent(method, home: home)
         let metadata = directory.appendingPathComponent("restore.json")
         guard try Plan.Identity.read(metadata) != nil else { throw UnavailableSnapshot() }
         let journal = try JSONDecoder().decode(Plan.Journal.self, from: Data(contentsOf: metadata))
@@ -786,6 +793,7 @@ public enum InputMethodDataBackup {
         let fm = FileManager.default
         let support = home.appendingPathComponent("Library/Application Support/\(method.rawValue)")
         let invalid = UnavailableSnapshot()
+        try PreparedRestore.checkParent(method, home: home)
         if let refusal = pendingRestoreRefusal(method) { throw refusal }
         guard let directory else {
             guard locations(bundleName: method.rawValue, bundleID: bundleID).isEmpty else { throw invalid }

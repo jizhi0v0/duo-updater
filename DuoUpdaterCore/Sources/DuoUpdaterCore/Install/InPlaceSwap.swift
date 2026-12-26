@@ -194,17 +194,21 @@ public enum InPlaceSwap {
         // reached from a `Task.detached` that runs on that same pool. See
         // `offCooperativePool`.
         let home = InputMethodDataBackup.homeOverride
-        await offCooperativePool(qos: .utility) {
+        return await offCooperativePool(qos: .utility) {
             InputMethodDataBackup.$homeOverride.withValue(home) { sweepInterruptedSwaps(in: directory) }
         }
-        return true
     }
 
     /// The sweep itself, once the lock is held.
-    private static func sweepInterruptedSwaps(in directory: URL) {
+    private static func sweepInterruptedSwaps(in directory: URL) -> Bool {
+        let restoreTargets = InputMethodHandoff.Method.allCases.map {
+            directory.appendingPathComponent($0.rawValue + ".app")
+        }.filter { usesContentsRotation(target: $0) }
+        guard let claim = InputMethodHandoff.RestoreClaim(restoreTargets) else { return false }
+        defer { claim.release() }
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: nil, options: []) else { return }
+            at: directory, includingPropertiesForKeys: nil, options: []) else { return true }
         let oldSuffix = ".duoupdater-old"
         let newSuffix = ".duoupdater-new"
         let stagedPrefix = ".duoupdater-staged-"
@@ -248,12 +252,11 @@ public enum InPlaceSwap {
             }
         }
         // A place-back interrupted before its last rename has no app entry.
-        for method in InputMethodHandoff.Method.allCases {
-            let target = directory.appendingPathComponent(method.rawValue + ".app")
-            guard usesContentsRotation(target: target) else { continue }
+        for target in restoreTargets {
             do { try InputMethodDataBackup.recoverRestore(in: target) }
             catch { Log.install.error("Input method data recovery deferred: \(error.localizedDescription, privacy: .private)") }
         }
+        return true
     }
 
     /// Recover a `rotateContents` interrupted between its two renames: the
@@ -268,6 +271,30 @@ public enum InPlaceSwap {
         let backup = app.appendingPathComponent(rotationBackupName)
 
         if !fm.fileExists(atPath: contents.path), fm.fileExists(atPath: backup.path) {
+            // The other half of the interrupted rename breaks a signed app's
+            // seal while it sits at the bundle root. Keep it out of the way
+            // for validation and put it back if the original is also damaged.
+            var parked: URL?
+            if fm.fileExists(atPath: staged.path) {
+                let temporary = fm.temporaryDirectory.appendingPathComponent("DuoUpdater-rotation-\(UUID().uuidString)")
+                do { try InputMethodDataBackup.PreparedRestore.move(staged, to: temporary) }
+                catch {
+                    Log.install.error("Could not set aside a staged input method for signature verification")
+                    return
+                }
+                parked = temporary
+            }
+            var validated = false
+            defer {
+                if let parked {
+                    do {
+                        if validated { try fm.removeItem(at: parked) }
+                        else { try InputMethodDataBackup.PreparedRestore.move(parked, to: staged) }
+                    } catch {
+                        Log.install.error("Could not settle staged input method at \(parked.path, privacy: .private)")
+                    }
+                }
+            }
             guard (try? fm.moveItem(at: backup, to: contents)) != nil else {
                 Log.install.error(
                     "could not restore \(app.lastPathComponent, privacy: .public)/Contents from its pre-swap copy — the input method is still unloadable")
@@ -284,6 +311,7 @@ public enum InPlaceSwap {
             // and never involved us. What this check is actually worth is catching
             // the copy that is merely broken — a `ditto` cut off mid-write.
             if orphanSignatureLooksValid(app) {
+                validated = true
                 Log.install.error(
                     "recovered an interrupted update: restored \(app.lastPathComponent, privacy: .public)/Contents from its pre-swap copy")
             } else {

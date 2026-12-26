@@ -820,6 +820,7 @@ func checkRows(_ language: Language, store: Bool) {
                     try await restore(.unreadable)
                     try await restore(.absent)
                     try await restore(.beforeRotation)
+                    try await restore(.duringRotation)
                     try await restore(.afterRotation)
                 }
                 await check("ime-restore-stopped") {
@@ -836,6 +837,7 @@ func checkRows(_ language: Language, store: Bool) {
                 await check("ime-restore-recovery") {
                     try await restore(.cancellation)
                     try await restore(.missing)
+                    try await restore(.redirected)
                     try await restore(.latePreference)
                     try await restore(.lateWriter)
                     try await restore(.damagedAfterQuit)

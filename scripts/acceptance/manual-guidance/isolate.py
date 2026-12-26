@@ -344,9 +344,8 @@ replace(restore, "SignatureVerifier.infoPlist(of: staged)", "ProbeOS.info(of: st
 replace(restore, "SignatureVerifier.infoPlist(of: target)", "ProbeOS.info(of: target)")
 replace(restore, "SignatureVerifier.teamIdentifier(at: staged)", "ProbeOS.team(at: staged)")
 replace(restore, "installed.path.path == target.path", "ProbeOS.physical(installed.path).path == target.path")
-replace(restore, "at: app.path,", "at: try ProbeOS.destination(app.path),")
-replace(restore, "over: app.path,", "over: try ProbeOS.destination(app.path),")
-replace(restore, "InstallJournal.resolveInterrupted(at: app.path)", "InstallJournal.resolveInterrupted(at: ProbeOS.physical(app.path))")
+replace(install / "InPlaceSwap.swift", "private static func sweepInterruptedSwaps(in directory:",
+        "static func sweepInterruptedSwaps(in directory:")
 replace(restore, "NestedAppGuard.liveProcesses(includeUninspectable: true)", "ProbeOS.snapshot(at: app.path)")
 replace(model, "restoring: result, observed: AppRestarter.runningInstances(of: result.app).map(\\.processIdentifier)",
         "restoring: result, observed: InputMethodHandoff.restoreInstances(result.app)")

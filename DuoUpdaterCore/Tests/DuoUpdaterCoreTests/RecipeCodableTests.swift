@@ -199,8 +199,8 @@ struct RecipeCodableTests {
                     (.flatPackageMetadata, #"{"kind":"flatPackageMetadata"}"#),
                     (.zipEntryPlist(entry: "a/Info.plist", key: "K"),
                      #"{"kind":"zipEntryPlist","entry":"a/Info.plist","key":"K"}"#),
-                    (.redirectArchiveInfoPlist(entry: "a/Info.plist"),
-                     #"{"kind":"redirectArchiveInfoPlist","entry":"a/Info.plist"}"#),
+                    (.redirectArchiveInfoPlist(entry: "a/Info.plist", marketingFromBuildPattern: "(1)2"),
+                     #"{"kind":"redirectArchiveInfoPlist","entry":"a/Info.plist","marketingFromBuildPattern":"(1)2"}"#),
                 ]),
             .tagged(
                 VendorInstallSpec.URLSource.self,
@@ -291,6 +291,17 @@ struct RecipeCodableTests {
     func codingCaseHolds(_ typeName: String) throws {
         let failures = try #require(Self.codingCases[typeName]).check()
         #expect(failures.isEmpty, Comment(rawValue: failures.joined(separator: "\n")))
+    }
+
+    @Test func legacyArchiveModeOmitsTheOptionalBuildRule() throws {
+        let json = #"{"kind":"redirectArchiveInfoPlist","entry":"a/Info.plist"}"#
+        let mode = try decode(VendorProbeRecipe.Mode.self, json)
+        guard case .redirectArchiveInfoPlist("a/Info.plist", nil) = mode else {
+            Issue.record("The legacy archive mode gained a version constraint")
+            return
+        }
+        let encoded = try jsonObject(JSONEncoder().encode(mode))
+        #expect(encoded as? [String: String] == ["kind": "redirectArchiveInfoPlist", "entry": "a/Info.plist"])
     }
 
     // MARK: - ChangelogRecipe.maxEntries

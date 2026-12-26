@@ -350,7 +350,10 @@ public struct VendorProbeRecipe: Sendable {
         /// `displayVersionPattern` and `buildLineage` do not combine with this mode
         /// — the version comes from the bundle, not from a pattern — which
         /// `ArchiveInfoPlistRegistryClaims` holds every registry recipe to.
-        case redirectArchiveInfoPlist(entry: String)
+        ///
+        /// If set, `marketingFromBuildPattern` must extract the exact marketing
+        /// version from the build. Anchor it to validate the full build format.
+        case redirectArchiveInfoPlist(entry: String, marketingFromBuildPattern: String? = nil)
         /// Reads the flat PKG's PackageInfo by byte range. The recipe parses
         /// that XML and provides a manual download page.
         case flatPackageMetadata

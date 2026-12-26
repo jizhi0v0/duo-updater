@@ -1,0 +1,138 @@
+import Foundation
+import Testing
+@testable import DuoUpdaterCore
+
+@Suite struct LinuxObservationTests {
+    private let object = String(repeating: "1", count: 64)
+    private let root = String(repeating: "2", count: 64)
+    private let entry = String(repeating: "3", count: 64)
+    private let other = String(repeating: "4", count: 64)
+    private let request = LinuxObservationRequest()
+
+    private func catalog(_ request: LinuxObservationRequest? = nil) throws -> BundledFingerprintIndex {
+        let base = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return try .load(from: [base.appending(path: "App/LinuxCLI")], request: request)
+    }
+
+    private func response(_ index: BundledFingerprintIndex, _ rows: [[String: Any]],
+                          context: LinuxObservationRequest? = nil, edits: [String: Any] = [:],
+                          terminate: Bool = true) throws -> LinuxPackageSnapshot {
+        let input = context ?? request
+        var header: [String: Any] = ["schemaVersion": 4, "command": "list", "source": "fingerprints",
+            "platform": "linux", "catalogDigest": BundledFingerprintIndex.digest, "catalogRevision": 4,
+            "scanID": input.scanID, "rowCount": rows.count, "unmatched": 0,
+            "coverage": ["scope": "userBin", "state": "complete", "reasons": [], "rootToken": root]]
+        header.merge(edits) { $1 }
+        var data = Data()
+        for line in [header] + rows {
+            data += try JSONSerialization.data(withJSONObject: line) + Data([10])
+        }
+        if !terminate { data.removeLast() }
+        return try LinuxObservations.snapshot(data, request: input, index: index,
+            cli: .init(version: "0.7.0", build: nil, channel: nil),
+            peer: .init(hostKey: "test", account: "test"), capture: true)
+    }
+
+    @Test func scopedInputAndPublicArtifacts() throws {
+        let index = try catalog(request)
+        defer { try? index.input.close() }
+        let raw = try #require(try index.input.readToEnd())
+        let newline = try #require(raw.firstIndex(of: 10))
+        let body = try #require(try JSONSerialization.jsonObject(with: raw[..<newline]) as? [String: Any])
+        #expect(body["scopeSalt"] as? String == request.scopeSalt)
+        #expect(body["scanID"] as? String == request.scanID)
+        #expect(request.scopeSalt != LinuxObservationRequest().scopeSalt)
+        let plain = try catalog()
+        defer { try? plain.input.close() }
+        #expect(try plain.input.readToEnd() == raw.dropFirst(newline + 1))
+        let all = index.releases.values.enumerated().map { i, release -> [String: Any] in
+            ["objectToken": String(format: "%064x", i), "entryToken": String(format: "%064x", 500 + i),
+             "artifactID": release.artifactID, "observation": "matched", "linkKind": "regular"]
+        }
+        let snapshot = try response(index, all)
+        #expect(snapshot.schema == 4 && snapshot.identifications.count == 231)
+        #expect(Set(snapshot.packages.compactMap(\.fingerprint?.sha256)) == Set(index.releases.keys))
+        #expect(snapshot.packages.allSatisfy { $0.candidateVersion == nil })
+    }
+
+    @Test func oneEntityManyEntriesAndIndependentCopies() throws {
+        let index = try catalog()
+        defer { try? index.input.close() }
+        let artifact = try #require(index.releases.values.first)
+        let rows: [[String: Any]] = ["symlink", "hardLink", "regular", "regular"].enumerated().map { i, kind in
+            ["objectToken": i == 3 ? other : object, "entryToken": request.entryToken("private-\(i)"),
+             "observation": "matched", "linkKind": kind, "artifactID": artifact.artifactID,
+             "path": "private-file", "sha256": artifact.sha256]
+        }
+        let snapshot = try response(index, rows, edits: ["unmatched": 1, "unknown": "private-field"])
+        #expect(snapshot.observations?.rows.count == 4)
+        #expect(snapshot.packages.count == 2 && snapshot.identifications.count == 2)
+        #expect(Set(snapshot.packages.compactMap(\.fingerprintCopyLabel)) == ["#1", "#2"])
+        let wire = String(decoding: try #require(snapshot.wireOutput), as: UTF8.self)
+        #expect(!wire.contains("private") && !wire.contains(request.scopeSalt) && !wire.contains(artifact.sha256))
+        #expect(wire.contains(artifact.artifactID))
+        for bad in [Array(rows.prefix(2)), [rows[0], rows[0], rows[2]],
+                    [rows[2], rows[0].merging(["linkKind": "regular"]) { $1 }],
+                    [rows[2].merging(["artifactID": other]) { $1 }],
+                    [rows[2], rows[0].merging(["artifactID": other]) { $1 }]] {
+            #expect(throws: RemoteLinuxError.self) { try response(index, bad) }
+        }
+    }
+
+    @Test func completenessRequiresTargetedProofForBothObjectAndEntries() throws {
+        let index = try catalog()
+        defer { try? index.input.close() }
+        var target = request
+        target.objects = [object]
+        target.entries = [entry]
+        target.priorRoot = root
+        let absent = ["objectToken": object, "observation": "missing"]
+        let gone = ["entryToken": entry, "observation": "missing"]
+        let missing = try response(index, [absent, gone], context: target)
+        #expect(missing.observationCoverage?.state == .complete)
+        #expect(missing.packages.isEmpty && missing.observations?.rows.count == 2)
+        let changed = ["objectToken": object, "entryToken": entry, "observation": "changed", "linkKind": "regular"]
+        let unknown = try response(index, [changed], context: target, edits: ["unmatched": 1])
+        #expect(unknown.packages.isEmpty)
+        for rows in [[absent], [gone], [absent, gone, gone], [absent, changed], [changed, gone]] {
+            #expect(throws: RemoteLinuxError.self) {
+                try response(index, rows, context: target, edits: ["unmatched": 1])
+            }
+        }
+        #expect(throws: RemoteLinuxError.self) { try response(index, [absent, gone]) }
+        #expect(throws: RemoteLinuxError.self) { try response(index, [changed], edits: ["unmatched": 1]) }
+        let partial: [String: Any] = ["coverage": ["scope": "userBin", "state": "partial",
+                                                   "reasons": ["outOfScope"], "rootToken": root]]
+        let link = ["entryToken": entry, "observation": "outOfScope"]
+        let limited = try response(index, [link], context: target, edits: partial)
+        #expect(limited.observationCoverage?.state == .partial)
+        #expect(throws: RemoteLinuxError.self) { try response(index, [absent, gone], context: target, edits: partial) }
+        #expect(throws: RemoteLinuxError.self) { try response(index, [link], context: target) }
+        target.priorRoot = other
+        #expect(throws: RemoteLinuxError.self) { try response(index, [absent, gone], context: target) }
+    }
+
+    @Test func rejectsStaleMislabeledOrTruncatedObservations() throws {
+        let index = try catalog()
+        defer { try? index.input.close() }
+        let bad: [[String: Any]] = [
+            ["scanID": other], ["rowCount": 1], ["catalogRevision": 3], ["catalogDigest": object],
+            ["source": "apt"], ["schemaVersion": 3], ["command": "check"], ["unmatched": 4097],
+            ["coverage": ["scope": "userBin", "state": "partial", "reasons": [], "rootToken": root]],
+            ["coverage": ["scope": "elsewhere", "state": "complete", "reasons": [], "rootToken": root]],
+            ["coverage": ["scope": "userBin", "state": "complete", "reasons": ["unstable"], "rootToken": root]]
+        ]
+        for edits in bad {
+            #expect(throws: RemoteLinuxError.self) { try response(index, [], edits: edits) }
+        }
+        #expect(throws: RemoteLinuxError.self) { try response(index, [], terminate: false) }
+        do {
+            _ = try response(index, [], edits: ["coverage": ["scope": "userBin", "state": "failed",
+                                                             "reasons": ["rootUnavailable"]]])
+            Issue.record("An unavailable root must clear the current result")
+        } catch RemoteLinuxError.observationFailed(let coverage) {
+            #expect(coverage.reasons == [.rootUnavailable])
+        }
+    }
+}

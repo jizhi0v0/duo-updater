@@ -22,14 +22,14 @@ struct BundledFingerprintIndex {
         })
     }
 
-    static func load(from directories: [URL]) throws -> Self {
+    static func load(from directories: [URL], request: LinuxObservationRequest? = nil) throws -> Self {
         for directory in directories {
-            if let index = try? loadCandidate(directory) { return index }
+            if let index = try? loadCandidate(directory, request: request) { return index }
         }
         throw RemoteLinuxError.invalidFingerprintIndex
     }
 
-    private static func loadCandidate(_ directory: URL) throws -> Self {
+    private static func loadCandidate(_ directory: URL, request: LinuxObservationRequest?) throws -> Self {
         let url = directory.appending(path: "fingerprints-r\(revision).json")
         let fd = open(url.path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW)
         guard fd >= 0 else { throw RemoteLinuxError.invalidFingerprintIndex }
@@ -53,6 +53,9 @@ struct BundledFingerprintIndex {
         let copy = dup(fileno(file))
         guard copy >= 0 else { throw RemoteLinuxError.invalidFingerprintIndex }
         let input = FileHandle(fileDescriptor: copy, closeOnDealloc: true)
+        if let request {
+            try input.write(contentsOf: JSONEncoder().encode(request) + Data([10]))
+        }
         try input.write(contentsOf: data)
         try input.seek(toOffset: 0)
         let catalog = Self(input: input, releases: Dictionary(uniqueKeysWithValues: index.entries.map { ($0.sha256, $0.release) }))

@@ -584,6 +584,10 @@ private struct RemoteGroupSummary: View {
         }
         HStack(spacing: 6) {
             if !inventories.isEmpty && inventories.count == states.count {
+                if let message = states.lazy.compactMap({ $0.1.snapshots[.list]?.observationCoverage?.explanation }).first {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange).help(message).accessibilityLabel(Text(verbatim: message))
+                }
                 Text(verbatim: fingerprintCounts(matched: packages.count, unmatched: inventories.reduce(0) { $0 + $1.unmatched }))
             } else if hasList {
                 Text("\(packages.count) packages")
@@ -1009,6 +1013,7 @@ private struct RemoteQueryStatus: View {
                     if let inventory = list.fingerprints {
                         let counts = fingerprintCounts(matched: list.packages.count, unmatched: inventory.unmatched)
                         Text(verbatim: counts + " · " + list.receivedAt.formatted())
+                        if let message = list.observationCoverage?.explanation { warning(message) }
                     } else {
                         Text("\(list.packages.count) installed packages · \(list.receivedAt.formatted())")
                     }

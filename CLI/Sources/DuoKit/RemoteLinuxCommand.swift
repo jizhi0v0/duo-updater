@@ -48,8 +48,9 @@ public enum RemoteLinuxCommand {
                 for package in snapshot.packages {
                     if let release = package.fingerprint {
                         let copy = package.fingerprintCopyLabel.map { "  " + $0 } ?? ""
+                        let digest = snapshot.schema == 3 ? "  SHA-256: \(release.sha256)" : ""
                         print(terminalText("\(package.name):\(package.architecture)  \(package.installedVersion)\(copy)"
-                                           + "  release: \(release.publisher)  installed by: unknown  SHA-256: \(release.sha256)"))
+                                           + "  release: \(release.publisher)  installed by: unknown" + digest))
                         continue
                     }
                     let candidate = package.candidateVersion.map { " → " + $0 } ?? ""
@@ -60,6 +61,10 @@ public enum RemoteLinuxCommand {
                     let revision = inventory.indexRevision.map { " r\($0)" } ?? ""
                     print("\(snapshot.packages.count) matched, \(inventory.unmatched) unmatched."
                           + " Fingerprint index: \(inventory.indexState.rawValue)\(revision).")
+                    if let coverage = snapshot.observationCoverage {
+                        print("Scan coverage: \(coverage.state.rawValue).")
+                        if let message = coverage.explanation { print(terminalText(message)) }
+                    }
                 } else if let summary = snapshot.summary {
                     let evidence = snapshot.sourceID == "apt" ? " Index coverage: \(summary.indexCoverage.rawValue)." : ""
                     print("\(snapshot.packages.count) newer candidate(s)." + evidence)

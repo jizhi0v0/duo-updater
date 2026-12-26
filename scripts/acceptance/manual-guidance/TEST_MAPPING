@@ -7,6 +7,7 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodTransition.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/VendorInstaller.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-bytedance-inputmethod-doubaoime.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-tencent-inputmethod-wetype.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/ChangelogService.swift",
     "App/Sources/AutomaticUpdateReasonText.swift",
     "App/Sources/InstallProgressText.swift",
@@ -35,6 +36,15 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift"
   ],
   "presubmit": [
+    "wetype-install-location",
+    "wetype-quit-authority",
+    "wetype-backup-refusal",
+    "wetype-exchange-processes",
+    "wetype-build-and-signer",
+    "wetype-on-demand",
+    "wetype-failed-recovery",
+    "wetype-verification-races",
+    "wetype-cli-without-request",
     "doubao-install-location",
     "doubao-quit-authority",
     "doubao-exchange-processes",

@@ -82,9 +82,8 @@ struct InputMethodProbe {
                     "Settings did not prevent the main quit")
     }
 
-    func checkBackup(_ prefs: Preferences,
+    func checkBackup(_ prefs: Preferences, offer result: UpdateResult,
                      expected: String = "Update stopped because the input method could not be fully backed up.") async throws {
-        let result = offer()
         guard let request = InputMethodHandoff.Request(for: result, observed: [], permits: { false })
         else { throw Failure("Missing backup request") }
         let root = DuoStateDirectory.base.appendingPathComponent("DuoUpdater/Backups")

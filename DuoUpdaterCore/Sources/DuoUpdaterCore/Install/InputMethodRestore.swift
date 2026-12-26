@@ -44,10 +44,13 @@ extension InputMethodHandoff {
             let installed = request?.restoreTarget?.app ?? InstalledApp(
                 name: method.rawValue, bundleID: id, shortVersion: live["CFBundleShortVersionString"] as? String,
                 buildVersion: method.build(live), path: target, isMASApp: false, sparkleFeedURL: nil)
+            guard !method.requiresStoppedCopy || isSystemCopy(target, method: method) else {
+                throw InPlaceSwap.SwapError.invalidTarget("Restore this input method only at its system installation path.")
+            }
             guard installed.path.path == target.path, installed.bundleID == id,
                   target.lastPathComponent == method.rawValue + ".app",
                   info["CFBundleExecutable"] as? String == method.rawValue,
-                  let build = method.build(info),
+                  let build = method.build(info), method.validRelease(info),
                   method != .doubao || info["CHANNEL_NAME"] == nil || info["CHANNEL_NAME"] as? String == "release",
                   try SignatureVerifier.teamIdentifier(at: staged) == method.team,
                   let hash = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: staged)

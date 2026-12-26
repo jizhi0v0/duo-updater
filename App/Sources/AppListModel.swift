@@ -6089,7 +6089,7 @@ final class AppListModel {
 
         // Refuse blocked processes before clearing staging or replacing the
         // rollback point. An automatic plan can still quit the app before apply.
-        if !AutomaticInstall.appQuitsBeforeApply, let refused = InstallCoordinator.processRefusal(
+        if let refused = InstallCoordinator.processRefusal(
             for: result,
             route: InstallCoordinator.route(for: result, requiresInstaller: requiresInstaller(result)), inputMethodRequest: inputMethodRequest) {
             if let nested = refused as? NestedAppRunningError {

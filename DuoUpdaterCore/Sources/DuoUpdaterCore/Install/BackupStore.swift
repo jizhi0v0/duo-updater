@@ -95,7 +95,7 @@ public enum BackupStore {
     }
 
     /// Where an install's backup waits until the install changes the app
-    /// (``savePending(appPath:key:version:buildVersion:bundleID:fromPackageInstall:fromAppStore:)``):
+    /// (``savePending(appPath:key:version:buildVersion:bundleID:fromPackageInstall:fromAppStore:requireCompleteUserData:)``):
     /// one directory per key, laid out exactly like the outbox, inside it.
     ///
     /// Apart because the user's slot holds ONE generation (retention = 1), and
@@ -743,12 +743,13 @@ public enum BackupStore {
     public static func savePending(
         appPath: URL, key: String, version: String?, buildVersion: String? = nil,
         bundleID: String?,
-        fromPackageInstall: Bool = false, fromAppStore: Bool = false
+        fromPackageInstall: Bool = false, fromAppStore: Bool = false, requireCompleteUserData: Bool = false
     ) async throws -> Backup {
         try await write(
             appPath: appPath, key: key, version: version, buildVersion: buildVersion,
             bundleID: bundleID, fromPackageInstall: fromPackageInstall,
-            fromAppStore: fromAppStore, purpose: .userBackup, pending: true)
+            fromAppStore: fromAppStore, purpose: .userBackup, pending: true,
+            requireCompleteUserData: requireCompleteUserData)
     }
 
     /// The copy all three of the above make, into the store `purpose` and
@@ -756,7 +757,8 @@ public enum BackupStore {
     private static func write(
         appPath: URL, key: String, version: String?, buildVersion: String?,
         bundleID: String?,
-        fromPackageInstall: Bool, fromAppStore: Bool, purpose: Purpose, pending: Bool = false
+        fromPackageInstall: Bool, fromAppStore: Bool, purpose: Purpose, pending: Bool = false,
+        requireCompleteUserData: Bool = false
     ) async throws -> Backup {
         let fm = FileManager.default
         let isUserBackup = purpose == .userBackup
@@ -967,6 +969,16 @@ public enum BackupStore {
         if await !clearUserImmutableFlags(under: staged) {
             Log.install.error(
                 "backup: could not clear immutable flags on the copy of \(name, privacy: .public) — retention may not be able to replace it later")
+        }
+
+        if requireCompleteUserData {
+            guard await InputMethodDataBackup.stageCompleteSnapshot(
+                bundleName: appPath.deletingPathExtension().lastPathComponent,
+                bundleID: bundleID, key: key, in: staging)
+            else {
+                await removeItemOffCooperativePool(at: staging)
+                throw BackupError.copyFailed(name)
+            }
         }
 
         let savedAt = Date()
@@ -2169,8 +2181,13 @@ public enum BackupStore {
         let restoresUserData = InPlaceSwap.usesContentsRotation(target: target)
         // A CLI or workbench restore has no menu selection. Bind the two
         // halves of a guarded restore to the generation we just looked up too.
-        let requireSameGeneration = requireSameGeneration || (restoresUserData && InputMethodHandoff.Method(
-            bundleID: SignatureVerifier.infoPlist(of: staged)["CFBundleIdentifier"] as? String) != nil)
+        let method = InputMethodHandoff.Method(
+            bundleID: SignatureVerifier.infoPlist(of: staged)["CFBundleIdentifier"] as? String)
+        // Reject an unsupported target before the ordinary bundle-only fallback.
+        if method?.requiresStoppedCopy == true, !restoresUserData {
+            throw InPlaceSwap.SwapError.invalidTarget("Restore this input method only at its system installation path.")
+        }
+        let requireSameGeneration = requireSameGeneration || (restoresUserData && method != nil)
         if restoresUserData {
             switch backup.location {
             case .outbox:
@@ -2189,8 +2206,8 @@ public enum BackupStore {
             // The outbox path can be replaced before the data restore runs,
             // which is after the bundle swap. Keep this copy with the staged bundle.
             let stagedSnapshot = scratch.appendingPathComponent(snapshot.lastPathComponent)
-            let copied = await runDitto(from: snapshot, to: stagedSnapshot)
-            guard copied.ok else { throw BackupError.copyFailed(snapshot.path) }
+            guard await InputMethodDataBackup.copyTree(from: snapshot, to: stagedSnapshot)
+            else { throw BackupError.copyFailed(snapshot.path) }
             snapshotDirectory = stagedSnapshot
         }
         // Integrity gate before swapping a backup over the live app: a stored copy

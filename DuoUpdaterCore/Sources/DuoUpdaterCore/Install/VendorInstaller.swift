@@ -891,7 +891,7 @@ public actor VendorInstaller {
         // logged by `replace` itself, in its `defer` —
         // `aCleanupFailureReasonReachesTheInstallLog` reads it back.
         let handoff = InputMethodHandoff.request
-        if handoff != nil {
+        if handoff != nil || InputMethodHandoff.Method(result.app)?.requiresStoppedCopy == true {
             try await offCooperativePool {
                 guard let pin = stagedCheck?.pinnedCdhash,
                       try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: newApp) == pin

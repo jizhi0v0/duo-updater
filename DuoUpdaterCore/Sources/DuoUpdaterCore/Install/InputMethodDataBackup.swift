@@ -54,10 +54,8 @@ public enum InputMethodDataBackup {
         homeOverride ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
     }
 
-    /// Subdirectory of a `BackupStore` key directory. Written after
-    /// `BackupStore.save` has swapped that directory into place, because save
-    /// builds the directory in staging and replaces it wholesale — anything put
-    /// there first would be thrown away with the copy it superseded.
+    /// Subdirectory of a `BackupStore` generation. Required snapshots travel
+    /// with the staged bundle. Best-effort snapshots attach after publication.
     ///
     /// Living inside the key directory is what gives this retention, pruning and
     /// removal for free: it is the same generation as the bundle it was taken
@@ -290,10 +288,20 @@ public enum InputMethodDataBackup {
         return SnapshotResult(locations: stored, missing: sources.count - stored.count)
     }
 
-    /// `save` from the point its staging directory exists: copy, write the
-    /// manifest, swap into `dir`. Returns the locations stored.
-    private static func snapshot(
-        _ sources: [Location], key: String, stagingIn staging: URL, into dir: URL
+    /// The parent generation is still hidden. A partial snapshot must never
+    /// be eligible for promotion, even if the vendor updates the app later.
+    static func stageCompleteSnapshot(bundleName: String, bundleID: String?, key: String, in generation: URL) async -> Bool {
+        let sources = locations(bundleName: bundleName, bundleID: bundleID)
+        guard !sources.isEmpty else { return true }
+        let staging = generation.appendingPathComponent(directoryName, isDirectory: true)
+        guard (try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)) != nil
+        else { return false }
+        let stored = await writeSnapshot(sources, key: key, stagingIn: staging)
+        return stored.count == sources.count
+    }
+
+    private static func writeSnapshot(
+        _ sources: [Location], key: String, stagingIn staging: URL
     ) async -> [Location] {
         var stored: [Location] = []
         for source in sources {
@@ -321,6 +329,14 @@ public enum InputMethodDataBackup {
             return []
         }
 
+        return stored
+    }
+
+    private static func snapshot(
+        _ sources: [Location], key: String, stagingIn staging: URL, into dir: URL
+    ) async -> [Location] {
+        let stored = await writeSnapshot(sources, key: key, stagingIn: staging)
+        guard !stored.isEmpty else { return [] }
         // `replaceItemAt` deletes the snapshot it displaces — a copy of the user's
         // whole input-method data directory — so the exchange goes to Dispatch.
         let failure: String? = await offCooperativePool(qos: .userInitiated) {
@@ -789,7 +805,7 @@ public enum InputMethodDataBackup {
         if let refusal = pendingRestoreRefusal(method) { throw refusal }
     }
 
-    /// The two handoff-capable input methods own a dictionary outside the
+    /// The supported input methods own a dictionary outside the
     /// bundle. Never replace just part of a recorded set or follow a link
     /// when detaching a vendor download from our private copy.
     static func prepareRestore(
@@ -813,6 +829,13 @@ public enum InputMethodDataBackup {
         let staging = scratch.appendingPathComponent("PreparedUserData")
         try fm.createDirectory(at: staging, withIntermediateDirectories: false,
                                attributes: [.posixPermissions: 0o700])
+        // Match the vendor's spelling on case-sensitive volumes. These
+        // directories include pending install sessions as well as packages.
+        let pendingDirectory: String? = switch method {
+        case .doubao: "Updates"
+        case .qianwen: "updates"
+        case .weType: nil
+        }
         var items: [PreparedRestore.Item] = []
         for entry in manifest.entries {
             try Task.checkCancellation()
@@ -826,10 +849,10 @@ public enum InputMethodDataBackup {
             guard type(source) == expected, type(target) == nil || type(target) == expected,
                   InPlaceSwap.isAbsent(staged), await copyTree(from: source, to: staged),
                   type(staged) == expected else { throw invalid }
-            if method == .doubao, target.path == support.path {
-                // Existing snapshots include pending installers. Move only
-                // the top-level Updates out of the copy that will go live.
-                let updates = staged.appendingPathComponent("Updates")
+            if let pendingDirectory, target.path == support.path {
+                // Detach only the staged copy's top-level directory. Never
+                // alter the snapshot or the live profile during preparation.
+                let updates = staged.appendingPathComponent(pendingDirectory)
                 if renamex_np(updates.path, scratch.appendingPathComponent("PendingUpdates").path,
                               UInt32(RENAME_EXCL)) != 0, errno != ENOENT {
                     throw invalid
@@ -850,11 +873,17 @@ public enum InputMethodDataBackup {
     /// this is a real copy and a real cost; it still happens, because a snapshot
     /// that silently did not exist is the failure this module was written to
     /// prevent. Not killed on cancellation, for the same reason.
-    private static func copyTree(from source: URL, to dest: URL) async -> Bool {
+    static func copyTree(from source: URL, to dest: URL) async -> Bool {
         guard let outcome = try? await ChildProcess.run(
             "/usr/bin/ditto", [source.path, dest.path],
-            standardOutput: .discard, standardError: .discard, onCancel: .runToCompletion)
+            standardOutput: .discard, standardError: .capture, onCancel: .runToCompletion)
         else { return false }
-        return outcome.succeeded
+        return copySucceeded(outcome)
+    }
+
+    // ditto can skip unreadable descendants, report a diagnostic and still
+    // exit zero. Do not publish the tree or log paths from the diagnostic.
+    static func copySucceeded(_ outcome: ChildProcess.Outcome) -> Bool {
+        outcome.succeeded && outcome.standardError.isEmpty
     }
 }

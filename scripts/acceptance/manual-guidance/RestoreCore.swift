@@ -16,6 +16,7 @@ extension InputMethodHandoff {
     }
 
     public enum RestoreCase: Sendable {
+        case qianwen, qianwenWriter, qianwenSecondCopy, qianwenUnlinkedCopy, qianwenVendorStage, qianwenUserTarget, qianwenOutside
         case absent, unreadable, beforeRotation, duringRotation, afterRotation, latePreference, redirected
         case ambiguous, damagedAfterQuit, damagedAfterSwap, redirectedBeforeQuit, updatedBeforeRescan
         case running, stopped, cli, permission, settings, updater, relaunched, cancellation, missing, lateWriter, weType
@@ -24,8 +25,9 @@ extension InputMethodHandoff {
 
 extension ProbeOS {
     static var support: URL { root.appendingPathComponent("Library/Application Support/" + product.executable) }
-    static var words: URL { support.appendingPathComponent("EngineUserDict/words") }
-    static var download: URL { support.appendingPathComponent("Updates/DownloadSessions/package") }
+    static var words: URL {
+        support.appendingPathComponent(product == .qianwen ? "Qime/quick_phrases.json" : "EngineUserDict/words")
+    }
     static var preference: URL { root.appendingPathComponent("Library/Preferences/" + product.bundleID + ".plist") }
 }
 
@@ -35,8 +37,12 @@ extension InputMethodHandoff.Request {
         prepare: @MainActor (UpdateResult) -> InputMethodHandoff.Request?,
         rollback: @escaping @MainActor (UpdateResult, BackupStore.Backup) async -> Bool
     ) async throws -> Bool {
-        let product: ProbeOS.Product = scenario == .weType ? .weType : .doubao
-        let running = ![.stopped, .absent, .unreadable, .beforeRotation, .duringRotation,
+        let product: ProbeOS.Product = switch scenario {
+        case .weType: .weType
+        case .qianwen, .qianwenWriter, .qianwenSecondCopy, .qianwenUnlinkedCopy, .qianwenVendorStage, .qianwenUserTarget, .qianwenOutside: .qianwen
+        default: .doubao
+        }
+        let running = ![.qianwen, .qianwenWriter, .qianwenSecondCopy, .qianwenUnlinkedCopy, .qianwenVendorStage, .qianwenUserTarget, .qianwenOutside, .stopped, .absent, .unreadable, .beforeRotation, .duringRotation,
                         .afterRotation, .latePreference].contains(scenario)
         let observed: ProbeOS.Scenario = switch scenario {
         case .damagedAfterQuit: .damagedAfterQuit
@@ -52,11 +58,24 @@ extension InputMethodHandoff.Request {
         let fm = FileManager.default
         let root = ProbeOS.root
         let path = URL(fileURLWithPath: ProbeOS.logicalPath)
-        let target = try ProbeOS.destination(path)
+        let target: URL = switch scenario {
+        case .qianwenUserTarget: root.appendingPathComponent("User/Library/Input Methods/QianwenIME.app")
+        case .qianwenOutside: root.appendingPathComponent("Applications/QianwenIME.app")
+        default: try ProbeOS.destination(path)
+        }
         let store = root.appendingPathComponent("store")
         let key = BackupStore.key(bundleID: product.bundleID, path: target)
-        let data = [ProbeOS.words, ProbeOS.preference, ProbeOS.download,
-                    ProbeOS.support.appendingPathComponent("EngineUserDict/Updates")]
+        // Seed both the saved and the live profile with distinct bytes, so
+        // keeping either set of pending downloads is observable after restore.
+        let profile = product == .qianwen
+            ? ["Qime/quick_phrases.json", "Qime/qianwen_engine_preferences.conf", "Qime/settings-helper-state.json",
+               "Qime/qw.userdb/entry", "Qime/updates/keep"]
+            : ["EngineUserDict/words", "EngineUserDict/Updates"]
+        let downloads = product == .qianwen
+            ? ["updates/pending-install.json", "updates/silent-install-session.json", "updates/installer.dmg"]
+            : ["Updates/DownloadSessions/package"]
+        let pending = downloads.map { ProbeOS.support.appendingPathComponent($0) }
+        let data = [ProbeOS.preference] + profile.map { ProbeOS.support.appendingPathComponent($0) } + pending
         func install(_ resource: String) async throws -> String {
             guard let zip = Bundle.main.url(forResource: resource, withExtension: "zip") else { throw ProbeOS.Failure() }
             let work = root.appendingPathComponent(resource)
@@ -84,11 +103,15 @@ extension InputMethodHandoff.Request {
                 let archived = snapshot.appendingPathComponent(support.storedName)
                 if scenario == .missing { try fm.removeItem(at: snapshot.appendingPathComponent(pref.storedName)) }
                 try fm.removeItem(at: target)
-                let current = try await install(product == .doubao ? "DoubaoNew" : "WeType")
+                let current = try await install(product.newZip)
                 guard current != old else { return false }
+                if scenario == .qianwenSecondCopy {
+                    try fm.createDirectory(at: ProbeOS.otherCopy.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try fm.copyItem(at: target, to: ProbeOS.otherCopy)
+                }
                 for item in data { try Data("new".utf8).write(to: item) }
                 let app = InstalledApp(name: product.executable, bundleID: product.bundleID,
-                                       shortVersion: product == .doubao ? "1.2.1" : "3.0.4",
+                                       shortVersion: product.marketing,
                                        buildVersion: product.newBuild, path: path, isMASApp: false, sparkleFeedURL: nil)
                 let result = UpdateResult(app: app, remote: nil, status: .upToDate)
                 if scenario == .latePreference {
@@ -150,7 +173,7 @@ extension InputMethodHandoff.Request {
                           try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
                             == (scenario == .afterRotation ? old : current) else { return false }
                     for item in data {
-                        if scenario == .afterRotation && item == ProbeOS.download {
+                        if scenario == .afterRotation && pending.contains(item) {
                             guard !fm.fileExists(atPath: item.path) else { return false }
                         } else if scenario == .beforeRotation && item == ProbeOS.preference {
                             guard try Data(contentsOf: item) == Data("later".utf8) else { return false }
@@ -172,10 +195,10 @@ extension InputMethodHandoff.Request {
                     try fm.createDirectory(at: root.appendingPathComponent("Library/Application Support/DuoUpdater"),
                                            withIntermediateDirectories: false)
                 }
-                let gui = ![.cli, .unreadable, .absent].contains(scenario)
+                let gui = ![.cli, .qianwenUnlinkedCopy, .unreadable, .absent, .qianwenUserTarget, .qianwenOutside].contains(scenario)
                 let request = gui ? prepare(result) : nil
                 if gui, request?.mayQuit != (running && scenario != .permission && scenario != .ambiguous) { return false }
-                let success = [.running, .stopped, .weType, .damagedAfterSwap, .unreadable, .absent,
+                let success = [.running, .stopped, .weType, .qianwen, .damagedAfterSwap, .unreadable, .absent,
                                .updatedBeforeRescan].contains(scenario)
                 let damaged = scenario == .damagedAfterSwap || scenario == .damagedAfterQuit
                 let correct = try await Task { @MainActor in
@@ -209,7 +232,12 @@ extension InputMethodHandoff.Request {
                                 && fm.contentsOfDirectory(atPath: unrelated.path).isEmpty
                         }
                         return scenario == .missing
+                    } catch InPlaceSwap.SwapError.notReplaceable(let reason) {
+                        return scenario == .qianwenVendorStage && reason.contains("Contents_update")
                     } catch InPlaceSwap.SwapError.invalidTarget(let reason) {
+                        if [.qianwenUserTarget, .qianwenOutside].contains(scenario) {
+                            return reason.contains("system installation path")
+                        }
                         return !success && reason.contains("input source")
                     }
                 }.value
@@ -222,18 +250,25 @@ extension InputMethodHandoff.Request {
                     events = quit ? ["verify", "quit", "verify"] + (product == .weType || damaged ? [] :
                         ["open-" + (success ? product.oldBuild : product.newBuild)]) : []
                 }
+                if scenario == .qianwenVendorStage {
+                    guard try Data(contentsOf: ProbeOS.vendorStage.appendingPathComponent("payload")) == Data("vendor".utf8)
+                    else { return false }
+                    try fm.removeItem(at: ProbeOS.vendorStage)
+                }
                 let disk = try? SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
                 guard correct, state.damaged == damaged,
                       ProbeOS.info(of: target)[product.buildKey] as? String == (success ? product.oldBuild : product.newBuild),
                       state.events == events, request?.needsManualRecovery != true,
-                      state.whileStaged == ((success && scenario != .absent) || [.settings, .updater, .relaunched, .lateWriter].contains(scenario)),
-                      disk == (damaged ? nil : (success ? old : current)),
-                      try Data(contentsOf: archived.appendingPathComponent("Updates/DownloadSessions/package")) == Data("old".utf8),
-                      try Data(contentsOf: archived.appendingPathComponent("EngineUserDict/words")) == Data("old".utf8)
+                      state.whileStaged == ((success && scenario != .absent) || [.settings, .updater, .relaunched, .lateWriter, .qianwenWriter, .qianwenSecondCopy, .qianwenUnlinkedCopy, .qianwenVendorStage].contains(scenario)),
+                      disk == (damaged ? nil : (success ? old : current))
                 else { return false }
+                for path in profile + downloads {
+                    guard try Data(contentsOf: archived.appendingPathComponent(path)) == Data("old".utf8) else { return false }
+                }
                 for item in data {
-                    if success && product == .doubao && item == ProbeOS.download {
-                        guard !fm.fileExists(atPath: ProbeOS.support.appendingPathComponent("Updates").path) else { return false }
+                    if success && product != .weType && pending.contains(item) {
+                        let directory = product == .qianwen ? "updates" : "Updates"
+                        guard !fm.fileExists(atPath: ProbeOS.support.appendingPathComponent(directory).path) else { return false }
                     } else if try Data(contentsOf: item) != Data((success ? "old" : "new").utf8) { return false }
                 }
                 return true

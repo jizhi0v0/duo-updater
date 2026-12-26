@@ -198,6 +198,32 @@ DMG 根只有一个 app：安装器壳 `com.qianwen.inputmethod.desktopime.insta
 `PayloadSHA256` 既是错的哈希类型（SHA-256，不是 base64 SHA-512）也描述错了对象
 （内层 zip 而非下载物）。刻意留空而不是错填——与 WeType 的 `zip_download_md5` 同一个处理。
 
+### 安装位置与进程（2026-12-27，#2738）
+
+核对官网同一渠道的 1.2.26.41 和 1.3.10.76。两版解出的主程序均为
+`QianwenIME`，Team 为 `8T9NQJXDU3`，`QianwenUpdateChannel` 为 `stable`，
+`QianwenSubVersion` 为 `release`。`update.sh` 都写死了
+`/Library/Input Methods/QianwenIME.app`，所以用户目录或改名副本只保留检测。
+Duo 在替换前重新核对签名团队、发布轨道、主程序、短版本和完整构建号。
+即使短版本相同，也要求第四段构建号严格增加。
+
+两版都带有 `Contents/Helpers/QianwenIMEService.app`，它的 `LSUIElement`
+从旧版的 true 变为新版的 false。不能只靠是否有普通窗口判断服务是否仍在运行。
+手动更新、CLI 和恢复均要求千问主程序、服务及更新器全部退出，Duo 不替用户退出它们。
+
+在 macOS 27.2 的隔离虚拟机中，保留千问输入源、切换到 ABC 并正常退出主程序和服务后，
+两者约 11 秒后又启动了。另一次先切换到 ABC，在「系统设置 → 键盘 → 输入源」中临时移除
+「千问输入法」这一项，再正常退出主程序和服务，两者在 Duo 安装和恢复期间均未重启。
+重新添加并选中该输入源后，1.3.10.76 可以打出原有短语。Duo 不会自行更改输入源。
+
+同一用户运行的另一份千问也会写入同一词库。Duo 会检查其他输入法目录下的副本及改名的千问程序所属的应用 ID。
+开启备份时，词库或偏好备份不完整、读取失败或空间不足都会停止更新。用户关闭备份时不额外创建备份。
+在 macOS 27.2 上，`ditto` 曾跳过不可读的子目录并向标准错误报告权限不足，却仍返回 0。
+Duo 在用户数据复制出现诊断时拒绝该副本，只有完整的千问备份才能进入待提交目录。
+恢复只允许上述系统安装路径。Duo 先准备词库和偏好，再把它们与应用一起换回。
+如果交换前发现厂商正在暂存更新，Duo 保留厂商目录并停止替换。已经换入的词库与偏好会回滚。
+下面 9 月记录中的运行中交换仅描述当时的行为。
+
 ### 用户数据
 
 不在 bundle 里，`InputMethodDataBackup` 按 bundle 名和 bundle id 前缀通用发现，**无需登记**：
@@ -208,6 +234,17 @@ DMG 根只有一个 app：安装器壳 `com.qianwen.inputmethod.desktopime.insta
 ~/Library/Preferences/com.qianwen.inputmethod.desktopime.service.plist
 ~/Library/Preferences/com.qianwen.inputmethod.desktopime.installer.plist
 ```
+
+两次干净 VM 对照中，1.2.26.41 在默认联网设置下约两分钟内把 DMG 和 `pending-install.json` 写入
+`~/Library/Application Support/QianwenIME/updates/`。切换至 ABC 后曾观察到无确认升级。
+`QianwenIMEService` 启动 `QianwenIMEUpdater`，应用内出现 `Contents_update`，
+随后 `QianwenIMERelaunch` 重新启动 1.3.10.76。完成后仍有 DMG 和 `silent-install-session.json`。
+这次替换由厂商完成，Duo 没有执行安装或生成备份。
+
+恢复只在准备上线的副本中移出顶层小写 `updates` 目录，原始备份不变。
+`Qime/quick_phrases.json`、`Qime/qw.userdb/` 和两份翻页偏好
+`Qime/qianwen_engine_preferences.conf`、`Qime/settings-helper-state.json` 随用户数据一起恢复。
+实测设置页未见关闭自动更新的选项。恢复不会阻止千问重新联网下载和升级，不能保证停留在旧版。
 
 ## 已知问题
 - `ch` 回落静默（上面「回落是静默的」一节）——失败方向是安全的，但值得在 verify 报表里认出来

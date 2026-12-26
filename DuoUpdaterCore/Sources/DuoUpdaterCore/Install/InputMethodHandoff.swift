@@ -7,6 +7,7 @@ public enum InputMethodHandoff {
     enum Method: String, CaseIterable {
         case doubao = "DoubaoIme"
         case weType = "WeType"
+        case qianwen = "QianwenIME"
 
         init?(_ app: InstalledApp) {
             self.init(bundleID: app.bundleID)
@@ -16,18 +17,37 @@ public enum InputMethodHandoff {
             switch bundleID {
             case AppScanner.doubaoImeBundleID: self = .doubao
             case "com.tencent.inputmethod.wetype": self = .weType
+            case "com.qianwen.inputmethod.desktopime": self = .qianwen
             default: return nil
             }
         }
 
         var executable: String { "Contents/MacOS/" + rawValue }
-        var team: String { self == .doubao ? "96L78H6LMH" : "88L2Q4487U" }
-        var archive: String? { self == .doubao ? "Contents/Resources/DoubaoIme.zip" : nil }
+        var team: String {
+            switch self {
+            case .doubao: "96L78H6LMH"
+            case .weType: "88L2Q4487U"
+            case .qianwen: "8T9NQJXDU3"
+            }
+        }
+
+        var archive: String? {
+            switch self {
+            case .doubao: "Contents/Resources/DoubaoIme.zip"
+            case .weType: nil
+            case .qianwen: "Contents/Resources/QianwenIME.zip"
+            }
+        }
+
+        // Qianwen's service owns settings and update state. Never assume
+        // that asking the input source to quit will also stop the service.
+        var requiresStoppedCopy: Bool { self == .qianwen }
 
         // A crash reporter or a system-managed Finder extension can outlive
         // the main app. Do not terminate either or excuse a different helper.
-        var survivingHelper: String {
+        var survivingHelper: String? {
             switch self {
+            case .qianwen: nil
             case .doubao:
                 "Contents/Frameworks/Parfait.framework/Versions/A/Resources/parfait_crash_handler"
             case .weType:
@@ -38,26 +58,64 @@ public enum InputMethodHandoff {
         func build(_ info: [String: Any]) -> String? {
             switch self {
             case .doubao: AppScanner.waveBuildVersionNumber(info)
-            case .weType: info["CFBundleVersion"] as? String
+            case .weType, .qianwen: info["CFBundleVersion"] as? String
             }
         }
+
+        func validRelease(_ info: [String: Any]) -> Bool {
+            guard self == .qianwen else { return true }
+            guard info["QianwenUpdateChannel"] as? String == "stable",
+                  info["QianwenSubVersion"] as? String == "release",
+                  let build = build(info), let short = info["CFBundleShortVersionString"] as? String
+            else { return false }
+            return Self.qianwenBuild(build) != nil && build.split(separator: ".").dropLast().joined(separator: ".") == short
+        }
+
+        // The fourth component distinguishes two builds with identical
+        // marketing versions. Never compare a malformed build as a version.
+        private static func qianwenBuild(_ value: String) -> [UInt64]? {
+            let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+            guard parts.count == 4, parts.allSatisfy({ $0.utf8.allSatisfy { (48...57).contains($0) } })
+            else { return nil }
+            let numbers = parts.compactMap { UInt64($0) }
+            return numbers.count == 4 ? numbers : nil
+        }
+
+        func advances(from current: String, to build: String) -> Bool {
+            if self == .qianwen {
+                guard let from = Self.qianwenBuild(current), let to = Self.qianwenBuild(build) else { return false }
+                return from.lexicographicallyPrecedes(to)
+            }
+            guard let from = UInt64(current), let to = UInt64(build) else { return false }
+            return to > from
+        }
+    }
+
+    /// A CLI install has no GUI request. A requested backup must still
+    /// protect the shared data of a stopped-only input method.
+    public static func requiresCompleteBackup(for app: InstalledApp) -> Bool {
+        Method(app)?.requiresStoppedCopy == true
     }
 
     public static func supports(_ result: UpdateResult) -> Bool {
         guard result.hasUpdate, let method = Method(result.app),
               result.app.buildVersion != nil, let remote = result.remote, remote.sourceName == "Vendor",
-              remote.vendorInstallerKind == .zip, remote.installTrust == .developerID,
+              remote.vendorInstallerKind == (method == .qianwen ? .dmg : .zip), remote.installTrust == .developerID,
               remote.nestedArchivePath == method.archive else { return false }
         return supportsHandoff(result.app, method: method)
     }
 
     static func supportsHandoff(_ app: InstalledApp, method: Method) -> Bool {
+        isSystemCopy(app.path, method: method)
+    }
+
+    static func isSystemCopy(_ path: URL, method: Method) -> Bool {
         let location = "/Library/Input Methods/\(method.rawValue).app"
-        return app.path.path == location && NestedAppGuard.resolvedPath(location) == location
+        return path.path == location && NestedAppGuard.resolvedPath(location) == location
     }
 
     /// A vendor update can land during our download. Recheck the scanner's
-    /// build (Wave for Doubao, CFBundleVersion for WeType) before quit and swap.
+    /// build (Wave for Doubao, CFBundleVersion for WeType and Qianwen) before quit and swap.
     static func matchesInstalledCopy(_ app: InstalledApp, info: [String: Any], team: String?) -> Bool {
         guard let method = Method(app), team == method.team, info["CFBundleIdentifier"] as? String == app.bundleID,
               info["CFBundleExecutable"] as? String == method.rawValue,
@@ -65,8 +123,8 @@ public enum InputMethodHandoff {
         switch method {
         case .doubao:
             return info["CHANNEL_NAME"] == nil || info["CHANNEL_NAME"] as? String == "release"
-        case .weType:
-            return app.shortVersion != nil && info["CFBundleShortVersionString"] as? String == app.shortVersion
+        case .weType, .qianwen:
+            return method.validRelease(info) && app.shortVersion != nil && info["CFBundleShortVersionString"] as? String == app.shortVersion
         }
     }
 
@@ -103,14 +161,48 @@ public enum InputMethodHandoff {
         guard let method = Method(app) else { return refusal }
         var sawMain = false
         for process in processes {
-            guard let relative = NestedAppGuard.relativePath(process.path, under: prefix) else { continue }
+            guard let relative = NestedAppGuard.relativePath(process.path, under: prefix) else {
+                if method == .qianwen, process.userID == nil || process.userID == geteuid(),
+                   isOtherQianwenWriter(process) { return refusal }
+                continue
+            }
             guard process.executablePath != nil, process.userID == geteuid(),
                   process.startedAt != nil else { return refusal }
             if relative == method.survivingHelper { continue }
-            guard !beforeExchange, !sawMain, relative == method.executable else { return refusal }
+            guard !method.requiresStoppedCopy, !beforeExchange, !sawMain, relative == method.executable else { return refusal }
             sawMain = true
         }
         return nil
+    }
+
+    // Other installations write the same user dictionary. Check the outer
+    // bundle, including a renamed copy containing a nested service. A name
+    // alone is not authority to quit (or to block an unrelated application).
+    private static func isOtherQianwenWriter(_ process: NestedAppGuard.RunningProcess) -> Bool {
+        let path = process.path
+        guard path.contains("/Library/Input Methods/") || path.contains("/QianwenIME") else { return false }
+        // An unlinked executable can keep writing after its bundle disappeared
+        // or was replaced. Only the saved launch path describes that image.
+        // Match the shipped layout under any outer app name, for refusal only.
+        if process.executablePath == nil, path.hasPrefix("/") {
+            let service = ".app/Contents/Helpers/QianwenIMEService.app/Contents/"
+            if path.hasSuffix(".app/Contents/MacOS/QianwenIME")
+                || path.hasSuffix(".app/Contents/Helpers/QianwenIMEUpdater")
+                || path.hasSuffix(".app/Contents/Helpers/QianwenIMERelaunch")
+                || path.hasSuffix(".app/Contents/Helpers/QianwenIMEAtomicSwap")
+                || path.hasSuffix(service + "MacOS/QianwenIMEService")
+                || path.hasSuffix(service + "Library/LoginItems/QianwenIMELoginHelper.app/Contents/MacOS/QianwenIMELoginHelper") {
+                return true
+            }
+        }
+        var remaining = path[...]
+        while let boundary = remaining.range(of: ".app/Contents/", options: .backwards) {
+            let root = URL(fileURLWithPath: String(remaining[..<boundary.lowerBound]) + ".app")
+            let info = SignatureVerifier.infoPlist(of: root)
+            if Method(bundleID: info["CFBundleIdentifier"] as? String) == .qianwen { return true }
+            remaining = remaining[..<boundary.lowerBound]
+        }
+        return false
     }
 
     /// Pass the same snapshot used for refusal. Never authorize a quit by

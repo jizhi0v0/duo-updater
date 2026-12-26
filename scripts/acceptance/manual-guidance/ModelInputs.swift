@@ -2,6 +2,21 @@
 // Appended to the exported AppListModel.swift for private-set fixture inputs.
 // A real write to results drives the same route invalidation as a rescan.
 extension AppListModel {
+    @TaskLocal static var qianwenRecheck: UpdateResult?
+
+    func plannedInstallFixture(_ result: UpdateResult) async -> InstallAttemptOutcome {
+        supplyGuidanceResult(result, digest: false)
+        let claim = InstallClaim(rowRuns.claim(result.id), result: result)
+        await rowRuns.enter(result.id, claim.run)
+        defer { rowRuns.leave(result.id, claim.run) }
+        var applied = false
+        var diagnostic: String?
+        return await Self.$qianwenRecheck.withValue(result) {
+            await performInstall(result, notify: false, deferBookkeeping: true, claim: claim, journal: nil,
+                                 applied: &applied, failureDiagnostic: &diagnostic)
+        }
+    }
+
     func supplyGuidanceResult(_ result: UpdateResult, digest: Bool, running: Bool = false) {
         runningAppPaths = running ? [UpdatePolicy.runtimeBundlePath(result.app.path)] : []
         prefs.allowsDigestOnlyInstalls = digest

@@ -100,6 +100,7 @@ import Synchronization
 extension InputMethodHandoff {
     public enum ProbeCase: Sendable {
         case running, cancellation, stopped, startedWhileStaged, cli, relaunched, settings, writer
+        case cliLateService, cliWrongBuild, cliVendorStage, plannedQuit, secondCopy, unlinkedCopy
         case damagedBeforeQuit, changedBeforeQuit, damagedAfterQuit, damagedAfterSwap
     }
 }
@@ -109,22 +110,73 @@ extension InputMethodHandoff {
 enum ProbeOS {
     typealias Scenario = InputMethodHandoff.ProbeCase
     enum Product: Sendable {
-        case doubao, weType
-        var executable: String { self == .doubao ? "DoubaoIme" : "WeType" }
-        var bundleID: String { self == .doubao ? "com.bytedance.inputmethod.doubaoime" : "com.tencent.inputmethod.wetype" }
-        var team: String { self == .doubao ? "96L78H6LMH" : "88L2Q4487U" }
-        var oldZip: String { self == .doubao ? "Original" : "WeTypeOld" }
-        var newZip: String { self == .doubao ? "Installer" : "WeType" }
+        case doubao, weType, qianwen
+
+        var executable: String {
+            switch self {
+            case .doubao: "DoubaoIme"
+            case .weType: "WeType"
+            case .qianwen: "QianwenIME"
+            }
+        }
+        var bundleID: String {
+            switch self {
+            case .doubao: "com.bytedance.inputmethod.doubaoime"
+            case .weType: "com.tencent.inputmethod.wetype"
+            case .qianwen: "com.qianwen.inputmethod.desktopime"
+            }
+        }
+        var team: String {
+            switch self {
+            case .doubao: "96L78H6LMH"
+            case .weType: "88L2Q4487U"
+            case .qianwen: "8T9NQJXDU3"
+            }
+        }
+        var oldZip: String {
+            switch self {
+            case .doubao: "Original"
+            case .weType: "WeTypeOld"
+            case .qianwen: "QianwenOld"
+            }
+        }
+        var newZip: String {
+            switch self {
+            case .doubao: "DoubaoNew"
+            case .weType: "WeType"
+            case .qianwen: "QianwenNew"
+            }
+        }
         var buildKey: String { self == .doubao ? "Wave Build Version Number" : "CFBundleVersion" }
-        var oldBuild: String { self == .doubao ? "1000207" : "657" }
-        var newBuild: String { self == .doubao ? "1020102" : "702" }
+        var oldBuild: String {
+            switch self {
+            case .doubao: "1000207"
+            case .weType: "657"
+            case .qianwen: "1.2.26.41"
+            }
+        }
+        var newBuild: String {
+            switch self {
+            case .doubao: "1020102"
+            case .weType: "702"
+            case .qianwen: "1.3.10.76"
+            }
+        }
+        var marketing: String {
+            switch self {
+            case .doubao: "1.2.1"
+            case .weType: "3.0.4"
+            case .qianwen: "1.3.10"
+            }
+        }
         var helper: String {
             self == .doubao
                 ? "Frameworks/Parfait.framework/Versions/A/Resources/parfait_crash_handler"
                 : "PlugIns/WeTypeFinderSync.appex/Contents/MacOS/WeTypeFinderSync"
         }
         var settings: String {
-            self == .doubao
+            if self == .qianwen { return "Helpers/QianwenIMEService.app/Contents/MacOS/QianwenIMEService" }
+            return self == .doubao
                 ? "Applications/DoubaoImeSettings.app/Contents/MacOS/DoubaoImeSettings"
                 : "MacOS/WeTypeSettings.app/Contents/MacOS/WeTypeSettings"
         }
@@ -141,6 +193,7 @@ enum ProbeOS {
         var running = true
         var restore: InputMethodHandoff.RestoreCase?
         var applying = false
+        var fetched = false
         var events: [String] = []
         var beforeStaging = false
         var whileStaged = false
@@ -174,12 +227,19 @@ enum ProbeOS {
     }
 
     static func download(_ url: URL) throws -> DownloadedUpdate {
-        guard url.host == "example.invalid", let zip = Bundle.main.url(forResource: product.newZip, withExtension: "zip")
+        let name = switch product {
+        case .doubao: "Installer"
+        case .weType: "WeType"
+        case .qianwen: "QianwenInstaller"
+        }
+        let ext = product == .qianwen ? "dmg" : "zip"
+        guard url.host == "example.invalid", let archive = Bundle.main.url(forResource: name, withExtension: ext)
         else { throw Failure() }
+        state.withLock { $0.fetched = true }
         let work = root.appendingPathComponent("Download")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
-        let copy = work.appendingPathComponent("Installer.zip")
-        try FileManager.default.copyItem(at: zip, to: copy)
+        let copy = work.appendingPathComponent("Installer." + ext)
+        try FileManager.default.copyItem(at: archive, to: copy)
         return DownloadedUpdate(archiveURL: copy, bytesDownloaded: 0, workDir: work)
     }
 
@@ -218,6 +278,9 @@ enum ProbeOS {
         if scenario == .damagedBeforeQuit { damageSeal() }
     }
 
+    static var otherCopy: URL { root.appendingPathComponent("User/Library/Input Methods/Renamed.app") }
+    static var vendorStage: URL { installed.appendingPathComponent("Contents_update") }
+
     static func snapshot(at path: URL? = nil) -> [NestedAppGuard.RunningProcess] {
         let staged = installed.appendingPathComponent(InPlaceSwap.rotationStagedName)
         let exchanging = FileManager.default.fileExists(atPath: staged.path)
@@ -239,24 +302,39 @@ enum ProbeOS {
         var processes = [process(1, "/sbin/launchd")]
         if live.running { processes.append(process(getpid(), main)) }
         if live.scenario == .changedBeforeQuit && live.applying { processes.append(process(82, settings)) }
-        if live.scenario == .running && !live.running {
+        if live.scenario == .running && !live.running && live.product != .qianwen {
             processes.append(process(81, contents + live.product.helper))
         }
         if exchanging {
+            let restored = live.restore != nil && (try? Data(contentsOf: words)) == Data("old".utf8)
+            if live.scenario == .cliVendorStage || (live.restore == .qianwenVendorStage && restored) {
+                try? FileManager.default.createDirectory(at: vendorStage, withIntermediateDirectories: false)
+                try? Data("vendor".utf8).write(to: vendorStage.appendingPathComponent("payload"), options: .withoutOverwriting)
+            }
+            if live.scenario == .secondCopy || (live.restore == .qianwenSecondCopy && restored) {
+                processes.append(process(88, otherCopy.path + "/Contents/" + live.product.settings, regular: true))
+            }
+            if live.scenario == .unlinkedCopy || (live.restore == .qianwenUnlinkedCopy && restored) {
+                // The saved exec path outlives the removed copy. During Restore,
+                // expose it only after the saved dictionary is already live.
+                processes.append(.init(pid: 89, parentPID: 1, executablePath: nil,
+                    launchedPath: otherCopy.path + "/Contents/" + live.product.settings,
+                    isRegularApp: false, startedAt: Date(), userID: geteuid()))
+            }
             if live.restore == .latePreference {
                 try? Data("late".utf8).write(to: preference, options: .withoutOverwriting)
             }
             if live.restore == .updater {
                 processes.append(process(86, contents + "MacOS/DoubaoImeUpdater"))
             }
-            if live.restore == .lateWriter, (try? Data(contentsOf: words)) == Data("old".utf8) {
+            if live.restore == .lateWriter || live.restore == .qianwenWriter, (try? Data(contentsOf: words)) == Data("old".utf8) {
                 processes.append(process(87, contents + live.product.settings))
             }
             switch live.scenario {
             case .relaunched, .startedWhileStaged: processes.append(process(83, main))
             // Regular settings windows pass the generic nested-app filter.
             // The input method's own final guard must stop this one.
-            case .settings: processes.append(process(84, settings, regular: true))
+            case .settings, .cliLateService: processes.append(process(84, settings, regular: true))
             case .writer: processes.append(process(85, contents + "Resources/UnknownWriter"))
             default: break
             }
@@ -312,10 +390,15 @@ private struct ProbeApplication: Sendable {
 }
 
 extension InputMethodHandoff.Request {
-    public static func checkRouteFixture(_ result: UpdateResult, _ scenario: InputMethodHandoff.ProbeCase) async throws -> Bool {
+    public static func checkRouteFixture(_ result: UpdateResult, _ scenario: InputMethodHandoff.ProbeCase,
+        beforeInstall: @MainActor () async throws -> Void = {}) async throws -> Bool {
         let files = FileManager.default
-        let product: ProbeOS.Product = result.app.bundleID == ProbeOS.Product.weType.bundleID ? .weType : .doubao
-        let running = scenario != .stopped && scenario != .startedWhileStaged
+        let product: ProbeOS.Product = switch result.app.bundleID {
+        case ProbeOS.Product.weType.bundleID: .weType
+        case ProbeOS.Product.qianwen.bundleID: .qianwen
+        default: .doubao
+        }
+        let running = product != .qianwen && scenario != .stopped && scenario != .startedWhileStaged
         ProbeOS.state.withLock { $0 = .init(product: product, scenario: scenario, running: running) }
         guard result.app.bundleID == product.bundleID, result.app.path.path == ProbeOS.logicalPath,
               let oldZip = Bundle.main.url(forResource: product.oldZip, withExtension: "zip") else { return false }
@@ -327,14 +410,36 @@ extension InputMethodHandoff.Request {
         try files.moveItem(at: source, to: target)
         guard let old = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target),
               try ProbeOS.team(at: target) == product.team else { return false }
-        let request = scenario == .cli ? nil : Self(for: result, observed: running ? [getpid()] : [], permits: { true })
-        guard scenario == .cli || request?.mayQuit == running else { return false }
+        if scenario == .secondCopy {
+            try files.createDirectory(at: ProbeOS.otherCopy.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try files.copyItem(at: target, to: ProbeOS.otherCopy)
+        }
+        let requestless = [.cli, .cliLateService, .cliWrongBuild, .cliVendorStage, .plannedQuit, .secondCopy, .unlinkedCopy].contains(scenario)
+        let request = requestless ? nil : Self(for: result, observed: running ? [getpid()] : [], permits: { true })
+        guard requestless || request?.mayQuit == running else { return false }
+        try await beforeInstall()
         let coordinator = InstallCoordinator(runningProcesses: { ProbeOS.snapshot() },
                                              agentProcesses: { [] }, signalAgent: { _, _ in })
         let passed = try await Task { @MainActor in
             do {
                 let outcome: InstallCoordinator.Outcome
-                if scenario == .cli {
+                if scenario == .plannedQuit {
+                    let quit = AutomaticInstall.QuitBeforeApply { throw ProbeOS.Failure() }
+                    do {
+                        _ = try await AutomaticInstall.$active.withValue(true) {
+                            try await AutomaticInstall.$permission.withValue({ true }) {
+                                try await AutomaticInstall.$quitBeforeApply.withValue(quit) {
+                                    try await coordinator.perform(result, route: .vendor, installedPopulation: [result.app],
+                                        digestOnlyAllowed: false, progress: ProbeOS.progress)
+                                }
+                            }
+                        }
+                        return false
+                    } catch let error as AutomaticInstall.Deferred {
+                        return quit.pending && error.reason == AppMustQuitBeforeUpdate(appName: result.app.name).localizedDescription
+                    }
+                }
+                if requestless {
                     // Like DuoKit.Install, deliberately omit the request.
                     outcome = try await coordinator.perform(result, route: .vendor, installedPopulation: [result.app],
                         digestOnlyAllowed: false, progress: ProbeOS.progress)
@@ -350,12 +455,23 @@ extension InputMethodHandoff.Request {
             } catch is CancellationError {
                 return Task.isCancelled && (scenario == .cancellation || scenario == .damagedAfterQuit)
             } catch is AppMustQuitBeforeUpdate {
-                return [.changedBeforeQuit, .relaunched, .startedWhileStaged, .settings, .writer].contains(scenario)
+                return [.changedBeforeQuit, .relaunched, .startedWhileStaged, .settings, .writer,
+                        .cliLateService, .secondCopy, .unlinkedCopy].contains(scenario)
+            } catch VendorInstaller.InstallError.packageVersionMismatch(let expected, let downloaded) {
+                return scenario == .cliWrongBuild && expected == VersionSide(marketing: "1.3.10", build: "1.3.10.77")
+                    && downloaded == VersionSide(marketing: "1.3.10", build: "1.3.10.76")
+            } catch InPlaceSwap.SwapError.notReplaceable(let message) {
+                return scenario == .cliVendorStage && message.contains("Contents_update")
             } catch SignatureVerifier.VerifyError.codeSignatureInvalid {
                 return scenario == .damagedBeforeQuit
             }
         }.value
         let observed = ProbeOS.state.withLock { $0 }
+        if scenario == .cliVendorStage {
+            guard try Data(contentsOf: ProbeOS.vendorStage.appendingPathComponent("payload")) == Data("vendor".utf8)
+            else { return false }
+            try files.removeItem(at: ProbeOS.vendorStage)
+        }
         let disk = try? SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
         let build = ProbeOS.info(of: target)[product.buildKey] as? String
         try files.removeItem(at: root)
@@ -375,14 +491,46 @@ extension InputMethodHandoff.Request {
             return observed.beforeStaging && observed.whileStaged && observed.events == expected
         case .cancellation:
             return observed.events == ["verify", "quit", "verify", "open-" + product.oldBuild]
-        case .stopped, .startedWhileStaged, .cli:
+        case .plannedQuit:
+            return !observed.fetched && !observed.applying && !observed.whileStaged && observed.events.isEmpty
+        case .cliWrongBuild:
+            return observed.fetched && !observed.whileStaged && observed.events.isEmpty
+        case .stopped, .startedWhileStaged, .cli, .cliLateService, .secondCopy, .unlinkedCopy, .cliVendorStage:
             return observed.whileStaged && observed.events.isEmpty
         case .changedBeforeQuit, .damagedBeforeQuit:
             return observed.events == ["verify"]
         case .damagedAfterQuit, .damagedAfterSwap:
             return observed.events == ["verify", "quit", "verify"]
         case .relaunched, .settings, .writer:
+            if product == .qianwen { return observed.whileStaged && observed.events.isEmpty }
             return observed.beforeStaging && observed.whileStaged && observed.events == ["verify", "quit", "verify", "open-" + product.oldBuild]
         }
+    }
+}
+
+extension InputMethodHandoff {
+    public static func checkQianwenBuild(_ result: UpdateResult, sameVersion: UpdateResult) throws -> Bool {
+        let team = "8T9NQJXDU3"
+        var info = ["CFBundleIdentifier": "com.qianwen.inputmethod.desktopime", "CFBundleExecutable": "QianwenIME",
+                    "CFBundleShortVersionString": "1.2.26", "CFBundleVersion": "1.2.26.41",
+                    "QianwenSubVersion": "release", "QianwenUpdateChannel": "stable"]
+        guard matchesInstalledCopy(result.app, info: info, team: team),
+              !matchesInstalledCopy(result.app, info: info, team: "OTHER") else { return false }
+        info["CFBundleVersion"] = "1.3.10.76"
+        info["CFBundleShortVersionString"] = "1.3.10"
+        guard !matchesInstalledCopy(result.app, info: info, team: team) else { return false }
+        try checkPayload(info, for: result)
+        try checkPayload(info, for: sameVersion)
+        for (key, value) in ["CFBundleVersion": "1.3.10.77", "CFBundleShortVersionString": "1.2.26",
+                             "CFBundleExecutable": "QianwenIMEUpdater", "QianwenSubVersion": "debug",
+                             "QianwenUpdateChannel": "beta", "CFBundleIdentifier": "com.qianwen.inputmethod.desktopime.installer"] {
+            var changed = info
+            changed[key] = value
+            do {
+                try checkPayload(changed, for: result)
+                return false
+            } catch VendorInstaller.InstallError.packageVersionMismatch { }
+        }
+        return true
     }
 }

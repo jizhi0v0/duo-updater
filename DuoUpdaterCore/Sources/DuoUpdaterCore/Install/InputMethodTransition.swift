@@ -36,7 +36,7 @@ extension InputMethodHandoff {
             restoreTarget = restoring ? result : nil
             // Even a stopped input method can start during the download. Keep
             // the final guard armed without granting permission to quit it.
-            original = observed.count == 1 && permits()
+            original = Method(result.app)?.requiresStoppedCopy == false && observed.count == 1 && permits()
                 ? NSRunningApplication(processIdentifier: observed[0]) : nil
             mayQuit = original != nil
             self.permits = permits
@@ -136,9 +136,9 @@ extension InputMethodHandoff {
         guard info["CFBundleIdentifier"] as? String == result.app.bundleID,
               info["CFBundleExecutable"] as? String == method.rawValue,
               method != .doubao || info["CHANNEL_NAME"] as? String == "release",
-              method != .weType || expected.marketing != nil,
+              method == .doubao || expected.marketing != nil, method.validRelease(info),
               let build = received.build, build == expected.build,
-              let current = result.app.buildVersion, let from = UInt64(current), let to = UInt64(build), to > from,
+              let current = result.app.buildVersion, method.advances(from: current, to: build),
               expected.marketing == nil || expected.marketing == received.marketing else {
             throw VendorInstaller.InstallError.packageVersionMismatch(expected: expected, downloaded: received)
         }

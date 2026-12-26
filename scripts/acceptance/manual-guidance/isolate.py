@@ -69,6 +69,16 @@ source = (sources / model).read_text()
 # observable PIDs without asking LaunchServices to find a real input method.
 request = source.index("        let inputMethodRequest = InputMethodHandoff.Request(")
 requestBody = source[request:source.index("        defer {", request)]
+# Replay both production recovery branches, recording the notification
+# body instead of delivering a system notification.
+cancel = source[source.index("        defer {", request):source.index("        if defersToSelfUpdater(result)", request)]
+success = source[source.index("                if let name = outcome.appNotRestored {", request):
+                 source.index("                recordEffectiveHost(result, finalHost: outcome.finalHost)", request)]
+notify = "UpdateNotifier.agentsNotRestarted(app: result.app.name, body: note, rowID: id)"
+if cancel.count(notify) != 1 or success.count(notify) != 1:
+    raise ValueError("Missing input method recovery notification")
+cancel = cancel.replace(notify, "capture(note)")
+success = success.replace(notify, "capture(note)")
 begin = source.index("        let backupRoute = InstallCoordinator.route(", source.index("    private func performInstall("))
 end = source.index("        // Cancelled during the copy", begin)
 # Detect even a transient attempt, before either copy can be settled or removed.
@@ -111,6 +121,17 @@ extension AppListModel {
                                nestedRetry: NestedInstallRetry? = nil) -> InputMethodHandoff.Request? {
 """ + requestBody + """
         return inputMethodRequest
+    }
+
+    func publishRecoveryFixture(_ result: UpdateResult, request inputMethodRequest: InputMethodHandoff.Request?,
+                                outcome: InstallCoordinator.Outcome, capture: (String) -> Void) {
+        let id = result.id
+        let applied = outcome.applied
+        var needsManualRecovery = false
+""" + cancel + """
+        guard applied else { return }
+""" + success + """
+        _ = needsManualRecovery
     }
 
     func prepareProtectionFixture(_ result: UpdateResult, once backUpOnce: Bool,

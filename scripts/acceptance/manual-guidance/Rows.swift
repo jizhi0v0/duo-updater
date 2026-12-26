@@ -808,7 +808,10 @@ func checkRows(_ language: Language, store: Bool) {
                     try await route(.settings)
                     try await route(.writer)
                 }
-                await check("doubao-stopped-update") { try await route(.stopped) }
+                await check("doubao-stopped-update") {
+                    try await route(.stopped)
+                    try await route(.startedWhileStaged)
+                }
                 await check("doubao-cli-without-request") { try await route(.cli) }
                 await check("doubao-cancelled-recovery") {
                     try require(try await InputMethodHandoff.Request.checkRecoveryFixture(ime.offer()),
@@ -816,10 +819,19 @@ func checkRows(_ language: Language, store: Bool) {
                 }
             } else if language == .zh {
                 await check("doubao-guidance-zh") {
-                    let recovery = String(localized: "The input method could not be restored. Check it in Keyboard settings.")
-                    let backup = String(localized: "Update stopped because the input method could not be fully backed up.")
-                    try require(recovery == "无法恢复输入法。请在“键盘”设置中检查该输入法。"
-                                && backup == "无法完整备份输入法，更新已停止。", "Missing Chinese input method guidance")
+                    let ime = InputMethodProbe()
+                    let result = ime.offer()
+                    try await ime.checkBackup(Preferences(defaults: defaults), expected: "无法完整备份输入法，更新已停止。")
+                    for applied in [false, true] {
+                        let model = AppListModel(prefs: Preferences(defaults: defaults))
+                        guard let (request, outcome) = await InputMethodHandoff.Request.failedRecovery(result, applied: applied)
+                        else { throw Failure("Missing recovery failure") }
+                        var notices: [String] = []
+                        model.publishRecoveryFixture(result, request: request, outcome: outcome) { notices.append($0) }
+                        let expected = "无法恢复输入法。请在“键盘”设置中检查该输入法。"
+                        try require(model.installNotes[result.id] == expected && notices == [expected],
+                                    "Missing Chinese input method recovery guidance")
+                    }
                 }
             }
             model.prefs.vendorInstallPolicy = .deferWhenRunning

@@ -82,7 +82,8 @@ struct InputMethodProbe {
                     "Settings did not prevent the main quit")
     }
 
-    func checkBackup(_ prefs: Preferences) async throws {
+    func checkBackup(_ prefs: Preferences,
+                     expected: String = "Update stopped because the input method could not be fully backed up.") async throws {
         let result = offer()
         guard let request = InputMethodHandoff.Request(for: result, observed: [], permits: { false })
         else { throw Failure("Missing backup request") }
@@ -109,7 +110,7 @@ struct InputMethodProbe {
                         "Unexpected outcome for input method backup")
             if !proceed {
                 try require(warning?.isEmpty == false, "No backup warning was produced before refusal")
-                try require(model.installErrors[result.id]?.contains("could not be fully backed up") == true
+                try require(model.installErrors[result.id] == expected
                             && model.installNotes[result.id] == nil,
                             "The row failed to explain why installation stopped")
             }

@@ -57,6 +57,16 @@ extension InputMethodHandoff {
 }
 
 extension InputMethodHandoff.Request {
+    public static func failedRecovery(_ result: UpdateResult, applied: Bool) async -> (InputMethodHandoff.Request, InstallCoordinator.Outcome)? {
+        guard let plan = Self(for: result, observed: [], permits: { false }) else { return nil }
+        plan.recoveryHashes = ("missing-old", "missing-new")
+        await plan.restore(result.app, applied: applied)
+        guard plan.needsManualRecovery else { return nil }
+        var outcome = InstallCoordinator.Outcome(bytesDownloaded: 0, finalHost: nil, stagedPackageURL: nil, applied: applied)
+        if applied { outcome.appNotRestored = result.app.name }
+        return (plan, outcome)
+    }
+
     public static func checkRecoveryFixture(_ result: UpdateResult) async throws -> Bool {
         // The already-running signed probe is the entire recovery fixture.
         // Neither a real installed input method nor its original PID is used.
@@ -89,7 +99,7 @@ import Synchronization
 
 extension InputMethodHandoff {
     public enum ProbeCase: Sendable {
-        case running, cancellation, stopped, cli, relaunched, settings, writer
+        case running, cancellation, stopped, startedWhileStaged, cli, relaunched, settings, writer
         case damagedBeforeQuit, changedBeforeQuit, damagedAfterQuit
     }
 }
@@ -119,7 +129,9 @@ enum ProbeOS {
     static func physical(_ url: URL) -> URL { url.path == logicalPath ? installed : url }
     static func destination(_ url: URL) throws -> URL {
         let path = physical(url)
-        guard path.resolvingSymlinksInPath().path.hasPrefix(DuoStateDirectory.base.resolvingSymlinksInPath().path + "/")
+        // A missing target and its existing parent may otherwise disagree
+        // about /private/tmp versus /tmp. Resolve their existing ancestors.
+        guard NestedAppGuard.resolvedPath(path.path).hasPrefix(NestedAppGuard.resolvedPath(DuoStateDirectory.base.path) + "/")
         else { throw Failure() }
         return path
     }
@@ -196,7 +208,7 @@ enum ProbeOS {
         }
         if exchanging {
             switch live.scenario {
-            case .relaunched: processes.append(process(83, main))
+            case .relaunched, .startedWhileStaged: processes.append(process(83, main))
             // Regular settings windows pass the generic nested-app filter.
             // The input method's own final guard must stop this one.
             case .settings: processes.append(process(84, settings, regular: true))
@@ -267,7 +279,7 @@ extension InputMethodHandoff.Request {
         try files.moveItem(at: source, to: target)
         guard let old = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target),
               try ProbeOS.team(at: target) == "96L78H6LMH" else { return false }
-        let running = scenario != .stopped
+        let running = scenario != .stopped && scenario != .startedWhileStaged
         ProbeOS.state.withLock { $0 = .init(scenario: scenario, running: running) }
         let request = scenario == .cli ? nil : Self(for: result, observed: running ? [getpid()] : [], permits: { true })
         guard scenario == .cli || request?.mayQuit == running else { return false }
@@ -289,7 +301,7 @@ extension InputMethodHandoff.Request {
             } catch is CancellationError {
                 return Task.isCancelled && (scenario == .cancellation || scenario == .damagedAfterQuit)
             } catch is AppMustQuitBeforeUpdate {
-                return [.changedBeforeQuit, .relaunched, .settings, .writer].contains(scenario)
+                return [.changedBeforeQuit, .relaunched, .startedWhileStaged, .settings, .writer].contains(scenario)
             } catch SignatureVerifier.VerifyError.codeSignatureInvalid {
                 return scenario == .damagedBeforeQuit
             }
@@ -312,7 +324,7 @@ extension InputMethodHandoff.Request {
             return observed.beforeStaging && observed.whileStaged && observed.events == ["verify", "quit", "verify", "open-1020102"]
         case .cancellation:
             return observed.events == ["verify", "quit", "verify", "open-1000207"]
-        case .stopped, .cli:
+        case .stopped, .startedWhileStaged, .cli:
             return observed.whileStaged && observed.events.isEmpty
         case .changedBeforeQuit, .damagedBeforeQuit:
             return observed.events == ["verify"]

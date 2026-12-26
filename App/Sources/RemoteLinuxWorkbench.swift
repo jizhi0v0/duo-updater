@@ -11,6 +11,9 @@ final class RemoteLinuxWorkbenchModel {
         var port: UInt16?
         var backgroundEnabled: Bool?
         var system: String?
+        var historyRoute: UUID?
+
+        var historyTarget: CLIHistoryTarget { .remote(id, route: historyRoute) }
 
         var endpoint: String {
             guard let port else { return host }
@@ -289,10 +292,17 @@ final class RemoteLinuxWorkbenchModel {
         }
     }
 
-    func store(_ device: Device) throws {
+    func store(_ draft: Device) throws {
+        var device = draft
+        guard !uninstalling.contains(device.id) else { throw RemoteLinuxError.removalTargetChanged }
         _ = try device.destination()
         let index = devices.firstIndex { $0.id == device.id }
         let reconnect = index.map { !devices[$0].sameConnection(as: device) } ?? true
+        if let index {
+            // A new route has no authenticated history yet, even on the next
+            // launch. Editing only the label or schedule keeps the old route.
+            device.historyRoute = reconnect ? UUID() : devices[index].historyRoute
+        }
         if reconnect, devices.contains(where: { $0.id != device.id && $0.sameConnection(as: device) }) {
             throw HostError.duplicate
         }
@@ -316,9 +326,15 @@ final class RemoteLinuxWorkbenchModel {
 
     private var uninstalling: Set<UUID> = []
 
+    struct HistoryRetained: Error {
+        let cliRemoved: Bool
+    }
+
     func uninstallAndRemove(_ device: Device, build: LinuxCLIManifest.Build,
                             security: RemoteLinuxClient.Security) async throws {
-        guard devices.contains(device), beginInspection(device) else { throw RemoteLinuxError.removalTargetChanged }
+        guard devices.contains(device), !uninstalling.contains(device.id), beginInspection(device) else {
+            throw RemoteLinuxError.removalTargetChanged
+        }
         uninstalling.insert(device.id)
         defer {
             uninstalling.remove(device.id)
@@ -326,11 +342,41 @@ final class RemoteLinuxWorkbenchModel {
         }
         let client = RemoteLinuxClient(destination: try device.destination())
         try await client.uninstall(manifest.get(), build: build, security: security)
-        if devices.contains(device) { remove(device) }
+        if devices.contains(device) {
+            // The verified CLI is already gone even if local cleanup fails.
+            results.removeValue(forKey: device.id)
+            rebuildPackages()
+            try await forget(device, cliRemoved: true)
+        }
     }
 
-    func remove(_ device: Device) {
+    func remove(_ device: Device, keepingHistory: Bool = false) async throws {
+        guard devices.contains(device), uninstalling.insert(device.id).inserted else {
+            throw RemoteLinuxError.removalTargetChanged
+        }
+        defer { uninstalling.remove(device.id) }
+        if keepingHistory {
+            // A separate confirmation after a failed reset. Never repeat a remote operation.
+            tasks.removeValue(forKey: device.id)?.task.cancel()
+            disconnect(device)
+        } else {
+            try await forget(device, cliRemoved: false)
+        }
+    }
+
+    private func forget(_ device: Device, cliRemoved: Bool) async throws {
         tasks.removeValue(forKey: device.id)?.task.cancel()
+        do {
+            try await LocalIdentityStore.shared.reset(.remote(device.id))
+        } catch {
+            results[device.id]?.finish()
+            throw HistoryRetained(cliRemoved: cliRemoved)
+        }
+        guard devices.contains(device) else { throw RemoteLinuxError.removalTargetChanged }
+        disconnect(device)
+    }
+
+    private func disconnect(_ device: Device) {
         devices.removeAll { $0.id == device.id }
         results.removeValue(forKey: device.id)
         if devices.count < 2 || hostFilter == device.id {
@@ -409,7 +455,8 @@ final class RemoteLinuxWorkbenchModel {
                 try Task.checkCancellation()
                 let client = RemoteLinuxClient(destination: try device.destination())
                 try await client.queryManaged(operations, manifest: manifest.get(), approval: approval, manualOnly: true,
-                                              includeFingerprints: includeFingerprints,
+                                              includeFingerprints: includeFingerprints, identityDeviceID: device.id,
+                                              identityRoute: device.historyRoute,
                                               verified: { @MainActor build, security, sources in
                     guard !Task.isCancelled else { return }
                     self.tasks[device.id]?.phase = .packages

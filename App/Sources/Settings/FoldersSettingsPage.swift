@@ -21,6 +21,11 @@ struct FoldersSettingsPage: View {
         SettingsPage(section: .folders) {
             customCard.settingsAnchor(.scanFolders)
             builtInCard.settingsAnchor(.builtInFolders)
+            SettingsCard {
+                CLIHistoryButton(target: .local, title: String(localized: "This Mac"))
+                    .settingsGlassButton()
+                    .settingsRow()
+            }
         }
     }
 

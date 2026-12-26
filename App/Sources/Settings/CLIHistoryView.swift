@@ -1,0 +1,182 @@
+import DuoUpdaterCore
+import SwiftUI
+
+struct CLIHistoryButton: View {
+    let target: CLIHistoryTarget
+    let title: String
+    var security: RemoteLinuxClient.Security?
+    @State private var showing = false
+
+    var body: some View {
+        Button("CLI History…", systemImage: "clock.arrow.circlepath") { showing = true }
+            .sheet(isPresented: $showing) {
+                CLIHistoryView(target: target, title: title, security: security)
+            }
+    }
+}
+
+/// History never supplies a Workbench row. In particular an old successful
+/// observation stays available after the current list was cleared on failure.
+struct CLIHistoryView: View {
+    let target: CLIHistoryTarget
+    let title: String
+    let security: RemoteLinuxClient.Security?
+    @Environment(\.dismiss) private var dismiss
+    @State private var history: CLIHistory?
+    @State private var revision = 0
+    @State private var reset = false
+    @State private var rotation: UUID?
+    @State private var saving = false
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("CLI History", systemImage: "clock.arrow.circlepath").font(.title3.bold())
+                Spacer()
+                Text(verbatim: title).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Text("These observations are saved on this Mac. They don’t confirm what’s installed now.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let history {
+                status(history)
+                if history.items.isEmpty {
+                    ContentUnavailableView("No observations yet", systemImage: "clock")
+                } else {
+                    List(history.items) { item in
+                        CLIHistoryRow(item: item).padding(.vertical, 4)
+                    }
+                    .listStyle(.inset)
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if failed { Text("Couldn’t save the history change. Refresh and try again.").foregroundStyle(.red) }
+            HStack {
+                Button("Reset History…", role: .destructive) { reset = true }
+                    .disabled(history?.readOnly != false)
+                if saving { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Refresh", systemImage: "arrow.clockwise") { revision += 1 }
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            .disabled(saving)
+        }
+        .padding(20)
+        .frame(width: 570, height: 490)
+        .interactiveDismissDisabled(saving)
+        .task(id: revision) {
+            let latest = await LocalIdentityStore.shared.history(for: target)
+            if !Task.isCancelled { history = latest }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: LocalIdentityStore.didChange).receive(on: RunLoop.main)) { _ in
+            revision += 1
+        }
+        .alert("Reset CLI history?", isPresented: $reset) {
+            Button("Cancel", role: .cancel) {}
+            Button("Reset History", role: .destructive) { save { try await LocalIdentityStore.shared.reset(target) } }
+        } message: {
+            Text("All saved observations for this device will be cleared, including paused history. Your files stay in place.")
+        }
+        .alert("Move history to this host key?", isPresented: Binding(
+            get: { rotation != nil }, set: { if !$0 { rotation = nil } }
+        ), presenting: rotation) { generation in
+            Button("Cancel", role: .cancel) {}
+            Button("Move History") {
+                guard case .remote(let device, let route) = target, let security else { return }
+                save {
+                    try await LocalIdentityStore.shared.migrate(device: device, route: route, generation: generation,
+                                                                verified: security)
+                }
+            }
+        } message: { _ in
+            let warning = String(localized: "Continue only if you verified a key rotation for the same host and account. Recent observations will be paused.")
+            Text(verbatim: [warning, security?.fingerprint].compactMap { $0 }.joined(separator: "\n\n"))
+        }
+    }
+
+    @ViewBuilder
+    private func status(_ history: CLIHistory) -> some View {
+        if let last = history.lastSuccess {
+            LabeledContent("Last successful observation") {
+                Text(last.formatted(date: .abbreviated, time: .standard))
+            }
+        }
+        if history.readOnly {
+            Label("History is read-only.", systemImage: "lock").foregroundStyle(.orange)
+        } else if history.lastScan == .failed || history.lastScan == .partial {
+            Label("Check Incomplete", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+        } else if history.lastScan == .legacy {
+            Text("This Linux CLI can’t confirm missing copies.").foregroundStyle(.secondary)
+        }
+        if history.pausedCount > 0 {
+            HStack {
+                Label("Paused after an identity or scan folder change", systemImage: "pause.circle")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if let generation = history.migration, security != nil, !history.readOnly {
+                    Button("Move History…") { rotation = generation }.disabled(saving)
+                }
+            }
+        }
+    }
+
+    private func save(_ operation: @escaping @MainActor () async throws -> Void) {
+        guard !saving else { return }
+        saving = true
+        failed = false
+        Task {
+            do { try await operation() } catch { failed = true }
+            saving = false
+            revision += 1
+        }
+    }
+}
+
+private struct CLIHistoryRow: View {
+    let item: CLIHistory.Item
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: item.confirmed ? "checkmark.circle" : "clock")
+                .foregroundStyle(item.confirmed ? Color.accentColor : .secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    if let product = item.product { Text(verbatim: product.name).fontWeight(.medium) }
+                    if let version = item.version { Text(verbatim: version).foregroundStyle(.secondary) }
+                    Spacer()
+                    Text(verbatim: String(item.id.uuidString.prefix(8))).font(.caption.monospaced()).foregroundStyle(.tertiary)
+                }
+                Text(description).font(.callout)
+                HStack {
+                    Text(item.lastSeen.formatted(date: .abbreviated, time: .standard))
+                    Spacer()
+                    if item.hardLinks > 0 { LabeledContent("Additional hard links", value: String(item.hardLinks)).fixedSize() }
+                    if item.launchers > 0 { LabeledContent("Symbolic links", value: String(item.launchers)).fixedSize() }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var description: String {
+        switch item.life {
+        case .archived: return String(localized: "Archived after repeated checks")
+        case .ended: return String(localized: "Earlier copy")
+        case .missing:
+            return String(localized: "Not seen since \((item.missingSince ?? item.lastSeen).formatted(date: .abbreviated, time: .shortened))")
+        case .observed: break
+        }
+        switch item.change {
+        case .content: return String(localized: "Contents or signature changed")
+        case .unavailable: return String(localized: "Couldn’t verify this copy")
+        case .renamed: return String(localized: "Renamed or moved")
+        case .links: return String(localized: "Links changed")
+        case .replaced: return String(localized: "Replaced at the same location")
+        case .otherProduct: return String(localized: "Different product at this location")
+        case .rediscovered: return String(localized: "Found again as a new copy")
+        case nil: return String(localized: "Last seen")
+        }
+    }
+}

@@ -146,9 +146,9 @@ class Coverage(unittest.TestCase):
             self.write(path, self.history)
         self.base = self.commit()
         self.write("App/project.yml", self.project("1.10.0", 41))
-        self.notes = self.history.replace("## 1.9.9", "## 1.10.0\n\n### Changed\n\n- Faster\n\n## 1.9.9")
+        self.notes = self.history.replace("## 1.9.9", "## 1.10.0\n\n### Improvements\n\n- Faster\n\n## 1.9.9")
         self.write("CHANGELOG.md", self.notes)
-        self.translation = self.notes.replace("Changed", "Geändert").replace("Faster", "Schneller")
+        self.translation = self.notes.replace("Improvements", "Verbesserungen").replace("Faster", "Schneller")
         self.write("changelog/de.md", self.translation)
 
     @staticmethod
@@ -205,11 +205,25 @@ class Coverage(unittest.TestCase):
 
     def test_only_translations_may_use_localized_categories(self):
         self.release_fixture()
-        self.write("CHANGELOG.md", self.notes.replace("### Changed", "### Geändert"))
+        self.write("CHANGELOG.md", self.notes.replace("### Improvements", "### Geändert"))
         with self.assertRaisesRegex(ValueError, "unexpected or duplicate category"):
             self.plan()
         self.write("CHANGELOG.md", self.notes)
         self.assertIsNone(self.plan())
+
+    def test_wrong_language_heading_with_correct_meaning(self):
+        self.release_fixture()
+        self.write("changelog/de.md", self.translation.replace("Verbesserungen", "Improvements"))
+        with self.assertRaisesRegex(ValueError, "unexpected or duplicate category"):
+            self.plan()
+        self.write("changelog/de.md", self.translation)
+        self.assertIsNone(self.plan())
+
+    def test_same_count_wrong_category_cannot_skip_review(self):
+        self.release_fixture()
+        self.write("changelog/de.md", self.translation.replace("Verbesserungen", "Änderungen"))
+        with self.assertRaisesRegex(ValueError, "structure"):
+            self.plan()
 
     def test_executable_mode_changes_are_not_release_metadata(self):
         self.release_fixture()
@@ -226,13 +240,13 @@ class Coverage(unittest.TestCase):
 
     def test_bullet_counts_must_match_within_each_category(self):
         self.release_fixture()
-        self.write("CHANGELOG.md", self.notes.replace("- Faster", "- Faster\n\n### Fixed\n\n- One\n- Two"))
+        self.write("CHANGELOG.md", self.notes.replace("- Faster", "- Faster\n\n### Fixes\n\n- One\n- Two"))
         self.write("changelog/de.md", self.translation.replace(
-            "- Schneller", "- Schneller\n- Eins\n\n### Behoben\n\n- Zwei"))
+            "- Schneller", "- Schneller\n- Eins\n\n### Fehlerbehebungen\n\n- Zwei"))
         with self.assertRaisesRegex(ValueError, "structure"):
             self.plan()
         self.write("changelog/de.md", self.translation.replace(
-            "- Schneller", "- Schneller\n\n### Behoben\n\n- Eins\n- Zwei"))
+            "- Schneller", "- Schneller\n\n### Fehlerbehebungen\n\n- Eins\n- Zwei"))
         self.assertIsNone(self.plan())
 
     def test_heading_and_category_boundaries(self):
@@ -240,17 +254,17 @@ class Coverage(unittest.TestCase):
         self.write("changelog/de.md", self.translation.replace("1.10.0", "1.10.1"))
         with self.assertRaisesRegex(ValueError, "heading"):
             self.plan()
-        self.write("CHANGELOG.md", self.notes.replace("- Faster", "- Faster\n\n### Fixed\n\n- Repair"))
+        self.write("CHANGELOG.md", self.notes.replace("- Faster", "- Faster\n\n### Fixes\n\n- Repair"))
         self.write("changelog/de.md", self.translation.replace("- Schneller", "- Schneller\n- Reparatur"))
         with self.assertRaisesRegex(ValueError, "structure"):
             self.plan()
-        self.write("changelog/de.md", self.translation.replace("- Schneller", "- Schneller\n\n### Behoben\n\n- Reparatur"))
+        self.write("changelog/de.md", self.translation.replace("- Schneller", "- Schneller\n\n### Fehlerbehebungen\n\n- Reparatur"))
         self.assertIsNone(self.plan())
 
     def test_already_listed_release_is_not_new(self):
         self.release_fixture()
         self.git("restore", "--worktree", "--source", self.base, ".")
-        duplicate = "\n## 1.10.0\n\n### Changed\n\n- Already listed\n"
+        duplicate = "\n## 1.10.0\n\n### Improvements\n\n- Already listed\n"
         self.write("CHANGELOG.md", self.history + duplicate)
         self.base = self.commit()
         self.write("App/project.yml", self.project("1.10.0", 41))
@@ -294,7 +308,7 @@ class Coverage(unittest.TestCase):
 
     def test_stable_and_multiple_beta_entries_need_normal_acceptance(self):
         self.release_fixture()
-        extra = "## 1.10.0-beta.2\n\n### Fixed\n\n- Two\n\n## 1.10.0-beta.1\n\n### Fixed\n\n- One\n\n"
+        extra = "## 1.10.0-beta.2\n\n### Fixes\n\n- Two\n\n## 1.10.0-beta.1\n\n### Fixes\n\n- One\n\n"
         for path, text in [("CHANGELOG.md", self.notes), ("changelog/de.md", self.translation)]:
             self.write(path, text.replace("## 1.9.9", extra + "## 1.9.9"))
         self.assertIn("pausing", self.plan()["suites"])
@@ -313,7 +327,7 @@ class Coverage(unittest.TestCase):
             self.write("CHANGELOG.md", self.notes.replace("## 1.10.0", draft + bad))
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "heading"):
                 self.plan()
-        self.write("changelog/de.md", self.translation.replace("## 1.9.9", "## 1.10.0-beta.1\n\n### Changed\n\n- Beta\n\n## 1.9.9"))
+        self.write("changelog/de.md", self.translation.replace("## 1.9.9", "## 1.10.0-beta.1\n\n### Improvements\n\n- Beta\n\n## 1.9.9"))
         with self.assertRaisesRegex(ValueError, "heading"):
             self.plan()
         self.write("changelog/de.md", self.translation)
@@ -322,9 +336,9 @@ class Coverage(unittest.TestCase):
 
     def test_multiple_release_entries_cannot_repeat_a_version(self):
         self.release_fixture()
-        self.write("CHANGELOG.md", self.notes.replace("## 1.9.9", "## 1.10.0-beta.1\n\n### Changed\n\n- Beta\n\n## 1.9.9"))
+        self.write("CHANGELOG.md", self.notes.replace("## 1.9.9", "## 1.10.0-beta.1\n\n### Improvements\n\n- Beta\n\n## 1.9.9"))
         for repeated in ("1.10.0", "1.10.0-beta.1", "1.9.9", "1.10.0-beta.1\r"):
-            extra = f"## 1.10.0-beta.1\n\n### Changed\n\n- Beta\n\n## {repeated}\n\n### Changed\n\n- Other\n\n"
+            extra = f"## 1.10.0-beta.1\n\n### Improvements\n\n- Beta\n\n## {repeated}\n\n### Improvements\n\n- Other\n\n"
             self.write("changelog/de.md", self.translation.replace("## 1.9.9", extra + "## 1.9.9"))
             with self.subTest(repeated=repeated), self.assertRaisesRegex(ValueError, "duplicate headings"):
                 self.plan()
@@ -345,7 +359,7 @@ class Coverage(unittest.TestCase):
         self.base = self.commit()
         self.write("App/project.yml", self.project("1.10.0", 41))
         self.write("changelog/de.md", self.translation)
-        bump = "## 1.10.0\r\n\r\n### Changed\r\n\r\n- Faster\r\n\r\n"
+        bump = "## 1.10.0\r\n\r\n### Improvements\r\n\r\n- Faster\r\n\r\n"
         self.write("CHANGELOG.md", intro + latest + bump + older)
         self.assertIn("pausing", self.plan()["suites"])
         self.write("CHANGELOG.md", intro + bump + latest + older)
@@ -360,7 +374,7 @@ class Coverage(unittest.TestCase):
         self.base = self.commit()
         self.write("App/project.yml", self.project("1.10.0", 41))
         self.write("changelog/de.md", self.translation)
-        beta = "## 1.10.0-beta.1\n\n### Changed\n\n- Preview\n\n"
+        beta = "## 1.10.0-beta.1\n\n### Improvements\n\n- Preview\n\n"
         for count in (1, 2):
             text = self.notes.replace("## 1.9.9", beta * count + "## 1.9.9")
             self.write("CHANGELOG.md", text.replace("\n", "\r\n"))

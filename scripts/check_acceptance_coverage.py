@@ -228,7 +228,7 @@ def release_metadata(base, head, changed):
         body = inserted[heading.end():]
         if not body.endswith("\n") or parser["SOURCE"].search(body):
             raise ValueError("Expected one new release in " + path)
-        groups = parser["check_notes"](body.strip(), translated=path != ENGLISH)
+        groups = parser["check_notes"](body.strip(), locale="en" if path == ENGLISH else Path(path).stem)
         if layout is not None and groups != layout:
             raise ValueError("Release note structure differs from English in " + path)
         layout = groups

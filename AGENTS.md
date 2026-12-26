@@ -14,6 +14,11 @@ Define the observable result and the existing behavior to preserve. Choose
 try another approach. Ask before changing the acceptance criteria and report
 any verification that still needs a real machine.
 
+For overloads or scattered Swift definitions that would take several reads, try
+`python3 scripts/swift_context.py [--rev REF] FILE.swift NAME [NAME ...]`.
+Use a direct read for simple lookups. Expand for ambiguous results, attributes,
+callers, state changes and tests.
+
 See the [workflow guide](bench/workflows/) for examples and optional model choices.
 
 ## Code Review Rules

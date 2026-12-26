@@ -15,8 +15,11 @@
   ],
   "presubmit": [
     "r4-offline-schema-three",
+    "stable-catalog-product-ids",
+    "client-inventory-return",
     "refuse-conflicting-evidence",
     "reject-wrong-signer",
+    "vendor-signed-rename",
     "provider-and-quarantine",
     "rename-copy-hard-link",
     "reference-only-verdict",

@@ -1113,18 +1113,21 @@ final class Preferences {
         hiddenIgnoredKeys.isEmpty ? rows : rows.filter { !isHidden($0.app) }
     }
 
-    func ignoreAndHide(_ app: InstalledApp, among results: [UpdateResult]) {
-        // A bundle key can cover several installs. Even old path keys can
-        // collide after sanitization. Preserve the other scanned copies as
-        // ordinary ignores when replacing either shared entry.
-        var keys = ignoredKeys
-        let shared = keys.intersection([key(for: app), legacyKey(for: app)])
-        if !shared.isEmpty {
-            keys.subtract(shared)
-            for row in results where VisibilityRules.isIgnored(row.app, ignoredKeys: shared) {
-                keys.insert(row.id)
-            }
+    /// Expand shared legacy entries only for copies that would lose their
+    /// ignore. A second, surviving key already represents its copy in Settings.
+    private func expandingIgnores(_ candidates: Set<String>, among results: [UpdateResult]) -> Set<String> {
+        let shared = ignoredKeys.intersection(candidates)
+        guard !shared.isEmpty else { return ignoredKeys }
+        var keys = ignoredKeys.subtracting(shared)
+        for row in results where VisibilityRules.isIgnored(row.app, ignoredKeys: shared)
+            && !VisibilityRules.isIgnored(row.app, ignoredKeys: keys) {
+            keys.insert(row.id)
         }
+        return keys
+    }
+
+    func ignoreAndHide(_ app: InstalledApp, among results: [UpdateResult]) {
+        var keys = expandingIgnores([key(for: app), legacyKey(for: app)], among: results)
         keys.insert(app.id)
         ignoredKeys = keys
         hiddenIgnoredKeys.insert(app.id)
@@ -1149,14 +1152,18 @@ final class Preferences {
     /// The notification baselines are deliberately not moved: they only decide
     /// whether a banner was already posted, and a duplicate banner for a rename
     /// is harmless, where a half-migrated set of keys is not.
-    func migrateInstallPreferences(fromPath old: String, toPath new: String) {
+    func migrateInstallPreferences(fromPath old: String, toPath new: String, among results: [UpdateResult]) {
         guard old != new else { return }
         if watchedAppKeys.remove(old) != nil { watchedAppKeys.insert(new) }
-        if ignoredKeys.remove(old) != nil { ignoredKeys.insert(new) }
-        if hiddenIgnoredKeys.remove(old) != nil { hiddenIgnoredKeys.insert(new) }
         let oldKey = InstallPreferenceKey.preferenceKey(old)
         let newKey = InstallPreferenceKey.preferenceKey(new)
-        if ignoredKeys.remove(oldKey) != nil { ignoredKeys.insert(new) }
+        if ignoredKeys.contains(old) || ignoredKeys.contains(oldKey) {
+            var keys = expandingIgnores([oldKey, newKey], among: results)
+            keys.remove(old)
+            keys.insert(new)
+            ignoredKeys = keys
+            if hiddenIgnoredKeys.remove(old) != nil { hiddenIgnoredKeys.insert(new) }
+        }
         guard oldKey != newKey else { return }
         var brewPolicy = brewFallback
         brewPolicy.migrate(from: oldKey, to: newKey)

@@ -1237,6 +1237,10 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
             && menu.observedApps(all: true).contains(target.id) && workbench.observedApps().contains(target.id)
             && workbench.observedRollbacks == [other.id, target.id]
     }
+    let restored = Preferences(defaults: defaults)
+    try require(restored.deservesCheck(target.app) && !restored.isHidden(target.app)
+                && restored.deservesCheck(other.app) && !restored.isHidden(other.app),
+                "Settings did not persist the restore")
     window.contentView = NSHostingView(rootView: WorkbenchAppRow(result: target, model: model, matchedBundleID: nil))
     let ordinary = try await button(ignoreTitle)
     try ordinary.press()
@@ -1256,7 +1260,7 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
         menu.observedApps(all: true) == [other.id]
     }
     let moved = row("Renamed")
-    prefs.migrateInstallPreferences(fromPath: target.id, toPath: moved.id)
+    prefs.migrateInstallPreferences(fromPath: target.id, toPath: moved.id, among: model.results)
     try require(!prefs.isHidden(target.app) && prefs.isHidden(moved.app), "Hidden key did not migrate")
     guard case .success = Visibility.apply(.unignore, to: moved, in: defaults),
           case .success = Visibility.apply(.ignore, to: moved, in: defaults) else {
@@ -1303,4 +1307,32 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
     try require(prefs.ignore(path: sibling.app.path), "Could not reserve a second ignore")
     XcodeDownloadCenter.undoAddedIgnore(sibling.app.path, prefs: prefs)
     try require(!prefs.deservesCheck(sibling.app), "Installed copy lost its ignore")
+
+    func seedIgnores(_ keys: [String]) {
+        defaults.set(keys, forKey: UpdateSettings.ignoredKeysKey)
+        defaults.set([String](), forKey: UpdateSettings.hiddenIgnoredKeysKey)
+        prefs.reloadVisibilityLists()
+    }
+    let normalized = prefs.key(for: sibling.app)
+    seedIgnores([normalized])
+    try require(prefs.isIgnored(sibling.app) && prefs.isIgnored(unrelated.app)
+                && !prefs.isIgnored(target.app), "Legacy normalized ignore lost")
+    model.ignoreAndHide(sibling)
+    try require(prefs.isHidden(sibling.app) && !prefs.isHidden(unrelated.app)
+                && prefs.ignoredKeys == [sibling.id, unrelated.id], "Normalized ignore did not split")
+    prefs.removeIgnored(key: sibling.id)
+    try require(prefs.deservesCheck(sibling.app) && !prefs.deservesCheck(unrelated.app)
+                && !prefs.isHidden(unrelated.app), "Normalized sibling lost its ordinary ignore")
+
+    seedIgnores([prefs.legacyKey(for: target.app), normalized])
+    model.ignoreAndHide(target)
+    try require(prefs.ignoredKeys == [target.id, normalized] && !prefs.isHidden(sibling.app),
+                "A surviving ignore gained a duplicate Settings row")
+    prefs.migrateInstallPreferences(fromPath: target.id, toPath: sibling.id, among: [target, unrelated])
+    try require(prefs.ignoredKeys == [sibling.id, unrelated.id] && prefs.isHidden(sibling.app)
+                && !prefs.isHidden(target.app), "Rename left overlapping destination keys")
+    prefs.removeIgnored(key: sibling.id)
+    let afterRename = Preferences(defaults: defaults)
+    try require(afterRename.deservesCheck(sibling.app) && afterRename.deservesCheck(target.app)
+                && !afterRename.deservesCheck(unrelated.app), "Rename prevented independent restoration")
 }

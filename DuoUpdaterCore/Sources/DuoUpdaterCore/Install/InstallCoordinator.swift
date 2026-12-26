@@ -459,19 +459,16 @@ public actor InstallCoordinator {
             // Pending, not over the user's backup: that stays the rollback
             // point until the install changes the app, so a cancel or a
             // failure from here on cannot cost it (`settlePendingBackup`).
+            let inputMethod = InPlaceSwap.usesContentsRotation(target: path)
+            let requiresData = inputMethod && InputMethodHandoff.requiresCompleteBackup(for: app)
             try await BackupStore.savePending(
                 appPath: path, key: key, version: version,
                 buildVersion: buildVersion, bundleID: bundleID,
-                fromPackageInstall: fromPackage, fromAppStore: fromStore)
-            // An input method's settings and learned dictionary live outside
-            // its bundle, so the bundle rollback point above cannot speak for
-            // them — and they are exactly what went missing when this app's
-            // one-click for WeType was withdrawn. Cloned, so it is close to
-            // free; deliberately AFTER the save, whose staging directory
-            // replaces the key directory wholesale — the pending one, which
-            // it moves with when promoted. See `InputMethodDataBackup`.
-            //
-            if InPlaceSwap.usesContentsRotation(target: path) {
+                fromPackageInstall: fromPackage, fromAppStore: fromStore,
+                requireCompleteUserData: requiresData)
+            // Best-effort snapshots can attach after the pending bundle lands.
+            // A required snapshot is already part of that same generation.
+            if inputMethod && !requiresData {
                 let snapshot = await InputMethodDataBackup.saveReporting(
                     bundleName: path.deletingPathExtension().lastPathComponent,
                     bundleID: bundleID, key: key, in: BackupStore.pendingBackupsRoot)

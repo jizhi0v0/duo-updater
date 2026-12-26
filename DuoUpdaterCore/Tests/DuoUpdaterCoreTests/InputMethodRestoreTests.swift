@@ -74,6 +74,95 @@ import Testing
         }
     }
 
+    @Test func aSuccessfulDittoExitDoesNotExcuseDiagnostics() async throws {
+        try await withSnapshot(.qianwen) { f in
+            // Verbose mode reliably exercises stderr even on systems where an
+            // unreadable descendant also produces a nonzero exit status.
+            let copy = try await ChildProcess.run("/usr/bin/ditto",
+                ["-V", f.words.path, f.scratch.appendingPathComponent("copy").path],
+                standardOutput: .discard, onCancel: .runToCompletion)
+            try #require(copy.succeeded && !copy.standardError.isEmpty)
+            #expect(!InputMethodDataBackup.copySucceeded(copy))
+        }
+    }
+
+    private func withQianwenBackup(_ body: (Fixture, String, URL) async throws -> Void) async throws {
+        try await withSnapshot(.qianwen) { f in
+            let info = try PropertyListSerialization.data(fromPropertyList: [
+                "CFBundleIdentifier": f.id, "CFBundleShortVersionString": "1.2.26", "CFBundleVersion": "1.2.26.41"
+            ], format: .xml, options: 0)
+            try info.write(to: f.app.appendingPathComponent("Contents/Info.plist"))
+            try await BackupStore.$rootOverride.withValue(f.root) {
+                try await BackupStore.$destinationOverride.withValue(.local) {
+                    try await InstallJournal.$rootOverride.withValue(f.home.appendingPathComponent("journal")) {
+                        let key = BackupStore.key(bundleID: f.id, path: f.app)
+                        try await BackupStore.save(appPath: f.app, key: key, version: "1.2.26", bundleID: f.id)
+                        let previous = InputMethodDataBackup.snapshotDirectory(forKey: key)
+                        try FileManager.default.moveItem(at: f.snapshot, to: previous)
+                        try await body(f, key, previous.appendingPathComponent("Application_Support-QianwenIME/Qime/quick_phrases.json"))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test(.enabled(if: geteuid() != 0), arguments: [true, false])
+    func aSkippedDescendantCannotBecomeAPendingQianwenBackup(directory: Bool) async throws {
+        try await withQianwenBackup { f, key, previous in
+            let app = InstalledApp(name: f.method.rawValue, bundleID: f.id, shortVersion: "1.2.26",
+                                   buildVersion: "1.2.26.41", path: f.app, isMASApp: false, sparkleFeedURL: nil)
+            let lock = ProcessInstallLock(url: f.home.appendingPathComponent("install.lock"))
+            let pending = InputMethodDataBackup.snapshotDirectory(forKey: key, in: BackupStore.pendingBackupsRoot)
+            let blocked = directory ? f.words.deletingLastPathComponent() : f.words
+            try #require(chmod(blocked.path, 0) == 0)
+            defer { _ = chmod(blocked.path, 0o700) }
+            #expect(await InstallCoordinator.backUp(app, route: .vendor) == .failed)
+            #expect(await InstallCoordinator.settlePendingBackup(for: app, lock: lock) == .none)
+            #expect(!FileManager.default.fileExists(atPath: pending.deletingLastPathComponent().path))
+            #expect(try Data(contentsOf: previous) == Data("saved".utf8))
+            try #require(chmod(blocked.path, 0o700) == 0)
+            #expect(await InstallCoordinator.backUp(app, route: .vendor) == .saved)
+            #expect(await InstallCoordinator.settlePendingBackup(for: app, lock: lock) == .kept)
+            let words = pending.appendingPathComponent("Application_Support-QianwenIME/Qime/quick_phrases.json")
+            #expect(try Data(contentsOf: words) == Data("current".utf8))
+        }
+    }
+
+    @Test(.enabled(if: geteuid() != 0))
+    func outboxCopyCannotSilentlyDropTheDictionaryBeforePreparation() async throws {
+        try await withQianwenBackup { f, key, previous in
+            let live = f.app.appendingPathComponent("Contents/live")
+            try Data("unchanged".utf8).write(to: live)
+            try #require(chmod(previous.path, 0) == 0)
+            defer { _ = chmod(previous.path, 0o600) }
+            do {
+                try await BackupStore.restoreReportingUserData(forKey: key, over: f.app)
+                Issue.record("Expected the outbox snapshot copy to fail")
+            } catch BackupStore.BackupError.copyFailed(let path) {
+                #expect(path == InputMethodDataBackup.snapshotDirectory(forKey: key).path)
+            }
+            #expect(try Data(contentsOf: live) == Data("unchanged".utf8))
+            try f.verifyCurrent()
+        }
+    }
+
+    @Test(.enabled(if: geteuid() != 0), arguments: [true, false])
+    func restoreRejectsUnreadableSnapshotDescendants(directory: Bool) async throws {
+        for method in InputMethodHandoff.Method.allCases {
+            try await withSnapshot(method) { f in
+                let saved = f.snapshot.appendingPathComponent("Application_Support-" + method.rawValue)
+                let words = saved.appendingPathComponent(method == .qianwen ? "Qime/quick_phrases.json" : "EngineUserDict/words")
+                let blocked = directory ? words.deletingLastPathComponent() : words
+                try #require(chmod(blocked.path, 0) == 0)
+                defer { _ = chmod(blocked.path, 0o700) }
+                await #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) { try await f.prepare() }
+                try f.verifyCurrent()
+                try #require(chmod(blocked.path, 0o700) == 0)
+                #expect(try Data(contentsOf: words) == Data("saved".utf8))
+            }
+        }
+    }
+
     @Test func detachesOnlyKnownPendingDownloadsFromTheRestoredCopy() async throws {
         for method in [InputMethodHandoff.Method.doubao, .weType] {
             try await withSnapshot(method) { f in

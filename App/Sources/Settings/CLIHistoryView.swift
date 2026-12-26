@@ -87,8 +87,8 @@ struct CLIHistoryView: View {
                 save { try await LocalIdentityStore.shared.migrate(device: device, generation: generation, verified: security) }
             }
         } message: { _ in
-            Text("Continue only if you verified a key rotation for the same host and account. Recent observations will be paused.")
-            if let security { Text(verbatim: security.fingerprint) }
+            let warning = String(localized: "Continue only if you verified a key rotation for the same host and account. Recent observations will be paused.")
+            Text(verbatim: [warning, security?.fingerprint].compactMap { $0 }.joined(separator: "\n\n"))
         }
     }
 

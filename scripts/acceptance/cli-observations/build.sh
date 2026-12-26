@@ -13,11 +13,24 @@ for directory in App CLI DuoUpdaterCore; do
 done
 app="$stage/App"
 python3 "$scenario/capture.py" "$app/LinuxCLI"
-sed -i '' '/^@main$/d' "$app/Sources/DuoUpdaterApp.swift"
+# Embed inert signed vendor bytes so both hosts exercise the default scanner.
+archive="$app/LinuxCLI/fx.tar.gz"
+if [[ -n "${DUO_FX_ACCEPTANCE_ARCHIVE:-}" ]]; then
+    cat "$DUO_FX_ACCEPTANCE_ARCHIVE" > "$archive"
+else
+    curl -fsSL --proto '=https' --proto-redir '=https' --max-time 90 --max-filesize 15728640 \
+        https://releases.fx.sh/v0.0.12/fx-macos-aarch64.tar.gz -o "$archive"
+fi
+test "$(shasum -a 256 "$archive" | awk '{print $1}')" = c59dae590fd1244af5f02d3bfaf86a83f9d738e1f3dfb8d0bfab7ff15fb8ce20
+# Use the existing settings fixture isolation (no live model services,
+# keychain or TCC lookups). Never import a developer's SSH aliases.
+python3 scripts/acceptance/brew-guidance/isolate.py "$app/Sources"
+sed -i '' 's/aliases = Self.configAliases()/aliases = []/' "$app/Sources/Settings/RemoteHostsSettingsPage.swift"
 sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER: com.duoupdater.app$/PRODUCT_BUNDLE_IDENTIFIER: local.duoupdater.acceptance.cli-observations/' "$app/project.yml"
 cp "$scenario/Samples.swift" "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/ObservationSamples.swift"
 core="$stage/DuoUpdaterCore/Sources/DuoUpdaterCore"
 cp "$scenario/LinuxTrace.swift" "$core/LinuxTrace.swift"
+cp "$scenario/HistorySamples.swift" "$scenario/HistoryReplay.swift" "$core/"
 python3 - "$core/RemoteLinux/RemoteLinuxClient.swift" <<'PY'
 from pathlib import Path
 import sys

@@ -3,6 +3,10 @@ import AppKit
 import enum DuoKit.ObservationCommand
 
 private extension RemoteLinuxWorkbenchModel {
+    func checkHistory(_ device: Device) async {
+        await refreshInventory(device)
+    }
+
     func accept(_ result: Result<LinuxPackageSnapshot, any Error>, source: LinuxPackageSource, round: Int) throws {
         if devices.isEmpty {
             devices = [.init(host: "example.invalid", identityPath: nil, backgroundEnabled: false)]
@@ -52,19 +56,41 @@ private enum ObservationAcceptance {
         guard ok else { throw Failure.state(line) }
     }
 
-    static func main() async throws {
+    static func main() {
+        // Accessibility actions can stop the run loop used by async main.
+        // Keep AppKit in charge until the last sheet has actually closed.
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        Task { @MainActor in
+            do {
+                try await run()
+                exit(EXIT_SUCCESS)
+            } catch {
+                if let failure = error as? Failure { print("Observation check failed: \(failure)") }
+                exit(EXIT_FAILURE)
+            }
+        }
+        app.run()
+        exit(EXIT_FAILURE)
+    }
+
+    private static func run() async throws {
         try require(Bundle.main.bundleIdentifier == "local.duoupdater.acceptance.cli-observations")
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: root) }
+        try require(setenv("DUO_STATE_DIR", root.path, 1) == 0)
         let model = RemoteLinuxWorkbenchModel()
         try require(model.devices.isEmpty)
         let samples = try await ObservationSamples.run(model.manifest.get())
         try await ObservationCommand.verify(model.manifest.get())
+        try await HistorySamples.verify(root: root, manifest: model.manifest.get())
         try display(model, samples: samples)
+        try await exerciseHistory(model)
     }
 
     private static func display(_ model: RemoteLinuxWorkbenchModel, samples: ObservationSamples) throws {
-        let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
-        app.finishLaunching()
         let source = samples.source
         try model.accept(.success(samples.complete), source: source, round: 1)
         let device = model.devices[0]
@@ -101,6 +127,159 @@ private enum ObservationAcceptance {
                     && model.results[device.id]?.sources[source.id]?.snapshots[.list] == nil)
         try rendered(window, including: [unavailable], excluding: [hard, links, limit, "Graff"])
         print("CASE failed-refresh-clears-inventory")
+    }
+
+    private static func exerciseHistory(_ model: RemoteLinuxWorkbenchModel) async throws {
+        let device = model.devices[0]
+        let target = CLIHistoryTarget.remote(device.id)
+        let store = LocalIdentityStore.shared
+        func refresh(_ state: HistoryReplay.State) async throws -> CLIHistory {
+            try await HistoryReplay.withHost(state, manifest: model.manifest.get()) {
+                await model.checkHistory(device)
+            }
+            return await store.history(for: target)
+        }
+        let found = try await refresh(.found)
+        guard let first = found.items.first, first.confirmed, first.product == .graff else { throw Failure.state(#line) }
+        try require(model.visiblePackages.count == 1 && found.lastScan == .complete)
+        let legacy = try await refresh(.legacy)
+        try require(model.visiblePackages.isEmpty && legacy.lastScan == .legacy && legacy.items.first?.id == first.id
+                    && legacy.items.first?.missingSince == nil && legacy.items.first?.confirmed == false)
+        _ = try await refresh(.found)
+        try require(model.visiblePackages.count == 1)
+        let offline = try await refresh(.offline)
+        try require(model.visiblePackages.isEmpty && offline.lastScan == .failed && offline.items.first?.id == first.id
+                    && offline.items.first?.confirmed == false && offline.items.first?.missingSince == nil)
+        print("CASE managed-history-on-legacy-and-failure")
+
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 570, height: 490), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        func present() {
+            window.contentView = NSHostingView(rootView: CLIHistoryView(
+                target: target, title: device.title, security: model.results[device.id]?.cli?.security))
+            window.center()
+            window.makeKeyAndOrderFront(nil)
+        }
+        defer { window.close() }
+        present()
+        try await expectUI([String(localized: "Check Incomplete"), "Graff", String(first.id.uuidString.prefix(8))])
+        let missing = try await refresh(.missing)
+        try require(model.visiblePackages.isEmpty && missing.items.first?.life == .missing)
+        guard let since = missing.items.first?.missingSince else { throw Failure.state(#line) }
+        try await expectUI([String(localized: "Not seen since \(since.formatted(date: .abbreviated, time: .shortened))")],
+                           excluding: [String(localized: "Check Incomplete")])
+        let restored = try await refresh(.found)
+        guard let replacement = restored.items.first(where: \.confirmed) else { throw Failure.state(#line) }
+        try require(replacement.id != first.id && model.visiblePackages.count == 1)
+        try await expectUI([String(localized: "Earlier copy"), String(replacement.id.uuidString.prefix(8))])
+        print("CASE history-during-refresh-and-reinstall")
+
+        window.contentView = NSHostingView(rootView: RemoteHostForm(model: model, device: device))
+        let open = String(localized: "CLI History…")
+        try await HistoryReplay.withHost(.rekeyed, manifest: model.manifest.get()) {
+            try await expectUI([open], press: String(localized: "Test Connection"))
+            for _ in 0..<100 {
+                if model.results[device.id]?.cli?.security?.fingerprint == "SHA256:second" { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            try require(model.results[device.id]?.cli?.security?.fingerprint == "SHA256:second")
+        }
+        let rotated = await store.history(for: target)
+        try require(rotated.items.isEmpty && rotated.pausedCount == 2 && rotated.migration != nil)
+        try require(model.visiblePackages.isEmpty)
+        try await expectUI([String(localized: "Edit Host")], press: open)
+        let empty = String(localized: "No observations yet")
+        try await expectUI([empty], excluding: ["Graff"], press: String(localized: "Move History…"))
+        try await expectUI(["SHA256:second"], press: String(localized: "Move History"), untilGone: "SHA256:second")
+        try await expectUI(["Graff", String(replacement.id.uuidString.prefix(8))], excluding: [empty])
+        let moved = await store.history(for: target)
+        try require(moved.pausedCount == 0 && moved.items.count == 2 && !moved.items.contains(where: \.confirmed))
+        print("CASE verified-key-migration")
+
+        let reset = String(localized: "Reset History…")
+        try await expectUI(["Graff"], press: reset)
+        let confirmation = String(localized: "Reset CLI history?")
+        try await expectUI([confirmation], press: String(localized: "Cancel"), untilGone: confirmation)
+        try await expectUI(["Graff"], excluding: [confirmation], press: reset)
+        let kept = await store.history(for: target)
+        try require(kept.items.count == 2)
+        try await expectUI([confirmation], press: String(localized: "Reset History"), untilGone: confirmation)
+        try await expectUI([empty], excluding: ["Graff"])
+        let cleared = await store.history(for: target)
+        try require(cleared.items.isEmpty && cleared.pausedCount == 0 && cleared.lastSuccess == nil)
+        let latest = try await refresh(.found)
+        try require(latest.items.count == 1)
+        try await expectUI(["Graff"], press: String(localized: "Done"), untilGone: reset)
+        try await expectUI([open], excluding: [reset], press: String(localized: "Remove Host…"))
+        let notice = String(localized: "The saved connection and its CLI history will be removed from this Mac.")
+        try await expectUI([notice], press: String(localized: "Remove Host"), untilGone: notice)
+        for _ in 0..<100 {
+            if model.devices.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let forgotten = await store.history(for: target)
+        try require(model.devices.isEmpty && model.visiblePackages.isEmpty && forgotten.items.isEmpty && forgotten.pausedCount == 0)
+        print("CASE reset-cancel-confirm-and-forget")
+
+        let domain = "local.duoupdater.acceptance.folders." + UUID().uuidString
+        guard let defaults = UserDefaults(suiteName: domain) else { throw Failure.state(#line) }
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let prefs = Preferences(defaults: defaults)
+        window.contentView = NSHostingView(rootView: FoldersSettingsPage(prefs: prefs, model: AppListModel(prefs: prefs))
+            .frame(width: 640, height: 640))
+        try await expectUI([String(localized: "Add Folder…")], press: open)
+        try await expectUI([empty, String(localized: "This Mac"), reset], excluding: [device.title, "Graff"])
+        try await expectUI([empty], press: String(localized: "Done"), untilGone: reset)
+        try await expectUI([open], excluding: [reset])
+        print("CASE folders-opens-local-history")
+    }
+
+    private static func expectUI(_ expected: [String], excluding forbidden: [String] = [],
+                                 press button: String? = nil, untilGone marker: String? = nil,
+                                 line: Int = #line) async throws {
+        func attribute(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(node, key as CFString, &value) == .success else { return nil }
+            return value
+        }
+        var values = [String]()
+        var target: AXUIElement?
+        func collect(_ node: AXUIElement) {
+            let text = [kAXValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute].compactMap {
+                attribute(node, $0) as? String
+            }
+            values.append(contentsOf: text)
+            if let button, text.contains(button), attribute(node, kAXRoleAttribute) as? String == kAXButtonRole,
+               attribute(node, kAXEnabledAttribute) as? Bool == true { target = node }
+            for child in attribute(node, kAXChildrenAttribute) as? [AXUIElement] ?? [] { collect(child) }
+        }
+        let end = Date().addingTimeInterval(10)
+        var closing: String?
+        repeat {
+            try await Task.sleep(for: .milliseconds(100))
+            values.removeAll()
+            target = nil
+            collect(AXUIElementCreateApplication(getpid()))
+            func contains(_ value: String) -> Bool { values.contains { $0.contains(value) } }
+            if let closing {
+                if !contains(closing) { return }
+                continue
+            }
+            guard expected.allSatisfy({ contains($0) }), !forbidden.contains(where: { contains($0) }) else { continue }
+            if button == nil { return }
+            guard let target else { continue }
+            if let marker, !contains(marker) { throw Failure.rendering(line) }
+            let status = AXUIElementPerformAction(target, kAXPressAction as CFString)
+            // A dismissed control can disappear before AX returns. Never
+            // replay a click. Observe both dismissal and the next UI state.
+            if let marker, [.success, .invalidUIElement, .cannotComplete].contains(status) {
+                closing = marker
+            } else if status == .success {
+                return
+            } else { throw Failure.rendering(line) }
+        } while Date() < end
+        throw Failure.rendering(line)
     }
 
     private static func rendered(_ window: NSWindow, including expected: Set<String>,

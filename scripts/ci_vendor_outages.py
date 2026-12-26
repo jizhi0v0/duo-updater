@@ -25,6 +25,13 @@ ENUM_DECL = re.compile(r"^(?:public\s+|internal\s+)?enum\s+([A-Za-z_][A-Za-z0-9_
 TRACKER = "jizhi0v0/duo-updater-nightly"
 
 
+def tracker_owner(report):
+    return (isinstance(report, dict)
+            and report.get("repository_url") == f"https://api.github.com/repos/{TRACKER}"
+            and isinstance(report.get("user"), dict)
+            and report["user"].get("login") == "jizhi0v0")
+
+
 def tracker_entries(entries):
     # Reports now live in a different number space. Only associate an open
     # maintainer report with an exact marker. Never reuse a product issue ID.
@@ -33,8 +40,8 @@ def tracker_entries(entries):
                                    "--paginate", "--slurp"], timeout=20)
     for page in json.loads(raw):
         for row in page:
-            if ("pull_request" in row or row.get("user", {}).get("login") != "jizhi0v0"
-                    or row.get("repository_url") != f"https://api.github.com/repos/{TRACKER}"):
+            if (not tracker_owner(row) or "pull_request" in row
+                    or not isinstance(row.get("body"), str) or type(row.get("number")) is not int):
                 continue
             marker = re.match(r"<!-- duo-verify-id: (vendor:[^\s]+) -->\r?\n", row.get("body") or "")
             if marker and marker[1] in entries:
@@ -46,8 +53,7 @@ def tracker_entries(entries):
 def issue(number):
     raw = subprocess.check_output(["gh", "api", f"repos/{TRACKER}/issues/{number}"], timeout=12)
     report = json.loads(raw)
-    if (report.get("repository_url") != f"https://api.github.com/repos/{TRACKER}"
-            or report.get("user", {}).get("login") != "jizhi0v0"):
+    if not tracker_owner(report):
         return None
     return report
 

@@ -35,6 +35,16 @@ class VendorOutages(unittest.TestCase):
                     self.assertEqual(result[self.key]["issueNumber"], 21)
                     self.assertEqual(self.entry["issueNumber"], 7)
 
+    def test_malformed_tracker_owner_does_not_discard_other_evidence(self):
+        valid = dict(self.report, number=21, user={"login": "jizhi0v0"},
+                     repository_url="https://api.github.com/repos/" + gate.TRACKER)
+        invalid = [None, [], dict(valid, user=None), dict(valid, user=[])]
+        with patch.object(subprocess, "check_output", return_value=json.dumps([invalid + [valid]])):
+            self.assertEqual(gate.tracker_entries({self.key: self.entry})[self.key]["issueNumber"], 21)
+        for bad in invalid:
+            with patch.object(subprocess, "check_output", return_value=json.dumps(bad)):
+                self.assertIsNone(gate.issue(21))
+
     def test_only_active_exact_issue(self):
         result = self.check([gate.RECIPES + "other.swift"])
         self.assertEqual(result["changedFamilies"], ["other"])

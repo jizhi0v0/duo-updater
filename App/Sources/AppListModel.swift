@@ -10785,10 +10785,24 @@ final class AppListModel {
         }
     }
 
+    /// Menu actions can outlive a rescan. Match the same copy, even if rows moved.
+    func ignoreAndHide(_ result: UpdateResult) {
+        guard let current = results.first(where: { $0.id == result.id }),
+              current.app.bundleID == result.app.bundleID,
+              interruptedInstall(for: current) == nil else { return }
+        let alreadyIgnored = prefs.isIgnored(current.app)
+        prefs.setIgnored(true, current.app, hide: true)
+        if !alreadyIgnored { ignoreChanged(current, nowIgnored: true) }
+    }
+
     /// Toggle whether this app is hidden from update checks entirely.
     func toggleIgnore(_ result: UpdateResult) {
         let nowIgnored = !prefs.isIgnored(result.app)
         prefs.setIgnored(nowIgnored, result.app)
+        ignoreChanged(result, nowIgnored: nowIgnored)
+    }
+
+    private func ignoreChanged(_ result: UpdateResult, nowIgnored: Bool) {
         syncDockBadge()
         if nowIgnored {
             // A "Relaunch to apply it" banner already sitting in Notification Center

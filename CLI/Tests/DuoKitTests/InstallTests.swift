@@ -1274,10 +1274,12 @@ import DuoUpdaterCore
         let current = InstallPreferenceKey.key(for: app())
         let legacy = InstallPreferenceKey.legacyKey(for: app())
         defaults.set([current, legacy], forKey: UpdateSettings.ignoredKeysKey)
+        defaults.set([current, "other"], forKey: UpdateSettings.hiddenIgnoredKeysKey)
         guard case .success = Visibility.apply(.unignore, to: result(hasUpdate: true), in: defaults) else {
             Issue.record("unignore should clear both entry forms"); return
         }
         #expect(defaults.stringArray(forKey: UpdateSettings.ignoredKeysKey)?.isEmpty == true)
+        #expect(defaults.stringArray(forKey: UpdateSettings.hiddenIgnoredKeysKey) == ["other"])
     }
 
     /// The state the legacy handling exists for: an app ignored before the move to

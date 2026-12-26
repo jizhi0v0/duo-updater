@@ -114,6 +114,10 @@ public enum Visibility {
             let removed = removedCurrent || removedLegacy
             guard removed else { return .failure("was not ignored") }
             defaults.set(Array(keys).sorted(), forKey: UpdateSettings.ignoredKeysKey)
+            if var hidden = defaults.stringArray(forKey: UpdateSettings.hiddenIgnoredKeysKey), hidden.contains(key) {
+                hidden.removeAll { $0 == key }
+                defaults.set(hidden, forKey: UpdateSettings.hiddenIgnoredKeysKey)
+            }
             return .success("no longer ignored")
 
         case .skip:

@@ -581,6 +581,11 @@ final class Preferences {
         didSet { defaults.set(Array(watchedAppKeys), forKey: Key.watchedAppKeys) }
     }
 
+    /// Path-specific subset of ignoredKeys omitted from browsing and search.
+    private var hiddenIgnoredKeys: Set<String> {
+        didSet { defaults.set(Array(hiddenIgnoredKeys), forKey: UpdateSettings.hiddenIgnoredKeysKey) }
+    }
+
     /// Apps the user has chosen to hide from update checks entirely, keyed by
     /// `key(for:)`.
     private(set) var ignoredKeys: Set<String> {
@@ -862,7 +867,10 @@ final class Preferences {
         self.brewFallbackKeys = brewFallback.allowedKeys
         self.brewFallbackBlockedKeys = brewFallback.blockedKeys
         self.watchedAppKeys = Set(defaults.stringArray(forKey: Key.watchedAppKeys) ?? [])
-        self.ignoredKeys = Set(defaults.stringArray(forKey: Key.ignoredKeys) ?? [])
+        let ignored = Set(defaults.stringArray(forKey: Key.ignoredKeys) ?? [])
+        self.ignoredKeys = ignored
+        self.hiddenIgnoredKeys = Set(defaults.stringArray(forKey: UpdateSettings.hiddenIgnoredKeysKey) ?? [])
+            .intersection(ignored)
         self.declinedElevationKeys = Set(defaults.stringArray(forKey: Key.declinedElevationKeys) ?? [])
         self.skippedVersions = defaults.dictionary(forKey: Key.skippedVersions) as? [String: String] ?? [:]
         self.lastCheckDate = defaults.object(forKey: Key.lastCheckDate) as? Date
@@ -975,7 +983,7 @@ final class Preferences {
     private func observeExternalWrites() {
         externalObserver = DefaultsKeyObserver(
             defaults: defaults,
-            keys: [Key.ignoredKeys, Key.skippedVersions, Key.declinedElevationKeys]
+            keys: [Key.ignoredKeys, UpdateSettings.hiddenIgnoredKeysKey, Key.skippedVersions, Key.declinedElevationKeys]
         ) { [weak self] in
             // Already hopped to the main actor by the observer.
             MainActor.assumeIsolated { self?.reloadVisibilityLists() }
@@ -997,6 +1005,9 @@ final class Preferences {
     /// write to that key (a whole-set `didSet`) deleted the CLI's entry outright.
     private func reloadVisibilityLists() {
         let freshIgnored = Set(defaults.stringArray(forKey: Key.ignoredKeys) ?? [])
+        let hidden = Set(defaults.stringArray(forKey: UpdateSettings.hiddenIgnoredKeysKey) ?? [])
+            .intersection(freshIgnored)
+        if hidden != hiddenIgnoredKeys { hiddenIgnoredKeys = hidden }
         if freshIgnored != ignoredKeys {
             let removed = ignoredKeys.subtracting(freshIgnored)
             ignoredKeys = freshIgnored
@@ -1095,12 +1106,21 @@ final class Preferences {
         VisibilityRules.deservesCheck(app, ignoredKeys: ignoredKeys)
     }
 
-    func setIgnored(_ ignored: Bool, _ app: InstalledApp) {
+    func isHidden(_ app: InstalledApp) -> Bool {
+        !hiddenIgnoredKeys.isEmpty && hiddenIgnoredKeys.contains(key(for: app))
+    }
+
+    func visibleApps(_ rows: [UpdateResult]) -> [UpdateResult] {
+        hiddenIgnoredKeys.isEmpty ? rows : rows.filter { !isHidden($0.app) }
+    }
+
+    func setIgnored(_ ignored: Bool, _ app: InstalledApp, hide: Bool = false) {
         if ignored {
             ignoredKeys.insert(key(for: app))
+            if hide { hiddenIgnoredKeys.insert(key(for: app)) }
         } else {
             // Drop both forms so unignoring clears any legacy (possibly shared) entry too.
-            ignoredKeys.remove(key(for: app))
+            removeIgnored(key: key(for: app))
             ignoredKeys.remove(legacyKey(for: app))
         }
     }
@@ -1122,6 +1142,7 @@ final class Preferences {
         brewPolicy.migrate(from: oldKey, to: newKey)
         store(brewPolicy)
         if ignoredKeys.remove(oldKey) != nil { ignoredKeys.insert(newKey) }
+        if hiddenIgnoredKeys.remove(oldKey) != nil { hiddenIgnoredKeys.insert(newKey) }
         if let skipped = skippedVersions.removeValue(forKey: oldKey) { skippedVersions[newKey] = skipped }
         if declinedElevationKeys.remove(oldKey) != nil { declinedElevationKeys.insert(newKey) }
         automaticUpdateChoices.migrate(from: oldKey, to: newKey)
@@ -1185,7 +1206,10 @@ final class Preferences {
 
     /// Key-based removals for the Settings list, where we only have the stored key
     /// (the app may not be in the current scan).
-    func removeIgnored(key: String) { ignoredKeys.remove(key) }
+    func removeIgnored(key: String) {
+        ignoredKeys.remove(key)
+        hiddenIgnoredKeys.remove(key)
+    }
     func clearSkip(key: String) { skippedVersions[key] = nil }
 
     // MARK: - Launch at login

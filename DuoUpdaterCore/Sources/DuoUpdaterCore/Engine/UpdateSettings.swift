@@ -391,6 +391,7 @@ public struct UpdateSettings: Sendable {
     /// would not read as empty, it would silently create a second, invisible
     /// ignore list while the app kept using the first.
     public static let ignoredKeysKey = "IgnoredApps"
+    public static let hiddenIgnoredKeysKey = "HiddenIgnoredApps"
     public static let skippedVersionsKey = "SkippedVersions"
     /// Where the declined administrator prompts live. Shared for the same reason
     /// as the two above: the CLI resolves this independently, and a drifted name

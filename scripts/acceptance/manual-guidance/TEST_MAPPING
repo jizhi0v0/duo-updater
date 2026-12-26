@@ -26,6 +26,7 @@
     "App/project.yml",
     "CLI/Sources/DuoKit/Install.swift",
     "CLI/Sources/DuoKit/Settings.swift",
+    "CLI/Sources/DuoKit/Visibility.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/UpdatePolicy.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/UpdateSettings.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/AutomaticUpdateFailurePolicy.swift",
@@ -35,6 +36,8 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift"
   ],
   "presubmit": [
+    "ignore-and-hide-en",
+    "ignore-and-hide-zh",
     "doubao-install-location",
     "doubao-quit-authority",
     "doubao-exchange-processes",

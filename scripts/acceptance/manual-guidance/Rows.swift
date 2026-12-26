@@ -864,6 +864,7 @@ func checkRows(_ language: Language, store: Bool) {
                     .oneSwitch("1.35.2", offer: "2.0", .migrate),
                 ], language: language, model: model)
             }
+            await check("ignore-and-hide-\(language.rawValue)") { try await checkIgnoreAndHide(language) }
             for surface in NestedSurface.allCases {
                 await check("nested-retry-\(surface.rawValue)-\(language.rawValue)") {
                     do {
@@ -1158,4 +1159,80 @@ private func checkStore(_ model: AppListModel, language: Language) async throws 
                 && text.contains(language == .en ? "manually" : "手动更新")
         }
     }
+}
+
+@MainActor
+private func checkIgnoreAndHide(_ language: Language) async throws {
+    let domain = "com.duoupdater.acceptance.ignore." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No ignore defaults") }
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let prefs = Preferences(defaults: defaults)
+    let model = AppListModel(prefs: prefs)
+    func row(_ folder: String, _ bundle: String = "example.fixture") -> UpdateResult {
+        let app = InstalledApp(name: "Fixture", bundleID: bundle, shortVersion: "1", buildVersion: "1",
+                               path: DuoStateDirectory.base.appendingPathComponent(folder + "/Fixture.app"),
+                               isMASApp: false, sparkleFeedURL: nil)
+        return UpdateResult(app: app, remote: nil, status: .upToDate)
+    }
+    let target = row("One"), other = row("Two")
+    let key = prefs.key(for: target.app)
+    model.supplyIgnoreRows([target, other])
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 520),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.ignoresMouseEvents = true
+    defer { window.close() }
+    window.contentView = NSHostingView(rootView: IgnoreAndHideButton(name: target.app.name) {
+        model.ignoreAndHide(target)
+    })
+    window.orderFrontRegardless()
+    func button(_ label: String) async throws -> ButtonInfo {
+        var hit: ButtonInfo?
+        try await waitFor("Missing action " + label) {
+            hit = ButtonInfo.current().buttons.first { $0.label == label }
+            return hit != nil
+        }
+        guard let hit else { throw Failure("No action") }
+        return hit
+    }
+    let hide = try await button(language == .en ? "Ignore and Hide Fixture" : "忽略并隐藏 Fixture")
+    model.supplyIgnoreRows([row("One", "example.replacement"), other])
+    try hide.press()
+    try require(prefs.ignoredKeys.isEmpty, "A replacement inherited the action")
+    model.supplyIgnoreRows([other, target])
+    try hide.press()
+    try await waitFor("Hide missed the original copy") { prefs.ignoredKeys == [key] }
+    let menu = MenuContentView(model: model)
+    let workbench = WorkbenchWindowView(model: model)
+    let reopened = Preferences(defaults: defaults)
+    try require(!reopened.deservesCheck(target.app) && reopened.isHidden(target.app)
+                && reopened.deservesCheck(other.app) && menu.observedApps(all: true) == [other.id]
+                && menu.observedApps(all: false) == [other.id]
+                && workbench.observedDetail(target.id) == nil && workbench.observedDetail(other.id) == other.id
+                && menu.observedApps(all: false, query: "Fixture") == [other.id]
+                && workbench.observedApps() == [other.id]
+                && workbench.observedApps(query: "Fixture") == [other.id], "Wrong hidden copy after refresh")
+    window.contentView = NSHostingView(rootView: IgnoredSettingsPage(prefs: prefs, model: model))
+    let restore = try await button(language == .en ? "Unignore" : "取消忽略")
+    try require(ButtonInfo.current().labels.contains("Fixture"), "Settings lost the hidden app name")
+    try restore.press()
+    try await waitFor("Settings did not restore tracking") {
+        prefs.deservesCheck(target.app) && !prefs.isHidden(target.app)
+            && menu.observedApps(all: true).contains(target.id) && workbench.observedApps().contains(target.id)
+    }
+    model.toggleIgnore(target)
+    try require(!prefs.deservesCheck(target.app) && menu.observedApps(all: true).contains(target.id)
+                && !workbench.observedApps().contains(target.id)
+                && workbench.observedApps(query: "Fixture").contains(target.id), "Ordinary ignore changed")
+    model.ignoreAndHide(target)
+    try require(!menu.observedApps(all: true).contains(target.id), "Could not hide an ordinary ignore")
+    let moved = row("Renamed")
+    prefs.migrateInstallPreferences(fromPath: target.id, toPath: moved.id)
+    try require(!prefs.isHidden(target.app) && prefs.isHidden(moved.app), "Hidden key did not migrate")
+    guard case .success = Visibility.apply(.unignore, to: moved, in: defaults),
+          case .success = Visibility.apply(.ignore, to: moved, in: defaults) else {
+        throw Failure("CLI could not change ignore mode")
+    }
+    let final = Preferences(defaults: defaults)
+    try require(final.isIgnored(moved.app) && !final.isHidden(moved.app), "CLI restored a stale hide")
 }

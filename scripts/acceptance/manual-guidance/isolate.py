@@ -263,3 +263,39 @@ replace(vendor, "let target = result.app.path", "let target = try ProbeOS.destin
 replace(install / "DiskSpaceGuard.swift", "let path = app.path", "let path = ProbeOS.physical(app.path)")
 replace(install / "NestedAppGuard.swift", "launchAgents: launchAgents(inBundle: path)",
         "launchAgents: launchAgents(inBundle: ProbeOS.physical(URL(fileURLWithPath: path)).path)")
+
+# Expose list outputs with initial view state, keeping production filtering intact.
+with (sources / "MenuContentView.swift").open("a") as stream:
+    stream.write("""
+extension MenuContentView {
+    func observedApps(all: Bool, query: String = "") -> [String] {
+        var view = self
+        view._showAll = State(initialValue: all)
+        view._searchText = State(initialValue: query)
+        return view.visible.apps.map { $0.id }
+    }
+}
+""")
+with (sources / "WorkbenchWindowView.swift").open("a") as stream:
+    stream.write("""
+extension WorkbenchWindowView {
+    func observedApps(query: String = "") -> [String] {
+        var view = self
+        view._searchText = State(initialValue: query)
+        return view.sidebarLists.filteredApps.map { $0.id }
+    }
+
+    func observedDetail(_ id: String) -> String? {
+        var view = self
+        view._detailSelection = State(initialValue: id)
+        return view.selected?.id
+    }
+}
+""")
+# Use the CLI preference writer without its inventory scan or console output.
+visibility = (kit / "Visibility.swift").read_text()
+(sources / "VisibilityCLI.swift").write_text(
+    visibility[:visibility.index("    public static func run(")]
+    + visibility[visibility.index("    enum Outcome"):visibility.index("    // MARK: - Output")]
+    + "}\n"
+)

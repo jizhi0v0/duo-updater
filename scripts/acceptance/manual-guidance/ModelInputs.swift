@@ -291,3 +291,10 @@ extension AppListModel {
         try require(await gate.availablePermits == 4, "Started prewarm leaked a permit")
     }
 }
+
+extension AppListModel {
+    func supplyIgnoreRows(_ rows: [UpdateResult]) {
+        results = rows
+        justUpdated = Set(rows.map { $0.id })
+    }
+}

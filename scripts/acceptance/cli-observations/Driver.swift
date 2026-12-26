@@ -473,6 +473,7 @@ private enum ObservationAcceptance {
 
     private static func fillName(_ name: String) async throws {
         guard let field = control(kAXTextFieldRole, title: String(localized: "File name")),
+              AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success,
               AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, name as CFString) == .success
         else { throw Failure.rendering(#line) }
     }

@@ -30,7 +30,7 @@ if source.count(launch) != 1:
 client.write_text(source.replace(launch, launch.replace('ChildProcess', 'LinuxTrace')))
 PY
 cp "$scenario/Command.swift" "$stage/CLI/Sources/DuoKit/ObservationCommand.swift"
-# Link the same CLI formatter into this acceptance app only.
+# Link the production command into this acceptance app only.
 python3 - "$app/project.yml" <<'PY'
 from pathlib import Path
 import sys

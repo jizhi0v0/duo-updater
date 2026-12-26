@@ -57,7 +57,7 @@ private enum ObservationAcceptance {
         let model = RemoteLinuxWorkbenchModel()
         try require(model.devices.isEmpty)
         let samples = try await ObservationSamples.run(model.manifest.get())
-        try ObservationCommand.verify(samples)
+        try await ObservationCommand.verify(model.manifest.get())
         try display(model, samples: samples)
     }
 
@@ -79,18 +79,20 @@ private enum ObservationAcceptance {
         let hard = String(localized: "Additional hard links")
         let links = String(localized: "Symbolic links")
         let warning = String(localized: "Check Incomplete")
+        let attention = String(localized: "Hosts needing attention: \(1)")
         let limit = String(localized: "The CLI scan reached its file or size limit.")
         let unavailable = String(localized: "The CLI folder is unavailable.")
         let summary = RemoteGroupWarnings(model: model, group: source.group)
         try require(model.visiblePackages.count == 2 && summary.currentReason() == nil)
-        try rendered(window, including: [hard, links, "Graff"], excluding: [limit, warning])
+        try rendered(window, including: [hard, links, 1.formatted(), 2.formatted(), "Graff"],
+                     excluding: [limit, warning, attention])
         print("CASE links-in-details")
 
         try model.accept(.success(samples.partial), source: source, round: 2)
         try require(model.visiblePackages.count == 2 && summary.currentReason() == limit)
-        try rendered(window, including: [hard, links, limit, warning])
+        try rendered(window, including: [hard, links, limit, warning, attention])
         try model.accept(.success(samples.complete), source: source, round: 3)
-        try rendered(window, including: [hard, links], excluding: [limit, warning])
+        try rendered(window, including: [hard, links], excluding: [limit, warning, attention])
         print("CASE partial-host-warning")
 
         try model.accept(.failure(samples.failure), source: source, round: 4)

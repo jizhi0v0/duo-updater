@@ -2,11 +2,12 @@ import Foundation
 
 /// Public fixture data produced from the exact signed app's archived ELF
 /// executables at build time. Neither Mac needs a live remote host.
-struct LinuxTrace: Decodable, Sendable {
+public struct LinuxTrace: Decodable, Sendable {
     let digest: String
     let capabilities: String
     let legacy: String
     let initial: String
+    let partial: String
     let links: String
     let replaced: String
     let denied: String
@@ -16,8 +17,22 @@ struct LinuxTrace: Decodable, Sendable {
         let trace: LinuxTrace
         let catalog: Data
         let legacy: Bool
+        var managed: String?
+        var partial = false
     }
     @TaskLocal private static var replay: Replay?
+
+    public static func withCommand(_ manifest: LinuxCLIManifest, legacy: Bool, partial: Bool,
+                                   run: @Sendable (RemoteLinuxClient, URL) async -> Int32) async throws -> Int32 {
+        let directory = manifest.directory
+        let trace = try JSONDecoder().decode(Self.self, from: Data(contentsOf: directory.appending(path: "fixture-aarch64.json")))
+        guard let build = manifest.builds.first(where: { $0.abi == "aarch64" }), build.sha256 == trace.digest
+        else { throw RemoteLinuxError.invalidResponse }
+        let catalog = try Data(contentsOf: directory.appending(path: "fingerprints-r4.json"))
+        let fixture = Replay(trace: trace, catalog: catalog, legacy: legacy, managed: build.sha256, partial: partial)
+        let client = RemoteLinuxClient(destination: try .init(host: "fixture.invalid"))
+        return await $replay.withValue(fixture) { await run(client, directory.appending(path: "manifest.json")) }
+    }
 
     /// Only the SSH launch in the exported test target is replaced. Bind the
     /// reply's echo to this query's fresh scan ID. Targeted traces below are
@@ -35,8 +50,12 @@ struct LinuxTrace: Decodable, Sendable {
             // No local overrides or live socket.
         } else if let index = args.firstIndex(of: "-E"), args.indices.contains(index + 1) {
             let log = URL(fileURLWithPath: args[index + 1])
-            guard command == "true", args.contains("fixture.invalid"), log.lastPathComponent == "log",
+            guard args.contains("fixture.invalid"), log.lastPathComponent == "log",
                   log.deletingLastPathComponent().lastPathComponent.hasPrefix("duo-ssh-") else { throw invalid }
+            if let digest = replay.managed {
+                guard command.contains(digest) else { throw invalid }
+                data = Data("Linux aarch64\0Linux aarch64 64 2-183\0Test\0\(digest)  -\n\0\0".utf8)
+            } else if command != "true" { throw invalid }
             let info = "debug1: Server host key: fixture SHA256:fixture\ndebug1: Authenticating to fixture as 'test'\n"
             try Data(info.utf8).write(to: log, options: .withoutOverwriting)
         } else if command.contains("capabilities --json") {
@@ -61,8 +80,9 @@ struct LinuxTrace: Decodable, Sendable {
                       let scan = info["scanID"] as? String, LinuxCLIManifest.isSHA256(scan),
                       let salt = info["scopeSalt"] as? String, LinuxCLIManifest.isSHA256(salt),
                       info["objects"] as? [String] == [], info["entries"] as? [String] == [] else { throw invalid }
-                let echo = String(format: "%064x", 1)
-                data = Data(replay.trace.initial.replacingOccurrences(of: echo, with: scan).utf8)
+                let echo = String(format: "%064x", replay.partial ? 11 : 1)
+                let wire = replay.partial ? replay.trace.partial : replay.trace.initial
+                data = Data(wire.replacingOccurrences(of: echo, with: scan).utf8)
             }
         }
         guard data.count <= outputLimits.stdout else { throw invalid }

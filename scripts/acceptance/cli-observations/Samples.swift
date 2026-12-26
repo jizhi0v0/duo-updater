@@ -112,7 +112,8 @@ public struct ObservationSamples: Sendable {
             ["objectToken": token(object), "entryToken": token(entry), "linkKind": kind,
              "observation": "matched", "artifactID": release.artifactID, "ignored": marker]
         }
-        let rows = [match(1, 3, "regular"), match(1, 4, "hardLink"), match(1, 5, "symlink"), match(2, 6, "regular")]
+        let rows = [match(1, 3, "regular"), match(1, 4, "hardLink"), match(1, 5, "symlink"),
+                    match(1, 7, "symlink"), match(2, 6, "regular")]
         let complete = try parse(rows)
         let partial = try parse(rows, reasons: ["hashLimit"])
         let text = String(decoding: complete.wireOutput!, as: UTF8.self)
@@ -121,7 +122,7 @@ public struct ObservationSamples: Sendable {
         try require(text.contains(release.artifactID) && !text.contains(release.sha256)
                     && !text.contains(request.scopeSalt) && !text.contains(marker))
         let counts = complete.packages.compactMap { complete.linkCounts(for: $0) }
-        try require(counts.map(\.hardLinks).sorted() == [0, 1] && counts.map(\.symlinks).sorted() == [0, 1])
+        try require(counts.map(\.hardLinks).sorted() == [0, 1] && counts.map(\.symlinks).sorted() == [0, 2])
         try require(complete.packages.allSatisfy { $0.candidateVersion == nil } && partial.packages.count == 2)
         print("CASE linked-entities-and-copies")
 

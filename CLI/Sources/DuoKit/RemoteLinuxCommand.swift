@@ -89,14 +89,14 @@ public enum RemoteLinuxCommand {
         }
     }
 
-    static func fingerprintLine(_ row: LinuxPackageRow, release: LinuxReleaseFingerprint, schema: Int) -> String {
+    private static func fingerprintLine(_ row: LinuxPackageRow, release: LinuxReleaseFingerprint, schema: Int) -> String {
         let copy = row.fingerprintCopyLabel.map { "  " + $0 } ?? ""
         let digest = schema == 3 ? "  SHA-256: \(release.sha256)" : ""
         return terminalText("\(row.name):\(row.architecture)  \(row.installedVersion)\(copy)"
                             + "  release: \(release.publisher)  installed by: unknown" + digest)
     }
 
-    static func coverageLines(_ coverage: LinuxScanCoverage) -> [String] {
+    private static func coverageLines(_ coverage: LinuxScanCoverage) -> [String] {
         var lines = ["Scan coverage: \(coverage.state.rawValue)."]
         if let message = coverage.explanation { lines.append(terminalText(message)) }
         return lines

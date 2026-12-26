@@ -61,6 +61,10 @@ other.chmod(0o500)
 capabilities = run("capabilities", "--json")
 legacy = run(*flags(3), data=catalog)
 initial = observe(1)
+outside = root / "private-outside"
+outside.symlink_to("/fixture/duo")
+partial = observe(11)
+outside.unlink()
 header, installed = map(json.loads, initial.splitlines())
 tracked = dict(priorRoot=header["coverage"]["rootToken"], objects=[installed["objectToken"]],
                entries=[installed["entryToken"]])
@@ -81,5 +85,5 @@ tool.chmod(0o111)
 denied = observe(4, **tracked)
 tool.unlink()
 missing = observe(5, **tracked)
-print(json.dumps(dict(digest=digest(binary), capabilities=capabilities, legacy=legacy, initial=initial,
+print(json.dumps(dict(digest=digest(binary), capabilities=capabilities, legacy=legacy, initial=initial, partial=partial,
                       links=links, replaced=replaced, denied=denied, missing=missing)))

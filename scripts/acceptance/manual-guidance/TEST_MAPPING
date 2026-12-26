@@ -2,6 +2,8 @@
   "paths": [
     "App/Resources/Localizable.xcstrings",
     "App/Sources/AppListModel.swift",
+    "App/Sources/AsyncSemaphore.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/ChangelogService.swift",
     "App/Sources/AutomaticUpdateReasonText.swift",
     "App/Sources/InstallProgressText.swift",
     "App/Sources/InstallTable.swift",
@@ -33,6 +35,9 @@
     "store-handoff-zh",
     "desktop-package-help",
     "source-section-refresh",
+    "changelog-queued-cancellation",
+    "changelog-started-load",
+    "changelog-cli-deadline",
     "manual-guidance-catalog",
     "manual-guidance-fallback",
     "manual-guidance-model-en",

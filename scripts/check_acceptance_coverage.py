@@ -77,7 +77,7 @@ class Tree:
         return {row.split("\t", 1)[1] for row in self.git("ls-tree", "-rz", self.sha).split("\0")
                 if row and row.split(" ", 2)[1] == "blob"}
 
-    def suites(self):
+    def suites(self, mappings):
         result = {}
         for file, oid in self.blobs.items():
             if file != SCAN + "TEST_MAPPING" and not re.fullmatch(ROOT + r"[^/]+/TEST_MAPPING", file):
@@ -86,7 +86,10 @@ class Tree:
             folder = SCAN if suite == "scan-folders" else ROOT + suite + "/"
             if not ID.fullmatch(suite) or file != folder + "TEST_MAPPING":
                 raise ValueError("Invalid suite directory: " + file)
-            data = json.loads(self.git("cat-file", "blob", oid), object_pairs_hook=unique)
+            key = (self.repo, oid)
+            if key not in mappings:
+                mappings[key] = self.git("cat-file", "blob", oid)
+            data = json.loads(mappings[key], object_pairs_hook=unique)
             if not isinstance(data, dict) or data.keys() != {"paths", "presubmit"}:
                 raise ValueError("Expected paths and presubmit in " + file)
             for key, values in data.items():
@@ -251,7 +254,10 @@ def plan(base, head, changed):
     if not shipped and not touched and not policy:
         return None
 
-    old, new = base.suites(), head.suites()
+    # Reuse immutable mapping bytes within this comparison only. Each tree
+    # still checks its own paths, file modes and required build scripts.
+    mappings = {}
+    old, new = base.suites(mappings), head.suites(mappings)
     for suite, previous in old.items():
         if suite not in new or any(not set(v).issubset(new[suite][k]) for k, v in previous.items()):
             raise ValueError("PR removes a required suite, path or scenario from " + suite)

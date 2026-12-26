@@ -172,3 +172,122 @@ extension AppListModel {
         supplyGuidanceResult(result, digest: true)
     }
 }
+
+@MainActor
+private enum PrewarmFixture {
+    static var requests: [String?] = []
+    static var held: HeldChangelog?
+
+    static func load(_ recipe: ChangelogRecipe, version: String?, feedPage: URL?) async -> Changelog? {
+        requests.append(RequestAttribution.appID)
+        guard let held else { return nil }
+        return await held.cache.load(for: held.url) {
+            held.started.yield(())
+            await held.release.wait()
+            return Task.isCancelled ? nil : held.notes
+        }
+    }
+}
+
+extension AppListModel {
+    private func changelogFixture() -> UpdateResult {
+        let id = "com.microsoft.VSCode"
+        let app = InstalledApp(name: "Fixture", bundleID: id, shortVersion: "1.99.0", buildVersion: nil,
+                               path: DuoStateDirectory.base.appendingPathComponent("Fixture.app"),
+                               isMASApp: false, sparkleFeedURL: nil)
+        return UpdateResult(app: app, remote: nil, status: .upToDate)
+    }
+
+    func checkChangelogCancellation() async throws {
+        let result = changelogFixture()
+        let app = result.app
+        let id = app.bundleID
+        guard let key = changelogKey(for: result) else { throw Failure("Missing changelog recipe") }
+        let gate = Self.prewarmNetworkGate
+        let slots = await gate.availablePermits
+        try require(slots == 4, "Unexpected initial prewarm capacity")
+        for _ in 0..<slots { await gate.wait() }
+        prewarmChangelogs(for: [result])
+        guard let old = changelogTasks[key] else {
+            for _ in 0..<slots { await gate.signal() }
+            throw Failure("No prewarm started")
+        }
+        while await gate.parkedWaiters == 0 {
+            guard changelogTasks[key] != nil else {
+                for _ in 0..<slots { await gate.signal() }
+                throw Failure("Prewarm did not reach the queue")
+            }
+            await Task.yield()
+        }
+        invalidateChangelog(forBundleID: id)
+        for _ in 0..<slots { await gate.signal() }
+        await old.value
+        try require(PrewarmFixture.requests.isEmpty && changelogState[key] == nil,
+                    "Cancelled work started a load or republished state")
+        prewarmChangelogs(for: [result])
+        guard let retry = changelogTasks[key] else { throw Failure("Missing retry") }
+        await retry.value
+        try require(PrewarmFixture.requests == [app.id], "Lost or misattributed retry")
+        guard case .failed = changelogState[key] else { throw Failure("Retry left the row loading") }
+        try require(await gate.availablePermits == slots, "Prewarm leaked a permit")
+        invalidateChangelog(forBundleID: id)
+    }
+}
+
+// Isolate cancellation of the model task from the separate, intentional
+// eviction of matching entries in ChangelogCache.shared on a bundle update.
+private struct HeldChangelog: Sendable {
+    let cache = ChangelogCache()
+    let url = URL(string: "fixture://changelog/started")!
+    let notes = Changelog(entries: [.init(version: "1.99.0", date: nil, items: ["Shared notes"])])
+    let started: AsyncStream<Void>.Continuation
+    let release = AsyncSemaphore(value: 0)
+}
+
+private extension ChangelogCache {
+    func readWhileHeld(_ url: URL, joined: AsyncStream<Void>.Continuation) async -> Changelog? {
+        // This actor cannot run the notification until load suspends on
+        // the in-flight task. A second fetch can never supply the notes.
+        Task { self.announceJoin(joined) }
+        return await load(for: url) { nil }
+    }
+
+    func announceJoin(_ joined: AsyncStream<Void>.Continuation) {
+        joined.finish()
+    }
+}
+
+extension AppListModel {
+    func checkStartedChangelog() async throws {
+        let result = changelogFixture()
+        guard let key = changelogKey(for: result) else { throw Failure("Missing changelog recipe") }
+        let (started, announce) = AsyncStream<Void>.makeStream()
+        let held = HeldChangelog(started: announce)
+        PrewarmFixture.held = held
+        let previous = PrewarmFixture.requests
+        defer {
+            PrewarmFixture.held = nil
+            PrewarmFixture.requests = previous
+        }
+        let gate = Self.prewarmNetworkGate
+        prewarmChangelogs(for: [result])
+        guard let old = changelogTasks[key] else { throw Failure("No prewarm to invalidate") }
+        Task { await old.value; announce.finish() }
+        var events = started.makeAsyncIterator()
+        guard await events.next() != nil else { throw Failure("Prewarm skipped the held load") }
+        let (joined, notify) = AsyncStream<Void>.makeStream()
+        let reader = Task { await held.cache.readWhileHeld(held.url, joined: notify) }
+        for await _ in joined {}
+        invalidateChangelog(forBundleID: result.app.bundleID)
+        let remaining = await gate.availablePermits
+        await held.release.signal()
+        let notes = await reader.value
+        await old.value
+        try require(old.isCancelled && remaining == 3, "Started prewarm was not cancelled while holding a permit")
+        try require(notes == held.notes && PrewarmFixture.requests == previous + [result.app.id],
+                    "Reader lost the shared load or prewarm ran more than once")
+        try require(changelogState[key] == nil && changelogTasks[key] == nil && !changelogRevalidated.contains(key),
+                    "Invalidated prewarm published stale notes")
+        try require(await gate.availablePermits == 4, "Started prewarm leaked a permit")
+    }
+}

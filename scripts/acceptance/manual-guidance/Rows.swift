@@ -770,6 +770,11 @@ func checkRows(_ language: Language, store: Bool) {
             }
         } else {
             if language == .en {
+                await check("changelog-queued-cancellation") { try await model.checkChangelogCancellation() }
+                await check("changelog-started-load") { try await model.checkStartedChangelog() }
+                await check("changelog-cli-deadline") {
+                    try require(await ChangelogService.checkDeadline(), "Changelog deadline or retry failed")
+                }
                 await check("source-section-refresh") { try await model.checkSourceSections() }
             }
             model.prefs.vendorInstallPolicy = .deferWhenRunning

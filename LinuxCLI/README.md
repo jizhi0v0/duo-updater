@@ -166,8 +166,8 @@ current writer, including explicit schema selection, against those fixtures.
 
 Starting with 0.6.0 the Linux x86_64 and AArch64 builds on the `ci` and
 `development` channels advertise `fingerprintIndexStdin: true` and a CLI
-directory source named `fingerprints`. It supports only explicit schema 3
-lists. Existing APT and DNF5 selection and operations stay unchanged.
+directory source named `fingerprints`. It supports explicit lists only.
+Existing APT and DNF5 selection and operations stay unchanged.
 
 The Mac client verifies the bundled index against its pinned SHA-256 and
 supplies the `current` slot, lowercase digest and exact bytes. The probe uses
@@ -187,7 +187,7 @@ or duplicate executable hash. The client must check the returned slot and
 revision. A failed request emits no inventory for the client to accept.
 The command has no check, cache or update operation.
 
-Only regular files with an execute bit directly under `$HOME/.local/bin`
+In schema 3 only regular files with an execute bit directly under `$HOME/.local/bin`
 are considered. The reader skips symlinks, nested files and extra hard links.
 Paths to the directory must be free of symlinks. The scan needs procfs, allows
 up to 4,096 directory entries and budgets 2 GiB for hashing candidates.
@@ -204,6 +204,42 @@ Each matched copy has an opaque `entryID`. Paths, filenames and unknown
 digests stay on the host. The release repository or download host in
 `publisher` names the reference bytes. Installation remains `unknown`.
 An exact byte match does not establish ownership or authorize execution.
+
+### File observations in 0.7.0
+
+For compatibility the source directory still advertises `list: [3]`. A probe
+with `fingerprintObservations: [4]` also accepts an explicit schema 4 list
+with `--index-stdin current`. The first LF-terminated JSON line on SSH stdin
+contains a random `scanID`, a separate random `scopeSalt`, arrays of prior
+`objects` and `entries`, and optionally `priorRoot`. Each value is 32 bytes
+encoded as lowercase hex. The same public index immediately follows. Only
+the public index bytes enter the catalog digest. No client identity is
+accepted from the server.
+
+The NDJSON header binds the scan to the public catalog digest and revision.
+It reports coverage of the direct children of `$HOME/.local/bin`, with a
+salted root token, state and reasons. Missing or inaccessible roots and
+unstable listings cannot prove absence. If the root identity changes, the
+new listing can supply positive matches only. A partial scan can retain
+independently verified matches. Only a complete response explicitly
+accounting for the requested objects and entries can confirm absence.
+Schema 3 never supplies such evidence.
+
+Rows describe entries, so several rows can name one object. The first
+direct name is marked regular, other direct names are hard links. This
+ordering says nothing about creation time. A launcher follows at most
+eight symlinks, resolving each hop within the pinned direct listing.
+Escapes, loops and unusable targets limit coverage. The probe checks each
+distinct executable twice under one 2 GiB budget, prefiltering by size
+and ELF architecture except for targeted checks. It never executes files.
+
+An exact match carries a public artifact ID. The Mac resolves the release
+against its own verified catalog. Unrecognized executables contribute only
+to an aggregate count unless explicitly targeted. File paths, names,
+device and inode numbers and executable digests stay off the schema 4
+wire. The probe saves no state. Standalone queries use a fresh salt.
+See [the integration cases](tests/observations.py) for exact token
+encodings and examples of links, replacements and changes in coverage.
 
 ## Query a Linux device from macOS
 

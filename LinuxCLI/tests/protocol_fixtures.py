@@ -93,6 +93,7 @@ def collect(binary, scratch, legacy):
         output["../v2/capabilities.json"] = json.dumps(handshake, separators=(",", ":"), sort_keys=True) + "\n"
         del handshake["directory"]
         del handshake["fingerprintIndexStdin"]
+        del handshake["fingerprintObservations"]
         output["capabilities.json"] = json.dumps(handshake, separators=(",", ":"), sort_keys=True) + "\n"
         unsupported = execute(full, "list", "--json", "--schema", "2")
         assert unsupported.returncode == 2 and not unsupported.stdout

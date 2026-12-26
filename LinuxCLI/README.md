@@ -320,7 +320,7 @@ that scope. A failed mark query fails the read. Standalone `duo list` and
 to reproduce the workbench scope. The APT info button shows manager paths
 after a successful manual refresh when available.
 
-### Local release inventory
+### Bundled release inventory
 
 On supported hosts a manual refresh also lists exact matches under the SSH
 account's `~/.local/bin`. The **CLI** group shows the release name, version,
@@ -334,15 +334,16 @@ Saving a host, checking a connection, syncing a build or running a scheduled
 package check never asks Linux for a fingerprint list. The default Mac CLI
 selection continues to use package managers.
 
-The Mac sends the complete Linux index over SSH on each inventory request.
+The bundled catalog is the default. The Mac sends the complete Linux
+index over SSH on each inventory request.
 The Mac CLI and the Linux probe never fetch a catalog. The app's optional
 [signed catalog](../scripts/cli-catalog/README.md) is off by default.
 This development branch has no configured distribution URL. The rehearsal
 file is packaged only in the acceptance fixture.
 
 For the bundled fallback, keep `fingerprints-r4.json` beside the manifest
-when using `--manifest`. With
-`--existing`, the Mac CLI looks for the matching index in DuoUpdater.app
+when using `--manifest`. With `--existing`, the Mac CLI looks for the
+matching index in DuoUpdater.app
 under `/Applications`, then `~/Applications`. If neither copy has a matching
 index, use `--manifest` as shown above. When no trusted index is available,
 the fingerprint inventory fails independently of package manager queries.

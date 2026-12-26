@@ -43,7 +43,7 @@ struct MenuContentView: View {
     @State private var scrollTarget: String?
     /// Popover filter text. When non-empty it overrides the pending/Show-all split
     /// and searches across visible apps, so an up-to-date app is still findable.
-    @State private var searchText = ""
+    private var searchText: String { model.appSearchText }
     /// Measured height of the visible update list, so the popover hugs its content
     /// exactly (capped at 380) instead of overshooting with a per-row estimate.
     @State private var listContentHeight: CGFloat = 0
@@ -97,7 +97,15 @@ struct MenuContentView: View {
     /// Whether the user is actively filtering — drives the search-across-all
     /// behavior and the "no matches" empty state.
     private var isSearching: Bool {
-        !SearchMatch.trimmed(searchText).isEmpty
+        !SearchMatch.trimmed(searchText).isEmpty || !model.appFilters.isEmpty
+    }
+
+    private var filterCandidates: [UpdateResult] {
+        let rows = model.interruptedStandIns + model.prefs.visibleApps(model.results)
+        if SearchMatch.trimmed(searchText).isEmpty {
+            return model.prefs.ignoredKeys.isEmpty ? rows : rows.filter { !model.prefs.isIgnored($0.app) }
+        }
+        return SearchMatch.rankedApps(searchText, in: rows, name: \.app.name, bundleID: \.app.bundleID).apps
     }
 
     private var visible: SearchMatch.AppMatches<UpdateResult> {
@@ -108,7 +116,8 @@ struct MenuContentView: View {
         // While searching, look across every app (not just pending ones): typing a
         // name should find an up-to-date app too, not come back empty.
         if isSearching {
-            return SearchMatch.rankedApps(searchText, in: standIns + apps,
+            if SearchMatch.trimmed(searchText).isEmpty { return .init(apps: model.matchingApps(filterCandidates)) }
+            return SearchMatch.rankedApps(searchText, in: model.matchingApps(standIns + apps),
                                           name: \.app.name, bundleID: \.app.bundleID)
         }
         return .init(apps: standIns + (showAll ? apps
@@ -162,11 +171,18 @@ struct MenuContentView: View {
             // nothing below it moves (2026-10-24: hidden on the page, every row
             // shifted by its height).
             if showsSearchField {
-                AppSearchField(
-                    text: toolsPageOpen ? $toolsSearchText : $searchText,
-                    prompt: toolsPageOpen ? String(localized: "Search tools") : String(localized: "Search apps"))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                let candidates = filterCandidates
+                HStack(spacing: 6) {
+                    AppSearchField(
+                        text: toolsPageOpen ? $toolsSearchText : $model.appSearchText,
+                        prompt: toolsPageOpen ? String(localized: "Search tools") : String(localized: "Search apps"))
+                    if !toolsPageOpen { AppFilterButton(model: model, candidates: candidates) }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                if !toolsPageOpen {
+                    AppFilterStrip(model: model, candidates: candidates, offerShortcut: !showCheckFailureBanner && !showRateLimitBanner)
+                }
             }
             // The tool groups' page stands in the list's place, at its own
             // height (`setToolsPage`).
@@ -434,9 +450,8 @@ struct MenuContentView: View {
         return min(Self.maxListHeight, listContentHeight == 0 ? 54 : listContentHeight)
     }
 
-    /// Only worth showing once the list is long enough to be hard to scan;
-    /// stays put while a query is active even if it filters down to a few.
-    private var showsSearchField: Bool { model.results.count > 8 || isSearching }
+    /// Filters also reach rows outside the pending list, even on small installations.
+    private var showsSearchField: Bool { !model.results.isEmpty || isSearching || toolsPageOpen }
 
     /// Shortest a row can possibly be: the 30pt icon plus its 7pt vertical padding.
     /// A row with an install error or a note is taller, which only makes the list
@@ -637,8 +652,7 @@ struct MenuContentView: View {
     /// re-checks just those rows rather than everything.
     ///
     /// It also names them (#1622: a count alone left the reader to find the app
-    /// by scrolling), and clicking the text shows them: "Show all" on, since
-    /// that is the only list `.error` rows are in, and scrolled to the first.
+    /// by scrolling). Clicking the text opens the failed-check filter.
     private var checkFailureBanner: some View {
         HStack(alignment: .center, spacing: 8) {
             Button(action: showFailedRows) {
@@ -699,12 +713,12 @@ struct MenuContentView: View {
     }
 
     /// The banner's click: everything that would keep the failed rows off the
-    /// list goes (the tool groups' page, a search, "Show all" off), then the
+    /// list goes (the tool groups' page, a search, other filters), then the
     /// list scrolls to the first of them (`rowList`).
     private func showFailedRows() {
         if toolsPageOpen { setToolsPage(false) }
-        searchText = ""
-        showAll = true
+        model.appSearchText = ""
+        model.appFilters = [.status(.failed)]
         scrollTarget = model.failedCheckResults.first?.id
     }
 
@@ -1053,7 +1067,8 @@ struct MenuContentView: View {
 
     private var footer: some View {
         HStack {
-            Toggle("Show all", isOn: $showAll)
+            Toggle("Show all", isOn: isSearching ? .constant(true) : $showAll)
+                .disabled(isSearching)
                 .toggleStyle(PopoverCheckboxStyle())
                 .font(.caption)
             // Same choice as the workbench's toolbar, persisted there and here.

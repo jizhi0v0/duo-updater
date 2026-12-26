@@ -48,6 +48,8 @@ struct ChangelogCacheKey: Hashable {
 @MainActor
 @Observable
 final class AppListModel {
+    var appSearchText = ""
+    var appFilters: Set<AppFacet> = []
     private(set) var results: [UpdateResult] = [] {
         // Drop (or, for `pathFacts`, re-observe) the derived memos whenever the
         // list itself is replaced. This is the *only* thing that invalidates them,
@@ -12556,7 +12558,9 @@ final class AppListModel {
     /// exists to rule out for every non-quiet state. See `CheckFailureRules`.
     var failedCheckResults: [UpdateResult] {
         results.filter {
-            guard case .error = $0.status else { return false }
+            // Ignoring a failed row leaves its last answer in memory until
+            // refresh. Neither Retry nor the banner's target list includes it.
+            guard case .error = $0.status, !prefs.isIgnored($0.app) else { return false }
             return !CheckFailureRules.isChronic(
                 consecutiveFailures: consecutiveCheckFailures[$0.id] ?? 0)
         }

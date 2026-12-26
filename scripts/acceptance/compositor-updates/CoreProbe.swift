@@ -1,3 +1,4 @@
+import Synchronization
 import Foundation
 
 public enum CompositorCoreProbe {
@@ -35,44 +36,108 @@ public enum CompositorCoreProbe {
         }
     }
 
-    private static func checkBaiduRedirects() throws {
+    // The server supplies a final HEAD response and byte ranges. Everything
+    // else, including the nested path, ZIP reader and update verdict, is real.
+    private final class BaiduServer: URLProtocol, @unchecked Sendable {
+        static let archive = Mutex(Data())
+        static let endpoint = "https://srf.baidu.com/?c=j&e=pkg&path=/imeres/imeres/ime-res/guanwang/dl/online/BaiduIMInstaller.zip"
+        static let artifact = URL(string: "https://imeresvrf.baidu.com/imeres/imeres/ime-res/guanwang/dl/online/BaiduIMInstaller.zip")!
+
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+
+        override func startLoading() {
+            let data = Self.archive.withLock { $0 }
+            var headers = ["Content-Length": String(data.count)]
+            if request.httpMethod == "HEAD", request.url?.absoluteString == Self.endpoint {
+                reply(200, headers, Data())
+                return
+            }
+            guard request.url == Self.artifact, let range = request.value(forHTTPHeaderField: "Range"),
+                  range.hasPrefix("bytes=") else {
+                reply(400, [:], Data())
+                return
+            }
+            let parts = range.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
+            guard parts.count == 2, let end = Int(parts[1]) else { reply(416, [:], Data()); return }
+            let lower = parts[0].isEmpty ? max(0, data.count - end) : (Int(parts[0]) ?? -1)
+            let upper = parts[0].isEmpty ? data.count - 1 : min(end, data.count - 1)
+            guard lower >= 0, lower <= upper else { reply(416, [:], Data()); return }
+            let bytes = data.subdata(in: lower..<(upper + 1))
+            headers["Content-Length"] = String(bytes.count)
+            headers["Content-Range"] = "bytes \(lower)-\(upper)/\(data.count)"
+            reply(206, headers, bytes)
+        }
+
+        private func reply(_ status: Int, _ headers: [String: String], _ bytes: Data) {
+            let response = HTTPURLResponse(url: Self.artifact, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: bytes)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    public static func checkBaiduArchive() async throws {
         let id = "com.baidu.inputmethod.BaiduIM"
         guard let recipe = VendorProbeRegistry.recipes.first(where: { $0.bundleID == id && $0.channel == .stable }),
-              case .redirectFilename = recipe.mode, !recipe.followRedirects, recipe.install == nil else {
+              case .redirectArchiveInfoPlist = recipe.mode, recipe.followRedirects, recipe.install == nil else {
             throw ProbeFailure(description: "Missing Baidu input method detection-only redirect")
         }
-        let signed = "https://imeresvrf.baidu.com/mac/baiduinput_mac_v6.0.3.66_1000e.dmg?auth_key=123-0-0-abc"
-        let legacy = "https://imeres.baidu.com/mac/baiduinput_mac_v6.0.3.66_1000e.dmg"
-        for location in [signed, legacy] {
-            guard let build = VendorProbeRecipe.extractVersion(from: location, pattern: recipe.versionPattern) else {
-                throw ProbeFailure(description: "Missing Baidu input method build")
-            }
-            let remote = VendorProbeSource.makeRemoteVersion(
-                recipe: recipe, version: build, install: recipe.install, plan: nil, resolvedDownload: URL(string: location))
-            try expect(remote.requiresManualInstaller && remote.downloadURL?.absoluteString == "https://srf.baidu.com/input/mac.html",
-                       "Expected the public Baidu download page")
-            func installed(_ build: String) -> InstalledApp {
-                InstalledApp(name: "BaiduIM", bundleID: id, shortVersion: "6.0", buildVersion: build,
-                             path: URL(fileURLWithPath: "/Library/Input Methods/BaiduIM.app"),
-                             isMASApp: false, sparkleFeedURL: nil)
-            }
-            try expect(UpdateChecker.evaluate(installed: installed("6.0.3.65"), remote: remote)
-                       == .updateAvailable(latest: "6.0.3.66"), "Missing Baidu build update")
-            try expect(UpdateChecker.evaluate(installed: installed("6.0.3.66"), remote: remote)
-                       == .upToDate, "Spurious Baidu build update")
-        }
-        for decoy in [signed.replacingOccurrences(of: "imeresvrf.", with: "other."),
-                      signed.replacingOccurrences(of: "/mac/", with: "/win/"),
-                      signed.replacingOccurrences(of: "6.0.3.66", with: "6.0.3"),
-                      signed + "&version=9.9.9.9"] {
+        for decoy in ["baiduinput_mac_v6.0.3.66_1000e.dmg", "OtherBaiduIMInstaller.zip", "BaiduIMInstaller.zip.dmg"] {
             try expect(VendorProbeRecipe.extractVersion(from: decoy, pattern: recipe.versionPattern) == nil,
                        "Unexpected Baidu redirect accepted")
         }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [BaiduServer.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let source = VendorProbeSource(session: session)
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let contents = root.appendingPathComponent("BaiduIMInstaller.app/Contents/Resources/BaiduIM.app/Contents")
+        try files.createDirectory(at: contents, withIntermediateDirectories: true)
+        do {
+            for identity in [id, id + ".installer"] {
+                let info = ["CFBundleIdentifier": identity, "CFBundleShortVersionString": "6.2", "CFBundleVersion": "6.2.1.9"]
+                let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                try plist.write(to: contents.appendingPathComponent("Info.plist"))
+                let name = identity + ".zip"
+                let made = try await ChildProcess.run("/usr/bin/zip", ["-qr", name, "BaiduIMInstaller.app"],
+                                                      workingDirectory: root, onCancel: .runToCompletion)
+                try expect(made.succeeded, "Could not prepare Baidu ZIP")
+                let zip = try Data(contentsOf: root.appendingPathComponent(name))
+                BaiduServer.archive.withLock { $0 = zip }
+                let outcome = await source.probeOutcome(recipe)
+                if identity != id {
+                    try expect(outcome.remote == nil && outcome.failure?.kind == "archiveExtractionFailed",
+                               "Wrong Baidu bundle accepted")
+                    continue
+                }
+                guard let remote = outcome.remote else { throw ProbeFailure(description: "Missing Baidu IME build") }
+                try expect(remote.shortVersion == "6.2" && remote.version == "6.2.1.9" &&
+                           remote.requiresManualInstaller && remote.vendorInstallerKind == nil &&
+                           remote.downloadURL?.absoluteString == "https://srf.baidu.com/input/mac.html",
+                           "Expected the nested Baidu build and manual download page")
+                for (short, build, newer) in [("5.7", "5.7.0.16", true), ("6.0", "6.0.3.66", true),
+                                             ("6.2", "6.2.1.8", true), ("6.2", "6.2.1.9", false), ("6.2", "6.2.1.10", false)] {
+                    let app = InstalledApp(name: "BaiduIM", bundleID: id, shortVersion: short, buildVersion: build,
+                                           path: URL(fileURLWithPath: "/Library/Input Methods/BaiduIM.app"),
+                                           isMASApp: false, sparkleFeedURL: nil)
+                    try expect(UpdateChecker.evaluate(installed: app, remote: remote)
+                               == (newer ? .updateAvailable(latest: "6.2") : .upToDate), "Wrong Baidu build order")
+                }
+            }
+        } catch {
+            try files.removeItem(at: root)
+            throw error
+        }
+        try files.removeItem(at: root)
         print("CASE baidu-ime-redirects")
+        print("CASE baidu-ime-nested-build")
     }
 
     public static func run() throws {
-        try checkBaiduRedirects()
 
         let bundleID = "com.wonderassembly.compositor"
         let expectedSource = "https://api.github.com/repos/robbietilton/compositor/releases?per_page=40"

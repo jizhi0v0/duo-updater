@@ -5,7 +5,7 @@ import Testing
 /// `.redirectArchiveInfoPlist` end to end, offline: a zip built here with
 /// `/usr/bin/zip`, served by an in-process `URLProtocol` that honours (or, on
 /// request, ignores) `Range`, read by the real `RemoteZipEntry` through the real
-/// `VendorProbeSource`. The recipe and app are invented; nothing on the network or
+/// `VendorProbeSource`. The archives and installed copies are synthetic; nothing on the network or
 /// the host is asked.
 ///
 /// Each test names the mutation it exists to catch.
@@ -148,13 +148,13 @@ struct VendorProbeArchiveInfoPlistTests {
     /// that reading the archive whole would show in the served byte count, and a
     /// central directory longer than the first directory chunk.
     private static func archive(
-        _ plist: [String: String], stored: Bool = false
+        _ plist: [String: String], stored: Bool = false, contentsPath: String = "ZZStub.app/Contents"
     ) async throws -> (zip: Data, plist: Data) {
         let fm = FileManager.default
         let dir = fm.temporaryDirectory
             .appendingPathComponent("ZZFixture-archiveprobe-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: dir) }
-        let contents = dir.appendingPathComponent("ZZStub.app/Contents", isDirectory: true)
+        let contents = dir.appendingPathComponent(contentsPath, isDirectory: true)
         let resources = contents.appendingPathComponent("Resources", isDirectory: true)
         try fm.createDirectory(at: resources, withIntermediateDirectories: true)
         let plistData = try PropertyListSerialization.data(
@@ -171,7 +171,7 @@ struct VendorProbeArchiveInfoPlistTests {
                 "a-resource-with-a-long-enough-name-to-fill-the-directory-\(index).bin"))
         }
         let made = try await ChildProcess.run(
-            "/usr/bin/zip", ["-q", "-r", "-X"] + (stored ? ["-0"] : []) + ["stub.zip", "ZZStub.app"],
+            "/usr/bin/zip", ["-q", "-r", "-X"] + (stored ? ["-0"] : []) + ["stub.zip", String(contentsPath.prefix { $0 != "/" })],
             workingDirectory: dir, onCancel: .runToCompletion)
         #expect(made.succeeded)
         return (try Data(contentsOf: dir.appendingPathComponent("stub.zip")), plistData)
@@ -204,6 +204,39 @@ struct VendorProbeArchiveInfoPlistTests {
     }
 
     // MARK: - Through the probe
+
+    @Test func baiduReadsTheNestedInputMethodAndKeepsTheManualRoute() async throws {
+        let recipe = try #require(com_baidu_inputmethod_BaiduIM.set.probes.first)
+        let url = try #require(URL(string: "https://fixtures.invalid/BaiduIMInstaller.zip"))
+        let source = VendorProbeSource(session: ArchiveServer.session())
+        for id in ["com.baidu.inputmethod.BaiduIM", "com.baidu.inputmethod.BaiduIM.installer"] {
+            let (zip, _) = try await Self.archive([
+                "CFBundleIdentifier": id, "CFBundleShortVersionString": "6.2", "CFBundleVersion": "6.2.1.9",
+            ], contentsPath: "BaiduIMInstaller.app/Contents/Resources/BaiduIM.app/Contents")
+            ArchiveServer.serve(zip)
+            let outcome = await source.probeOutcome(recipe.with(url: url))
+            #expect(!ArchiveServer.gets.isEmpty && ArchiveServer.gets.allSatisfy { $0.range != nil })
+            if id != recipe.bundleID {
+                #expect(outcome.remote == nil)
+                #expect(outcome.failure?.kind == "archiveExtractionFailed")
+                continue
+            }
+            let remote = try #require(outcome.remote)
+            #expect(remote.shortVersion == "6.2")
+            #expect(remote.version == "6.2.1.9")
+            #expect(remote.requiresManualInstaller)
+            #expect(remote.vendorInstallerKind == nil)
+            #expect(remote.downloadURL?.absoluteString == "https://srf.baidu.com/input/mac.html")
+            for build in ["5.7.0.16", "6.0.3.66", "6.2.1.8", "6.2.1.9", "6.2.1.10"] {
+                let app = InstalledApp(name: "BaiduIM", bundleID: id,
+                                       shortVersion: build.split(separator: ".").prefix(2).joined(separator: "."),
+                                       buildVersion: build, path: URL(fileURLWithPath: "/Library/Input Methods/BaiduIM.app"),
+                                       isMASApp: false, sparkleFeedURL: nil)
+                let status = UpdateChecker.evaluate(installed: app, remote: remote)
+                #expect(status == (["6.2.1.9", "6.2.1.10"].contains(build) ? .upToDate : .updateAvailable(latest: "6.2")))
+            }
+        }
+    }
 
     /// Mutation: drop `bundle:` from `makeRemoteVersion` → the remote is the
     /// filename's `7.50.1` and the copy already on build 2356 reads out of date.

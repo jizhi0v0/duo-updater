@@ -12,18 +12,19 @@ probes[0].hostRequirement = nil
 probes[0].installedVersionPattern = nil
 probes[0].buildLineage = nil
 probes[0].headBuildPattern = nil
-probes[0].url = URL("https://srf.baidu.com/?c=j&e=d&platform=mac")
+probes[0].url = URL("https://srf.baidu.com/?c=j&e=pkg&path=/imeres/imeres/ime-res/guanwang/dl/online/BaiduIMInstaller.zip")
 probes[0].identities = Array(count: 0)
 probes[0].track = nil
-probes[0].mode = .redirectFilename
-probes[0].versionPattern = "\\Ahttps://imeres(?:vrf)?\\.baidu\\.com/mac/baiduinput_mac_v([0-9]+(?:\\.[0-9]+){3})_[A-Za-z0-9]+\\.dmg(?:\\?auth_key=[A-Za-z0-9-]+)?\\z"
+probes[0].mode = .redirectArchiveInfoPlist(entry:)
+probes[0].mode.entry = "BaiduIMInstaller.app/Contents/Resources/BaiduIM.app/Contents/Info.plist"
+probes[0].versionPattern = "\\ABaiduIMInstaller\\.zip\\z"
 probes[0].transientBodyPattern = nil
 probes[0].trackClosedPattern = nil
 probes[0].downloadURL? = URL("https://srf.baidu.com/input/mac.html")
 probes[0].changelogURL = nil
 probes[0].selectHighest = false
 probes[0].selectsHighestPublishedBuild = false
-probes[0].versionIsBuild = true
+probes[0].versionIsBuild = false
 probes[0].buildNamespace = .bundle
 probes[0].displayVersionPattern = nil
 probes[0].publishedAtPattern = nil
@@ -32,7 +33,7 @@ probes[0].maximumSystemVersionPattern = nil
 probes[0].entryStartPattern = nil
 probes[0].install = nil
 probes[0].requestBody = nil
-probes[0].followRedirects = false
+probes[0].followRedirects = true
 probes[0].requestHeaders = Dictionary(count: 0)
 
 changelogs = Array(count: 0)

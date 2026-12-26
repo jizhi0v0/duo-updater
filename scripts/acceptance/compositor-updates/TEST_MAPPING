@@ -33,6 +33,7 @@
     "compositor-changelog-rejects-prerelease",
     "compositor-sparkle-monitors",
     "baidu-ime-redirects",
+    "baidu-ime-nested-build",
     "codebuddy-renamed-zip",
     "codebuddy-legacy-and-decoys",
     "gitkraken-stable-query",

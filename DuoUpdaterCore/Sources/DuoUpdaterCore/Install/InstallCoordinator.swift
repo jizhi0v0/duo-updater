@@ -181,6 +181,8 @@ public actor InstallCoordinator {
         handoff: Bool = InputMethodHandoff.enabled,
         beforeExchange: Bool = InputMethodHandoff.request?.mayQuit == false
     ) -> (any LocalizedError)? {
+        if let method = InputMethodHandoff.Method(result.app), UpdatePolicy.isInputMethod(result.app.path),
+           let refusal = InputMethodDataBackup.pendingRestoreRefusal(method) { return refusal }
         let running = processes?() ?? NestedAppGuard.liveProcesses(includeUninspectable: handoff)
         if io_github_keithxc_DeskPort.requiresQuit(result, processes: running) {
             return AppMustQuitBeforeUpdate(appName: result.app.name)

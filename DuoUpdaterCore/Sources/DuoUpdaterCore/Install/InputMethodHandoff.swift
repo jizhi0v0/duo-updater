@@ -4,12 +4,16 @@ import Foundation
 /// Process policy for the GUI's opt-in handoff. A matching vendor archive is
 /// still verified by VendorInstaller before the host may request any quit.
 public enum InputMethodHandoff {
-    enum Method: String {
+    enum Method: String, CaseIterable {
         case doubao = "DoubaoIme"
         case weType = "WeType"
 
         init?(_ app: InstalledApp) {
-            switch app.bundleID {
+            self.init(bundleID: app.bundleID)
+        }
+
+        init?(bundleID: String?) {
+            switch bundleID {
             case AppScanner.doubaoImeBundleID: self = .doubao
             case "com.tencent.inputmethod.wetype": self = .weType
             default: return nil
@@ -44,8 +48,12 @@ public enum InputMethodHandoff {
               result.app.buildVersion != nil, let remote = result.remote, remote.sourceName == "Vendor",
               remote.vendorInstallerKind == .zip, remote.installTrust == .developerID,
               remote.nestedArchivePath == method.archive else { return false }
+        return supportsHandoff(result.app, method: method)
+    }
+
+    static func supportsHandoff(_ app: InstalledApp, method: Method) -> Bool {
         let location = "/Library/Input Methods/\(method.rawValue).app"
-        return result.app.path.path == location && NestedAppGuard.resolvedPath(location) == location
+        return app.path.path == location && NestedAppGuard.resolvedPath(location) == location
     }
 
     /// A vendor update can land during our download. Recheck the scanner's
@@ -66,7 +74,12 @@ public enum InputMethodHandoff {
         for result: UpdateResult, processes: [NestedAppGuard.RunningProcess], beforeExchange: Bool
     ) -> (any LocalizedError)? {
         guard supports(result) else { return nil }
-        let app = result.app
+        return refusal(for: result.app, processes: processes, beforeExchange: beforeExchange)
+    }
+
+    static func refusal(
+        for app: InstalledApp, processes: [NestedAppGuard.RunningProcess], beforeExchange: Bool
+    ) -> (any LocalizedError)? {
         if let error = processRefusal(for: app, processes: processes, beforeExchange: beforeExchange) {
             return error
         }
@@ -105,10 +118,17 @@ public enum InputMethodHandoff {
     public static func mainProcess(
         for result: UpdateResult, processes: [NestedAppGuard.RunningProcess]
     ) -> NestedAppGuard.RunningProcess? {
-        guard supports(result), let method = Method(result.app),
-              processRefusal(for: result.app, processes: processes, beforeExchange: false) == nil
+        guard supports(result) else { return nil }
+        return mainProcess(for: result.app, processes: processes)
+    }
+
+    static func mainProcess(
+        for app: InstalledApp, processes: [NestedAppGuard.RunningProcess]
+    ) -> NestedAppGuard.RunningProcess? {
+        guard let method = Method(app), supportsHandoff(app, method: method),
+              processRefusal(for: app, processes: processes, beforeExchange: false) == nil
         else { return nil }
-        let main = NestedAppGuard.resolvedPath(result.app.path.path) + "/" + method.executable
+        let main = app.path.path + "/" + method.executable
         return processes.first { $0.path == main }
     }
 }

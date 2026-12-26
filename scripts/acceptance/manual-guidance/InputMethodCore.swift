@@ -139,6 +139,7 @@ enum ProbeOS {
         var product: Product = .doubao
         var scenario: Scenario = .running
         var running = true
+        var restore: InputMethodHandoff.RestoreCase?
         var applying = false
         var events: [String] = []
         var beforeStaging = false
@@ -188,6 +189,13 @@ enum ProbeOS {
                 $0.events.append("verify")
                 return $0.scenario == .damagedAfterSwap && $0.whileStaged
             }
+            if state.withLock({ $0.restore == .redirectedBeforeQuit }) {
+                // Preparation has finished. Change the journal parent during
+                // the last signature read before the normal quit request.
+                let parent = root.appendingPathComponent("Library/Application Support/DuoUpdater/Input Method Restores")
+                try? FileManager.default.createSymbolicLink(
+                    at: parent, withDestinationURL: root.appendingPathComponent("Unrelated"))
+            }
             if invalidate { damageSeal() }
         }
         return physical(url)
@@ -210,7 +218,7 @@ enum ProbeOS {
         if scenario == .damagedBeforeQuit { damageSeal() }
     }
 
-    static func snapshot() -> [NestedAppGuard.RunningProcess] {
+    static func snapshot(at path: URL? = nil) -> [NestedAppGuard.RunningProcess] {
         let staged = installed.appendingPathComponent(InPlaceSwap.rotationStagedName)
         let exchanging = FileManager.default.fileExists(atPath: staged.path)
         let live = state.withLock { data in
@@ -223,7 +231,7 @@ enum ProbeOS {
             .init(pid: pid, parentPID: 1, executablePath: path, isRegularApp: regular,
                   startedAt: Date(), userID: geteuid())
         }
-        let contents = logicalPath + "/Contents/"
+        let contents = (path?.path ?? logicalPath) + "/Contents/"
         let main = contents + "MacOS/" + live.product.executable
         let settings = contents + live.product.settings
         // A stopped copy has no processes under its bundle, but enumeration
@@ -235,6 +243,15 @@ enum ProbeOS {
             processes.append(process(81, contents + live.product.helper))
         }
         if exchanging {
+            if live.restore == .latePreference {
+                try? Data("late".utf8).write(to: preference, options: .withoutOverwriting)
+            }
+            if live.restore == .updater {
+                processes.append(process(86, contents + "MacOS/DoubaoImeUpdater"))
+            }
+            if live.restore == .lateWriter, (try? Data(contentsOf: words)) == Data("old".utf8) {
+                processes.append(process(87, contents + live.product.settings))
+            }
             switch live.scenario {
             case .relaunched, .startedWhileStaged: processes.append(process(83, main))
             // Regular settings windows pass the generic nested-app filter.

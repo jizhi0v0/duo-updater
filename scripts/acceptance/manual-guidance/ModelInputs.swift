@@ -305,3 +305,11 @@ extension AppListModel {
 enum IgnoreActionProbe {
     static var targets: [String] = []
 }
+
+extension AppListModel {
+    func refreshRestoreErrors() { pruneSettledInstallErrors() }
+}
+
+@MainActor enum RestoreNotifications {
+    static var messages: [(id: String, body: String)] = []
+}

@@ -111,7 +111,7 @@ public enum InPlaceSwap {
     /// taken, just before `osascript` shows the panel. A
     /// task-local for the reason `elevatedShellOverride` is one: it reaches
     /// through the installers and `InstallCommit`'s inheriting `Task { }`
-    /// without a parameter on each. Unset for a restore (`BackupStore`).
+    /// without a parameter on each. Guarded input method restores use it too.
     @TaskLocal static var preExchangeCheck: (@Sendable () throws -> Void)?
 
     /// Capture task locals before hopping to Dispatch, which does not inherit them.
@@ -119,11 +119,12 @@ public enum InPlaceSwap {
         let automatic = AutomaticInstall.active
         let permission = AutomaticInstall.commitPermission
         let processes = preExchangeCheck
+        let home = InputMethodDataBackup.homeOverride
         return {
             if automatic, permission?() != true {
                 throw AutomaticInstall.Deferred("Automatic updates are paused.")
             }
-            try processes?()
+            try InputMethodDataBackup.$homeOverride.withValue(home) { try processes?() }
             // Process inspection may wait for the helper. A grant withdrawn
             // during that wait must still stop the exchange.
             if automatic, permission?() != true {
@@ -192,15 +193,22 @@ public enum InPlaceSwap {
         // parking all three cooperative threads on a 3-core runner, and this is
         // reached from a `Task.detached` that runs on that same pool. See
         // `offCooperativePool`.
-        await offCooperativePool(qos: .utility) { sweepInterruptedSwaps(in: directory) }
-        return true
+        let home = InputMethodDataBackup.homeOverride
+        return await offCooperativePool(qos: .utility) {
+            InputMethodDataBackup.$homeOverride.withValue(home) { sweepInterruptedSwaps(in: directory) }
+        }
     }
 
     /// The sweep itself, once the lock is held.
-    private static func sweepInterruptedSwaps(in directory: URL) {
+    private static func sweepInterruptedSwaps(in directory: URL) -> Bool {
+        let restoreTargets = InputMethodHandoff.Method.allCases.map {
+            directory.appendingPathComponent($0.rawValue + ".app")
+        }.filter { usesContentsRotation(target: $0) }
+        guard let claim = InputMethodHandoff.RestoreClaim(restoreTargets) else { return false }
+        defer { claim.release() }
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: nil, options: []) else { return }
+            at: directory, includingPropertiesForKeys: nil, options: []) else { return true }
         let oldSuffix = ".duoupdater-old"
         let newSuffix = ".duoupdater-new"
         let stagedPrefix = ".duoupdater-staged-"
@@ -243,6 +251,12 @@ public enum InPlaceSwap {
                 recoverInterruptedRotation(in: entry)
             }
         }
+        // A place-back interrupted before its last rename has no app entry.
+        for target in restoreTargets {
+            do { try InputMethodDataBackup.recoverRestore(in: target) }
+            catch { Log.install.error("Input method data recovery deferred: \(error.localizedDescription, privacy: .private)") }
+        }
+        return true
     }
 
     /// Recover a `rotateContents` interrupted between its two renames: the
@@ -257,6 +271,30 @@ public enum InPlaceSwap {
         let backup = app.appendingPathComponent(rotationBackupName)
 
         if !fm.fileExists(atPath: contents.path), fm.fileExists(atPath: backup.path) {
+            // The other half of the interrupted rename breaks a signed app's
+            // seal while it sits at the bundle root. Keep it out of the way
+            // for validation and put it back if the original is also damaged.
+            var parked: URL?
+            if fm.fileExists(atPath: staged.path) {
+                let temporary = fm.temporaryDirectory.appendingPathComponent("DuoUpdater-rotation-\(UUID().uuidString)")
+                do { try InputMethodDataBackup.PreparedRestore.move(staged, to: temporary) }
+                catch {
+                    Log.install.error("Could not set aside a staged input method for signature verification")
+                    return
+                }
+                parked = temporary
+            }
+            var validated = false
+            defer {
+                if let parked {
+                    do {
+                        if validated { try fm.removeItem(at: parked) }
+                        else { try InputMethodDataBackup.PreparedRestore.move(parked, to: staged) }
+                    } catch {
+                        Log.install.error("Could not settle staged input method at \(parked.path, privacy: .private)")
+                    }
+                }
+            }
             guard (try? fm.moveItem(at: backup, to: contents)) != nil else {
                 Log.install.error(
                     "could not restore \(app.lastPathComponent, privacy: .public)/Contents from its pre-swap copy — the input method is still unloadable")
@@ -273,6 +311,7 @@ public enum InPlaceSwap {
             // and never involved us. What this check is actually worth is catching
             // the copy that is merely broken — a `ditto` cut off mid-write.
             if orphanSignatureLooksValid(app) {
+                validated = true
                 Log.install.error(
                     "recovered an interrupted update: restored \(app.lastPathComponent, privacy: .public)/Contents from its pre-swap copy")
             } else {
@@ -417,7 +456,8 @@ public enum InPlaceSwap {
     @discardableResult
     static func replace(
         newApp: URL, over target: URL, stagedCheck: StagedCopyRequirement? = nil,
-        refuseElevationWithoutCheck: Bool = false, refuseElevation: Bool = false
+        refuseElevationWithoutCheck: Bool = false, refuseElevation: Bool = false,
+        restoringData: InputMethodDataBackup.PreparedRestore? = nil
     ) async throws -> SwapOutcome {
         try validateTarget(target)
         await stripQuarantine(newApp)
@@ -527,7 +567,7 @@ public enum InPlaceSwap {
         // the elevated route cannot do this at all (see `rotateContents`).
         if usesContentsRotation(target: target) {
             try preExchangeCheck?()
-            let outcome = try await rotateContents(newApp: newApp, over: target)
+            let outcome = try await rotateContents(newApp: newApp, over: target, restoringData: restoringData)
             replaced = true
             if case .replacedButCleanupFailed(let reason) = outcome { cleanupFailure = reason }
             return outcome
@@ -599,7 +639,7 @@ public enum InPlaceSwap {
     /// signature to check against, so its elevated route is refused.
     static func placeBack(
         newApp: URL, at target: URL, stagedCheck: StagedCopyRequirement? = nil,
-        refuseElevationWithoutCheck: Bool = false
+        refuseElevationWithoutCheck: Bool = false, restoringData: InputMethodDataBackup.PreparedRestore? = nil
     ) async throws {
         try validatePlacement(target)
         await stripQuarantine(newApp)
@@ -607,15 +647,16 @@ public enum InPlaceSwap {
         Log.install.notice(
             "place back start: \(target.lastPathComponent, privacy: .public) elevated=\(elevated, privacy: .public)")
         if elevated {
-            if refuseElevationWithoutCheck, stagedCheck == nil {
+            if restoringData != nil || (refuseElevationWithoutCheck && stagedCheck == nil) {
                 throw UnverifiableRestoreError(targetPath: target.path)
             }
             try await privilegedPlaceBack(newApp: newApp, target: target, stagedCheck: stagedCheck)
         } else {
             // Off the pool: the first move can be a whole-bundle copy when the
             // scratch copy is on another volume.
+            let check = finalExchangeCheck()
             try await offCooperativePool(qos: .userInitiated) {
-                try placeUnprivileged(newApp: newApp, at: target)
+                try placeUnprivileged(newApp: newApp, at: target, restoringData: restoringData, check: check)
             }
         }
         Log.install.notice("place back done: \(target.lastPathComponent, privacy: .public)")
@@ -649,16 +690,26 @@ public enum InPlaceSwap {
     /// launch sweep already clears (`.duoupdater-staged-`), then one rename. So
     /// the app appears whole or not at all — a copy cut off across volumes
     /// leaves only a hidden leftover — and `moveItem` refuses to overwrite.
-    private static func placeUnprivileged(newApp: URL, at target: URL) throws {
+    private static func placeUnprivileged(
+        newApp: URL, at target: URL, restoringData: InputMethodDataBackup.PreparedRestore?, check: () throws -> Void
+    ) throws {
         let fm = FileManager.default
         let staged = target.deletingLastPathComponent()
             .appendingPathComponent(".duoupdater-staged-\(target.lastPathComponent)")
         try? fm.removeItem(at: staged)
         do {
             try fm.moveItem(at: newApp, to: staged)
-            try fm.moveItem(at: staged, to: target)
+            if let restoringData {
+                try check()
+                try restoringData.exchange(over: target, placement: staged, check: check) {
+                    try InputMethodDataBackup.PreparedRestore.move(staged, to: target)
+                }
+            } else {
+                try fm.moveItem(at: staged, to: target)
+            }
         } catch {
             try? fm.removeItem(at: staged)
+            if restoringData != nil { throw error }
             Log.install.error(
                 "place back: \(target.lastPathComponent, privacy: .public) was not put back — \(error.localizedDescription, privacy: .public)")
             if isAppManagementDenial(error) {
@@ -1364,7 +1415,9 @@ public enum InPlaceSwap {
     /// vendor's own installer restores `root:staff` the next time it runs. It is
     /// logged rather than left silent.
     @discardableResult
-    static func rotateContents(newApp: URL, over target: URL) async throws -> SwapOutcome {
+    static func rotateContents(
+        newApp: URL, over target: URL, restoringData: InputMethodDataBackup.PreparedRestore? = nil
+    ) async throws -> SwapOutcome {
         // Both halves around the `chmod` are synchronous disk work and go to
         // Dispatch: staging can be a copy (the download's `Contents` may sit on
         // another volume) and the exchange deletes the `Contents` it displaces.
@@ -1396,6 +1449,11 @@ public enum InPlaceSwap {
         return try await offCooperativePool(qos: .userInitiated) {
             do {
                 try check()
+                if let restoringData {
+                    return try restoringData.exchange(over: target, check: check) {
+                        try finishRotation(staged: staged, over: target)
+                    }
+                }
             } catch {
                 try? FileManager.default.removeItem(at: staged)
                 throw error

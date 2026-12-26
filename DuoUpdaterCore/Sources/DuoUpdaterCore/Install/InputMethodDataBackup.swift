@@ -46,12 +46,8 @@ public enum InputMethodDataBackup {
     /// be visible to whatever else happened to be reading it.
     ///
     /// The trade that comes with it: task locals do not reach a `Task.detached`
-    /// or a Dispatch thread. Every read of `home` today is on the calling task —
-    /// `InstallCoordinator.backUp` awaits `save` directly, and the `offCooperativePool`
-    /// hops in this file only exchange and delete — so the seam reaches `save` and
-    /// `restore` whether a test calls them or drives `backUp`. A read of `home`
-    /// moved into a hop would silently use the real home instead;
-    /// `BackupStore.restore` reads its manifest before its hop for the same reason.
+    /// or a Dispatch thread. Carry it explicitly through the exchange and
+    /// launch sweep so the final checks operate on the same home as staging.
     @TaskLocal public static var homeOverride: URL?
 
     private static var home: URL {
@@ -540,6 +536,310 @@ public enum InputMethodDataBackup {
             return false
         }
         return true
+    }
+
+    /// A crash may interrupt any one of the renames. Publish the directory
+    /// with its journal in one rename before changing the first live item.
+    /// No path from an on-disk record is used without owner validation.
+    struct PreparedRestore: Sendable {
+        struct Item: Sendable {
+            let staged: URL
+            let target: URL
+        }
+        let items: [Item]
+        let method: InputMethodHandoff.Method
+        let bundleID: String
+        let userHome: URL
+
+        struct RecoveryRequired: LocalizedError {
+            let directory: URL
+            let names: [String]
+            var errorDescription: String? {
+                "Input method data needs recovery in \(directory.path). Check only these unresolved entries before restarting: "
+                    + names.joined(separator: ", ")
+            }
+        }
+
+        struct Identity: Codable, Equatable {
+            let device: dev_t
+            let inode: ino_t
+
+            static func read(_ url: URL) throws -> Self? {
+                var info = stat()
+                guard lstat(url.path, &info) == 0 else {
+                    if errno == ENOENT { return nil }
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+                guard info.st_mode & S_IFMT != S_IFLNK else { throw UnavailableSnapshot() }
+                return Self(device: info.st_dev, inode: info.st_ino)
+            }
+        }
+
+        struct Journal: Codable {
+            struct Entry: Codable {
+                let target: String
+                let stored: String
+                let original: Identity?
+                let replacement: Identity
+            }
+            let appPath: String
+            let bundleID: String
+            let before: Identity?
+            let after: Identity
+            let entries: [Entry]
+
+            // Missing means the item did not exist at the time of exchange.
+            // A later replacement by somebody else is never ours to undo.
+            func reverse(in directory: URL) throws {
+                var unresolved: [String] = []
+                for entry in entries.reversed() {
+                    let live = URL(fileURLWithPath: entry.target)
+                    let parked = directory.appendingPathComponent(entry.stored)
+                    do {
+                        let saved = try Identity.read(parked)
+                        // Still parked (or already put back): this entry holds
+                        // no displaced user data. A preference daemon may have
+                        // rewritten the untouched live file in the meantime.
+                        if saved == entry.replacement { continue }
+                        guard try Identity.read(live) == entry.replacement, saved == entry.original,
+                              renamex_np(live.path, parked.path,
+                                         UInt32(saved == nil ? RENAME_EXCL : RENAME_SWAP)) == 0 else {
+                            throw UnavailableSnapshot()
+                        }
+                    } catch { unresolved.append(entry.stored) }
+                }
+                if !unresolved.isEmpty { throw RecoveryRequired(directory: directory, names: unresolved) }
+            }
+        }
+
+        static func pending(_ method: InputMethodHandoff.Method, home: URL) -> URL {
+            home.appendingPathComponent("Library/Application Support/DuoUpdater/Input Method Restores/\(method.rawValue)")
+        }
+
+        static func checkParent(_ method: InputMethodHandoff.Method, home: URL) throws {
+            // Check each existing ancestor even if the journal directory
+            // does not exist yet. Never create a child through a redirection.
+            let directory = pending(method, home: home)
+            var ancestor = home
+            for component in directory.deletingLastPathComponent().pathComponents.dropFirst(home.pathComponents.count) {
+                ancestor.appendPathComponent(component)
+                guard try Identity.read(ancestor) != nil else { break }
+            }
+        }
+
+        func publish(over app: URL, placement: URL? = nil) throws -> (Journal, URL) {
+            let directory = Self.pending(method, home: userHome)
+            let fm = FileManager.default
+            let parent = directory.deletingLastPathComponent()
+            try Self.checkParent(method, home: userHome)
+            try fm.createDirectory(at: parent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try Self.checkParent(method, home: userHome)
+            let before = try Identity.read(app.appendingPathComponent("Contents"))
+            let replacement = placement?.appendingPathComponent("Contents")
+                ?? app.appendingPathComponent(InPlaceSwap.rotationStagedName)
+            guard let staging = items.first?.staged.deletingLastPathComponent(),
+                  (placement == nil) == (before != nil), let after = try Identity.read(replacement)
+            else { throw UnavailableSnapshot() }
+            let entries = try items.map { item -> Journal.Entry in
+                // The input method may have taken time to quit. Recheck the
+                // parents now, before recording any displaced identities.
+                let entry = Manifest.Entry(originalPath: item.target.path, storedName: item.staged.lastPathComponent)
+                let target = $homeOverride.withValue(userHome) {
+                    restoreTarget(entry, method: method, bundleID: bundleID)
+                }
+                guard target?.path == item.target.path, let replacement = try Identity.read(item.staged)
+                else { throw UnavailableSnapshot() }
+                return Journal.Entry(target: item.target.path, stored: item.staged.lastPathComponent,
+                                     original: try Identity.read(item.target), replacement: replacement)
+            }
+            let journal = Journal(appPath: app.path, bundleID: bundleID, before: before, after: after, entries: entries)
+            try JSONEncoder().encode(journal).write(to: staging.appendingPathComponent("restore.json"), options: .atomic)
+            try Self.move(staging, to: directory)
+            return (journal, directory)
+        }
+
+        static func move(_ source: URL, to dest: URL) throws {
+            guard renamex_np(source.path, dest.path, UInt32(RENAME_EXCL)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        }
+
+        func exchange<T>(over app: URL, placement: URL? = nil, check: () throws -> Void, finish: () throws -> T) throws -> T {
+            let support = userHome.appendingPathComponent("Library/Application Support/\(method.rawValue)")
+            guard items.contains(where: { $0.target.path == support.path }) || InPlaceSwap.isAbsent(support)
+            else { throw UnavailableSnapshot() }
+            guard let staging = items.first?.staged.deletingLastPathComponent() else {
+                let empty = $homeOverride.withValue(userHome) {
+                    locations(bundleName: method.rawValue, bundleID: bundleID).isEmpty
+                }
+                guard empty else { throw UnavailableSnapshot() }
+                return try finish()
+            }
+            let (journal, directory) = try publish(over: app, placement: placement)
+            var settled = false
+            defer {
+                // Return the displaced copy to the caller's normal scratch
+                // cleanup. A crash before this point leaves a recoverable pair.
+                if settled {
+                    do { try Self.move(directory, to: staging) }
+                    catch { Log.install.error("Input method restore cleanup deferred to launch") }
+                }
+            }
+            do {
+                for entry in journal.entries {
+                    let parked = directory.appendingPathComponent(entry.stored)
+                    guard try Identity.read(URL(fileURLWithPath: entry.target)) == entry.original,
+                          try Identity.read(parked) == entry.replacement else { throw UnavailableSnapshot() }
+                    let flags = entry.original == nil ? RENAME_EXCL : RENAME_SWAP
+                    guard renamex_np(parked.path, entry.target, UInt32(flags)) == 0 else {
+                        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                    }
+                }
+                try check()
+                let result = try finish()
+                settled = true
+                return result
+            } catch {
+                try journal.reverse(in: directory)
+                settled = true
+                throw error
+            }
+        }
+    }
+
+    /// Called after the bundle sweep has decided which Contents survived.
+    /// Unknown identities, occupied apps and unreadable journals are retained.
+    static func recoverRestore(in app: URL) throws {
+        typealias Plan = PreparedRestore
+        guard let method = InputMethodHandoff.Method(rawValue: app.deletingPathExtension().lastPathComponent)
+        else { return }
+        let directory = Plan.pending(method, home: home)
+        guard try Plan.Identity.read(directory) != nil else { return }
+        try Plan.checkParent(method, home: home)
+        let metadata = directory.appendingPathComponent("restore.json")
+        guard try Plan.Identity.read(metadata) != nil else { throw UnavailableSnapshot() }
+        let journal = try JSONDecoder().decode(Plan.Journal.self, from: Data(contentsOf: metadata))
+        guard journal.appPath == app.path else { return }
+        let id = journal.bundleID
+        let contents = try Plan.Identity.read(app.appendingPathComponent("Contents"))
+        if contents == nil {
+            guard journal.before == nil, try Plan.Identity.read(app) == nil else { throw UnavailableSnapshot() }
+        }
+        guard InputMethodHandoff.Method(bundleID: id) == method,
+              !journal.entries.isEmpty,
+              Set(journal.entries.map { $0.stored.lowercased() }).count == journal.entries.count,
+              journal.entries.allSatisfy({ entry in
+                  let item = Manifest.Entry(originalPath: entry.target, storedName: entry.stored)
+                  return restoreTarget(item, method: method, bundleID: id)?.path == entry.target
+              })
+        else { throw UnavailableSnapshot() }
+        if contents == journal.before {
+            let installed = InstalledApp(name: method.rawValue, bundleID: id, shortVersion: nil, buildVersion: nil,
+                                         path: app, isMASApp: false, sparkleFeedURL: nil)
+            let processes = NestedAppGuard.liveProcesses(includeUninspectable: true)
+            if let error = InputMethodHandoff.processRefusal(for: installed, processes: processes, beforeExchange: true) {
+                throw error
+            }
+            try journal.reverse(in: directory)
+        } else {
+            guard contents == journal.after else { throw UnavailableSnapshot() }
+            for entry in journal.entries {
+                guard try Plan.Identity.read(directory.appendingPathComponent(entry.stored)) == entry.original
+                else { throw UnavailableSnapshot() }
+            }
+        }
+        // Retire atomically so cleanup cannot leave an incomplete active record.
+        let expected = Set(journal.entries.map(\.stored) + ["restore.json"])
+        guard try Set(FileManager.default.contentsOfDirectory(atPath: directory.path)).isSubset(of: expected)
+        else { throw UnavailableSnapshot() }
+        let retired = directory.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        try Plan.move(directory, to: retired)
+        try FileManager.default.removeItem(at: retired)
+    }
+
+    private static func restoreTarget(
+        _ entry: Manifest.Entry, method: InputMethodHandoff.Method, bundleID: String
+    ) -> URL? {
+        guard let target = allowedTarget(for: entry, owner: (method.rawValue, bundleID)) else { return nil }
+        let parent = target.deletingLastPathComponent()
+        guard ["Preferences", "Containers", "Application Support"].contains(parent.lastPathComponent),
+              parent.deletingLastPathComponent().path == home.appendingPathComponent("Library").path,
+              parent.resolvingSymlinksInPath().path == home.resolvingSymlinksInPath()
+                .appendingPathComponent("Library/\(parent.lastPathComponent)").path else { return nil }
+        return target
+    }
+
+    struct UnavailableSnapshot: LocalizedError {
+        var errorDescription: String? {
+            "Could not prepare a complete copy of the input method’s dictionary and settings. Nothing was restored."
+        }
+    }
+
+    /// A second rotation would lose the Contents identity the launch sweep
+    /// uses to decide whether the displaced dictionary must go back.
+    static func pendingRestoreRefusal(_ method: InputMethodHandoff.Method) -> InPlaceSwap.SwapError? {
+        let directory = PreparedRestore.pending(method, home: home)
+        if (try? PreparedRestore.Identity.read(directory) == nil) == true { return nil }
+        return .invalidTarget(
+            "A previous input method restore needs recovery. Quit the input method and restart DuoUpdater.")
+    }
+
+    static func checkJournalAvailability(_ method: InputMethodHandoff.Method) throws {
+        try PreparedRestore.checkParent(method, home: home)
+        if let refusal = pendingRestoreRefusal(method) { throw refusal }
+    }
+
+    /// The two handoff-capable input methods own a dictionary outside the
+    /// bundle. Never replace just part of a recorded set or follow a link
+    /// when detaching a vendor download from our private copy.
+    static func prepareRestore(
+        from directory: URL?, in scratch: URL, method: InputMethodHandoff.Method, bundleID: String
+    ) async throws -> PreparedRestore {
+        let fm = FileManager.default
+        let support = home.appendingPathComponent("Library/Application Support/\(method.rawValue)")
+        let invalid = UnavailableSnapshot()
+        try checkJournalAvailability(method)
+        guard let directory else {
+            guard locations(bundleName: method.rawValue, bundleID: bundleID).isEmpty else { throw invalid }
+            return PreparedRestore(items: [], method: method, bundleID: bundleID, userHome: home)
+        }
+        func type(_ url: URL) -> FileAttributeType? {
+            (try? fm.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
+        }
+        let metadata = directory.appendingPathComponent("userdata.json")
+        guard type(directory) == .typeDirectory, type(metadata) == .typeRegular,
+              let manifest = try? JSONDecoder().decode(Manifest.self, from: Data(contentsOf: metadata)),
+              !manifest.entries.isEmpty, manifest.uncaptured ?? 0 == 0 else { throw invalid }
+        let staging = scratch.appendingPathComponent("PreparedUserData")
+        try fm.createDirectory(at: staging, withIntermediateDirectories: false,
+                               attributes: [.posixPermissions: 0o700])
+        var items: [PreparedRestore.Item] = []
+        for entry in manifest.entries {
+            try Task.checkCancellation()
+            guard let target = restoreTarget(entry, method: method, bundleID: bundleID),
+                  !items.contains(where: { $0.target.path.lowercased() == target.path.lowercased() })
+            else { throw invalid }
+            let expected: FileAttributeType = target.deletingLastPathComponent().lastPathComponent == "Preferences"
+                ? .typeRegular : .typeDirectory
+            let source = directory.appendingPathComponent(entry.storedName)
+            let staged = staging.appendingPathComponent(entry.storedName)
+            guard type(source) == expected, type(target) == nil || type(target) == expected,
+                  InPlaceSwap.isAbsent(staged), await copyTree(from: source, to: staged),
+                  type(staged) == expected else { throw invalid }
+            if method == .doubao, target.path == support.path {
+                // Existing snapshots include pending installers. Move only
+                // the top-level Updates out of the copy that will go live.
+                let updates = staged.appendingPathComponent("Updates")
+                if renamex_np(updates.path, scratch.appendingPathComponent("PendingUpdates").path,
+                              UInt32(RENAME_EXCL)) != 0, errno != ENOENT {
+                    throw invalid
+                }
+            }
+            items.append(.init(staged: staged, target: target))
+        }
+        let hasSupport = items.contains { $0.target.path == support.path }
+        guard hasSupport || InPlaceSwap.isAbsent(support) else { throw invalid }
+        return PreparedRestore(items: items, method: method, bundleID: bundleID, userHome: home)
     }
 
     // MARK: - Copying

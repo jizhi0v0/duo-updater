@@ -3,6 +3,10 @@
     "App/Resources/Localizable.xcstrings",
     "App/Sources/AppListModel.swift",
     "App/Sources/AsyncSemaphore.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/BackupStore.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InPlaceSwap.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodDataBackup.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodRestore.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodHandoff.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodTransition.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/VendorInstaller.swift",
@@ -39,6 +43,12 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift"
   ],
   "presubmit": [
+    "ime-restore-interrupted",
+    "ime-restore-running",
+    "ime-restore-stopped",
+    "ime-restore-refused",
+    "ime-restore-recovery",
+    "wetype-restore-on-demand",
     "wetype-install-location",
     "wetype-quit-authority",
     "wetype-backup-refusal",

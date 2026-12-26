@@ -63,6 +63,7 @@ final class AppListModel {
             reobservePathFacts()
             orphanedStoreCopiesCache = nil
             pruneSettledInstallErrors()
+            pruneRestoreWarnings()
             pruneRetractedNotes()
             // A bundle swapped under an unchanged path by anything but our own
             // install (the CLI, a vendor updater, Finder) shows up here first.
@@ -122,6 +123,24 @@ final class AppListModel {
         }
         stagedRelaunchFailures = stagedRelaunchFailures.filter {
             installErrors[$0.key] == $0.value.message
+        }
+    }
+
+    private func showsRestoredDoubaoBuild(_ build: String, for id: String) -> Bool {
+        results.contains {
+            $0.id == id && $0.app.bundleID == AppScanner.doubaoImeBundleID && $0.app.buildVersion == build
+        }
+    }
+
+    // A settled row still needs the warning. A different build at the same
+    // path does not. Leave any subsequent writer's note alone.
+    private func pruneRestoreWarnings() {
+        for (id, warning) in restoreWarnings {
+            if installNotes[id] == warning.text {
+                if showsRestoredDoubaoBuild(warning.build, for: id) { continue }
+                installNotes[id] = nil
+            }
+            restoreWarnings[id] = nil
         }
     }
 
@@ -593,6 +612,7 @@ final class AppListModel {
     /// stays in — so the line stays until the row is acted on again, the app is
     /// gone, or its version moves (`UpdatePolicy.settledRowIDs`).
     @ObservationIgnored private var failedRestores: [String: UpdatePolicy.FailedRestore] = [:]
+    @ObservationIgnored private var restoreWarnings: [String: (text: String, build: String)] = [:]
     /// The notes this model wrote to describe an action still in progress *whose
     /// row will tell us when it ended* — the self-updater hand-off, the re-opened
     /// installer, and the App Store quit prompt — keyed by id, holding the exact
@@ -10012,6 +10032,14 @@ final class AppListModel {
         let path: URL
     }
 
+    func restoreHandoff(_ result: UpdateResult) -> InputMethodHandoff.Request? {
+        InputMethodHandoff.Request(
+            restoring: result, observed: AppRestarter.runningInstances(of: result.app).map(\.processIdentifier)
+        ) { [weak self] in
+            self?.prefs.autoRestartAfterUpdate == true
+        }
+    }
+
     /// Restore the previous version from its backup, swapping it back over the
     /// installed bundle. Mirrors `install`'s shape: a per-row spinner, an error
     /// surfaced on the row, and a restart prompt if the running process is now
@@ -10040,6 +10068,20 @@ final class AppListModel {
         // being up to date, or picks up a Restart badge) under whoever is clicking.
         pinRowOrder()
         defer { releaseRowOrder() }
+        let handoff = restoreHandoff(result)
+        defer {
+            if handoff?.needsManualRecovery == true {
+                let note = String(localized: "The input method could not be restored. Check it in Keyboard settings.")
+                if let error = installErrors[id] {
+                    let message = error + "\n" + note
+                    installErrors[id] = message
+                    failedRestores[id] = .init(message: message, failedOn: result.app.versionSide)
+                } else {
+                    installNotes[id] = note
+                }
+                UpdateNotifier.agentsNotRestarted(app: result.app.name, body: note, rowID: id)
+            }
+        }
         Log.install.info("rollback start: \(result.app.name, privacy: .public)")
         // A rollback replaces a bundle and reads the backup store, so it takes
         // the same machine-wide claim an install does. Without it, `duo backups
@@ -10067,7 +10109,7 @@ final class AppListModel {
             // version wrote. That used to be a log line. See
             // `BackupStore.UserDataOutcome`.
             let outcome = try await BackupStore.restoreReportingUserData(
-                forKey: key, over: target, matching: selectedBackup)
+                forKey: key, over: target, matching: selectedBackup, handoff: handoff)
             let restored = outcome.version
             // The swap has landed; everything below is bookkeeping and needs no
             // exclusion, so hand the claim back rather than holding it through a
@@ -10098,23 +10140,21 @@ final class AppListModel {
             await computeSelfUpdateStaging()
             await refreshBackupIndex()
             installing[id] = nil
-            // The one rollback that another process can undo without being asked.
-            // The store lists the update again the moment the older bundle is back,
-            // and re-installs it by itself when automatic app updates are on (the
-            // default) — so the row has to say that the version on screen may not
-            // stay. Not registered in `inFlightNotes`: like `backupCurrent`'s
-            // warning it describes what just finished, so a settled row is exactly
-            // when it starts to matter.
-            // The user-data note wins over the App Store one where both could
-            // apply. They cannot in practice — an input method is not a Mac App
-            // Store app — but the ordering says which matters more if that ever
-            // changes: one describes an update that may come back, the other
-            // describes data that did not.
+            // Missing data takes precedence over a warning about future updates.
+            // Keep these notes on the settled row. Both the App Store and Doubao
+            // can fetch a new update after the restore, even with no cached copy.
             if let note = userDataRestoreNote(outcome.userData, appName: updated.app.name) {
                 installNotes[id] = note
             } else if wasFromAppStore {
                 installNotes[id] = String(
                     localized: "Restored, but \(updated.app.name) updates through the App Store — it will offer this update again, and re-install it on its own if automatic app updates are on.")
+            } else if case .restored = outcome.userData, let build = outcome.inputMethodBuild,
+                      updated.app.bundleID == AppScanner.doubaoImeBundleID, updated.app.buildVersion == build,
+                      showsRestoredDoubaoBuild(build, for: id) {
+                let note = String(
+                    localized: "Restored. To keep this version, turn off automatic updates in \(updated.app.name) under Update and Feedback.")
+                restoreWarnings[id] = (note, build)
+                installNotes[id] = note
             }
             Log.install.info("rollback done: \(updated.app.name, privacy: .public) → \(restored ?? "?", privacy: .public)")
             if needsRestart.contains(updated.id) {

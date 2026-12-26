@@ -28,7 +28,7 @@ python3 "$suite/isolate.py" "$work/Sources"
 cat "$suite/ModelInputs.swift" >> "$work/Sources/AppListModel.swift"
 # Exercise internal handoff checks and seed the post-quit state without
 # terminating an input method or touching the user's real application.
-cat "$suite/InputMethodCore.swift" "$suite/WeTypeCore.swift" >> "$root/DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodTransition.swift"
+cat "$suite/InputMethodCore.swift" "$suite/WeTypeCore.swift" "$suite/RestoreCore.swift" >> "$root/DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodTransition.swift"
 # Only the exported Core exposes the synthetic CLI fixture to the app.
 cat "$suite/ChangelogDeadline.swift" >> "$root/DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/ChangelogService.swift"
 # Small, offline, distinct Developer ID signatures. These private test apps
@@ -60,6 +60,7 @@ PLIST
 mkdir -p "$root/Installer.app/Contents/Resources"
 fixture Original 1.0.2 1000207 "$work/Original.zip"
 fixture DoubaoIme 1.2.1 1020102 "$root/Installer.app/Contents/Resources/DoubaoIme.zip"
+cp "$root/Installer.app/Contents/Resources/DoubaoIme.zip" "$work/DoubaoNew.zip"
 fixture Installer 1.2.1 1020102 "$work/Installer.zip"
 # The WeType feed points directly at an app ZIP. Its build comes from
 # CFBundleVersion, even when an unrelated Wave value disagrees.
@@ -86,6 +87,8 @@ cat >> "$work/project.yml" <<'YAML'
       - path: WeTypeOld.zip
         buildPhase: resources
       - path: WeType.zip
+        buildPhase: resources
+      - path: DoubaoNew.zip
         buildPhase: resources
       - path: Original.zip
         buildPhase: resources

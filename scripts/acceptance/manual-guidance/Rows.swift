@@ -776,6 +776,95 @@ func checkRows(_ language: Language, store: Bool) {
                     try require(await ChangelogService.checkDeadline(), "Changelog deadline or retry failed")
                 }
                 await check("source-section-refresh") { try await model.checkSourceSections() }
+                @MainActor func restore(_ scenario: InputMethodHandoff.RestoreCase) async throws {
+                    let previous = model.prefs.autoRestartAfterUpdate
+                    defer { model.prefs.autoRestartAfterUpdate = previous }
+                    model.prefs.autoRestartAfterUpdate = scenario != .permission
+                    let passed = try await InputMethodHandoff.Request.checkRestore(scenario, prepare: model.restoreHandoff) {
+                        result, backup in
+                        let row = AppListModel(prefs: model.prefs)
+                        row.supplyGuidanceResult(result, digest: false, running: true)
+                        RestoreNotifications.messages = []
+                        await row.rollback(result, matching: backup)
+                        if scenario == .damagedAfterQuit {
+                            row.supplyGuidanceResult(result, digest: false)
+                            row.refreshRestoreErrors()
+                        }
+                        let id = result.id
+                        let message = String(localized: "The input method could not be restored. Check it in Keyboard settings.")
+                        let notifications = RestoreNotifications.messages
+                        let notified = notifications.count == 1 && notifications.first?.id == id
+                            && notifications.first?.body == message
+                        let error = row.installErrors[id]
+                        let note = row.installNotes[id]
+                        guard let updated = row.results.first(where: { $0.id == id }),
+                              row.installing[id] == nil, row.canRollback(id) else { return false }
+                        let build = updated.app.buildVersion
+                        switch scenario {
+                        case .running:
+                            let warning = String(localized: "Restored. To keep this version, turn off automatic updates in \(updated.app.name) under Update and Feedback.")
+                            guard build == "1000207", error == nil, notifications.isEmpty,
+                                  row.installNote(for: updated) == warning else { return false }
+                            row.supplyGuidanceResult(updated, digest: false)
+                            guard row.installNote(for: updated) == warning else { return false }
+                            // The vendor upgraded the same path again. A later
+                            // scan of the old build must not revive this note.
+                            row.supplyGuidanceResult(result, digest: false)
+                            guard row.installNote(for: result) == nil else { return false }
+                            row.supplyGuidanceResult(updated, digest: false)
+                            return row.installNote(for: updated) == nil
+                        case .updatedBeforeRescan:
+                            return build == "1020102" && error == nil && row.installNote(for: updated) == nil && notifications.isEmpty
+                        case .weType:
+                            return build == "657" && error == nil && row.installNote(for: updated) == nil && notifications.isEmpty
+                        case .ambiguous:
+                            return build == "1020102" && error?.contains("input source") == true && notifications.isEmpty
+                        case .damagedAfterQuit:
+                            return build == "1020102" && error?.hasSuffix("\n" + message) == true && notified
+                        case .damagedAfterSwap:
+                            guard build == "1000207", error == nil, note == message, notified else { return false }
+                            row.supplyGuidanceResult(result, digest: false)
+                            return row.installNote(for: result) == message
+                        default: return false
+                        }
+                    }
+                    try require(passed, "Unexpected restore result for \(scenario)")
+                }
+                await check("ime-restore-running") {
+                    try await restore(.running)
+                    try await restore(.updatedBeforeRescan)
+                }
+                await check("ime-restore-interrupted") {
+                    try await restore(.unreadable)
+                    try await restore(.absent)
+                    try await restore(.beforeRotation)
+                    try await restore(.duringRotation)
+                    try await restore(.afterRotation)
+                }
+                await check("ime-restore-stopped") {
+                    try await restore(.stopped)
+                }
+                await check("ime-restore-refused") {
+                    try await restore(.cli)
+                    try await restore(.permission)
+                    try await restore(.ambiguous)
+                    try await restore(.settings)
+                    try await restore(.updater)
+                    try await restore(.relaunched)
+                }
+                await check("ime-restore-recovery") {
+                    try await restore(.cancellation)
+                    try await restore(.missing)
+                    try await restore(.redirected)
+                    try await restore(.redirectedBeforeQuit)
+                    try await restore(.latePreference)
+                    try await restore(.lateWriter)
+                    try await restore(.damagedAfterQuit)
+                    try await restore(.damagedAfterSwap)
+                }
+                await check("wetype-restore-on-demand") {
+                    try await restore(.weType)
+                }
                 let ime = InputMethodProbe()
                 await check("doubao-install-location") {
                     try ime.checkRows(AppListModel(prefs: Preferences(defaults: defaults)))

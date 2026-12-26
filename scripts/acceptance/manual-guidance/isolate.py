@@ -336,3 +336,37 @@ replace(model, "    func ignoreAndHide(_ result: UpdateResult) {", """
     func ignoreAndHide(_ result: UpdateResult) {
         defer { IgnoreActionProbe.targets.append(result.id) }
 """)
+
+# Project the test certificate and bundle identity just as for forward updates.
+# The store, staging, exchange, cancellation and data handling are production code.
+restore = install / "InputMethodRestore.swift"
+replace(restore, "SignatureVerifier.infoPlist(of: staged)", "ProbeOS.info(of: staged)")
+replace(restore, "SignatureVerifier.infoPlist(of: target)", "ProbeOS.info(of: target)")
+replace(restore, "SignatureVerifier.teamIdentifier(at: staged)", "ProbeOS.team(at: staged)")
+replace(restore, "installed.path.path == target.path", "ProbeOS.physical(installed.path).path == target.path")
+replace(install / "InPlaceSwap.swift", "private static func sweepInterruptedSwaps(in directory:",
+        "static func sweepInterruptedSwaps(in directory:")
+replace(restore, "NestedAppGuard.liveProcesses(includeUninspectable: true)", "ProbeOS.snapshot(at: app.path)")
+replace(model, "restoring: result, observed: AppRestarter.runningInstances(of: result.app).map(\\.processIdentifier)",
+        "restoring: result, observed: InputMethodHandoff.restoreInstances(result.app)")
+
+# Keep the full rollback call and outcome handling. Redirect only the filesystem
+# target, scan input and OS notifications for the synthetic input method.
+replace(install / "BackupStore.swift", """    ) async throws -> RestoreOutcome {
+        let stored = purpose""", """    ) async throws -> RestoreOutcome {
+        let target = try ProbeOS.destination(target)
+        let stored = purpose""")
+source = (sources / model).read_text()
+begin = source.index("    func rollback(_ result: UpdateResult,")
+end = source.index("    // MARK: - Batch update", begin)
+body = source[begin:end]
+isolated = body.replace("await recheck(result)", "await recheck(result, scanned: InputMethodHandoff.restoreReadback(result))")
+isolated = isolated.replace(notify, "RestoreNotifications.messages.append((id, note))")
+isolated = isolated.replace("UpdateNotifier.readyToRestart(app: updated.app.name, version: restored, appID: updated.app.bundleID)",
+                            'RestoreNotifications.messages.append((id, "restart"))')
+replace(model, body, isolated)
+
+data_backup = install / "InputMethodDataBackup.swift"
+replace(data_backup, "NestedAppGuard.liveProcesses(includeUninspectable: true)", "ProbeOS.snapshot(at: app)")
+replace(install / "BackupStore.swift", 'bundleID: SignatureVerifier.infoPlist(of: staged)["CFBundleIdentifier"] as? String) != nil)',
+        'bundleID: ProbeOS.info(of: staged)["CFBundleIdentifier"] as? String) != nil)')

@@ -205,6 +205,22 @@ struct VendorProbeArchiveInfoPlistTests {
 
     // MARK: - Through the probe
 
+    @Test func baiduRejectsMalformedOrInconsistentBundleVersions() async throws {
+        let recipe = try #require(com_baidu_inputmethod_BaiduIM.set.probes.first)
+        let url = try #require(URL(string: "https://fixtures.invalid/BaiduIMInstaller.zip"))
+        let source = VendorProbeSource(session: ArchiveServer.session())
+        for (short, build) in [("6.2", "6.2..9"), ("6.2", "6.3.1.9"), ("6.2", "6.2.1.9a"),
+                               ("6.2", "6.2.1"), ("6.2.1", "6.2.1.9"), ("6.x", "6.x.1.9")] {
+            let (zip, _) = try await Self.archive([
+                "CFBundleIdentifier": recipe.bundleID, "CFBundleShortVersionString": short, "CFBundleVersion": build,
+            ], contentsPath: "BaiduIMInstaller.app/Contents/Resources/BaiduIM.app/Contents")
+            ArchiveServer.serve(zip)
+            let outcome = await source.probeOutcome(recipe.with(url: url))
+            #expect(outcome.remote == nil)
+            #expect(outcome.failure?.kind == "archiveExtractionFailed")
+        }
+    }
+
     @Test func baiduReadsTheNestedInputMethodAndKeepsTheManualRoute() async throws {
         let recipe = try #require(com_baidu_inputmethod_BaiduIM.set.probes.first)
         let url = try #require(URL(string: "https://fixtures.invalid/BaiduIMInstaller.zip"))

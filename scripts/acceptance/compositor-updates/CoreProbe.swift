@@ -80,9 +80,17 @@ public enum CompositorCoreProbe {
 
     public static func checkBaiduArchive() async throws {
         let id = "com.baidu.inputmethod.BaiduIM"
-        guard let recipe = VendorProbeRegistry.recipes.first(where: { $0.bundleID == id && $0.channel == .stable }),
-              case .redirectArchiveInfoPlist = recipe.mode, recipe.followRedirects, recipe.install == nil else {
+        guard let registered = VendorProbeRegistry.recipes.first(where: { $0.bundleID == id && $0.channel == .stable }),
+              case .redirectArchiveInfoPlist = registered.mode, registered.followRedirects, registered.install == nil else {
             throw ProbeFailure(description: "Missing Baidu input method detection-only redirect")
+        }
+        let recipe = try JSONDecoder().decode(VendorProbeRecipe.self, from: JSONEncoder().encode(registered))
+        let legacyMode = Data(#"{"kind":"redirectArchiveInfoPlist","entry":"iStat Menus.app/Contents/Info.plist"}"#.utf8)
+        let mode = try JSONDecoder().decode(VendorProbeRecipe.Mode.self, from: legacyMode)
+        guard case .redirectArchiveInfoPlist("iStat Menus.app/Contents/Info.plist", nil) = mode,
+              let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(mode)) as? [String: String],
+              encoded == ["kind": "redirectArchiveInfoPlist", "entry": "iStat Menus.app/Contents/Info.plist"] else {
+            throw ProbeFailure(description: "Changed the legacy archive version rule")
         }
         for decoy in ["baiduinput_mac_v6.0.3.66_1000e.dmg", "OtherBaiduIMInstaller.zip", "BaiduIMInstaller.zip.dmg"] {
             try expect(VendorProbeRecipe.extractVersion(from: decoy, pattern: recipe.versionPattern) == nil,
@@ -98,20 +106,22 @@ public enum CompositorCoreProbe {
         let contents = root.appendingPathComponent("BaiduIMInstaller.app/Contents/Resources/BaiduIM.app/Contents")
         try files.createDirectory(at: contents, withIntermediateDirectories: true)
         do {
-            for identity in [id, id + ".installer"] {
-                let info = ["CFBundleIdentifier": identity, "CFBundleShortVersionString": "6.2", "CFBundleVersion": "6.2.1.9"]
+            let pairs = [(id, "6.2.1.9", true), (id + ".installer", "6.2.1.9", false),
+                         (id, "6.2..9", false), (id, "6.3.1.9", false)]
+            for (index, (identity, offered, valid)) in pairs.enumerated() {
+                let info = ["CFBundleIdentifier": identity, "CFBundleShortVersionString": "6.2", "CFBundleVersion": offered]
                 let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
                 try plist.write(to: contents.appendingPathComponent("Info.plist"))
-                let name = identity + ".zip"
+                let name = String(index) + ".zip"
                 let made = try await ChildProcess.run("/usr/bin/zip", ["-qr", name, "BaiduIMInstaller.app"],
                                                       workingDirectory: root, onCancel: .runToCompletion)
                 try expect(made.succeeded, "Could not prepare Baidu ZIP")
                 let zip = try Data(contentsOf: root.appendingPathComponent(name))
                 BaiduServer.archive.withLock { $0 = zip }
                 let outcome = await source.probeOutcome(recipe)
-                if identity != id {
+                if !valid {
                     try expect(outcome.remote == nil && outcome.failure?.kind == "archiveExtractionFailed",
-                               "Wrong Baidu bundle accepted")
+                               "Wrong Baidu bundle or inconsistent version accepted")
                     continue
                 }
                 guard let remote = outcome.remote else { throw ProbeFailure(description: "Missing Baidu IME build") }
@@ -135,6 +145,7 @@ public enum CompositorCoreProbe {
         try files.removeItem(at: root)
         print("CASE baidu-ime-redirects")
         print("CASE baidu-ime-nested-build")
+        print("CASE baidu-ime-archive-version-rule")
     }
 
     public static func run() throws {

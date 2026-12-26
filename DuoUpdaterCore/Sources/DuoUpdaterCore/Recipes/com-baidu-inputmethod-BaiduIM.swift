@@ -14,7 +14,8 @@ enum com_baidu_inputmethod_BaiduIM {
                 bundleID: bundleID,
                 url: URL(string: "https://srf.baidu.com/?c=j&e=pkg&path=/imeres/imeres/ime-res/guanwang/dl/online/BaiduIMInstaller.zip")!,
                 mode: .redirectArchiveInfoPlist(
-                    entry: "BaiduIMInstaller.app/Contents/Resources/BaiduIM.app/Contents/Info.plist"),
+                    entry: "BaiduIMInstaller.app/Contents/Resources/BaiduIM.app/Contents/Info.plist",
+                    marketingFromBuildPattern: #"\A([0-9]+\.[0-9]+)\.[0-9]+\.[0-9]+\z"#),
                 versionPattern: #"\ABaiduIMInstaller\.zip\z"#,
                 downloadURL: URL(string: "https://srf.baidu.com/input/mac.html")),
         ])

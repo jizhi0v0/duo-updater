@@ -57,6 +57,7 @@
     "history-during-refresh-and-reinstall",
     "verified-key-migration",
     "reset-cancel-confirm-and-forget",
+    "preserve-read-only-history-on-host-removal",
     "folders-opens-local-history"
   ]
 }

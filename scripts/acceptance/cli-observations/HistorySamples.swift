@@ -162,6 +162,15 @@ public enum HistorySamples {
         print("CASE private-reset-and-read-only-recovery")
     }
 
+    public static func damageFixture(root: URL, device: UUID) throws -> URL {
+        let directory = LocalIdentityStore.shared.directory
+        try require(directory.path.hasPrefix(root.path + "/"))
+        let file = directory.appending(path: device.uuidString + ".json")
+        try require(FileManager.default.fileExists(atPath: file.path))
+        try Data("{".utf8).write(to: file)
+        return file
+    }
+
     private static func mac(in home: URL, archive: URL) async throws {
         let file = try await ChildProcess.run("/usr/bin/tar", ["-xOzf", archive.path, "fx"],
             deadline: .init(terminateAfter: .seconds(10), killAfter: .seconds(11)),

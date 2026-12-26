@@ -129,6 +129,7 @@ struct RemoteHostForm: View {
     @State private var deleteCLI = false
     @State private var deleting = false
     @State private var removalError: String?
+    @State private var retainedHistory: RemoteLinuxWorkbenchModel.HistoryRetained?
     @State private var diagnostics = false
     @State private var showingSecurity = false
     @State private var draftCLI: RemoteCLIRecord?
@@ -271,6 +272,7 @@ struct RemoteHostForm: View {
                 Button("Remove Host…", role: .destructive) {
                     deleteCLI = false
                     removalError = nil
+                    retainedHistory = nil
                     removal = Removal(record: savedRoute == nil ? nil : record)
                 }
                 .disabled(testing != nil || model.phase(original) == .installing)
@@ -312,28 +314,39 @@ struct RemoteHostForm: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Remove Host?").font(.headline)
             Text(verbatim: device.endpoint).textSelection(.enabled)
-            Text("The saved connection and its CLI history will be removed from this Mac.")
-            if let build = removalRecord?.verifiedBuild, removalRecord?.security != nil {
-                Toggle("Also remove the verified Duo CLI from this host", isOn: $deleteCLI)
-                installPath(build)
-                Text("Other versions stay on the host. Other clients using this file may need to reinstall it.")
-                    .font(.callout).foregroundStyle(.secondary)
+            if let retainedHistory {
+                if retainedHistory.cliRemoved {
+                    Text("The verified Duo CLI was removed from this host.")
+                }
+                Text("CLI history couldn’t be cleared. You can remove just the saved connection and keep the history on this Mac.")
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("To uninstall Duo CLI, test the saved connection and verify the CLI first.")
-                    .font(.callout).foregroundStyle(.secondary)
+                Text("The saved connection and its CLI history will be removed from this Mac.")
+                if let build = removalRecord?.verifiedBuild, removalRecord?.security != nil {
+                    Toggle("Also remove the verified Duo CLI from this host", isOn: $deleteCLI)
+                    installPath(build)
+                    Text("Other versions stay on the host. Other clients using this file may need to reinstall it.")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Text("To uninstall Duo CLI, test the saved connection and verify the CLI first.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             }
             if let removalError { Text(verbatim: removalError).foregroundStyle(.red) }
             HStack {
                 if deleting { ProgressView().controlSize(.small) }
                 Spacer()
                 Button("Cancel") { removal = nil }.keyboardShortcut(.cancelAction)
-                Button("Remove Host", role: .destructive) {
+                Button(retainedHistory == nil ? String(localized: "Remove Host") : String(localized: "Remove Connection Only"),
+                       role: .destructive) {
                     deleting = true
                     removalError = nil
                     Task {
                         defer { deleting = false }
                         do {
-                            if deleteCLI {
+                            if retainedHistory != nil {
+                                try await model.remove(device, keepingHistory: true)
+                            } else if deleteCLI {
                                 guard let build = removalRecord?.verifiedBuild, let security = removalRecord?.security else { return }
                                 try await model.uninstallAndRemove(device, build: build, security: security)
                             } else {
@@ -341,6 +354,9 @@ struct RemoteHostForm: View {
                             }
                             removal = nil
                             dismiss()
+                        } catch let retained as RemoteLinuxWorkbenchModel.HistoryRetained {
+                            deleteCLI = false
+                            retainedHistory = retained
                         } catch { removalError = error.localizedDescription }
                     }
                 }

@@ -317,9 +317,15 @@ final class RemoteLinuxWorkbenchModel {
 
     private var uninstalling: Set<UUID> = []
 
+    struct HistoryRetained: Error {
+        let cliRemoved: Bool
+    }
+
     func uninstallAndRemove(_ device: Device, build: LinuxCLIManifest.Build,
                             security: RemoteLinuxClient.Security) async throws {
-        guard devices.contains(device), beginInspection(device) else { throw RemoteLinuxError.removalTargetChanged }
+        guard devices.contains(device), !uninstalling.contains(device.id), beginInspection(device) else {
+            throw RemoteLinuxError.removalTargetChanged
+        }
         uninstalling.insert(device.id)
         defer {
             uninstalling.remove(device.id)
@@ -327,21 +333,41 @@ final class RemoteLinuxWorkbenchModel {
         }
         let client = RemoteLinuxClient(destination: try device.destination())
         try await client.uninstall(manifest.get(), build: build, security: security)
-        if devices.contains(device) { try await forget(device) }
+        if devices.contains(device) {
+            // The verified CLI is already gone even if local cleanup fails.
+            results.removeValue(forKey: device.id)
+            rebuildPackages()
+            try await forget(device, cliRemoved: true)
+        }
     }
 
-    func remove(_ device: Device) async throws {
+    func remove(_ device: Device, keepingHistory: Bool = false) async throws {
         guard devices.contains(device), uninstalling.insert(device.id).inserted else {
             throw RemoteLinuxError.removalTargetChanged
         }
         defer { uninstalling.remove(device.id) }
-        try await forget(device)
+        if keepingHistory {
+            // A separate confirmation after a failed reset. Never repeat a remote operation.
+            tasks.removeValue(forKey: device.id)?.task.cancel()
+            disconnect(device)
+        } else {
+            try await forget(device, cliRemoved: false)
+        }
     }
 
-    private func forget(_ device: Device) async throws {
+    private func forget(_ device: Device, cliRemoved: Bool) async throws {
         tasks.removeValue(forKey: device.id)?.task.cancel()
-        try await LocalIdentityStore.shared.reset(.remote(device.id))
+        do {
+            try await LocalIdentityStore.shared.reset(.remote(device.id))
+        } catch {
+            results[device.id]?.finish()
+            throw HistoryRetained(cliRemoved: cliRemoved)
+        }
         guard devices.contains(device) else { throw RemoteLinuxError.removalTargetChanged }
+        disconnect(device)
+    }
+
+    private func disconnect(_ device: Device) {
         devices.removeAll { $0.id == device.id }
         results.removeValue(forKey: device.id)
         if devices.count < 2 || hostFilter == device.id {

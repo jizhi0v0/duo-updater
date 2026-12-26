@@ -4,15 +4,17 @@ import os
 /// A saved-host fixture. Only the SSH subprocess is substituted. The app
 /// still chooses its device, asks for a managed list and consumes the result.
 public struct HistoryReplay: Sendable {
-    public enum State: Sendable { case found, missing, legacy, offline, rekeyed }
+    public enum State: Sendable { case found, missing, legacy, offline, rekeyed, removal }
     let state: State
     let build: LinuxCLIManifest.Build
     let catalog: Data
     let release: String
     @TaskLocal static var current: Self?
     // A button action starts a new UI task outside the driver's task locals.
-    // Supply only the new key's connection test during this bounded interval.
+    // Limit callbacks to the button being exercised in this interval.
     static let connection = OSAllocatedUnfairLock<Self?>(initialState: nil)
+    private static let removals = OSAllocatedUnfairLock(initialState: 0)
+    public static var removalCount: Int { removals.withLock { $0 } }
 
     @MainActor public static func withHost(_ state: State, manifest: LinuxCLIManifest,
                                            refresh: @MainActor () async throws -> Void) async throws {
@@ -22,7 +24,7 @@ public struct HistoryReplay: Sendable {
               let item = index.releases.values.first(where: { $0.name == "Graff" && $0.architecture == build.abi }),
               let catalog = try index.input.readToEnd() else { throw RemoteLinuxError.invalidFingerprintIndex }
         let replay = Self(state: state, build: build, catalog: catalog, release: item.artifactID)
-        if state == .rekeyed { connection.withLock { $0 = replay } }
+        if state == .rekeyed || state == .removal { connection.withLock { $0 = replay } }
         defer { connection.withLock { $0 = nil } }
         try await $current.withValue(replay) { try await refresh() }
     }
@@ -43,6 +45,11 @@ public struct HistoryReplay: Sendable {
             try Data(info.utf8).write(to: log, options: .withoutOverwriting)
             if state == .offline { status = 255 }
             data = Data("Linux aarch64\0Linux aarch64 64 2-183\0Test\0\(build.sha256)  -\n\0\0".utf8)
+        } else if state == .removal {
+            // Observe an already approved CLI removal without executing it.
+            let removal = RemoteLinuxClient.removalCommand(build).replacingOccurrences(of: "'", with: "'\\''")
+            guard input == nil, command == "/bin/sh -c '\(removal)'" else { throw invalid }
+            Self.removals.withLock { $0 += 1 }
         } else if command.contains("capabilities --json") {
             let observed = state == .legacy || state == .rekeyed ? "" : #","fingerprintObservations":[4]"#
             data = Data("""

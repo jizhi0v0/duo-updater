@@ -83,11 +83,14 @@ private enum ObservationAcceptance {
         try require(setenv("DUO_STATE_DIR", root.path, 1) == 0)
         let model = RemoteLinuxWorkbenchModel()
         try require(model.devices.isEmpty)
+        let previous = UserDefaults.standard.data(forKey: "remoteLinuxDevices")
+        defer { UserDefaults.standard.set(previous, forKey: "remoteLinuxDevices") }
         let samples = try await ObservationSamples.run(model.manifest.get())
         try await ObservationCommand.verify(model.manifest.get())
         try await HistorySamples.verify(root: root, manifest: model.manifest.get())
         try display(model, samples: samples)
         try await exerciseHistory(model)
+        try await exerciseReadOnlyRemoval(model, samples: samples, root: root)
     }
 
     private static func display(_ model: RemoteLinuxWorkbenchModel, samples: ObservationSamples) throws {
@@ -235,8 +238,54 @@ private enum ObservationAcceptance {
         print("CASE folders-opens-local-history")
     }
 
+    private static func exerciseReadOnlyRemoval(_ model: RemoteLinuxWorkbenchModel, samples: ObservationSamples,
+                                                root: URL) async throws {
+        let open = String(localized: "Remove Host…")
+        let remove = String(localized: "Remove Host")
+        let notice = String(localized: "The saved connection and its CLI history will be removed from this Mac.")
+        let toggle = String(localized: "Also remove the verified Duo CLI from this host")
+        let retained = String(localized: "CLI history couldn’t be cleared. You can remove just the saved connection and keep the history on this Mac.")
+        let removed = String(localized: "The verified Duo CLI was removed from this host.")
+        let disconnect = String(localized: "Remove Connection Only")
+        for uninstall in [false, true] {
+            try require(model.devices.isEmpty)
+            try model.accept(.success(samples.complete), source: samples.source, round: 1)
+            let device = model.devices[0]
+            try model.store(device)
+            try await HistoryReplay.withHost(.found, manifest: model.manifest.get()) {
+                await model.checkHistory(device)
+            }
+            try require(model.visiblePackages.count == 1 && RemoteLinuxWorkbenchModel().devices == [device])
+            let file = try HistorySamples.damageFixture(root: root, device: device.id)
+            let history = await LocalIdentityStore.shared.history(for: .remote(device.id))
+            try require(history.readOnly)
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 570, height: 490), styleMask: [.titled],
+                                  backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: RemoteHostForm(model: model, device: device))
+            window.center()
+            window.makeKeyAndOrderFront(nil)
+            defer { window.close() }
+            try await expectUI([open], press: open)
+            if uninstall { try await expectUI([notice], press: toggle, role: kAXCheckBoxRole) }
+            try await HistoryReplay.withHost(.removal, manifest: model.manifest.get()) {
+                try await expectUI([notice], press: remove, untilGone: notice)
+                try await expectUI([retained, disconnect] + (uninstall ? [removed] : []),
+                                   excluding: [toggle] + (uninstall ? [] : [removed]))
+                try require(model.devices == [device] && RemoteLinuxWorkbenchModel().devices == [device])
+                try require((model.results[device.id]?.cli?.verifiedBuild == nil) == uninstall)
+                try require(HistoryReplay.removalCount == (uninstall ? 1 : 0))
+                try await expectUI([retained], press: disconnect, untilGone: retained)
+            }
+            try require(HistoryReplay.removalCount == (uninstall ? 1 : 0))
+            try require(model.devices.isEmpty && model.visiblePackages.isEmpty && RemoteLinuxWorkbenchModel().devices.isEmpty)
+            try require(try Data(contentsOf: file) == Data("{".utf8))
+        }
+        print("CASE preserve-read-only-history-on-host-removal")
+    }
+
     private static func expectUI(_ expected: [String], excluding forbidden: [String] = [],
-                                 press button: String? = nil, untilGone marker: String? = nil,
+                                 press button: String? = nil, role: String = kAXButtonRole, untilGone marker: String? = nil,
                                  line: Int = #line) async throws {
         func attribute(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
             var value: CFTypeRef?
@@ -250,7 +299,7 @@ private enum ObservationAcceptance {
                 attribute(node, $0) as? String
             }
             values.append(contentsOf: text)
-            if let button, text.contains(button), attribute(node, kAXRoleAttribute) as? String == kAXButtonRole,
+            if let button, text.contains(button), attribute(node, kAXRoleAttribute) as? String == role,
                attribute(node, kAXEnabledAttribute) as? Bool == true { target = node }
             for child in attribute(node, kAXChildrenAttribute) as? [AXUIElement] ?? [] { collect(child) }
         }

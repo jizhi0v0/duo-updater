@@ -10011,6 +10011,14 @@ final class AppListModel {
         let path: URL
     }
 
+    func restoreHandoff(_ result: UpdateResult) -> InputMethodHandoff.Request? {
+        InputMethodHandoff.Request(
+            restoring: result, observed: AppRestarter.runningInstances(of: result.app).map(\.processIdentifier)
+        ) { [weak self] in
+            self?.prefs.autoRestartAfterUpdate == true
+        }
+    }
+
     /// Restore the previous version from its backup, swapping it back over the
     /// installed bundle. Mirrors `install`'s shape: a per-row spinner, an error
     /// surfaced on the row, and a restart prompt if the running process is now
@@ -10039,6 +10047,18 @@ final class AppListModel {
         // being up to date, or picks up a Restart badge) under whoever is clicking.
         pinRowOrder()
         defer { releaseRowOrder() }
+        let handoff = restoreHandoff(result)
+        defer {
+            if handoff?.needsManualRecovery == true {
+                let note = String(localized: "The input method could not be restored. Check it in Keyboard settings.")
+                if let error = installErrors[id] {
+                    installErrors[id] = error + "\n" + note
+                } else {
+                    installNotes[id] = note
+                }
+                UpdateNotifier.agentsNotRestarted(app: result.app.name, body: note, rowID: id)
+            }
+        }
         Log.install.info("rollback start: \(result.app.name, privacy: .public)")
         // A rollback replaces a bundle and reads the backup store, so it takes
         // the same machine-wide claim an install does. Without it, `duo backups
@@ -10066,7 +10086,7 @@ final class AppListModel {
             // version wrote. That used to be a log line. See
             // `BackupStore.UserDataOutcome`.
             let outcome = try await BackupStore.restoreReportingUserData(
-                forKey: key, over: target, matching: selectedBackup)
+                forKey: key, over: target, matching: selectedBackup, handoff: handoff)
             let restored = outcome.version
             // The swap has landed; everything below is bookkeeping and needs no
             // exclusion, so hand the claim back rather than holding it through a

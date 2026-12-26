@@ -542,6 +542,110 @@ public enum InputMethodDataBackup {
         return true
     }
 
+    /// All copies are ready before asking a process to quit. Keep displaced
+    /// originals in staging until the bundle exchange has also succeeded.
+    struct PreparedRestore: Sendable {
+        struct Item: Sendable {
+            let staged: URL
+            let target: URL
+        }
+        let items: [Item]
+        let missingSupport: URL?
+
+        struct RecoveryRequired: LocalizedError {
+            let directory: URL
+            var errorDescription: String? {
+                "Could not put all input method data back. Check the saved originals in \(directory.path) before restarting."
+            }
+        }
+
+        func exchange<T>(check: () throws -> Void, finish: () throws -> T) throws -> T {
+            if let missingSupport, !InPlaceSwap.isAbsent(missingSupport) { throw UnavailableSnapshot() }
+            var changed: [(Item, Bool)] = []
+            do {
+                for item in items {
+                    let exists = !InPlaceSwap.isAbsent(item.target)
+                    let flags = exists ? RENAME_SWAP : RENAME_EXCL
+                    guard renamex_np(item.staged.path, item.target.path, UInt32(flags)) == 0 else {
+                        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                    }
+                    changed.append((item, exists))
+                }
+                try check()
+                return try finish()
+            } catch {
+                var recovery: URL?
+                for (item, existed) in changed.reversed() {
+                    let flags = existed ? RENAME_SWAP : RENAME_EXCL
+                    if renamex_np(item.target.path, item.staged.path, UInt32(flags)) != 0 {
+                        recovery = item.staged.deletingLastPathComponent()
+                    }
+                }
+                if let recovery { throw RecoveryRequired(directory: recovery) }
+                throw error
+            }
+        }
+    }
+
+    struct UnavailableSnapshot: LocalizedError {
+        var errorDescription: String? {
+            "Could not prepare a complete copy of the input method’s dictionary and settings. Nothing was restored."
+        }
+    }
+
+    /// The two handoff-capable input methods own a dictionary outside the
+    /// bundle. Never replace just part of a recorded set or follow a link
+    /// when detaching a vendor download from our private copy.
+    static func prepareRestore(
+        from directory: URL?, in scratch: URL, method: InputMethodHandoff.Method, bundleID: String
+    ) async throws -> PreparedRestore {
+        let fm = FileManager.default
+        let support = home.appendingPathComponent("Library/Application Support/\(method.rawValue)")
+        let invalid = UnavailableSnapshot()
+        guard let directory else {
+            guard locations(bundleName: method.rawValue, bundleID: bundleID).isEmpty else { throw invalid }
+            return PreparedRestore(items: [], missingSupport: support)
+        }
+        func type(_ url: URL) -> FileAttributeType? {
+            (try? fm.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
+        }
+        let metadata = directory.appendingPathComponent("userdata.json")
+        guard type(directory) == .typeDirectory, type(metadata) == .typeRegular,
+              let manifest = try? JSONDecoder().decode(Manifest.self, from: Data(contentsOf: metadata)),
+              !manifest.entries.isEmpty, manifest.uncaptured ?? 0 == 0 else { throw invalid }
+        let staging = scratch.appendingPathComponent("PreparedUserData")
+        try fm.createDirectory(at: staging, withIntermediateDirectories: false,
+                               attributes: [.posixPermissions: 0o700])
+        var items: [PreparedRestore.Item] = []
+        for entry in manifest.entries {
+            try Task.checkCancellation()
+            guard let target = allowedTarget(for: entry, owner: (method.rawValue, bundleID)),
+                  target.deletingLastPathComponent().deletingLastPathComponent().path
+                    == home.appendingPathComponent("Library").path,
+                  !items.contains(where: { $0.target.path == target.path }) else { throw invalid }
+            let expected: FileAttributeType = target.deletingLastPathComponent().lastPathComponent == "Preferences"
+                ? .typeRegular : .typeDirectory
+            let source = directory.appendingPathComponent(entry.storedName)
+            let staged = staging.appendingPathComponent(entry.storedName)
+            guard type(source) == expected, type(target) == nil || type(target) == expected,
+                  InPlaceSwap.isAbsent(staged), await copyTree(from: source, to: staged),
+                  type(staged) == expected else { throw invalid }
+            if method == .doubao, target.path == support.path {
+                // Existing snapshots include pending installers. Move only
+                // the top-level Updates out of the copy that will go live.
+                let updates = staged.appendingPathComponent("Updates")
+                if renamex_np(updates.path, scratch.appendingPathComponent("PendingUpdates").path,
+                              UInt32(RENAME_EXCL)) != 0, errno != ENOENT {
+                    throw invalid
+                }
+            }
+            items.append(.init(staged: staged, target: target))
+        }
+        let hasSupport = items.contains { $0.target.path == support.path }
+        guard hasSupport || InPlaceSwap.isAbsent(support) else { throw invalid }
+        return PreparedRestore(items: items, missingSupport: hasSupport ? nil : support)
+    }
+
     // MARK: - Copying
 
     /// Copy `source` to `dest` with `ditto` — the same tool the bundle backup

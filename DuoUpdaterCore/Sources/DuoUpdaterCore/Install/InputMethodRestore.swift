@@ -1,0 +1,71 @@
+import Foundation
+
+extension InputMethodHandoff {
+    /// Unlike an update, a restore can be requested with no offer, including
+    /// from the CLI. Only the GUI supplies a request to quit an observed app.
+    struct Restore {
+        let app: InstalledApp
+        let method: Method
+        let bundleID: String
+        let restoredHash: String
+
+        init?(staged: URL, target: URL, request: Request?) throws {
+            let info = SignatureVerifier.infoPlist(of: staged)
+            guard let id = info["CFBundleIdentifier"] as? String, let method = Method(bundleID: id)
+            else { return nil }
+            let live = SignatureVerifier.infoPlist(of: target)
+            let installed = request?.restoreTarget?.app ?? InstalledApp(
+                name: method.rawValue, bundleID: id, shortVersion: live["CFBundleShortVersionString"] as? String,
+                buildVersion: method.build(live), path: target, isMASApp: false, sparkleFeedURL: nil)
+            guard installed.path.path == target.path, installed.bundleID == id,
+                  target.lastPathComponent == method.rawValue + ".app",
+                  info["CFBundleExecutable"] as? String == method.rawValue,
+                  method.build(info) != nil,
+                  method != .doubao || info["CHANNEL_NAME"] == nil || info["CHANNEL_NAME"] as? String == "release",
+                  try SignatureVerifier.teamIdentifier(at: staged) == method.team,
+                  let hash = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: staged)
+            else { throw BackupStore.BackupError.backupCorrupted(target.lastPathComponent) }
+            self.app = installed
+            self.method = method
+            self.bundleID = id
+            restoredHash = hash
+        }
+
+        func check() throws {
+            let processes = NestedAppGuard.liveProcesses(includeUninspectable: true)
+            if let error = refusal(for: app, processes: processes, beforeExchange: true) {
+                throw error
+            }
+        }
+
+        func apply(staged: URL, data: InputMethodDataBackup.PreparedRestore,
+                   request: Request?) async throws {
+            do {
+                if let result = request?.restoreTarget {
+                    try await request?.quit(result, pinnedCdhash: restoredHash)
+                }
+                let originalCheck = InPlaceSwap.preExchangeCheck
+                try await InstallCommit.run("input method restore") {
+                    try await InPlaceSwap.$preExchangeCheck.withValue({
+                        try originalCheck?()
+                        try check()
+                    }) {
+                        _ = try await InPlaceSwap.replace(newApp: staged, over: app.path,
+                                                         refuseElevation: true, restoringData: data)
+                    }
+                    InstallJournal.resolveInterrupted(at: app.path)
+                    await request?.restore(app, applied: true)
+                }
+            } catch {
+                if !(error is InputMethodDataBackup.PreparedRestore.RecoveryRequired) {
+                    await request?.restore(app, applied: false)
+                }
+                if error is AppMustQuitBeforeUpdate {
+                    throw InPlaceSwap.SwapError.invalidTarget(
+                        "Switch to another input source and quit \(app.name), its settings and its updater before restoring.")
+                }
+                throw error
+            }
+        }
+    }
+}

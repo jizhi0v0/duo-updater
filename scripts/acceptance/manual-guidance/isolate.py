@@ -263,3 +263,16 @@ replace(vendor, "let target = result.app.path", "let target = try ProbeOS.destin
 replace(install / "DiskSpaceGuard.swift", "let path = app.path", "let path = ProbeOS.physical(app.path)")
 replace(install / "NestedAppGuard.swift", "launchAgents: launchAgents(inBundle: path)",
         "launchAgents: launchAgents(inBundle: ProbeOS.physical(URL(fileURLWithPath: path)).path)")
+
+# Project the test certificate and bundle identity just as for forward updates.
+# The store, staging, exchange, cancellation and data handling are production code.
+restore = install / "InputMethodRestore.swift"
+replace(restore, "SignatureVerifier.infoPlist(of: staged)", "ProbeOS.info(of: staged)")
+replace(restore, "SignatureVerifier.infoPlist(of: target)", "ProbeOS.info(of: target)")
+replace(restore, "SignatureVerifier.teamIdentifier(at: staged)", "ProbeOS.team(at: staged)")
+replace(restore, "installed.path.path == target.path", "ProbeOS.physical(installed.path).path == target.path")
+replace(restore, "over: app.path,", "over: try ProbeOS.destination(app.path),")
+replace(restore, "InstallJournal.resolveInterrupted(at: app.path)", "InstallJournal.resolveInterrupted(at: ProbeOS.physical(app.path))")
+replace(restore, "NestedAppGuard.liveProcesses(includeUninspectable: true)", "ProbeOS.snapshot(at: app.path)")
+replace(model, "restoring: result, observed: AppRestarter.runningInstances(of: result.app).map(\\.processIdentifier)",
+        "restoring: result, observed: InputMethodHandoff.restoreInstances(result.app)")

@@ -776,6 +776,34 @@ func checkRows(_ language: Language, store: Bool) {
                     try require(await ChangelogService.checkDeadline(), "Changelog deadline or retry failed")
                 }
                 await check("source-section-refresh") { try await model.checkSourceSections() }
+                func restore(_ scenario: InputMethodHandoff.RestoreCase) async throws {
+                    let previous = model.prefs.autoRestartAfterUpdate
+                    defer { model.prefs.autoRestartAfterUpdate = previous }
+                    model.prefs.autoRestartAfterUpdate = scenario != .permission
+                    try require(try await InputMethodHandoff.Request.checkRestore(scenario, prepare: model.restoreHandoff),
+                                "Unexpected restore result for \(scenario)")
+                }
+                await check("ime-restore-running") {
+                    try await restore(.running)
+                }
+                await check("ime-restore-stopped") {
+                    try await restore(.stopped)
+                }
+                await check("ime-restore-refused") {
+                    try await restore(.cli)
+                    try await restore(.permission)
+                    try await restore(.settings)
+                    try await restore(.updater)
+                    try await restore(.relaunched)
+                }
+                await check("ime-restore-recovery") {
+                    try await restore(.cancellation)
+                    try await restore(.missing)
+                    try await restore(.lateWriter)
+                }
+                await check("wetype-restore-on-demand") {
+                    try await restore(.weType)
+                }
                 let ime = InputMethodProbe()
                 await check("doubao-install-location") {
                     try ime.checkRows(AppListModel(prefs: Preferences(defaults: defaults)))

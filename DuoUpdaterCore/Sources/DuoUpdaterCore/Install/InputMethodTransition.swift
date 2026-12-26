@@ -13,9 +13,27 @@ extension InputMethodHandoff {
         nonisolated let mayQuit: Bool
         private var recoveryHashes: (old: String, new: String)?
 
-        public init?(for result: UpdateResult, observed: [pid_t],
-                     permits: @escaping @MainActor @Sendable () -> Bool) {
-            guard !AutomaticInstall.active, supports(result) else { return nil }
+        nonisolated let restoreTarget: UpdateResult?
+
+        public convenience init?(for result: UpdateResult, observed: [pid_t],
+                                 permits: @escaping @MainActor @Sendable () -> Bool) {
+            guard supports(result) else { return nil }
+            self.init(result, restoring: false, observed: observed, permits: permits)
+        }
+
+        // Restore has no remote offer. The store verifies the selected backup
+        // and its signer before this request may act on the observed instance.
+        public convenience init?(restoring result: UpdateResult, observed: @autoclosure () -> [pid_t],
+                                 permits: @escaping @MainActor @Sendable () -> Bool) {
+            guard let method = Method(result.app), supportsHandoff(result.app, method: method),
+                  result.app.buildVersion != nil else { return nil }
+            self.init(result, restoring: true, observed: observed(), permits: permits)
+        }
+
+        private init?(_ result: UpdateResult, restoring: Bool, observed: [pid_t],
+                      permits: @escaping @MainActor @Sendable () -> Bool) {
+            guard !AutomaticInstall.active else { return nil }
+            restoreTarget = restoring ? result : nil
             // Even a stopped input method can start during the download. Keep
             // the final guard armed without granting permission to quit it.
             original = observed.count == 1 && permits()
@@ -36,10 +54,10 @@ extension InputMethodHandoff {
                 guard let old = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: result.app.path)
                 else { throw refusal }
                 let processes = NestedAppGuard.liveProcesses(includeUninspectable: true)
-                if let error = InputMethodHandoff.refusal(for: result, processes: processes, beforeExchange: false) {
+                if let error = InputMethodHandoff.refusal(for: result.app, processes: processes, beforeExchange: false) {
                     throw error
                 }
-                return (mainProcess(for: result, processes: processes), old)
+                return (mainProcess(for: result.app, processes: processes), old)
             }
             try Task.checkCancellation()
             guard !original.isTerminated else { return }

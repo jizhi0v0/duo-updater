@@ -417,7 +417,8 @@ public enum InPlaceSwap {
     @discardableResult
     static func replace(
         newApp: URL, over target: URL, stagedCheck: StagedCopyRequirement? = nil,
-        refuseElevationWithoutCheck: Bool = false, refuseElevation: Bool = false
+        refuseElevationWithoutCheck: Bool = false, refuseElevation: Bool = false,
+        restoringData: InputMethodDataBackup.PreparedRestore? = nil
     ) async throws -> SwapOutcome {
         try validateTarget(target)
         await stripQuarantine(newApp)
@@ -527,7 +528,7 @@ public enum InPlaceSwap {
         // the elevated route cannot do this at all (see `rotateContents`).
         if usesContentsRotation(target: target) {
             try preExchangeCheck?()
-            let outcome = try await rotateContents(newApp: newApp, over: target)
+            let outcome = try await rotateContents(newApp: newApp, over: target, restoringData: restoringData)
             replaced = true
             if case .replacedButCleanupFailed(let reason) = outcome { cleanupFailure = reason }
             return outcome
@@ -1364,7 +1365,9 @@ public enum InPlaceSwap {
     /// vendor's own installer restores `root:staff` the next time it runs. It is
     /// logged rather than left silent.
     @discardableResult
-    static func rotateContents(newApp: URL, over target: URL) async throws -> SwapOutcome {
+    static func rotateContents(
+        newApp: URL, over target: URL, restoringData: InputMethodDataBackup.PreparedRestore? = nil
+    ) async throws -> SwapOutcome {
         // Both halves around the `chmod` are synchronous disk work and go to
         // Dispatch: staging can be a copy (the download's `Contents` may sit on
         // another volume) and the exchange deletes the `Contents` it displaces.
@@ -1396,6 +1399,11 @@ public enum InPlaceSwap {
         return try await offCooperativePool(qos: .userInitiated) {
             do {
                 try check()
+                if let restoringData {
+                    return try restoringData.exchange(check: check) {
+                        try finishRotation(staged: staged, over: target)
+                    }
+                }
             } catch {
                 try? FileManager.default.removeItem(at: staged)
                 throw error

@@ -2092,7 +2092,7 @@ public enum BackupStore {
     @discardableResult
     public static func restoreReportingUserData(
         forKey key: String, over target: URL, from purpose: Purpose = .userBackup,
-        matching selectedBackup: Backup? = nil
+        matching selectedBackup: Backup? = nil, handoff: InputMethodHandoff.Request? = nil
     ) async throws -> RestoreOutcome {
         let stored = purpose == .userBackup ? backup(forKey: key) : rollbackPoint(forKey: key)
         guard let backup = stored else {
@@ -2127,9 +2127,17 @@ public enum BackupStore {
         try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
         // Deleting a whole bundle copy, so it goes to Dispatch; flags cleared
         // because the copy carries whatever the backed-up app set on its files.
-        defer { await removeClearingImmutableFlagsOffPool(at: scratch) }
-        let outcome = try await restore(
-            backup, key: key, stagingIn: scratch, over: target, requireSameGeneration: selectedBackup != nil)
+        var keepOriginals = false
+        defer { if !keepOriginals { await removeClearingImmutableFlagsOffPool(at: scratch) } }
+        let outcome: RestoreOutcome
+        do {
+            outcome = try await restore(
+                backup, key: key, stagingIn: scratch, over: target,
+                requireSameGeneration: selectedBackup != nil, handoff: handoff)
+        } catch let error as InputMethodDataBackup.PreparedRestore.RecoveryRequired {
+            keepOriginals = true
+            throw error
+        }
         if purpose == .installRollbackPoint { await removeRollbackPoint(forKey: key) }
         return outcome
     }
@@ -2137,7 +2145,7 @@ public enum BackupStore {
     /// `restore(forKey:over:)` from the point its scratch directory exists.
     private static func restore(
         _ backup: Backup, key: String, stagingIn scratch: URL, over target: URL,
-        requireSameGeneration: Bool
+        requireSameGeneration: Bool, handoff: InputMethodHandoff.Request?
     ) async throws -> RestoreOutcome {
         // A destination copy is a single archive, not a directory, so it is
         // unpacked rather than copied — and unpacking is what puts the bundle's
@@ -2163,6 +2171,10 @@ public enum BackupStore {
             staged = try await unpackFromDestination(backup, key: key, into: scratch)
         }
         let restoresUserData = InPlaceSwap.usesContentsRotation(target: target)
+        // A CLI or workbench restore has no menu selection. Bind the two
+        // halves of a guarded restore to the generation we just looked up too.
+        let requireSameGeneration = requireSameGeneration || (restoresUserData && InputMethodHandoff.Method(
+            bundleID: SignatureVerifier.infoPlist(of: staged)["CFBundleIdentifier"] as? String) != nil)
         if restoresUserData {
             switch backup.location {
             case .outbox:
@@ -2241,6 +2253,18 @@ public enum BackupStore {
         let rootCheck = try await offCooperativePool(qos: .userInitiated) {
             try verifyRestoreIdentity(staged: staged, over: target)
             return try verifyRestoreAuthenticity(staged: staged, over: target)
+        }
+        // A live input method can keep serving the displaced dictionary.
+        // Prepare both halves first, then commit them under one process guard.
+        if restoresUserData, !InPlaceSwap.isAbsent(target),
+           let plan = try await offCooperativePool(qos: .userInitiated, {
+               try InputMethodHandoff.Restore(staged: staged, target: target, request: handoff)
+           }) {
+            let data = try await InputMethodDataBackup.prepareRestore(
+                from: snapshotDirectory, in: scratch, method: plan.method, bundleID: plan.bundleID)
+            try await plan.apply(staged: staged, data: data, request: handoff)
+            return RestoreOutcome(version: backup.version, userData: snapshotDirectory == nil
+                                  ? .noSnapshot : .restored(data.items.count))
         }
         // The restore's point of no return (`InstallCommit`): a cancel before it
         // leaves the live app as it is and the scratch copy to the `defer`; one

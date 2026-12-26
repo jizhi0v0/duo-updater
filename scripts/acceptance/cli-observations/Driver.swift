@@ -273,7 +273,7 @@ private enum ObservationAcceptance {
             let status = AXUIElementPerformAction(target, kAXPressAction as CFString)
             // A dismissed control can disappear before AX returns. Never
             // replay a click. Observe both dismissal and the next UI state.
-            if let marker, [.success, .invalidUIElement, .cannotComplete].contains(status) {
+            if let marker, [.success, .invalidUIElement, .cannotComplete, .attributeUnsupported].contains(status) {
                 closing = marker
             } else if status == .success {
                 return

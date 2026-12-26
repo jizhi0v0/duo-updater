@@ -4574,7 +4574,8 @@ final class AppListModel {
                 do {
                     try FileManager.default.moveItem(at: path, to: destination)
                     prefs.migrateInstallPreferences(
-                        fromPath: path.path, toPath: destination.path, among: results)
+                        fromPath: path.path, toPath: destination.path,
+                        bundleID: AppScanner.xcodeBundleID, among: results)
                     Log.install.notice(
                         "rename: \(path.lastPathComponent, privacy: .public) → \(destination.lastPathComponent, privacy: .public)")
                     renamed = true

@@ -1164,15 +1164,25 @@ final class Preferences {
     /// The notification baselines are deliberately not moved: they only decide
     /// whether a banner was already posted, and a duplicate banner for a rename
     /// is harmless, where a half-migrated set of keys is not.
-    func migrateInstallPreferences(fromPath old: String, toPath new: String, among results: [UpdateResult]) {
+    func migrateInstallPreferences(fromPath old: String, toPath new: String, bundleID: String, among results: [UpdateResult]) {
         guard old != new else { return }
         if watchedAppKeys.remove(old) != nil { watchedAppKeys.insert(new) }
         let oldKey = InstallPreferenceKey.preferenceKey(old)
         let newKey = InstallPreferenceKey.preferenceKey(new)
         if ignoredKeys.contains(old) || ignoredKeys.contains(oldKey) {
-            var keys = expandingIgnores([oldKey, newKey], among: results)
+            // Automatic renames share one pre-move scan. Bundle ignores still
+            // cover every renamed copy (including copies folded by the scanner).
+            // Only split path aliases here, never materialize a bundle ignore
+            // using paths that earlier moves may already have vacated.
+            let aliases = ignoredKeys.intersection([oldKey, newKey])
+            var keys = ignoredKeys.subtracting(aliases)
             keys.remove(old)
-            keys.insert(new)
+            for row in results where row.id != old && aliases.contains(key(for: row.app)) {
+                if !keys.contains(legacyKey(for: row.app)) { keys.insert(row.id) }
+            }
+            if hiddenIgnoredKeys.contains(old) || !keys.contains(InstallPreferenceKey.preferenceKey(bundleID)) {
+                keys.insert(new)
+            }
             ignoredKeys = keys
             if hiddenIgnoredKeys.remove(old) != nil { hiddenIgnoredKeys.insert(new) }
         }

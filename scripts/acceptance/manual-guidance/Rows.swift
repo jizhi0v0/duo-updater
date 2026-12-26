@@ -1296,7 +1296,8 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
         menu.observedApps(all: true) == [other.id]
     }
     let moved = row("Renamed")
-    prefs.migrateInstallPreferences(fromPath: target.id, toPath: moved.id, among: model.results)
+    prefs.migrateInstallPreferences(fromPath: target.id, toPath: moved.id,
+                                    bundleID: "example.fixture", among: model.results)
     try require(!prefs.isHidden(target.app) && prefs.isHidden(moved.app), "Hidden key did not migrate")
     guard case .success = Visibility.apply(.unignore, to: moved, in: defaults),
           case .success = Visibility.apply(.ignore, to: moved, in: defaults) else {
@@ -1376,11 +1377,31 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
     // A previous install at the rename destination left a normalized ignore.
     defaults.set([target.id, normalized], forKey: UpdateSettings.ignoredKeysKey)
     prefs.reloadVisibilityLists()
-    prefs.migrateInstallPreferences(fromPath: target.id, toPath: sibling.id, among: [target, unrelated])
+    prefs.migrateInstallPreferences(fromPath: target.id, toPath: sibling.id,
+                                    bundleID: "example.fixture", among: [target, unrelated])
     try require(prefs.ignoredKeys == [sibling.id, unrelated.id] && prefs.isHidden(sibling.app)
                 && !prefs.isHidden(target.app), "Rename left overlapping destination keys")
     prefs.removeIgnored(key: sibling.id)
     let afterRename = Preferences(defaults: defaults)
     try require(afterRename.deservesCheck(sibling.app) && afterRename.deservesCheck(target.app)
                 && !afterRename.deservesCheck(unrelated.app), "Rename prevented independent restoration")
+
+    // Both moves in one repair pass use the original scan. The first copy
+    // only has a bundle ignore, the second also has an old path entry.
+    let xcode = AppScanner.xcodeBundleID
+    let a = row("A", xcode), b = row("B", xcode)
+    let newA = row("Release A", xcode), newB = row("Release B", xcode)
+    for moves in [[(a, newA), (b, newB)], [(b, newB), (a, newA)]] {
+        seedIgnores([prefs.legacyKey(for: a.app), prefs.key(for: b.app), "unmatched"])
+        for (source, destination) in moves {
+            prefs.migrateInstallPreferences(fromPath: source.id, toPath: destination.id,
+                                            bundleID: xcode, among: [a, b, unrelated])
+        }
+        let reloaded = Preferences(defaults: defaults)
+        try require(!reloaded.deservesCheck(newA.app) && !reloaded.deservesCheck(newB.app)
+                    && !reloaded.isHidden(newA.app) && !reloaded.isHidden(newB.app)
+                    && reloaded.deservesCheck(unrelated.app)
+                    && reloaded.ignoredKeys == [prefs.legacyKey(for: a.app), "unmatched"],
+                    "Consecutive renames lost a bundle ignore or left stale path entries")
+    }
 }

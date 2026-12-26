@@ -89,6 +89,7 @@ struct OneClickGateTests {
 
         #expect(OneClickGateRegistry.withholding(standard, offering: github) == nil)
         #expect(OneClickGateRegistry.withholding(dotNet, offering: github) != nil)
+        #expect(OneClickGateRegistry.manualVersionGate(for: dotNet, offering: github) == nil)
         #expect(OneClickGateRegistry.mutablePathRefusal(for: dotNet, offering: github) != nil)
 
         let brew = remote(source: "Homebrew", package: "godot")
@@ -157,7 +158,7 @@ struct OneClickGateTests {
                 "co.zeit.hyper", "com.bilingify.readest", "io.masscode.app", "netdcy.FlowVision", "org.ferdium.ferdium-app", "io.museeks.app", "com.rambox",
                 "com.zephyr.breeze", "com.gstory.cinetry",
                 "com.mucommander.muCommander", "com.bitwarden.desktop", "net.xmind.vana.app", "studio.fireball.OneSwitch",
-                "com.strokemouse.app",
+                "com.strokemouse.app", "com.bytedance.inputmethod.doubaoime",
                 "com.panic.Transmit", "com.jinghaoshe.qspace.pro", "com.github.wox", "com.alibaba.DingTalkMac",
                 "com.aimessoft.nipaplay", "com.xbyboxplayer.app", "com.syntevo.smartgit", "org.godotengine.godot", "party.mihomo.app"])
     }
@@ -337,6 +338,22 @@ struct OneClickGateTests {
         for version in ["0.12.16-2026102206", "0.11.4-2026061406"] {
             #expect(OneClickGateRegistry.withholding(app("com.bilingify.readest", version), offering: nil) != nil, "\(version)")
         }
+    }
+
+    @Test func storedVersionWarningsFollowTheExactOfferWithoutChangingDownloadCaptions() {
+        let copy = app("com.rambox", "2.7.1")
+        let unknown = remote(package: "RamboxPro-1.5.1.dmg")
+        let supported = remote(package: "Rambox-2.7.2-mac.dmg")
+        let crossing = remote(package: "Rambox-3.1.2-mac.dmg")
+        for offer in [unknown, supported, crossing] {
+            #expect(OneClickGateRegistry.manualVersionGate(for: copy, offering: offer)?.reason
+                    == OneClickGateRegistry.withholding(copy, offering: offer, fresh: true)?.reason)
+        }
+        #expect(OneClickGateRegistry.manualVersionGate(for: copy, offering: unknown)?.reason
+                == OneClickGate.unnamedOfferReason)
+        #expect(OneClickGateRegistry.versionWarning(for: copy, offering: unknown) == nil)
+        #expect(OneClickGateRegistry.manualVersionGate(for: copy, offering: supported) == nil)
+        #expect(OneClickGateRegistry.versionWarning(for: copy, offering: crossing) != nil)
     }
 
     /// Rambox 2 and 3 share `com.rambox` and Team 7F292FPD69 (real dmgs 2.7.2

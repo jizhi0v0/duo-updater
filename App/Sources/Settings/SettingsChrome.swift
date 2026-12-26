@@ -51,7 +51,7 @@ enum SettingsAnchor: Hashable, Sendable {
     // Notifications
     case notifyApps, notifyCLITools, notifyHomebrew
     // Backups
-    case keepBackups, pruneOrphanBackups, backupLocation
+    case keepBackups, installProtection, pruneOrphanBackups, backupLocation
     // Storage
     case storageCaches, storageAppData, storageSystem
     // Folders
@@ -80,7 +80,7 @@ enum SettingsAnchor: Hashable, Sendable {
              .appStoreUpdates, .selfUpdatingApps, .setappBackgroundUpdates, .brewFallback, .digestOnlyInstalls: .general
         case .automaticUpdates: .automaticUpdates
         case .notifyApps, .notifyCLITools, .notifyHomebrew: .notifications
-        case .backups, .keepBackups, .pruneOrphanBackups, .backupLocation: .backups
+        case .backups, .keepBackups, .installProtection, .pruneOrphanBackups, .backupLocation: .backups
         case .storageCaches, .storageAppData, .storageSystem: .storage
         case .scanFolders, .builtInFolders: .folders
         case .selfUpdateCheck, .releaseChannel, .silentSelfUpdate, .reportProblem: .updates
@@ -648,7 +648,12 @@ struct SettingsInfoButton: View {
     private let text: LocalizedStringKey
     @State private var shown = false
 
-    init(_ text: LocalizedStringKey) { self.text = text }
+    private let hint: LocalizedStringKey
+
+    init(_ text: LocalizedStringKey, hint: LocalizedStringKey = "More information") {
+        self.text = text
+        self.hint = hint
+    }
 
     var body: some View {
         Button { shown.toggle() } label: {
@@ -656,7 +661,7 @@ struct SettingsInfoButton: View {
                 .foregroundStyle(.secondary)
         }
         .buttonStyle(.borderless)
-        .help("More information")
+        .help(hint)
         .accessibilityLabel("More information")
         // Above, not below: what the ⓘ explains is the control underneath it, and a
         // popover opening downwards covers exactly that (Alcove's key row) or runs

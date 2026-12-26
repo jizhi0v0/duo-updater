@@ -16,7 +16,7 @@
 
 |            | Sparkle | Homebrew | MAS | GitHub | VendorProbe |
 |------------|---------|----------|-----|--------|-------------|
-| **stable** | ○¹      | ✗²       | —³  | —      | ✓ ★         |
+| **stable** | ○¹      | ✓²       | —³  | —      | ✓ ★         |
 
 ★ = 生效源（已实现）。单 channel（Mac 版只有 stable，无 beta/canary）。
 
@@ -32,12 +32,28 @@
   `ChannelBinding.feedOverride` 注入给 `SparkleAppcastSource`（即使 plist 无 SUFeedURL，
   `AppScanner` 仍会用 override 设 feedURL）。检测安全（见下），但 **无一键**：
   `SparkleInstaller` 硬要求 `SUPublicEDKey`，WeChat 没有 → 退回手动下载。
-- ² Homebrew cask `wechat` 标 `auto_updates: true` → `HomebrewCaskSource` 返回 nil、fall-through。
-  cask 只是 metadata，不是更新源。
+- ² 由官方 Homebrew cask `wechat` 管理的副本走 Homebrew。官网直装版仍使用 VendorProbe。
 - ³ MAS 上有独立的「微信」(adamID 836500024，当前 4.1.9)，但本机这份无 receipt，是官网版，
   MAS 源不会对它应答。两者 bundle id 相同但分发源不同。
 
 当前生效源（建议）: **VendorProbe**（读同一个 Sparkle feed XML）。
+
+## Homebrew 初步方案（2026-12-25，#2698）
+
+仅处理官方 `wechat` 管理的非 MAS `com.tencent.xinWeChat`。例如磁盘为
+`4.2.2 (270861)`，Brew 收据仍为 `4.2.1.100,270692`，但 [cask](https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/wechat.rb)
+已到 `4.2.2.13,270861`。磁盘少了第四段。收据只能说明 Brew 上次安装了什么。
+
+前三段相同且本地有数字 build 时，按完整四段版本和同一腾讯 DMG 路径核对
+[官方 appcast](https://dldir1.qq.com/weixin/mac/mac-release.xml)，允许腾讯两个下载域名和临时查询串。
+仅使用匹配条目的 `sparkle:version`。build 相等或本机更高时不报该更新，较低时保留 Brew
+升级和原始 cask 身份。源不可用、信息冲突或包不匹配时沿用原比较，仍可能误报。
+原有来源回退设置继续生效。官网直装版保持三段比较。
+
+暂不推广到其他 cask。历史包 `4.1.10.53_39917.dmg` 的 build 为 `268853`，
+文件名末尾即使有五位数字也不足以认定为 build。直接去掉第四段又会隐藏同版本下的重发。
+再遇到类似应用时，先核实安装归属、包与官方 build 的对应关系、同版本重发及源不同步的行为，
+再决定是否抽取公共逻辑。
 
 ## 更新检测
 

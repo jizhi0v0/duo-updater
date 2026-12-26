@@ -1,0 +1,10 @@
+{
+  "paths": [
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/org-mixxx-mixxx.swift"
+  ],
+  "presubmit": [
+    "mixxx-target-manual",
+    "mixxx-previous-manual",
+    "mixxx-snapshot-refusal"
+  ]
+}

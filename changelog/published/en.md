@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.5.50] - 2026-12-20
+
+### Changed
+
+- Scans use less memory. Network and Release Log load faster with large histories.
+
+### Fixed
+
+- Settings now accepts folders containing only command-line tools.
+- Blender daily builds for Apple Silicon are detected again.
+
+### Security
+
+- DuoUpdater verifies the signature and app identifier of its update feed and checks downloads before unpacking them.
+
+## [0.5.49] - 2026-12-18
+
+### Added
+
+- Check for updates to Raycast Agents and Retty. You can also read Raycast Agents release notes and update it in one click.
+- Update compatible Mac apps that use NSH. When a smaller patch is available, DuoUpdater can download just the changes.
+
+### Changed
+
+- The menu bar panel uses less space when there’s nothing to show. Status hints are easier to read with Increase Contrast enabled.
+
 ## [0.5.48] - 2026-12-16
 
 ### Added

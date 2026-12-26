@@ -96,6 +96,7 @@ test-scripts: check-python
 	$(PYTHON) scripts/check_engine_notes.py
 	$(PYTHON) scripts/test_check_skill_docs.py
 	$(PYTHON) scripts/check_skill_docs.py
+	$(PYTHON) scripts/test_swift_context.py
 	$(PYTHON) scripts/test_check_bundle.py
 	$(PYTHON) scripts/check_prose_claims.py
 	$(PYTHON) scripts/test_check_digest_only_names.py
@@ -105,13 +106,17 @@ test-scripts: check-python
 	$(PYTHON) scripts/check_github_gate.py
 	$(PYTHON) scripts/test_check_ifchange.py
 	$(PYTHON) scripts/check_ifchange.py
+	$(PYTHON) scripts/test_check_acceptance_coverage.py
+	$(PYTHON) scripts/test_acceptance_runner.py
 	$(PYTHON) scripts/test_check_real_machine_record.py
+	$(PYTHON) scripts/test_check_scan_folders.py
 	$(PYTHON) scripts/test_check_verify_report.py
 	$(PYTHON) scripts/test_install_verify_workflow.py
 	$(PYTHON) scripts/test_check_adversarial_review.py
 	$(PYTHON) scripts/test_check_nightly_data.py
 	$(PYTHON) scripts/test_check_ci_results.py
 	$(PYTHON) scripts/test_ci_mini_reuse.py
+	$(PYTHON) scripts/test_ci_vendor_outages.py
 
 # Extra `swift test` arguments for Core's suite, here and in test-release.
 # Empty by default, including on CI's GitHub-hosted runners.

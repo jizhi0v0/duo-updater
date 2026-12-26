@@ -223,6 +223,21 @@ func appleSignInHelp(_ need: AppleSignInNeed) -> String {
     }
 }
 
+func storeHandoffHelp(_ info: AppStoreAvailability?) -> String {
+    if info?.isRegionMismatch == true {
+        return String(localized: "Updates with mas may stall on macOS 27.4. Open the Updates tab in the App Store.")
+    }
+    return String(localized: "Updates with mas may stall on macOS 27.4. Update manually in the App Store.")
+}
+
+/// A region-locked product page is unavailable, but the Updates list can
+/// still offer an update for an installed copy.
+@MainActor
+func openStoreForManualUpdate(_ info: AppStoreAvailability?) {
+    let url = info?.isRegionMismatch == true ? URL(string: "macappstore://showUpdatesPage") : info?.deepLink
+    if let url { NSWorkspace.shared.open(url) }
+}
+
 /// An App Store redirect's button title, shared by both windows: "App Store"
 /// for a wrapped iPhone/iPad app, which goes to its product page, else "Update"
 /// — what the store itself calls an installed app's pending update.
@@ -329,7 +344,9 @@ func detectionOnlyHelp(_ affordance: DetectionOnlyAffordance, result: UpdateResu
     let appName = result.app.name
     switch affordance {
     case .openPage:
+        if let reason = result.manualPackageReason { return reason }
         return OneClickGateRegistry.versionWarning(for: result.app, offering: result.remote)
+            .map(AutomaticUpdateReasonText.manualGuidance)
             ?? String(localized: "Open the official download page")
     case .openInApp: return String(localized: "Open \(appName)’s built-in updater (it updates itself)")
     case .openDeepLink:
@@ -338,13 +355,6 @@ func detectionOnlyHelp(_ affordance: DetectionOnlyAffordance, result: UpdateResu
             : String(localized: "Open this app in Setapp")
     case .revealInFinder: return String(localized: "Reveal in Finder")
     }
-}
-
-/// The word beside a running install's spinner: its stage, or "Cancelling…"
-/// once its Cancel was accepted, until the row settles. Shared so the popover
-/// row measures the text it will draw (`AppRow.showsStageLabel`).
-func installProgressLabel(_ stage: InstallStage, cancel: InstallCancelState?) -> String {
-    cancel == .cancelling ? String(localized: "Cancelling…") : installStageLabel(stage)
 }
 
 /// The Cancel beside a running install's progress, where the row's Update
@@ -477,20 +487,6 @@ private extension SlotSwapClickGuard {
     }
 }
 
-func installStageLabel(_ stage: InstallStage) -> String {
-    switch stage {
-    case .queued: return String(localized: "Queued")
-    case .checking: return String(localized: "Checking")
-    case .backingUp: return String(localized: "Backing Up")
-    case .downloading(let f): return String(localized: "\(Int(f * 100))%")
-    case .verifyingSignature, .verifyingCodeSignature: return String(localized: "Verifying")
-    case .extracting: return String(localized: "Extracting")
-    case .installing: return String(localized: "Installing")
-    case .runningCommand: return String(localized: "Installing")
-    case .done: return String(localized: "Installed")
-    }
-}
-
 /// What an interrupted row's controls say, shared by both windows.
 func interruptedRestoreHelp(_ appName: String) -> String {
     String(localized: "Its last update was interrupted. Restore \(appName) from the copy kept before that update.")
@@ -610,6 +606,7 @@ struct RowActions {
     /// so adding an action breaks the build at both sites instead of going
     /// quiet at whichever one was forgotten.
     var install: () -> Void = {}
+    var nestedRetry: (enabled: Bool, perform: () -> Void)?
     /// Install with a rollback point even though backups are off — the
     /// major-upgrade confirmation's "Back Up & Update". Leaves the setting off.
     var installBackingUpOnce: () -> Void = {}
@@ -649,6 +646,7 @@ struct RowActions {
     /// is a dead control rather than a deliberate omission.
     static func live(
         install: @escaping () -> Void,
+        nestedRetry: (enabled: Bool, perform: () -> Void)?,
         installBackingUpOnce: @escaping () -> Void,
         openStagedPackage: @escaping () -> Void,
         retry: @escaping () -> Void,
@@ -668,7 +666,7 @@ struct RowActions {
         retryPausedUntil: Date?
     ) -> RowActions {
         RowActions(
-            install: install, installBackingUpOnce: installBackingUpOnce,
+            install: install, nestedRetry: nestedRetry, installBackingUpOnce: installBackingUpOnce,
             openStagedPackage: openStagedPackage, retry: retry,
             retryPausedUntil: retryPausedUntil,
             restart: restart, relaunchStaged: relaunchStaged, confirmQuit: confirmQuit,
@@ -780,6 +778,7 @@ struct WorkbenchRowAction: View {
         case .installing(let stage):
             HStack(spacing: 8) {
                 installProgress(stage)
+                    .help(installProgressHelp(stage, cancel: installCancel, appName: result.app.name))
                 if let cancel = controls.cancel {
                     InstallCancelButton(
                         state: cancel, pending: installCancelPending, action: actions.cancelInstall)
@@ -1034,7 +1033,8 @@ struct WorkbenchRowAction: View {
             // its own update path rather than swapping the bundle under it.
             Button("Open") { actions.openSelfUpdater() }
                 .buttonStyle(.bordered)
-                .help(result.nativeUpdaterRequirementReason ?? String(localized: "\(result.app.name) is running — open it so its own updater applies the update. Quit it, or pick “Always replace” in Settings, to install directly."))
+                .help(result.nativeUpdaterRequirementReason.map(AutomaticUpdateReasonText.manualGuidance)
+                      ?? String(localized: "\(result.app.name) is running — open it so its own updater applies the update. Quit it, or pick “Always replace” in Settings, to install directly."))
 
         case .majorUpgrade:
             // License-boundary warning lives in the popover; don't one-click it here.
@@ -1055,9 +1055,15 @@ struct WorkbenchRowAction: View {
 
         case .autoInstall:
             withChannelSwitchHint {
-                Button("Update \(result.offeredDisplay ?? "")") { actions.install() }
-                    .buttonStyle(.borderedProminent)
-                    .help("Download and install \(result.app.name) \(result.offeredDisplay ?? "")")
+                if let retry = actions.nestedRetry {
+                    Button("Check and Retry", action: retry.perform)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!retry.enabled)
+                } else {
+                    Button("Update \(result.offeredDisplay ?? "")") { actions.install() }
+                        .buttonStyle(.borderedProminent)
+                        .help("Download and install \(result.app.name) \(result.offeredDisplay ?? "")")
+                }
             }
 
         case .installer(let stagedFileName):
@@ -1091,6 +1097,10 @@ struct WorkbenchRowAction: View {
             // (a deep link, a version number), never to choose a branch.
             let info = result.remote?.appStore
             switch gate {
+            case .storeOnly:
+                Button("App Store") { openStoreForManualUpdate(info) }
+                    .buttonStyle(.bordered)
+                    .help(storeHandoffHelp(info))
             case .macIncompatible:
                 // The popover explains this in a popover of its own; this window
                 // names the gate and stays out of the way. Same title the popover

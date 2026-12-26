@@ -43,8 +43,7 @@ public extension URLSession {
     ///   particular. Raising the limit avoids connection queuing on hosts that
     ///   *don't* support HTTP/2 multiplexing.
     ///
-    /// - **Private, memory-only URL cache** (`updatesCacheCapacity`, 40 MB —
-    ///   about twice that in real memory once full; see it). Update sources rely on
+    /// - **Private, memory-only URL cache** (`updatesCacheCapacity`, 40 MB). Update sources rely on
     ///   standard HTTP caching (`ETag`/`If-None-Match`, `Cache-Control:
     ///   max-age`) — Sparkle appcast feeds and GitHub's `/releases/latest`
     ///   endpoint all send reuse-friendly headers. Caveat: cache *freshness* is
@@ -105,18 +104,8 @@ public extension URLSession {
     /// magnitude and more than every other app's checks put together. With the
     /// response cached, the same check is a 304 — **238 wire bytes**, measured.
     ///
-    /// A capacity is a ceiling, not an allocation: the session holds only what
-    /// it has actually fetched. But it is a ceiling on what `URLCache` COUNTS,
-    /// which is body bytes, and that is not what it holds. A body sits in memory
-    /// as CFNetwork assembled it — for a gzip response, the decoder's growing
-    /// output buffers — and measured 2026-10-03 (`scripts/measure-urlcache-overhead.sh`)
-    /// a full 64 MB cache was a 150 MB footprint on gzip bodies, 82 MB on
-    /// identity ones. The installed app agreed: after 4.9 days `leaks
-    /// --referenceTree` put 138 MB under this cache. So every MB here costs about
-    /// two, and the capacity is the smallest MEASURED to store the Spotify body —
-    /// the 2026-09-04 measurement above: not at 32 MB, yes at 40 MB (4.5% of it).
-    /// The test guard alone would accept down to ~36 MB, but nothing between 32
-    /// and 40 was tried, so this does not go below what was seen to work.
+    /// The capacity counts stored bytes. Large, compressible responses
+    /// take less space, but the per-entry check still uses the decoded size.
     static let updatesCacheCapacity = 40 * 1024 * 1024
 
     static let updates: URLSession = {
@@ -124,7 +113,7 @@ public extension URLSession {
         config.httpMaximumConnectionsPerHost = 8
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 90
-        config.urlCache = URLCache(
+        config.urlCache = UpdateResponseCache(
             memoryCapacity: URLSession.updatesCacheCapacity,
             diskCapacity:   0                    // see above — credentials must not reach disk
         )
@@ -136,6 +125,64 @@ public extension URLSession {
             delegate: CrossHostCredentialStripper(),
             delegateQueue: nil)
     }()
+}
+
+/// Leave keys, cache policy, validators and eviction to URLCache. CFNetwork's
+/// decoded data can retain oversized receive buffers. Keep an independent
+/// copy, using LZ4 for large, repetitive feeds that benefit from it. This is
+/// only a storage format inside this private memory cache. Both lookup APIs
+/// must hand the original decoded bytes back to URLSession, even for a 304.
+final class UpdateResponseCache: URLCache, @unchecked Sendable {
+    // Process-local metadata, never derived from an HTTP header. In particular
+    // Content-Encoding describes the wire data, not the bytes in this cache.
+    private static let decodedSizeKey = UUID().uuidString
+    private static let absentInfoKey = UUID().uuidString
+
+    override func storeCachedResponse(_ cached: CachedURLResponse, for task: URLSessionDataTask) {
+        guard (cached.response as? HTTPURLResponse)?.statusCode == 200 else {
+            return super.storeCachedResponse(cached, for: task)
+        }
+        let data = cached.data
+        guard !data.isEmpty, data.count <= memoryCapacity / 20 else {
+            return super.storeCachedResponse(cached, for: task)
+        }
+
+        var info = cached.userInfo
+        let body: Data
+        if data.count >= 4096, let packed = try? (data as NSData).compressed(using: .lz4),
+           packed.length < data.count - data.count / 4 {
+            var metadata = info ?? [Self.absentInfoKey: true]
+            metadata[Self.decodedSizeKey] = data.count
+            info = metadata
+            body = packed as Data
+        } else {
+            body = data.withUnsafeBytes { Data($0) }
+        }
+        let compact = CachedURLResponse(
+            response: cached.response, data: body, userInfo: info, storagePolicy: cached.storagePolicy)
+        super.storeCachedResponse(compact, for: task)
+    }
+
+    override func cachedResponse(for request: URLRequest) -> CachedURLResponse? {
+        Self.restored(super.cachedResponse(for: request))
+    }
+
+    override func getCachedResponse(
+        for task: URLSessionDataTask, completionHandler: @escaping @Sendable (CachedURLResponse?) -> Void
+    ) {
+        super.getCachedResponse(for: task) { completionHandler(Self.restored($0)) }
+    }
+
+    private static func restored(_ cached: CachedURLResponse?) -> CachedURLResponse? {
+        guard let cached, var info = cached.userInfo,
+              let size = info.removeValue(forKey: decodedSizeKey) as? Int else { return cached }
+        // A failed decode is a miss. Never send a validator without its body.
+        guard let data = try? (cached.data as NSData).decompressed(using: .lz4),
+              data.length == size else { return nil }
+        return CachedURLResponse(
+            response: cached.response, data: data as Data,
+            userInfo: info[absentInfoKey] == nil ? info : nil, storagePolicy: cached.storagePolicy)
+    }
 }
 
 /// Drops `Authorization`/`Cookie` from a redirect that crosses to a different host,

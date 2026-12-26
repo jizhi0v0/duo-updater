@@ -216,6 +216,9 @@ jobs:
   # the longest job instead of the sum on hosted runners. The mini runs the
   # two Core jobs on the same slot because both attach disk images.
   swift:
+    permissions:
+      contents: read
+      issues: read
     needs: [route, mini-plan]
     if: >-
       ${{ !cancelled() && needs.route.result == 'success'
@@ -223,6 +226,7 @@ jobs:
       && needs.mini-plan.outputs.reuse != 'true'
       && needs.route.outputs.bench_only != 'true' && needs.route.outputs.nightly_only != 'true' }}
     outputs:
+      outage_evidence: ${{ steps.outages.outputs.evidence }}
       platform: ${{ steps.platform.outputs.digest }}
     runs-on: &core-runners >-
       ${{ fromJSON(needs.route.outputs.mini == 'true'
@@ -255,6 +259,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - *mini-toolchain
       - *mini-platform
@@ -340,6 +345,13 @@ jobs:
           sleep 2
           if pgrep -lf simdiskimaged; then echo "::warning::simdiskimaged is still running"; fi
 
+      - &vendor-outages
+        name: Confirm open nightly vendor reports for unchanged recipes
+        id: outages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_vendor_outages.py
+
       - name: make test-swift
         # DUO_DOWNLOAD_GATE keeps the test that fetches real vendor builds in CI.
         #
@@ -368,6 +380,7 @@ jobs:
         # among its own descendants.
         env:
           DUO_DOWNLOAD_GATE: '1'
+          DUO_TRACKED_VENDOR_OUTAGES: ${{ steps.outages.outputs.evidence }}
           DUO_HANG_REPORT_SCOPE: ${{ runner.environment == 'self-hosted' && 'job' || 'machine' }}
           # GitHub API tests on the mini use the job token in place of the
           # desktop user's gh sign-in.
@@ -586,6 +599,9 @@ jobs:
             ${{ env.APP_TESTS_DD }}/Logs/Package/*.xcactivitylog
 
   release:
+    permissions:
+      contents: read
+      issues: read
     needs: [route, mini-plan]
     if: >-
       ${{ !cancelled() && needs.route.result == 'success'
@@ -593,9 +609,11 @@ jobs:
       && needs.mini-plan.outputs.reuse != 'true'
       && needs.route.outputs.bench_only != 'true' && needs.route.outputs.nightly_only != 'true' }}
     outputs:
+      outage_evidence: ${{ steps.outages.outputs.evidence }}
       platform: ${{ steps.platform.outputs.digest }}
     runs-on: *core-runners
-    timeout-minutes: 30
+    # Leave time for runner setup, hang reports and cache cleanup.
+    timeout-minutes: 45
     steps:
       # Same as `swift` (see there): the Simulator runtimes mount now, not under
       # the disk-image tests.
@@ -609,6 +627,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - *mini-toolchain
       - *mini-platform
@@ -675,11 +694,13 @@ jobs:
       # (DuoUpdaterCore/Package.swift says why). Checked on 2026-10-04 that the
       # Junie abort still reproduces that way.
       # Unclamped on a hosted runner, as in the swift job's `make test-swift`.
+      - *vendor-outages
       - name: Core tests (Release)
         env:
+          DUO_TRACKED_VENDOR_OUTAGES: ${{ steps.outages.outputs.evidence }}
           DUO_HANG_REPORT_SCOPE: ${{ runner.environment == 'self-hosted' && 'job' || 'machine' }}
           GITHUB_TOKEN: ${{ runner.environment == 'self-hosted' && github.token || '' }}
-        run: ${{ runner.environment == 'github-hosted' && 'scripts/run-unclamped.sh' || '' }} scripts/run-with-hang-report.sh 1200 make test-release
+        run: ${{ runner.environment == 'github-hosted' && 'scripts/run-unclamped.sh' || '' }} scripts/run-with-hang-report.sh 1800 make test-release
 
       # After a failed test too: the build itself is sound, and main's failures
       # are mostly tests. Not after a cancel, which can stop a build halfway.
@@ -776,10 +797,12 @@ jobs:
           NIGHTLY_ONLY: ${{ needs.route.outputs.nightly_only }}
         run: python3 scripts/check_ci_results.py
 
+  # Never reuse a result that may depend on a temporary Issue or freshness window.
   full-mini-record:
     needs: [mini-plan, swift, app, release]
     if: >-
       success() && needs.mini-plan.outputs.reuse == 'false' &&
+      !needs.swift.outputs.outage_evidence && !needs.release.outputs.outage_evidence &&
       needs.mini-plan.outputs.platform != '' &&
       needs.swift.outputs.platform == needs.mini-plan.outputs.platform &&
       needs.app.outputs.platform == needs.mini-plan.outputs.platform &&

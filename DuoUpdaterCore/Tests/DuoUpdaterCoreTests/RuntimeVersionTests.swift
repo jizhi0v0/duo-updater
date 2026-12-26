@@ -346,7 +346,7 @@ private func probe(_ steps: [ScriptedReads.Step],
     // offset can.
     //
     // Reproduced at 18 bytes with a short first read, which is why it needs the
-    // scripted source: no real 4 MiB read behaves this way.
+    // scripted source: a normal file read will rarely split the marker this way.
     #expect(probe([.chunk("tauri-9.16.2"), .chunk("a9  ")]) == .found("9.16.2"))
 }
 

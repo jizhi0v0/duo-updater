@@ -1,0 +1,11 @@
+{
+  "paths": [
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/ArtifactInspection.swift",
+    "CLI/Sources/DuoKit/InstallVerify.swift"
+  ],
+  "presubmit": [
+    "nested-app-report",
+    "excluded-and-skipped-payloads",
+    "partial-inventory"
+  ]
+}

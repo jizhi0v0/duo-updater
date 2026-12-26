@@ -70,6 +70,13 @@ public enum ArtifactInspection {
         public var httpStatus: Int? = nil
     }
 
+    /// Static hints for the public installer report. Keep names and paths out
+    /// of the report; a directory alone cannot establish process ownership.
+    public struct NestedAppScan: Codable, Equatable, Sendable {
+        public let candidates: Int
+        public let complete: Bool
+    }
+
     public struct Inspected: Sendable {
         public let bytes: Int64
         public let finalHost: String?
@@ -85,6 +92,9 @@ public enum ArtifactInspection {
         /// changed Sparkle key is actionable even when the code seal is valid.
         public var warnings: [String] = []
         public var sparkleSignatureVerified: Bool = false
+        /// Nil for packages and interactive installers, whose contents do not
+        /// describe the application we would replace.
+        public var nestedApps: NestedAppScan?
     }
 
     /// Download `remote`'s installer into `workDir` (which the caller owns and
@@ -208,7 +218,8 @@ public enum ArtifactInspection {
         }
 
         do {
-            let (identity, bundleWarnings) = try await offCooperativePool { () throws -> (Identity, [String]) in
+            let (identity, bundleWarnings, nestedApps) = try await offCooperativePool {
+                () throws -> (Identity, [String], NestedAppScan?) in
                 if let installerApp = remote.vendorInstallerApp {
                     _ = try installerApp.verify(app, version: remote.shortVersion)
                 } else {
@@ -229,7 +240,7 @@ public enum ArtifactInspection {
                         asar: app.appendingPathComponent("Contents/Resources/app.asar"),
                         version: identity.shortVersion)
                     : []
-                return (identity, warnings)
+                return (identity, warnings, remote.vendorInstallerApp == nil ? scanNestedApps(in: app) : nil)
             }
             let notes = remote.sourceName == "Sparkle" && sparklePublicKey == nil
                 ? ["sparkleArchiveSignatureNotChecked: no previously audited key — "
@@ -237,7 +248,8 @@ public enum ArtifactInspection {
             return .success(Inspected(
                 bytes: bytes, finalHost: downloader.finalHost, kind: kind,
                 identity: identity, packageTeamIdentifier: nil, notes: notes,
-                warnings: archiveWarnings + bundleWarnings, sparkleSignatureVerified: sparkleSignatureVerified))
+                warnings: archiveWarnings + bundleWarnings, sparkleSignatureVerified: sparkleSignatureVerified,
+                nestedApps: nestedApps))
         } catch { return failure(.signature, error) }
     }
 
@@ -274,6 +286,45 @@ public enum ArtifactInspection {
     /// any `async` body because it only runs in `unpackVerified`'s off-pool hop.
     private static func stubSealVerifies(_ stub: URL) throws {
         try SignatureVerifier.verifyCodeSignature(appAt: stub)
+    }
+
+    /// Inspect the already verified payload once, before its scratch directory
+    /// disappears. Count outermost app directories only. Match the broad path
+    /// exclusions of NestedAppGuard; activation policy, agent arguments and
+    /// parent lifetimes still require a live check. Keep large trees bounded.
+    static func scanNestedApps(in app: URL, entryLimit: Int = 20_000) -> NestedAppScan {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+        var complete = true
+        guard let root = try? app.resourceValues(forKeys: keys),
+              root.isDirectory == true, root.isSymbolicLink == false,
+              let walker = FileManager.default.enumerator(
+                at: app, includingPropertiesForKeys: Array(keys), options: [],
+                errorHandler: { _, _ in complete = false; return false })
+        else { return NestedAppScan(candidates: 0, complete: false) }
+
+        var candidates = 0
+        var remaining = entryLimit
+        for case let url as URL in walker {
+            guard remaining > 0, let values = try? url.resourceValues(forKeys: keys) else {
+                complete = false
+                break
+            }
+            remaining -= 1
+            guard values.isDirectory == true, values.isSymbolicLink == false else { continue }
+            let name = url.lastPathComponent
+            if name.hasSuffix(".app") {
+                candidates += 1
+                walker.skipDescendants()
+            } else if name.hasSuffix(".framework") || name.hasSuffix(".xpc") || name.hasSuffix(".appex") {
+                walker.skipDescendants()
+            } else if walker.level == 2 || walker.level == 3 {
+                let relative = url.pathComponents.suffix(walker.level).joined(separator: "/")
+                if relative == "Contents/Frameworks" || relative == "Contents/Library/LoginItems" {
+                    walker.skipDescendants()
+                }
+            }
+        }
+        return NestedAppScan(candidates: candidates, complete: complete)
     }
 
     /// Read the identity of a bundle on disk. Blocking; callers stay off the pool.

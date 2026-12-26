@@ -1,6 +1,9 @@
 import Foundation
 
 enum org_blenderfoundation_blender {
+    // Daily DMG filenames use both spellings. The JSON platform stays "darwin".
+    private static let builderDMGSuffix = #"\.[0-9a-f]{12}-(?:darwin|macos)\.arm64-release\.dmg"#
+
     static let set = AppRecipeSet(
         family: "org-blenderfoundation-blender",
         probes: [
@@ -39,9 +42,8 @@ enum org_blenderfoundation_blender {
             requestHeaders: ["Accept": "application/json"],
             hostRequirement: VendorHostRequirement(architectures: [.arm64])),
         // Alpha, beta and release candidate — the builds builder.blender.org
-        // publishes every day. Its JSON listing names the newest build of each
-        // branch per platform, and nothing older (that lives in a ~100-day archive
-        // that is not in date order). So each track reads its entry's commit
+        // publishes every day. Its JSON listing can retain an older build under
+        // the previous filename spelling. Each track reads its selected entry's commit
         // (`headBuildPattern`) and compares by `BuildLineage.head`: the installed
         // commit (`BlenderBuildInfo.trackCommit`) either is the head or is behind
         // it. The marketing version, still read by `versionPattern`, only picks
@@ -65,8 +67,8 @@ enum org_blenderfoundation_blender {
         //
         // One-click installs the listing's own dmg from cdn.builder.blender.org,
         // signed 68UA947AUU like the releases (checked on a 5.3.0 alpha, a 5.2.0
-        // beta and a 5.2.1 RC). The published `.sha256` is hex, not the base64
-        // SHA-512 `checksumPattern` verifies, so the signature gate is the check.
+        // beta and a 5.2.1 RC). SHA-256 is published as a separate file.
+        // The listing's hash identifies the source commit.
         builderTrack(.alpha, risk: "alpha", branch: "main"),
         builderTrack(.beta, risk: "beta", branch: "v[0-9]+"),
         builderTrack(.rc, risk: "candidate", branch: "v[0-9]+"),
@@ -114,14 +116,13 @@ enum org_blenderfoundation_blender {
             sourceTemplate: "https://developer.blender.org/docs/release_notes/{majorMinor}/"),
         ],
         channelProofs: [
-        // The builder names each file after its track and branch:
-        // `blender-5.3.0-alpha+main.<commit>-darwin.arm64-release.dmg`.
+        // The builder names each file after its track and branch.
         ChannelProofKey("org.blenderfoundation.blender", .alpha):
-            .artifact(#"/download/daily/blender-[0-9.]+-alpha\+main\.[0-9a-f]{12}-darwin\.arm64-release\.dmg$"#),
+            .artifact(#"/download/daily/blender-[0-9.]+-alpha\+main"# + builderDMGSuffix + "$"),
         ChannelProofKey("org.blenderfoundation.blender", .beta):
-            .artifact(#"/download/daily/blender-[0-9.]+-beta\+v[0-9]+\.[0-9a-f]{12}-darwin\.arm64-release\.dmg$"#),
+            .artifact(#"/download/daily/blender-[0-9.]+-beta\+v[0-9]+"# + builderDMGSuffix + "$"),
         ChannelProofKey("org.blenderfoundation.blender", .rc):
-            .artifact(#"/download/daily/blender-[0-9.]+-candidate\+v[0-9]+\.[0-9a-f]{12}-darwin\.arm64-release\.dmg$"#),
+            .artifact(#"/download/daily/blender-[0-9.]+-candidate\+v[0-9]+"# + builderDMGSuffix + "$"),
         ])
 
     /// The one entry shape of builder.blender.org's daily listing, as the
@@ -160,7 +161,7 @@ enum org_blenderfoundation_blender {
                 urlSource: .bodyPattern(
                     #""url":\s*"(https://cdn\.builder\.blender\.org/download/daily/blender-[0-9]+\.[0-9]+\.[0-9]+-"#
                         + risk + #"\+"# + branch
-                        + #"\.[0-9a-f]{12}-darwin\.arm64-release\.dmg)""#),
+                        + builderDMGSuffix + #")""#),
                 kind: .dmg),
             channel: channel,
             hostRequirement: VendorHostRequirement(architectures: [.arm64]),

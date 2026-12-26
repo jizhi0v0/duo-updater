@@ -289,6 +289,7 @@ struct PopoverRowAction: View {
             downloadProgress(f)
         } else {
             stageProgress(stage)
+                .help(installProgressHelp(stage, cancel: installCancel, appName: result.app.name))
         }
     }
 
@@ -379,7 +380,6 @@ struct PopoverRowAction: View {
             .frame(minWidth: 64, alignment: .center)
         } else {
             ProgressView().controlSize(.small)
-                .help("\(installProgressLabel(stage, cancel: installCancel)) \(result.app.name)")
         }
     }
 
@@ -413,7 +413,10 @@ struct PopoverRowAction: View {
     }
 
     private var autoUpdateButton: some View {
-        Button { actions.install() } label: { Text("Update").rowButtonLabel() }
+        Button(action: actions.nestedRetry?.perform ?? actions.install) {
+            (actions.nestedRetry == nil ? Text("Update") : Text("Check and Retry")).rowButtonLabel()
+        }
+            .disabled(actions.nestedRetry?.enabled == false)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .controlSize(.small)
@@ -717,7 +720,8 @@ struct PopoverRowAction: View {
         Button { actions.openSelfUpdater() } label: { Text("Open").rowButtonLabel() }
             .controlSize(.small)
             .buttonStyle(.bordered)
-            .help(result.nativeUpdaterRequirementReason ?? String(localized: "\(result.app.name) is running — open it and let its own updater apply \(result.offeredDisplay ?? String(localized: "the update")). Quit it, or pick “Always replace” in Settings, to install directly."))
+            .help(result.nativeUpdaterRequirementReason.map(AutomaticUpdateReasonText.manualGuidance)
+                  ?? String(localized: "\(result.app.name) is running — open it and let its own updater apply \(result.offeredDisplay ?? String(localized: "the update")). Quit it, or pick “Always replace” in Settings, to install directly."))
     }
 
     /// JetBrains Toolbox manages this app's updates. Toolbox registers no URL
@@ -766,6 +770,11 @@ struct PopoverRowAction: View {
     @ViewBuilder
     private func appStoreTrailing(_ info: AppStoreAvailability, gate: AppStoreGate) -> some View {
         switch gate {
+        case .storeOnly:
+            Button { openStoreForManualUpdate(info) } label: { Text("App Store").rowButtonLabel() }
+                .controlSize(.small)
+                .buttonStyle(.bordered)
+                .help(storeHandoffHelp(info))
         case .macIncompatible:
             // A newer build exists but Apple has marked it as no longer running on
             // Macs — installing it here is impossible, so flag it rather than

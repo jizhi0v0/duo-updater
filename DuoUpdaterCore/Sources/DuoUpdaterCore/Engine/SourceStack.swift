@@ -81,6 +81,7 @@ public enum SourceStack {
         // only ADD coverage where nothing else answered; a recipe is retired by
         // deleting it once this source is shown to resolve that app.
         sources.append(ElectronManifestSource())
+        sources.append(NSHUpdateSource())
         return sources
     }
 }

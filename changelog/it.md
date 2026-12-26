@@ -2,6 +2,32 @@
 
 Questa è la traduzione di `CHANGELOG.md`. In caso di differenze fa fede la versione inglese. Le versioni non elencate qui vengono mostrate automaticamente in inglese.
 
+## 0.5.50
+
+### Modificato
+
+- Le scansioni usano meno memoria. Le cronologie di rete e delle versioni più lunghe si caricano più rapidamente.
+
+### Corretto
+
+- Le impostazioni ora accettano cartelle contenenti solo strumenti da riga di comando.
+- Le build giornaliere di Blender per Apple Silicon vengono di nuovo rilevate.
+
+### Sicurezza
+
+- DuoUpdater verifica la firma e l’identificativo dell’app nel feed degli aggiornamenti e controlla i download prima di estrarli.
+
+## 0.5.49
+
+### Aggiunto
+
+- Cerca aggiornamenti per Raycast Agents e Retty. Puoi anche leggere le note di rilascio di Raycast Agents e aggiornarlo con un clic.
+- Aggiorna le app Mac compatibili che usano NSH. Se è disponibile una patch più piccola, DuoUpdater può scaricare solo le modifiche.
+
+### Modificato
+
+- Il pannello della barra dei menu occupa meno spazio quando è vuoto. Le indicazioni di stato sono più leggibili con il contrasto aumentato.
+
 ## 0.5.48
 
 ### Aggiunto

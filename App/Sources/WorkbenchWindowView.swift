@@ -1187,10 +1187,8 @@ struct WorkbenchWindowView: View {
             .equatable()
     }
 
-    /// Bulk "Upgrade All" for the Homebrew group — runs `brew upgrade --formula` (all
-    /// outdated CLI formulae at once). Only shown when there are formulae to upgrade;
-    /// casks stay per-row (their own distribution channel). Its own view
-    /// (`BrewUpgradeAllButton`), so its progress redraws it alone.
+    /// Upgrade outdated formulae and eligible casks. The separate button
+    /// observes progress without redrawing the entire workbench.
     private var brewBulkUpgrade: some View {
         BrewUpgradeAllButton(model: model)
     }
@@ -2558,7 +2556,7 @@ private struct WorkbenchRollbackRow: View {
     private var target: String { model.backupVersion(result.id) ?? "previous" }
 
     private var inFlight: Bool { model.installing[result.id] != nil }
-    private var error: String? { model.installErrors[result.id] }
+    private var error: String? { model.storedInstallErrorText(for: result) }
     private var targetLabel: String { target == "previous" ? String(localized: "previous version") : String(localized: "v\(target)") }
 
     var body: some View {
@@ -3835,6 +3833,7 @@ private struct DetailHeader: View {
                     result: result,
                     actions: RowActions.live(
                         install: { Task { await model.install(result) } },
+                        nestedRetry: model.nestedInstallRetryAction(for: result),
                         installBackingUpOnce: { Task { await model.install(result, backUpOnce: true) } },
                         openStagedPackage: { Task { await model.openStagedPackage(result) } },
                         retry: { Task { await model.retry(result) } },
@@ -6385,7 +6384,7 @@ private struct BrewUpgradeAllButton: View {
                 Button("Upgrade All") { Task { await model.upgradeBrewFormulae() } }
                     .controlSize(.small)
                     .buttonStyle(.bordered)
-                    .help(String(localized: "Runs `brew upgrade --formula` — upgrades every outdated CLI formula at once. Casks are managed per-row above."))
+                    .help(String(localized: "Upgrades outdated formulae and eligible casks. Some casks may require an administrator password."))
                     .opacity(running ? 0 : 1)
                     .accessibilityHidden(running)
                 if case .running(let cancel, let progress) = header {

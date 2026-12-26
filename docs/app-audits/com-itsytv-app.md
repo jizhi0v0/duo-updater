@@ -1,6 +1,14 @@
 # Itsytv
 
-## 基本信息
+## 直装版更新（2026-12-21）
+
+Itsytv 1.11.2 的 GitHub DMG 内仍为 `com.itsytv.app`，Team `R892A93W42`，新增的 Sparkle 公钥和 [发行源码](https://github.com/nickustinov/itsytv-macos/blob/v1.11.2/itsytv/Info-Direct.plist) 一致。[稳定版 appcast](https://itsytv.app/appcast.xml) 的最新条目指向同一 DMG。夜扫同时检查 Sparkle 和旧版使用的 GitHub 路径。商店副本仍由 App Store 处理，旧签名副本仍受 Team 检查。
+
+## 夜扫覆盖
+
+2026-12-21，`duo verify-install --only com.itsytv.app` 检查 `install:github:nickustinov/itsytv-macos:stable` 和 `install:sparkle:com.itsytv.app:stable` 均通过。新源的完整 DMG 通过发行源码和签名包中公钥的 EdDSA 校验。
+
+## 基本信息（以下为 2026-10-22 的旧版审计）
 - App: Itsytv — 菜单栏里的 Apple TV 遥控器（`LSUIElement`），MIT 开源
 - Bundle ID: `com.itsytv.app`（所有 GitHub 版本一致；Mac App Store 版同 id，见下）
 - 仓库: `nickustinov/itsytv-macos`（默认分支 `main`）

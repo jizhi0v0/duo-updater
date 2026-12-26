@@ -269,6 +269,23 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     { _ in Data((["called `Option::unwrap()` on a `None` value"] + paths).joined(separator: "\0").utf8) }
 }
 
+@Test func cratePathsSurviveWindowBoundariesButCannotCrossTheSectionEnd() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let start = 21
+    var bytes = Data(repeating: 0, count: start + ExecutableBytes.sectionChunkSize - 15)
+    bytes.append(contentsOf: "/nsh-platform-macos/src/main.rs".utf8)
+    bytes.append(0)
+    bytes.append(contentsOf: "/gpui-0.1/egui/src/".utf8)
+    try bytes.write(to: url)
+    func read(_ end: Int) -> Set<AppRuntimeDetector.Crate>? {
+        AppRuntimeDetector.Crate.read(at: url, section: .init(offset: UInt64(start), size: UInt64(end - start)))
+    }
+    #expect(read(bytes.count) == [.gpui, .nshPlatform, .egui])
+    #expect(read(bytes.count - 1) == [.gpui, .nshPlatform])
+    #expect(read(bytes.count + 1) == nil)
+}
+
 @Test func gpuiIsReadFromTheCratePathsInTheExecutable() throws {
     // The three shapes found in the installed apps: Zed's own workspace, a git
     // checkout of Zed's repo (Reviu, Waku), and the crates.io fork (Herdr, disktree).

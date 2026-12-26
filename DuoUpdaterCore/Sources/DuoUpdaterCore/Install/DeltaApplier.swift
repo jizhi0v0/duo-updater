@@ -89,7 +89,7 @@ public enum DeltaApplier {
     public static func canApply(_ format: DeltaFormat) -> Bool {
         switch format {
         case .sparkle: return isAvailable
-        case .myGo: return true
+        case .myGo, .nsh: return true
         }
     }
 
@@ -188,6 +188,17 @@ public enum DeltaApplier {
         edPublicKey: String?,
         onStage: @escaping @Sendable (InstallStage) -> Void
     ) async throws -> URL {
+        if patch.format == .nsh {
+            guard let hashes = patch.nshHashes,
+                  StagedRelaunch.diskVersionSide(installedApp).marketing == patch.fromBuild
+            else { throw DeltaError.baselineUnreadable }
+            onStage(.extracting)
+            let tar = try await offCooperativePool {
+                try NSHDelta.rebuild(installedApp, patch: patchFile, hashes: hashes, workDir: workDir)
+            }
+            try Task.checkCancellation()
+            return try await ArchiveExtractor.extractApp(from: tar, workDir: workDir)
+        }
         guard let onDisk = InstalledBuild.read(at: installedApp) else {
             throw DeltaError.baselineUnreadable
         }
@@ -210,6 +221,7 @@ public enum DeltaApplier {
                 let bytes = try Data(contentsOf: patchFile, options: .mappedIfSafe)
                 // Sparkle signs the file; MyGo signs its SHA-256 (`update.Verify`).
                 switch format {
+                case .nsh: throw DeltaError.baselineUnreadable
                 case .sparkle:
                     try SignatureVerifier.verifyEdSignature(
                         fileData: bytes, signatureBase64: signature, publicKeyBase64: key)
@@ -226,6 +238,7 @@ public enum DeltaApplier {
         // A leftover here is a whole reconstructed bundle.
         await removeItemOffCooperativePool(at: destination)
         switch patch.format {
+        case .nsh: throw DeltaError.baselineUnreadable
         case .sparkle:
             try await apply(installedApp: installedApp, patch: patchFile, destination: destination)
         case .myGo:
@@ -258,8 +271,9 @@ public enum DeltaApplier {
     /// into both `CFBundleShortVersionString` and `CFBundleVersion`, so the build
     /// number is the right key for it too.
     public static func patch(for app: InstalledApp, in remote: RemoteVersion) -> DeltaPatch? {
-        guard !remote.deltas.isEmpty, let installedBuild = app.buildVersion else { return nil }
-        return remote.deltas.first { $0.fromBuild == installedBuild }
+        remote.deltas.first {
+            $0.fromBuild == ($0.format == .nsh ? app.shortVersion : app.buildVersion)
+        }
     }
 }
 
@@ -319,8 +333,7 @@ public func deltaRouteFailureIsWorthRetrying(_ error: Error) -> Bool {
          .noBundleIdentifier, .bundleIdentifierMismatch,
          .signingKindChanged, .designatedRequirementNotSatisfied, .updateKeyRemoved:
         return true
-    // The digest-only route never takes a patch (`VendorInstaller.download`), so
-    // these cannot arrive here; classed with the trust gates they stand in for.
+    // NSH signed manifests authenticate the patch by its published digest.
     case .publishedDigestMissing, .publishedDigestMismatch, .teamIdentifierAppeared,
          .notAdHocSigned, .infoPlistIdentifierMismatch, .infoPlistVersionMismatch:
         return true

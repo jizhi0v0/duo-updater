@@ -222,8 +222,11 @@ final class Preferences {
         didSet { defaults.set(maxConcurrency, forKey: Key.maxConcurrency) }
     }
 
-    /// Keep a one-deep backup of each app before an in-place update so it can be
-    /// rolled back.
+    var installProtection: Bool {
+        didSet { defaults.set(installProtection, forKey: UpdateSettings.installProtectionKey) }
+    }
+
+    /// Keep one previous version per app for rollback.
     var keepBackups: Bool {
         didSet { defaults.set(keepBackups, forKey: Key.keepBackups) }
     }
@@ -776,6 +779,7 @@ final class Preferences {
         let keepBackups = UpdateSettings.keepBackups(in: defaults)
         defaults.set(keepBackups, forKey: Key.keepBackups)
         self.keepBackups = keepBackups
+        self.installProtection = UpdateSettings.installProtection(in: defaults)
         // Default ON — an opt-out convenience.
         self.pruneOrphanBackups = defaults.object(forKey: Key.pruneOrphanBackups) as? Bool ?? true
         self.backupDestination = BackupDestination.load(from: defaults)

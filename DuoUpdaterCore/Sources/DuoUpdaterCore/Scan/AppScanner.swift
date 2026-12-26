@@ -548,7 +548,9 @@ public struct AppScanner: Sendable {
         let resolved = entry.resolvingSymlinksInPath()
         if resolved.path.hasPrefix("/System/") { return nil }
         guard pass.seen.insert(resolved.path).inserted else { return nil }
-        return readApp(at: resolved)
+        // Release the temporary plist and executable section buffers before
+        // reading the next bundle. Both full and scoped scans use this path.
+        return autoreleasepool { readApp(at: resolved) }
     }
 
     /// The whole-pass rules that follow `admit`: collapse identical installs,
@@ -935,6 +937,10 @@ public struct AppScanner: Sendable {
             releaseChannel = channel
             channelIsAuthoritative = true
         }
+        if bundleID == app_uniclipboard_desktop.bundleID {
+            releaseChannel = app_uniclipboard_desktop.configuredChannel(for: bundleURL)
+            channelIsAuthoritative = true
+        }
         // Apifox declares Alpha in its Electron configuration. The feed
         // already reads that track, and the changelog must follow it too.
         if bundleID == cn_apifox_app.bundleID, electronUpdate?.channel == "alpha" {
@@ -992,7 +998,7 @@ public struct AppScanner: Sendable {
             bundleAt: bundleURL, isiOSAppOnMac: isiOSAppOnMac, infoPlist: plist,
             linkedLibraries: loadCommands.linkedLibraries,
             goBuildInfo: loadCommands.goBuildInfo,
-            cstrings: loadCommands.cstrings)
+            crates: loadCommands.crates)
         let buildSDK = runtimeReading.binary.flatMap(loadCommands.buildSDK)
         // A MyGo app's update feed and key live in its binary, not in a file
         // (`MyGoUpdateConfig`), so they are read from the binary the detector
@@ -1068,8 +1074,9 @@ public struct AppScanner: Sendable {
             commands(at: url)?.goBuildInfo.flatMap { GoBuildInfo.read(at: url, section: $0) }
         }
 
-        func cstrings(at url: URL) -> Data? {
-            commands(at: url).flatMap { AppRuntimeDetector.cstrings(at: url, commands: $0) }
+        func crates(at url: URL) -> Set<AppRuntimeDetector.Crate>? {
+            commands(at: url)?.section("__TEXT", "__cstring")
+                .flatMap { AppRuntimeDetector.Crate.read(at: url, section: $0.range) }
         }
 
         func myGoUpdate(at url: URL) -> MyGoUpdateConfig? {

@@ -454,7 +454,9 @@ public enum RuntimeVersion {
     /// the boundary tests place their payload where these two numbers put the seam,
     /// and a literal on the test side goes stale silently — the test keeps passing
     /// while testing nothing.
-    static let scanChunkSize = 4 * 1024 * 1024
+    /// A probe holds the current chunk, a lookahead and the stitched window
+    /// at once. Keep their combined working set small during a full scan.
+    static let scanChunkSize = 256 * 1024
 
     private static func probe(_ binary: URL, for prefix: String, components: Int) -> Probe {
         guard let handle = try? FileHandle(forReadingFrom: binary) else { return .unreadable }

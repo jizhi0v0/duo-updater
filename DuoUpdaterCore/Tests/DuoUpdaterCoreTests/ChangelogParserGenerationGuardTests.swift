@@ -143,8 +143,9 @@ import Foundation
     /// 29 (PPSSPP's single-release articles) moves neither fixture. Pinned by
     /// detailedNotesUseTheReleaseTitleWithoutPatchHeadings.
     /// 30 (Diri Odin tags) moves neither fixture. See diriChangelogMatchesBothMacGenerations.
+    /// 31 (Raycast v1 article) moves neither fixture. See v1ArticleRejectsOtherTrains.
     @Test func pinnedGeneration() {
-        #expect(Changelog.parserGeneration == 30)
+        #expect(Changelog.parserGeneration == 31)
     }
 
     /// Stable (v4.3.6, bulleted): exercises `skipSections` — the `### Included

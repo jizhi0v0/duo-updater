@@ -8,6 +8,20 @@ Read by Codex code review through the root `AGENTS.md`, and by other AI reviewer
 - Style, naming, optional refactors and problems that predate the change are not blocking. Don't report them.
 - A claim about something outside the repository (a vendor endpoint's response, a third-party tool's default, OS behavior) that can't be checked from the code is **unverified**, not wrong. List it as unverified.
 
+## Follow-up reviews
+
+Use the PR's stated intent, affected production behavior and required checks
+to decide what blocks this PR. Only report a blocker when a concrete supported
+input fails or a required check is missing or weakened. Put speculative corner
+cases outside the PR intent, equivalent test variants and optional improvements
+in non-blocking notes (`notes` in `scripts/acceptance.py`), never as blocking
+`gaps`.
+
+On round 2, verify fixes, regressions and missing required evidence without
+opening unrelated scope. On round 3, check only unresolved blockers and
+regressions introduced by the latest fix. Stop automatic iteration after round
+3 and hand any remaining disagreement to the repository owner.
+
 ## Checks by changed behavior
 
 Use these examples selectively. For each finding, show the triggering input,
@@ -76,9 +90,25 @@ both the counterexample and the behavior that must keep working.
 - **Conditional update endpoints answer a "no update" sentinel for the current version.** A probe or test that only replays "I'm on the latest" proves nothing; it must go from an old version to a new one.
 - **Probe scripts must decode the body before concluding anything.** Servers can send gzip regardless of `Accept-Encoding`; `URLSession` decodes it and Python's `urllib` does not. "The page has no version string" drawn from compressed bytes is wrong.
 
+## Acceptance scope
+
+For [mapped behavior](scripts/acceptance.md), verify that the registered
+scenarios and assertions cover the changed user behaviors required by the PR's
+intent and diff. Check that each required observation maps to a real assertion
+in the suite (not a weakened check, substitute implementation, external helper,
+Debug build, or digest-only binary check). Report only concrete blocking
+coverage gaps in `gaps`; put speculative edge cases, equivalent variants of an
+already-exercised outcome, style ideas and pre-existing issues in `notes`.
+Pure stable release preparation (synchronized app/helper version-build bump
+plus matching localized changelog entries) uses the deterministic verifier
+without unrelated machine suites. Never accept a duplicate count or the PR
+author's summary in place of the machine records.
+
 ## Records in the PR description
 
-- **A behaviour change needs a real-machine record in the PR description, and it must cover what the PR changed.** A PR touching `DuoUpdaterCore/Sources/`, `App/Sources/`, `App/Helper/`, `App/Shared/` or `CLI/Sources/` needs a dated `## Real-machine result (YYYY-MM-DD)` section with its results, or `Real-machine: not needed — <reason>` whose reason holds (refactor, test-only, internal plumbing); a missing record, one for another change, or an opt-out on a change users would see is blocking (`scripts/check_real_machine_record.py` checks only that one is there).
+- **Product changes require a dated `## Real-machine result (YYYY-MM-DD)` in the PR description.** Check the results against the actual change, including refactors. The prose check in `scripts/check_real_machine_record.py` reads only the written record. No written exemption can replace the coverage review or the required Mac and VM observations.
+
+- **Scan folders require every [mapped scenario](scripts/scan-folders/TEST_MAPPING) on both Mac and VM for this PR head.** Check the [pilot protocol](scripts/scan-folders/README.md). Trace each signed case to an actual observation. A CLI-only record can miss a failure in the App’s own defaults domain.
 
 - **A high-risk change needs a local adversarial review on record, and it must cover the risks the PR raises.** `scripts/check_adversarial_review.py` lists them (process-control, data-loss, privilege, trust, secrets, untrusted-input) and checks that a dated `## Adversarial review (YYYY-MM-DD, <sha>)` names each one, at a commit after which nothing high-risk changed, or an `Adversarial review: not needed (<sha>) — <reason>` line. It cannot tell whether the review was real or the reason holds: a section that names a risk without saying what was attacked and what came of it, or an opt-out on a real risk (a new `sudo`, a token passed to a child, a deletion), is blocking.
 

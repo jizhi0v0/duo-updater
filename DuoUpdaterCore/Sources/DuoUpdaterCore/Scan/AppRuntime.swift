@@ -182,9 +182,32 @@ public enum AppRuntimeDetector {
     ]
 
     /// The C-string table (`__TEXT,__cstring`) of an executable, nil where it has
-    /// none or it could not be read. Injected like the readers above; production
-    /// passes `cstrings(at:)`, or the scan's memo of the load commands it parsed.
+    /// none or it could not be read. Callers needing the full table use
+    /// `cstrings(at:)`. The inventory scan reads just the crate evidence in chunks.
     public typealias CStringReader = (URL) -> Data?
+
+    /// Only these paths are needed to classify the runtime. A crate
+    /// marker, including its suffix, can straddle two reads.
+    enum Crate: String, CaseIterable {
+        case gpui, egui
+        case nshCore = "nsh-core"
+        case nshPlatform = "nsh-platform-macos"
+
+        static let overlap = allCases.map { "/\($0.rawValue)/src/".utf8.count }.max()!
+
+        static func found(in bytes: UnsafeRawBufferPointer) -> Set<Crate> {
+            Set(allCases.filter { containsCratePath(bytes, $0.rawValue) })
+        }
+
+        static func read(at url: URL, section: MachOImports.FileRange) -> Set<Crate>? {
+            guard section.offset > 0, section.size <= cstringLimit else { return nil }
+            var matches: Set<Crate> = []
+            let complete = ExecutableBytes.readSection(section, of: url, overlap: overlap) { bytes, _ in
+                matches.formUnion(found(in: bytes))
+            }
+            return complete ? matches : nil
+        }
+    }
 
     /// The most of `__cstring` that is read: the same cap `CLIRuntimeDetector`
     /// reads that section under. A larger section is refused, not truncated.
@@ -272,6 +295,23 @@ public enum AppRuntimeDetector {
         carriesTauriCrate: TauriProof = RuntimeVersion.carriesTauriCrate(bundleAt:),
         goBuildInfo: GoBuildInfoReader = { GoBuildInfo.read(at: $0) },
         cstrings: CStringReader = { AppRuntimeDetector.cstrings(at: $0) },
+        constants: ConstantReader = { AppRuntimeDetector.constants(at: $0) },
+        followingNestedBundle: Bool = true
+    ) -> Reading {
+        read(bundleAt: bundleURL, isiOSAppOnMac: isiOSAppOnMac, infoPlist: infoPlist,
+             linkedLibraries: linkedLibraries, carriesTauriCrate: carriesTauriCrate,
+             goBuildInfo: goBuildInfo, crates: { cstrings($0)?.withUnsafeBytes(Crate.found) },
+             constants: constants, followingNestedBundle: followingNestedBundle)
+    }
+
+    static func read(
+        bundleAt bundleURL: URL,
+        isiOSAppOnMac: Bool,
+        infoPlist: [String: Any],
+        linkedLibraries: LibraryReader,
+        carriesTauriCrate: TauriProof = RuntimeVersion.carriesTauriCrate(bundleAt:),
+        goBuildInfo: GoBuildInfoReader,
+        crates: (URL) -> Set<Crate>?,
         constants: ConstantReader = { AppRuntimeDetector.constants(at: $0) },
         followingNestedBundle: Bool = true
     ) -> Reading {
@@ -411,7 +451,7 @@ public enum AppRuntimeDetector {
            let nested = nestedInterface(
             in: contents, linkedLibraries: linkedLibraries,
             carriesTauriCrate: carriesTauriCrate, goBuildInfo: goBuildInfo,
-            cstrings: cstrings, constants: constants, fm: fm) {
+            crates: crates, constants: constants, fm: fm) {
             return nested.reading
         }
 
@@ -464,7 +504,7 @@ public enum AppRuntimeDetector {
         // apps had the paths in that section, so the narrower read misses none of
         // them. GPUI before egui: an app is not expected to carry both, and a GPUI
         // app is the one shape here that also embeds a renamed wry for web content.
-        if let executable, let strings = cstrings(executable) {
+        if let executable, let matches = crates(executable) {
             // NSH, before GPUI because one of its two runners is a GPUI app.
             // `nsh package` copies a prebuilt runner in as the executable and puts
             // the app beside it in `Resources/nsh/`: `app.json` always, and
@@ -482,14 +522,14 @@ public enum AppRuntimeDetector {
             // AppView embedding can link the core and backend too; those paths
             // alone do not prove use of the standalone entry point. Its Rust
             // panic text is in __TEXT,__const, read only after the crate checks.
-            if Self.containsCratePath(strings, "nsh-core"),
+            if matches.contains(.nshCore),
                (fm.fileExists(atPath: contents.appendingPathComponent("Resources/nsh/app.json").path)
-                || (Self.containsCratePath(strings, "nsh-platform-macos")
+                || (matches.contains(.nshPlatform)
                     && constants(executable)?.range(of: Data("run_app must be called on the main thread".utf8)) != nil)) {
                 return reading(.nsh)
             }
-            if Self.containsCratePath(strings, "gpui") { return reading(.gpui) }
-            if Self.containsCratePath(strings, "egui") { return reading(.egui) }
+            if matches.contains(.gpui) { return reading(.gpui) }
+            if matches.contains(.egui) { return reading(.egui) }
         }
 
         // Tauri — the one case decided by reading a binary's *contents*, and the
@@ -720,7 +760,7 @@ public enum AppRuntimeDetector {
             linkedLibraries: { MachOImports.linkedLibraries(at: $0) },
             carriesTauriCrate: RuntimeVersion.carriesTauriCrate(bundleAt:),
             goBuildInfo: { GoBuildInfo.read(at: $0) },
-            cstrings: { AppRuntimeDetector.cstrings(at: $0) },
+            crates: { cstrings(at: $0)?.withUnsafeBytes(Crate.found) },
             constants: { AppRuntimeDetector.constants(at: $0) },
             fm: FileManager.default)
         else { return bundleURL }
@@ -739,7 +779,7 @@ public enum AppRuntimeDetector {
         linkedLibraries: LibraryReader,
         carriesTauriCrate: TauriProof,
         goBuildInfo: GoBuildInfoReader,
-        cstrings: CStringReader,
+        crates: (URL) -> Set<Crate>?,
         constants: ConstantReader,
         fm: FileManager
     ) -> (bundle: URL, reading: Reading)? {
@@ -775,7 +815,7 @@ public enum AppRuntimeDetector {
         let reading = read(
             bundleAt: nested, isiOSAppOnMac: false, infoPlist: plist ?? [:],
             linkedLibraries: linkedLibraries, carriesTauriCrate: carriesTauriCrate,
-            goBuildInfo: goBuildInfo, cstrings: cstrings, constants: constants, followingNestedBundle: false)
+            goBuildInfo: goBuildInfo, crates: crates, constants: constants, followingNestedBundle: false)
         guard let runtime = reading.runtime, runtime.isBundled else { return nil }
         return (nested, reading)
     }
@@ -855,23 +895,25 @@ public enum AppRuntimeDetector {
     /// a crate of the same family such as `gpui-pre`). The leading slash is what
     /// keeps an app's own `herdr-gpui` crate from counting.
     static func containsCratePath(_ strings: Data, _ name: String) -> Bool {
+        strings.withUnsafeBytes { containsCratePath($0, name) }
+    }
+
+    private static func containsCratePath(_ raw: UnsafeRawBufferPointer, _ name: String) -> Bool {
         let needle = Array("/\(name)".utf8)
         let source = Array("/src/".utf8)
         let dash = UInt8(ascii: "-")
-        return strings.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
-            guard let base = raw.baseAddress else { return false }
-            var offset = 0
-            while offset < raw.count,
-                  let hit = memmem(base + offset, raw.count - offset, needle, needle.count) {
-                let start = base.distance(to: UnsafeRawPointer(hit))
-                let after = start + needle.count
-                if after < raw.count, raw[after] == dash { return true }
-                if after + source.count <= raw.count,
-                   source.indices.allSatisfy({ raw[after + $0] == source[$0] }) { return true }
-                offset = start + 1
-            }
-            return false
+        guard let base = raw.baseAddress else { return false }
+        var offset = 0
+        while offset < raw.count,
+              let hit = memmem(base + offset, raw.count - offset, needle, needle.count) {
+            let start = base.distance(to: UnsafeRawPointer(hit))
+            let after = start + needle.count
+            if after < raw.count, raw[after] == dash { return true }
+            if after + source.count <= raw.count,
+               source.indices.allSatisfy({ raw[after + $0] == source[$0] }) { return true }
+            offset = start + 1
         }
+        return false
     }
 
     private static func isQtComponent(_ name: String) -> Bool {

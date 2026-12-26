@@ -1,29 +1,64 @@
 # Changelog
 
-All notable changes to DuoUpdater are documented here. Follow
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) for stable and beta releases.
+These notes cover stable and beta releases. We adapt
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) to distinguish product
+features from newly supported apps and tools.
 
 Draft changes under `## [Unreleased]`. At release preparation, move the changes
 being shipped under `## <version>`, newest first. Older installed apps read these
 bare version headings. Publication generates the dated `## [version] - YYYY-MM-DD`
 headings from the GitHub Release timestamp for the new What's New feed.
 
-Use the applicable categories in this order:
+Choose the most specific section for each change and omit empty sections.
+Use these `###` headings in order.
 
-- **Added** for new capabilities.
-- **Changed** for changes to existing behavior.
-- **Deprecated** for features scheduled for removal, with the replacement when available.
-- **Removed** for features people can no longer use.
-- **Fixed** for problems users previously encountered.
-- **Security** for security fixes and the action users should take, if any.
+- **Upgrade Notes** — Put required actions first. Say who needs to act, what to do and where.
+- **Highlights** — Optional. Summarize one to three standout benefits in a substantial release.
+- **New Features** — Describe a new task people can perform in DuoUpdater.
+- **Improvements** — Describe what became faster, clearer or easier in an existing task.
+- **Changes** — Explain how a default, workflow or other existing behavior now differs.
+- **New App Support** — Group Mac apps, CLI tools and release channels by capability.
+  Name which support update checks, release notes or one-click updates. List only verified capabilities.
+- **Fixes** — Name the symptom that went away, including restored support.
+- **Security** — Explain the protection and any action needed.
+- **Deprecated** — Identify what will go away and how to switch.
+- **Removed** — Explain what is no longer available and how to migrate.
 
-Under each `###` category, write a short Markdown bullet for each
-distinct change a user can notice. Start with the action the reader can now take
-or the symptom that went away. Group related work across commits into one entry.
-Include migration steps for removals or deprecations. Omit empty categories,
-commit summaries, implementation details and changes invisible to users.
-Translate those same benefits and category headings for each supported language.
+For example, checking remote hosts for the first time is a feature. Checking
+them faster is an improvement. Changing which hosts are checked by default is
+a change. Adding another supported package manager belongs under app support.
+
+Write one short Markdown bullet per observable outcome. Combine related commits,
+split unrelated benefits and skip implementation details. Avoid repeating the
+same bullet in the summary and details. Translate the same entries in order,
+using the exact [localized headings](scripts/self_changelog.py) without emoji.
 Keep already published entries in their original wording.
+
+## 0.5.50
+
+### Changed
+
+- Scans use less memory. Network and Release Log load faster with large histories.
+
+### Fixed
+
+- Settings now accepts folders containing only command-line tools.
+- Blender daily builds for Apple Silicon are detected again.
+
+### Security
+
+- DuoUpdater verifies the signature and app identifier of its update feed and checks downloads before unpacking them.
+
+## 0.5.49
+
+### Added
+
+- Check for updates to Raycast Agents and Retty. You can also read Raycast Agents release notes and update it in one click.
+- Update compatible Mac apps that use NSH. When a smaller patch is available, DuoUpdater can download just the changes.
+
+### Changed
+
+- The menu bar panel uses less space when there’s nothing to show. Status hints are easier to read with Increase Contrast enabled.
 
 ## 0.5.48
 

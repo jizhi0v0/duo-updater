@@ -112,6 +112,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Multi-channel families (audit covers all channels)
 
+- [x] [**Unic Desktop**](app-uniclipboard-desktop.md) · P · Stable / Alpha，签名整包更新 · 2026-12-25
 - [x] [**MusicFree**](fun-upup-musicfree.md) · G C · GitHub releases, opt-in digest updates and structured notes with manual beta upgrades · 2026-12-14
 - [x] [**Screen Studio**](com-timpler-screenstudio.md) · `com.timpler.screenstudio` — P+C · Electron stable 与 Native beta 同 ID、分轨更新 · 2026-12-10
 - [x] [**Recordly**](dev-recordly-app.md) · G(stable/beta) · 官网 ARM64 DMG、更新检测与结构化日志 · 2026-12-05
@@ -352,6 +353,10 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — GitHub Releases
 
+- [x] [**Deskflow**](org-deskflow-deskflow.md) · G · ARM64 DMG，须匹配团队 · 2026-12-25
+- [x] [**milkup**](com-auto-plugin-milkup.md) · G · 仅提醒 · 2026-12-25
+- [x] [**Notepad--**](www-itdp-cn.md) · G · 仅提醒 · 2026-12-25
+- [x] [**Sparkle**](sparkle-app.md) · G · 仅提醒 · 2026-12-25
 - [x] [**AYA**](io-liriliri-aya.md) · `io.liriliri.aya` — G · Stable arm64 DMG, detection only for the historical ID · 2026-12-13
 - [x] [**ECHO**](io-liriliri-echo.md) · `io.liriliri.echo` — G · Stable arm64 DMG, detection only for the historical ID · 2026-12-13
 - [x] [**REM**](io-liriliri-rem.md) · `io.liriliri.rem` — G · Stable arm64 DMG, detection only for the historical ID · 2026-12-13
@@ -507,11 +512,11 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**FSNotes**](co-fluder-FSNotes.md) · `co.fluder.FSNotes` — G (one-click universal zip) · 无自更新器 · MAS 同 id（`isMASApp` 跳过） · 真包 7.3.4/7.3.5/7.3.6 channel-verify ✓（7.3.5 → 7.3.6、7.3.6 up to date） · tag/资产名 `v?` 两种方案都读 · 一键端到端 ✓ 两轮（不运行 / 运行中） · changelog 结构化 ✓（`###` 小节保留，末尾有序列表/段落丢） · 2026-10-22
 - [x] [**PicGo**](com-molunerfinn-picgo.md) · `com.molunerfinn.picgo` — G (one-click arm64 dmg) · 自研更新检查（只弹框开网页，不下载） · 真包 3.0.2/3.0.3 channel-verify ✓ · beta 副本（同 id，`-beta.N`）判 `.beta`，只检测的 `.beta` rule 给最新稳定版（真包 2.4.0-beta.10 channel-verify ✓） · 2.4.1 及更早无 Team，一键被拒 · 一键端到端 ✓ 两轮（运行中：它自己的新版对话框开着时 `duo restart` 退不掉，点掉后正常） · changelog 结构化 ✓（中英两遍标题） · 2026-10-22
 - [x] [**SmoothCSV**](com-smoothcsv-desktop.md) · `com.smoothcsv.desktop` — G (one-click universal dmg) · Tauri updater（读同一个 `/releases/latest`，下载留在内存） · 真包 3.25.1/3.26.0 channel-verify ✓（3.25.1 → 3.26.0、3.26.0 up to date） · 3.0.0 前的 beta 副本由 `.beta` 规则仅检测 · 0.1.0 alpha（`com.smoothcsv`、无签名）不收 · changelog 结构化（Improvements / Bug Fixes），New Features 小节被解析器丢掉 · 一键端到端 ✓ 两轮（不运行 / 运行中；Tauri 内存里旧版的降级场景未造） · 2026-10-22
-- [x] [**Itsytv**](com-itsytv-app.md) · `com.itsytv.app` — G (one-click universal dmg) · 自带检查只提示、开浏览器，不下载 · 真包 1.4.1/1.6.1/1.6.2 channel-verify ✓（1.4.1、1.6.1 → 1.6.2，1.6.2 up to date） · 1.0.0/1.0.3/1.1.0/1.2.1 是另一个 Team，一键被 Team 闸拒 · MAS 版同 id，归 MAS 源 · changelog 结构化 ✓（无小标题） · 一键端到端 ✓ 不运行一轮（运行中一轮未跑：启动会弹本地网络授权框） · 2026-10-22
+- [x] [**Itsytv**](com-itsytv-app.md) · `com.itsytv.app` — G (one-click universal dmg) · 旧版自带检查只提示、开浏览器，不下载 · 真包 1.4.1/1.6.1/1.6.2 channel-verify ✓（1.4.1、1.6.1 → 1.6.2，1.6.2 up to date） · 1.0.0/1.0.3/1.1.0/1.2.1 是另一个 Team，一键被 Team 闸拒 · MAS 版同 id，归 MAS 源 · changelog 结构化 ✓（无小标题） · 一键端到端 ✓ 不运行一轮（运行中一轮未跑：启动会弹本地网络授权框） · 2026-10-22
 - [x] [**Simple Comic**](com-ToWatchList-SimpleComic.md) · `com.ToWatchList.SimpleComic` — G (one-click universal zip) · 无自更新器 · tag `App-Store-<v>`（`1.9.1` 无前缀，同一产品） · 资产名换过四种，pattern 全收 · 真包 1.9.8/1.9.9 channel-verify ✓（1.9.8 → 1.9.9、1.9.9 up to date） · MAS 副本同 id，归 MAS 源 · changelog 结构化 ✓（What's Changed 列表，无厂商分节） · 一键端到端 ✓ 两轮（不运行 / 运行中） · 2026-10-22
 - [x] [**Headroom**](com-extraheadroom-headroom.md) · `com.extraheadroom.headroom` — G (one-click universal dmg) · Tauri updater（读同一个 `/releases/latest`，原地静默换包） · 真包 0.9.45/0.9.46 channel-verify ✓ · beta（`-rc.N`，同 id）未接，需引擎改动 · 一键端到端 ✓ 两轮（未启用客户端时启动前后 `~/.claude`、shell 配置都没变） · changelog 结构化（一句话正文，1 条） · 2026-10-22
 - [x] [**Phosphene**](glass-kagerou-phosphene.md) · `glass.kagerou.phosphene` — G (one-click universal dmg) · 自带更新器 Tiptoe + mxcl/AppUpdater（默认自动下载、空闲时换包；运行中换包后旧进程可能再装一遍它握着的版本） · 真包 1.11.1/1.11.2 channel-verify ✓（1.11.1、1.0 → 1.11.2，1.11.2 up to date） · 一键端到端 ✓ 两轮（墙纸未被改；换包前已运行的墙纸扩展换包后仍跑旧代码，见审计） · changelog 结构化 ✓ · 2026-10-22
-- [x] [**Itsypad**](com-nickustinov-itsypad.md) · `com.nickustinov.itsypad` — G (one-click universal dmg) · 自带检查只提示、开浏览器，不下载 · 真包 1.0.1/1.6.0/1.17.0/1.18.0 channel-verify ✓（1.0.1、1.6.0、1.17.0 → 1.18.0，1.18.0 up to date） · 1.0.1 是另一个 Team，一键被 Team 闸拒 · MAS 版同 id，归 MAS 源 · changelog 结构化 ✓（多小标题时保留） · 一键端到端 ✓ 不运行（含小写 `itsypad.app` 1.6.0）；运行中一轮未跑：启动会把剪贴板同步进 iCloud · 2026-10-22
+- [x] [**Itsypad**](com-nickustinov-itsypad.md) · `com.nickustinov.itsypad` — G (one-click universal dmg) · 旧版自带检查只提示、开浏览器，不下载 · 真包 1.0.1/1.6.0/1.17.0/1.18.0 channel-verify ✓（1.0.1、1.6.0、1.17.0 → 1.18.0，1.18.0 up to date） · 1.0.1 是另一个 Team，一键被 Team 闸拒 · MAS 版同 id，归 MAS 源 · changelog 结构化 ✓（多小标题时保留） · 一键端到端 ✓ 不运行（含小写 `itsypad.app` 1.6.0）；运行中一轮未跑：启动会把剪贴板同步进 iCloud · 2026-10-22
 - [x] [**Claudoscope**](com-claudoscope-app.md) · `com.claudoscope.app` — G (one-click universal dmg) · 自研更新器（点击才下载、换包，不暂存） · 真包 1.3.0/1.4.0 channel-verify ✓（1.3.0 → 1.4.0、1.4.0 up to date） · v0.3.0/v0.3.1 包里写 1.0.0、v0.3.6 写 0.3.5，都照常推 1.4.0 · 一键端到端 ✓ 两轮（不运行 / 运行中；启动前后 `~/.claude` 未被改） · changelog 结构化 ✓（标题前的说明段落不显示） · 2026-10-22
 - [x] [**SwiftPlantUML**](us-eidinger-SwiftPlantUML.md) · `us.eidinger.SwiftPlantUML` — G (one-click universal zip) · 无自更新器（「Release Notes」菜单只开网页） · Xcode Source Editor + Finder Action 扩展、XPC service 都按需起，不加 gate · 真包 1.0/1.5.1/1.6.0 channel-verify ✓（→ 1.6.0，1.6.0 up to date） · changelog 结构化 ✓（`Features` 保留） · 一键端到端 ✓ 两轮（换包后扩展自动登记到新版；已启用扩展那一种未测） · 2026-10-22
 - [x] [**Bdash**](io-bdash.md) · `io.bdash` — G (one-click universal dmg) · 无自更新器（菜单「Check for Updates...」只提示并开网页；包里的 `app-update.yml` 是 electron-builder 残留，没有 electron-updater） · 真包 1.17.1/1.35.3/1.35.4 channel-verify ✓（1.17.1、1.35.3 → 1.35.4，1.35.4 up to date） · 1.0.0–1.2.2 的无 `v` tag 同一产品，pattern 收 `^v?` · changelog 结构化 ✓（What's Changed 平铺、去掉署名） · 一键端到端 ✓ 两轮（不运行 / 运行中） · 2026-10-22
@@ -561,7 +566,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**MangoDisk**](app-mangodisk-desktop.md) · `app.mangodisk.desktop` — G（正式版，通用 DMG，结构化日志）· 2026-12-10
 - [x] [**Kazumi**](com-example-kazumi.md) · G C · Stable releases, opt-in digest verification and structured notes · 2026-12-13
 - [x] [**oneAnime**](com-example-oneanime.md) · G C · Stable releases, opt-in digest verification and structured notes · 2026-12-13
-- [x] [**Retty**](com-retty-app.md) · G · macOS arm64，摘要校验需手动开启，日志仅比较链接 · 2026-12-18
+- [x] [**Retty**](com-retty-app.md) · G · macOS arm64，摘要校验需手动开启，旧 ad-hoc 副本迁往签名版需手动安装一次 · 2026-12-18
 - [x] [**AsterLink (文析助手)**](com-asterlink-app.md) · G C · GitHub releases, opt-in digest updates and structured notes · 2026-12-14
 - [x] [**Breeze**](com-zephyr-breeze.md) · G C · GitHub releases, opt-in digest updates and structured notes · 2026-12-14
 - [x] [**Cinetry**](com-gstory-cinetry.md) · G C · GitHub releases, opt-in digest updates and structured notes · 2026-12-14
@@ -614,6 +619,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
+- [x] [**Itsypad**](com-nickustinov-itsypad.md) · S · 1.20.0 直装版签名 DMG，旧版仍走 GitHub · 2026-12-21
+- [x] [**Itsytv**](com-itsytv-app.md) · S · 1.11.2 直装版签名 DMG，旧版仍走 GitHub · 2026-12-21
 - [x] [**YesPlayMusic**](com-0xtangerine-yesplaymusic.md) · S C · Sparkle feed, signed updates and structured notes with a manual migration notice for Electron · 2026-12-14
 - [x] [**CleanMyMac X 中国版**](com-macpaw-zh-CleanMyMac4.md) · `com.macpaw.zh.CleanMyMac4` — S · 补足中国版更新源、结构化日志与整包夜扫 · 2026-12-12
 - [x] [**网易有道翻译**](com-youdao-YoudaoDict.md) · `com.youdao.YoudaoDict` — S · 官方 DMG 夜扫 · 2026-12-12
@@ -681,7 +688,9 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**Tactile**](com-masonchen-Tactile.md) · `com.masonchen.Tactile` — S · 正式版检测与安装包夜扫 · 2026-12-12
 - [x] [**Bartu**](com-bartuerdem-Bartu.md) · `com.bartuerdem.Bartu` — S+C · Stable release, changelog and archive monitoring · 2026-12-13
 - [x] [**Clipstack**](com-chiranjeebhub-clipstack.md) · `com.chiranjeebhub.clipstack` — S+C · Stable release, changelog and archive monitoring · 2026-12-13
+- [x] [**Compositor**](com-wonderassembly-compositor.md) · `com.wonderassembly.compositor` — S+C · Stable release, changelog and archive monitoring · 2026-12-20
 - [x] [**Device Hub Pro**](io-github-gitemre-devicehubpro.md) · `io.github.gitemre.devicehubpro` — S+C · Stable release, changelog and archive monitoring · 2026-12-13
+- [x] [**Winc**](com-deeix-winc.md) · `com.deeix.winc` — Stable / Nightly 分别使用包内签名 Sparkle 源，稳定版读取 GitHub 更新日志 · 2026-12-25
 - [x] [**Dimmerly**](rs-in-olujic-dimmerly.md) · `rs.in.olujic.dimmerly` — S+C · Stable and early builds, release notes and archive monitoring · 2026-12-13
 - [x] [**Fader**](dev-pantafive-fader.md) · `dev.pantafive.fader` — S+G+C · Stable and early builds, release notes and archive monitoring · 2026-12-13
 - [x] [**Farol**](dev-farol-Farol.md) · `dev.farol.Farol` — S+C · Stable and early builds, release notes and archive monitoring · 2026-12-13

@@ -120,7 +120,7 @@ public actor InstallCoordinator {
     private let xcodeDownloader: (any XcodeArchiveDownloading)?
     /// The live process list `NestedAppGuard` reads before a swap. A seam for
     /// tests.
-    private let runningProcesses: @Sendable () -> [NestedAppGuard.RunningProcess]
+    private let runningProcesses: (@Sendable () -> [NestedAppGuard.RunningProcess])?
     /// The process list and signal `LoginItemAgentRestart` uses around a swap.
     /// Seams for tests.
     private let agentProcesses: @Sendable () -> [LoginItemAgentRestart.Process]
@@ -132,7 +132,7 @@ public actor InstallCoordinator {
     public init(
         permits: InstallPermits = InstallPermits(downloads: 4, applies: 2),
         xcodeDownloader: (any XcodeArchiveDownloading)? = nil,
-        runningProcesses: @escaping @Sendable () -> [NestedAppGuard.RunningProcess] = NestedAppGuard.liveProcesses,
+        runningProcesses: (@Sendable () -> [NestedAppGuard.RunningProcess])? = nil,
         space: DiskSpaceGuard.SpaceLedger = .shared,
         vendor: VendorInstaller = VendorInstaller(),
         agentProcesses: @escaping @Sendable () -> [LoginItemAgentRestart.Process] = LoginItemAgentRestart.liveProcesses,
@@ -162,11 +162,14 @@ public actor InstallCoordinator {
     /// meantime.
     public static func processRefusal(
         for result: UpdateResult, route: Route,
-        processes: () -> [NestedAppGuard.RunningProcess] = NestedAppGuard.liveProcesses
+        inputMethodRequest: InputMethodHandoff.Request? = nil,
+        processes: (() -> [NestedAppGuard.RunningProcess])? = nil
     ) -> (any LocalizedError)? {
         switch route {
         case .sparkle, .vendor, .homebrew:
-            return processRefusal(for: result, processes: processes)
+            let handoff = route == .vendor && !AutomaticInstall.active && inputMethodRequest != nil
+            return processRefusal(for: result, processes: processes, handoff: handoff,
+                                  beforeExchange: inputMethodRequest?.mayQuit == false)
         case .installer, .appStore, .xcode:
             return nil
         }
@@ -174,13 +177,19 @@ public actor InstallCoordinator {
 
     private static func processRefusal(
         for result: UpdateResult,
-        processes: () -> [NestedAppGuard.RunningProcess]
+        processes: (() -> [NestedAppGuard.RunningProcess])?,
+        handoff: Bool = InputMethodHandoff.enabled,
+        beforeExchange: Bool = InputMethodHandoff.request?.mayQuit == false
     ) -> (any LocalizedError)? {
-        let running = processes()
+        let running = processes?() ?? NestedAppGuard.liveProcesses(includeUninspectable: handoff)
         if io_github_keithxc_DeskPort.requiresQuit(result, processes: running) {
             return AppMustQuitBeforeUpdate(appName: result.app.name)
         }
-        return NestedAppGuard.refusal(result.app.path, appName: result.app.name) { running }
+        if let refusal = NestedAppGuard.refusal(result.app.path, appName: result.app.name, processes: { running }) {
+            return refusal
+        }
+        guard handoff else { return nil }
+        return InputMethodHandoff.refusal(for: result, processes: running, beforeExchange: beforeExchange)
     }
 
     private func checkRunningProcesses(_ result: UpdateResult) throws {
@@ -207,7 +216,7 @@ public actor InstallCoordinator {
         if requiresInstaller { return .installer }
         switch result.remote?.sourceName {
         case "Homebrew":                    return .homebrew
-        case "Vendor", "GitHub", "Electron", MyGoUpdateSource.sourceName: return .vendor
+        case "Vendor", "GitHub", "Electron", MyGoUpdateSource.sourceName, NSHUpdateSource.sourceName: return .vendor
         case "App Store":                   return .appStore
         case XcodeReleasesSource.sourceName: return .xcode
         default:                            return .sparkle
@@ -294,8 +303,10 @@ public actor InstallCoordinator {
     ///
     /// Never when a user backup is being taken for this install: that backup
     /// IS the rollback point, and a second copy would buy nothing.
-    public static func wantsInstallRollbackPoint(_ route: Route, takingUserBackup: Bool) -> Bool {
-        guard !takingUserBackup else { return false }
+    public static func wantsInstallRollbackPoint(
+        _ route: Route, takingUserBackup: Bool, protectionEnabled: Bool
+    ) -> Bool {
+        guard protectionEnabled, !takingUserBackup else { return false }
         // Exhaustive for the same reason as `wantsBackup`: a new route has to
         // state whether someone else does its swap.
         switch route {
@@ -304,9 +315,8 @@ public actor InstallCoordinator {
         }
     }
 
-    /// Take the install rollback point for `app`. Silent by design — the user
-    /// asked for no backup, and this is not one to be told about unless it is
-    /// needed — so the outcome is logged and returned, never surfaced. A copy
+    /// Take the install rollback point for `app`. The UI explains the
+    /// temporary copy during progress. Its outcome is only logged. A copy
     /// that fails does not stop the install, exactly as a failed backup does
     /// not.
     ///
@@ -501,6 +511,7 @@ public actor InstallCoordinator {
         route: Route,
         installedPopulation: [InstalledApp]?,
         digestOnlyAllowed: Bool,
+        inputMethodRequest: InputMethodHandoff.Request? = nil,
         allowsNativeRelaunch: @MainActor @Sendable () -> Bool = { false },
         quitPrompt: QuitPromptChannel = .none,
         brewPassword: SudoPasswordPrompt? = nil,
@@ -571,16 +582,29 @@ public actor InstallCoordinator {
                         outcome.appNotRestored = await Task { await native.recover(dashboardPID: dashboardPID) }.value
                         return outcome
                     }
-                    return try await performRoute(
-                        result, route: route, installedPopulation: installedPopulation,
-                        digestOnlyAllowed: digestOnlyAllowed,
-                        quitPrompt: quitPrompt,
-                        brewPassword: brewPassword,
-                        spaceToApply: toApply,
-                        progress: progress,
-                        releaseAfterDownload: releaseAfterDownload,
-                        beforeInstallerOpen: beforeInstallerOpen,
-                        packageExecutor: packageExecutor)
+                    let request = route == .vendor && !AutomaticInstall.active && InputMethodHandoff.supports(result)
+                        ? inputMethodRequest : nil
+                    var outcome: Outcome
+                    do {
+                        outcome = try await InputMethodHandoff.$request.withValue(request) {
+                            try await performRoute(
+                                result, route: route, installedPopulation: installedPopulation,
+                                digestOnlyAllowed: digestOnlyAllowed,
+                                quitPrompt: quitPrompt,
+                                brewPassword: brewPassword,
+                                spaceToApply: toApply,
+                                progress: progress,
+                                releaseAfterDownload: releaseAfterDownload,
+                                beforeInstallerOpen: beforeInstallerOpen,
+                                packageExecutor: packageExecutor)
+                        }
+                    } catch {
+                        await request?.restore(result.app, applied: false)
+                        throw error
+                    }
+                    await request?.restore(result.app, applied: outcome.applied)
+                    if await request?.needsManualRecovery == true { outcome.appNotRestored = result.app.name }
+                    return outcome
                 }
             }
             // `applied` is the load-bearing bit: false means the bytes are staged
@@ -1013,10 +1037,12 @@ public actor InstallCoordinator {
         let processes = runningProcesses
         let automatic = AutomaticInstall.active
         let automaticCheck = AutomaticInstall.processCheck(result.app)
+        let handoff = InputMethodHandoff.enabled
         try await InPlaceSwap.$preExchangeCheck.withValue({
             try automaticCheck()
             try AutomaticInstall.$active.withValue(automatic) {
-                if let refusal = Self.processRefusal(for: result, processes: processes) {
+                if let refusal = Self.processRefusal(for: result, processes: processes,
+                                                     handoff: handoff, beforeExchange: true) {
                     throw AutomaticInstall.classifiedRefusal(refusal)
                 }
                 if let refusal = OneClickGateRegistry.mutablePathRefusal(for: result.app, offering: result.remote) {

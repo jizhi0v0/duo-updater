@@ -18,10 +18,11 @@ import Network
 @Suite(.serialized)
 struct RequestCacheConsultationTests {
 
-    /// Loopback HTTP/1.1 server with three routes:
+    /// Loopback HTTP/1.1 server:
     ///
     /// - `/feed.xml` — `ETag` + `Cache-Control: no-cache`, so a cached copy must
     ///   be revalidated; answers 304 to a matching `If-None-Match`.
+    /// - `/compressed.xml` — the same validation with a gzip body.
     /// - `/fresh.xml` — `max-age=3600`, so a second fetch under the protocol
     ///   policy is answered from cache without a request.
     /// - `/moved` — a cacheable 301 to `/feed.xml`.
@@ -62,9 +63,17 @@ struct RequestCacheConsultationTests {
                     var header: String
                     var payload = Data()
                     switch path {
-                    case "/feed.xml" where conditional:
+                    case "/feed.xml" where conditional, "/compressed.xml" where conditional:
                         header = "HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\n"
                         header += "Cache-Control: no-cache\r\n"
+                    case "/compressed.xml":
+                        // gzip of 64 KiB of "a". The cache must return the decoded
+                        // bytes on a 304 even though the headers describe gzip.
+                        payload = Data(base64Encoded:
+                            "H4sIAAAAAAAA/+3BgQAAAACAINb9JRapCgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGr/kSDDAAABAA==")!
+                        header = "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\n"
+                        header += "Cache-Control: no-cache\r\nContent-Encoding: gzip\r\n"
+                        header += "Content-Length: \(payload.count)\r\n"
                     case "/feed.xml":
                         header = "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\n"
                         header += "Cache-Control: no-cache\r\n"
@@ -119,7 +128,7 @@ struct RequestCacheConsultationTests {
     /// A session with its own memory cache, like `URLSession.updates`.
     private static func session() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
-        config.urlCache = URLCache(memoryCapacity: 4 * 1024 * 1024, diskCapacity: 0)
+        config.urlCache = UpdateResponseCache(memoryCapacity: 4 * 1024 * 1024, diskCapacity: 0)
         return URLSession(configuration: config)
     }
 
@@ -157,6 +166,54 @@ struct RequestCacheConsultationTests {
                 at: url.deletingLastPathComponent()
                     .appendingPathComponent(url.lastPathComponent + suffix))
         }
+    }
+
+    @Test("A compressed feed keeps its decoded bytes and validator across revalidation")
+    func compressedFeedRevalidation() async throws {
+        let server = try Server()
+        let session = Self.session()
+        var request = URLRequest(url: server.url("/compressed.xml"))
+        request.cachePolicy = URLRequest.versionFeedCachePolicy
+        let expected = Data(repeating: 0x61, count: 64 * 1024)
+        let (first, _) = try await session.data(for: request)
+        try #require(first == expected)
+        let (second, _) = try await session.data(for: request)
+        #expect(server.hits == ["/compressed.xml", "/compressed.xml"])
+        #expect(server.conditional == 1)
+        #expect(second == expected)
+    }
+
+    @Test("A large cached response has the same bytes, policy and metadata through both lookup APIs",
+          arguments: [nil, [:], ["source": "fixture"]] as [[String: String]?])
+    func largeCachedBodyRoundTrip(metadata: [String: String]?) async throws {
+        let session = Self.session()
+        defer { session.invalidateAndCancel() }
+        let cache = try #require(session.configuration.urlCache)
+        let url = try #require(URL(string: "https://example.invalid/feed"))
+        let request = URLRequest(url: url)
+        let task = session.dataTask(with: request)
+        defer { task.cancel() }
+        let response = try #require(HTTPURLResponse(
+            url: url, statusCode: 200, httpVersion: nil, headerFields: ["ETag": "v2"]))
+        let body = Data(repeating: 0x41, count: 128 * 1024)
+        cache.storeCachedResponse(CachedURLResponse(
+            response: response, data: body, userInfo: metadata,
+            storagePolicy: .allowedInMemoryOnly), for: task)
+
+        let direct = try #require(cache.cachedResponse(for: request))
+        let lookup = await withCheckedContinuation { continuation in
+            cache.getCachedResponse(for: task) { continuation.resume(returning: $0) }
+        }
+        let byTask = try #require(lookup)
+        for hit in [direct, byTask] {
+            #expect(hit.data == body)
+            #expect(hit.storagePolicy == .allowedInMemoryOnly)
+            #expect(hit.userInfo as? [String: String] == metadata)
+            #expect((hit.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag") == "v2")
+        }
+        #expect(cache.currentMemoryUsage < body.count)
+        cache.removeCachedResponse(for: request)
+        #expect(cache.cachedResponse(for: request) == nil)
     }
 
     @Test("A revalidation is one network request, not a cache hit plus a request")

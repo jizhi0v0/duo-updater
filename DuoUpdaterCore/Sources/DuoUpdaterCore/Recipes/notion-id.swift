@@ -58,13 +58,8 @@ enum notion_id {
         // builds, not the product-announcement post titles the old recipe
         // surfaced (verified live 2026-08-22; History has the order read).
         //
-        // `acknowledgedStaleEntry` (#493): when checked (2026-09-11; History has
-        // both versions), the page's newest header was the version named below
-        // while `www.notion.so/desktop/mac/download` already 307'd to the next
-        // release. The decoder reads the page correctly — Notion had not written
-        // the newer notes — so the sweep's "a whole release behind" is the
-        // vendor's lag, not ours. Named rather than switched off: once the page
-        // moves, to a newer release or anywhere else, the check runs again.
+        // The desktop page can lag the download. Acknowledge only the
+        // verified first header so a different stale entry still warns.
         ChangelogRecipe(
             bundleID: "notion.id",
             source: URL(string: "https://notion.notion.site/api/v3/loadPageChunk")!,
@@ -75,7 +70,7 @@ enum notion_id {
                 (#"{"pageId":"5936dabc-8dd6-4978-9578-6c91b9d6f12a","limit":50,"#
                     + #""cursor":{"stack":[]},"chunkNumber":0,"verticalColumns":false}"#
                 ).utf8),
-            acknowledgedStaleEntry: "7.32.0"),
+            acknowledgedStaleEntry: "7.46.0"),
 
         // Notion's OTHER changelog, deliberately not registered: www.notion.com/
         // releases is the *product* announcement feed (feature launches like "Plan

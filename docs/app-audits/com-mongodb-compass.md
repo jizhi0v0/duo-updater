@@ -4,6 +4,8 @@
 
 ## 历史与实测
 
+2026-12-21，官网 release-notes 首个 MongoDB Compass h2 是 1.53.4，页面未含 1.54.0 或 1.54.1，download-center 返回 1.54.1。仅确认 1.53.4 这一条日志滞后。
+
 从 recipe 注释迁出（2026-09-14）。正文逐字，只去掉了行首 `// `；每组标明出处。
 
 ### Recipes/com-mongodb-compass.swift — stable VendorProbe（download-center JSON，一键 arm64 dmg）

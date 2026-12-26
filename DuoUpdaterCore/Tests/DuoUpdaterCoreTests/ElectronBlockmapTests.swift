@@ -87,7 +87,9 @@ struct ElectronZIPDownloadTests {
         let map = root.appendingPathComponent("old.blockmap")
         try oldZIP.write(to: old); try oldMapBytes.write(to: map)
         ElectronArchiveCache.retain(archive: old, map: map, for: app)
-        #expect(ElectronArchiveCache.open(for: app) != nil)
+        let cached = try #require(ElectronArchiveCache.open(for: app))
+        #expect(try cached.archive.offset() == 0)
+        #expect(try cached.archive.read(upToCount: oldZIP.count) == oldZIP)
     }
 
     @Test func reconstructsAndVerifiesTheExactTargetWithOneRange() async throws {

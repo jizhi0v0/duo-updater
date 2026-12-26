@@ -68,6 +68,8 @@ struct SourceStorePolicyTests {
         "SetappCatalogSource": (false,
             "answers only the editions Setapp ships, from Setapp's catalogue — a store copy is "
             + "the store's, and this source's own action hands the app to Setapp"),
+        "NSHUpdateSource": (false,
+            "a packaged NSH feed replaces the whole app and cannot preserve an App Store receipt"),
         "MyGoUpdateSource": (false,
             "a MyGo feed linked into the binary is the vendor's own distribution: its archive "
             + "would replace a store copy, receipt and sandbox entitlements included"),

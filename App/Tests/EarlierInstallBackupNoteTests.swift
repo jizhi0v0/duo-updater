@@ -7,6 +7,16 @@ import DuoUpdaterCore
 /// says what the way back is, or that there is none — as `duo restart` does.
 struct EarlierInstallBackupNoteTests {
 
+    @Test func backupProgressExplainsTheActualCopyWithoutWideningTheRow() {
+        #expect(installProgressLabel(.temporaryBackup, cancel: nil) == installProgressLabel(.backingUp, cancel: nil))
+        let temporary = installProgressHelp(.temporaryBackup, cancel: nil, appName: "Example")
+        let retained = installProgressHelp(.backingUp, cancel: nil, appName: "Example")
+        #expect(temporary.contains("Example") && temporary.contains("Settings → Backups"))
+        #expect(retained.contains("roll back") && !retained.contains("temporary"))
+        #expect(installProgressHelp(.temporaryBackup, cancel: .cancelling, appName: "Example")
+            == installProgressLabel(.temporaryBackup, cancel: .cancelling) + " Example")
+    }
+
     @Test func anEarlierInstallStillRunningSaysSo() {
         #expect(EarlierInstallBackupNote.text(.stillRunning(pid: 4242), hasWayBack: false)
             == "No new restore point: an earlier update of this app is still running.")

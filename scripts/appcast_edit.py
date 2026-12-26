@@ -7,6 +7,7 @@ fixed parsing bug gets a regression test. See `test_appcast_edit.py`.
 """
 
 import re
+import xml.etree.ElementTree as ET
 
 # `<item[\s>]`, not `<item>`: an item carrying any attribute — a namespace
 # declaration, anything a future Sparkle emits — is still an item. Matching the
@@ -385,6 +386,14 @@ def require_channel(text, channel):
         if release_channel(text[match.start():match.end()]) != channel:
             raise ValueError('generated appcast contains an unexpected release channel')
     return text
+
+
+def check_feed_identity(text, bundle_id):
+    """Duo shares one RSS channel across stable and beta for the same app."""
+    tag = "{http://www.andymatuschak.org/xml-namespaces/sparkle}bundleIdentifier"
+    ids = {(node.text or "").strip() for node in ET.fromstring(text).findall(f"./channel/{tag}")}
+    if not bundle_id or ids != {bundle_id}:
+        raise ValueError(f"expected only {bundle_id} in the Sparkle feed, found {sorted(ids)}")
 
 
 def merge_channel(old, generated, channel):

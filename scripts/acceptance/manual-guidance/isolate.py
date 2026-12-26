@@ -268,10 +268,22 @@ replace(install / "NestedAppGuard.swift", "launchAgents: launchAgents(inBundle: 
 with (sources / "MenuContentView.swift").open("a") as stream:
     stream.write("""
 extension MenuContentView {
+    var filterControls: some View { searchControls }
+    var filterIDs: [String] { visible.apps.map { $0.id } }
+    var candidateIDs: [String] { filterMatches.apps.map { $0.id } }
+    var failureBanner: some View { checkFailureBanner }
+    var toolControls: some View {
+        var view = self
+        view._toolsPageOpen = State(initialValue: true)
+        return view.searchControls
+    }
+
     func observedApps(all: Bool, query: String = "") -> [String] {
         var view = self
         view._showAll = State(initialValue: all)
-        view._searchText = State(initialValue: query)
+        let original = model.appSearchText
+        defer { model.appSearchText = original }
+        model.appSearchText = query
         return view.visible.apps.map { $0.id }
     }
 }
@@ -279,10 +291,16 @@ extension MenuContentView {
 with (sources / "WorkbenchWindowView.swift").open("a") as stream:
     stream.write("""
 extension WorkbenchWindowView {
+    var filterControls: some View { searchControls(sidebarLists) }
+    var filterIDs: [String] { selectableIDs(.apps, sidebarLists) }
+    var candidateIDs: [String] { sidebarLists.filterCandidates.map { $0.id } }
+    func openRequestedApp() { applyRequestedApp() }
+
     func observedApps(query: String = "") -> [String] {
-        var view = self
-        view._searchText = State(initialValue: query)
-        return view.sidebarLists.filteredApps.map { $0.id }
+        let original = model.appSearchText
+        defer { model.appSearchText = original }
+        model.appSearchText = query
+        return sidebarLists.filteredApps.map { $0.id }
     }
 
     var observedRollbacks: Set<String> {

@@ -180,8 +180,8 @@ HOME=/path/to/test-home ./duo list --source fingerprints --json --schema 3 \
 python3 tests/fingerprint_integration.py ./duo
 ```
 
-No index ships inside the probe. It reads at most 8 MiB plus one byte
-from stdin and requires EOF. Use compact key-sorted JSON with unescaped
+No index ships inside the probe. The index reader consumes at most 8 MiB
+plus one byte from stdin and requires EOF. Use compact key-sorted JSON with unescaped
 printable ASCII and one trailing LF. It rejects a malformed index, digest mismatch
 or duplicate executable hash. The client must check the returned slot and
 revision. A failed request emits no inventory for the client to accept.
@@ -212,9 +212,11 @@ with `fingerprintObservations: [4]` also accepts an explicit schema 4 list
 with `--index-stdin current`. The first LF-terminated JSON line on SSH stdin
 contains a random `scanID`, a separate random `scopeSalt`, arrays of prior
 `objects` and `entries`, and optionally `priorRoot`. Each value is 32 bytes
-encoded as lowercase hex. The same public index immediately follows. Only
-the public index bytes enter the catalog digest. No client identity is
-accepted from the server.
+encoded as lowercase hex. In 0.7.0 the request line, including its LF, is
+limited to 640 KiB, with at most 4,096 unique tokens in each array. The same
+public index immediately follows. Only the public index bytes enter the
+catalog digest. The client identifies the host from the authenticated SSH
+session.
 
 The NDJSON header binds the scan to the public catalog digest and revision.
 It reports coverage of the direct children of `$HOME/.local/bin`, with a
@@ -229,9 +231,9 @@ Rows describe entries, so several rows can name one object. The first
 direct name is marked regular, other direct names are hard links. This
 ordering says nothing about creation time. A launcher follows at most
 eight symlinks, resolving each hop within the pinned direct listing.
-Escapes, loops and unusable targets limit coverage. The probe checks each
-distinct executable twice under one 2 GiB budget, prefiltering by size
-and ELF architecture except for targeted checks. It never executes files.
+Escapes, loops and unusable targets limit coverage. The probe rechecks
+each candidate under one shared 2 GiB budget, prefiltering by size and ELF
+architecture except for targeted checks. It never executes files.
 
 An exact match carries a public artifact ID. The Mac resolves the release
 against its own verified catalog. Unrecognized executables contribute only

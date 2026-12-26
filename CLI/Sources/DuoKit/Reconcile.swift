@@ -158,6 +158,17 @@ public enum Reconcile {
                     + "\(Baseline.actionableThreshold) — one bad sweep is not news")
         }
 
+        // Allow a publishing gap (twelve observations at the usual six-hour
+        // cadence). Never delay a parser failure or an additional warning.
+        if finding.registry == .changelog, finding.status == .warn,
+           !finding.publicWarnings.isEmpty, finding.publicWarnings.allSatisfy({
+               $0.hasPrefix("newest changelog entry (")
+                   && ($0.contains(") trails the detected version (")
+                       || $0.contains(") reads AHEAD of every probe row ("))
+           }), entry.consecutiveActionable < 12 {
+            return .none("changelog version drift — observing \(entry.consecutiveActionable)/12 sweeps")
+        }
+
         guard let issue = entry.issueNumber else {
             return .create(title: title(for: finding), body: body(for: finding, entry: entry, suggestion: suggestion))
         }
@@ -214,6 +225,65 @@ public enum Reconcile {
             issue: issue,
             body: "Still failing the same way after \(entry.consecutiveActionable) "
                 + "consecutive sweeps, as of \(Self.day(now)).")
+    }
+
+    // Separate from install:* inventory. Only this row owns the summary issue.
+    // Its signature is the sorted set of affected recipe IDs, one per line.
+    static let offlineID = "network:verify-install:offline"
+
+    static func groupOffline(
+        _ decisions: inout [(Finding, IssueAction)], baseline: inout Baseline, now: Date = Date()
+    ) -> (action: IssueAction, members: Set<String>)? {
+        let entry = baseline.entries[offlineID] ?? Baseline.Entry()
+        let issue = entry.closedAt == nil ? entry.issueNumber : nil
+        let previous = Set(entry.lastSignature?.split(separator: "\n").map(String.init) ?? [])
+        var remaining = previous
+        var candidates: [Finding] = []
+        var stillOffline = false
+        for (finding, action) in decisions where finding.registry == .install {
+            guard finding.status != .skipped else { continue }
+            let offline = finding.status == .infra
+                && (finding.failureDetail?.hasPrefix("transport: URLError -1009:") == true
+                    || finding.failureDetail == "The Internet connection appears to be offline.")
+            if !offline {
+                remaining.remove(finding.recipeID)
+            } else if previous.contains(finding.recipeID) {
+                stillOffline = true
+            } else if case .create = action {
+                candidates.append(finding)
+            }
+        }
+        // Persist confirmed departures in the preflight even if the sweep cap
+        // trips or a GitHub write fails. Additions require a successful write.
+        if remaining != previous {
+            baseline.entries[offlineID]?.lastSignature = remaining.sorted().joined(separator: "\n")
+        }
+        // A filtered run or skipped target says nothing about absent members.
+        // Count hosts, so several tracks of one product cannot start an incident.
+        let hosts = Set(candidates.map { $0.endpointHost.lowercased() }).subtracting(["", "-"])
+        if hosts.count >= 3 {
+            remaining.formUnion(candidates.map(\.recipeID))
+        }
+        guard issue != nil || !remaining.isEmpty else { return nil }
+        decisions.removeAll { finding, action in
+            if case .create = action { return remaining.contains(finding.recipeID) }
+            return false
+        }
+        if let issue, remaining.isEmpty {
+            return (.close(issue: issue, comment: "All tracked installers have left the offline state. "
+                + "Other failures are evaluated separately."), [])
+        }
+        let list = remaining.sorted().map { "- `\($0)`" }.joined(separator: "\n")
+        if let issue {
+            if !remaining.isSubset(of: previous) || (entry.mayComment(now: now) && stillOffline) {
+                return (.comment(issue: issue, body: "Tracked offline checks (including pending rechecks):\n\n" + list), remaining)
+            }
+            return (.none("offline incident already tracked"), remaining)
+        }
+        return (.create(title: "Installer sweep offline across \(hosts.count) hosts",
+            body: "<!-- duo-verify-id: \(offlineID) -->\n\n"
+                + "The runner reported offline errors across multiple hosts. Check runner connectivity "
+                + "and retry before changing recipes. These checks remain unverified.\n\n" + list), remaining)
     }
 
     // MARK: - issue text
@@ -476,6 +546,9 @@ public enum Reconcile {
                 suggestion: suggestions[finding.recipeID])))
         }
 
+        let creations = decisions.filter { if case .create = $0.1 { return true } else { return false } }
+        let offline = groupOffline(&decisions, baseline: &baseline)
+
         // Check the same destination before writing external issues. If an issue
         // is created and the baseline cannot be saved afterward, its number is
         // lost and the next sweep can create a duplicate. The final save below
@@ -492,8 +565,10 @@ public enum Reconcile {
             }
         }
 
-        let creations = decisions.filter { if case .create = $0.1 { return true } else { return false } }
-        if creations.count > maxNewIssuesPerSweep {
+        let individualCount = decisions.count { if case .create = $0.1 { return true } else { return false } }
+        let summaryCount: Int
+        if case .create = offline?.action { summaryCount = 1 } else { summaryCount = 0 }
+        if individualCount + summaryCount > maxNewIssuesPerSweep {
             print("""
 
               ⛔︎ \(creations.count) recipes would open issues this sweep, over the \
@@ -506,6 +581,23 @@ public enum Reconcile {
         }
 
         var failures = 0
+        if let offline {
+            if options.dryRun {
+                print("  [dry-run] \(offlineID): \(describe(offline.action))")
+            } else {
+                do {
+                    try await apply(offline.action, to: &baseline, recipeID: offlineID)
+                    if offline.members.isEmpty {
+                        baseline.entries.removeValue(forKey: offlineID)
+                    } else {
+                        baseline.entries[offlineID]?.lastSignature = offline.members.sorted().joined(separator: "\n")
+                    }
+                } catch {
+                    FileHandle.standardError.write(Data("  ✗ \(offlineID): \(error)\n".utf8))
+                    failures += 1
+                }
+            }
+        }
         for (finding, action) in decisions {
             guard action.isWrite else {
                 // Infra reasons print too once the streak has started: the whole
@@ -587,7 +679,7 @@ public enum Reconcile {
             return
         case .create(let title, let body):
             let number = try await GitHub.createIssue(title: title, body: body, label: label)
-            baseline.entries[recipeID]?.issueNumber = number
+            baseline.entries[recipeID, default: Baseline.Entry()].issueNumber = number
             baseline.entries[recipeID]?.closedAt = nil
             baseline.entries[recipeID]?.sweepsSinceComment = 0
             baseline.entries[recipeID]?.lastCommentedAt = Date()

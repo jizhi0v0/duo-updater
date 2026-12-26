@@ -1645,9 +1645,8 @@ public enum Verify {
     ///   the same scoping the lag check applies to `version`. Always true for a
     ///   recipe without a window, so those are untouched.
     ///
-    /// Persistence is not enforced here: a publishing-order skew resolves in a
-    /// sweep or two, and `Baseline.actionableThreshold` already holds a warning
-    /// back until it has survived two sweeps before anything is filed.
+    /// Record publishing-order skew immediately. Reconcile gives isolated
+    /// version drift a longer observation window before notifying maintainers.
     ///
     /// The first full live sweep with this check raised exactly one warning the
     /// baseline had not — HBuilderX, whose notes carry 5.26.2026091702 while its

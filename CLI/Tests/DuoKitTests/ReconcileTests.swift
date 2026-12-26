@@ -73,6 +73,73 @@ import Foundation
         return e
     }
 
+
+    @Test func driftWaitsButMixedWarningsAndParseFailuresStillFile() {
+        func decision(_ warnings: [String], _ streak: Int, status: FindingStatus = .warn,
+                      closed: Bool = false) -> IssueAction {
+            let f = Finding(recipeID: "changelog:a:-", registry: .changelog, bundleID: "a",
+                channel: "-", status: status, warnings: warnings, endpointHost: "example.com")
+            return Reconcile.decide(f, entry: entry(issue: closed ? 42 : nil, streak: streak,
+                closedAt: closed ? Date() : nil), reportable: true)
+        }
+        for drift in ["newest changelog entry (1.2) trails the detected version (1.3)",
+                      "newest changelog entry (1.3) reads AHEAD of every probe row (1.2)"] {
+            #expect(!decision([drift], 11).isWrite)
+            #expect(!decision([drift], 2, closed: true).isWrite)
+            #expect(decision([drift], 12).isWrite)
+            #expect(decision([drift, "entry count COLLAPSED to one"], 2).isWrite)
+            #expect(decision([drift], 2, status: .broken).isWrite)
+        }
+    }
+
+    private func installer(_ host: String, _ status: FindingStatus = .infra,
+                           suffix: String = "", detail: String = "transport: URLError -1009: offline")
+        -> (Finding, IssueAction) {
+        let f = Finding(recipeID: "install:sparkle:" + host + suffix, registry: .install,
+            bundleID: host, channel: "-", status: status, failureKind: "install.resolve",
+            failureDetail: detail, endpointHost: host)
+        return (f, Reconcile.decide(f, entry: entry(streak: 2, infra: 6), reportable: true))
+    }
+
+    @Test func offlineIncidentTracksOnlyNewOfflineIssuesAcrossPartialSweeps() throws {
+        var baseline = Baseline()
+        var actions = [installer("a"), installer("a", suffix: ":beta"), installer("b")]
+        #expect(Reconcile.groupOffline(&actions, baseline: &baseline) == nil)
+        #expect(actions.count == 3)
+        actions += [installer("c", detail: "The Internet connection appears to be offline."),
+                    installer("d", .broken), installer("e", detail: "timeout")]
+        var existing = installer("f")
+        existing.1 = .comment(issue: 23, body: "still down")
+        actions.append(existing)
+        let plan = try #require(Reconcile.groupOffline(&actions, baseline: &baseline))
+        guard case .create(_, let body) = plan.action else { Issue.record("expected summary"); return }
+        #expect(plan.members == ["install:sparkle:a", "install:sparkle:a:beta",
+                                 "install:sparkle:b", "install:sparkle:c"])
+        for id in plan.members { #expect(body.contains(id)) }
+        #expect(actions.map { $0.0.endpointHost } == ["d", "e", "f"])
+
+        baseline.entries[Reconcile.offlineID] = entry(issue: 41,
+            signature: plan.members.sorted().joined(separator: "\n"), commentedDaysAgo: 1)
+        // Repeated members do not turn one new host into a fresh cluster.
+        actions = [installer("a"), installer("b"), installer("new")]
+        let repeatPlan = try #require(Reconcile.groupOffline(&actions, baseline: &baseline))
+        #expect(!repeatPlan.action.isWrite)
+        #expect(actions.map { $0.0.endpointHost } == ["new"])
+
+        actions = [installer("a"), installer("a", .ok, suffix: ":beta"), installer("b", .skipped)]
+        let partial = try #require(Reconcile.groupOffline(&actions, baseline: &baseline))
+        #expect(!partial.action.isWrite)
+        #expect(partial.members == ["install:sparkle:a", "install:sparkle:b", "install:sparkle:c"])
+        #expect(actions.map { $0.0.status } == [.ok, .skipped])
+
+        // No apply step (e.g. the sweep circuit breaker returned early).
+        #expect(baseline.entries[Reconcile.offlineID]?.lastSignature == partial.members.sorted().joined(separator: "\n"))
+        actions = [installer("a", .ok), installer("b", .broken), installer("c", detail: "timeout")]
+        let end = try #require(Reconcile.groupOffline(&actions, baseline: &baseline))
+        guard case .close(41, _) = end.action else { Issue.record("expected closure"); return }
+        #expect(actions.filter { $0.1.isWrite }.map { $0.0.endpointHost } == ["b", "c"])
+    }
+
     // MARK: - what never files
 
     /// The single most important rule. A sweep that opens issues for dropped

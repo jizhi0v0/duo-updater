@@ -42,7 +42,7 @@ struct MenuContentView: View {
     /// banner's click (`showFailedRows`). Cleared when the scroll is done.
     @State private var scrollTarget: String?
     /// Popover filter text. When non-empty it overrides the pending/Show-all split
-    /// and searches across *every* app, so an up-to-date app is still findable.
+    /// and searches across visible apps, so an up-to-date app is still findable.
     @State private var searchText = ""
     /// Measured height of the visible update list, so the popover hugs its content
     /// exactly (capped at 380) instead of overshooting with a per-row estimate.
@@ -104,14 +104,15 @@ struct MenuContentView: View {
         // The apps an interrupted install left gone first: they have no scanned
         // row, and the way back is the most urgent thing the list offers.
         let standIns = model.interruptedStandIns
+        let apps = model.prefs.visibleApps(model.results)
         // While searching, look across every app (not just pending ones): typing a
         // name should find an up-to-date app too, not come back empty.
         if isSearching {
-            return SearchMatch.rankedApps(searchText, in: standIns + model.results,
+            return SearchMatch.rankedApps(searchText, in: standIns + apps,
                                           name: \.app.name, bundleID: \.app.bundleID)
         }
-        return .init(apps: standIns + (showAll ? model.results
-            : model.results.filter {
+        return .init(apps: standIns + (showAll ? apps
+            : apps.filter {
                 // The same predicate the menu-bar badge counts, so what the list
                 // shows and what the badge says can't drift apart — everything below
                 // it is a transient state that belongs on screen but not in a count.
@@ -1930,6 +1931,15 @@ struct StagedVersionUnknownMark: View {
     }
 }
 
+struct IgnoreAndHideButton: View {
+    let name: String
+    let action: () -> Void
+
+    var body: some View {
+        Button("Ignore and Hide \(name)", action: action)
+    }
+}
+
 private struct AppRow: View {
     let result: UpdateResult
     @Bindable var model: AppListModel
@@ -2410,6 +2420,9 @@ private struct AppRow: View {
             if let currentResult, model.prefs.isIgnored(currentResult.app) == isIgnored {
                 model.toggleIgnore(currentResult)
             }
+        }
+        if model.interruptedInstall(for: result) == nil {
+            IgnoreAndHideButton(name: result.app.name) { model.ignoreAndHide(result) }
         }
         // The way back out of a download the user has decided against. Without
         // it a staged package can only be applied or superseded — someone who

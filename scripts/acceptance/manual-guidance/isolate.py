@@ -264,6 +264,79 @@ replace(install / "DiskSpaceGuard.swift", "let path = app.path", "let path = Pro
 replace(install / "NestedAppGuard.swift", "launchAgents: launchAgents(inBundle: path)",
         "launchAgents: launchAgents(inBundle: ProbeOS.physical(URL(fileURLWithPath: path)).path)")
 
+# Expose list outputs with initial view state, keeping production filtering intact.
+with (sources / "MenuContentView.swift").open("a") as stream:
+    stream.write("""
+extension MenuContentView {
+    func observedApps(all: Bool, query: String = "") -> [String] {
+        var view = self
+        view._showAll = State(initialValue: all)
+        view._searchText = State(initialValue: query)
+        return view.visible.apps.map { $0.id }
+    }
+}
+""")
+with (sources / "WorkbenchWindowView.swift").open("a") as stream:
+    stream.write("""
+extension WorkbenchWindowView {
+    func observedApps(query: String = "") -> [String] {
+        var view = self
+        view._searchText = State(initialValue: query)
+        return view.sidebarLists.filteredApps.map { $0.id }
+    }
+
+    var observedRollbacks: Set<String> {
+        Set(sidebarLists.rollbackable.map { $0.id })
+    }
+
+    func observedDetail(_ id: String) -> String? {
+        var view = self
+        view._detailSelection = State(initialValue: id)
+        return view.selected?.id
+    }
+}
+""")
+# Use the CLI preference writer without its inventory scan or console output.
+visibility = (kit / "Visibility.swift").read_text()
+(sources / "VisibilityCLI.swift").write_text(
+    visibility[:visibility.index("    public static func run(")]
+    + visibility[visibility.index("    enum Outcome"):visibility.index("    // MARK: - Output")]
+    + "}\n"
+)
+
+# Mount each row's real menu contents in the probe window. This keeps the
+# production view builders and closures but avoids system-wide menu tracking.
+replace("MenuContentView.swift", "private var rowMenu: some View", "var rowMenu: some View")
+replace("WorkbenchWindowView.swift", "private struct WorkbenchAppRow:", "struct WorkbenchAppRow:")
+replace("WorkbenchWindowView.swift", "        .contextMenu {", "        .observedMenu {")
+with (sources / "WorkbenchWindowView.swift").open("a") as stream:
+    stream.write("""
+private extension View {
+    func observedMenu<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack { content() }
+    }
+}
+""")
+replace(prefs, "private func reloadVisibilityLists()", "func reloadVisibilityLists()")
+
+# Construct only the backup index metadata. No real backup or restore is run.
+with (install / "BackupStore.swift").open("a") as stream:
+    stream.write("""
+extension BackupStore {
+    public static func earlierBackup(for app: InstalledApp) -> Backup {
+        Backup(key: app.id, version: "0.9", buildVersion: "0", bundlePath: app.path,
+               store: outboxStore, savedAt: Date(), fromPackageInstall: false,
+               fromAppStore: false, omittedFiles: [], manifest: nil)
+    }
+}
+""")
+
+# Wait for AX delivery even when the production action correctly declines.
+replace(model, "    func ignoreAndHide(_ result: UpdateResult) {", """
+    func ignoreAndHide(_ result: UpdateResult) {
+        defer { IgnoreActionProbe.targets.append(result.id) }
+""")
+
 # Project the test certificate and bundle identity just as for forward updates.
 # The store, staging, exchange, cancellation and data handling are production code.
 restore = install / "InputMethodRestore.swift"

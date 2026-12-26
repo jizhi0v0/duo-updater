@@ -968,6 +968,7 @@ func checkRows(_ language: Language, store: Bool) {
                     .oneSwitch("1.35.2", offer: "2.0", .migrate),
                 ], language: language, model: model)
             }
+            await check("ignore-and-hide-\(language.rawValue)") { try await checkIgnoreAndHide(language) }
             for surface in NestedSurface.allCases {
                 await check("nested-retry-\(surface.rawValue)-\(language.rawValue)") {
                     do {
@@ -1261,5 +1262,223 @@ private func checkStore(_ model: AppListModel, language: Language) async throws 
             text.contains("27.4") && text.contains("mas") && text.contains("App Store")
                 && text.contains(language == .en ? "manually" : "手动更新")
         }
+    }
+}
+
+@MainActor
+private func checkIgnoreAndHide(_ language: Language) async throws {
+    let domain = "com.duoupdater.acceptance.ignore." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No ignore defaults") }
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let prefs = Preferences(defaults: defaults)
+    let model = AppListModel(prefs: prefs)
+    func row(_ folder: String, _ bundle: String = "example.fixture") -> UpdateResult {
+        let app = InstalledApp(name: "Fixture", bundleID: bundle, shortVersion: "1", buildVersion: "1",
+                               path: DuoStateDirectory.base.appendingPathComponent(folder + "/Fixture.app"),
+                               isMASApp: false, sparkleFeedURL: nil)
+        return UpdateResult(app: app, remote: nil, status: .upToDate)
+    }
+    let target = row("One"), other = row("Two")
+    let key = target.id
+    model.supplyIgnoreRows([target, other])
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 520),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.ignoresMouseEvents = true
+    defer { window.close() }
+    let popoverRow = AppRow(result: target, model: model, matchedBundleID: nil, onMenuTrackingChange: { _ in })
+    window.contentView = NSHostingView(rootView: VStack { popoverRow.rowMenu })
+    window.orderFrontRegardless()
+    func button(_ label: String) async throws -> ButtonInfo {
+        var hit: ButtonInfo?
+        try await waitFor("Missing action " + label) {
+            hit = ButtonInfo.current().buttons.first { $0.label == label }
+            return hit != nil
+        }
+        guard let hit else { throw Failure("No action") }
+        return hit
+    }
+    func pressHide(_ control: ButtonInfo) async throws {
+        IgnoreActionProbe.targets = []
+        try control.press()
+        try await waitFor("Hide was not delivered for the selected copy") {
+            IgnoreActionProbe.targets == [target.id]
+        }
+    }
+    let hideTitle = language == .en ? "Ignore and Hide Fixture" : "忽略并隐藏 Fixture"
+    let ignoreTitle = language == .en ? "Ignore Fixture" : "忽略 Fixture"
+    let popoverIgnore = try await button(ignoreTitle)
+    try popoverIgnore.press()
+    try await waitFor("Popover lost ordinary ignore") { prefs.isIgnored(target.app) && !prefs.isHidden(target.app) }
+    prefs.removeIgnored(key: target.id)
+    let hide = try await button(hideTitle)
+    model.supplyIgnoreRows([row("One", "example.replacement"), other])
+    try await pressHide(hide)
+    try require(prefs.ignoredKeys.isEmpty, "A replacement inherited the action")
+    model.supplyIgnoreRows([other, target])
+    try await pressHide(hide)
+    try await waitFor("Hide missed the original copy") { prefs.ignoredKeys == [key] }
+    let menu = MenuContentView(model: model)
+    let workbench = WorkbenchWindowView(model: model)
+    let reopened = Preferences(defaults: defaults)
+    try require(!reopened.deservesCheck(target.app) && reopened.isHidden(target.app)
+                && reopened.deservesCheck(other.app) && menu.observedApps(all: true) == [other.id]
+                && menu.observedApps(all: false) == [other.id]
+                && workbench.observedDetail(target.id) == nil && workbench.observedDetail(other.id) == other.id
+                && menu.observedApps(all: false, query: "Fixture") == [other.id]
+                && workbench.observedRollbacks == [other.id]
+                && workbench.observedApps() == [other.id]
+                && workbench.observedApps(query: "Fixture") == [other.id], "Wrong hidden copy after refresh")
+    window.contentView = NSHostingView(rootView: IgnoredSettingsPage(prefs: prefs, model: model))
+    let restore = try await button(language == .en ? "Unignore" : "取消忽略")
+    let hits = SettingsSearch.apps(matching: "Fixture", prefs: prefs, results: model.results, recipes: [])
+    try require(ButtonInfo.current().labels.contains("Fixture") && hits.contains {
+        $0.anchor == .ignoredApp(key) && $0.icon == .app(target.id)
+    }, "Settings lost the hidden app name or path")
+    try restore.press()
+    try await waitFor("Settings did not restore tracking") {
+        prefs.deservesCheck(target.app) && !prefs.isHidden(target.app)
+            && menu.observedApps(all: true).contains(target.id) && workbench.observedApps().contains(target.id)
+            && workbench.observedRollbacks == [other.id, target.id]
+    }
+    let restored = Preferences(defaults: defaults)
+    try require(restored.deservesCheck(target.app) && !restored.isHidden(target.app)
+                && restored.deservesCheck(other.app) && !restored.isHidden(other.app),
+                "Settings did not persist the restore")
+    window.contentView = NSHostingView(rootView: WorkbenchAppRow(result: target, model: model, matchedBundleID: nil))
+    let ordinary = try await button(ignoreTitle)
+    try ordinary.press()
+    try await waitFor("Ordinary ignore did not apply") { prefs.isIgnored(target.app) }
+    try require(!prefs.deservesCheck(target.app) && menu.observedApps(all: true).contains(target.id)
+                && menu.observedApps(all: false, query: "Fixture").contains(target.id)
+                && !workbench.observedApps().contains(target.id)
+                && workbench.observedApps(query: "Fixture").contains(target.id), "Ordinary ignore changed")
+    _ = try await button(language == .en ? "Stop ignoring Fixture" : "停止忽略 Fixture")
+    let convert = try await button(hideTitle)
+    model.supplyIgnoreRows([other, row("One", "example.replacement")])
+    try await pressHide(convert)
+    try require(!prefs.isHidden(target.app) && !prefs.isHidden(other.app), "Workbench hid a replacement")
+    model.supplyIgnoreRows([target, other])
+    try await pressHide(convert)
+    try await waitFor("Could not hide an ordinary ignore") {
+        menu.observedApps(all: true) == [other.id]
+    }
+    let moved = row("Renamed")
+    prefs.migrateInstallPreferences(fromPath: target.id, toPath: moved.id,
+                                    bundleID: "example.fixture", among: model.results)
+    try require(!prefs.isHidden(target.app) && prefs.isHidden(moved.app), "Hidden key did not migrate")
+    guard case .success = Visibility.apply(.unignore, to: moved, in: defaults),
+          case .success = Visibility.apply(.ignore, to: moved, in: defaults) else {
+        throw Failure("CLI could not change ignore mode")
+    }
+    prefs.reloadVisibilityLists()
+    try require(!prefs.isHidden(moved.app) && prefs.isIgnored(moved.app), "Running app kept CLI hide")
+    let final = Preferences(defaults: defaults)
+    try require(final.isIgnored(moved.app) && !final.isHidden(moved.app), "CLI restored a stale hide")
+
+    let sibling = row("Two Beta"), unrelated = row("Two_Beta", "example.unrelated")
+    try require(prefs.key(for: sibling.app) == prefs.key(for: unrelated.app), "Missing key collision")
+    model.supplyIgnoreRows([target, sibling, unrelated])
+    defaults.set([prefs.legacyKey(for: target.app)], forKey: UpdateSettings.ignoredKeysKey)
+    prefs.reloadVisibilityLists()
+    model.ignoreAndHide(target)
+    try require(prefs.ignoredKeys == [key, sibling.id] && prefs.isHidden(target.app)
+                && !prefs.isHidden(sibling.app) && prefs.deservesCheck(unrelated.app), "Legacy ignore did not split per copy")
+    prefs.removeIgnored(key: key)
+    try require(prefs.deservesCheck(target.app) && !prefs.deservesCheck(sibling.app)
+                && prefs.deservesCheck(unrelated.app), "Shared ignore leaked")
+    model.ignoreAndHide(sibling)
+    try require(prefs.isHidden(sibling.app) && !prefs.isHidden(unrelated.app)
+                && prefs.deservesCheck(unrelated.app), "Normalized names hid the wrong copy")
+    model.toggleIgnore(unrelated)
+    prefs.removeIgnored(key: sibling.id)
+    try require(prefs.deservesCheck(sibling.app) && !prefs.deservesCheck(unrelated.app)
+                && !prefs.isHidden(unrelated.app), "Ordinary ignore prevented independent Settings restore")
+    prefs.removeIgnored(key: unrelated.id)
+    model.ignoreAndHide(sibling)
+    guard case .success = Visibility.apply(.ignore, to: unrelated, in: defaults),
+          case .success = Visibility.apply(.unignore, to: sibling, in: defaults) else {
+        throw Failure("CLI could not separate colliding paths")
+    }
+    prefs.reloadVisibilityLists()
+    try require(prefs.deservesCheck(sibling.app) && !prefs.deservesCheck(unrelated.app)
+                && !prefs.isHidden(sibling.app), "CLI restored both installs")
+    try require(prefs.ignore(path: sibling.app.path) && !prefs.ignore(path: unrelated.app.path),
+                "Side-by-side install claimed an existing ignore")
+    XcodeDownloadCenter.undoAddedIgnore(sibling.app.path, prefs: prefs)
+    try require(prefs.deservesCheck(sibling.app) && !prefs.deservesCheck(unrelated.app),
+                "Failed move removed another install's ignore")
+
+    prefs.removeIgnored(key: unrelated.id)
+    try require(prefs.ignoredKeys.isEmpty && prefs.deservesCheck(sibling.app)
+                && prefs.deservesCheck(unrelated.app), "Reservation needs two tracked copies")
+    try require(prefs.ignore(path: sibling.app.path) && prefs.ignoredKeys == [sibling.id]
+                && !prefs.deservesCheck(sibling.app) && prefs.deservesCheck(unrelated.app),
+                "Side-by-side reservation ignored a colliding path")
+    try FileManager.default.createDirectory(at: sibling.app.path, withIntermediateDirectories: true)
+    XcodeDownloadCenter.undoAddedIgnore(sibling.app.path, prefs: prefs)
+    let installed = Preferences(defaults: defaults)
+    try require(installed.ignoredKeys == [sibling.id] && !installed.deservesCheck(sibling.app)
+                && !installed.isHidden(sibling.app) && installed.deservesCheck(unrelated.app),
+                "Installed copy did not retain its independent ordinary ignore")
+
+    func seedIgnores(_ keys: [String]) {
+        defaults.set(keys, forKey: UpdateSettings.ignoredKeysKey)
+        defaults.set([String](), forKey: UpdateSettings.hiddenIgnoredKeysKey)
+        prefs.reloadVisibilityLists()
+    }
+    let normalized = prefs.key(for: sibling.app)
+    seedIgnores([normalized])
+    try require(prefs.isIgnored(sibling.app) && prefs.isIgnored(unrelated.app)
+                && !prefs.isIgnored(target.app), "Legacy normalized ignore lost")
+    model.ignoreAndHide(sibling)
+    try require(prefs.isHidden(sibling.app) && !prefs.isHidden(unrelated.app)
+                && prefs.ignoredKeys == [sibling.id, unrelated.id], "Normalized ignore did not split")
+    prefs.removeIgnored(key: sibling.id)
+    try require(prefs.deservesCheck(sibling.app) && !prefs.deservesCheck(unrelated.app)
+                && !prefs.isHidden(unrelated.app), "Normalized sibling lost its ordinary ignore")
+
+    seedIgnores([prefs.legacyKey(for: target.app), normalized, "unmatched"])
+    model.ignoreAndHide(target)
+    try require(prefs.ignoredKeys == [target.id, sibling.id, unrelated.id, "unmatched"]
+                && prefs.isHidden(target.app) && !prefs.isHidden(sibling.app) && !prefs.isHidden(unrelated.app),
+                "Overlapping ignores must yield one Settings entry per copy")
+    guard case .success = Visibility.apply(.unignore, to: unrelated, in: defaults) else {
+        throw Failure("CLI could not remove the overlapping ignore")
+    }
+    prefs.reloadVisibilityLists()
+    try require(prefs.deservesCheck(unrelated.app) && !prefs.deservesCheck(sibling.app)
+                && prefs.isHidden(target.app) && prefs.ignoredKeys.contains("unmatched"),
+                "CLI removed a sibling's last ignore")
+
+    // A previous install at the rename destination left a normalized ignore.
+    defaults.set([target.id, normalized], forKey: UpdateSettings.ignoredKeysKey)
+    prefs.reloadVisibilityLists()
+    prefs.migrateInstallPreferences(fromPath: target.id, toPath: sibling.id,
+                                    bundleID: "example.fixture", among: [target, unrelated])
+    try require(prefs.ignoredKeys == [sibling.id, unrelated.id] && prefs.isHidden(sibling.app)
+                && !prefs.isHidden(target.app), "Rename left overlapping destination keys")
+    prefs.removeIgnored(key: sibling.id)
+    let afterRename = Preferences(defaults: defaults)
+    try require(afterRename.deservesCheck(sibling.app) && afterRename.deservesCheck(target.app)
+                && !afterRename.deservesCheck(unrelated.app), "Rename prevented independent restoration")
+
+    // Both moves in one repair pass use the original scan. The first copy
+    // only has a bundle ignore, the second also has an old path entry.
+    let xcode = AppScanner.xcodeBundleID
+    let a = row("A", xcode), b = row("B", xcode)
+    let newA = row("Release A", xcode), newB = row("Release B", xcode)
+    for moves in [[(a, newA), (b, newB)], [(b, newB), (a, newA)]] {
+        seedIgnores([prefs.legacyKey(for: a.app), prefs.key(for: b.app), "unmatched"])
+        for (source, destination) in moves {
+            prefs.migrateInstallPreferences(fromPath: source.id, toPath: destination.id,
+                                            bundleID: xcode, among: [a, b, unrelated])
+        }
+        let reloaded = Preferences(defaults: defaults)
+        try require(!reloaded.deservesCheck(newA.app) && !reloaded.deservesCheck(newB.app)
+                    && !reloaded.isHidden(newA.app) && !reloaded.isHidden(newB.app)
+                    && reloaded.deservesCheck(unrelated.app)
+                    && reloaded.ignoredKeys == [prefs.legacyKey(for: a.app), "unmatched"],
+                    "Consecutive renames lost a bundle ignore or left stale path entries")
     }
 }

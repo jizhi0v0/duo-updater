@@ -131,11 +131,11 @@ enum SettingsSearch {
     ) -> [SettingsSearchHit] {
         guard !isEmpty(query) else { return [] }
 
-        // Key → app, under both keys an ignore or skip may be stored under (the
-        // same pair `IgnoredSettingsPage` resolves names with).
+        // Resolve all stored key forms, matching `IgnoredSettingsPage`.
         var byKey: [String: InstalledApp] = [:]
         var byBundleID: [String: InstalledApp] = [:]
         for result in results {
+            byKey[result.id] = result.app
             byKey[prefs.key(for: result.app)] = result.app
             byKey[prefs.legacyKey(for: result.app)] = result.app
             if let id = result.app.bundleID { byBundleID[id] = result.app }

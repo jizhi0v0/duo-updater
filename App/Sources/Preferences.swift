@@ -581,8 +581,12 @@ final class Preferences {
         didSet { defaults.set(Array(watchedAppKeys), forKey: Key.watchedAppKeys) }
     }
 
-    /// Apps the user has chosen to hide from update checks entirely, keyed by
-    /// `key(for:)`.
+    /// Path-specific subset of ignoredKeys omitted from browsing and search.
+    private var hiddenIgnoredKeys: Set<String> {
+        didSet { defaults.set(Array(hiddenIgnoredKeys), forKey: UpdateSettings.hiddenIgnoredKeysKey) }
+    }
+
+    /// Exact paths and earlier normalized path or bundle keys excluded from checks.
     private(set) var ignoredKeys: Set<String> {
         didSet { defaults.set(Array(ignoredKeys), forKey: Key.ignoredKeys) }
     }
@@ -862,7 +866,10 @@ final class Preferences {
         self.brewFallbackKeys = brewFallback.allowedKeys
         self.brewFallbackBlockedKeys = brewFallback.blockedKeys
         self.watchedAppKeys = Set(defaults.stringArray(forKey: Key.watchedAppKeys) ?? [])
-        self.ignoredKeys = Set(defaults.stringArray(forKey: Key.ignoredKeys) ?? [])
+        let ignored = Set(defaults.stringArray(forKey: Key.ignoredKeys) ?? [])
+        self.ignoredKeys = ignored
+        self.hiddenIgnoredKeys = Set(defaults.stringArray(forKey: UpdateSettings.hiddenIgnoredKeysKey) ?? [])
+            .intersection(ignored)
         self.declinedElevationKeys = Set(defaults.stringArray(forKey: Key.declinedElevationKeys) ?? [])
         self.skippedVersions = defaults.dictionary(forKey: Key.skippedVersions) as? [String: String] ?? [:]
         self.lastCheckDate = defaults.object(forKey: Key.lastCheckDate) as? Date
@@ -975,7 +982,7 @@ final class Preferences {
     private func observeExternalWrites() {
         externalObserver = DefaultsKeyObserver(
             defaults: defaults,
-            keys: [Key.ignoredKeys, Key.skippedVersions, Key.declinedElevationKeys]
+            keys: [Key.ignoredKeys, UpdateSettings.hiddenIgnoredKeysKey, Key.skippedVersions, Key.declinedElevationKeys]
         ) { [weak self] in
             // Already hopped to the main actor by the observer.
             MainActor.assumeIsolated { self?.reloadVisibilityLists() }
@@ -997,6 +1004,9 @@ final class Preferences {
     /// write to that key (a whole-set `didSet`) deleted the CLI's entry outright.
     private func reloadVisibilityLists() {
         let freshIgnored = Set(defaults.stringArray(forKey: Key.ignoredKeys) ?? [])
+        let hidden = Set(defaults.stringArray(forKey: UpdateSettings.hiddenIgnoredKeysKey) ?? [])
+            .intersection(freshIgnored)
+        if hidden != hiddenIgnoredKeys { hiddenIgnoredKeys = hidden }
         if freshIgnored != ignoredKeys {
             let removed = ignoredKeys.subtracting(freshIgnored)
             ignoredKeys = freshIgnored
@@ -1095,11 +1105,52 @@ final class Preferences {
         VisibilityRules.deservesCheck(app, ignoredKeys: ignoredKeys)
     }
 
+    func isHidden(_ app: InstalledApp) -> Bool {
+        !hiddenIgnoredKeys.isEmpty && hiddenIgnoredKeys.contains(app.id)
+    }
+
+    func visibleApps(_ rows: [UpdateResult]) -> [UpdateResult] {
+        hiddenIgnoredKeys.isEmpty ? rows : rows.filter { !isHidden($0.app) }
+    }
+
+    /// A bundle ignore can overlap a normalized path ignore on one copy.
+    /// Split all linked entries together so removing any one exact path
+    /// cannot also remove a sibling's last ignore. Leave unrelated keys alone.
+    private func expandingIgnores(_ candidates: Set<String>, among results: [UpdateResult]) -> Set<String> {
+        var pending = ignoredKeys.intersection(candidates)
+        guard !pending.isEmpty else { return ignoredKeys }
+        var copies: [String: [InstalledApp]] = [:]
+        for row in results {
+            for alias in Set([key(for: row.app), legacyKey(for: row.app)]) where ignoredKeys.contains(alias) {
+                copies[alias, default: []].append(row.app)
+            }
+        }
+        var keys = ignoredKeys
+        while let shared = pending.popFirst() {
+            keys.remove(shared)
+            for app in copies[shared] ?? [] {
+                keys.insert(app.id)
+                let path = key(for: app), bundle = legacyKey(for: app)
+                if keys.contains(path) { pending.insert(path) }
+                if keys.contains(bundle) { pending.insert(bundle) }
+            }
+        }
+        return keys
+    }
+
+    func ignoreAndHide(_ app: InstalledApp, among results: [UpdateResult]) {
+        var keys = expandingIgnores([key(for: app), legacyKey(for: app)], among: results)
+        keys.insert(app.id)
+        ignoredKeys = keys
+        hiddenIgnoredKeys.insert(app.id)
+    }
+
     func setIgnored(_ ignored: Bool, _ app: InstalledApp) {
         if ignored {
-            ignoredKeys.insert(key(for: app))
+            ignoredKeys.insert(app.id)
         } else {
-            // Drop both forms so unignoring clears any legacy (possibly shared) entry too.
+            // Clear exact, normalized and legacy keys.
+            removeIgnored(key: app.id)
             ignoredKeys.remove(key(for: app))
             ignoredKeys.remove(legacyKey(for: app))
         }
@@ -1113,15 +1164,32 @@ final class Preferences {
     /// The notification baselines are deliberately not moved: they only decide
     /// whether a banner was already posted, and a duplicate banner for a rename
     /// is harmless, where a half-migrated set of keys is not.
-    func migrateInstallPreferences(fromPath old: String, toPath new: String) {
-        if old != new, watchedAppKeys.remove(old) != nil { watchedAppKeys.insert(new) }
+    func migrateInstallPreferences(fromPath old: String, toPath new: String, bundleID: String, among results: [UpdateResult]) {
+        guard old != new else { return }
+        if watchedAppKeys.remove(old) != nil { watchedAppKeys.insert(new) }
         let oldKey = InstallPreferenceKey.preferenceKey(old)
         let newKey = InstallPreferenceKey.preferenceKey(new)
+        if ignoredKeys.contains(old) || ignoredKeys.contains(oldKey) {
+            // Automatic renames share one pre-move scan. Bundle ignores still
+            // cover every renamed copy (including copies folded by the scanner).
+            // Only split path aliases here, never materialize a bundle ignore
+            // using paths that earlier moves may already have vacated.
+            let aliases = ignoredKeys.intersection([oldKey, newKey])
+            var keys = ignoredKeys.subtracting(aliases)
+            keys.remove(old)
+            for row in results where row.id != old && aliases.contains(key(for: row.app)) {
+                if !keys.contains(legacyKey(for: row.app)) { keys.insert(row.id) }
+            }
+            if hiddenIgnoredKeys.contains(old) || !keys.contains(InstallPreferenceKey.preferenceKey(bundleID)) {
+                keys.insert(new)
+            }
+            ignoredKeys = keys
+            if hiddenIgnoredKeys.remove(old) != nil { hiddenIgnoredKeys.insert(new) }
+        }
         guard oldKey != newKey else { return }
         var brewPolicy = brewFallback
         brewPolicy.migrate(from: oldKey, to: newKey)
         store(brewPolicy)
-        if ignoredKeys.remove(oldKey) != nil { ignoredKeys.insert(newKey) }
         if let skipped = skippedVersions.removeValue(forKey: oldKey) { skippedVersions[newKey] = skipped }
         if declinedElevationKeys.remove(oldKey) != nil { declinedElevationKeys.insert(newKey) }
         automaticUpdateChoices.migrate(from: oldKey, to: newKey)
@@ -1139,7 +1207,8 @@ final class Preferences {
     /// removes only what it added.
     @discardableResult
     func ignore(path: URL) -> Bool {
-        ignoredKeys.insert(InstallPreferenceKey.preferenceKey(path.path)).inserted
+        guard !ignoredKeys.contains(InstallPreferenceKey.preferenceKey(path.path)) else { return false }
+        return ignoredKeys.insert(path.path).inserted
     }
 
     // MARK: - Declined administrator prompts
@@ -1185,7 +1254,10 @@ final class Preferences {
 
     /// Key-based removals for the Settings list, where we only have the stored key
     /// (the app may not be in the current scan).
-    func removeIgnored(key: String) { ignoredKeys.remove(key) }
+    func removeIgnored(key: String) {
+        ignoredKeys.remove(key)
+        hiddenIgnoredKeys.remove(key)
+    }
     func clearSkip(key: String) { skippedVersions[key] = nil }
 
     // MARK: - Launch at login

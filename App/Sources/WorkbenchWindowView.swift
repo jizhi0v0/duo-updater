@@ -199,7 +199,7 @@ struct WorkbenchWindowView: View {
     /// rollback), there's nothing left to undo, so the row drops away on its own.
     private var rollbackableApps: [UpdateResult] {
         guard !model.rollbackBackups.isEmpty else { return [] }
-        return model.results
+        return model.prefs.visibleApps(model.results)
             .filter { result in
                 guard model.backupVersion(result.id) != nil else { return false }
                 // Pairs, in Core: comparing the backup's marketing LABEL against
@@ -243,7 +243,7 @@ struct WorkbenchWindowView: View {
     /// not make the CLI tab disappear from under the reader.
     struct SidebarLists {
         /// The app rows the Apps list draws: the ones still tracked, or — while a
-        /// search is typed — every app it matches, ignored ones included. Ignored
+        /// search is typed — matching apps, including ordinary ignores. Ignored
         /// apps are managed in Settings, so browsing leaves them out; a search is
         /// a question about a specific app, so it may answer with one.
         let filteredApps: [UpdateResult]
@@ -313,7 +313,7 @@ struct WorkbenchWindowView: View {
             searchableApps = allApps.filter { row in
                 let ignored = model.prefs.isIgnored(row.app)
                 if ignored { ignoredCount += 1 }
-                return !ignored || !query.isEmpty
+                return !ignored || (!query.isEmpty && !model.prefs.isHidden(row.app))
             }
         }
         let appMatches = SearchMatch.rankedApps(query, in: searchableApps, name: \.app.name, bundleID: \.app.bundleID)
@@ -362,7 +362,10 @@ struct WorkbenchWindowView: View {
     private var selected: UpdateResult? {
         // App row IDs are absolute bundle paths; CLI rows have tagged IDs.
         guard let id = detailSelection, id.hasPrefix("/") else { return nil }
-        return model.results.first { $0.id == id } ?? model.interruptedStandIns.first { $0.id == id }
+        if let row = model.results.first(where: { $0.id == id }) {
+            return model.prefs.isHidden(row.app) ? nil : row
+        }
+        return model.interruptedStandIns.first { $0.id == id }
     }
 
     /// The Brew-tree formula selected, when the selection is a formula row (tagged
@@ -1655,8 +1658,7 @@ struct WorkbenchWindowView: View {
 
     /// The Apps tab's list. Ignored apps are not drawn here: they are managed in
     /// Settings › Ignored apps, the one place the hidden things live. A search
-    /// still reads them (typing a name answers "where did it go" without a trip to
-    /// Settings), and the row's menu still offers Stop ignoring.
+    /// includes ordinarily ignored apps unless the user also chose to hide them.
     private func appsListView(_ lists: SidebarLists, isShown: Bool) -> some View {
         WorkbenchAppsList(
             apps: lists.filteredApps, sections: appSections(lists), bundleIDOnly: lists.bundleIDOnly,
@@ -2189,6 +2191,7 @@ private struct WorkbenchAppRow: View, @MainActor Equatable {
             isVersionSkipped: model.prefs.isVersionSkipped(
                 result.app, version: result.remote?.versionSide),
             toggleIgnore: { model.toggleIgnore(result) },
+            ignoreAndHide: { model.ignoreAndHide(result) },
             showsBrewFallback: model.offersBrewFallbackChoice(result),
             brewFallbackChoice: model.brewFallbackOverride(for: result),
             brewFallbackByDefault: model.brewFallbackChecksByDefault(for: result),
@@ -2308,6 +2311,7 @@ private struct WorkbenchSidebarRow: View {
     let isIgnored: Bool
     let isVersionSkipped: Bool
     let toggleIgnore: () -> Void
+    let ignoreAndHide: () -> Void
     var showsBrewFallback: Bool = false
     var brewFallbackChoice: BrewFallbackPolicy.Override?
     var brewFallbackByDefault: Bool = false
@@ -2434,6 +2438,11 @@ private struct WorkbenchSidebarRow: View {
                    ? String(localized: "Stop ignoring \(result.app.name)")
                    : String(localized: "Ignore \(result.app.name)"),
                    action: toggleIgnore)
+            if case .interrupted = versionLineState {
+                // Keep recovery available.
+            } else {
+                IgnoreAndHideButton(name: result.app.name, action: ignoreAndHide)
+            }
         }
     }
 

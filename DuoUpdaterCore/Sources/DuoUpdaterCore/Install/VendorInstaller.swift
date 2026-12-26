@@ -876,6 +876,12 @@ public actor VendorInstaller {
         refuseElevation: Bool
     ) async throws {
         let target = result.app.path
+        // A retained download can reach apply without going through discovery.
+        // Refuse before consuming any planned quit, even for a stale row.
+        if com_sogou_inputmethod_sogou.matches(result.app.bundleID)
+            || com_sogou_inputmethod_sogou.isCopy(target) || com_sogou_inputmethod_sogou.isCopy(newApp) {
+            throw OneClickGateRegistry.Withheld(appName: result.app.name, reason: com_sogou_inputmethod_sogou.manualReason)
+        }
         let crossesDeskPortProtocol = io_github_keithxc_DeskPort.crossesHelperProtocol(result)
         // Awaited in place: the swap's child processes (including the privileged
         // `osascript` that waits on the administrator panel) go through

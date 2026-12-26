@@ -13989,6 +13989,134 @@
         }
       }
     },
+    "Use the official Sogou Input for Mac installer. A background service can keep running the old version.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwende das offizielle Installationsprogramm für Sogou Input für Mac. Ein Hintergrunddienst kann weiterhin die alte Version ausführen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa el instalador oficial de Sogou Input para Mac. Un servicio en segundo plano puede seguir ejecutando la versión anterior."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisez le programme d’installation officiel de Sogou Input pour Mac. Un service en arrière-plan peut continuer à exécuter l’ancienne version."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa il programma di installazione ufficiale di Sogou Input per Mac. Un servizio in background potrebbe continuare a eseguire la versione precedente."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sogou Input for Mac の公式インストーラを使用してください。バックグラウンドサービスが旧バージョンのまま動作し続ける可能性があります。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use o instalador oficial do Sogou Input para Mac. Um serviço em segundo plano pode continuar executando a versão anterior."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Используйте официальный установщик Sogou Input для Mac. Фоновая служба может продолжать работать со старой версией."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac için resmi Sogou Input yükleyicisini kullanın. Bir arka plan hizmeti eski sürümü çalıştırmaya devam edebilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请使用搜狗输入法 Mac 版官方安装器。后台服务可能仍在运行旧版本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請使用搜狗輸入法 Mac 版官方安裝程式。背景服務可能仍在執行舊版本。"
+          }
+        }
+      }
+    },
+    "Sogou Input cannot be restored safely. A backup may overwrite other apps’ data. The backup was kept.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sogou Input lässt sich nicht sicher wiederherstellen. Das Backup könnte Daten anderer Apps überschreiben. Es wurde beibehalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No es seguro restaurar Sogou Input. La copia de seguridad podría sobrescribir datos de otras apps. Se ha conservado la copia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La restauration de Sogou Input risque d’écraser les données d’autres apps. La sauvegarde a été conservée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è possibile ripristinare Sogou Input in sicurezza. Il backup potrebbe sovrascrivere i dati di altre app. Il backup è stato conservato."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかのアプリのデータを上書きするおそれがあるため、Sogou Input を安全に復元できません。バックアップは保持されています。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não é seguro restaurar o Sogou Input. O backup pode sobrescrever dados de outros apps. O backup foi mantido."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Безопасное восстановление Sogou Input невозможно. Резервная копия может перезаписать данные других приложений. Копия сохранена."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sogou Input güvenle geri yüklenemiyor. Yedek diğer uygulamaların verilerinin üzerine yazabilir. Yedek saklandı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法安全恢复搜狗输入法。备份可能覆盖其他应用的数据，已保留该备份。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法安全還原搜狗輸入法。備份可能覆寫其他 App 的資料，已保留該備份。"
+          }
+        }
+      }
+    },
     "Install StrokeMouse 0.0.40 or later manually once to switch to its Developer ID signature.": {
       "localizations": {
         "de": {

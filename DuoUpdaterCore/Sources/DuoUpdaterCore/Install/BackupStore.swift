@@ -760,6 +760,11 @@ public enum BackupStore {
     ) async throws -> Backup {
         let fm = FileManager.default
         let isUserBackup = purpose == .userBackup
+        // Do not settle an old pending generation or replace the user's slot
+        // when the input method and its shared data cannot be rolled back.
+        if com_sogou_inputmethod_sogou.matches(bundleID) || com_sogou_inputmethod_sogou.isCopy(appPath) {
+            throw BackupError.copyFailed(appPath.lastPathComponent)
+        }
         // A pending copy left by an earlier attempt over a bundle that has
         // changed since is the copy of the version before that change: it
         // becomes the user's backup before this one takes its slot, as it
@@ -1349,6 +1354,9 @@ public enum BackupStore {
         guard let meta = readMeta(in: pendingDir),
               let copy = backupPayload(meta, in: pendingDir, location: .outbox),
               hasReadableBundle(at: copy) else { return false }
+        // A vendor update can trigger this sweep without a Duo install.
+        guard !com_sogou_inputmethod_sogou.matches(meta.bundleID),
+              !com_sogou_inputmethod_sogou.isCopy(copy) else { return false }
         guard await offCooperativePool(qos: .userInitiated, {
             integrityHolds(for: key, recorded: meta.manifest, staged: copy)
         }) else { return false }
@@ -2109,6 +2117,13 @@ public enum BackupStore {
                || backup.fingerprint != selectedBackup.fingerprint {
             throw BackupError.backupChanged(target.deletingPathExtension().lastPathComponent)
         }
+        // Refuse a known generation before copying an archive or touching the
+        // target. Older sidecars can lack the ID, so also check after unpacking.
+        let directory = backup.bundlePath.deletingLastPathComponent()
+        if com_sogou_inputmethod_sogou.matches(readMeta(in: directory)?.bundleID)
+            || com_sogou_inputmethod_sogou.isCopy(target) {
+            throw com_sogou_inputmethod_sogou.UnsafeRestore()
+        }
         let fm = FileManager.default
         // Per attempt, not per key. Keyed on the app alone, two restores of the
         // same key shared one working directory — and since each deletes it going
@@ -2165,6 +2180,12 @@ public enum BackupStore {
             }
         case .destination:
             staged = try await unpackFromDestination(backup, key: key, into: scratch)
+        }
+        // Identify the unpacked backup even if the target vanished, was
+        // renamed or is outside Input Methods. The legacy path would exchange
+        // code first and only then discover an unavailable or unsafe profile.
+        if com_sogou_inputmethod_sogou.isCopy(staged) || com_sogou_inputmethod_sogou.isCopy(target) {
+            throw com_sogou_inputmethod_sogou.UnsafeRestore()
         }
         let restoresUserData = InPlaceSwap.usesContentsRotation(target: target)
         // A CLI or workbench restore has no menu selection. Bind the two

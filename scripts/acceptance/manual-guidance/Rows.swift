@@ -16,7 +16,7 @@ enum Language: String, CaseIterable {
 
 private struct Sample {
     enum Expectation {
-        case backup, download, migrate, running, install
+        case backup, sogou, download, migrate, running, install
     }
 
     let result: UpdateResult
@@ -33,9 +33,9 @@ private struct Sample {
         let migration = result.nativeUpdaterRequirementReason
         let expectedRoute: UpdateRoute
         switch expected {
-        case .backup:
+        case .backup, .sogou:
             try require(gate != nil && gate?.reason == warning && migration == nil,
-                        "\(context) must retain its backup gate")
+                        "\(context) must retain its manual guidance")
             expectedRoute = .detectionOnly
         case .migrate:
             try require(gate != nil && gate?.reason == migration && warning == nil,
@@ -71,6 +71,17 @@ private struct Sample {
                     && model.defersToSelfUpdater(result) == (expectedRoute == .selfUpdater)
                     && state == .updateAvailable(expectedRoute),
                     "\(result.app.name) expected \(expected) but got \(state)")
+    }
+
+    static func sogou(cached: Bool) throws -> Self {
+        let app = InstalledApp(name: "SogouInput", bundleID: "com.sogou.inputmethod.sogou",
+                               shortVersion: "6.25.4.12030", buildVersion: "12030",
+                               path: DuoStateDirectory.base.appendingPathComponent("SogouInput.app"),
+                               isMASApp: false, sparkleFeedURL: nil)
+        let url = URL(string: cached ? "https://example.invalid/autosetup6.25.5.12049.zip" : "https://shurufa.sogou.com/mac")
+        let offer = RemoteVersion(shortVersion: "6.25.5.12049", version: nil, downloadURL: url, pageURL: url,
+                                  sourceName: "Vendor", requiresManualInstaller: !cached, vendorInstallerKind: cached ? .zip : nil)
+        return try Self(app: app, offer: offer, expected: .sogou)
     }
 
     static func breeze(_ version: String, digest: Bool, _ expected: Expectation) throws -> Self {
@@ -197,6 +208,43 @@ func waitFor(_ failure: String, until ready: () -> Bool) async throws {
     throw Failure(failure)
 }
 
+// Drive the same menu-selection rollback used for older local backups.
+// Neither the sidecar nor the empty target identifies this copy. The old
+// generation itself must prevent the exchange, with a localized explanation.
+@MainActor
+private func checkSogouRestore(language: Language, model: AppListModel) async throws {
+    let sample = try Sample.sogou(cached: true)
+    let result = sample.result
+    let app = result.app.path
+    let key = BackupStore.key(bundleID: result.app.bundleID, path: app)
+    let store = DuoStateDirectory.base.appendingPathComponent("SogouHistory")
+    let generation = store.appendingPathComponent(key)
+    let bundle = generation.appendingPathComponent(app.lastPathComponent)
+    let plist = bundle.appendingPathComponent("Contents/Info.plist")
+    let original = try PropertyListSerialization.data(fromPropertyList: [
+        "CFBundleIdentifier": "com.sogou.inputmethod.sogou", "CFBundleShortVersionString": "6.24.1.11676"
+    ], format: .xml, options: 0)
+    try FileManager.default.createDirectory(at: plist.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try original.write(to: plist)
+    try JSONSerialization.data(withJSONObject: [
+        "originalPath": app.path, "bundleName": app.lastPathComponent, "version": "6.24.1.11676", "savedAt": 0
+    ]).write(to: generation.appendingPathComponent("backup.json"))
+    let row = AppListModel(prefs: model.prefs)
+    sample.select(in: row)
+    try await BackupStore.$rootOverride.withValue(store) {
+        try await BackupStore.$destinationOverride.withValue(.local) {
+            guard let backup = BackupStore.backup(forKey: key) else { throw Failure("Missing historical backup") }
+            await row.rollback(result, matching: backup)
+            let words = language == .en ? ["Sogou", "other apps", "kept"] : ["搜狗", "其他应用", "保留"]
+            let message = row.installErrors[result.id] ?? ""
+            try require(words.allSatisfy { message.contains($0) } && row.installing[result.id] == nil,
+                        "Missing Sogou restore refusal")
+            let files = try FileManager.default.contentsOfDirectory(atPath: app.path)
+            try require(try Data(contentsOf: plist) == original && files.isEmpty, "Changed Sogou history or target")
+        }
+    }
+}
+
 @MainActor
 private func exercise(_ samples: [Sample], language: Language, model: AppListModel) async throws {
     samples[0].select(in: model)
@@ -228,9 +276,21 @@ private func exercise(_ samples: [Sample], language: Language, model: AppListMod
 
         try require(presses.isEmpty, "\(context) unexpected action during refresh")
         switch sample.expected {
-        case .backup, .download:
+        case .backup, .sogou, .download:
             try require(titles == [language.open, language.openPage].sorted(), "\(context) page actions")
-            if sample.expected == .backup {
+            if sample.expected == .sogou {
+                let words = language == .en ? ["Sogou", "installer", "background service"] : ["搜狗", "安装器", "后台服务"]
+                try require(helps.allSatisfy { help in words.allSatisfy { help.contains($0) } }
+                            && model.manualAutomaticUpdateReason(sample.result) == helps.first,
+                            "\(context) missing Sogou installer instructions")
+                let facts = RowActionControls.Facts(result: sample.result, installCancel: nil, retryPausedUntil: nil,
+                                                   helperEnabled: false)
+                for surface in RowActionControls.Surface.allCases {
+                    let controls = RowActionControls.resolve(model.rowState(for: sample.result), facts: facts, surface: surface)
+                    try require(controls.detectionOnly == .openPage(URL(string: "https://shurufa.sogou.com/mac")!),
+                                "\(context) offered a raw archive")
+                }
+            } else if sample.expected == .backup {
                 let words = language == .en ? ["Breeze", "back up", "version 2", "3", "release page"]
                                              : ["Breeze", "备份", "2", "3", "发布"]
                 try require(helps.allSatisfy { help in words.allSatisfy { help.contains($0) } },
@@ -754,7 +814,7 @@ func checkRows(_ language: Language, store: Bool) {
             exit(1)
         }
         do {
-            for name in ["Breeze.app", "One Switch.app", "Rambox.app"] {
+            for name in ["SogouInput.app", "Breeze.app", "One Switch.app", "Rambox.app"] {
                 try FileManager.default.createDirectory(at: DuoStateDirectory.base.appendingPathComponent(name),
                                                         withIntermediateDirectories: false)
             }
@@ -970,6 +1030,10 @@ func checkRows(_ language: Language, store: Bool) {
                 await check("\(scenario.rawValue)-\(language.rawValue)") {
                     try await checkNoteRows(model, language: language, scenario: scenario)
                 }
+            }
+            await check("sogou-manual-\(language.rawValue)") {
+                try await exercise([.sogou(cached: true), .sogou(cached: false)], language: language, model: model)
+                try await checkSogouRestore(language: language, model: model)
             }
             await check("breeze-backup-\(language.rawValue)") {
                 try await exercise([

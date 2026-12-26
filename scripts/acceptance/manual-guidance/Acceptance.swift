@@ -23,10 +23,11 @@ func observe(_ name: String) {
 func warnings() throws -> Set<String> {
     let gates = OneClickGateRegistry.gates
     let installed = gates.filter { if case .installedVersion = $0.requirement { true } else { false } }
+    let manual = gates.filter { if case .manualOnly = $0.requirement { true } else { false } }
     let native = gates.filter { if case .migratedMajor = $0.requirement { true } else { false } }
     try require(!installed.isEmpty && !native.isEmpty, "Missing a class of migration warnings")
     let unnamed = try RamboxOffers().reason
-    return Set((installed + native).map(\.reason)).union([unnamed])
+    return Set((installed + native + manual).map(\.reason)).union([unnamed])
 }
 
 // A catalog entry alone is insufficient. Ask the same formatter the app uses

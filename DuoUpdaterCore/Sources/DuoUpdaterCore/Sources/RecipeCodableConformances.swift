@@ -993,7 +993,7 @@ extension OneClickGate: Codable {
 extension OneClickGate.Requirement: Codable {
     enum CodingKind: String, CaseIterable {
         case installedVersion, installedAt, migratedMajor, asarEntry, executableContains, executableLacks
-        case privilegedHelperAbsent, woxDataOutsideBundle, vendorBundleExecutable, bundleResource
+        case privilegedHelperAbsent, woxDataOutsideBundle, vendorBundleExecutable, bundleResource, manualOnly
     }
 
     public init(from decoder: Decoder) throws {
@@ -1006,7 +1006,7 @@ extension OneClickGate.Requirement: Codable {
             case .asarEntry: return ["path", "pattern"]
             case .executableContains, .executableLacks: return ["marker"]
             case .privilegedHelperAbsent: return ["label"]
-            case .woxDataOutsideBundle: return []
+            case .woxDataOutsideBundle, .manualOnly: return []
             }
         }
         switch kind {
@@ -1034,6 +1034,7 @@ extension OneClickGate.Requirement: Codable {
             self = .executableLacks(marker: try c.decode(String.self, forKey: .init("marker")))
         case .privilegedHelperAbsent:
             self = .privilegedHelperAbsent(label: try c.decode(String.self, forKey: .init("label")))
+        case .manualOnly: self = .manualOnly
         case .woxDataOutsideBundle:
             self = .woxDataOutsideBundle
         }
@@ -1073,6 +1074,7 @@ extension OneClickGate.Requirement: Codable {
         case .privilegedHelperAbsent(let label):
             kind = .privilegedHelperAbsent
             try c.encode(label, forKey: .init("label"))
+        case .manualOnly: kind = .manualOnly
         case .woxDataOutsideBundle:
             kind = .woxDataOutsideBundle
         }

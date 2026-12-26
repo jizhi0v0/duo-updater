@@ -504,6 +504,31 @@ import Testing
         #expect(trusted.request.bindings == nil)
     }
 
+    @Test func onlyExplicitSameAccountMigrationCanResumeAnAssociationChallenge() async throws {
+        let intent = CLIAssociation(product: .ob, salt: CLIIdentityToken.random(), proof: CLIIdentityToken.random())
+        let file = CLIObservationBatch.Entity(entries: [entry: .regular], proof: intent.proof)
+        try await store.associate(context(), root: root, object: object, evidence: file, intent: intent, now: date(0))
+        let rotated = LinuxSSHIdentity(hostKey: "fixture-b", account: peer.account)
+        let fresh = try await context(1, peer: rotated)
+        #expect(fresh.request.bindings == nil && fresh.request.objects.isEmpty && fresh.request.entries.isEmpty)
+        await store.finish(fresh.ticket)
+        let grant = try #require(await store.history(for: target).migration)
+        try await store.migrate(device: device, generation: grant, peer: rotated)
+        let migrated = try await context(2, peer: rotated)
+        #expect(migrated.request.bindings?.objects.first?.salt == intent.salt)
+
+        let other = LinuxSSHIdentity(hostKey: rotated.hostKey, account: "other-user")
+        let unrelated = try await context(3, peer: other)
+        #expect(unrelated.request.bindings == nil && unrelated.request.objects.isEmpty && unrelated.request.entries.isEmpty)
+        await store.finish(unrelated.ticket)
+        let hidden = await store.history(for: target)
+        #expect(hidden.migration == nil && hidden.items.isEmpty && hidden.associationCount == 1)
+        try await store.removeAllAssociations(target)
+        let bytes = try String(contentsOf: directory.appending(path: device.uuidString + ".json"), encoding: .utf8)
+        #expect(!bytes.contains(intent.salt) && !bytes.contains(intent.proof) && !bytes.contains(object))
+        #expect(await store.history(for: target).associationCount == 0)
+    }
+
     @Test func migrateV1WithoutFabricatingAssociationsOrEvents() async throws {
         let initial = try await observe(hit(), at: 0)
         let id = try #require(initial.items.first?.id)

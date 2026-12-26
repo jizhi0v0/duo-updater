@@ -22,9 +22,34 @@ INDEX_ENTRY = re.compile(r"^[ \t]+([A-Za-z_][A-Za-z0-9_]*)\.set,[ \t]*$")
 ENUM_DECL = re.compile(r"^(?:public\s+|internal\s+)?enum\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{", re.MULTILINE)
 
 
+TRACKER = "jizhi0v0/duo-updater-nightly"
+
+
+def tracker_entries(entries):
+    # Reports now live in a different number space. Only associate an open
+    # maintainer report with an exact marker. Never reuse a product issue ID.
+    active = {}
+    raw = subprocess.check_output(["gh", "api", f"repos/{TRACKER}/issues?state=open&labels=recipe-broken&per_page=100",
+                                   "--paginate", "--slurp"], timeout=20)
+    for page in json.loads(raw):
+        for row in page:
+            if ("pull_request" in row or row.get("user", {}).get("login") != "jizhi0v0"
+                    or row.get("repository_url") != f"https://api.github.com/repos/{TRACKER}"):
+                continue
+            marker = re.match(r"<!-- duo-verify-id: (vendor:[^\s]+) -->\r?\n", row.get("body") or "")
+            if marker and marker[1] in entries:
+                key = marker[1]
+                active[key] = dict(entries[key], issueNumber=row["number"], closedAt=None)
+    return active
+
+
 def issue(number):
-    raw = subprocess.check_output(["gh", "api", f"repos/{REPO}/issues/{number}"], timeout=12)
-    return json.loads(raw)
+    raw = subprocess.check_output(["gh", "api", f"repos/{TRACKER}/issues/{number}"], timeout=12)
+    report = json.loads(raw)
+    if (report.get("repository_url") != f"https://api.github.com/repos/{TRACKER}"
+            or report.get("user", {}).get("login") != "jizhi0v0"):
+        return None
+    return report
 
 
 def _parse_index(text):
@@ -143,7 +168,7 @@ def collect():
 
     changed = git("diff", "--no-renames", "--name-only", "-z", base, "HEAD").split("\0")
     entries = json.loads(git("show", base + ":" + BASELINE))["entries"]
-    return evidence(entries, changed, dt.datetime.now(dt.timezone.utc), read_blob=read_blob)
+    return evidence(tracker_entries(entries), changed, dt.datetime.now(dt.timezone.utc), read_blob=read_blob)
 
 
 if __name__ == "__main__":

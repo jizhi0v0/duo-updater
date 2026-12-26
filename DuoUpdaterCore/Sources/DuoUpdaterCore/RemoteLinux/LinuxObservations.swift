@@ -40,6 +40,20 @@ extension LinuxReleaseFingerprint {
     var artifactID: String { CLIIdentityToken.digest("duo-artifact-v1\0\(sha256)") }
 }
 
+extension LinuxPackageSnapshot {
+    public func linkCounts(for row: LinuxPackageRow) -> (hardLinks: Int, symlinks: Int)? {
+        guard let observations, let key = row.entryID, identifications[key] != nil else { return nil }
+        let token = String(decoding: key, as: UTF8.self)
+        var hardLinks = 0
+        var symlinks = 0
+        for entry in observations.rows where entry.objectToken == token {
+            if entry.linkKind == .hardLink { hardLinks += 1 }
+            if entry.linkKind == .symlink { symlinks += 1 }
+        }
+        return (hardLinks, symlinks)
+    }
+}
+
 public struct LinuxScanCoverage: Codable, Sendable {
     public enum State: String, Codable, Sendable { case complete, partial, failed }
     public enum Reason: String, Codable, Sendable {

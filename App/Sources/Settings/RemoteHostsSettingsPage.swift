@@ -93,7 +93,9 @@ struct RemoteHostsSettingsPage: View {
             SettingsStatusBadge(state: .loading)
         } else if state?.sync != nil {
             Text("Setup required").foregroundStyle(.secondary)
-        } else if state?.failed == true || state?.snapshots.contains(where: { $0.summary?.complete == false }) == true {
+        } else if state?.failed == true || state?.snapshots.contains(where: {
+            $0.summary?.complete == false || $0.observationCoverage?.state == .partial
+        }) == true {
             SettingsStatusBadge(state: .warning).accessibilityLabel("Check Incomplete")
         } else if let date = state?.snapshots.filter({ $0.operation == .check }).map(\.receivedAt).max() {
             Text("Packages · \(date.formatted(date: .abbreviated, time: .shortened))")

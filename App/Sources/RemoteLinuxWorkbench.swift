@@ -584,10 +584,6 @@ private struct RemoteGroupSummary: View {
         }
         HStack(spacing: 6) {
             if !inventories.isEmpty && inventories.count == states.count {
-                if let message = states.lazy.compactMap({ $0.1.snapshots[.list]?.observationCoverage?.explanation }).first {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange).help(message).accessibilityLabel(Text(verbatim: message))
-                }
                 Text(verbatim: fingerprintCounts(matched: packages.count, unmatched: inventories.reduce(0) { $0 + $1.unmatched }))
             } else if hasList {
                 Text("\(packages.count) packages")
@@ -645,6 +641,9 @@ private struct RemoteGroupWarnings: View {
     }
 
     private func incompleteMessage(_ state: RemoteLinuxWorkbenchModel.SourceState) -> String? {
+        if state.source.isFingerprintSource {
+            return state.snapshots[.list]?.observationCoverage?.explanation
+        }
         guard state.errors[.check] == nil, let summary = state.snapshots[.check]?.summary,
               !summary.complete else { return nil }
         let message = String(localized: "Check Incomplete")
@@ -875,6 +874,21 @@ struct RemoteLinuxDetail: View {
                 GridRow {
                     Text("Installed by").foregroundStyle(.secondary)
                     Text("Unknown")
+                }
+                if let list = model.results[package.device.id]?.sources[package.source.id]?.snapshots[.list],
+                   let links = list.linkCounts(for: row) {
+                    if links.hardLinks > 0 {
+                        GridRow {
+                            Text("Additional hard links").foregroundStyle(.secondary)
+                            Text(verbatim: links.hardLinks.formatted())
+                        }
+                    }
+                    if links.symlinks > 0 {
+                        GridRow {
+                            Text("Symbolic links").foregroundStyle(.secondary)
+                            Text(verbatim: links.symlinks.formatted())
+                        }
+                    }
                 }
                 GridRow {
                     Text(verbatim: "SHA-256").foregroundStyle(.secondary)

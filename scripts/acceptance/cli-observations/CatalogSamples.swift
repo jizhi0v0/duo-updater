@@ -131,8 +131,8 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
         let key = Curve25519.Signing.PrivateKey()
         let cache = CLICatalogCache(directory: directory, publicKey: key.publicKey.rawRepresentation)
         guard let revoked = releases.first(where: { $0.platform == .linux })?.sha256 else { throw Failure.unexpected(#line) }
-        func make(_ number: UInt32, revoke: Bool, reader: Int = 1) throws -> Data {
-            let entries = releases.filter { !revoke || $0.sha256 != revoked }
+        func make(_ number: UInt32, revoke: Bool, reader: Int = 1, records: [CLIArtifact]? = nil) throws -> Data {
+            let entries = (records ?? releases).filter { !revoke || $0.sha256 != revoked }
             let header = CLICatalogManifest(schema: 1, revision: number, minimumReader: reader,
                 digest: try CLICatalogManifest.digest(entries), revoked: revoke ? [revoked] : [])
             let receipt = CLICatalogReceipt(manifest: header, signature: try key.signature(for: header.signingBytes()))
@@ -146,6 +146,26 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
         let next = try make(6, revoke: true)
         try cache.install(old)
         let initial = try cache.current()
+        // Use a genuinely newer candidate so the revision check cannot
+        // conceal a missing signature, digest or metadata check.
+        let candidate = try JSONDecoder().decode(CLICatalogEnvelope.self, from: next)
+        var corrupted = candidate
+        corrupted.receipt.signature[0] ^= 1
+        try reject(CLICatalogManifest.encode(corrupted))
+        let reordered = CLICatalogEnvelope(receipt: candidate.receipt, artifacts: candidate.artifacts.reversed())
+        try reject(CLICatalogManifest.encode(reordered))
+        for platform in [CLIArtifact.Platform.linux, .macOS] {
+            var records = candidate.artifacts
+            guard let index = records.lastIndex(where: { $0.platform == platform }) else { throw Failure.unexpected(#line) }
+            let item = records[index]
+            records[index] = CLIArtifact(product: item.product, platform: platform, architecture: item.architecture,
+                                         version: "invalid", sha256: item.sha256, size: item.size, publisher: item.publisher)
+            try reject(make(6, revoke: true, records: records))
+        }
+        try require(try cache.isCurrent(initial) && cache.current().records == releases)
+        try require(try Data(contentsOf: directory.appending(path: "catalog-5.json")) == old)
+        try require(!FileManager.default.fileExists(atPath: directory.appending(path: "catalog-6.json").path))
+        print("CASE reject-invalid-newer-catalog")
         // Simulate an interruption after writing the new file and before
         // committing the signed receipt. A reopened reader sees only r5.
         let body = directory.appending(path: "catalog-6.json")

@@ -143,6 +143,10 @@ def verify(run, home, entry, raw, snapshot):
                      dict(objects=[], selection=dict(token=selected["entryToken"], salt="short"))]:
         invalid = dict(request, entries=[selected["entryToken"]], bindings=bindings)
         run(command, json.dumps(invalid).encode() + b"\n" + raw, reject=True)
+    selection = dict(objects=[], selection=dict(token=selected["entryToken"], salt=salt))
+    for objects, entries in [([obj], [selected["entryToken"]]), ([], [selected["entryToken"], "a" * 64])]:
+        mixed = dict(request, entries=entries, objects=objects, bindings=selection)
+        run(command, json.dumps(mixed).encode() + b"\n" + raw, reject=True)
 
     for destination in ("../bin/new", "/bin/sh", "loop", "gone", "./new/"):
         problem = directory / "loop"

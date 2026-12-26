@@ -89,7 +89,10 @@ impl Request {
             ensure!(
                 match &bindings.selection {
                     Some(choice) =>
-                        bindings.objects.is_empty() && choice.valid_for(&request.entries),
+                        bindings.objects.is_empty()
+                            && request.objects.is_empty()
+                            && request.entries.len() == 1
+                            && choice.valid_for(&request.entries),
                     None =>
                         !bindings.objects.is_empty()
                             && bindings.objects.len() <= LIMIT

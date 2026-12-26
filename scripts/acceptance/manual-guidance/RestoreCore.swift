@@ -185,7 +185,7 @@ extension InputMethodHandoff.Request {
                         }) { await rollback(result, backup) }
                         return resultOK && deferred.withLock { $0 }
                     }
-                    if damaged || scenario == .ambiguous {
+                    if damaged || scenario == .ambiguous || scenario == .weType {
                         return await rollback(result, backup)
                     }
                     do {

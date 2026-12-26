@@ -10120,23 +10120,17 @@ final class AppListModel {
             await computeSelfUpdateStaging()
             await refreshBackupIndex()
             installing[id] = nil
-            // The one rollback that another process can undo without being asked.
-            // The store lists the update again the moment the older bundle is back,
-            // and re-installs it by itself when automatic app updates are on (the
-            // default) — so the row has to say that the version on screen may not
-            // stay. Not registered in `inFlightNotes`: like `backupCurrent`'s
-            // warning it describes what just finished, so a settled row is exactly
-            // when it starts to matter.
-            // The user-data note wins over the App Store one where both could
-            // apply. They cannot in practice — an input method is not a Mac App
-            // Store app — but the ordering says which matters more if that ever
-            // changes: one describes an update that may come back, the other
-            // describes data that did not.
+            // Missing data takes precedence over a warning about future updates.
+            // Keep these notes on the settled row. Both the App Store and Doubao
+            // can fetch a new update after the restore, even with no cached copy.
             if let note = userDataRestoreNote(outcome.userData, appName: updated.app.name) {
                 installNotes[id] = note
             } else if wasFromAppStore {
                 installNotes[id] = String(
                     localized: "Restored, but \(updated.app.name) updates through the App Store — it will offer this update again, and re-install it on its own if automatic app updates are on.")
+            } else if case .restored = outcome.userData, updated.app.bundleID == AppScanner.doubaoImeBundleID {
+                installNotes[id] = String(
+                    localized: "Restored. \(updated.app.name) may update itself again. Check its automatic update setting.")
             }
             Log.install.info("rollback done: \(updated.app.name, privacy: .public) → \(restored ?? "?", privacy: .public)")
             if needsRestart.contains(updated.id) {

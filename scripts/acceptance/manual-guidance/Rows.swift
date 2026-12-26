@@ -797,11 +797,16 @@ func checkRows(_ language: Language, store: Bool) {
                             && notifications.first?.body == message
                         let error = row.installErrors[id]
                         let note = row.installNotes[id]
-                        let build = row.results.first(where: { $0.id == id })?.app.buildVersion
-                        guard row.installing[id] == nil, row.canRollback(id) else { return false }
+                        guard let updated = row.results.first(where: { $0.id == id }),
+                              row.installing[id] == nil, row.canRollback(id) else { return false }
+                        let build = updated.app.buildVersion
                         switch scenario {
                         case .running:
-                            return build == "1000207" && error == nil && note == nil && notifications.isEmpty
+                            let warning = String(localized: "Restored. \(updated.app.name) may update itself again. Check its automatic update setting.")
+                            return build == "1000207" && error == nil && row.installNote(for: updated) == warning
+                                && notifications.isEmpty
+                        case .weType:
+                            return build == "657" && error == nil && row.installNote(for: updated) == nil && notifications.isEmpty
                         case .ambiguous:
                             return build == "1020102" && error?.contains("input source") == true && notifications.isEmpty
                         case .damagedAfterQuit:

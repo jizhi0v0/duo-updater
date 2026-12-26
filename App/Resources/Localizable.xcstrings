@@ -83171,6 +83171,71 @@
         }
       }
     },
+    "Restored. %@ may update itself again. Check its automatic update setting.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederhergestellt. %@ kann sich erneut selbst aktualisieren. Prüfe die Einstellung für automatische Updates in der App."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se ha restaurado la versión anterior. %@ puede volver a actualizarse. Revisa el ajuste de actualizaciones automáticas de la app."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restauration terminée. %@ peut à nouveau se mettre à jour automatiquement. Vérifiez le réglage des mises à jour automatiques dans l’app."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripristino completato. %@ potrebbe aggiornarsi di nuovo. Controlla l’impostazione degli aggiornamenti automatici nell’app."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "復元しました。%@ が再び自動でアップデートされる場合があります。入力ソース側の自動アップデート設定を確認してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restauração concluída. %@ pode voltar a se atualizar. Confira o ajuste de atualizações automáticas no app."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановление завершено. Приложение %@ может снова обновиться. Проверьте настройки автоматического обновления в приложении."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geri yüklendi. %@ kendini tekrar güncelleyebilir. Uygulamadaki otomatik güncelleme ayarını kontrol edin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已恢复。%@ 可能会再次自动升级，请检查输入法自身的自动更新设置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已還原。%@ 可能會再次自動升級，請檢查輸入法本身的自動更新設定。"
+          }
+        }
+      }
+    },
     "Restoring %@ needs an administrator, and the installed copy has no developer signature to check the backup against — or there is no installed copy. It was not restored. Copy it back by hand from the backup, or reinstall it.": {
       "extractionState": "manual",
       "localizations": {

@@ -776,7 +776,7 @@ func checkRows(_ language: Language, store: Bool) {
                     try require(await ChangelogService.checkDeadline(), "Changelog deadline or retry failed")
                 }
                 await check("source-section-refresh") { try await model.checkSourceSections() }
-                func restore(_ scenario: InputMethodHandoff.RestoreCase) async throws {
+                @MainActor func restore(_ scenario: InputMethodHandoff.RestoreCase) async throws {
                     let previous = model.prefs.autoRestartAfterUpdate
                     defer { model.prefs.autoRestartAfterUpdate = previous }
                     model.prefs.autoRestartAfterUpdate = scenario != .permission

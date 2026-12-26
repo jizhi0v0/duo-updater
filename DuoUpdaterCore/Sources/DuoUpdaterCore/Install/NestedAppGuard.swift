@@ -242,7 +242,7 @@ public enum NestedAppGuard {
     /// Returns the path after `prefix` (which must end in `/`), comparing at
     /// scalar separator boundaries so a combining mark after `/` cannot fuse
     /// with the slash and hide containment.
-    private static func relativePath(_ path: String, under prefix: String) -> String? {
+    static func relativePath(_ path: String, under prefix: String) -> String? {
         let bytes = path.utf8
         if bytes.starts(with: prefix.utf8) {
             let first = bytes.index(bytes.startIndex, offsetBy: prefix.utf8.count)

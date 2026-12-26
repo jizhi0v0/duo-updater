@@ -6027,6 +6027,21 @@ final class AppListModel {
         // app mid-install, and only a survivor needs a restart (see
         // `PostInstallDisposition.preInstallProcessStillRunning`).
         let preInstallPIDs = AppRestarter.runningInstances(of: result.app).map(\.processIdentifier)
+        let inputMethodRequest = InputMethodHandoff.Request(for: result, observed: preInstallPIDs) { [weak self] in
+            guard let self else { return false }
+            return nestedRetry == nil && self.prefs.autoRestartAfterUpdate && self.canAutoInstall(result)
+        }
+        defer {
+            if inputMethodRequest?.needsManualRecovery == true, !applied {
+                let note = String(localized: "The input method could not be restored. Check it in Keyboard settings.")
+                if let error = installErrors[id] {
+                    installErrors[id] = error + "\n" + note
+                } else {
+                    installNotes[id] = note
+                }
+                UpdateNotifier.agentsNotRestarted(app: result.app.name, body: note, rowID: id)
+            }
+        }
         if defersToSelfUpdater(result) {
             let migration = result.nativeUpdaterRequirementReason
             let detail = migration ?? "running, policy=deferWhenRunning"
@@ -6053,7 +6068,7 @@ final class AppListModel {
         // rollback point. An automatic plan can still quit the app before apply.
         if !AutomaticInstall.appQuitsBeforeApply, let refused = InstallCoordinator.processRefusal(
             for: result,
-            route: InstallCoordinator.route(for: result, requiresInstaller: requiresInstaller(result))) {
+            route: InstallCoordinator.route(for: result, requiresInstaller: requiresInstaller(result)), inputMethodRequest: inputMethodRequest) {
             if let nested = refused as? NestedAppRunningError {
                 Log.install.notice("install refused: \(result.app.name, privacy: .public) — \(nested.blockers.map { "\($0.name) pid \($0.pid)" }.joined(separator: ", "), privacy: .public) running from inside it")
             } else {
@@ -6263,6 +6278,12 @@ final class AppListModel {
                 stages.enter(.backingUp)
                 installing[id] = .backingUp
                 let backup = await backupCurrent(result, route: backupRoute)
+                if inputMethodRequest != nil, !InputMethodHandoff.backupPermitsInstall(backup), !Task.isCancelled {
+                    installing[id] = nil
+                    installNotes[id] = nil
+                    installErrors[id] = String(localized: "Update stopped because the input method could not be fully backed up.")
+                    return .notInstalled
+                }
                 if AutomaticInstall.active, !AutomaticInstall.backupPermitsInstall(backup) {
                     installNotes[id] = "Automatic update deferred: a complete backup could not be created."
                     installing[id] = nil
@@ -6355,6 +6376,7 @@ final class AppListModel {
                         // Read now, after the re-check: the row's offer may predate
                         // the user turning this off.
                         digestOnlyAllowed: prefs.allowsDigestOnlyInstalls,
+                        inputMethodRequest: inputMethodRequest,
                         allowsNativeRelaunch: { [weak self] in
                             guard let self else { return false }
                             return nestedRetry == nil && self.prefs.autoRestartAfterUpdate && self.canAutoInstall(result)
@@ -6396,7 +6418,9 @@ final class AppListModel {
                 if let name = outcome.appNotRestored {
                     needsManualRecovery = true
                     if isInstallingAll { batchManualRecovery.insert(id) }
-                    let note = String(localized: "The update finished. Reopen \(name) manually.")
+                    let note = inputMethodRequest?.needsManualRecovery == true
+                        ? String(localized: "The input method could not be restored. Check it in Keyboard settings.")
+                        : String(localized: "The update finished. Reopen \(name) manually.")
                     installNotes[id] = [installNotes[id], note].compactMap { $0 }.joined(separator: "\n")
                     UpdateNotifier.agentsNotRestarted(app: result.app.name, body: note, rowID: id)
                 }

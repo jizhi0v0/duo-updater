@@ -1340,10 +1340,19 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
     XcodeDownloadCenter.undoAddedIgnore(sibling.app.path, prefs: prefs)
     try require(prefs.deservesCheck(sibling.app) && !prefs.deservesCheck(unrelated.app),
                 "Failed move removed another install's ignore")
+
+    prefs.removeIgnored(key: unrelated.id)
+    try require(prefs.ignoredKeys.isEmpty && prefs.deservesCheck(sibling.app)
+                && prefs.deservesCheck(unrelated.app), "Reservation needs two tracked copies")
+    try require(prefs.ignore(path: sibling.app.path) && prefs.ignoredKeys == [sibling.id]
+                && !prefs.deservesCheck(sibling.app) && prefs.deservesCheck(unrelated.app),
+                "Side-by-side reservation ignored a colliding path")
     try FileManager.default.createDirectory(at: sibling.app.path, withIntermediateDirectories: true)
-    try require(prefs.ignore(path: sibling.app.path), "Could not reserve a second ignore")
     XcodeDownloadCenter.undoAddedIgnore(sibling.app.path, prefs: prefs)
-    try require(!prefs.deservesCheck(sibling.app), "Installed copy lost its ignore")
+    let installed = Preferences(defaults: defaults)
+    try require(installed.ignoredKeys == [sibling.id] && !installed.deservesCheck(sibling.app)
+                && !installed.isHidden(sibling.app) && installed.deservesCheck(unrelated.app),
+                "Installed copy did not retain its independent ordinary ignore")
 
     func seedIgnores(_ keys: [String]) {
         defaults.set(keys, forKey: UpdateSettings.ignoredKeysKey)

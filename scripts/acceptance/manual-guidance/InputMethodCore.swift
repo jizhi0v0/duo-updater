@@ -100,7 +100,7 @@ import Synchronization
 extension InputMethodHandoff {
     public enum ProbeCase: Sendable {
         case running, cancellation, stopped, startedWhileStaged, cli, relaunched, settings, writer
-        case damagedBeforeQuit, changedBeforeQuit, damagedAfterQuit
+        case damagedBeforeQuit, changedBeforeQuit, damagedAfterQuit, damagedAfterSwap
     }
 }
 
@@ -108,13 +108,35 @@ extension InputMethodHandoff {
 // reads it from Dispatch queues, which do not inherit task-local values.
 enum ProbeOS {
     typealias Scenario = InputMethodHandoff.ProbeCase
-    static let logicalPath = "/Library/Input Methods/DoubaoIme.app"
+    enum Product: Sendable {
+        case doubao, weType
+        var executable: String { self == .doubao ? "DoubaoIme" : "WeType" }
+        var bundleID: String { self == .doubao ? "com.bytedance.inputmethod.doubaoime" : "com.tencent.inputmethod.wetype" }
+        var team: String { self == .doubao ? "96L78H6LMH" : "88L2Q4487U" }
+        var oldZip: String { self == .doubao ? "Original" : "WeTypeOld" }
+        var newZip: String { self == .doubao ? "Installer" : "WeType" }
+        var buildKey: String { self == .doubao ? "Wave Build Version Number" : "CFBundleVersion" }
+        var oldBuild: String { self == .doubao ? "1000207" : "657" }
+        var newBuild: String { self == .doubao ? "1020102" : "702" }
+        var helper: String {
+            self == .doubao
+                ? "Frameworks/Parfait.framework/Versions/A/Resources/parfait_crash_handler"
+                : "PlugIns/WeTypeFinderSync.appex/Contents/MacOS/WeTypeFinderSync"
+        }
+        var settings: String {
+            self == .doubao
+                ? "Applications/DoubaoImeSettings.app/Contents/MacOS/DoubaoImeSettings"
+                : "MacOS/WeTypeSettings.app/Contents/MacOS/WeTypeSettings"
+        }
+    }
+    static var product: Product { state.withLock { $0.product } }
+    static var logicalPath: String { "/Library/Input Methods/" + product.executable + ".app" }
     static let fixtureID = "com.duoupdater.acceptance.ime-fixture"
-    static let productID = "com.bytedance.inputmethod.doubaoime"
     static var root: URL { DuoStateDirectory.base.appendingPathComponent("IME") }
-    static var installed: URL { root.appendingPathComponent("Library/Input Methods/DoubaoIme.app") }
+    static var installed: URL { root.appendingPathComponent(String(logicalPath.dropFirst())) }
     struct Failure: Error {}
     struct State: Sendable {
+        var product: Product = .doubao
         var scenario: Scenario = .running
         var running = true
         var applying = false
@@ -140,18 +162,18 @@ enum ProbeOS {
     // different CDHashes. Project only that identity onto the vendor's fields.
     static func info(of url: URL) -> [String: Any] {
         var values = SignatureVerifier.infoPlist(of: physical(url))
-        if values["CFBundleIdentifier"] as? String == fixtureID { values["CFBundleIdentifier"] = productID }
+        if values["CFBundleIdentifier"] as? String == fixtureID { values["CFBundleIdentifier"] = product.bundleID }
         return values
     }
 
     static func team(at url: URL) throws -> String? {
         let team = try SignatureVerifier.teamIdentifier(at: physical(url))
         guard let team, team == (try SignatureVerifier.teamIdentifier(at: Bundle.main.bundleURL)) else { return nil }
-        return "96L78H6LMH"
+        return product.team
     }
 
     static func download(_ url: URL) throws -> DownloadedUpdate {
-        guard url.host == "example.invalid", let zip = Bundle.main.url(forResource: "Installer", withExtension: "zip")
+        guard url.host == "example.invalid", let zip = Bundle.main.url(forResource: product.newZip, withExtension: "zip")
         else { throw Failure() }
         let work = root.appendingPathComponent("Download")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
@@ -161,7 +183,13 @@ enum ProbeOS {
     }
 
     static func signatureRead(_ url: URL) -> URL {
-        if url.path == logicalPath { state.withLock { $0.events.append("verify") } }
+        if url.path == logicalPath {
+            let invalidate = state.withLock {
+                $0.events.append("verify")
+                return $0.scenario == .damagedAfterSwap && $0.whileStaged
+            }
+            if invalidate { damageSeal() }
+        }
         return physical(url)
     }
 
@@ -196,15 +224,15 @@ enum ProbeOS {
                   startedAt: Date(), userID: geteuid())
         }
         let contents = logicalPath + "/Contents/"
-        let main = contents + "MacOS/DoubaoIme"
-        let settings = contents + "Applications/DoubaoImeSettings.app/Contents/MacOS/DoubaoImeSettings"
+        let main = contents + "MacOS/" + live.product.executable
+        let settings = contents + live.product.settings
         // A stopped copy has no processes under its bundle, but enumeration
         // succeeded. A completely empty system snapshot must be refused.
         var processes = [process(1, "/sbin/launchd")]
         if live.running { processes.append(process(getpid(), main)) }
         if live.scenario == .changedBeforeQuit && live.applying { processes.append(process(82, settings)) }
         if live.scenario == .running && !live.running {
-            processes.append(process(81, contents + "Frameworks/Parfait.framework/Versions/A/Resources/parfait_crash_handler"))
+            processes.append(process(81, contents + live.product.helper))
         }
         if exchanging {
             switch live.scenario {
@@ -228,7 +256,7 @@ enum ProbeOS {
 
     static func launch(_ path: URL, activates: Bool) -> Bool {
         guard path.path == logicalPath, !activates,
-              let build = info(of: path)["Wave Build Version Number"] as? String else { return false }
+              let build = info(of: path)[product.buildKey] as? String else { return false }
         return state.withLock {
             $0.events.append("open-" + build)
             $0.running = true
@@ -249,7 +277,7 @@ private struct ProbeApplication: Sendable {
         processIdentifier = pid
         bundleIdentifier = app.bundleID
         bundleURL = app.path
-        executableURL = app.path.appendingPathComponent("Contents/MacOS/DoubaoIme")
+        executableURL = app.path.appendingPathComponent("Contents/MacOS/" + app.name)
     }
 
     func terminate() -> Bool {
@@ -269,8 +297,11 @@ private struct ProbeApplication: Sendable {
 extension InputMethodHandoff.Request {
     public static func checkRouteFixture(_ result: UpdateResult, _ scenario: InputMethodHandoff.ProbeCase) async throws -> Bool {
         let files = FileManager.default
-        guard result.app.path.path == ProbeOS.logicalPath,
-              let oldZip = Bundle.main.url(forResource: "Original", withExtension: "zip") else { return false }
+        let product: ProbeOS.Product = result.app.bundleID == ProbeOS.Product.weType.bundleID ? .weType : .doubao
+        let running = scenario != .stopped && scenario != .startedWhileStaged
+        ProbeOS.state.withLock { $0 = .init(product: product, scenario: scenario, running: running) }
+        guard result.app.bundleID == product.bundleID, result.app.path.path == ProbeOS.logicalPath,
+              let oldZip = Bundle.main.url(forResource: product.oldZip, withExtension: "zip") else { return false }
         let root = ProbeOS.root
         let target = try ProbeOS.destination(result.app.path)
         try files.createDirectory(at: root, withIntermediateDirectories: false)
@@ -278,9 +309,7 @@ extension InputMethodHandoff.Request {
         try files.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         try files.moveItem(at: source, to: target)
         guard let old = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target),
-              try ProbeOS.team(at: target) == "96L78H6LMH" else { return false }
-        let running = scenario != .stopped && scenario != .startedWhileStaged
-        ProbeOS.state.withLock { $0 = .init(scenario: scenario, running: running) }
+              try ProbeOS.team(at: target) == product.team else { return false }
         let request = scenario == .cli ? nil : Self(for: result, observed: running ? [getpid()] : [], permits: { true })
         guard scenario == .cli || request?.mayQuit == running else { return false }
         let coordinator = InstallCoordinator(runningProcesses: { ProbeOS.snapshot() },
@@ -296,6 +325,9 @@ extension InputMethodHandoff.Request {
                     outcome = try await coordinator.perform(result, route: .vendor, installedPopulation: [result.app],
                         digestOnlyAllowed: false, inputMethodRequest: request, progress: ProbeOS.progress)
                 }
+                if scenario == .damagedAfterSwap {
+                    return outcome.applied && outcome.appNotRestored == result.app.name
+                }
                 guard outcome.applied, outcome.appNotRestored == nil else { return false }
                 return scenario == .running || scenario == .stopped || scenario == .cli
             } catch is CancellationError {
@@ -308,30 +340,32 @@ extension InputMethodHandoff.Request {
         }.value
         let observed = ProbeOS.state.withLock { $0 }
         let disk = try? SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
-        let build = ProbeOS.info(of: target)["Wave Build Version Number"] as? String
+        let build = ProbeOS.info(of: target)[product.buildKey] as? String
         try files.removeItem(at: root)
-        guard passed, observed.sawMain == running, (request?.needsManualRecovery ?? false) == (scenario == .damagedAfterQuit)
+        let damagedAtRecovery = scenario == .damagedAfterQuit || scenario == .damagedAfterSwap
+        guard passed, observed.sawMain == running, (request?.needsManualRecovery ?? false) == damagedAtRecovery
         else { return false }
-        let applied = scenario == .running || scenario == .stopped || scenario == .cli
-        guard build == (applied ? "1020102" : "1000207") else { return false }
-        if scenario == .damagedAfterQuit || scenario == .damagedBeforeQuit {
+        let applied = [.running, .stopped, .cli, .damagedAfterSwap].contains(scenario)
+        guard build == (applied ? product.newBuild : product.oldBuild) else { return false }
+        if damagedAtRecovery || scenario == .damagedBeforeQuit {
             guard observed.damaged, disk == nil else { return false }
         } else {
             guard let disk, (disk != old) == applied else { return false }
         }
         switch scenario {
         case .running:
-            return observed.beforeStaging && observed.whileStaged && observed.events == ["verify", "quit", "verify", "open-1020102"]
+            let expected = ["verify", "quit", "verify"] + (product == .doubao ? ["open-" + product.newBuild] : [])
+            return observed.beforeStaging && observed.whileStaged && observed.events == expected
         case .cancellation:
-            return observed.events == ["verify", "quit", "verify", "open-1000207"]
+            return observed.events == ["verify", "quit", "verify", "open-" + product.oldBuild]
         case .stopped, .startedWhileStaged, .cli:
             return observed.whileStaged && observed.events.isEmpty
         case .changedBeforeQuit, .damagedBeforeQuit:
             return observed.events == ["verify"]
-        case .damagedAfterQuit:
+        case .damagedAfterQuit, .damagedAfterSwap:
             return observed.events == ["verify", "quit", "verify"]
         case .relaunched, .settings, .writer:
-            return observed.beforeStaging && observed.whileStaged && observed.events == ["verify", "quit", "verify", "open-1000207"]
+            return observed.beforeStaging && observed.whileStaged && observed.events == ["verify", "quit", "verify", "open-" + product.oldBuild]
         }
     }
 }

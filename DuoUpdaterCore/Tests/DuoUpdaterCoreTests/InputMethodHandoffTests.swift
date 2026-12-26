@@ -44,6 +44,11 @@ import Testing
         #expect(!InputMethodHandoff.supports(update(archive: nil)))
     }
 
+    @Test func doubaoIsReopenedAfterEitherSwapOutcome() {
+        #expect(!InputMethodHandoff.startsOnDemand(update().app, applied: true))
+        #expect(!InputMethodHandoff.startsOnDemand(update().app, applied: false))
+    }
+
     @Test func installedIdentityAndWaveBuildAreRechecked() {
         let app = update().app
         let info: [String: Any] = ["CFBundleIdentifier": "com.bytedance.inputmethod.doubaoime", "CFBundleExecutable": "DoubaoIme",
@@ -135,5 +140,86 @@ import Testing
             #expect(InputMethodHandoff.processRefusal(for: result.app, processes: snapshot, beforeExchange: false) != nil)
             #expect(InputMethodHandoff.mainProcess(for: result, processes: snapshot) == nil)
         }
+    }
+}
+
+@Suite struct WeTypeHandoffTests {
+    private let id = "com.tencent.inputmethod.wetype"
+    private let root = "/Library/Input Methods/WeType.app"
+    private let main = "/Contents/MacOS/WeType"
+    private let finder = "/Contents/PlugIns/WeTypeFinderSync.appex/Contents/MacOS/WeTypeFinderSync"
+
+    private func update(path: String? = nil, archive: String? = nil) -> UpdateResult {
+        UpdateResult(
+            app: InstalledApp(name: "WeType", bundleID: id, shortVersion: "2.2.3", buildVersion: "657",
+                              path: URL(fileURLWithPath: path ?? root), isMASApp: false, sparkleFeedURL: nil),
+            remote: RemoteVersion(shortVersion: "3.0.4", version: "702",
+                                  downloadURL: URL(string: "https://example.invalid/WeType_3.0.4_702.zip"),
+                                  sourceName: "Vendor", vendorInstallerKind: .zip, nestedArchivePath: archive),
+            status: .updateAvailable(latest: "3.0.4"))
+    }
+
+    @Test func onlyTheSystemInstallationAndDirectArchiveCanHandOff() {
+        let settings = UpdateSettings(appStoreUpdateStrategy: .full, vendorInstallPolicy: .deferWhenRunning)
+        let env = InstallEnvironment(isHelperEnabled: false, runningAppPaths: [], stagedSelfUpdates: [:])
+        #expect(InputMethodHandoff.supports(update()))
+        #expect(UpdatePolicy.canAutoInstall(update(), settings: settings, environment: env))
+        #expect(!InputMethodHandoff.supports(update(archive: "Contents/Resources/DoubaoIme.zip")))
+        for path in [NSHomeDirectory() + root, "/Applications/WeType.app", root + ".copy.app"] {
+            let copy = update(path: path)
+            #expect(copy.hasUpdate)
+            #expect(!InputMethodHandoff.supports(copy))
+            #expect(!UpdatePolicy.canAutoInstall(copy, settings: settings, environment: env))
+        }
+    }
+
+    @Test func weTypeUsesItsOwnTeamAndBuildNamespace() throws {
+        let result = update()
+        let team = "88L2Q4487U"
+        var info = ["CFBundleIdentifier": id, "CFBundleExecutable": "WeType",
+                    "CFBundleVersion": "657", "CFBundleShortVersionString": "2.2.3",
+                    "Wave Build Version Number": "702"]
+        #expect(InputMethodHandoff.matchesInstalledCopy(result.app, info: info, team: team))
+        #expect(!InputMethodHandoff.matchesInstalledCopy(result.app, info: info, team: "96L78H6LMH"))
+        info["CFBundleVersion"] = "702"
+        #expect(!InputMethodHandoff.matchesInstalledCopy(result.app, info: info, team: team))
+        info["CFBundleShortVersionString"] = "3.0.4"
+        try InputMethodHandoff.checkPayload(info, for: result)
+        for (key, value) in ["CFBundleExecutable": "WeTypeUpdater", "CFBundleIdentifier": id + ".test",
+                             "CFBundleVersion": "703", "CFBundleShortVersionString": "2.2.3"] {
+            var changed = info
+            changed[key] = value
+            #expect(throws: VendorInstaller.InstallError.self) {
+                try InputMethodHandoff.checkPayload(changed, for: result)
+            }
+        }
+    }
+
+    @Test func finderMaySurviveButSettingsAndUpdaterBlockTheSwap() {
+        func process(_ path: String, pid: pid_t, user: uid_t = geteuid()) -> NestedAppGuard.RunningProcess {
+            .init(pid: pid, parentPID: 1, executablePath: root + path,
+                  isRegularApp: false, startedAt: Date(), userID: user)
+        }
+        let result = update()
+        let host = process(main, pid: 10)
+        let helper = process(finder, pid: 11)
+        #expect(InputMethodHandoff.mainProcess(for: result, processes: [helper, host]) == host)
+        #expect(InputMethodHandoff.processRefusal(for: result.app, processes: [helper], beforeExchange: true) == nil)
+        #expect(InputMethodHandoff.processRefusal(for: result.app, processes: [helper, host], beforeExchange: true)
+                is AppMustQuitBeforeUpdate)
+        for other in [process(finder, pid: 12, user: geteuid() + 1),
+                      process("/Contents/Helpers/WeTypeUpdater.app/Contents/MacOS/WeTypeUpdater", pid: 13),
+                      process("/Contents/Helpers/WeTypeSettings.app/Contents/MacOS/WeTypeSettings", pid: 14),
+                      process(finder + ".copy", pid: 15)] {
+            #expect(InputMethodHandoff.mainProcess(for: result, processes: [host, other]) == nil)
+            #expect(InputMethodHandoff.processRefusal(for: result.app, processes: [other], beforeExchange: true)
+                    is AppMustQuitBeforeUpdate)
+        }
+    }
+
+    @Test func weTypeStartsOnDemandOnlyAfterASuccessfulExchange() {
+        let app = update().app
+        #expect(InputMethodHandoff.startsOnDemand(app, applied: true))
+        #expect(!InputMethodHandoff.startsOnDemand(app, applied: false))
     }
 }

@@ -115,5 +115,12 @@ enum com_tencent_inputmethod_wetype {
             ],
             maxEntries: 20,
             newestLast: true),
+        ],
+        oneClickGates: [
+            // 3.0.4 refuses to run in the per-user Input Methods directory.
+            OneClickGate(
+                bundleID: "com.tencent.inputmethod.wetype",
+                requirement: .installedAt(path: "/Library/Input Methods/WeType.app"),
+                reason: "WeType requires its official installation location. Use the vendor installer."),
         ])
 }

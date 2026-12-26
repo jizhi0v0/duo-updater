@@ -82,10 +82,18 @@ extension InputMethodHandoff {
                     try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: app.path)
                 }
                 guard verified == expected else { return true }
+                guard !startsOnDemand(app, applied: applied) else { return false }
                 guard AppRestarter.runningInstances(of: app).isEmpty else { return false }
                 return !(await AppRestarter.launchApp(app.path, activates: false))
             }.value
         }
+    }
+
+    // Even when WeType is selected, macOS may start it only when focus
+    // returns to an editor. Opening it ourselves has left it without candidates.
+    // A failed exchange still restores the verified old copy.
+    static func startsOnDemand(_ app: InstalledApp, applied: Bool) -> Bool {
+        applied && Method(app) == .weType
     }
 
     public static func backupPermitsInstall(_ outcome: InstallCoordinator.BackupOutcome) -> Bool {
@@ -96,13 +104,14 @@ extension InputMethodHandoff {
     }
 
     static func checkPayload(_ info: [String: Any], for result: UpdateResult) throws {
-        guard let remote = result.remote else { throw AppMustQuitBeforeUpdate(appName: result.app.name) }
+        guard let method = Method(result.app), let remote = result.remote else { throw AppMustQuitBeforeUpdate(appName: result.app.name) }
         let received = VersionSide(marketing: info["CFBundleShortVersionString"] as? String,
-                                   build: AppScanner.waveBuildVersionNumber(info))
+                                   build: method.build(info))
         let expected = remote.versionSide
         guard info["CFBundleIdentifier"] as? String == result.app.bundleID,
-              info["CFBundleExecutable"] as? String == "DoubaoIme",
-              info["CHANNEL_NAME"] as? String == "release",
+              info["CFBundleExecutable"] as? String == method.rawValue,
+              method != .doubao || info["CHANNEL_NAME"] as? String == "release",
+              method != .weType || expected.marketing != nil,
               let build = received.build, build == expected.build,
               let current = result.app.buildVersion, let from = UInt64(current), let to = UInt64(build), to > from,
               expected.marketing == nil || expected.marketing == received.marketing else {

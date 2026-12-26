@@ -28,7 +28,7 @@ python3 "$suite/isolate.py" "$work/Sources"
 cat "$suite/ModelInputs.swift" >> "$work/Sources/AppListModel.swift"
 # Exercise internal handoff checks and seed the post-quit state without
 # terminating an input method or touching the user's real application.
-cat "$suite/InputMethodCore.swift" >> "$root/DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodTransition.swift"
+cat "$suite/InputMethodCore.swift" "$suite/WeTypeCore.swift" >> "$root/DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodTransition.swift"
 # Only the exported Core exposes the synthetic CLI fixture to the app.
 cat "$suite/ChangelogDeadline.swift" >> "$root/DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/ChangelogService.swift"
 # Small, offline, distinct Developer ID signatures. These private test apps
@@ -38,15 +38,16 @@ test -n "$identity"
 printf 'int main(void) { return 1; }\n' | xcrun clang -arch arm64 -mmacosx-version-min=15.0 -x c - -o "$root/inert"
 fixture() {
     local folder="$root/$1.app" version="$2" wave="$3" archive="$4"
+    local executable="${5:-DoubaoIme}" build="${6:-1}"
     mkdir -p "$folder/Contents/MacOS"
-    cp "$root/inert" "$folder/Contents/MacOS/DoubaoIme"
+    cp "$root/inert" "$folder/Contents/MacOS/$executable"
     cat > "$folder/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.duoupdater.acceptance.ime-fixture</string>
-<key>CFBundleExecutable</key><string>DoubaoIme</string>
+<key>CFBundleExecutable</key><string>$executable</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleVersion</key><string>$build</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CHANNEL_NAME</key><string>release</string>
 <key>Wave Build Version Number</key><string>$wave</string>
@@ -60,6 +61,10 @@ mkdir -p "$root/Installer.app/Contents/Resources"
 fixture Original 1.0.2 1000207 "$work/Original.zip"
 fixture DoubaoIme 1.2.1 1020102 "$root/Installer.app/Contents/Resources/DoubaoIme.zip"
 fixture Installer 1.2.1 1020102 "$work/Installer.zip"
+# The WeType feed points directly at an app ZIP. Its build comes from
+# CFBundleVersion, even when an unrelated Wave value disagrees.
+fixture WeTypeOld 2.2.3 1 "$work/WeTypeOld.zip" WeType 657
+fixture WeType 3.0.4 1 "$work/WeType.zip" WeType 702
 
 touch "$work/GalleryProduct.txt"
 cat >> "$work/project.yml" <<'YAML'
@@ -75,7 +80,12 @@ cat >> "$work/project.yml" <<'YAML'
       - ../scripts/acceptance/manual-guidance/Rows.swift
       - ../scripts/acceptance/manual-guidance/NestedRetry.swift
       - ../scripts/acceptance/manual-guidance/InputMethod.swift
+      - ../scripts/acceptance/manual-guidance/WeType.swift
       - path: Resources/Localizable.xcstrings
+        buildPhase: resources
+      - path: WeTypeOld.zip
+        buildPhase: resources
+      - path: WeType.zip
         buildPhase: resources
       - path: Original.zip
         buildPhase: resources

@@ -4,27 +4,62 @@ import Foundation
 /// Process policy for the GUI's opt-in handoff. A matching vendor archive is
 /// still verified by VendorInstaller before the host may request any quit.
 public enum InputMethodHandoff {
-    private static let executable = "Contents/MacOS/DoubaoIme"
-    private static let reporter = "Contents/Frameworks/Parfait.framework/Versions/A/Resources/parfait_crash_handler"
+    enum Method: String {
+        case doubao = "DoubaoIme"
+        case weType = "WeType"
+
+        init?(_ app: InstalledApp) {
+            switch app.bundleID {
+            case AppScanner.doubaoImeBundleID: self = .doubao
+            case "com.tencent.inputmethod.wetype": self = .weType
+            default: return nil
+            }
+        }
+
+        var executable: String { "Contents/MacOS/" + rawValue }
+        var team: String { self == .doubao ? "96L78H6LMH" : "88L2Q4487U" }
+        var archive: String? { self == .doubao ? "Contents/Resources/DoubaoIme.zip" : nil }
+
+        // A crash reporter or a system-managed Finder extension can outlive
+        // the main app. Do not terminate either or excuse a different helper.
+        var survivingHelper: String {
+            switch self {
+            case .doubao:
+                "Contents/Frameworks/Parfait.framework/Versions/A/Resources/parfait_crash_handler"
+            case .weType:
+                "Contents/PlugIns/WeTypeFinderSync.appex/Contents/MacOS/WeTypeFinderSync"
+            }
+        }
+
+        func build(_ info: [String: Any]) -> String? {
+            switch self {
+            case .doubao: AppScanner.waveBuildVersionNumber(info)
+            case .weType: info["CFBundleVersion"] as? String
+            }
+        }
+    }
 
     public static func supports(_ result: UpdateResult) -> Bool {
-        guard result.hasUpdate, result.app.bundleID == AppScanner.doubaoImeBundleID,
+        guard result.hasUpdate, let method = Method(result.app),
               result.app.buildVersion != nil, let remote = result.remote, remote.sourceName == "Vendor",
               remote.vendorInstallerKind == .zip, remote.installTrust == .developerID,
-              remote.nestedArchivePath == "Contents/Resources/DoubaoIme.zip" else { return false }
-        let location = "/Library/Input Methods/DoubaoIme.app"
+              remote.nestedArchivePath == method.archive else { return false }
+        let location = "/Library/Input Methods/\(method.rawValue).app"
         return result.app.path.path == location && NestedAppGuard.resolvedPath(location) == location
     }
 
-    /// A vendor update can land during our download. Compare the scanner's
-    /// build, not CFBundleVersion (always 1), before quitting and at exchange.
+    /// A vendor update can land during our download. Recheck the scanner's
+    /// build (Wave for Doubao, CFBundleVersion for WeType) before quit and swap.
     static func matchesInstalledCopy(_ app: InstalledApp, info: [String: Any], team: String?) -> Bool {
-        guard team == "96L78H6LMH", info["CFBundleIdentifier"] as? String == app.bundleID,
-              info["CFBundleExecutable"] as? String == "DoubaoIme",
-              info["CHANNEL_NAME"] == nil || info["CHANNEL_NAME"] as? String == "release",
-              let build = app.buildVersion, AppScanner.waveBuildVersionNumber(info) == build
-        else { return false }
-        return true
+        guard let method = Method(app), team == method.team, info["CFBundleIdentifier"] as? String == app.bundleID,
+              info["CFBundleExecutable"] as? String == method.rawValue,
+              let build = app.buildVersion, method.build(info) == build else { return false }
+        switch method {
+        case .doubao:
+            return info["CHANNEL_NAME"] == nil || info["CHANNEL_NAME"] as? String == "release"
+        case .weType:
+            return app.shortVersion != nil && info["CFBundleShortVersionString"] as? String == app.shortVersion
+        }
     }
 
     public static func refusal(
@@ -43,8 +78,7 @@ public enum InputMethodHandoff {
     }
 
     /// Settings is a separate app that can write preferences. Do not ask it
-    /// to quit. Only the main app's crash reporter can outlive a clean quit
-    /// (also observed during the vendor's own update).
+    /// to quit or proceed while it or a vendor updater is running.
     static func processRefusal(
         for app: InstalledApp, processes: [NestedAppGuard.RunningProcess], beforeExchange: Bool
     ) -> (any LocalizedError)? {
@@ -53,13 +87,14 @@ public enum InputMethodHandoff {
         }
         let prefix = NestedAppGuard.resolvedPath(app.path.path) + "/"
         let refusal = AppMustQuitBeforeUpdate(appName: app.name)
+        guard let method = Method(app) else { return refusal }
         var sawMain = false
         for process in processes {
             guard let relative = NestedAppGuard.relativePath(process.path, under: prefix) else { continue }
             guard process.executablePath != nil, process.userID == geteuid(),
                   process.startedAt != nil else { return refusal }
-            if relative == reporter { continue }
-            guard !beforeExchange, !sawMain, relative == executable else { return refusal }
+            if relative == method.survivingHelper { continue }
+            guard !beforeExchange, !sawMain, relative == method.executable else { return refusal }
             sawMain = true
         }
         return nil
@@ -70,9 +105,10 @@ public enum InputMethodHandoff {
     public static func mainProcess(
         for result: UpdateResult, processes: [NestedAppGuard.RunningProcess]
     ) -> NestedAppGuard.RunningProcess? {
-        guard supports(result), processRefusal(for: result.app, processes: processes, beforeExchange: false) == nil
+        guard supports(result), let method = Method(result.app),
+              processRefusal(for: result.app, processes: processes, beforeExchange: false) == nil
         else { return nil }
-        let main = NestedAppGuard.resolvedPath(result.app.path.path) + "/" + executable
+        let main = NestedAppGuard.resolvedPath(result.app.path.path) + "/" + method.executable
         return processes.first { $0.path == main }
     }
 }

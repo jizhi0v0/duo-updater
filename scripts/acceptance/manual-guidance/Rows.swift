@@ -788,7 +788,7 @@ func checkRows(_ language: Language, store: Bool) {
                     try require(try await InputMethodHandoff.checkVendorFixture(ime.offer()), "Wave or signer gate")
                 }
                 await check("doubao-backup-refusal") {
-                    try await ime.checkBackup(Preferences(defaults: defaults))
+                    try await ime.checkBackup(Preferences(defaults: defaults), offer: ime.offer())
                 }
                 func route(_ scenario: InputMethodHandoff.ProbeCase) async throws {
                     try require(try await InputMethodHandoff.Request.checkRouteFixture(ime.offer(), scenario),
@@ -817,11 +817,47 @@ func checkRows(_ language: Language, store: Bool) {
                     try require(try await InputMethodHandoff.Request.checkRecoveryFixture(ime.offer()),
                                 "Cancelled recovery lost its signature check or selected the wrong build")
                 }
+                let weType = WeTypeProbe()
+                await check("wetype-install-location") {
+                    try weType.checkRows(AppListModel(prefs: Preferences(defaults: defaults)))
+                }
+                await check("wetype-quit-authority") {
+                    try weType.checkAuthority(AppListModel(prefs: Preferences(defaults: defaults)))
+                }
+                await check("wetype-backup-refusal") {
+                    try await ime.checkBackup(Preferences(defaults: defaults), offer: weType.offer())
+                }
+                await check("wetype-exchange-processes") { try weType.checkExchange() }
+                await check("wetype-build-and-signer") {
+                    try require(try InputMethodHandoff.checkWeTypeBuild(weType.offer()), "WeType payload or signer gate")
+                }
+                func weTypeRoute(_ scenario: InputMethodHandoff.ProbeCase) async throws {
+                    try require(try await InputMethodHandoff.Request.checkRouteFixture(weType.offer(), scenario),
+                                "Unexpected WeType exchange or process events for \(scenario)")
+                }
+                await check("wetype-on-demand") {
+                    try await weTypeRoute(.running)
+                    try await weTypeRoute(.stopped)
+                    try await weTypeRoute(.startedWhileStaged)
+                }
+                await check("wetype-failed-recovery") {
+                    try await weTypeRoute(.cancellation)
+                    try await weTypeRoute(.damagedAfterQuit)
+                    try await weTypeRoute(.damagedAfterSwap)
+                }
+                await check("wetype-verification-races") {
+                    try await weTypeRoute(.damagedBeforeQuit)
+                    try await weTypeRoute(.changedBeforeQuit)
+                    try await weTypeRoute(.relaunched)
+                    try await weTypeRoute(.settings)
+                    try await weTypeRoute(.writer)
+                }
+                await check("wetype-cli-without-request") { try await weTypeRoute(.cli) }
             } else if language == .zh {
                 await check("doubao-guidance-zh") {
                     let ime = InputMethodProbe()
                     let result = ime.offer()
-                    try await ime.checkBackup(Preferences(defaults: defaults), expected: "无法完整备份输入法，更新已停止。")
+                    try await ime.checkBackup(Preferences(defaults: defaults), offer: result, expected: "无法完整备份输入法，更新已停止。")
                     for applied in [false, true] {
                         let model = AppListModel(prefs: Preferences(defaults: defaults))
                         guard let (request, outcome) = await InputMethodHandoff.Request.failedRecovery(result, applied: applied)

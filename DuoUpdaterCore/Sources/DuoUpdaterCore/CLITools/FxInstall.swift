@@ -28,6 +28,8 @@ public struct FxInstall: Sendable, Equatable, Codable {
         case conventional
         /// Added by hand.
         case userAdded
+        /// Discovered by product signature alone. No execution or update rights.
+        case identified
     }
 
     /// Whether the executable is Vercel's, checked against the code seal — not
@@ -57,6 +59,10 @@ public struct FxInstall: Sendable, Equatable, Codable {
     public let problem: Problem?
     /// The file carries `com.apple.quarantine`, so it was not run (`FxScanner`).
     public let quarantined: Bool
+
+    public var identification: CLIIdentification? {
+        signature == .vercel ? .signature(.fx, version: version) : nil
+    }
 
     public init(
         path: String, origin: Origin = .conventional, executable: String? = nil, version: String?,
@@ -175,6 +181,7 @@ public struct FxScanner: Sendable {
     let checkSignature: SignatureCheck
     let readVersion: VersionReader
     let isQuarantined: QuarantineCheck
+    var checkIdentifier: @Sendable (URL) -> Bool = FxScanner.hasFxIdentifier
 
     public init(
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
@@ -192,9 +199,16 @@ public struct FxScanner: Sendable {
 
     /// Every install found, the conventional one first, each path at most once.
     /// The file-system and Security work runs off the cooperative pool; each
-    /// verified copy is then run once for its version.
+    /// verified provider path is then run once for its version. Additional
+    /// signature matches never go through the version reader.
     public func scan(userPaths: [String] = []) async -> [FxInstall] {
-        let found = await offCooperativePool { self.locate(userPaths: userPaths) }
+        let folders = CLIScanFolders.folders
+        let found = await offCooperativePool {
+            CLIScanFolders.$configuredFolders.withValue(folders) {
+                let known = self.locate(userPaths: userPaths)
+                return known + self.identifiedCopies(in: folders, excluding: known)
+            }
+        }
         var installs: [FxInstall] = []
         for install in found {
             installs.append(await withVersion(install))
@@ -207,6 +221,7 @@ public struct FxScanner: Sendable {
     /// path so a user-added install is found too; a conventional one is found
     /// first and the duplicate dropped.
     public func reread(_ install: FxInstall) async -> FxInstall? {
+        guard install.origin != .identified else { return nil }
         let path = install.path
         let located = await offCooperativePool { self.locate(userPaths: [path]).first { $0.path == path } }
         guard let located else { return nil }
@@ -233,7 +248,8 @@ public struct FxScanner: Sendable {
     /// The signature is the gate: `--version` runs only for a Vercel-signed file
     /// with no quarantine flag.
     func withVersion(_ install: FxInstall) async -> FxInstall {
-        guard install.signature == .vercel, !install.quarantined, let executable = install.executable else {
+        guard install.origin != .identified, install.signature == .vercel,
+              !install.quarantined, let executable = install.executable else {
             return install
         }
         let version = await readVersion(URL(fileURLWithPath: executable))

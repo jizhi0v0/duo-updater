@@ -154,6 +154,9 @@ public struct FxCheck: Sendable {
                     + "a dev-channel build, which is ad hoc signed, or another program named fx; not run",
                 withheld: .wrongSigner)
         }
+        if install.origin == .identified {
+            return verdict(.unknown, note: "identified by the fx signature, for display only", withheld: .unsupportedInstaller)
+        }
         if install.quarantined {
             return verdict(.unknown, note: "quarantined, so not run to read its version", withheld: .versionUnreadable)
         }

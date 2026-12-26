@@ -1,6 +1,70 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Identified by the fx signature. This copy is shown for reference only.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An der fx-Signatur erkannt. Diese Kopie wird nur zur Information angezeigt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconocida por la firma de fx. Esta copia solo se muestra como referencia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copie reconnue grâce à la signature de fx et affichée à titre indicatif."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia identificata dalla firma di fx e mostrata solo come riferimento."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fx の署名から識別しました。このコピーは参照専用です。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cópia identificada pela assinatura do fx e exibida apenas para consulta."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копия определена по подписи fx и показана только для справки."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fx imzasıyla tanındı. Bu kopya yalnızca bilgi amaçlı gösterilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已通过 fx 签名识别此副本，仅供查看。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已透過 fx 簽章辨識此拷貝，僅供查看。"
+          }
+        }
+      }
+    },
     "Install protection": {
       "localizations": {
         "de": {
@@ -78208,67 +78272,67 @@
         }
       }
     },
-    "Choose a folder containing apps or supported command-line tools. Tools are checked under their published names directly inside the folder. Choosing an app adds its folder.": {
+    "Choose a folder containing apps or supported command-line tools. Tools are found by name directly inside the folder. Renamed copies of fx are also identified by signature and shown for reference only. Choosing an app adds its folder.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wähle einen Ordner mit Apps oder unterstützten Befehlszeilenwerkzeugen. Werkzeuge werden direkt im Ordner unter ihrem veröffentlichten Namen gesucht. Wenn du eine App auswählst, wird ihr Ordner hinzugefügt."
+            "value": "Wähle einen Ordner mit Apps oder unterstützten Befehlszeilenwerkzeugen. Werkzeuge werden direkt im Ordner unter ihrem veröffentlichten Namen gesucht. Umbenannte Kopien von fx werden auch anhand ihrer Signatur erkannt und nur zur Information angezeigt. Wenn du eine App auswählst, wird ihr Ordner hinzugefügt."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Elige una carpeta con apps o herramientas de línea de comandos compatibles. Se buscan las herramientas por su nombre oficial directamente en la carpeta. Si eliges una app, se añade su carpeta."
+            "value": "Elige una carpeta con apps o herramientas de línea de comandos compatibles. Se buscan las herramientas por su nombre oficial directamente en la carpeta. Las copias de fx con otro nombre también se identifican por su firma y se muestran solo a título informativo. Si eliges una app, se añade su carpeta."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisissez un dossier contenant des apps ou des outils en ligne de commande pris en charge. Les outils sont recherchés directement dans ce dossier sous leur nom officiel. Sélectionner une app ajoute son dossier."
+            "value": "Choisissez un dossier contenant des apps ou des outils en ligne de commande pris en charge. Les outils sont recherchés directement dans ce dossier sous leur nom officiel. Les copies de fx renommées sont aussi identifiées par leur signature et affichées à titre indicatif uniquement. Sélectionner une app ajoute son dossier."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegli una cartella con app o strumenti da riga di comando supportati. Gli strumenti vengono cercati direttamente nella cartella con il loro nome ufficiale. Selezionando un’app si aggiunge la sua cartella."
+            "value": "Scegli una cartella con app o strumenti da riga di comando supportati. Gli strumenti vengono cercati direttamente nella cartella con il loro nome ufficiale. Le copie di fx rinominate vengono identificate anche tramite la firma e mostrate solo a titolo informativo. Selezionando un’app si aggiunge la sua cartella."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "アプリや対応するコマンドラインツールを含むフォルダを選んでください。ツールはフォルダ直下で配布時の名前を使って検索されます。アプリを選ぶと、そのフォルダが追加されます。"
+            "value": "アプリや対応するコマンドラインツールを含むフォルダを選んでください。ツールはフォルダ直下で配布時の名前を使って検索されます。名前を変更した fx も署名で識別し、参考情報としてのみ表示します。アプリを選ぶと、そのフォルダが追加されます。"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escolha uma pasta com apps ou ferramentas de linha de comando compatíveis. As ferramentas são procuradas diretamente na pasta pelo nome oficial. Selecionar um app adiciona a pasta dele."
+            "value": "Escolha uma pasta com apps ou ferramentas de linha de comando compatíveis. As ferramentas são procuradas diretamente na pasta pelo nome oficial. Cópias renomeadas de fx também são identificadas pela assinatura e exibidas apenas para consulta. Selecionar um app adiciona a pasta dele."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Выберите папку с приложениями или поддерживаемыми утилитами командной строки. Утилиты ищутся непосредственно в папке по имени, указанному разработчиком. При выборе приложения добавляется его папка."
+            "value": "Выберите папку с приложениями или поддерживаемыми утилитами командной строки. Утилиты ищутся непосредственно в папке по имени, указанному разработчиком. Переименованные копии fx также определяются по подписи и показываются только для справки. При выборе приложения добавляется его папка."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uygulama veya desteklenen komut satırı araçlarını içeren bir klasör seçin. Araçlar yayımlandıkları adla doğrudan klasör içinde aranır. Bir uygulama seçerseniz klasörü eklenir."
+            "value": "Uygulama veya desteklenen komut satırı araçlarını içeren bir klasör seçin. Araçlar yayımlandıkları adla doğrudan klasör içinde aranır. Yeniden adlandırılmış fx kopyaları da imzalarıyla tanınır ve yalnızca bilgi amaçlı gösterilir. Bir uygulama seçerseniz klasörü eklenir."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选择包含应用或受支持命令行工具的文件夹。DuoUpdater 会按发布时的文件名查找直接放在此文件夹中的工具。选择应用会添加其所在文件夹。"
+            "value": "选择包含应用或受支持命令行工具的文件夹。DuoUpdater 会按发布时的文件名查找直接放在此文件夹中的工具。改名后的 fx 也可通过签名识别，仅供查看。选择应用会添加其所在文件夹。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "選擇包含 App 或支援的命令列工具的檔案夾。DuoUpdater 會依發行時的檔名尋找直接放在此檔案夾中的工具。選擇 App 會加入其所在檔案夾。"
+            "value": "選擇包含 App 或支援的命令列工具的檔案夾。DuoUpdater 會依發行時的檔名尋找直接放在此檔案夾中的工具。改名後的 fx 也可透過簽章辨識，僅供查看。選擇 App 會加入其所在檔案夾。"
           }
         }
       }

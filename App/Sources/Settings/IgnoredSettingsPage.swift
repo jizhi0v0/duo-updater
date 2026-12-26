@@ -10,7 +10,7 @@ struct IgnoredSettingsPage: View {
     /// page is a list of names, not a showcase.
     private static let iconSize: CGFloat = 20
 
-    /// Both key forms → the install the current scan found.
+    /// Exact path, normalized path and legacy bundle key → the scanned install.
     ///
     /// The install, not just the name: two copies of an app can be installed in
     /// different folders, and two different apps can share a display name. The
@@ -20,6 +20,7 @@ struct IgnoredSettingsPage: View {
     private var installs: [String: InstalledApp] {
         var map: [String: InstalledApp] = [:]
         for result in model.results {
+            map[result.id] = result.app
             map[prefs.key(for: result.app)] = result.app
             // The pre-migration key too, so a still-legacy entry shows its install.
             map[prefs.legacyKey(for: result.app)] = result.app

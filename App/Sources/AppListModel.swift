@@ -10831,10 +10831,10 @@ final class AppListModel {
     /// matches no row names a copy installed while it was hidden, which no scan
     /// has listed yet — rescan first, then look again.
     private func recheckExternallyUnignored(_ keys: Set<String>) async {
-        var affected = results.filter { keys.contains(InstallPreferenceKey.key(for: $0.app)) }
+        var affected = results.filter { keys.contains($0.id) || keys.contains(InstallPreferenceKey.key(for: $0.app)) }
         if affected.isEmpty {
             await performLocalRescan(unattended: false)
-            affected = results.filter { keys.contains(InstallPreferenceKey.key(for: $0.app)) }
+            affected = results.filter { keys.contains($0.id) || keys.contains(InstallPreferenceKey.key(for: $0.app)) }
         }
         for result in affected { await recheckAfterUnignore(result) }
     }

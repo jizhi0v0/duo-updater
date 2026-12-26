@@ -1273,8 +1273,8 @@ import DuoUpdaterCore
         let defaults = scratchDefaults()
         let current = InstallPreferenceKey.key(for: app())
         let legacy = InstallPreferenceKey.legacyKey(for: app())
-        defaults.set([current, legacy], forKey: UpdateSettings.ignoredKeysKey)
-        defaults.set([current, "other"], forKey: UpdateSettings.hiddenIgnoredKeysKey)
+        defaults.set([app().id, current, legacy], forKey: UpdateSettings.ignoredKeysKey)
+        defaults.set([app().id, "other"], forKey: UpdateSettings.hiddenIgnoredKeysKey)
         guard case .success = Visibility.apply(.unignore, to: result(hasUpdate: true), in: defaults) else {
             Issue.record("unignore should clear both entry forms"); return
         }

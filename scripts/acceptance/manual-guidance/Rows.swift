@@ -1175,7 +1175,7 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
         return UpdateResult(app: app, remote: nil, status: .upToDate)
     }
     let target = row("One"), other = row("Two")
-    let key = prefs.key(for: target.app)
+    let key = target.id
     model.supplyIgnoreRows([target, other])
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 520),
                           styleMask: [.titled], backing: .buffered, defer: false)
@@ -1206,7 +1206,7 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
     let popoverIgnore = try await button(ignoreTitle)
     try popoverIgnore.press()
     try await waitFor("Popover lost ordinary ignore") { prefs.isIgnored(target.app) && !prefs.isHidden(target.app) }
-    prefs.removeIgnored(key: key)
+    prefs.removeIgnored(key: prefs.key(for: target.app))
     let hide = try await button(hideTitle)
     model.supplyIgnoreRows([row("One", "example.replacement"), other])
     try await pressHide(hide)
@@ -1227,7 +1227,10 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
                 && workbench.observedApps(query: "Fixture") == [other.id], "Wrong hidden copy after refresh")
     window.contentView = NSHostingView(rootView: IgnoredSettingsPage(prefs: prefs, model: model))
     let restore = try await button(language == .en ? "Unignore" : "取消忽略")
-    try require(ButtonInfo.current().labels.contains("Fixture"), "Settings lost the hidden app name")
+    let hits = SettingsSearch.apps(matching: "Fixture", prefs: prefs, results: model.results, recipes: [])
+    try require(ButtonInfo.current().labels.contains("Fixture") && hits.contains {
+        $0.anchor == .ignoredApp(key) && $0.icon == .app(target.id)
+    }, "Settings lost the hidden app name or path")
     try restore.press()
     try await waitFor("Settings did not restore tracking") {
         prefs.deservesCheck(target.app) && !prefs.isHidden(target.app)
@@ -1264,11 +1267,18 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
     let final = Preferences(defaults: defaults)
     try require(final.isIgnored(moved.app) && !final.isHidden(moved.app), "CLI restored a stale hide")
 
+    let sibling = row("Two Beta"), unrelated = row("Two_Beta", "example.unrelated")
+    try require(prefs.key(for: sibling.app) == prefs.key(for: unrelated.app), "Missing key collision")
+    model.supplyIgnoreRows([target, sibling, unrelated])
     defaults.set([prefs.legacyKey(for: target.app)], forKey: UpdateSettings.ignoredKeysKey)
     prefs.reloadVisibilityLists()
     model.ignoreAndHide(target)
-    try require(prefs.ignoredKeys == [key, prefs.key(for: other.app)] && prefs.isHidden(target.app)
-                && !prefs.isHidden(other.app), "Legacy ignore did not split per copy")
+    try require(prefs.ignoredKeys == [key, sibling.id] && prefs.isHidden(target.app)
+                && !prefs.isHidden(sibling.app) && prefs.deservesCheck(unrelated.app), "Legacy ignore did not split per copy")
     prefs.removeIgnored(key: key)
-    try require(prefs.deservesCheck(target.app) && !prefs.deservesCheck(other.app), "Shared ignore leaked")
+    try require(prefs.deservesCheck(target.app) && !prefs.deservesCheck(sibling.app)
+                && prefs.deservesCheck(unrelated.app), "Shared ignore leaked")
+    model.ignoreAndHide(sibling)
+    try require(prefs.isHidden(sibling.app) && !prefs.isHidden(unrelated.app)
+                && prefs.deservesCheck(unrelated.app), "Normalized names hid the wrong copy")
 }

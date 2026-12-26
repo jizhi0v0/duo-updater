@@ -99,23 +99,24 @@ public enum Visibility {
         switch action {
         case .ignore:
             var keys = Set(defaults.stringArray(forKey: UpdateSettings.ignoredKeysKey) ?? [])
-            guard keys.insert(key).inserted else { return .failure("already ignored") }
+            guard !keys.contains(result.id), keys.insert(key).inserted else { return .failure("already ignored") }
             defaults.set(Array(keys).sorted(), forKey: UpdateSettings.ignoredKeysKey)
             return .success("ignored")
 
         case .unignore:
             var keys = Set(defaults.stringArray(forKey: UpdateSettings.ignoredKeysKey) ?? [])
-            // Both forms, matching the app: un-ignoring must also clear a legacy
+            // All forms, matching the app: un-ignoring must also clear a legacy
             // bundle-id entry, or the app would still consider it ignored.
-            // Evaluate both removals before combining the result. `||` short-circuits,
+            // Evaluate all removals before combining the result. `||` short-circuits,
             // which used to leave `legacy` behind whenever the path key also existed.
+            let removedExact = keys.remove(result.id) != nil
             let removedCurrent = keys.remove(key) != nil
             let removedLegacy = keys.remove(legacy) != nil
-            let removed = removedCurrent || removedLegacy
+            let removed = removedExact || removedCurrent || removedLegacy
             guard removed else { return .failure("was not ignored") }
             defaults.set(Array(keys).sorted(), forKey: UpdateSettings.ignoredKeysKey)
-            if var hidden = defaults.stringArray(forKey: UpdateSettings.hiddenIgnoredKeysKey), hidden.contains(key) {
-                hidden.removeAll { $0 == key }
+            if var hidden = defaults.stringArray(forKey: UpdateSettings.hiddenIgnoredKeysKey), hidden.contains(result.id) {
+                hidden.removeAll { $0 == result.id }
                 defaults.set(hidden, forKey: UpdateSettings.hiddenIgnoredKeysKey)
             }
             return .success("no longer ignored")

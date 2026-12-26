@@ -23,6 +23,7 @@
     "App/Sources/Settings/GeneralSettingsPage.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/RowActionState.swift",
     "App/Sources/Settings/SettingsSearch.swift",
+    "App/Sources/Settings/IgnoredSettingsPage.swift",
     "App/project.yml",
     "CLI/Sources/DuoKit/Install.swift",
     "CLI/Sources/DuoKit/Settings.swift",
@@ -36,8 +37,6 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift"
   ],
   "presubmit": [
-    "ignore-and-hide-en",
-    "ignore-and-hide-zh",
     "doubao-install-location",
     "doubao-quit-authority",
     "doubao-exchange-processes",
@@ -84,6 +83,8 @@
     "one-switch-migration-en",
     "breeze-backup-zh",
     "one-switch-migration-zh",
+    "ignore-and-hide-en",
+    "ignore-and-hide-zh",
     "nested-retry-menu-en",
     "nested-retry-menu-zh",
     "nested-retry-workbench-en",

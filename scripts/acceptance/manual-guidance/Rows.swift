@@ -1182,9 +1182,8 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
     window.isReleasedWhenClosed = false
     window.ignoresMouseEvents = true
     defer { window.close() }
-    window.contentView = NSHostingView(rootView: IgnoreAndHideButton(name: target.app.name) {
-        model.ignoreAndHide(target)
-    })
+    let popoverRow = AppRow(result: target, model: model, matchedBundleID: nil, onMenuTrackingChange: { _ in })
+    window.contentView = NSHostingView(rootView: VStack { popoverRow.rowMenu })
     window.orderFrontRegardless()
     func button(_ label: String) async throws -> ButtonInfo {
         var hit: ButtonInfo?
@@ -1195,12 +1194,25 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
         guard let hit else { throw Failure("No action") }
         return hit
     }
-    let hide = try await button(language == .en ? "Ignore and Hide Fixture" : "忽略并隐藏 Fixture")
+    func pressHide(_ control: ButtonInfo) async throws {
+        IgnoreActionProbe.targets = []
+        try control.press()
+        try await waitFor("Hide was not delivered for the selected copy") {
+            IgnoreActionProbe.targets == [target.id]
+        }
+    }
+    let hideTitle = language == .en ? "Ignore and Hide Fixture" : "忽略并隐藏 Fixture"
+    let ignoreTitle = language == .en ? "Ignore Fixture" : "忽略 Fixture"
+    let popoverIgnore = try await button(ignoreTitle)
+    try popoverIgnore.press()
+    try await waitFor("Popover lost ordinary ignore") { prefs.isIgnored(target.app) && !prefs.isHidden(target.app) }
+    prefs.removeIgnored(key: key)
+    let hide = try await button(hideTitle)
     model.supplyIgnoreRows([row("One", "example.replacement"), other])
-    try hide.press()
+    try await pressHide(hide)
     try require(prefs.ignoredKeys.isEmpty, "A replacement inherited the action")
     model.supplyIgnoreRows([other, target])
-    try hide.press()
+    try await pressHide(hide)
     try await waitFor("Hide missed the original copy") { prefs.ignoredKeys == [key] }
     let menu = MenuContentView(model: model)
     let workbench = WorkbenchWindowView(model: model)
@@ -1210,6 +1222,7 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
                 && menu.observedApps(all: false) == [other.id]
                 && workbench.observedDetail(target.id) == nil && workbench.observedDetail(other.id) == other.id
                 && menu.observedApps(all: false, query: "Fixture") == [other.id]
+                && workbench.observedRollbacks == [other.id]
                 && workbench.observedApps() == [other.id]
                 && workbench.observedApps(query: "Fixture") == [other.id], "Wrong hidden copy after refresh")
     window.contentView = NSHostingView(rootView: IgnoredSettingsPage(prefs: prefs, model: model))
@@ -1219,13 +1232,26 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
     try await waitFor("Settings did not restore tracking") {
         prefs.deservesCheck(target.app) && !prefs.isHidden(target.app)
             && menu.observedApps(all: true).contains(target.id) && workbench.observedApps().contains(target.id)
+            && workbench.observedRollbacks == [other.id, target.id]
     }
-    model.toggleIgnore(target)
+    window.contentView = NSHostingView(rootView: WorkbenchAppRow(result: target, model: model, matchedBundleID: nil))
+    let ordinary = try await button(ignoreTitle)
+    try ordinary.press()
+    try await waitFor("Ordinary ignore did not apply") { prefs.isIgnored(target.app) }
     try require(!prefs.deservesCheck(target.app) && menu.observedApps(all: true).contains(target.id)
+                && menu.observedApps(all: false, query: "Fixture").contains(target.id)
                 && !workbench.observedApps().contains(target.id)
                 && workbench.observedApps(query: "Fixture").contains(target.id), "Ordinary ignore changed")
-    model.ignoreAndHide(target)
-    try require(!menu.observedApps(all: true).contains(target.id), "Could not hide an ordinary ignore")
+    _ = try await button(language == .en ? "Stop ignoring Fixture" : "停止忽略 Fixture")
+    let convert = try await button(hideTitle)
+    model.supplyIgnoreRows([other, row("One", "example.replacement")])
+    try await pressHide(convert)
+    try require(!prefs.isHidden(target.app) && !prefs.isHidden(other.app), "Workbench hid a replacement")
+    model.supplyIgnoreRows([target, other])
+    try await pressHide(convert)
+    try await waitFor("Could not hide an ordinary ignore") {
+        menu.observedApps(all: true) == [other.id]
+    }
     let moved = row("Renamed")
     prefs.migrateInstallPreferences(fromPath: target.id, toPath: moved.id)
     try require(!prefs.isHidden(target.app) && prefs.isHidden(moved.app), "Hidden key did not migrate")
@@ -1233,6 +1259,16 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
           case .success = Visibility.apply(.ignore, to: moved, in: defaults) else {
         throw Failure("CLI could not change ignore mode")
     }
+    prefs.reloadVisibilityLists()
+    try require(!prefs.isHidden(moved.app) && prefs.isIgnored(moved.app), "Running app kept CLI hide")
     let final = Preferences(defaults: defaults)
     try require(final.isIgnored(moved.app) && !final.isHidden(moved.app), "CLI restored a stale hide")
+
+    defaults.set([prefs.legacyKey(for: target.app)], forKey: UpdateSettings.ignoredKeysKey)
+    prefs.reloadVisibilityLists()
+    model.ignoreAndHide(target)
+    try require(prefs.ignoredKeys == [key, prefs.key(for: other.app)] && prefs.isHidden(target.app)
+                && !prefs.isHidden(other.app), "Legacy ignore did not split per copy")
+    prefs.removeIgnored(key: key)
+    try require(prefs.deservesCheck(target.app) && !prefs.deservesCheck(other.app), "Shared ignore leaked")
 }

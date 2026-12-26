@@ -10791,7 +10791,7 @@ final class AppListModel {
               current.app.bundleID == result.app.bundleID,
               interruptedInstall(for: current) == nil else { return }
         let alreadyIgnored = prefs.isIgnored(current.app)
-        prefs.setIgnored(true, current.app, hide: true)
+        prefs.ignoreAndHide(current.app, among: results)
         if !alreadyIgnored { ignoreChanged(current, nowIgnored: true) }
     }
 

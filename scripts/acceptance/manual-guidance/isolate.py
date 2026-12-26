@@ -285,6 +285,10 @@ extension WorkbenchWindowView {
         return view.sidebarLists.filteredApps.map { $0.id }
     }
 
+    var observedRollbacks: Set<String> {
+        Set(sidebarLists.rollbackable.map { $0.id })
+    }
+
     func observedDetail(_ id: String) -> String? {
         var view = self
         view._detailSelection = State(initialValue: id)
@@ -299,3 +303,36 @@ visibility = (kit / "Visibility.swift").read_text()
     + visibility[visibility.index("    enum Outcome"):visibility.index("    // MARK: - Output")]
     + "}\n"
 )
+
+# Mount each row's real menu contents in the probe window. This keeps the
+# production view builders and closures but avoids system-wide menu tracking.
+replace("MenuContentView.swift", "private var rowMenu: some View", "var rowMenu: some View")
+replace("WorkbenchWindowView.swift", "private struct WorkbenchAppRow:", "struct WorkbenchAppRow:")
+replace("WorkbenchWindowView.swift", "        .contextMenu {", "        .observedMenu {")
+with (sources / "WorkbenchWindowView.swift").open("a") as stream:
+    stream.write("""
+private extension View {
+    func observedMenu<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack { content() }
+    }
+}
+""")
+replace(prefs, "private func reloadVisibilityLists()", "func reloadVisibilityLists()")
+
+# Construct only the backup index metadata. No real backup or restore is run.
+with (install / "BackupStore.swift").open("a") as stream:
+    stream.write("""
+extension BackupStore {
+    public static func earlierBackup(for app: InstalledApp) -> Backup {
+        Backup(key: app.id, version: "0.9", buildVersion: "0", bundlePath: app.path,
+               store: outboxStore, savedAt: Date(), fromPackageInstall: false,
+               fromAppStore: false, omittedFiles: [], manifest: nil)
+    }
+}
+""")
+
+# Wait for AX delivery even when the production action correctly declines.
+replace(model, "    func ignoreAndHide(_ result: UpdateResult) {", """
+    func ignoreAndHide(_ result: UpdateResult) {
+        defer { IgnoreActionProbe.targets.append(result.id) }
+""")

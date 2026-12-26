@@ -1114,10 +1114,27 @@ final class Preferences {
         hiddenIgnoredKeys.isEmpty ? rows : rows.filter { !isHidden($0.app) }
     }
 
-    func setIgnored(_ ignored: Bool, _ app: InstalledApp, hide: Bool = false) {
+    func ignoreAndHide(_ app: InstalledApp, among results: [UpdateResult]) {
+        let key = key(for: app)
+        let legacy = legacyKey(for: app)
+        if legacy != key, ignoredKeys.contains(legacy) {
+            // Split a shared legacy ignore so Settings can restore this copy
+            // in one click without opting its siblings back into checks.
+            var keys = ignoredKeys
+            keys.remove(legacy)
+            for row in results where legacyKey(for: row.app) == legacy {
+                keys.insert(self.key(for: row.app))
+            }
+            ignoredKeys = keys
+        } else {
+            ignoredKeys.insert(key)
+        }
+        hiddenIgnoredKeys.insert(key)
+    }
+
+    func setIgnored(_ ignored: Bool, _ app: InstalledApp) {
         if ignored {
             ignoredKeys.insert(key(for: app))
-            if hide { hiddenIgnoredKeys.insert(key(for: app)) }
         } else {
             // Drop both forms so unignoring clears any legacy (possibly shared) entry too.
             removeIgnored(key: key(for: app))

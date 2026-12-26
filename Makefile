@@ -96,6 +96,7 @@ test-scripts: check-python
 	$(PYTHON) scripts/check_engine_notes.py
 	$(PYTHON) scripts/test_check_skill_docs.py
 	$(PYTHON) scripts/check_skill_docs.py
+	$(PYTHON) scripts/test_swift_context.py
 	$(PYTHON) scripts/test_check_bundle.py
 	$(PYTHON) scripts/check_prose_claims.py
 	$(PYTHON) scripts/test_check_digest_only_names.py

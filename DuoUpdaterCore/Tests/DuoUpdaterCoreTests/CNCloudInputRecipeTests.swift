@@ -50,13 +50,28 @@ import Testing
         #expect(VendorProbeRecipe.extractVersion(from: url, pattern: recipe.versionPattern) == "6.0.3.66")
     }
 
-    @Test func iflytekRequiresAnAvailablePublicMacRelease() throws {
+    @Test func iflytekRequiresAnAvailablePublicMacRelease() async throws {
         let recipe = try #require(com_iflytek_inputmethod_iFlytekIME.set.probes.first)
-        let mac = #"{"operatingSystem":"macos","distribution":"default","architecture":"default","channel":"default","version":"1.1.1012","available":true}"#
-        let unavailable = mac.replacingOccurrences(of: "true", with: "false")
-        let other = mac.replacingOccurrences(of: "macos", with: "ios")
-        #expect(VendorProbeRecipe.extractVersion(from: unavailable + other, pattern: recipe.versionPattern) == nil)
-        #expect(VendorProbeRecipe.extractVersion(from: mac, pattern: recipe.versionPattern) == "1.1.1012")
+        let mac = #"{"operatingSystem":"macos","distribution":"default","architecture":"default","channel":"default","version":"1.1.1012","downloadUrl":"https://example.invalid/installer.zip","available":true}"#
+        let other = mac.replacingOccurrences(of: "1.1.1012", with: "9.0.0")
+        var decoys = [other.replacingOccurrences(of: "true", with: "false"),
+                      other.replacingOccurrences(of: "macos", with: "ios")]
+        for field in ["distribution", "architecture", "channel"] {
+            decoys.append(other.replacingOccurrences(of: #""\#(field)":"default""#, with: #""\#(field)":"other""#))
+        }
+        let rejected = decoys.joined(separator: ",")
+        #expect(VendorProbeRecipe.extractVersion(from: rejected, pattern: recipe.versionPattern) == nil)
+
+        // A download URL without a published digest is not an installer handoff.
+        let server = try RecipeVerificationTests.StubServer(body: #"{"data":[\#(rejected),\#(mac)]}"#)
+        defer { server.stop() }
+        let probe = await VendorProbeSource().probeOutcome(recipe.with(url: server.url))
+        let remote = try #require(probe.remote)
+        #expect(remote.shortVersion == "1.1.1012")
+        #expect(remote.downloadURL?.absoluteString == "https://srf.xunfei.cn/")
+        #expect(remote.pageURL == remote.downloadURL)
+        #expect(remote.requiresManualInstaller)
+        #expect(remote.vendorInstallerApp == nil && remote.vendorInstallerKind == nil)
     }
 
     @Test func visitorUsesTheTopLevelVersionAndAllChanges() throws {

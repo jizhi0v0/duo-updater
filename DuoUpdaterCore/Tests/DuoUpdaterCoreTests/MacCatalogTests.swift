@@ -58,7 +58,8 @@ import Testing
         let known = artifact()
         try release.cache.install(release.signed(5, [known] + release.records))
         let current = await observe()
-        let exact = try #require(current.items.first(where: \.confirmed))
+        let confirmed = current.items.first(where: \.confirmed)
+        let exact = try #require(confirmed)
         #expect(exact.product == .codex && exact.version == known.version && current.associationCount == 0)
         await #expect(throws: CLIAssociationError.alreadyIdentified) {
             try await CLIScanFolders.$configuredFolders.withValue([folder.path]) {

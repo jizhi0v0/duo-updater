@@ -123,6 +123,70 @@ private enum ObservationAcceptance {
         try await exerciseHistory(model)
         try await exerciseEditedHost(model, samples: samples)
         try await exerciseReadOnlyRemoval(model, samples: samples, root: root)
+        try await exerciseCatalog(root: root, manifest: model.manifest.get())
+    }
+
+    private static func exerciseCatalog(root: URL, manifest: LinuxCLIManifest) async throws {
+        let domain = "local.duoupdater.acceptance.catalog." + UUID().uuidString
+        guard let defaults = UserDefaults(suiteName: domain) else { throw Failure.state(#line) }
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 650, height: 650), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let label = String(localized: "Automatically download the latest CLI fingerprint catalog")
+        let unavailable = String(localized: "Downloads are unavailable in this build. Offline identification still works.")
+        let privacy = String(localized: "Downloads the complete signed catalog for Mac and Linux. The server sees your IP address, but no files, names or scan results. Turning this off keeps verified data on this Mac.")
+        func show(_ prefs: Preferences) {
+            window.contentView = NSHostingView(rootView: GeneralSettingsPage(prefs: prefs, model: AppListModel(prefs: prefs))
+                .defaultAppStorage(defaults).frame(width: 650, height: 650))
+            window.center()
+            window.makeKeyAndOrderFront(nil)
+        }
+        func toggle(enabled: Bool, checked: Bool) throws -> AXUIElement {
+            var active: CFTypeRef?
+            var value: CFTypeRef?
+            guard let box = control(kAXCheckBoxRole, title: label),
+                  AXUIElementCopyAttributeValue(box, kAXEnabledAttribute as CFString, &active) == .success,
+                  active as? Bool == enabled,
+                  AXUIElementCopyAttributeValue(box, kAXValueAttribute as CFString, &value) == .success,
+                  (value as? NSNumber)?.boolValue == checked else { throw Failure.rendering(#line) }
+            return box
+        }
+        let disabled = Preferences(defaults: defaults)
+        try require(!disabled.automaticCLICatalog && !disabled.catalogUpdates.available)
+        let hits = SettingsSearch.settings(matching: label, prefs: disabled)
+        try require(hits.contains { $0.anchor == .cliCatalog && $0.anchor.section == .general && $0.title == label })
+        show(disabled)
+        try await expectUI([label, unavailable], excluding: [privacy])
+        _ = try toggle(enabled: false, checked: false)
+        try require(!CatalogSamples.installed && CatalogSamples.transfers == 0)
+        print("CASE offline-settings-and-search")
+
+        let updates = try CatalogSamples.adapter(manifest)
+        let prefs = Preferences(defaults: defaults, catalogUpdates: updates)
+        show(prefs)
+        try await expectUI([label, privacy], excluding: [unavailable])
+        try require(!prefs.automaticCLICatalog && CatalogSamples.transfers == 0)
+        let enable = try toggle(enabled: true, checked: false)
+        try require(AXUIElementPerformAction(enable, kAXPressAction as CFString) == .success)
+        for _ in 0..<100 {
+            if CatalogSamples.installed { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try require(prefs.automaticCLICatalog && CatalogSamples.transfers == 1 && CatalogSamples.installed)
+        let reopened = Preferences(defaults: defaults, catalogUpdates: updates)
+        try require(reopened.automaticCLICatalog)
+        show(reopened)
+        try await expectUI([label, privacy])
+        let disable = try toggle(enabled: true, checked: true)
+        try require(AXUIElementPerformAction(disable, kAXPressAction as CFString) == .success)
+        try await expectUI([privacy])
+        _ = try toggle(enabled: true, checked: false)
+        try require(!reopened.automaticCLICatalog && !Preferences(defaults: defaults, catalogUpdates: updates).automaticCLICatalog)
+        try require(CatalogSamples.installed && CatalogSamples.transfers == 1)
+        print("CASE opt-in-reopen-and-disable")
+        try await CatalogSamples.verify(root: root, manifest: manifest, updates: updates)
     }
 
     private static func display(_ model: RemoteLinuxWorkbenchModel, samples: ObservationSamples) throws {

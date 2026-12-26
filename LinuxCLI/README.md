@@ -169,8 +169,11 @@ Starting with 0.6.0 the Linux x86_64 and AArch64 builds on the `ci` and
 directory source named `fingerprints`. It supports explicit lists only.
 Existing APT and DNF5 selection and operations stay unchanged.
 
-The Mac client verifies the bundled index against its pinned SHA-256 and
-supplies the `current` slot, lowercase digest and exact bytes. The probe uses
+The Mac verifies the bundled index against its pinned SHA-256. If a signed
+catalog has already been installed on that Mac, it can instead project its
+Linux records into the same wire format. The Mac applies known revocations
+in either case and supplies the `current` slot, lowercase digest and exact
+bytes of the resulting index. The probe uses
 that digest to check transport integrity. For a direct probe test, use a
 disposable home and a reviewed input with an independently known digest.
 
@@ -317,7 +320,7 @@ that scope. A failed mark query fails the read. Standalone `duo list` and
 to reproduce the workbench scope. The APT info button shows manager paths
 after a successful manual refresh when available.
 
-### Bundled release inventory
+### Local release inventory
 
 On supported hosts a manual refresh also lists exact matches under the SSH
 account's `~/.local/bin`. The **CLI** group shows the release name, version,
@@ -331,15 +334,18 @@ Saving a host, checking a connection, syncing a build or running a scheduled
 package check never asks Linux for a fingerprint list. The default Mac CLI
 selection continues to use package managers.
 
-The Mac sends the bundled index over SSH on each inventory request.
-Updating the app updates the available release matches. Neither host
-downloads a catalog or needs a separate signing service.
+The Mac sends the complete Linux index over SSH on each inventory request.
+The Mac CLI and the Linux probe never fetch a catalog. The app's optional
+[signed catalog](../scripts/cli-catalog/README.md) is off by default.
+This development branch has no configured distribution URL. The rehearsal
+file is packaged only in the acceptance fixture.
 
-With `--manifest`, keep `fingerprints-r4.json` beside the manifest. With
+For the bundled fallback, keep `fingerprints-r4.json` beside the manifest
+when using `--manifest`. With
 `--existing`, the Mac CLI looks for the matching index in DuoUpdater.app
 under `/Applications`, then `~/Applications`. If neither copy has a matching
-index, use `--manifest` as shown above. A missing or invalid index makes
-the fingerprint inventory unavailable without affecting package manager queries.
+index, use `--manifest` as shown above. When no trusted index is available,
+the fingerprint inventory fails independently of package manager queries.
 
 ### Shared APT query snapshots
 

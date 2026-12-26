@@ -63,7 +63,7 @@ private final class PublicFileStub: URLProtocol, @unchecked Sendable {
         #expect(local.product == .fx && local.architecture == "arm64" && local.version == "0.0.12")
         let index = try BundledFingerprintIndex.load(from: [catalog], cache: cache)
         defer { try? index.input.close() }
-        let body = try #require(index.input.readToEnd())
+        let body = try #require(try index.input.readToEnd())
         #expect(index.releases == bundled.releases)
         #expect(index.catalogRevision == 5 && index.catalogDigest != BundledFingerprintIndex.digest)
         #expect(index.catalogDigest == SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined())
@@ -78,7 +78,8 @@ private final class PublicFileStub: URLProtocol, @unchecked Sendable {
         let digest = try #require(pinned.releases.keys.sorted().first)
         let request = LinuxObservationRequest()
         let peer = LinuxSSHIdentity(hostKey: "fixture", account: "test")
-        let cli = try #require(LinuxCLIManifest(contentsOf: catalog.appending(path: "manifest.json")).builds.first).identity
+        let manifest = try LinuxCLIManifest(contentsOf: catalog.appending(path: "manifest.json"))
+        let cli = try #require(manifest.builds.first).identity
         func wire(_ index: BundledFingerprintIndex) throws -> Data {
             let header: [String: Any] = ["schemaVersion": 4, "scanID": request.scanID,
                 "platform": "linux", "source": "fingerprints", "command": "list", "unmatched": 0, "rowCount": 0,

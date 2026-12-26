@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Public fixture data produced from the exact signed app's archived ELF
@@ -8,6 +9,8 @@ public struct LinuxTrace: Decodable, Sendable {
     let legacy: String
     let initial: String
     let partial: String
+    let revision5: String
+    let legacy5: String
     let links: String
     let copies: String
     let replaced: String
@@ -28,6 +31,7 @@ public struct LinuxTrace: Decodable, Sendable {
         let scenario: Scenario
         var managed: String?
         var legacy: Bool { scenario == .legacy }
+        var updated = false
     }
     @TaskLocal private static var replay: Replay?
 
@@ -97,12 +101,13 @@ public struct LinuxTrace: Decodable, Sendable {
             onOutputChunk(data)
         } else {
             let schema = replay.legacy ? 3 : 4
+            let digest = SHA256.hash(data: replay.catalog).map { String(format: "%02x", $0) }.joined()
             guard command.contains("list --source"), command.contains("fingerprints"),
-                  command.contains("--json --schema \(schema) --index-stdin current " + BundledFingerprintIndex.digest),
+                  command.contains("--json --schema \(schema) --index-stdin current " + digest),
                   let input = try inputFile?.readToEnd() else { throw invalid }
             if replay.legacy {
                 guard input == replay.catalog, let onOutputChunk else { throw invalid }
-                data = Data(replay.trace.legacy.utf8)
+                data = Data((replay.updated ? replay.trace.legacy5 : replay.trace.legacy).utf8)
                 onOutputChunk(data)
             } else {
                 guard let split = input.firstIndex(of: 10), input.dropFirst(split + 1) == replay.catalog,
@@ -112,7 +117,7 @@ public struct LinuxTrace: Decodable, Sendable {
                       info["objects"] as? [String] == [], info["entries"] as? [String] == [] else { throw invalid }
                 let number: Int, wire: String
                 switch replay.scenario {
-                case .initial: (number, wire) = (1, replay.trace.initial)
+                case .initial: (number, wire) = replay.updated ? (10, replay.trace.revision5) : (1, replay.trace.initial)
                 case .partial: (number, wire) = (11, replay.trace.partial)
                 case .copies: (number, wire) = (12, replay.trace.copies)
                 default: throw invalid
@@ -173,7 +178,7 @@ public struct LinuxTrace: Decodable, Sendable {
                     else { throw invalid }
                 }
             }
-            let scans = ["capabilities", "legacy"] + ([1, 2, 3, 4, 5, 6, 7, 11, 12] + Array(20...23) + Array(30...33)).map { "scan-\($0)" }
+            let scans = ["capabilities", "legacy", "legacy5"] + ([1, 2, 3, 4, 5, 6, 7, 10, 11, 12] + Array(20...23) + Array(30...33)).map { "scan-\($0)" }
             guard Set(scans).isSubset(of: trace.homeChecks) else { throw invalid }
 
             var target = LinuxObservationRequest(scopeSalt: String(repeating: "a", count: 64))
@@ -228,6 +233,33 @@ public struct LinuxTrace: Decodable, Sendable {
         print("CASE package-checks-without-inventory")
         print("CASE temporary-home-unchanged")
         print("CASE packaged-script-and-elf-associations")
+    }
+
+    static func verifyDownloaded(_ manifest: LinuxCLIManifest) async throws {
+        let index = try BundledFingerprintIndex.load(from: [manifest.directory])
+        defer { try? index.input.close() }
+        guard index.catalogRevision == 5, index.catalogDigest != BundledFingerprintIndex.digest,
+              index.releases.count == 231, let catalog = try index.input.readToEnd() else {
+            throw RemoteLinuxError.invalidFingerprintIndex
+        }
+        for abi in ["aarch64", "x86_64"] {
+            let resource = manifest.directory.appending(path: "fixture-\(abi).json")
+            let trace = try JSONDecoder().decode(Self.self, from: Data(contentsOf: resource))
+            let client = RemoteLinuxClient(destination: try .init(host: "fixture.invalid"))
+            for legacy in [true, false] {
+                let replay = Replay(trace: trace, catalog: catalog, scenario: legacy ? .legacy : .initial, updated: true)
+                let result = try await $replay.withValue(replay) {
+                    try await client.query(.list, using: .existing(absolutePath: "/fixture/duo"), sourceID: "fingerprints",
+                                           catalogDirectories: [manifest.directory])
+                }
+                guard result.schema == (legacy ? 3 : 4), result.fingerprints?.indexRevision == 5,
+                      result.packages.count == 1, let item = result.packages.first, item.name == "Graff",
+                      item.architecture == abi, item.installedVersion == "0.302.74.110", item.candidateVersion == nil,
+                      let key = item.entryID, result.identifications[key]?.product == .graff
+                else { throw RemoteLinuxError.invalidResponse }
+            }
+        }
+        print("CASE updated-catalog-on-both-linux-protocols")
     }
 }
 

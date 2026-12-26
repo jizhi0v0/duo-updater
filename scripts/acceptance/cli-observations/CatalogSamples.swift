@@ -1,0 +1,172 @@
+import CryptoKit
+import Foundation
+import os
+
+/// The protocol captures just the public GET in the isolated acceptance
+/// process. No live endpoint, installation metadata or request log is used.
+private final class CatalogFile: URLProtocol, @unchecked Sendable {
+    struct Fixture {
+        var file = Data()
+        var requests: [URLRequest] = []
+    }
+    static let fixture = OSAllocatedUnfairLock(initialState: Fixture())
+    static let url = URL(string: "https://catalog.invalid/public/complete.json")!
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        let bytes = Self.fixture.withLock { state in
+            state.requests.append(request)
+            return state.file
+        }
+        guard let url = request.url, url == Self.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                       headerFields: ["Content-Length": String(bytes.count)])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: bytes)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+@MainActor public enum CatalogSamples {
+    private enum Failure: Error { case unexpected(Int) }
+    private static func require(_ ok: Bool, _ line: Int = #line) throws {
+        guard ok else { throw Failure.unexpected(line) }
+    }
+
+    public static func adapter(_ manifest: LinuxCLIManifest) throws -> CLICatalogUpdates {
+        let publicFile = try Data(contentsOf: manifest.directory.appending(path: "rehearsal-v5.json"))
+        CatalogFile.fixture.withLock { $0.file = publicFile }
+        return CLICatalogUpdates(endpoint: CatalogFile.url, cache: .shared) { request in
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [CatalogFile.self]
+            return try await CLICatalogDistribution.download(request, using: config)
+        }
+    }
+
+    public static var transfers: Int { CatalogFile.fixture.withLock { $0.requests.count } }
+    public static var installed: Bool { (try? CLICatalogCache.shared.current().revision) == 5 }
+
+    public static func verify(root: URL, manifest: LinuxCLIManifest, updates: CLICatalogUpdates) async throws {
+        let cache = CLICatalogCache.shared
+        try require(cache.directory.path.hasPrefix(root.path + "/"))
+        try require(updates.refreshIfDue(enabled: false) == nil && transfers == 1)
+        let first = try cache.current()
+        try require(first.revision == 5 && first.records.count == 232)
+        try await LinuxTrace.verifyDownloaded(manifest)
+        let file = CatalogFile.fixture.withLock { $0.file }
+        let signed = try CLICatalogEnvelope.verified(file, key: CLICatalogDistribution.publicKey)
+        try require(signed.artifacts == first.records)
+        let persisted = try Data(contentsOf: cache.directory.appending(path: "catalog-5.json"))
+        try require(persisted == file)
+        try await mac(root: root, manifest: manifest)
+        try require(transfers == 1)
+        await updates.refreshIfDue(enabled: true)?.value
+        await updates.refreshIfDue(enabled: true)?.value
+        let requests = CatalogFile.fixture.withLock { $0.requests }
+        try require(requests.count == 2 && requests[0].allHTTPHeaderFields == requests[1].allHTTPHeaderFields)
+        for request in requests {
+            try require(request.url == CatalogFile.url && request.httpMethod == "GET")
+            try require(request.httpBody == nil && request.httpBodyStream == nil && !request.httpShouldHandleCookies)
+            let fields = Set((request.allHTTPHeaderFields ?? [:]).keys.map { $0.lowercased() })
+            try require(fields.isSubset(of: ["user-agent", "accept", "accept-encoding", "accept-language", "connection", "host"]))
+            try require(request.value(forHTTPHeaderField: "User-Agent") == "DuoUpdater-CLICatalog")
+        }
+        print("CASE one-public-request-across-inventories")
+
+        var altered = signed
+        altered.receipt.signature[0] ^= 1
+        let corrupted = try CLICatalogManifest.encode(altered)
+        for bad in [corrupted, Data(file.dropLast())] {
+            let update = CLICatalogUpdates(endpoint: CatalogFile.url, cache: cache) { _ in bad }
+            await update.refreshIfDue(enabled: true)?.value
+            try require(try cache.current().records == first.records)
+            try require(try Data(contentsOf: cache.directory.appending(path: "catalog-5.json")) == file)
+        }
+        let offline = CLICatalogUpdates(endpoint: CatalogFile.url, cache: cache) { _ in
+            throw URLError(.notConnectedToInternet)
+        }
+        await offline.refreshIfDue(enabled: true)?.value
+        try require(try cache.current().records == first.records)
+        try require(transfers == 2)
+        print("CASE reject-bad-signature-and-offline-fallback")
+        try recovery(root.appending(path: "recovery"), manifest: manifest, releases: signed.artifacts)
+    }
+
+    private static func mac(root: URL, manifest: LinuxCLIManifest) async throws {
+        let archive = manifest.directory.appending(path: "fx.tar.gz")
+        let candidate = try await ChildProcess.run("/usr/bin/tar", ["-xOzf", archive.path, "fx"],
+            deadline: .init(terminateAfter: .seconds(10), killAfter: .seconds(11)), onCancel: .terminateChild,
+            outputLimits: .init(stdout: 10 << 20, stderr: 16_384))
+        try require(candidate.succeeded && !candidate.timedOut)
+        let home = root.appending(path: "catalog-mac")
+        let directory = home.appending(path: "bin", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let path = directory.appending(path: "private-unknown")
+        try candidate.standardOutput.write(to: path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path.path)
+        let before = LocalCLIFile(path.path)
+        let scanner = FxScanner(home: home, readVersion: { _ in fatalError("Unexpected execution") })
+        let installs = await CLIScanFolders.$configuredFolders.withValue([directory.path]) {
+            await FxProvider().observe(scanner: scanner)
+        }
+        let history = await LocalIdentityStore.shared.history(for: .local)
+        guard let item = history.items.first, let install = installs.first else { throw Failure.unexpected(#line) }
+        try require(history.items.count == 1 && item.confirmed && item.product == .fx && item.version == "0.0.12")
+        try require(installs.count == 1 && install.version == nil && install.origin == .identified)
+        let status = await FxCheck(latest: { _ in fatalError("Catalog granted a lookup") })
+            .status(of: install, settings: .init(), busy: nil)
+        try require(status.manualCommand == nil && status.oneClick == nil && status.latestVersion == nil)
+        try require(before == LocalCLIFile(path.path) && Data(contentsOf: path) == candidate.standardOutput)
+        print("CASE signed-mac-release-without-provider-authority")
+    }
+
+    private static func recovery(_ directory: URL, manifest: LinuxCLIManifest, releases: [CLIArtifact]) throws {
+        // A separate ephemeral issuer exercises transitions without giving
+        // the production reader a signing key or an alternate trust root.
+        let key = Curve25519.Signing.PrivateKey()
+        let cache = CLICatalogCache(directory: directory, publicKey: key.publicKey.rawRepresentation)
+        guard let revoked = releases.first(where: { $0.platform == .linux })?.sha256 else { throw Failure.unexpected(#line) }
+        func make(_ number: UInt32, revoke: Bool, reader: Int = 1) throws -> Data {
+            let entries = releases.filter { !revoke || $0.sha256 != revoked }
+            let header = CLICatalogManifest(schema: 1, revision: number, minimumReader: reader,
+                digest: try CLICatalogManifest.digest(entries), revoked: revoke ? [revoked] : [])
+            let receipt = CLICatalogReceipt(manifest: header, signature: try key.signature(for: header.signingBytes()))
+            return try CLICatalogManifest.encode(CLICatalogEnvelope(receipt: receipt, artifacts: entries))
+        }
+        func reject(_ bytes: Data) throws {
+            do { try cache.install(bytes) } catch { return }
+            throw Failure.unexpected(#line)
+        }
+        let old = try make(5, revoke: false)
+        let next = try make(6, revoke: true)
+        try cache.install(old)
+        let initial = try cache.current()
+        // Simulate an interruption after writing the new file and before
+        // committing the signed receipt. A reopened reader sees only r5.
+        let body = directory.appending(path: "catalog-6.json")
+        try next.write(to: body)
+        let reopened = CLICatalogCache(directory: directory, publicKey: key.publicKey.rawRepresentation)
+        try require(try reopened.current().revision == 5)
+        try reopened.install(next)
+        try require(try !cache.isCurrent(initial))
+        try reject(old)
+        try reject(make(7, revoke: false))
+        try reject(make(7, revoke: true, reader: 2))
+        try require(try cache.current().revision == 6)
+        try Data().write(to: body)
+        let recovery = try cache.current()
+        try require(recovery.revision == 5 && !recovery.records.contains { $0.sha256 == revoked })
+        try Data().write(to: directory.appending(path: "catalog-5.json"))
+        let filtered = try BundledFingerprintIndex.load(from: [manifest.directory], cache: cache)
+        defer { try? filtered.input.close() }
+        try require(filtered.catalogRevision == 4 && filtered.releases.count == 230 && filtered.releases[revoked] == nil)
+        try reject(old)
+        try require(try cache.current().revoked == [revoked])
+        print("CASE rollback-revocation-and-interrupted-publication")
+    }
+}

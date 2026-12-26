@@ -13,6 +13,7 @@ for directory in App CLI DuoUpdaterCore; do
 done
 app="$stage/App"
 python3 "$scenario/capture.py" "$app/LinuxCLI"
+cp "$scenario/Fixtures/rehearsal-v5.json" "$app/LinuxCLI/"
 # Build an unknown executable on the build Mac. Transfer only inert bytes
 # with the signed fixture. No compiler is needed in the guest.
 xcrun clang -arch arm64 -mmacosx-version-min=15 -x c -o "$app/LinuxCLI/local-fixture.bin" - <<'C'
@@ -41,10 +42,20 @@ else
 fi
 test "$(shasum -a 256 "$archive" | awk '{print $1}')" = c59dae590fd1244af5f02d3bfaf86a83f9d738e1f3dfb8d0bfab7ff15fb8ce20
 python3 "$scenario/isolate.py" "$app/Sources"
+python3 - "$app/Sources/Settings/GeneralSettingsPage.swift" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+probe = "await GitHubToken.resolve(explicit: explicit) != nil"
+if s.count(probe) != 1:
+    raise SystemExit("Expected one token availability probe")
+p.write_text(s.replace(probe, "explicit != nil"))
+PY
 sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER: com.duoupdater.app$/PRODUCT_BUNDLE_IDENTIFIER: local.duoupdater.acceptance.cli-observations/' "$app/project.yml"
 cp "$scenario/Samples.swift" "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/ObservationSamples.swift"
 core="$stage/DuoUpdaterCore/Sources/DuoUpdaterCore"
-cp "$scenario/LinuxTrace.swift" "$core/LinuxTrace.swift"
+cp "$scenario/LinuxTrace.swift" "$scenario/CatalogSamples.swift" "$core/"
 cp "$scenario/HistorySamples.swift" "$scenario/HistoryReplay.swift" "$scenario/AssociationSamples.swift" "$core/"
 cp "$scenario/AssociationReplay.swift" "$core/"
 python3 - "$core/RemoteLinux/RemoteLinuxClient.swift" <<'PY'

@@ -63,6 +63,7 @@ final class AppListModel {
             reobservePathFacts()
             orphanedStoreCopiesCache = nil
             pruneSettledInstallErrors()
+            pruneRestoreWarnings()
             pruneRetractedNotes()
             // A bundle swapped under an unchanged path by anything but our own
             // install (the CLI, a vendor updater, Finder) shows up here first.
@@ -122,6 +123,24 @@ final class AppListModel {
         }
         stagedRelaunchFailures = stagedRelaunchFailures.filter {
             installErrors[$0.key] == $0.value.message
+        }
+    }
+
+    private func showsRestoredDoubaoBuild(_ build: String, for id: String) -> Bool {
+        results.contains {
+            $0.id == id && $0.app.bundleID == AppScanner.doubaoImeBundleID && $0.app.buildVersion == build
+        }
+    }
+
+    // A settled row still needs the warning. A different build at the same
+    // path does not. Leave any subsequent writer's note alone.
+    private func pruneRestoreWarnings() {
+        for (id, warning) in restoreWarnings {
+            if installNotes[id] == warning.text {
+                if showsRestoredDoubaoBuild(warning.build, for: id) { continue }
+                installNotes[id] = nil
+            }
+            restoreWarnings[id] = nil
         }
     }
 
@@ -593,6 +612,7 @@ final class AppListModel {
     /// stays in — so the line stays until the row is acted on again, the app is
     /// gone, or its version moves (`UpdatePolicy.settledRowIDs`).
     @ObservationIgnored private var failedRestores: [String: UpdatePolicy.FailedRestore] = [:]
+    @ObservationIgnored private var restoreWarnings: [String: (text: String, build: String)] = [:]
     /// The notes this model wrote to describe an action still in progress *whose
     /// row will tell us when it ended* — the self-updater hand-off, the re-opened
     /// installer, and the App Store quit prompt — keyed by id, holding the exact
@@ -10128,9 +10148,13 @@ final class AppListModel {
             } else if wasFromAppStore {
                 installNotes[id] = String(
                     localized: "Restored, but \(updated.app.name) updates through the App Store — it will offer this update again, and re-install it on its own if automatic app updates are on.")
-            } else if case .restored = outcome.userData, updated.app.bundleID == AppScanner.doubaoImeBundleID {
-                installNotes[id] = String(
+            } else if case .restored = outcome.userData, let build = outcome.inputMethodBuild,
+                      updated.app.bundleID == AppScanner.doubaoImeBundleID, updated.app.buildVersion == build,
+                      showsRestoredDoubaoBuild(build, for: id) {
+                let note = String(
                     localized: "Restored. To keep this version, turn off automatic updates in \(updated.app.name) under Update and Feedback.")
+                restoreWarnings[id] = (note, build)
+                installNotes[id] = note
             }
             Log.install.info("rollback done: \(updated.app.name, privacy: .public) → \(restored ?? "?", privacy: .public)")
             if needsRestart.contains(updated.id) {

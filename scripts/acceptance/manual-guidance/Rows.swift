@@ -803,8 +803,18 @@ func checkRows(_ language: Language, store: Bool) {
                         switch scenario {
                         case .running:
                             let warning = String(localized: "Restored. To keep this version, turn off automatic updates in \(updated.app.name) under Update and Feedback.")
-                            return build == "1000207" && error == nil && row.installNote(for: updated) == warning
-                                && notifications.isEmpty
+                            guard build == "1000207", error == nil, notifications.isEmpty,
+                                  row.installNote(for: updated) == warning else { return false }
+                            row.supplyGuidanceResult(updated, digest: false)
+                            guard row.installNote(for: updated) == warning else { return false }
+                            // The vendor upgraded the same path again. A later
+                            // scan of the old build must not revive this note.
+                            row.supplyGuidanceResult(result, digest: false)
+                            guard row.installNote(for: result) == nil else { return false }
+                            row.supplyGuidanceResult(updated, digest: false)
+                            return row.installNote(for: updated) == nil
+                        case .updatedBeforeRescan:
+                            return build == "1020102" && error == nil && row.installNote(for: updated) == nil && notifications.isEmpty
                         case .weType:
                             return build == "657" && error == nil && row.installNote(for: updated) == nil && notifications.isEmpty
                         case .ambiguous:
@@ -812,7 +822,9 @@ func checkRows(_ language: Language, store: Bool) {
                         case .damagedAfterQuit:
                             return build == "1020102" && error?.hasSuffix("\n" + message) == true && notified
                         case .damagedAfterSwap:
-                            return build == "1000207" && error == nil && note == message && notified
+                            guard build == "1000207", error == nil, note == message, notified else { return false }
+                            row.supplyGuidanceResult(result, digest: false)
+                            return row.installNote(for: result) == message
                         default: return false
                         }
                     }
@@ -820,6 +832,7 @@ func checkRows(_ language: Language, store: Bool) {
                 }
                 await check("ime-restore-running") {
                     try await restore(.running)
+                    try await restore(.updatedBeforeRescan)
                 }
                 await check("ime-restore-interrupted") {
                     try await restore(.unreadable)
@@ -843,6 +856,7 @@ func checkRows(_ language: Language, store: Bool) {
                     try await restore(.cancellation)
                     try await restore(.missing)
                     try await restore(.redirected)
+                    try await restore(.redirectedBeforeQuit)
                     try await restore(.latePreference)
                     try await restore(.lateWriter)
                     try await restore(.damagedAfterQuit)

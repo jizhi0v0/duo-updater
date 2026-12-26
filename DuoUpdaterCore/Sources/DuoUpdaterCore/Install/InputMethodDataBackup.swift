@@ -784,6 +784,11 @@ public enum InputMethodDataBackup {
             "A previous input method restore needs recovery. Quit the input method and restart DuoUpdater.")
     }
 
+    static func checkJournalAvailability(_ method: InputMethodHandoff.Method) throws {
+        try PreparedRestore.checkParent(method, home: home)
+        if let refusal = pendingRestoreRefusal(method) { throw refusal }
+    }
+
     /// The two handoff-capable input methods own a dictionary outside the
     /// bundle. Never replace just part of a recorded set or follow a link
     /// when detaching a vendor download from our private copy.
@@ -793,8 +798,7 @@ public enum InputMethodDataBackup {
         let fm = FileManager.default
         let support = home.appendingPathComponent("Library/Application Support/\(method.rawValue)")
         let invalid = UnavailableSnapshot()
-        try PreparedRestore.checkParent(method, home: home)
-        if let refusal = pendingRestoreRefusal(method) { throw refusal }
+        try checkJournalAvailability(method)
         guard let directory else {
             guard locations(bundleName: method.rawValue, bundleID: bundleID).isEmpty else { throw invalid }
             return PreparedRestore(items: [], method: method, bundleID: bundleID, userHome: home)

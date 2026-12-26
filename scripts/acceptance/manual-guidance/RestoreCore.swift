@@ -6,6 +6,8 @@ extension InputMethodHandoff {
     }
 
     public static func restoreReadback(_ result: UpdateResult) -> [InstalledApp] {
+        // The first rescan can already see the vendor's newer build.
+        if ProbeOS.state.withLock({ $0.restore == .updatedBeforeRescan }) { return [result.app] }
         let info = ProbeOS.info(of: result.app.path)
         guard let build = info[ProbeOS.product.buildKey] as? String else { return [] }
         return [InstalledApp(name: ProbeOS.product.executable, bundleID: info["CFBundleIdentifier"] as? String,
@@ -15,7 +17,7 @@ extension InputMethodHandoff {
 
     public enum RestoreCase: Sendable {
         case absent, unreadable, beforeRotation, duringRotation, afterRotation, latePreference, redirected
-        case ambiguous, damagedAfterQuit, damagedAfterSwap
+        case ambiguous, damagedAfterQuit, damagedAfterSwap, redirectedBeforeQuit, updatedBeforeRescan
         case running, stopped, cli, permission, settings, updater, relaunched, cancellation, missing, lateWriter, weType
     }
 }
@@ -165,11 +167,16 @@ extension InputMethodHandoff.Request {
                     try fm.createDirectory(at: unrelated, withIntermediateDirectories: false)
                     try fm.createSymbolicLink(at: root.appendingPathComponent("Library/Application Support/DuoUpdater"),
                                               withDestinationURL: unrelated)
+                } else if scenario == .redirectedBeforeQuit {
+                    try fm.createDirectory(at: unrelated, withIntermediateDirectories: false)
+                    try fm.createDirectory(at: root.appendingPathComponent("Library/Application Support/DuoUpdater"),
+                                           withIntermediateDirectories: false)
                 }
                 let gui = ![.cli, .unreadable, .absent].contains(scenario)
                 let request = gui ? prepare(result) : nil
                 if gui, request?.mayQuit != (running && scenario != .permission && scenario != .ambiguous) { return false }
-                let success = [.running, .stopped, .weType, .damagedAfterSwap, .unreadable, .absent].contains(scenario)
+                let success = [.running, .stopped, .weType, .damagedAfterSwap, .unreadable, .absent,
+                               .updatedBeforeRescan].contains(scenario)
                 let damaged = scenario == .damagedAfterSwap || scenario == .damagedAfterQuit
                 let correct = try await Task { @MainActor in
                     if scenario == .running {
@@ -185,17 +192,22 @@ extension InputMethodHandoff.Request {
                         }) { await rollback(result, backup) }
                         return resultOK && deferred.withLock { $0 }
                     }
-                    if damaged || scenario == .ambiguous || scenario == .weType {
+                    if damaged || [.ambiguous, .weType, .updatedBeforeRescan].contains(scenario) {
                         return await rollback(result, backup)
                     }
                     do {
                         let outcome = try await BackupStore.restoreReportingUserData(
                             forKey: key, over: target, matching: scenario == .cli ? nil : backup, handoff: request)
-                        return success && outcome.userData == .restored(2)
+                        return success && outcome.userData == .restored(2) && outcome.inputMethodBuild == product.oldBuild
                     } catch is CancellationError {
                         return scenario == .cancellation && Task.isCancelled
                     } catch is InputMethodDataBackup.UnavailableSnapshot {
                         if scenario == .redirected { return try fm.contentsOfDirectory(atPath: unrelated.path).isEmpty }
+                        if scenario == .redirectedBeforeQuit {
+                            let parent = root.appendingPathComponent("Library/Application Support/DuoUpdater/Input Method Restores")
+                            return try fm.destinationOfSymbolicLink(atPath: parent.path) == unrelated.path
+                                && fm.contentsOfDirectory(atPath: unrelated.path).isEmpty
+                        }
                         return scenario == .missing
                     } catch InPlaceSwap.SwapError.invalidTarget(let reason) {
                         return !success && reason.contains("input source")
@@ -203,8 +215,13 @@ extension InputMethodHandoff.Request {
                 }.value
                 let state = ProbeOS.state.withLock { $0 }
                 let quit = running && ![.permission, .cli, .missing, .redirected, .ambiguous].contains(scenario)
-                let events = quit ? ["verify", "quit", "verify"] + (product == .weType || damaged ? [] :
-                    ["open-" + (success ? product.oldBuild : product.newBuild)]) : []
+                let events: [String]
+                if scenario == .redirectedBeforeQuit {
+                    events = ["verify"]
+                } else {
+                    events = quit ? ["verify", "quit", "verify"] + (product == .weType || damaged ? [] :
+                        ["open-" + (success ? product.oldBuild : product.newBuild)]) : []
+                }
                 let disk = try? SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
                 guard correct, state.damaged == damaged,
                       ProbeOS.info(of: target)[product.buildKey] as? String == (success ? product.oldBuild : product.newBuild),

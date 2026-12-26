@@ -223,6 +223,9 @@ import Testing
                 try manager.createDirectory(at: other, withIntermediateDirectories: false)
                 let prepared = redirectEarly ? nil : try await f.prepare()
                 try manager.createSymbolicLink(at: parent, withDestinationURL: other)
+                #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) {
+                    try InputMethodDataBackup.checkJournalAvailability(.doubao)
+                }
                 if let prepared {
                     #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) {
                         try prepared.exchange(over: f.app, check: {}, finish: { Issue.record("Must not commit") })

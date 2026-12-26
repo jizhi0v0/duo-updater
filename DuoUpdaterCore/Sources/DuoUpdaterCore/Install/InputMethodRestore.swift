@@ -29,6 +29,7 @@ extension InputMethodHandoff {
         let target: URL
         let method: Method
         let bundleID: String
+        let restoredBuild: String
         let restoredHash: String
         let missing: Bool
         let interrupted: Bool
@@ -46,7 +47,7 @@ extension InputMethodHandoff {
             guard installed.path.path == target.path, installed.bundleID == id,
                   target.lastPathComponent == method.rawValue + ".app",
                   info["CFBundleExecutable"] as? String == method.rawValue,
-                  method.build(info) != nil,
+                  let build = method.build(info),
                   method != .doubao || info["CHANNEL_NAME"] == nil || info["CHANNEL_NAME"] as? String == "release",
                   try SignatureVerifier.teamIdentifier(at: staged) == method.team,
                   let hash = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: staged)
@@ -60,6 +61,7 @@ extension InputMethodHandoff {
             self.target = target
             self.method = method
             self.bundleID = id
+            restoredBuild = build
             restoredHash = hash
         }
 

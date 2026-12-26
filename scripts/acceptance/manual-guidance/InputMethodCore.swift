@@ -189,6 +189,13 @@ enum ProbeOS {
                 $0.events.append("verify")
                 return $0.scenario == .damagedAfterSwap && $0.whileStaged
             }
+            if state.withLock({ $0.restore == .redirectedBeforeQuit }) {
+                // Preparation has finished. Change the journal parent during
+                // the last signature read before the normal quit request.
+                let parent = root.appendingPathComponent("Library/Application Support/DuoUpdater/Input Method Restores")
+                try? FileManager.default.createSymbolicLink(
+                    at: parent, withDestinationURL: root.appendingPathComponent("Unrelated"))
+            }
             if invalidate { damageSeal() }
         }
         return physical(url)

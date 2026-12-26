@@ -2049,6 +2049,9 @@ public enum BackupStore {
         /// The version the bundle was rolled back to, when the sidecar named one.
         public let version: String?
         public let userData: UserDataOutcome
+        /// From the verified staged input method. An older sidecar may lack
+        /// the build, and a later scan can already see another vendor update.
+        public let inputMethodBuild: String?
     }
 
     /// The user-data half of a rollback.
@@ -2257,7 +2260,7 @@ public enum BackupStore {
                 from: snapshotDirectory, in: scratch, method: plan.method, bundleID: plan.bundleID)
             try await plan.apply(staged: staged, data: data, request: handoff)
             return RestoreOutcome(version: backup.version, userData: snapshotDirectory == nil
-                                  ? .noSnapshot : .restored(data.items.count))
+                                  ? .noSnapshot : .restored(data.items.count), inputMethodBuild: plan.restoredBuild)
         }
         // The restore's point of no return (`InstallCommit`): a cancel before it
         // leaves the live app as it is and the scratch copy to the `defer`; one
@@ -2310,7 +2313,7 @@ public enum BackupStore {
                 // user is the only one who can decide what to do about it.
                 Log.install.error(
                     "rollback: \(target.lastPathComponent, privacy: .public) is back, but this generation carries no user-data snapshot — its dictionary and settings are whatever the newer version left")
-                return RestoreOutcome(version: backup.version, userData: .noSnapshot)
+                return RestoreOutcome(version: backup.version, userData: .noSnapshot, inputMethodBuild: nil)
             }
             do {
                 // Held to where this app's data can live, by the names of the
@@ -2336,7 +2339,7 @@ public enum BackupStore {
                 userData = .failed(error.localizedDescription)
             }
         }
-        return RestoreOutcome(version: backup.version, userData: userData)
+        return RestoreOutcome(version: backup.version, userData: userData, inputMethodBuild: nil)
     }
 
     /// Refuse to put a backup back over a copy with a different bundle id,

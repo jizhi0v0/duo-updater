@@ -63,8 +63,15 @@ extension InputMethodHandoff {
             guard !original.isTerminated else { return }
             guard permits(), let main, main.pid == original.processIdentifier,
                   original.bundleIdentifier == result.app.bundleID,
-                  original.executableURL?.resolvingSymlinksInPath().path == main.executablePath,
-                  original.terminate() else { throw refusal }
+                  original.executableURL?.resolvingSymlinksInPath().path == main.executablePath else { throw refusal }
+            // A journal parent may have changed while copying the snapshot or
+            // checking the signature. Recheck after the last suspension, before
+            // asking the running app to quit. Publication checks again on exit.
+            if let restoreTarget {
+                guard let method = Method(restoreTarget.app) else { throw refusal }
+                try InputMethodDataBackup.checkJournalAvailability(method)
+            }
+            guard original.terminate() else { throw refusal }
             // Wait through cancellation so the caller knows who must reopen it.
             let exited = await Task {
                 for _ in 0..<150 {

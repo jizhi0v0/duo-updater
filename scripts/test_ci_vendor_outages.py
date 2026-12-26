@@ -22,6 +22,29 @@ class VendorOutages(unittest.TestCase):
         return gate.evidence({self.key: dict(self.entry, **changes)}, paths, self.now,
                              lambda number: self.report, read_blob=read_blob)
 
+    def test_remap_by_marker_only_in_trusted_tracker(self):
+        row = dict(self.report, number=21, user={"login": "jizhi0v0"},
+                   repository_url="https://api.github.com/repos/" + gate.TRACKER)
+        for edit in [{}, {"user": {"login": "outsider"}}, {"repository_url": "wrong"},
+                     {"body": "missing marker"}, {"pull_request": {}}]:
+            with patch.object(subprocess, "check_output", return_value=json.dumps([[dict(row, **edit)]])):
+                result = gate.tracker_entries({self.key: self.entry})
+                if edit:
+                    self.assertFalse(result)
+                else:
+                    self.assertEqual(result[self.key]["issueNumber"], 21)
+                    self.assertEqual(self.entry["issueNumber"], 7)
+
+    def test_malformed_tracker_owner_does_not_discard_other_evidence(self):
+        valid = dict(self.report, number=21, user={"login": "jizhi0v0"},
+                     repository_url="https://api.github.com/repos/" + gate.TRACKER)
+        invalid = [None, [], dict(valid, user=None), dict(valid, user=[])]
+        with patch.object(subprocess, "check_output", return_value=json.dumps([invalid + [valid]])):
+            self.assertEqual(gate.tracker_entries({self.key: self.entry})[self.key]["issueNumber"], 21)
+        for bad in invalid:
+            with patch.object(subprocess, "check_output", return_value=json.dumps(bad)):
+                self.assertIsNone(gate.issue(21))
+
     def test_only_active_exact_issue(self):
         result = self.check([gate.RECIPES + "other.swift"])
         self.assertEqual(result["changedFamilies"], ["other"])
@@ -177,7 +200,9 @@ class VendorOutages(unittest.TestCase):
 
             def run(command, **kwargs):
                 if command[:2] == ["gh", "api"]:
-                    return json.dumps(self.report).encode()
+                    report = dict(self.report, user={"login": "jizhi0v0"},
+                                  repository_url="https://api.github.com/repos/" + gate.TRACKER)
+                    return json.dumps([[report]] if "--paginate" in command else report).encode()
                 return real(command, cwd=root, **kwargs)
 
             env = dict(GITHUB_EVENT_PATH=str(event), GITHUB_REPOSITORY=gate.REPO,
@@ -222,6 +247,7 @@ class VendorOutages(unittest.TestCase):
                        GITHUB_EVENT_NAME="pull_request", GITHUB_REF="refs/heads/main",
                        GITHUB_SHA=git("rev-parse", "HEAD"))
             with patch.dict(os.environ, env), patch.object(gate.subprocess, "check_output", side_effect=run), \
+                    patch.object(gate, "tracker_entries", side_effect=lambda entries: entries), \
                     patch.object(gate, "evidence", return_value={"observed": True}) as observed:
                 for kind in ("pull_request", "push"):
                     os.environ["GITHUB_EVENT_NAME"] = kind

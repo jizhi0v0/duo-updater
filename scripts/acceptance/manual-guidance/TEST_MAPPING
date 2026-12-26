@@ -2,6 +2,7 @@
   "paths": [
     "App/Resources/Localizable.xcstrings",
     "App/Sources/AppListModel.swift",
+    "App/Sources/AppFilters.swift",
     "App/Sources/AsyncSemaphore.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/BackupStore.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InPlaceSwap.swift",
@@ -113,6 +114,8 @@
     "one-switch-migration-en",
     "breeze-backup-zh",
     "one-switch-migration-zh",
+    "app-filters-en",
+    "app-filters-zh",
     "ignore-and-hide-en",
     "ignore-and-hide-zh",
     "nested-retry-menu-en",

@@ -33,6 +33,9 @@ public struct CLIHistory: Sendable {
         public let hardLinks: Int
         public let launchers: Int
         public let confirmed: Bool
+        public let association: CLIProduct?
+        public let associationID: UUID?
+        public let associationPaused: Bool
     }
 
     public let items: [Item]
@@ -41,6 +44,7 @@ public struct CLIHistory: Sendable {
     public let readOnly: Bool
     public let migration: UUID?
     public let pausedCount: Int
+    public let associationCount: Int
 }
 
 struct CLIHistoryTicket: Sendable {
@@ -73,6 +77,7 @@ struct CLIObservationBatch: Sendable {
         var identity: CLIIdentification?
         var unavailable = false
         var content: String?
+        var proof: String?
     }
 
     var root: String
@@ -99,7 +104,7 @@ struct CLIObservationBatch: Sendable {
             } else if let entry = row.entryToken {
                 let identity = snapshot.identifications[Data(object.utf8)]
                 let unavailable = row.observation != .matched && row.observation != .changed
-                let initial = Entity(entries: [:], identity: identity, unavailable: unavailable)
+                let initial = Entity(entries: [:], identity: identity, unavailable: unavailable, proof: row.contentToken)
                 entities[object, default: initial].entries[entry] = row.linkKind
             }
         }
@@ -123,6 +128,7 @@ struct CLIHistoryGeneration: Codable {
         var missingSince: Date?
         var archivedAt: Date?
         var endedAt: Date?
+        var intent: CLIAssociation?
 
         var targets: Set<String> {
             var result = Set(entries.keys)
@@ -158,7 +164,9 @@ struct CLIHistoryGeneration: Codable {
                          archivedAt: archivedAt, entries: entries.count,
                          hardLinks: entries.values.filter { $0 == .hardLink }.count,
                          launchers: entries.values.filter { $0 == .symlink }.count,
-                         confirmed: life == .observed && scanID == observation && identity?.product != nil && change != .unavailable)
+                         confirmed: life == .observed && scanID == observation && identity?.product != nil
+                            && change != .unavailable && intent == nil,
+                         association: intent?.product, associationID: intent?.id, associationPaused: intent?.paused == true)
         }
     }
 
@@ -199,8 +207,13 @@ struct CLIHistoryGeneration: Codable {
             entries.formUnion(tokens)
         }
         cursor = UInt(start + objects.count) % rotation
-        let request = LinuxObservationRequest(scanID: ticket.scanID, scopeSalt: salt, priorRoot: root,
+        var request = LinuxObservationRequest(scanID: ticket.scanID, scopeSalt: salt, priorRoot: root,
                                               objects: objects, entries: entries.sorted())
+        let challenges = objects.compactMap { token -> LinuxObservationRequest.Bindings.Challenge? in
+            guard let intent = active[token]?.intent, !intent.paused else { return nil }
+            return .init(token: token, salt: intent.salt)
+        }
+        if !challenges.isEmpty { request.bindings = .init(objects: challenges) }
         return CLIHistoryContext(ticket: ticket, generation: id, request: request)
     }
 
@@ -220,8 +233,23 @@ struct CLIHistoryGeneration: Codable {
             }
         }
         var ids: [String: UUID] = [:]
-        for (token, observation) in batch.entities {
+        for (token, var observation) in batch.entities {
             var old = active[token]
+            if var intent = old?.intent {
+                if observation.identity != nil {
+                    // A fresh trusted result takes precedence, even for a
+                    // product different from the user's original choice.
+                    old?.intent = nil
+                } else if !intent.paused && !observation.unavailable && intent.proof == observation.proof
+                            && old?.missingSince == nil {
+                    observation.identity = .associated(intent.product)
+                } else {
+                    // Restoring the original bytes later is not permission
+                    // to resume an association that already failed a check.
+                    intent.pause()
+                    old?.intent = intent
+                }
+            }
             let product = observation.identity?.product
             let known = old?.identity?.product ?? old?.previous
             let different = product != nil && known != nil && known != product
@@ -288,6 +316,7 @@ struct CLIHistoryGeneration: Codable {
                     }
                 } else {
                     record.missingSince = now
+                    record.intent?.pause()
                     record.change = nil
                     active[key] = record
                 }
@@ -302,7 +331,7 @@ struct CLIHistoryGeneration: Codable {
             return now.timeIntervalSince(origin) >= 90 * 86400
         }
         active = active.filter { _, record in
-            now.timeIntervalSince(record.missingSince ?? record.lastSeen) < 180 * 86400
+            record.intent?.paused == false || now.timeIntervalSince(record.missingSince ?? record.lastSeen) < 180 * 86400
         }
     }
 }

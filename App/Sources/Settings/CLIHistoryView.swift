@@ -5,12 +5,13 @@ struct CLIHistoryButton: View {
     let target: CLIHistoryTarget
     let title: String
     var security: RemoteLinuxClient.Security?
+    var remote: CLIHostSelection?
     @State private var showing = false
 
     var body: some View {
         Button("CLI History…", systemImage: "clock.arrow.circlepath") { showing = true }
             .sheet(isPresented: $showing) {
-                CLIHistoryView(target: target, title: title, security: security)
+                CLIHistoryView(target: target, title: title, security: security, remote: remote)
             }
     }
 }
@@ -21,6 +22,7 @@ struct CLIHistoryView: View {
     let target: CLIHistoryTarget
     let title: String
     let security: RemoteLinuxClient.Security?
+    var remote: CLIHostSelection?
     @Environment(\.dismiss) private var dismiss
     @State private var history: CLIHistory?
     @State private var revision = 0
@@ -28,6 +30,8 @@ struct CLIHistoryView: View {
     @State private var rotation: UUID?
     @State private var saving = false
     @State private var failed = false
+    @State private var associating = false
+    @State private var removingAll = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -40,11 +44,33 @@ struct CLIHistoryView: View {
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let history {
                 status(history)
+                HStack {
+                    Button("Associate File…", systemImage: "link.badge.plus") { associating = true }
+                        .disabled(target != .local && (remote == nil || security == nil))
+                    if target != .local && (remote == nil || security == nil) {
+                        Text("Test the connection to verify the Linux CLI first.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if history.associationCount > 0 {
+                        Button("Remove All Associations…", role: .destructive) { removingAll = true }
+                    }
+                }
+                .disabled(history.readOnly || saving)
                 if history.items.isEmpty {
                     ContentUnavailableView("No observations yet", systemImage: "clock")
                 } else {
                     List(history.items) { item in
-                        CLIHistoryRow(item: item).padding(.vertical, 4)
+                        HStack {
+                            CLIHistoryRow(item: item)
+                            if let binding = item.associationID {
+                                Button("Remove Association") {
+                                    save { try await LocalIdentityStore.shared.removeAssociation(target, id: binding) }
+                                }
+                                .disabled(history.readOnly || saving)
+                            }
+                        }
+                        .padding(.vertical, 4)
                     }
                     .listStyle(.inset)
                 }
@@ -65,6 +91,17 @@ struct CLIHistoryView: View {
         .padding(20)
         .frame(width: 570, height: 490)
         .interactiveDismissDisabled(saving)
+        .sheet(isPresented: $associating, onDismiss: { revision += 1 }) {
+            CLIFileAssociationForm(target: target, title: title, security: security, remote: remote)
+        }
+        .alert("Remove all associations?", isPresented: $removingAll) {
+            Button("Cancel", role: .cancel) {}
+            Button("Remove All Associations", role: .destructive) {
+                save { try await LocalIdentityStore.shared.removeAllAssociations(target) }
+            }
+        } message: {
+            Text("This also removes paused associations for this device. Your files stay in place.")
+        }
         .task(id: revision) {
             let latest = await LocalIdentityStore.shared.history(for: target)
             if !Task.isCancelled { history = latest }
@@ -148,6 +185,13 @@ private struct CLIHistoryRow: View {
                     Text(verbatim: String(item.id.uuidString.prefix(8))).font(.caption.monospaced()).foregroundStyle(.tertiary)
                 }
                 Text(description).font(.callout)
+                if item.association != nil {
+                    if item.associationPaused {
+                        Text("Association paused. Select the file again to confirm.").font(.caption).foregroundStyle(.orange)
+                    } else {
+                        Text("User association · Version unknown").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 HStack {
                     Text(item.lastSeen.formatted(date: .abbreviated, time: .standard))
                     Spacer()

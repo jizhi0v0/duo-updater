@@ -462,6 +462,63 @@ import Testing
         #expect(try Data(contentsOf: url) == damaged)
     }
 
+    @Test func bindingProofIsScopedRevocableAndRetiredByNewEvidence() async throws {
+        let selection = try await context()
+        let token = CLIIdentityToken.random()
+        let intent = CLIAssociation(product: .ob, salt: CLIIdentityToken.random(), proof: token)
+        var evidence = CLIObservationBatch.Entity(entries: [entry: .regular], identity: nil, proof: token)
+        try await store.associate(selection, root: root, object: object, evidence: evidence, intent: intent, now: date(0))
+        let tracked = try await context(1)
+        let question = try #require(tracked.request.bindings?.objects.first)
+        #expect(question.token == object && question.salt == intent.salt && question.salt != tracked.request.scopeSalt)
+        let moved = CLIIdentityToken.random()
+        evidence.entries = [moved: .regular]
+        var change = CLIObservationBatch(root: root, complete: true)
+        change.entities[object] = evidence
+        try await store.commit(tracked, batch: change, now: date(1))
+        let known = try #require(await store.history(for: target).items.first)
+        #expect(known.association == .ob && known.change == .renamed && !known.confirmed && known.version == nil)
+        let stale = try await context(2)
+        try await store.removeAssociation(target, id: intent.id)
+        let json = directory.appending(path: device.uuidString + ".json")
+        let bytes = String(decoding: try Data(contentsOf: json), as: UTF8.self)
+        #expect(!bytes.contains(token) && !bytes.contains(intent.salt) && !bytes.contains(object))
+        let attempt = change
+        await #expect(throws: LocalIdentityStore.Failure.self) {
+            try await store.commit(stale, batch: attempt, now: date(3))
+        }
+        try await store.associate(context(4), root: root, object: object, evidence: evidence, intent: intent, now: date(4))
+        change.entities[object]?.proof = CLIIdentityToken.random()
+        let altered = try await observe(change, at: 5)
+        #expect(altered.items.first?.associationPaused == true)
+        let paused = try await context(6)
+        #expect(paused.request.bindings == nil)
+        change.entities[object]?.proof = token
+        let reverted = try await observe(change, at: 7)
+        #expect(reverted.items.first?.associationPaused == true)
+        try await store.associate(context(8), root: root, object: object, evidence: evidence, intent: intent, now: date(8))
+        let actual = try await observe(hit(moved), at: 9)
+        #expect(actual.associationCount == 0 && actual.items.first?.product == .fx)
+        #expect(actual.items.first?.confirmed == true && actual.items.first?.change == .otherProduct)
+        let trusted = try await context(10)
+        #expect(trusted.request.bindings == nil)
+    }
+
+    @Test func migrateV1WithoutFabricatingAssociationsOrEvents() async throws {
+        let initial = try await observe(hit(), at: 0)
+        let id = try #require(initial.items.first?.id)
+        let file = directory.appending(path: device.uuidString + ".json")
+        var data = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        data["version"] = 1
+        try JSONSerialization.data(withJSONObject: data).write(to: file)
+        let original = await store.history(for: target)
+        #expect(!original.readOnly && original.items.first?.id == id && original.associationCount == 0)
+        let next = try await observe(hit(), at: 1)
+        #expect(next.items.first?.id == id && next.items.first?.life == .observed && next.associationCount == 0)
+        let upgraded = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        #expect(upgraded["version"] as? Int == 2)
+    }
+
     @Test func rootReplacementAndCorruptOrFutureDocuments() async throws {
         _ = try await observe(hit(), at: 0)
         var replaced = absent()
@@ -474,7 +531,7 @@ import Testing
         #expect(!text.contains(peer.account) && !text.contains(peer.hostKey))
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         #expect(attributes[.posixPermissions] as? Int == 0o600)
-        for corrupt in [Data("{".utf8), Data(#"{"version":2,"suspended":[]}"#.utf8)] {
+        for corrupt in [Data("{".utf8), Data(#"{"version":3,"suspended":[]}"#.utf8)] {
             try corrupt.write(to: url)
             let read = await store.history(for: target)
             #expect(read.readOnly)

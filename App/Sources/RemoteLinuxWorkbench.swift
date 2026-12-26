@@ -294,7 +294,8 @@ final class RemoteLinuxWorkbenchModel {
 
     func store(_ draft: Device) throws {
         var device = draft
-        guard !uninstalling.contains(device.id) else { throw RemoteLinuxError.removalTargetChanged }
+        guard !uninstalling.contains(device.id), !associating.contains(device.id)
+        else { throw RemoteLinuxError.removalTargetChanged }
         _ = try device.destination()
         let index = devices.firstIndex { $0.id == device.id }
         let reconnect = index.map { !devices[$0].sameConnection(as: device) } ?? true
@@ -325,6 +326,20 @@ final class RemoteLinuxWorkbenchModel {
     }
 
     private var uninstalling: Set<UUID> = []
+    private var associating: Set<UUID> = []
+
+    func associate(_ name: String, product: CLIProduct, on device: Device, verified: RemoteLinuxClient.Security) async throws {
+        guard devices.contains(device), !uninstalling.contains(device.id), beginInspection(device)
+        else { throw CLIAssociationError.changed }
+        associating.insert(device.id)
+        defer {
+            associating.remove(device.id)
+            endInspection(device)
+        }
+        let client = RemoteLinuxClient(destination: try device.destination())
+        try await client.associate(name, with: product, device: device.id, route: device.historyRoute,
+                                   manifest: manifest.get(), verified: verified)
+    }
 
     struct HistoryRetained: Error {
         let cliRemoved: Bool
@@ -351,7 +366,7 @@ final class RemoteLinuxWorkbenchModel {
     }
 
     func remove(_ device: Device, keepingHistory: Bool = false) async throws {
-        guard devices.contains(device), uninstalling.insert(device.id).inserted else {
+        guard devices.contains(device), !associating.contains(device.id), uninstalling.insert(device.id).inserted else {
             throw RemoteLinuxError.removalTargetChanged
         }
         defer { uninstalling.remove(device.id) }

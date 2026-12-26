@@ -279,8 +279,9 @@ public struct RemoteLinuxClient: Sendable {
     ) async throws -> LinuxPackageSnapshot {
         let directed = identity.capabilities?.directed == true
         let original = try target.schema(for: operation, directed: directed)
-        let observations = target.isFingerprintSource && identity.capabilities?.supportsObservations == true
+        var observations = target.isFingerprintSource && identity.capabilities?.supportsObservations == true
             ? (observationRequest ?? LinuxObservationRequest()) : nil
+        if identity.capabilities?.supportsBindings != true { observations?.bindings = nil }
         let schema = observations == nil ? original : 4
         let sourceFlag = directed ? " --source " + SSHSession.quote(target.id) : ""
         // Release matches report files only. There is no package installation mark to filter.
@@ -363,6 +364,33 @@ public struct RemoteLinuxClient: Sendable {
         // A failed inventory source may coexist with successful package
         // sources. Only an outstanding ticket can still be marked failed.
         if let ticket { await store.finish(ticket) }
+    }
+
+    /// Explicit selection reuses the authenticated, already installed CLI.
+    /// No upload or synchronization fallback. Only this entry receives a
+    /// one-time challenge. Neither the product nor the name crosses SSH.
+    public func associate(_ name: String, with product: CLIProduct, device: UUID,
+                          manifest: LinuxCLIManifest, verified: Security) async throws {
+        let salt = CLIIdentityToken.random()
+        _ = try LinuxObservationRequest().selecting(name, salt: salt)
+        try await withObservationSession(manifest, includePaths: false, inventory: true, device: device) { session, context in
+            guard let context, verified.matches(session.peer) else { throw CLIAssociationError.changed }
+            let build = try verifiedBuild(on: session)
+            let identity = try await identify(build.managedExecutable, expected: build, on: session)
+            guard let caps = identity.capabilities, caps.supportsBindings else { throw CLIAssociationError.unsupported }
+            let choice = try context.request.selecting(name, salt: salt)
+            let result = try await read(.list, executable: build.managedExecutable, identity: identity,
+                                        source: caps.source("fingerprints"), managed: true,
+                                        catalogDirectories: [manifest.directory], observationRequest: choice, on: session)
+            guard let report = result.observations, let root = report.coverage.rootToken,
+                  let row = report.rows.first(where: { $0.entryToken == choice.entries.first }),
+                  let object = row.objectToken, let kind = row.linkKind else { throw CLIAssociationError.unavailable }
+            if row.observation == .matched { throw CLIAssociationError.alreadyIdentified }
+            guard row.observation == .changed, let proof = row.contentToken else { throw CLIAssociationError.unavailable }
+            let selection = CLIObservationBatch.Entity(entries: [choice.entries[0]: kind], identity: nil, proof: proof)
+            try await LocalIdentityStore.shared.associate(context, root: root, object: object, evidence: selection,
+                                                         intent: .init(product: product, salt: salt, proof: proof))
+        }
     }
 
     public func queryManaged(

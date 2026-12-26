@@ -189,7 +189,8 @@ struct RemoteHostForm: View {
             cliPanel
             if let original = savedRoute {
                 Divider()
-                CLIHistoryButton(target: original.historyTarget, title: original.title, security: record?.security)
+                CLIHistoryButton(target: original.historyTarget, title: original.title, security: record?.security,
+                                 remote: record?.verifiedBuild == nil ? nil : .init(model: model, device: original))
                 DisclosureGroup("Diagnostics", isExpanded: $diagnostics) {
                     RemoteHostConnection(model: model, device: original)
                         .frame(height: 202).padding(.top, 8)

@@ -56,6 +56,44 @@ import Testing
         #expect(snapshot.packages.allSatisfy { $0.candidateVersion == nil })
     }
 
+    @Test func selectionStaysOnTheMacAndProofCannotBeCaptured() throws {
+        for text in ["", ".", "..", "./tool", "folder/tool", "/tool", "x\n", "x\0y",
+                     String(repeating: "é", count: 128)] {
+            #expect(throws: CLIAssociationError.self) { try request.selecting(text, salt: other) }
+        }
+        let name = "Private tool; $example"
+        let picking = try request.selecting(name, salt: other)
+        let index = try catalog(picking)
+        defer { try? index.input.close() }
+        let bytes = try #require(try index.input.readToEnd())
+        let fields = String(decoding: bytes.prefix { $0 != 10 }, as: UTF8.self)
+        let chosen = request.entryToken(name)
+        #expect(!fields.contains(name) && fields.contains(chosen) && fields.contains(other))
+        #expect(picking.objects.isEmpty && picking.entries == [chosen])
+        let row = ["objectToken": object, "entryToken": chosen, "observation": "changed", "linkKind": "regular"]
+        let proven = row.merging(["contentToken": entry]) { $1 }
+        let reply = try response(index, [proven], context: picking, edits: ["unmatched": 1])
+        #expect(reply.wireOutput == nil && reply.packages.isEmpty && reply.identifications.isEmpty)
+        #expect(reply.observations?.rows.first?.contentToken == entry)
+        var plain = picking
+        plain.bindings = nil
+        for (input, wrong) in [(plain, proven), (picking, row),
+                               (picking, row.merging(["contentToken": "short"]) { $1 })] {
+            #expect(throws: RemoteLinuxError.self) {
+                try response(index, [wrong], context: input, edits: ["unmatched": 1])
+            }
+        }
+        var later = plain
+        later.objects = [object]
+        later.bindings = .init(objects: [.init(token: object, salt: other)])
+        let hard = proven.merging(["entryToken": root, "linkKind": "hardLink"]) { $1 }
+        _ = try response(index, [proven, hard], context: later, edits: ["unmatched": 1])
+        let conflicting = hard.merging(["contentToken": root]) { $1 }
+        #expect(throws: RemoteLinuxError.self) {
+            try response(index, [proven, conflicting], context: later, edits: ["unmatched": 1])
+        }
+    }
+
     @Test func oneEntityManyEntriesAndIndependentCopies() throws {
         let index = try catalog()
         defer { try? index.input.close() }

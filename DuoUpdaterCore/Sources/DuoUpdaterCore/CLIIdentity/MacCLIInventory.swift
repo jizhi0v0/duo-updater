@@ -178,6 +178,7 @@ struct MacCLIInventory: Equatable, Sendable {
         var batch = CLIObservationBatch(root: root, complete: true)
         let tracked = Set(request.objects)
         let entries = Set(request.entries)
+        let challenges = Dictionary(uniqueKeysWithValues: (request.bindings?.objects ?? []).map { ($0.token, $0.salt) })
         var matches: [LocalCLIFile.Object: CLIIdentification] = [:]
         for item in installs {
             guard let identity = item.identification, let path = item.executable,
@@ -207,8 +208,11 @@ struct MacCLIInventory: Equatable, Sendable {
             }
             let proof = try? file.content(salt: salt, remaining: &remaining)
             if proof == nil { batch.complete = false }
+            let binding = proof.flatMap { content in
+                challenges[object].map { CLIIdentityToken.digest("mac-bound-v1\0\($0)\0\(content)") }
+            }
             batch.entities[object] = .init(entries: [entry: .regular], identity: proof == nil ? nil : identity,
-                                           unavailable: proof == nil, content: proof)
+                                           unavailable: proof == nil, content: proof, proof: binding)
         }
         for (entry, object) in launchers { batch.entities[object]?.entries[entry] = .symlink }
         if batch.complete {

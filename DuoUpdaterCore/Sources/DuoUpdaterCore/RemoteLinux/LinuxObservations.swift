@@ -30,6 +30,27 @@ struct LinuxObservationRequest: Encodable, Sendable {
     var priorRoot: String?
     var objects: [String] = []
     var entries: [String] = []
+    var bindings: Bindings?
+
+    struct Bindings: Encodable, Sendable {
+        struct Challenge: Encodable, Sendable {
+            let token: String
+            let salt: String
+        }
+        var selection: Challenge?
+        var objects: [Challenge] = []
+    }
+
+    /// The user selects a single direct child. Never include the file name in
+    /// the request, command line, saved state or an error.
+    func selecting(_ name: String, salt: String) throws -> Self {
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), name.utf8.count <= 255,
+              name.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) && !$0.properties.isBidiControl })
+        else { throw CLIAssociationError.invalidName }
+        let token = entryToken(name)
+        return Self(scanID: scanID, scopeSalt: scopeSalt, priorRoot: priorRoot, entries: [token],
+                    bindings: .init(selection: .init(token: token, salt: salt)))
+    }
 
     func entryToken(_ name: String) -> String {
         CLIIdentityToken.digest("duo-cli-v1\0userBin\0\(scopeSalt)\0\(name)")
@@ -100,6 +121,7 @@ struct LinuxObservation: Codable, Sendable, Equatable {
     let linkKind: LinkKind?
     let artifactID: String?
     let observation: State
+    let contentToken: String?
 }
 
 struct LinuxObservations: Sendable {
@@ -153,7 +175,7 @@ struct LinuxObservations: Sendable {
         packages.labelFingerprintCopies()
         // Only emit the checked contract. Never forward additional remote fields or SSH input.
         var wire: Data?
-        if capture {
+        if capture && request.bindings == nil {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             var result = try encoder.encode(header) + Data([10])
@@ -174,6 +196,8 @@ struct LinuxObservations: Sendable {
         let catalog = Dictionary(uniqueKeysWithValues: index.releases.values.map { ($0.artifactID, $0) })
         let targets = Set(request.objects)
         let entries = Set(request.entries)
+        let challenged = Set(request.bindings?.objects.map(\.token) ?? [])
+        let selection = request.bindings?.selection?.token
         var missing = Set<String>()
         var seen = Set<String>()
         var live = Set<String>()
@@ -182,8 +206,11 @@ struct LinuxObservations: Sendable {
         var objects: [String: LinuxObservation] = [:]
         var packages: [LinuxPackageRow] = []
         for row in rows {
+            let proofRequired = row.observation == .changed && (
+                row.objectToken.map(challenged.contains) == true || (selection != nil && row.entryToken == selection))
             guard row.objectToken.map(LinuxCLIManifest.isSHA256) ?? true,
                   row.entryToken.map(LinuxCLIManifest.isSHA256) ?? true,
+                  row.contentToken.map(LinuxCLIManifest.isSHA256) ?? true, proofRequired == (row.contentToken != nil),
                   (row.observation == .matched) == (row.artifactID != nil) else { throw invalid }
             if let entry = row.entryToken, !seen.insert(entry).inserted { throw invalid }
             let tracked = row.objectToken.map(targets.contains) == true || row.entryToken.map(entries.contains) == true
@@ -209,7 +236,8 @@ struct LinuxObservations: Sendable {
                   (row.linkKind == nil) == (row.observation == .unavailable) else { throw invalid }
             if row.linkKind == .regular, !regular.insert(id).inserted { throw invalid }
             if let prior = objects[id] {
-                guard prior.artifactID == row.artifactID, prior.observation == row.observation else { throw invalid }
+                guard prior.artifactID == row.artifactID, prior.observation == row.observation,
+                      prior.contentToken == row.contentToken else { throw invalid }
                 continue
             }
             objects[id] = row

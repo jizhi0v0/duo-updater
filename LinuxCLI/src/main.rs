@@ -94,6 +94,7 @@ fn main() -> ExitCode {
             capabilities["fingerprintIndexStdin"] = true.into();
             // Older clients require the fingerprint directory to contain exactly list:[3].
             capabilities["fingerprintObservations"] = serde_json::json!([4]);
+            capabilities["fingerprintBindings"] = serde_json::json!([1]);
         }
         return report(line(&mut io::stdout().lock(), &capabilities));
     }

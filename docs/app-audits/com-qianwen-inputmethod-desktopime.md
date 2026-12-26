@@ -198,6 +198,21 @@ DMG 根只有一个 app：安装器壳 `com.qianwen.inputmethod.desktopime.insta
 `PayloadSHA256` 既是错的哈希类型（SHA-256，不是 base64 SHA-512）也描述错了对象
 （内层 zip 而非下载物）。刻意留空而不是错填——与 WeType 的 `zip_download_md5` 同一个处理。
 
+### 安装位置与进程（2026-12-27，#2738）
+
+核对官网同一渠道的 1.2.26.41 和 1.3.10.76。两版解出的主程序均为
+`QianwenIME`，Team 为 `8T9NQJXDU3`，`QianwenUpdateChannel` 为 `stable`，
+`QianwenSubVersion` 为 `release`。`update.sh` 都写死了
+`/Library/Input Methods/QianwenIME.app`，所以用户目录或改名副本只保留检测。
+Duo 在替换前重新核对签名团队、发布轨道、主程序、短版本和完整构建号。
+即使短版本相同，也要求第四段构建号严格增加。
+
+两版都带有 `Contents/Helpers/QianwenIMEService.app`，它的 `LSUIElement`
+从旧版的 true 变为新版的 false。不能只靠是否有普通窗口判断服务是否仍在运行。
+手动更新、CLI 和恢复均要求千问主程序、服务及更新器全部退出，Duo 不替用户退出它们。
+恢复会先准备词库和偏好，再把它们与应用一起换回。
+下面 9 月记录中的运行中交换仅描述当时的行为。
+
 ### 用户数据
 
 不在 bundle 里，`InputMethodDataBackup` 按 bundle 名和 bundle id 前缀通用发现，**无需登记**：

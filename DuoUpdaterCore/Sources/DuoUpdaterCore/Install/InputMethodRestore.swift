@@ -47,7 +47,7 @@ extension InputMethodHandoff {
             guard installed.path.path == target.path, installed.bundleID == id,
                   target.lastPathComponent == method.rawValue + ".app",
                   info["CFBundleExecutable"] as? String == method.rawValue,
-                  let build = method.build(info),
+                  let build = method.build(info), method.validRelease(info),
                   method != .doubao || info["CHANNEL_NAME"] == nil || info["CHANNEL_NAME"] as? String == "release",
                   try SignatureVerifier.teamIdentifier(at: staged) == method.team,
                   let hash = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: staged)

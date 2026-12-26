@@ -155,5 +155,12 @@ enum com_qianwen_inputmethod_desktopime {
                     + #"_mac_[^"]*_release_[^"]*\.dmg)""#),
                 kind: .dmg,
                 nestedArchivePath: "Contents/Resources/QianwenIME.zip")),
+        ],
+        oneClickGates: [
+            // The vendor's update.sh always targets this system-wide copy.
+            OneClickGate(
+                bundleID: "com.qianwen.inputmethod.desktopime",
+                requirement: .installedAt(path: "/Library/Input Methods/QianwenIME.app"),
+                reason: "Use the vendor installer for a copy outside the standard Qianwen IME location."),
         ])
 }

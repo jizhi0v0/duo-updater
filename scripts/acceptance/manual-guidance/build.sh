@@ -50,6 +50,8 @@ fixture() {
 <key>CFBundleVersion</key><string>$build</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CHANNEL_NAME</key><string>release</string>
+<key>QianwenUpdateChannel</key><string>stable</string>
+<key>QianwenSubVersion</key><string>release</string>
 <key>Wave Build Version Number</key><string>$wave</string>
 </dict></plist>
 PLIST
@@ -67,6 +69,16 @@ fixture Installer 1.2.1 1020102 "$work/Installer.zip"
 fixture WeTypeOld 2.2.3 1 "$work/WeTypeOld.zip" WeType 657
 fixture WeType 3.0.4 1 "$work/WeType.zip" WeType 702
 
+# A signed installer stub containing the actual signed input method ZIP.
+stub="$root/QianwenInstaller.app/Contents/Resources"
+mkdir -p "$stub" "$root/image"
+fixture QianwenOld 1.2.26 1 "$work/QianwenOld.zip" QianwenIME 1.2.26.41
+fixture QianwenIME 1.3.10 1 "$stub/QianwenIME.zip" QianwenIME 1.3.10.76
+cp "$stub/QianwenIME.zip" "$work/QianwenNew.zip"
+fixture QianwenInstaller 1.3.10 1 "$root/Stub.zip" QianwenInstaller 1.3.10.76
+mv "$root/QianwenInstaller.app" "$root/image/"
+hdiutil create -quiet -srcfolder "$root/image" -format UDZO -volname IMEFixture "$work/QianwenInstaller.dmg"
+
 touch "$work/GalleryProduct.txt"
 cat >> "$work/project.yml" <<'YAML'
 
@@ -83,6 +95,13 @@ cat >> "$work/project.yml" <<'YAML'
       - ../scripts/acceptance/manual-guidance/InputMethod.swift
       - ../scripts/acceptance/manual-guidance/WeType.swift
       - path: Resources/Localizable.xcstrings
+        buildPhase: resources
+      - ../scripts/acceptance/manual-guidance/Qianwen.swift
+      - path: QianwenOld.zip
+        buildPhase: resources
+      - path: QianwenNew.zip
+        buildPhase: resources
+      - path: QianwenInstaller.dmg
         buildPhase: resources
       - path: WeTypeOld.zip
         buildPhase: resources

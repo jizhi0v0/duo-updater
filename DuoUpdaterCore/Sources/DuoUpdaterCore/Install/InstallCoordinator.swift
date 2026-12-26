@@ -165,6 +165,7 @@ public actor InstallCoordinator {
         inputMethodRequest: InputMethodHandoff.Request? = nil,
         processes: (() -> [NestedAppGuard.RunningProcess])? = nil
     ) -> (any LocalizedError)? {
+        if AutomaticInstall.appQuitsBeforeApply { return plannedQuitRefusal(for: result) }
         switch route {
         case .sparkle, .vendor, .homebrew:
             let handoff = route == .vendor && !AutomaticInstall.active && inputMethodRequest != nil
@@ -183,21 +184,40 @@ public actor InstallCoordinator {
     ) -> (any LocalizedError)? {
         if let method = InputMethodHandoff.Method(result.app), UpdatePolicy.isInputMethod(result.app.path),
            let refusal = InputMethodDataBackup.pendingRestoreRefusal(method) { return refusal }
-        let running = processes?() ?? NestedAppGuard.liveProcesses(includeUninspectable: handoff)
+        // A CLI install has no GUI request. Qianwen still needs a stopped
+        // engine and service, including regular settings windows.
+        let stoppedOnly = InputMethodHandoff.Method(result.app)?.requiresStoppedCopy == true
+        let running = processes?() ?? NestedAppGuard.liveProcesses(includeUninspectable: handoff || stoppedOnly)
         if io_github_keithxc_DeskPort.requiresQuit(result, processes: running) {
             return AppMustQuitBeforeUpdate(appName: result.app.name)
         }
         if let refusal = NestedAppGuard.refusal(result.app.path, appName: result.app.name, processes: { running }) {
             return refusal
         }
+        if stoppedOnly {
+            guard InputMethodHandoff.supports(result) else {
+                return InPlaceSwap.SwapError.invalidTarget("The installed input method could not be verified. Check for updates again.")
+            }
+            return InputMethodHandoff.refusal(for: result.app, processes: running, beforeExchange: true)
+        }
         guard handoff else { return nil }
         return InputMethodHandoff.refusal(for: result, processes: running, beforeExchange: beforeExchange)
+    }
+
+    // Check the plan before taking a backup as well as before applying.
+    // Waiting for an independent writer to exit cannot authorize a quit.
+    private static func plannedQuitRefusal(for result: UpdateResult) -> AppMustQuitBeforeUpdate? {
+        InputMethodHandoff.Method(result.app)?.requiresStoppedCopy == true
+            ? AppMustQuitBeforeUpdate(appName: result.app.name) : nil
     }
 
     private func checkRunningProcesses(_ result: UpdateResult) throws {
         // A planned automatic quit runs before the swap. The final exchange
         // still checks the live processes, including any app that opened again.
-        guard !AutomaticInstall.appQuitsBeforeApply else { return }
+        if AutomaticInstall.appQuitsBeforeApply {
+            if let refusal = Self.plannedQuitRefusal(for: result) { throw AutomaticInstall.classifiedRefusal(refusal) }
+            return
+        }
         if let refusal = Self.processRefusal(for: result, processes: runningProcesses) {
             throw AutomaticInstall.classifiedRefusal(refusal)
         }

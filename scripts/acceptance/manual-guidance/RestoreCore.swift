@@ -16,6 +16,7 @@ extension InputMethodHandoff {
     }
 
     public enum RestoreCase: Sendable {
+        case qianwen, qianwenWriter
         case absent, unreadable, beforeRotation, duringRotation, afterRotation, latePreference, redirected
         case ambiguous, damagedAfterQuit, damagedAfterSwap, redirectedBeforeQuit, updatedBeforeRescan
         case running, stopped, cli, permission, settings, updater, relaunched, cancellation, missing, lateWriter, weType
@@ -35,8 +36,12 @@ extension InputMethodHandoff.Request {
         prepare: @MainActor (UpdateResult) -> InputMethodHandoff.Request?,
         rollback: @escaping @MainActor (UpdateResult, BackupStore.Backup) async -> Bool
     ) async throws -> Bool {
-        let product: ProbeOS.Product = scenario == .weType ? .weType : .doubao
-        let running = ![.stopped, .absent, .unreadable, .beforeRotation, .duringRotation,
+        let product: ProbeOS.Product = switch scenario {
+        case .weType: .weType
+        case .qianwen, .qianwenWriter: .qianwen
+        default: .doubao
+        }
+        let running = ![.qianwen, .qianwenWriter, .stopped, .absent, .unreadable, .beforeRotation, .duringRotation,
                         .afterRotation, .latePreference].contains(scenario)
         let observed: ProbeOS.Scenario = switch scenario {
         case .damagedAfterQuit: .damagedAfterQuit
@@ -84,11 +89,11 @@ extension InputMethodHandoff.Request {
                 let archived = snapshot.appendingPathComponent(support.storedName)
                 if scenario == .missing { try fm.removeItem(at: snapshot.appendingPathComponent(pref.storedName)) }
                 try fm.removeItem(at: target)
-                let current = try await install(product == .doubao ? "DoubaoNew" : "WeType")
+                let current = try await install(product.newZip)
                 guard current != old else { return false }
                 for item in data { try Data("new".utf8).write(to: item) }
                 let app = InstalledApp(name: product.executable, bundleID: product.bundleID,
-                                       shortVersion: product == .doubao ? "1.2.1" : "3.0.4",
+                                       shortVersion: product.marketing,
                                        buildVersion: product.newBuild, path: path, isMASApp: false, sparkleFeedURL: nil)
                 let result = UpdateResult(app: app, remote: nil, status: .upToDate)
                 if scenario == .latePreference {
@@ -175,7 +180,7 @@ extension InputMethodHandoff.Request {
                 let gui = ![.cli, .unreadable, .absent].contains(scenario)
                 let request = gui ? prepare(result) : nil
                 if gui, request?.mayQuit != (running && scenario != .permission && scenario != .ambiguous) { return false }
-                let success = [.running, .stopped, .weType, .damagedAfterSwap, .unreadable, .absent,
+                let success = [.running, .stopped, .weType, .qianwen, .damagedAfterSwap, .unreadable, .absent,
                                .updatedBeforeRescan].contains(scenario)
                 let damaged = scenario == .damagedAfterSwap || scenario == .damagedAfterQuit
                 let correct = try await Task { @MainActor in
@@ -226,7 +231,7 @@ extension InputMethodHandoff.Request {
                 guard correct, state.damaged == damaged,
                       ProbeOS.info(of: target)[product.buildKey] as? String == (success ? product.oldBuild : product.newBuild),
                       state.events == events, request?.needsManualRecovery != true,
-                      state.whileStaged == ((success && scenario != .absent) || [.settings, .updater, .relaunched, .lateWriter].contains(scenario)),
+                      state.whileStaged == ((success && scenario != .absent) || [.settings, .updater, .relaunched, .lateWriter, .qianwenWriter].contains(scenario)),
                       disk == (damaged ? nil : (success ? old : current)),
                       try Data(contentsOf: archived.appendingPathComponent("Updates/DownloadSessions/package")) == Data("old".utf8),
                       try Data(contentsOf: archived.appendingPathComponent("EngineUserDict/words")) == Data("old".utf8)

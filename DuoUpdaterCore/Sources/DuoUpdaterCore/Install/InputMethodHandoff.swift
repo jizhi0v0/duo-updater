@@ -7,6 +7,7 @@ public enum InputMethodHandoff {
     enum Method: String, CaseIterable {
         case doubao = "DoubaoIme"
         case weType = "WeType"
+        case qianwen = "QianwenIME"
 
         init?(_ app: InstalledApp) {
             self.init(bundleID: app.bundleID)
@@ -16,18 +17,37 @@ public enum InputMethodHandoff {
             switch bundleID {
             case AppScanner.doubaoImeBundleID: self = .doubao
             case "com.tencent.inputmethod.wetype": self = .weType
+            case "com.qianwen.inputmethod.desktopime": self = .qianwen
             default: return nil
             }
         }
 
         var executable: String { "Contents/MacOS/" + rawValue }
-        var team: String { self == .doubao ? "96L78H6LMH" : "88L2Q4487U" }
-        var archive: String? { self == .doubao ? "Contents/Resources/DoubaoIme.zip" : nil }
+        var team: String {
+            switch self {
+            case .doubao: "96L78H6LMH"
+            case .weType: "88L2Q4487U"
+            case .qianwen: "8T9NQJXDU3"
+            }
+        }
+
+        var archive: String? {
+            switch self {
+            case .doubao: "Contents/Resources/DoubaoIme.zip"
+            case .weType: nil
+            case .qianwen: "Contents/Resources/QianwenIME.zip"
+            }
+        }
+
+        // Qianwen's service owns settings and update state. Never assume
+        // that asking the input source to quit will also stop the service.
+        var requiresStoppedCopy: Bool { self == .qianwen }
 
         // A crash reporter or a system-managed Finder extension can outlive
         // the main app. Do not terminate either or excuse a different helper.
-        var survivingHelper: String {
+        var survivingHelper: String? {
             switch self {
+            case .qianwen: nil
             case .doubao:
                 "Contents/Frameworks/Parfait.framework/Versions/A/Resources/parfait_crash_handler"
             case .weType:
@@ -38,15 +58,43 @@ public enum InputMethodHandoff {
         func build(_ info: [String: Any]) -> String? {
             switch self {
             case .doubao: AppScanner.waveBuildVersionNumber(info)
-            case .weType: info["CFBundleVersion"] as? String
+            case .weType, .qianwen: info["CFBundleVersion"] as? String
             }
+        }
+
+        func validRelease(_ info: [String: Any]) -> Bool {
+            guard self == .qianwen else { return true }
+            guard info["QianwenUpdateChannel"] as? String == "stable",
+                  info["QianwenSubVersion"] as? String == "release",
+                  let build = build(info), let short = info["CFBundleShortVersionString"] as? String
+            else { return false }
+            return Self.qianwenBuild(build) != nil && build.split(separator: ".").dropLast().joined(separator: ".") == short
+        }
+
+        // The fourth component distinguishes two builds with identical
+        // marketing versions. Never compare a malformed build as a version.
+        private static func qianwenBuild(_ value: String) -> [UInt64]? {
+            let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+            guard parts.count == 4, parts.allSatisfy({ $0.utf8.allSatisfy { (48...57).contains($0) } })
+            else { return nil }
+            let numbers = parts.compactMap { UInt64($0) }
+            return numbers.count == 4 ? numbers : nil
+        }
+
+        func advances(from current: String, to build: String) -> Bool {
+            if self == .qianwen {
+                guard let from = Self.qianwenBuild(current), let to = Self.qianwenBuild(build) else { return false }
+                return from.lexicographicallyPrecedes(to)
+            }
+            guard let from = UInt64(current), let to = UInt64(build) else { return false }
+            return to > from
         }
     }
 
     public static func supports(_ result: UpdateResult) -> Bool {
         guard result.hasUpdate, let method = Method(result.app),
               result.app.buildVersion != nil, let remote = result.remote, remote.sourceName == "Vendor",
-              remote.vendorInstallerKind == .zip, remote.installTrust == .developerID,
+              remote.vendorInstallerKind == (method == .qianwen ? .dmg : .zip), remote.installTrust == .developerID,
               remote.nestedArchivePath == method.archive else { return false }
         return supportsHandoff(result.app, method: method)
     }
@@ -57,7 +105,7 @@ public enum InputMethodHandoff {
     }
 
     /// A vendor update can land during our download. Recheck the scanner's
-    /// build (Wave for Doubao, CFBundleVersion for WeType) before quit and swap.
+    /// build (Wave for Doubao, CFBundleVersion for WeType and Qianwen) before quit and swap.
     static func matchesInstalledCopy(_ app: InstalledApp, info: [String: Any], team: String?) -> Bool {
         guard let method = Method(app), team == method.team, info["CFBundleIdentifier"] as? String == app.bundleID,
               info["CFBundleExecutable"] as? String == method.rawValue,
@@ -65,8 +113,8 @@ public enum InputMethodHandoff {
         switch method {
         case .doubao:
             return info["CHANNEL_NAME"] == nil || info["CHANNEL_NAME"] as? String == "release"
-        case .weType:
-            return app.shortVersion != nil && info["CFBundleShortVersionString"] as? String == app.shortVersion
+        case .weType, .qianwen:
+            return method.validRelease(info) && app.shortVersion != nil && info["CFBundleShortVersionString"] as? String == app.shortVersion
         }
     }
 
@@ -107,7 +155,7 @@ public enum InputMethodHandoff {
             guard process.executablePath != nil, process.userID == geteuid(),
                   process.startedAt != nil else { return refusal }
             if relative == method.survivingHelper { continue }
-            guard !beforeExchange, !sawMain, relative == method.executable else { return refusal }
+            guard !method.requiresStoppedCopy, !beforeExchange, !sawMain, relative == method.executable else { return refusal }
             sawMain = true
         }
         return nil

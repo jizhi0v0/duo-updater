@@ -906,6 +906,29 @@ func checkRows(_ language: Language, store: Bool) {
                     try require(try await InputMethodHandoff.Request.checkRecoveryFixture(ime.offer()),
                                 "Cancelled recovery lost its signature check or selected the wrong build")
                 }
+
+                let qianwen = QianwenProbe()
+                await check("qianwen-install-location") {
+                    try qianwen.checkRows(AppListModel(prefs: Preferences(defaults: defaults)))
+                }
+                await check("qianwen-stopped-only") {
+                    try qianwen.checkProcesses(AppListModel(prefs: Preferences(defaults: defaults)))
+                    try await ime.checkBackup(Preferences(defaults: defaults), offer: qianwen.offer())
+                }
+                await check("qianwen-build-and-signer") {
+                    try require(try InputMethodHandoff.checkQianwenBuild(qianwen.offer(), sameVersion: qianwen.offer(build: "1.3.10.75")),
+                                "Unexpected Qianwen signature, release or build")
+                }
+                await check("qianwen-nested-dmg") {
+                    for scenario in [InputMethodHandoff.ProbeCase.stopped, .cli, .startedWhileStaged, .settings, .writer] {
+                        try require(try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), scenario),
+                                    "Unexpected Qianwen exchange for \(scenario)")
+                    }
+                }
+                await check("qianwen-restore") {
+                    try await restore(.qianwen)
+                    try await restore(.qianwenWriter)
+                }
                 let weType = WeTypeProbe()
                 await check("wetype-install-location") {
                     try weType.checkRows(AppListModel(prefs: Preferences(defaults: defaults)))

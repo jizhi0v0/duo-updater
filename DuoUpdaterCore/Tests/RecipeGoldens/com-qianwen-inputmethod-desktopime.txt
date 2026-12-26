@@ -65,7 +65,13 @@ loginWalls = Dictionary(count: 0)
 
 changelogPages = Dictionary(count: 0)
 
-oneClickGates = Array(count: 0)
+oneClickGates = Array(count: 1)
+oneClickGates[0] = struct OneClickGate
+oneClickGates[0].bundleID = "com.qianwen.inputmethod.desktopime"
+oneClickGates[0].requirement = .installedAt(path:)
+oneClickGates[0].requirement.path = "/Library/Input Methods/QianwenIME.app"
+oneClickGates[0].reason = "Use the vendor installer for a copy outside the standard Qianwen IME location."
+oneClickGates[0].offering = nil
 
 loginItemAgentRestarts = Dictionary(count: 0)
 

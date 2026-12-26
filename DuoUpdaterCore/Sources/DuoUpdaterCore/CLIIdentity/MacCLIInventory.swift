@@ -1,0 +1,220 @@
+import CryptoKit
+import Darwin
+import Foundation
+
+/// Use the directory grant only for direct children. A provider's conventional
+/// path and the user's explicit paths grant no access to their siblings.
+struct MacCLISelection: Sendable {
+    let folders: Set<String>
+    let files: Set<String>
+
+    init(folders: [String], files: [String]) {
+        self.folders = Set(folders.filter { $0.hasPrefix("/") })
+        self.files = Set(files.map { ($0 as NSString).expandingTildeInPath }.filter { $0.hasPrefix("/") })
+    }
+
+    var scope: CLIHistoryScope {
+        let roots = folders.sorted().map { "d\0" + $0 } + files.sorted().map { "f\0" + $0 }
+        return .init(account: CLIIdentityToken.digest("uid\0\(getuid())"),
+                     identity: CLIIdentityToken.digest(roots.joined(separator: "\0")))
+    }
+
+    func snapshot() throws -> MacCLIInventory {
+        var directories = Set<String>()
+        var selected: [String: Set<String>] = [:]
+        func canonical(_ raw: String) -> String? {
+            guard FxScanner.allowsIdentityScan(raw) else { return nil }
+            let resolved = URL(fileURLWithPath: raw, isDirectory: true).resolvingSymlinksInPath().path
+            return FxScanner.allowsIdentityScan(resolved) ? resolved : nil
+        }
+        for path in folders {
+            if let root = canonical(path) { directories.insert(root) }
+        }
+        for path in files {
+            let url = URL(fileURLWithPath: path, isDirectory: false).standardizedFileURL
+            guard let root = canonical(url.deletingLastPathComponent().path), !directories.contains(root) else { continue }
+            selected[root, default: []].insert(url.lastPathComponent)
+        }
+        var inventory = MacCLIInventory()
+        for root in directories.union(selected.keys).sorted() {
+            try inventory.observe(directory: root, only: selected[root])
+        }
+        return inventory
+    }
+}
+
+struct MacCLIInventory: Equatable, Sendable {
+    enum Failure: Error { case unavailable, unstable, limit }
+    struct File: Equatable, Sendable {
+        let path: String
+        let volume: String
+        let stamp: LocalCLIFile
+        let executable: Bool
+
+        func token(_ salt: String) -> String {
+            let object = stamp.object
+            return CLIIdentityToken.digest("mac-object\0\(salt)\0\(volume)\0\(object.inode)\0\(object.birthSeconds)\0\(object.birthNanos)")
+        }
+
+        /// Never read content for every executable. Only identified, tracked
+        /// or deliberately selected files enter this path.
+        func content(salt: String, remaining: inout Int64) throws -> String {
+            guard executable, stamp.size > 0, stamp.size <= remaining else { throw Failure.limit }
+            let fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+            guard fd >= 0 else { throw Failure.unavailable }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            defer { try? handle.close() }
+            func stable() -> Bool {
+                var info = stat()
+                return fstat(fd, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
+                    && LocalCLIFile(metadata: info) == stamp && LocalCLIFile(path) == stamp
+            }
+            guard stable() else { throw Failure.unstable }
+            remaining -= stamp.size
+            var hash = SHA256()
+            hash.update(data: Data("mac-content\0\(salt)\0".utf8))
+            var left = stamp.size
+            while left > 0 {
+                guard let data = try handle.read(upToCount: Int(min(left, 1 << 20))), !data.isEmpty else { throw Failure.unstable }
+                hash.update(data: data)
+                left -= Int64(data.count)
+            }
+            guard stable() else { throw Failure.unstable }
+            return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        }
+    }
+
+    enum Node: Equatable {
+        case file(File), link(String), other
+    }
+    private var roots: [String: LocalCLIFile] = [:]
+    private var volumes: [String: String] = [:]
+    private var nodes: [String: Node] = [:]
+    private var count = 0
+
+    fileprivate mutating func observe(directory path: String, only names: Set<String>?) throws {
+        let fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+        if fd < 0 && errno == ENOENT {
+            // Optional built-in folders often do not exist. A disappearance
+            // changes the root digest and cannot confirm missing files.
+            return
+        }
+        guard fd >= 0 else { throw Failure.unavailable }
+        guard let directory = fdopendir(fd) else { close(fd); throw Failure.unavailable }
+        defer { closedir(directory) }
+        let root = URL(fileURLWithPath: path, isDirectory: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, let volume = try root.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
+        else { throw Failure.unavailable }
+        let before = LocalCLIFile(metadata: info)
+        roots[path] = before
+        volumes[path] = volume
+        func next() throws -> String? {
+            errno = 0
+            guard let row = readdir(directory) else {
+                guard errno == 0 else { throw Failure.unavailable }
+                return nil
+            }
+            let length = Int(row.pointee.d_namlen)
+            let name = withUnsafeBytes(of: &row.pointee.d_name) { String(bytes: $0.prefix(length), encoding: .utf8) }
+            guard let name else { throw Failure.unavailable }
+            return name
+        }
+        var specified = names?.makeIterator()
+        while let name = try (names == nil ? next() : specified?.next()) {
+            if name == "." || name == ".." { continue }
+            count += 1
+            guard count <= 4096 else { throw Failure.limit }
+            let child = root.appendingPathComponent(name, isDirectory: false).path
+            guard nodes[child] == nil else { throw Failure.unstable }
+            var meta = stat()
+            if fstatat(fd, name, &meta, AT_SYMLINK_NOFOLLOW) != 0 {
+                if names != nil && errno == ENOENT { continue }
+                throw Failure.unstable
+            }
+            switch meta.st_mode & S_IFMT {
+            case S_IFREG:
+                let executable = meta.st_mode & 0o111 != 0 && !name.lowercased().hasSuffix(".app")
+                nodes[child] = .file(File(path: child, volume: volume, stamp: .init(metadata: meta), executable: executable))
+            case S_IFLNK:
+                let destination = try FileManager.default.destinationOfSymbolicLink(atPath: child)
+                nodes[child] = .link(destination)
+            default: nodes[child] = .other
+            }
+        }
+        guard fstat(fd, &info) == 0, before == LocalCLIFile(metadata: info), lstat(path, &info) == 0,
+              before == LocalCLIFile(metadata: info) else { throw Failure.unstable }
+    }
+
+    /// Resolve a launcher against the snapshot, without opening the target of
+    /// an untrusted link. Only direct, same-directory, authorized nodes qualify.
+    func resolve(_ path: String) -> File? {
+        var current = path
+        for _ in 0...8 {
+            switch nodes[current] {
+            case .file(let file): return file
+            case .link(let link):
+                let root = (current as NSString).deletingLastPathComponent
+                let target = link.hasPrefix("./") ? String(link.dropFirst(2)) : link
+                if !target.contains("/") && target != "." && target != ".." {
+                    current = (root as NSString).appendingPathComponent(target)
+                } else if target.hasPrefix("/"), (target as NSString).deletingLastPathComponent == root {
+                    current = target
+                } else { return nil }
+            default: return nil
+            }
+        }
+        return nil
+    }
+
+    func observations(installs: [FxInstall], context: CLIHistoryContext) -> CLIObservationBatch {
+        let request = context.request
+        let salt = request.scopeSalt
+        let anchors = roots.keys.sorted().map { path in
+            let key = roots[path]!.object
+            return "\(path)\0\(volumes[path]!)\0\(key.inode)\0\(key.birthSeconds)\0\(key.birthNanos)"
+        }
+        let root = CLIIdentityToken.digest("mac-roots\0\(salt)\0" + anchors.joined(separator: "\0"))
+        var batch = CLIObservationBatch(root: root, complete: true)
+        let tracked = Set(request.objects)
+        let entries = Set(request.entries)
+        var matches: [LocalCLIFile.Object: CLIIdentification] = [:]
+        for item in installs {
+            guard let identity = item.identification, let path = item.executable,
+                  let file = resolve(path), file.executable else { continue }
+            if matches[file.stamp.object]?.version == nil { matches[file.stamp.object] = identity }
+        }
+        var remaining: Int64 = 2 << 30
+        // Record direct names before attaching launchers, even when a launcher
+        // sorts first. A hard link is a separate entry for the same instance.
+        var launchers: [(String, String)] = []
+        for path in nodes.keys.sorted() {
+            let entry = CLIIdentityToken.digest("mac-entry\0\(salt)\0\(path)")
+            guard let file = resolve(path) else {
+                if entries.contains(entry) { batch.complete = false }
+                continue
+            }
+            let object = file.token(salt)
+            if path != file.path {
+                launchers.append((entry, object))
+                continue
+            }
+            let identity = matches[file.stamp.object]
+            guard identity != nil || tracked.contains(object) else { continue }
+            if batch.entities[object] != nil {
+                batch.entities[object]?.entries[entry] = .hardLink
+                continue
+            }
+            let proof = try? file.content(salt: salt, remaining: &remaining)
+            if proof == nil { batch.complete = false }
+            batch.entities[object] = .init(entries: [entry: .regular], identity: proof == nil ? nil : identity,
+                                           unavailable: proof == nil, content: proof)
+        }
+        for (entry, object) in launchers { batch.entities[object]?.entries[entry] = .symlink }
+        if batch.complete {
+            batch.missing = tracked.subtracting(batch.entities.keys)
+            batch.checkedEntries = entries
+        }
+        return batch
+    }
+}

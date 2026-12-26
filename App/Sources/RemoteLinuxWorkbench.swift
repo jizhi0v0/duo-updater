@@ -290,6 +290,7 @@ final class RemoteLinuxWorkbenchModel {
     }
 
     func store(_ device: Device) throws {
+        guard !uninstalling.contains(device.id) else { throw RemoteLinuxError.removalTargetChanged }
         _ = try device.destination()
         let index = devices.firstIndex { $0.id == device.id }
         let reconnect = index.map { !devices[$0].sameConnection(as: device) } ?? true
@@ -326,11 +327,21 @@ final class RemoteLinuxWorkbenchModel {
         }
         let client = RemoteLinuxClient(destination: try device.destination())
         try await client.uninstall(manifest.get(), build: build, security: security)
-        if devices.contains(device) { remove(device) }
+        if devices.contains(device) { try await forget(device) }
     }
 
-    func remove(_ device: Device) {
+    func remove(_ device: Device) async throws {
+        guard devices.contains(device), uninstalling.insert(device.id).inserted else {
+            throw RemoteLinuxError.removalTargetChanged
+        }
+        defer { uninstalling.remove(device.id) }
+        try await forget(device)
+    }
+
+    private func forget(_ device: Device) async throws {
         tasks.removeValue(forKey: device.id)?.task.cancel()
+        try await LocalIdentityStore.shared.reset(.remote(device.id))
+        guard devices.contains(device) else { throw RemoteLinuxError.removalTargetChanged }
         devices.removeAll { $0.id == device.id }
         results.removeValue(forKey: device.id)
         if devices.count < 2 || hostFilter == device.id {
@@ -409,7 +420,7 @@ final class RemoteLinuxWorkbenchModel {
                 try Task.checkCancellation()
                 let client = RemoteLinuxClient(destination: try device.destination())
                 try await client.queryManaged(operations, manifest: manifest.get(), approval: approval, manualOnly: true,
-                                              includeFingerprints: includeFingerprints,
+                                              includeFingerprints: includeFingerprints, identityDeviceID: device.id,
                                               verified: { @MainActor build, security, sources in
                     guard !Task.isCancelled else { return }
                     self.tasks[device.id]?.phase = .packages

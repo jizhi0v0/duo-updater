@@ -188,6 +188,7 @@ struct RemoteHostForm: View {
             cliPanel
             if let original = savedRoute {
                 Divider()
+                CLIHistoryButton(target: .remote(original.id), title: original.title, security: record?.security)
                 DisclosureGroup("Diagnostics", isExpanded: $diagnostics) {
                     RemoteHostConnection(model: model, device: original)
                         .frame(height: 202).padding(.top, 8)
@@ -311,7 +312,7 @@ struct RemoteHostForm: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Remove Host?").font(.headline)
             Text(verbatim: device.endpoint).textSelection(.enabled)
-            Text("By default, only the saved connection on this Mac is removed.")
+            Text("The saved connection and its CLI history will be removed from this Mac.")
             if let build = removalRecord?.verifiedBuild, removalRecord?.security != nil {
                 Toggle("Also remove the verified Duo CLI from this host", isOn: $deleteCLI)
                 installPath(build)
@@ -327,22 +328,20 @@ struct RemoteHostForm: View {
                 Spacer()
                 Button("Cancel") { removal = nil }.keyboardShortcut(.cancelAction)
                 Button("Remove Host", role: .destructive) {
-                    if deleteCLI {
-                        guard let build = removalRecord?.verifiedBuild, let security = removalRecord?.security else { return }
-                        deleting = true
-                        removalError = nil
-                        Task {
-                            defer { deleting = false }
-                            do {
+                    deleting = true
+                    removalError = nil
+                    Task {
+                        defer { deleting = false }
+                        do {
+                            if deleteCLI {
+                                guard let build = removalRecord?.verifiedBuild, let security = removalRecord?.security else { return }
                                 try await model.uninstallAndRemove(device, build: build, security: security)
-                                removal = nil
-                                dismiss()
-                            } catch { removalError = error.localizedDescription }
-                        }
-                    } else {
-                        model.remove(device)
-                        removal = nil
-                        dismiss()
+                            } else {
+                                try await model.remove(device)
+                            }
+                            removal = nil
+                            dismiss()
+                        } catch { removalError = error.localizedDescription }
                     }
                 }
                 .disabled(deleteCLI && (model.isRunning(device) || model.inspecting.contains(device.id)))
@@ -502,6 +501,10 @@ struct RemoteHostForm: View {
                 guard !Task.isCancelled else { return }
                 let result = RemoteCLIRecord(status: status, security: security)
                 if let target {
+                    if let security, model.devices.contains(target) {
+                        await LocalIdentityStore.shared.verified(security, device: target.id)
+                    }
+                    guard !Task.isCancelled else { return }
                     model.record(result, for: target)
                 } else {
                     draftCLI = result

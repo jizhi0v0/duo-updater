@@ -16,12 +16,28 @@ public struct LocalIdentityStore: Sendable {
 
     enum Failure: Error { case readOnly, stale, unavailable }
 
+    public struct Verification: Sendable {
+        fileprivate let target: CLIHistoryTarget
+        fileprivate let id: String
+    }
+
     private struct Document: Codable {
         var version = 1
         var pending: String?
+        var verification: String?
+        var pinnedScan: String?
+        var route: UUID?
         var lastScan: CLIHistory.Scan?
         var current: CLIHistoryGeneration?
         var suspended: [CLIHistoryGeneration] = []
+
+        mutating func authenticate(_ scope: CLIHistoryScope, for target: CLIHistoryTarget) {
+            if route != target.route {
+                route = target.route
+                lastScan = nil
+            }
+            if current?.scope != scope { activate(scope) }
+        }
 
         mutating func activate(_ scope: CLIHistoryScope) {
             if let current, !current.active.isEmpty || !current.closed.isEmpty {
@@ -38,40 +54,50 @@ public struct LocalIdentityStore: Sendable {
         }
 
         func migration(_ target: CLIHistoryTarget) -> UUID? {
-            guard case .remote = target, pending == nil, let previous = suspended.last, let current,
+            guard case .remote = target, target.route == route, pending == nil, let previous = suspended.last, let current,
                   previous.scope.account == current.scope.account, previous.scope != current.scope,
                   !previous.active.isEmpty || !previous.closed.isEmpty else { return nil }
             return current.id
         }
 
         func history(_ target: CLIHistoryTarget, readOnly: Bool = false) -> CLIHistory {
+            let paused = suspended.reduce(0) { $0 + $1.active.count + $1.closed.count }
+            guard route == target.route else {
+                return .init(items: [], lastScan: nil, lastSuccess: nil, readOnly: readOnly || version != 1,
+                             migration: nil, pausedCount: paused + (current?.active.count ?? 0) + (current?.closed.count ?? 0))
+            }
             let observed = pending == nil && (lastScan == .complete || lastScan == .partial) ? current?.lastScanID : nil
             var items = current?.active.values.map { $0.item(from: observed) } ?? []
             items += current?.closed.map { $0.item(from: nil) } ?? []
             items.sort { $0.lastSeen == $1.lastSeen ? $0.id.uuidString < $1.id.uuidString : $0.lastSeen > $1.lastSeen }
             return .init(items: items, lastScan: lastScan, lastSuccess: current?.lastSuccess,
                          readOnly: readOnly || version != 1, migration: migration(target),
-                         pausedCount: suspended.reduce(0) { $0 + $1.active.count + $1.closed.count })
+                         pausedCount: paused)
         }
     }
 
     /// The initiation order wins. A later failure, reset or user decision also
     /// invalidates the earlier scan, even across two independent clients.
-    func begin(_ target: CLIHistoryTarget, now: Date = .now) async throws -> CLIHistoryTicket {
-        try await access(target) { doc in
+    func begin(_ target: CLIHistoryTarget, folders: [String]? = nil, now: Date = .now) async throws -> CLIHistoryTicket {
+        let grant = target == .local ? folders ?? CLIScanFolders.folders : nil
+        return try await access(target, requiring: grant) { doc in
             // Retention is independent of scan success. Hosts that remain
             // offline must not keep expired observations indefinitely.
             doc.prune(at: now)
-            let ticket = CLIHistoryTicket(target: target, scanID: CLIIdentityToken.random())
+            let ticket = CLIHistoryTicket(target: target, scanID: CLIIdentityToken.random(), folders: grant)
             doc.pending = ticket.scanID
+            doc.verification = nil
+            doc.pinnedScan = nil
             return ticket
         }
     }
 
     func prepare(_ ticket: CLIHistoryTicket, scope: CLIHistoryScope) async throws -> CLIHistoryContext {
-        try await access(ticket.target) { doc in
-            guard doc.pending == ticket.scanID else { throw Failure.stale }
-            if doc.current?.scope != scope { doc.activate(scope) }
+        try await access(ticket.target, requiring: ticket.folders) { doc in
+            guard doc.pending == ticket.scanID,
+                  doc.pinnedScan != ticket.scanID || (doc.current?.scope == scope && doc.route == ticket.target.route)
+            else { throw Failure.stale }
+            doc.authenticate(scope, for: ticket.target)
             guard let context = doc.current?.context(ticket) else { throw Failure.unavailable }
             return context
         }
@@ -79,7 +105,7 @@ public struct LocalIdentityStore: Sendable {
 
     @discardableResult
     func commit(_ context: CLIHistoryContext, batch: CLIObservationBatch, now: Date = .now) async throws -> [String: UUID] {
-        try await access(context.ticket.target) { doc in
+        try await access(context.ticket.target, requiring: context.ticket.folders) { doc in
             guard doc.pending == context.ticket.scanID, doc.current?.id == context.generation,
                   doc.current?.salt == context.request.scopeSalt else { throw Failure.stale }
             doc.pending = nil
@@ -95,26 +121,58 @@ public struct LocalIdentityStore: Sendable {
         }
     }
 
-    func finish(_ ticket: CLIHistoryTicket, legacy: Bool = false) async {
-        // Cancellation must retire the reservation too. Re-check its ID
-        // under the lock in case a new request has already superseded it.
-        await Task {
-            try? await access(ticket.target) { doc in
-                guard doc.pending == ticket.scanID else { throw Failure.stale }
-                doc.pending = nil
-                doc.lastScan = legacy ? .legacy : .failed
-            }
-        }.value
+    private func closeScan(_ ticket: CLIHistoryTicket, status: CLIHistory.Scan) async throws {
+        try await access(ticket.target) { doc in
+            guard doc.pending == ticket.scanID else { throw Failure.stale }
+            doc.pending = nil
+            doc.lastScan = status
+        }
     }
 
-    /// A package-only connection must not keep matching inventory against a
-    /// previously authenticated account when an alias changes ownership.
-    public func verified(_ security: RemoteLinuxClient.Security, device: UUID) async {
-        let scope = CLIHistoryScope.linux(security.peer)
-        try? await access(.remote(device)) { doc in
-            guard let current = doc.current, current.scope != scope else { throw Failure.stale }
-            doc.pending = nil
-            doc.activate(scope)
+    func finish(_ ticket: CLIHistoryTicket) async {
+        // Cancellation must retire the reservation too. Re-check its ID
+        // under the lock in case a new request has already superseded it.
+        await Task { try? await closeScan(ticket, status: .failed) }.value
+    }
+
+    func finishLegacy(_ ticket: CLIHistoryTicket) async throws {
+        _ = try await whenWritable { try await closeScan(ticket, status: .legacy) }
+    }
+
+    /// Read-only queries can continue without local storage. An explicitly
+    /// superseded response must never become a successful live inventory.
+    func whenWritable<T>(_ operation: () async throws -> T) async throws -> T? {
+        do { return try await operation() }
+        catch Failure.stale { throw Failure.stale }
+        catch is CancellationError { throw CancellationError() }
+        catch { return nil }
+    }
+
+    /// A package-only query or connection test can verify a peer but cannot
+    /// reserve an inventory scan. Order the two before either waits for SSH.
+    public func beginVerification(device: UUID, route: UUID? = nil) async -> Verification? {
+        let target = CLIHistoryTarget.remote(device, route: route)
+        return try? await access(target) { doc in
+            guard doc.current != nil || doc.pending != nil else { throw Failure.unavailable }
+            let id = CLIIdentityToken.random()
+            doc.verification = id
+            return Verification(target: target, id: id)
+        }
+    }
+
+    public func verified(_ security: RemoteLinuxClient.Security, check: Verification) async throws {
+        _ = try await whenWritable { try await verified(.linux(security.peer), check: check) }
+    }
+
+    func verified(_ scope: CLIHistoryScope, check: Verification) async throws {
+        try await access(check.target) { doc in
+            guard doc.verification == check.id else { throw Failure.stale }
+            doc.verification = nil
+            if doc.current?.scope != scope || doc.route != check.target.route { doc.pending = nil }
+            // An older, still connecting inventory may finish only for the
+            // same authenticated peer. A same-peer package check need not cancel it.
+            doc.pinnedScan = doc.pending
+            doc.authenticate(scope, for: check.target)
             doc.prune(at: .now)
         }
     }
@@ -131,12 +189,12 @@ public struct LocalIdentityStore: Sendable {
         try await access(target) { doc in doc = Document() }
     }
 
-    public func migrate(device: UUID, generation: UUID, verified: RemoteLinuxClient.Security) async throws {
-        try await migrate(device: device, generation: generation, peer: verified.peer)
+    public func migrate(device: UUID, route: UUID? = nil, generation: UUID, verified: RemoteLinuxClient.Security) async throws {
+        try await migrate(device: device, route: route, generation: generation, peer: verified.peer)
     }
 
-    func migrate(device: UUID, generation: UUID, peer: LinuxSSHIdentity) async throws {
-        let target = CLIHistoryTarget.remote(device)
+    func migrate(device: UUID, route: UUID? = nil, generation: UUID, peer: LinuxSSHIdentity) async throws {
+        let target = CLIHistoryTarget.remote(device, route: route)
         try await access(target) { doc in
             guard doc.migration(target) == generation, let old = doc.suspended.last, let current = doc.current,
                   current.scope == .linux(peer) else { throw Failure.stale }
@@ -150,6 +208,7 @@ public struct LocalIdentityStore: Sendable {
             doc.current?.closed = old.closed
             doc.current?.lastSuccess = old.lastSuccess
             doc.pending = nil
+            doc.verification = nil
             doc.lastScan = nil
         }
     }
@@ -157,13 +216,14 @@ public struct LocalIdentityStore: Sendable {
     private func file(_ target: CLIHistoryTarget) -> URL {
         switch target {
         case .local: directory.appending(path: "mac-\(getuid()).json")
-        case .remote(let id): directory.appending(path: "\(id.uuidString).json")
+        case .remote(let id, _): directory.appending(path: "\(id.uuidString).json")
         }
     }
 
-    private func access<T: Sendable>(_ target: CLIHistoryTarget, writing: Bool = true,
+    private func access<T: Sendable>(_ target: CLIHistoryTarget, writing: Bool = true, requiring folders: [String]? = nil,
                                      _ body: @escaping @Sendable (inout Document) throws -> T) async throws -> T {
         let cancelled = OSAllocatedUnfairLock(initialState: false)
+        let configured = CLIScanFolders.configuredFolders
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             let result = try await offCooperativePool {
@@ -206,6 +266,7 @@ public struct LocalIdentityStore: Sendable {
                 try output.close()
                 try cancelled.withLock {
                     guard !$0 else { throw CancellationError() }
+                    if let folders, folders != (configured ?? CLIScanFolders.folders) { throw Failure.stale }
                     guard rename(temporary.path, url.path) == 0 else { throw Failure.unavailable }
                 }
                 return result

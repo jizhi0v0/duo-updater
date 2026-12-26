@@ -50,13 +50,18 @@
     "ordered-atomic-commit",
     "reliable-72-hour-boundary",
     "reinstall-restart-and-retention",
+    "late-connection-cannot-revert-peer",
     "account-and-host-isolation",
     "private-reset-and-read-only-recovery",
     "mac-provider-history-and-withdrawal",
+    "same-entry-replacement-history",
+    "revoke-grant-before-publication",
+    "superseded-inventory-not-presented",
     "managed-history-on-legacy-and-failure",
     "history-during-refresh-and-reinstall",
     "verified-key-migration",
     "reset-cancel-confirm-and-forget",
+    "saved-route-requires-authentication",
     "preserve-read-only-history-on-host-removal",
     "folders-opens-local-history"
   ]

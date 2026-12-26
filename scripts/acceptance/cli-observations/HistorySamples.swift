@@ -71,6 +71,7 @@ public enum HistorySamples {
         var unchecked = absent
         unchecked.checkedEntries = []
         let incomplete = try await round(5, partial)
+        try require(incomplete.lastSuccess == time(2) && incomplete.lastScan == .partial)
         let skipped = try await round(6, unchecked)
         try require(incomplete.items.first?.missingSince == nil && skipped.items.first?.missingSince == nil)
         let start = try await round(7, absent)
@@ -79,7 +80,7 @@ public enum HistorySamples {
         try require(start.items.first?.missingSince == time(7) && early.items.first?.life == .missing
                     && budget.items.first?.life == .missing)
         let legacy = try await prepare(80)
-        await other.finish(legacy.ticket, legacy: true)
+        try await other.finishLegacy(legacy.ticket)
         let old = await store.history(for: target)
         try require(old.items.first?.life == .missing && old.lastScan == .legacy)
         let archived = try await round(81, absent)
@@ -119,11 +120,24 @@ public enum HistorySamples {
         let key = CLIIdentityToken.random()
         hit.entities[key] = .init(entries: [CLIIdentityToken.random(): .regular], identity: .signature(.fx, version: "1"))
         let ids = try await store.commit(initial, batch: hit)
+        guard let late = await store.beginVerification(device: device) else { throw Failure.unexpected(#line) }
         let other = try await store.prepare(store.begin(.remote(UUID())), scope: scope)
         try require(other.request.scopeSalt != initial.request.scopeSalt && other.request.objects.isEmpty)
         let changed = try await store.prepare(store.begin(target), scope: .linux(rotated))
         try require(changed.request.scopeSalt != initial.request.scopeSalt && changed.request.objects.isEmpty)
+        do {
+            try await store.verified(scope, check: late)
+            throw Failure.unexpected(#line)
+        } catch LocalIdentityStore.Failure.stale {}
         await store.finish(changed.ticket)
+        guard let older = await store.beginVerification(device: device),
+              let later = await store.beginVerification(device: device) else { throw Failure.unexpected(#line) }
+        try await store.verified(.linux(rotated), check: later)
+        do {
+            try await store.verified(scope, check: older)
+            throw Failure.unexpected(#line)
+        } catch LocalIdentityStore.Failure.stale {}
+        print("CASE late-connection-cannot-revert-peer")
         let paused = await store.history(for: target)
         guard let grant = paused.migration else { throw Failure.unexpected(#line) }
         try require(paused.pausedCount == 1 && paused.items.isEmpty)
@@ -209,6 +223,10 @@ public enum HistorySamples {
         try require(item?.hardLinks == 1 && item?.launchers == 1 && linked.items.count == 2)
         try require(before == [moved, copy, hard].map { LocalCLIFile($0.path) })
         try fm.removeItem(at: moved)
+        let broken = await scan(roots)
+        let remaining = broken.items.first { $0.id == id }
+        try require(broken.lastScan == .partial && remaining?.confirmed == true
+                    && remaining?.launchers == 0 && remaining?.entries == 1)
         try fm.removeItem(at: hard)
         let dangling = await scan(roots)
         try require(dangling.lastScan == .partial && dangling.items.allSatisfy { $0.missingSince == nil })
@@ -220,5 +238,53 @@ public enum HistorySamples {
         let withdrawn = await scan([])
         try require(withdrawn.items.isEmpty && withdrawn.pausedCount == 2)
         print("CASE mac-provider-history-and-withdrawal")
+
+        // Replace at one path twice. First use a new file, then an independent
+        // copy which was already observed at a different path.
+        try await store.reset(.local)
+        let installed = await scan(roots)
+        guard let originalID = installed.items.first?.id else { throw Failure.unexpected(#line) }
+        try fm.copyItem(at: copy, to: first)
+        try require(rename(first.path, copy.path) == 0)
+        _ = await scan(roots)
+        let reader = LocalIdentityStore(directory: store.directory)
+        let fresh = await reader.history(for: .local)
+        guard let replacement = fresh.items.first(where: { $0.confirmed }) else { throw Failure.unexpected(#line) }
+        try require(replacement.id != originalID && replacement.change == .replaced && replacement.product == .fx
+                    && fresh.items.first { $0.id == originalID }?.life == .missing)
+        try fm.copyItem(at: copy, to: moved)
+        let pair = await scan(roots)
+        guard let second = pair.items.first(where: { $0.confirmed && $0.id != replacement.id }) else {
+            throw Failure.unexpected(#line)
+        }
+        try require(second.change == nil)
+        try require(rename(moved.path, copy.path) == 0)
+        _ = await scan(roots)
+        let swapped = await reader.history(for: .local)
+        let winner = swapped.items.first { $0.confirmed }
+        try require(swapped.items.count == 3 && winner?.id == second.id && winner?.change == .replaced
+                    && swapped.items.first { $0.id == replacement.id }?.life == .missing)
+        print("CASE same-entry-replacement-history")
+
+        let selection = MacCLISelection(folders: roots, files: [scanner.conventionalPath.path])
+        let pending = try await CLIScanFolders.$configuredFolders.withValue(roots) {
+            try await store.prepare(store.begin(.local), scope: selection.scope)
+        }
+        guard let anchor = pending.request.priorRoot, !pending.request.objects.isEmpty else {
+            throw Failure.unexpected(#line)
+        }
+        var absent = CLIObservationBatch(root: anchor, complete: true)
+        absent.missing = Set(pending.request.objects)
+        absent.checkedEntries = Set(pending.request.entries)
+        do {
+            _ = try await CLIScanFolders.$configuredFolders.withValue([]) {
+                try await store.commit(pending, batch: absent)
+            }
+            throw Failure.unexpected(#line)
+        } catch LocalIdentityStore.Failure.stale { await store.finish(pending.ticket) }
+        let retained = await reader.history(for: .local)
+        try require(retained.lastScan == .failed && retained.lastSuccess == swapped.lastSuccess
+                    && retained.items.first { $0.id == second.id }?.life == .observed)
+        print("CASE revoke-grant-before-publication")
     }
 }

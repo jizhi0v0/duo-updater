@@ -83,8 +83,11 @@ struct CLIHistoryView: View {
         ), presenting: rotation) { generation in
             Button("Cancel", role: .cancel) {}
             Button("Move History") {
-                guard case .remote(let device) = target, let security else { return }
-                save { try await LocalIdentityStore.shared.migrate(device: device, generation: generation, verified: security) }
+                guard case .remote(let device, let route) = target, let security else { return }
+                save {
+                    try await LocalIdentityStore.shared.migrate(device: device, route: route, generation: generation,
+                                                                verified: security)
+                }
             }
         } message: { _ in
             let warning = String(localized: "Continue only if you verified a key rotation for the same host and account. Recent observations will be paused.")

@@ -11,6 +11,9 @@ final class RemoteLinuxWorkbenchModel {
         var port: UInt16?
         var backgroundEnabled: Bool?
         var system: String?
+        var historyRoute: UUID?
+
+        var historyTarget: CLIHistoryTarget { .remote(id, route: historyRoute) }
 
         var endpoint: String {
             guard let port else { return host }
@@ -289,11 +292,17 @@ final class RemoteLinuxWorkbenchModel {
         }
     }
 
-    func store(_ device: Device) throws {
+    func store(_ draft: Device) throws {
+        var device = draft
         guard !uninstalling.contains(device.id) else { throw RemoteLinuxError.removalTargetChanged }
         _ = try device.destination()
         let index = devices.firstIndex { $0.id == device.id }
         let reconnect = index.map { !devices[$0].sameConnection(as: device) } ?? true
+        if let index {
+            // A new route has no authenticated history yet, even on the next
+            // launch. Editing only the label or schedule keeps the old route.
+            device.historyRoute = reconnect ? UUID() : devices[index].historyRoute
+        }
         if reconnect, devices.contains(where: { $0.id != device.id && $0.sameConnection(as: device) }) {
             throw HostError.duplicate
         }
@@ -447,6 +456,7 @@ final class RemoteLinuxWorkbenchModel {
                 let client = RemoteLinuxClient(destination: try device.destination())
                 try await client.queryManaged(operations, manifest: manifest.get(), approval: approval, manualOnly: true,
                                               includeFingerprints: includeFingerprints, identityDeviceID: device.id,
+                                              identityRoute: device.historyRoute,
                                               verified: { @MainActor build, security, sources in
                     guard !Task.isCancelled else { return }
                     self.tasks[device.id]?.phase = .packages

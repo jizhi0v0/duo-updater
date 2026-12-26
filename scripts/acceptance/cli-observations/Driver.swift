@@ -7,6 +7,10 @@ private extension RemoteLinuxWorkbenchModel {
         await refreshInventory(device)
     }
 
+    func waitForSavedCheck(_ device: Device) async {
+        await tasks[device.id]?.task.value
+    }
+
     func accept(_ result: Result<LinuxPackageSnapshot, any Error>, source: LinuxPackageSource, round: Int) throws {
         if devices.isEmpty {
             devices = [.init(host: "example.invalid", identityPath: nil, backgroundEnabled: false)]
@@ -79,7 +83,17 @@ private enum ObservationAcceptance {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
-        defer { try? FileManager.default.removeItem(at: root) }
+        do {
+            try await exercise(in: root)
+        } catch {
+            try FileManager.default.removeItem(at: root)
+            throw error
+        }
+        try FileManager.default.removeItem(at: root)
+        try require(!FileManager.default.fileExists(atPath: root.path))
+    }
+
+    private static func exercise(in root: URL) async throws {
         try require(setenv("DUO_STATE_DIR", root.path, 1) == 0)
         let model = RemoteLinuxWorkbenchModel()
         try require(model.devices.isEmpty)
@@ -89,7 +103,9 @@ private enum ObservationAcceptance {
         try await ObservationCommand.verify(model.manifest.get())
         try await HistorySamples.verify(root: root, manifest: model.manifest.get())
         try display(model, samples: samples)
+        try await exerciseSupersession(model)
         try await exerciseHistory(model)
+        try await exerciseEditedHost(model, samples: samples)
         try await exerciseReadOnlyRemoval(model, samples: samples, root: root)
     }
 
@@ -130,6 +146,29 @@ private enum ObservationAcceptance {
                     && model.results[device.id]?.sources[source.id]?.snapshots[.list] == nil)
         try rendered(window, including: [unavailable], excluding: [hard, links, limit, "Graff"])
         print("CASE failed-refresh-clears-inventory")
+    }
+
+    private static func exerciseSupersession(_ model: RemoteLinuxWorkbenchModel) async throws {
+        let device = model.devices[0]
+        let target = device.historyTarget
+        let resets: [(HistoryReplay.State, HistoryReplay.Reset)] = [
+            (.found, .connecting(target)), (.found, .responding(target)), (.legacy, .responding(target))
+        ]
+        for (state, reset) in resets {
+            try await HistoryReplay.withHost(.found, manifest: model.manifest.get()) {
+                await model.checkHistory(device)
+            }
+            try require(model.visiblePackages.count == 1)
+            try await HistoryReplay.withHost(state, manifest: model.manifest.get(), reset: reset) {
+                await model.checkHistory(device)
+            }
+            let history = await LocalIdentityStore.shared.history(for: target)
+            try require(history.items.isEmpty && history.lastScan == nil && !history.readOnly)
+            let result = model.results[device.id]?.sources["fingerprints"]
+            try require(model.visiblePackages.isEmpty && result?.snapshots[.list] == nil
+                        && result?.errors[.list] != nil)
+        }
+        print("CASE superseded-inventory-not-presented")
     }
 
     private static func exerciseHistory(_ model: RemoteLinuxWorkbenchModel) async throws {
@@ -236,6 +275,51 @@ private enum ObservationAcceptance {
         try await expectUI([empty], press: String(localized: "Done"), untilGone: reset)
         try await expectUI([open], excluding: [reset])
         print("CASE folders-opens-local-history")
+    }
+
+    private static func exerciseEditedHost(_ model: RemoteLinuxWorkbenchModel, samples: ObservationSamples) async throws {
+        try require(model.devices.isEmpty)
+        try model.accept(.success(samples.complete), source: samples.source, round: 1)
+        var draft = model.devices[0]
+        try await HistoryReplay.withHost(.found, manifest: model.manifest.get()) {
+            await model.checkHistory(draft)
+        }
+        let store = LocalIdentityStore.shared
+        let before = await store.history(for: draft.historyTarget)
+        guard let id = before.items.first?.id else { throw Failure.state(#line) }
+        draft.name = "Fixture"
+        try model.store(draft)
+        try require(model.devices[0].historyTarget == draft.historyTarget && model.visiblePackages.count == 1)
+        draft.port = 2222
+        try await HistoryReplay.withHost(.offline, manifest: model.manifest.get()) {
+            try model.store(draft)
+            await model.waitForSavedCheck(draft)
+        }
+        let edited = model.devices[0]
+        try require(edited.historyTarget != draft.historyTarget && model.visiblePackages.isEmpty)
+        let reloaded = RemoteLinuxWorkbenchModel()
+        try require(reloaded.devices == [edited])
+        let hidden = await store.history(for: edited.historyTarget)
+        try require(hidden.items.isEmpty && hidden.lastSuccess == nil && hidden.pausedCount == 1)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 570, height: 490), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: RemoteHostForm(model: reloaded, device: edited))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        let open = String(localized: "CLI History…")
+        try await expectUI([open], press: open)
+        let empty = String(localized: "No observations yet")
+        try await expectUI([empty], excluding: ["Graff", String(id.uuidString.prefix(8))])
+        try await HistoryReplay.withHost(.found, manifest: model.manifest.get()) {
+            await model.checkHistory(edited)
+        }
+        try await expectUI(["Graff", String(id.uuidString.prefix(8))], excluding: [empty],
+                           press: String(localized: "Done"), untilGone: String(localized: "Reset History…"))
+        try await model.remove(edited)
+        try require(model.devices.isEmpty)
+        print("CASE saved-route-requires-authentication")
     }
 
     private static func exerciseReadOnlyRemoval(_ model: RemoteLinuxWorkbenchModel, samples: ObservationSamples,

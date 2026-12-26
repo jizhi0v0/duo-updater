@@ -21,7 +21,9 @@ public struct FxProvider: CLIToolProvider {
     func observe(scanner: FxScanner = FxScanner(), store: LocalIdentityStore = .shared) async -> [FxInstall] {
         let folders = CLIScanFolders.folders
         let selection = MacCLISelection(folders: folders, files: [scanner.conventionalPath.path] + userPaths)
-        guard let ticket = try? await store.begin(.local) else { return await scanner.scan(userPaths: userPaths) }
+        guard let ticket = try? await store.begin(.local, folders: folders) else {
+            return await scanner.scan(userPaths: userPaths)
+        }
         let context = try? await store.prepare(ticket, scope: selection.scope)
         let before = try? await offCooperativePool { try selection.snapshot() }
         let installs = await CLIScanFolders.$configuredFolders.withValue(folders) {

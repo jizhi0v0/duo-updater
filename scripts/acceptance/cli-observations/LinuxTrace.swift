@@ -52,7 +52,7 @@ public struct LinuxTrace: Decodable, Sendable {
     ) async throws -> ChildProcess.Outcome {
         let invalid = RemoteLinuxError.invalidResponse
         if let history = HistoryReplay.current ?? HistoryReplay.connection.withLock({ $0 }), executable == "/usr/bin/ssh" {
-            return try history.run(args, input: inputFile, output: onOutputChunk)
+            return try await history.run(args, input: inputFile, output: onOutputChunk)
         }
         guard let replay, executable == "/usr/bin/ssh", let command = args.last else { throw invalid }
         var data = Data()

@@ -5,7 +5,9 @@ import os
 /// still chooses its device, asks for a managed list and consumes the result.
 public struct HistoryReplay: Sendable {
     public enum State: Sendable { case found, missing, legacy, offline, rekeyed, removal }
+    public enum Reset: Sendable { case connecting(CLIHistoryTarget), responding(CLIHistoryTarget) }
     let state: State
+    let reset: Reset?
     let build: LinuxCLIManifest.Build
     let catalog: Data
     let release: String
@@ -16,20 +18,20 @@ public struct HistoryReplay: Sendable {
     private static let removals = OSAllocatedUnfairLock(initialState: 0)
     public static var removalCount: Int { removals.withLock { $0 } }
 
-    @MainActor public static func withHost(_ state: State, manifest: LinuxCLIManifest,
+    @MainActor public static func withHost(_ state: State, manifest: LinuxCLIManifest, reset: Reset? = nil,
                                            refresh: @MainActor () async throws -> Void) async throws {
         let index = try BundledFingerprintIndex.load(from: [manifest.directory])
         defer { try? index.input.close() }
         guard let build = manifest.builds.first(where: { $0.abi == "aarch64" }),
               let item = index.releases.values.first(where: { $0.name == "Graff" && $0.architecture == build.abi }),
               let catalog = try index.input.readToEnd() else { throw RemoteLinuxError.invalidFingerprintIndex }
-        let replay = Self(state: state, build: build, catalog: catalog, release: item.artifactID)
+        let replay = Self(state: state, reset: reset, build: build, catalog: catalog, release: item.artifactID)
         if state == .rekeyed || state == .removal { connection.withLock { $0 = replay } }
         defer { connection.withLock { $0 = nil } }
         try await $current.withValue(replay) { try await refresh() }
     }
 
-    func run(_ args: [String], input: FileHandle?, output: (@Sendable (Data) -> Void)?) throws -> ChildProcess.Outcome {
+    func run(_ args: [String], input: FileHandle?, output: (@Sendable (Data) -> Void)?) async throws -> ChildProcess.Outcome {
         let invalid = RemoteLinuxError.invalidResponse
         guard let command = args.last else { throw invalid }
         var data = Data()
@@ -43,6 +45,7 @@ public struct HistoryReplay: Sendable {
             let key = state == .rekeyed ? "second" : "first"
             let info = "debug1: Server host key: fixture SHA256:\(key)\ndebug1: Authenticating to fixture as 'test'\n"
             try Data(info.utf8).write(to: log, options: .withoutOverwriting)
+            if case .connecting(let target) = reset { try await LocalIdentityStore.shared.reset(target) }
             if state == .offline { status = 255 }
             data = Data("Linux aarch64\0Linux aarch64 64 2-183\0Test\0\(build.sha256)  -\n\0\0".utf8)
         } else if state == .removal {
@@ -58,6 +61,7 @@ public struct HistoryReplay: Sendable {
              "directory":{"version":1,"sources":[{"id":"fingerprints","group":"CLI","operations":{"list":[3]}}]}\(observed)}
             """.utf8)
         } else if state != .rekeyed, command.contains("list --source"), let bytes = try input?.readToEnd() {
+            if case .responding(let target) = reset { try await LocalIdentityStore.shared.reset(target) }
             if state == .legacy || state == .rekeyed {
                 guard command.contains("--schema 3"), bytes == catalog, let output else { throw invalid }
                 data = Data("""

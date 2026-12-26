@@ -3,7 +3,14 @@ import Foundation
 /// A saved observation is never an installed package or an update authorization.
 public enum CLIHistoryTarget: Sendable, Hashable {
     case local
-    case remote(UUID)
+    case remote(UUID, route: UUID? = nil)
+
+    // A saved connection edit hides the old history until SSH authenticates
+    // the destination. This value never identifies a host or grants migration.
+    var route: UUID? {
+        if case .remote(_, let route) = self { return route }
+        return nil
+    }
 }
 
 public struct CLIHistory: Sendable {
@@ -39,6 +46,7 @@ public struct CLIHistory: Sendable {
 struct CLIHistoryTicket: Sendable {
     let target: CLIHistoryTarget
     let scanID: String
+    var folders: [String]?
 }
 
 struct CLIHistoryScope: Codable, Equatable, Sendable {
@@ -102,6 +110,14 @@ struct CLIHistoryGeneration: Codable {
     struct Instance: Codable {
         var id = UUID()
         var entries: [String: LinuxObservation.LinkKind]
+        // A partial scan can confirm a file but miss a launcher. Display only
+        // what it saw. Preserve the last full set for the next absence check.
+        var partialEntries: [String: LinuxObservation.LinkKind]?
+        var targets: Set<String> {
+            var result = Set(entries.keys)
+            if let partialEntries { result.formUnion(partialEntries.keys) }
+            return result
+        }
         var identity: CLIIdentification?
         var previous: CLIProduct?
         var content: String?
@@ -113,6 +129,7 @@ struct CLIHistoryGeneration: Codable {
         var endedAt: Date?
 
         func item(from observation: String?) -> CLIHistory.Item {
+            let entries = partialEntries ?? self.entries
             let life: CLIHistory.Life = if archivedAt != nil { .archived }
                 else if endedAt != nil { .ended }
                 else if missingSince != nil { .missing }
@@ -147,10 +164,14 @@ struct CLIHistoryGeneration: Codable {
         for i in keys.indices {
             let key = keys[(start + i) % keys.count]
             guard let old = active[key] else { continue }
-            let extra = old.entries.keys.lazy.filter { !entries.contains($0) }.count
+            let tokens = old.targets
+            // Two individually bounded sets may not fit together. A new
+            // complete positive observation can reduce the set again.
+            if tokens.count > 4096 { continue }
+            let extra = tokens.lazy.filter { !entries.contains($0) }.count
             if objects.count == 4096 || entries.count + extra > 4096 { break }
             objects.append(key)
-            entries.formUnion(old.entries.keys)
+            entries.formUnion(tokens)
         }
         cursor = UInt(start + objects.count) % rotation
         let request = LinuxObservationRequest(scanID: ticket.scanID, scopeSalt: salt, priorRoot: root,
@@ -162,13 +183,16 @@ struct CLIHistoryGeneration: Codable {
                         at now: Date) -> [String: UUID] {
         let reliable = batch.complete && (root == nil || root == batch.root)
         if root == nil { root = batch.root }
-        lastSuccess = now
+        if reliable { lastSuccess = now }
         lastScanID = request.scanID
         let tracked = Set(request.objects)
         let targets = Set(request.entries)
         var prior: [String: Instance] = [:]
         for record in active.values where record.missingSince == nil {
-            for entry in record.entries.keys { prior[entry] = record }
+            for entry in (record.partialEntries ?? record.entries).keys {
+                if let newer = prior[entry], newer.lastSeen > record.lastSeen { continue }
+                prior[entry] = record
+            }
         }
         var ids: [String: UUID] = [:]
         for (token, observation) in batch.entities {
@@ -186,9 +210,20 @@ struct CLIHistoryGeneration: Codable {
                 old = nil
                 change = different ? .otherProduct : .rediscovered
             }
+            if let product, !observation.unavailable {
+                lastSuccess = now
+                // A known copy can replace another copy just as a new file can.
+                // Do not count an unchanged entry as another replacement.
+                if change == nil, let replaced = observation.entries.keys.sorted().lazy.compactMap({ prior[$0] })
+                    .first(where: { $0.id != old?.id }) {
+                    change = (replaced.identity?.product ?? replaced.previous) == product ? .replaced : .otherProduct
+                }
+            }
             if var current = old {
                 if observation.unavailable {
                     current.change = .unavailable
+                } else if let change {
+                    current.change = change
                 } else if current.content != observation.content || current.identity?.product != observation.identity?.product
                             || (current.content == nil && current.identity != observation.identity) {
                     current.change = .content
@@ -202,15 +237,13 @@ struct CLIHistoryGeneration: Codable {
                     current.lastSeen = now
                     current.scanID = request.scanID
                     if reliable { current.entries = observation.entries }
+                    current.partialEntries = reliable ? nil : observation.entries
                     current.previous = product ?? current.identity?.product ?? current.previous
                     current.identity = observation.identity
                 }
                 active[token] = current
                 ids[token] = current.id
-            } else if let product {
-                if change == nil, let replaced = observation.entries.keys.sorted().compactMap({ prior[$0] }).first {
-                    change = (replaced.identity?.product ?? replaced.previous) == product ? .replaced : .otherProduct
-                }
+            } else if let product, !observation.unavailable {
                 let record = Instance(entries: observation.entries, identity: observation.identity,
                                       previous: product, content: observation.content, change: change,
                                       lastSeen: now, scanID: request.scanID)
@@ -220,8 +253,8 @@ struct CLIHistoryGeneration: Codable {
         }
         if reliable {
             for key in batch.missing where tracked.contains(key) && batch.entities[key] == nil {
-                guard var record = active[key], targets.isSuperset(of: record.entries.keys),
-                      batch.checkedEntries.isSuperset(of: record.entries.keys) else { continue }
+                guard var record = active[key], targets.isSuperset(of: record.targets),
+                      batch.checkedEntries.isSuperset(of: record.targets) else { continue }
                 if let since = record.missingSince {
                     if now.timeIntervalSince(since) >= 72 * 3600 {
                         record.archivedAt = now

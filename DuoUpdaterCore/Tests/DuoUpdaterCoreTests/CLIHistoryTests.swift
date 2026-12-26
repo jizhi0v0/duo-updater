@@ -53,9 +53,9 @@ import Testing
         let delayed = try await context(74)
         await store.finish(delayed.ticket)
         let offline = await store.history(for: target)
-        #expect(offline.lastScan == .failed && offline.lastSuccess == date(73))
+        #expect(offline.lastScan == .failed && offline.lastSuccess == early.lastSuccess)
         let old = try await context(80)
-        await store.finish(old.ticket, legacy: true)
+        try await store.finishLegacy(old.ticket)
         let legacy = await store.history(for: target)
         #expect(legacy.items.first?.life == .missing && legacy.lastScan == .legacy)
         let archived = try await observe(absent(), at: 81)
@@ -123,6 +123,50 @@ import Testing
         #expect(claimed.items.filter { $0.life == .ended }.count == 1)
     }
 
+    @Test func movingAKnownCopyOverAnOccupiedEntryRecordsReplacement() async throws {
+        for product in [CLIProduct.fx, .ob] {
+            try await store.reset(target)
+            let copy = CLIIdentityToken.random()
+            let second = CLIIdentityToken.random()
+            var both = hit()
+            both.entities[copy] = .init(entries: [second: .regular], identity: .signature(product, version: "2"))
+            let separate = try await observe(both, at: 0)
+            let id = try #require(separate.items.first { $0.version == "2" }?.id)
+            var replaced = absent()
+            replaced.entities[copy] = .init(entries: [entry: .regular], identity: .signature(product, version: "2"))
+            let after = try await observe(replaced, at: 1)
+            let winner = try #require(after.items.first { $0.id == id })
+            #expect(winner.change == (product == .fx ? .replaced : .otherProduct))
+            #expect(winner.confirmed && after.items.first { $0.id != id }?.life == .missing)
+        }
+    }
+
+    @Test func partialCoverageReportsOnlySeenLinksButStillChecksOldEntries() async throws {
+        let launcher = CLIIdentityToken.random()
+        var linked = hit()
+        linked.entities[object]?.entries[launcher] = .symlink
+        let first = try await observe(linked, at: 0)
+        #expect(first.items.first?.launchers == 1)
+        var partial = hit()
+        partial.complete = false
+        let current = try await observe(partial, at: 1)
+        let positive = try #require(current.items.first)
+        #expect(positive.confirmed && positive.launchers == 0 && positive.entries == 1)
+        #expect(current.lastSuccess == date(1))
+        partial.entities[object]?.unavailable = true
+        let denied = try await observe(partial, at: 2)
+        #expect(denied.lastSuccess == date(1) && denied.items.first?.confirmed == false)
+        let targeted = try await context(3)
+        #expect(Set(targeted.request.entries) == [launcher, entry])
+        try await store.commit(targeted, batch: absent(), now: date(3))
+        let unconfirmed = await store.history(for: target)
+        #expect(unconfirmed.items.first?.missingSince == nil)
+        var checked = absent()
+        checked.checkedEntries.insert(launcher)
+        let missing = try await observe(checked, at: 4)
+        #expect(missing.items.first?.missingSince == date(4))
+    }
+
     @Test func orderedTicketsAcrossClientsCancellationAndReset() async throws {
         let original = try await observe(hit(), at: 0)
         let old = try await context(1)
@@ -179,6 +223,88 @@ import Testing
         #expect(expired.items.isEmpty && expired.lastScan == .failed)
     }
 
+    @Test func grantIsCheckedAgainAtPublication() async throws {
+        let roots = [directory.path]
+        let selection = MacCLISelection(folders: roots, files: [])
+        let pending = try await CLIScanFolders.$configuredFolders.withValue(roots) {
+            let initial = try await store.prepare(store.begin(.local), scope: selection.scope)
+            try await store.commit(initial, batch: hit())
+            return try await store.prepare(store.begin(.local), scope: selection.scope)
+        }
+        await CLIScanFolders.$configuredFolders.withValue([]) {
+            await #expect(throws: LocalIdentityStore.Failure.stale) {
+                try await store.commit(pending, batch: absent())
+            }
+        }
+        await store.finish(pending.ticket)
+        let retained = await store.history(for: .local)
+        #expect(retained.lastScan == .failed && retained.items.first?.life == .observed)
+    }
+
+    @Test func peerChecksCannotRevertANewerReservationOrReviveAReset() async throws {
+        let other = LocalIdentityStore(directory: directory)
+        let changed = CLIHistoryScope.linux(.init(hostKey: "rotated", account: peer.account))
+        let original = CLIHistoryScope.linux(peer)
+        let initial = try await store.prepare(store.begin(target), scope: original)
+        try await store.commit(initial, batch: hit())
+        let late = try #require(await other.beginVerification(device: device))
+        let fresh = try await store.prepare(store.begin(target), scope: changed)
+        await #expect(throws: LocalIdentityStore.Failure.stale) {
+            try await other.verified(original, check: late)
+        }
+        try await store.commit(fresh, batch: hit(version: "2"))
+        let older = try #require(await other.beginVerification(device: device))
+        let recent = try #require(await store.beginVerification(device: device))
+        try await store.verified(changed, check: recent)
+        await #expect(throws: LocalIdentityStore.Failure.stale) {
+            try await other.verified(original, check: older)
+        }
+        let retained = await store.history(for: target)
+        #expect(retained.items.first?.version == "2" && retained.items.first?.confirmed == true)
+        let delayed = try await store.begin(target)
+        let same = try #require(await other.beginVerification(device: device))
+        try await other.verified(changed, check: same)
+        await #expect(throws: LocalIdentityStore.Failure.stale) {
+            try await store.prepare(delayed, scope: original)
+        }
+        let ready = try await store.prepare(delayed, scope: changed)
+        let rotated = try #require(await other.beginVerification(device: device))
+        try await other.verified(original, check: rotated)
+        await #expect(throws: LocalIdentityStore.Failure.stale) {
+            try await store.finishLegacy(ready.ticket)
+        }
+        await #expect(throws: LocalIdentityStore.Failure.stale) {
+            try await store.commit(ready, batch: hit())
+        }
+        let stale = try #require(await other.beginVerification(device: device))
+        try await store.reset(target)
+        await #expect(throws: LocalIdentityStore.Failure.stale) {
+            try await other.verified(changed, check: stale)
+        }
+    }
+
+    @Test func connectionEditHidesOldRowsUntilAuthenticated() async throws {
+        let scope = CLIHistoryScope.linux(peer)
+        let initial = try await store.prepare(store.begin(target), scope: scope)
+        let ids = try await store.commit(initial, batch: hit())
+        let route = UUID()
+        let edited = CLIHistoryTarget.remote(device, route: route)
+        let failed = try await store.begin(edited)
+        await store.finish(failed)
+        let hidden = await LocalIdentityStore(directory: directory).history(for: edited)
+        #expect(hidden.items.isEmpty && hidden.lastSuccess == nil && hidden.pausedCount == 1)
+        let matching = try #require(await store.beginVerification(device: device, route: route))
+        try await store.verified(scope, check: matching)
+        let recovered = await store.history(for: edited)
+        #expect(recovered.items.first?.id == ids[object] && recovered.items.first?.confirmed == false)
+        let previous = await store.history(for: target)
+        #expect(previous.items.isEmpty && previous.migration == nil)
+        let login = try #require(await store.beginVerification(device: device, route: route))
+        try await store.verified(.linux(.init(hostKey: peer.hostKey, account: "different")), check: login)
+        let isolated = await store.history(for: edited)
+        #expect(isolated.items.isEmpty && isolated.pausedCount == 1 && isolated.migration == nil)
+    }
+
     @Test func concurrentReservationsHaveOneCommitPoint() async throws {
         let first = try await observe(hit(), at: 0)
         let client = store
@@ -228,7 +354,7 @@ import Testing
         let restored = try await context(3, peer: rotated)
         #expect(restored.request.scopeSalt == current.request.scopeSalt)
         let account = try await context(4, peer: other)
-        await store.finish(account.ticket, legacy: true)
+        try await store.finishLegacy(account.ticket)
         let hidden = await store.history(for: target)
         #expect(hidden.migration == nil && hidden.items.isEmpty && hidden.pausedCount == 2)
     }

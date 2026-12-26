@@ -335,20 +335,24 @@ public struct RemoteLinuxClient: Sendable {
     /// Reserve the scan before the first suspension on SSH. Neither aliases
     /// nor a value supplied by the remote executable identify a saved host.
     private func withObservationSession(
-        _ manifest: LinuxCLIManifest, includePaths: Bool, inventory: Bool, device: UUID?,
+        _ manifest: LinuxCLIManifest, includePaths: Bool, inventory: Bool, device: UUID?, route: UUID? = nil,
         _ body: (SSHSession, CLIHistoryContext?) async throws -> Void
     ) async throws {
         let store = LocalIdentityStore.shared
         var ticket: CLIHistoryTicket?
-        if inventory, let device { ticket = try? await store.begin(.remote(device)) }
+        var check: LocalIdentityStore.Verification?
+        if let device {
+            if inventory { ticket = try? await store.begin(.remote(device, route: route)) }
+            else { check = await store.beginVerification(device: device, route: route) }
+        }
         do {
             try await withSession(manifest, includePaths: includePaths) { session in
                 let context: CLIHistoryContext?
                 if let ticket {
-                    context = try? await store.prepare(ticket, scope: .linux(session.peer))
+                    context = try await store.whenWritable { try await store.prepare(ticket, scope: .linux(session.peer)) }
                 } else {
                     context = nil
-                    if !inventory, let device { await store.verified(session.security, device: device) }
+                    if let check { try await store.verified(session.security, check: check) }
                 }
                 try await body(session, context)
             }
@@ -364,12 +368,13 @@ public struct RemoteLinuxClient: Sendable {
     public func queryManaged(
         _ operations: [LinuxPackageOperation], manifest: LinuxCLIManifest, approval: LinuxCLISyncRequest?,
         manualOnly: Bool = false, includeFingerprints: Bool = false, identityDeviceID: UUID? = nil,
+        identityRoute: UUID? = nil,
         verified: @escaping @Sendable (LinuxCLIManifest.Build, Security, [LinuxPackageSource]) async -> Void,
         receive: @escaping @Sendable (String, LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>) async -> Void
     ) async throws {
         let list = operations.contains(.list)
         try await withObservationSession(manifest, includePaths: list, inventory: includeFingerprints && list,
-                                         device: identityDeviceID) { session, context in
+                                         device: identityDeviceID, route: identityRoute) { session, context in
             let build: LinuxCLIManifest.Build
             let identity: Negotiation
             if let approval {
@@ -381,7 +386,7 @@ public struct RemoteLinuxClient: Sendable {
             let sources = identity.capabilities?.sources ?? [.legacy]
             let queries = LinuxSourceQuery.plan(sources, operations: operations, includeFingerprints: includeFingerprints)
             if let context, !queries.contains(where: { $0.source.isFingerprintSource }) {
-                await LocalIdentityStore.shared.finish(context.ticket, legacy: true)
+                try await LocalIdentityStore.shared.finishLegacy(context.ticket)
             }
             await verified(build, session.security, sources)
             let paths = try session.preflight().paths
@@ -399,10 +404,10 @@ public struct RemoteLinuxClient: Sendable {
                         try Task.checkCancellation()
                         let store = LocalIdentityStore.shared
                         if snapshot.schema == 3 {
-                            await store.finish(context.ticket, legacy: true)
+                            try await store.finishLegacy(context.ticket)
                         } else {
                             let batch = try CLIObservationBatch(snapshot: snapshot, context: context)
-                            _ = try? await store.commit(context, batch: batch)
+                            _ = try await store.whenWritable { try await store.commit(context, batch: batch) }
                         }
                     }
                     if query.operation == .list && query.source.id == "apt" { snapshot.aptPaths = paths }

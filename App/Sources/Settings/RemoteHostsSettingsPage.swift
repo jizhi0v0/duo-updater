@@ -189,7 +189,7 @@ struct RemoteHostForm: View {
             cliPanel
             if let original = savedRoute {
                 Divider()
-                CLIHistoryButton(target: .remote(original.id), title: original.title, security: record?.security)
+                CLIHistoryButton(target: original.historyTarget, title: original.title, security: record?.security)
                 DisclosureGroup("Diagnostics", isExpanded: $diagnostics) {
                     RemoteHostConnection(model: model, device: original)
                         .frame(height: 202).padding(.top, 8)
@@ -493,6 +493,11 @@ struct RemoteHostForm: View {
             do {
                 let draft = try device()
                 let client = RemoteLinuxClient(destination: try draft.destination())
+                var check: LocalIdentityStore.Verification?
+                if let target {
+                    check = await LocalIdentityStore.shared.beginVerification(device: target.id, route: target.historyRoute)
+                    try Task.checkCancellation()
+                }
                 let status: RemoteLinuxClient.CLIStatus
                 var security: RemoteLinuxClient.Security?
                 do {
@@ -517,8 +522,8 @@ struct RemoteHostForm: View {
                 guard !Task.isCancelled else { return }
                 let result = RemoteCLIRecord(status: status, security: security)
                 if let target {
-                    if let security, model.devices.contains(target) {
-                        await LocalIdentityStore.shared.verified(security, device: target.id)
+                    if let security, let check, model.devices.contains(target) {
+                        try await LocalIdentityStore.shared.verified(security, check: check)
                     }
                     guard !Task.isCancelled else { return }
                     model.record(result, for: target)

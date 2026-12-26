@@ -36,7 +36,8 @@ def observe(number, **tracked):
     request = dict(scopeSalt="a" * 64, scanID=f"{number:064x}", entries=[], objects=[])
     request.update(tracked)
     wire = run(f"scan-{number}", *flags(4), data=json.dumps(request).encode() + b"\n" + catalog)
-    if any(private in wire for private in ("private-", "/fixture", request["scopeSalt"], digest(public), digest(unknown))):
+    if any(private in wire for private in ("private-", "/fixture", request["scopeSalt"], digest(public),
+                                           digest(unknown), digest(binary), "d" * 64, "e" * 64)):
         raise RuntimeError("Private scan data escaped")
     return wire
 
@@ -103,6 +104,43 @@ unanchored = observe(7, objects=tracked["objects"], entries=tracked["entries"])
 fresh.unlink()
 root.rmdir()
 previous.rename(root)
+
+
+def binding(file, content, salt, start):
+    # Chosen names, product and raw digest never enter the SSH payload.
+    entry = digest(b"duo-cli-v1\0userBin\0" + b"a" * 64 + b"\0" + os.fsencode(file.name))
+    selected = observe(start, entries=[entry], bindings=dict(selection=dict(token=entry, salt=salt), objects=[]))
+    first, row = map(json.loads, selected.splitlines())
+    obj = row["objectToken"]
+    expected = digest(b"duo-bound-v1\0" + salt.encode() + b"\0" + digest(content).encode())
+    if row["entryToken"] != entry or row["contentToken"] != expected:
+        raise RuntimeError("Incorrect selection proof")
+    request = dict(entries=[entry], objects=[obj], priorRoot=first["coverage"]["rootToken"],
+                   bindings=dict(objects=[dict(token=obj, salt=salt)]))
+    name = root / "private-new"
+    file.rename(name)
+    shutil.copy2(name, file)
+    alias = root / "private-alias"
+    alias.symlink_to(name.name)
+    renamed = observe(start + 1, **request)
+    file.unlink()
+    alias.unlink()
+    name.chmod(0o700)
+    with name.open("ab") as stream:
+        stream.write(b"#edit\n")
+    changed = observe(start + 2, **request)
+    shutil.copy2(name, file)
+    file.replace(name)
+    replaced = observe(start + 3, **request)
+    name.unlink()
+    return dict(selected=selected, renamed=renamed, changed=changed, replaced=replaced)
+
+
+script = binding(other, unknown, "d" * 64, 20)
+# Exercise the self-built ELF as an unknown file without executing this copy.
+other.write_bytes(binary)
+other.chmod(0o500)
+compiled = binding(other, binary, "e" * 64, 30)
 print(json.dumps(dict(digest=digest(binary), capabilities=capabilities, legacy=legacy, initial=initial, partial=partial,
                       links=links, copies=copies, replaced=replaced, denied=denied, missing=missing, homeChecks=home_checks,
-                      changedRoot=changed_root, unanchored=unanchored)))
+                      changedRoot=changed_root, unanchored=unanchored, script=script, compiled=compiled)))

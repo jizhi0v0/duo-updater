@@ -13,6 +13,8 @@ public struct LinuxTrace: Decodable, Sendable {
     let replaced: String
     let denied: String
     let missing: String
+    let script: BindingTrace
+    let compiled: BindingTrace
     let changedRoot: String
     let unanchored: String
     let homeChecks: [String]
@@ -73,6 +75,7 @@ public struct LinuxTrace: Decodable, Sendable {
             if replay.legacy {
                 var handshake = try JSONSerialization.jsonObject(with: data) as! [String: Any]
                 handshake.removeValue(forKey: "fingerprintObservations")
+                handshake.removeValue(forKey: "fingerprintBindings")
                 data = try JSONSerialization.data(withJSONObject: handshake)
             } else if replay.scenario == .systemChecks {
                 // The offline Debian images advertise APT. Add a second schema 2 backend.
@@ -133,7 +136,9 @@ public struct LinuxTrace: Decodable, Sendable {
             guard let build = manifest.builds.first(where: { $0.abi == abi }),
                   build.sha256 == trace.digest, capabilities.build == build.build,
                   capabilities.version == build.version, capabilities.channel == build.channel,
-                  capabilities.supportsObservations else { throw invalid }
+                  capabilities.supportsObservations, capabilities.supportsBindings else { throw invalid }
+            try trace.script.check("d", start: 20, index: index, cli: build.identity)
+            try trace.compiled.check("e", start: 30, index: index, cli: build.identity)
             let client = RemoteLinuxClient(destination: try .init(host: "fixture.invalid"))
             for legacy in [true, false] {
                 let replay = Replay(trace: trace, catalog: catalog, scenario: legacy ? .legacy : .initial)
@@ -168,7 +173,7 @@ public struct LinuxTrace: Decodable, Sendable {
                     else { throw invalid }
                 }
             }
-            let scans = ["capabilities", "legacy"] + [1, 2, 3, 4, 5, 6, 7, 11, 12].map { "scan-\($0)" }
+            let scans = ["capabilities", "legacy"] + ([1, 2, 3, 4, 5, 6, 7, 11, 12] + Array(20...23) + Array(30...33)).map { "scan-\($0)" }
             guard Set(scans).isSubset(of: trace.homeChecks) else { throw invalid }
 
             var target = LinuxObservationRequest(scopeSalt: String(repeating: "a", count: 64))
@@ -222,5 +227,49 @@ public struct LinuxTrace: Decodable, Sendable {
         print("CASE replaced-root-positive-only")
         print("CASE package-checks-without-inventory")
         print("CASE temporary-home-unchanged")
+        print("CASE packaged-script-and-elf-associations")
+    }
+}
+
+/// Recheck unmodified selection and subsequent challenges from both
+/// packaged probes. The driver must not expose binding replies as raw JSON.
+struct BindingTrace: Decodable, Sendable {
+    let selected: String
+    let renamed: String
+    let changed: String
+    let replaced: String
+
+    func check(_ marker: String, start: Int, index: BundledFingerprintIndex, cli: LinuxCLIIdentity) throws {
+        let invalid = RemoteLinuxError.invalidResponse
+        let salt = String(repeating: marker, count: 64)
+        let scope = String(repeating: "a", count: 64)
+        var request = try LinuxObservationRequest(scopeSalt: scope).selecting("private-unknown", salt: salt)
+        func read(_ wire: String, _ number: Int) throws -> LinuxObservations {
+            request.scanID = String(format: "%064x", number)
+            let result = try LinuxObservations.snapshot(Data(wire.utf8), request: request, index: index, cli: cli,
+                peer: .init(hostKey: "fixture", account: "test"), capture: true)
+            guard let observations = result.observations, result.packages.isEmpty, result.identifications.isEmpty,
+                  result.wireOutput == nil, observations.coverage.state == .complete else { throw invalid }
+            return observations
+        }
+        let first = try read(selected, start + 0)
+        guard first.rows.count == 1, let row = first.rows.first, let object = row.objectToken,
+              let proof = row.contentToken, row.entryToken == request.entries.first else { throw invalid }
+        request.priorRoot = first.coverage.rootToken
+        request.objects = [object]
+        request.bindings = .init(objects: [.init(token: object, salt: salt)])
+        let moved = try read(renamed, start + 1)
+        let same = moved.rows.filter { $0.objectToken == object }
+        guard same.count == 2, same.allSatisfy({ $0.contentToken == proof }),
+              same.contains(where: { $0.linkKind == .symlink }),
+              same.contains(where: { $0.entryToken == request.entryToken("private-new") }),
+              let copy = moved.rows.first(where: { $0.entryToken == row.entryToken }),
+              copy.objectToken != nil, copy.objectToken != object, copy.contentToken == nil else { throw invalid }
+        let edited = try read(changed, start + 2)
+        guard let new = edited.rows.first(where: { $0.objectToken == object })?.contentToken, new != proof
+        else { throw invalid }
+        let replacement = try read(replaced, start + 3)
+        guard replacement.rows.count == 2, replacement.rows.allSatisfy({ $0.observation == .missing }),
+              replacement.rows.contains(where: { $0.objectToken == object }) else { throw invalid }
     }
 }

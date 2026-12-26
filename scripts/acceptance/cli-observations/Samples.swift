@@ -32,11 +32,12 @@ public struct ObservationSamples: Sendable {
             try require(bytes.starts(with: [127, 69, 76, 70, width, 1, 1]) && bytes[18] == machine && bytes[19] == 0)
             try require(SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() == build.sha256)
             func contains(_ value: String) -> Bool { bytes.range(of: Data(value.utf8)) != nil }
-            try require(build.version.compare("0.7.0", options: .numeric) != .orderedAscending
+            try require(build.version.compare("0.8.0", options: .numeric) != .orderedAscending
                         && contains(build.build) && contains(build.version) && contains("capabilities"))
             let supported = ["aarch64", "x86_64"].contains(build.abi)
             try require(contains("duo-cli-v1") == supported && contains("duo-artifact-v1") == supported)
-            if supported { try require(contains("fingerprintObservations") && build.channel == "ci") }
+            if supported { try require(contains("fingerprintObservations") && contains("fingerprintBindings")
+                                       && build.channel == "ci") }
         }
         print("CASE verify-embedded-elf-builds")
     }

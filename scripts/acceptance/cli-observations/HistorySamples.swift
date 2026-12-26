@@ -235,6 +235,13 @@ public enum HistorySamples {
         try require(gone.items.first { $0.id == id }?.life == .missing)
         let bytes = try Data(contentsOf: copy)
         try require(bytes == file.standardOutput)
+        do {
+            try await CLIScanFolders.$configuredFolders.withValue(roots) {
+                try await store.associate(CLIFileSelection(copy), with: .codex, scanner: scanner)
+            }
+            throw Failure.unexpected(#line)
+        } catch CLIAssociationError.alreadyIdentified {}
+        try require(await store.history(for: .local).associationCount == 0)
         let withdrawn = await scan([])
         try require(withdrawn.items.isEmpty && withdrawn.pausedCount == 2)
         print("CASE mac-provider-history-and-withdrawal")

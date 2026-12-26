@@ -5,7 +5,7 @@ import os
 /// still chooses its device, asks for a managed list and consumes the result.
 public struct HistoryReplay: Sendable {
     public enum State: Sendable, Equatable {
-        case found, missing, legacy, offline, rekeyed, removal
+        case found, missing, legacy, offline, rekeyed, removal, choose, bound, edited
         case inventory(Inventory)
     }
     public enum Inventory: Sendable {
@@ -34,7 +34,7 @@ public struct HistoryReplay: Sendable {
                   .min(by: { $0.sha256 < $1.sha256 }),
               let catalog = try index.input.readToEnd() else { throw RemoteLinuxError.invalidFingerprintIndex }
         let replay = Self(state: state, reset: reset, build: build, catalog: catalog, release: item.artifactID)
-        if state == .rekeyed || state == .removal { connection.withLock { $0 = replay } }
+        if state == .rekeyed || state == .removal || state == .choose { connection.withLock { $0 = replay } }
         defer { connection.withLock { $0 = nil } }
         try await $current.withValue(replay) { try await refresh() }
     }
@@ -62,7 +62,7 @@ public struct HistoryReplay: Sendable {
             guard input == nil, command == "/bin/sh -c '\(removal)'" else { throw invalid }
             Self.removals.withLock { $0 += 1 }
         } else if command.contains("capabilities --json") {
-            let observed = state == .legacy || state == .rekeyed ? "" : #","fingerprintObservations":[4]"#
+            let observed = state == .legacy || state == .rekeyed ? "" : #","fingerprintObservations":[4],"fingerprintBindings":[1]"#
             data = Data("""
             {"platform":"linux","handshakeVersion":1,"backend":"fingerprints","version":"\(build.version)",
              "build":"\(build.build)","channel":"\(build.channel)","operations":{},"fingerprintIndexStdin":true,
@@ -99,11 +99,38 @@ public struct HistoryReplay: Sendable {
                     rows = try inventory(step, request: request, salt: salt, root: root, object: object)
                     if step == .moved || step == .addedLauncher || step == .partial { reasons = ["unavailable"] }
                 }
+                if [.choose, .bound, .edited].contains(state) {
+                    let name = "private-command"
+                    let selected = LinuxObservationRequest(scopeSalt: salt).entryToken(name)
+                    let instance = CLIIdentityToken.digest("unknown\0" + salt)
+                    guard !args.contains(where: { $0.contains(name) }),
+                          !String(decoding: bytes[..<separator], as: UTF8.self).contains(name),
+                          let bindings = request["bindings"] as? [String: Any],
+                          let objects = bindings["objects"] as? [[String: String]],
+                          let tracked = request["objects"] as? [String],
+                          let entries = request["entries"] as? [String] else { throw invalid }
+                    let challenge: [String: String]
+                    if state == .choose {
+                        guard let selection = bindings["selection"] as? [String: String],
+                              selection["token"] == selected, entries == [selected], tracked.isEmpty, objects.isEmpty
+                        else { throw invalid }
+                        challenge = selection
+                    } else {
+                        guard bindings["selection"] == nil, objects.count == 1, objects[0]["token"] == instance,
+                              Set(tracked) == [object, instance], Set(entries) == [entry, selected] else { throw invalid }
+                        challenge = objects[0]
+                    }
+                    guard let key = challenge["salt"], LinuxCLIManifest.isSHA256(key), key != salt else { throw invalid }
+                    let contents = CLIIdentityToken.digest(state == .edited ? "script-2" : "script-1")
+                    rows.append(["objectToken": instance, "entryToken": selected, "linkKind": "regular",
+                                 "observation": "changed",
+                                 "contentToken": CLIIdentityToken.digest("duo-bound-v1\0\(key)\0\(contents)")])
+                }
                 let header: [String: Any] = ["schemaVersion": 4, "platform": "linux", "source": "fingerprints",
                     "command": "list", "catalogDigest": BundledFingerprintIndex.digest, "catalogRevision": 4,
                     "coverage": ["state": reasons.isEmpty ? "complete" : "partial", "scope": "userBin",
                                  "rootToken": root, "reasons": reasons],
-                    "rowCount": rows.count, "unmatched": 0, "scanID": scanID]
+                    "rowCount": rows.count, "unmatched": rows.contains { $0["contentToken"] != nil } ? 1 : 0, "scanID": scanID]
                 data = try JSONSerialization.data(withJSONObject: header) + Data([10])
                 for row in rows { data += try JSONSerialization.data(withJSONObject: row) + Data([10]) }
             }

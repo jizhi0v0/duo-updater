@@ -13,6 +13,24 @@ ROOT = Path(__file__).resolve().parents[1]
 DECL = re.compile(
     rb'\(func_decl .*?range=\[<stdin>:(\d+):(\d+) - line:(\d+):(\d+)\] [^"]*"([^("]+)\('
 )
+ATTR = re.compile(rb"\(\w+_attr range=\[<stdin>:(\d+):(\d+)")
+
+
+def declaration_column(nodes, index, line, column):
+    # Swift lists modifiers as direct children, sometimes in reverse order.
+    indent = len(nodes[index]) - len(nodes[index].lstrip())
+    for i in range(index + 1, len(nodes)):
+        child = nodes[i].lstrip()
+        depth = len(nodes[i]) - len(child)
+        if depth <= indent:
+            break
+        if depth == indent + 2:
+            attr = ATTR.match(child)
+            if not attr:
+                break
+            if int(attr[1]) == line:
+                column = min(column, int(attr[2]))
+    return column
 
 
 def read_source(path, rev):
@@ -39,7 +57,8 @@ def extract(source, names):
     lines = source.split(b"\n")
     found = {name: 0 for name in names}
     snippets = []
-    for node in parsed.stdout.splitlines():
+    nodes = parsed.stdout.splitlines()
+    for index, node in enumerate(nodes):
         node = node.lstrip()
         if not node.startswith(b"(func_decl "):
             continue
@@ -56,8 +75,10 @@ def extract(source, names):
             raise ValueError(f"{name}: unsupported function range or missing body. Read the file.")
         body = lines[start - 1:end]
         body[-1] = body[-1][:last]
-        # Keep ordinary declaration modifiers. On a line shared with another
-        # statement or scope, start at the compiler's declaration offset.
+        column = declaration_column(nodes, index, start, column)
+        # Built-in attributes such as @available can start at the name in dump-parse.
+        if column > 1 and body[0][column - 2:column - 1] == b"@":
+            column -= 1
         if re.search(rb"[;{}]", body[0][:column - 1]):
             body[0] = body[0][column - 1:]
         snippets.append((f"// {name} L{start}-{end}", b"\n".join(body) + b"\n"))

@@ -71,6 +71,24 @@ class SwiftContextTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, expected)
 
+    def test_shared_line_modifiers_and_exact_byte_limit(self):
+        methods = [
+            "private static func show() {}",
+            "private func show(_ i: Int) {}",
+            "@MainActor private func show(_ s: String) {}",
+            '@available(*, deprecated, message: "花; }") @MainActor private func show(_ b: Bool) {}',
+        ]
+        source = "class Model { " + "; ".join(methods) + "; private func other() {} }"
+        self.file.write_text(source, encoding="utf-8")
+        expected = "".join(f"// show L1-1\n{method}\n" for method in methods).encode()
+        result = self.cli("--max-bytes", str(len(expected)))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, expected)
+        short = self.cli("--max-bytes", str(len(expected) - 1))
+        self.assertNotEqual(short.returncode, 0)
+        self.assertEqual(short.stdout, b"")
+        self.assertIn(f"--max-bytes {len(expected)}".encode(), short.stderr)
+
     def test_type_methods_retain_their_modifiers(self):
         source = """class Model {
     private static func show(_ number: Int) {}

@@ -98,16 +98,18 @@ def historical_layout(published):
 def unchanged_legacy_titles(index, version, english, localized, path):
     # A release containing only shared headings can fit both grammars.
     # Preserve free-form titles only for an already published pair of headings.
-    titles = re.compile(r"^### (.+)$", re.M)
-    original = titles.findall(english)
+    def titles(body):
+        return [line[4:].strip() for line in body.splitlines() if line.startswith("### ")]
+
+    original = titles(english)
     if not original or not set(original).issubset(LEGACY):
         return False
     translation = index.with_name(path.name)
     if not translation.exists():
         return False
     _, history = published_sections(translation)
-    previous = titles.findall(history.get(version, ""))
-    return previous != original and previous == titles.findall(localized)
+    previous = titles(history.get(version, ""))
+    return previous != original and previous == titles(localized)
 
 
 def require_source_versions(english, dates):

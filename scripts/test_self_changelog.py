@@ -79,7 +79,7 @@ class PublishedHistory(unittest.TestCase):
             published = root / "changelog/published"
             published.mkdir(parents=True)
             for locale, path, removal, security in (
-                ("en", "CHANGELOG.md", "Removed", "Security"),
+                ("en", "CHANGELOG.md", "Removed", "Security  "),
                 ("de", "changelog/de.md", "Entfallen", "Schutz"),
             ):
                 body = f"### {security}\n- A."

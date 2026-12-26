@@ -802,7 +802,7 @@ func checkRows(_ language: Language, store: Bool) {
                         let build = updated.app.buildVersion
                         switch scenario {
                         case .running:
-                            let warning = String(localized: "Restored. \(updated.app.name) may update itself again. Check its automatic update setting.")
+                            let warning = String(localized: "Restored. To keep this version, turn off automatic updates in \(updated.app.name) under Update and Feedback.")
                             return build == "1000207" && error == nil && row.installNote(for: updated) == warning
                                 && notifications.isEmpty
                         case .weType:

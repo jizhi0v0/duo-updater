@@ -10130,7 +10130,7 @@ final class AppListModel {
                     localized: "Restored, but \(updated.app.name) updates through the App Store — it will offer this update again, and re-install it on its own if automatic app updates are on.")
             } else if case .restored = outcome.userData, updated.app.bundleID == AppScanner.doubaoImeBundleID {
                 installNotes[id] = String(
-                    localized: "Restored. \(updated.app.name) may update itself again. Check its automatic update setting.")
+                    localized: "Restored. To keep this version, turn off automatic updates in \(updated.app.name) under Update and Feedback.")
             }
             Log.install.info("rollback done: \(updated.app.name, privacy: .public) → \(restored ?? "?", privacy: .public)")
             if needsRestart.contains(updated.id) {

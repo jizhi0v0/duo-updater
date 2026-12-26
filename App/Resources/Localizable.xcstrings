@@ -83171,67 +83171,67 @@
         }
       }
     },
-    "Restored. %@ may update itself again. Check its automatic update setting.": {
+    "Restored. To keep this version, turn off automatic updates in %@ under Update and Feedback.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wiederhergestellt. %@ kann sich erneut selbst aktualisieren. Prüfe die Einstellung für automatische Updates in der App."
+            "value": "Wiederhergestellt. Um diese Version zu behalten, deaktiviere die automatischen Updates in %@ unter „Updates und Feedback“."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se ha restaurado la versión anterior. %@ puede volver a actualizarse. Revisa el ajuste de actualizaciones automáticas de la app."
+            "value": "Versión restaurada. Para conservarla, desactiva las actualizaciones automáticas en «Actualizaciones y comentarios» de %@."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restauration terminée. %@ peut à nouveau se mettre à jour automatiquement. Vérifiez le réglage des mises à jour automatiques dans l’app."
+            "value": "Version restaurée. Pour la conserver, désactivez les mises à jour automatiques dans la rubrique « Mises à jour et commentaires » de %@."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ripristino completato. %@ potrebbe aggiornarsi di nuovo. Controlla l’impostazione degli aggiornamenti automatici nell’app."
+            "value": "Versione ripristinata. Per mantenerla, disattiva gli aggiornamenti automatici in «Aggiornamenti e feedback» nelle impostazioni di %@."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "復元しました。%@ が再び自動でアップデートされる場合があります。入力ソース側の自動アップデート設定を確認してください。"
+            "value": "復元しました。このバージョンを使い続けるには、%@ の「アップデートとフィードバック」で自動アップデートをオフにしてください。"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restauração concluída. %@ pode voltar a se atualizar. Confira o ajuste de atualizações automáticas no app."
+            "value": "Versão restaurada. Para mantê-la, desative as atualizações automáticas em “Atualizações e Feedback” nos ajustes de %@."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Восстановление завершено. Приложение %@ может снова обновиться. Проверьте настройки автоматического обновления в приложении."
+            "value": "Версия восстановлена. Чтобы сохранить её, отключите автоматические обновления в разделе «Обновления и обратная связь» в настройках %@."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Geri yüklendi. %@ kendini tekrar güncelleyebilir. Uygulamadaki otomatik güncelleme ayarını kontrol edin."
+            "value": "Sürüm geri yüklendi. Bu sürümü korumak için %@ ayarlarında “Güncelleme ve Geri Bildirim” bölümünden otomatik güncellemeleri kapatın."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已恢复。%@ 可能会再次自动升级，请检查输入法自身的自动更新设置。"
+            "value": "已恢复。要保留此版本，请在 %@ 的「更新和反馈」中关闭「有新版本时自动更新」。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已還原。%@ 可能會再次自動升級，請檢查輸入法本身的自動更新設定。"
+            "value": "已還原。若要保留此版本，請在 %@ 的「更新與意見回饋」中關閉「有新版本時自動更新」。"
           }
         }
       }

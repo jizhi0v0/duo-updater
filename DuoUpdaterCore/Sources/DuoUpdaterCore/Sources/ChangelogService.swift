@@ -522,9 +522,15 @@ public enum ChangelogService {
     }
 
     private static func rememberToken(_ token: String?, generation: Int, explicit: String?, usesCLI: Bool, at now: Date) {
-        tokenLock.lock()
-        defer { tokenLock.unlock() }
-        cachedToken = ResolvedToken(generation: generation, explicit: explicit, usesCLI: usesCLI, token: token, at: now)
+        tokenLock.withLock {
+            cachedToken = ResolvedToken(generation: generation, explicit: explicit, usesCLI: usesCLI, token: token, at: now)
+        }
+        // `.notice`, not `.debug`: a third-party subsystem's debug/info lines are
+        // not persisted, and this one answers "am I exposed to the 60/hour
+        // unauthenticated limit right now?" — exactly what you want to be able to
+        // read back after the fact. At most once per TTL, so it costs nothing.
+        Log.source.notice(
+            "changelog GitHub auth: \(token != nil ? "token" : "anonymous", privacy: .public)")
     }
 
     /// - Parameter timeout: how long the `gh auth token` subprocess gets. A test
@@ -533,7 +539,11 @@ public enum ChangelogService {
     ///   answered without entering the race at all.
     static func gitHubToken(
         now: Date = Date(), timeout: Duration = GitHubToken.cliDeadline,
-        environment: [String: String]? = nil, cli: (@Sendable () async -> String?)? = nil
+        environment: [String: String]? = nil,
+        sleepUntil: @escaping @Sendable (ContinuousClock.Instant) async throws -> Void = {
+            try await Task.sleep(until: $0, clock: .continuous)
+        },
+        cli: (@Sendable () async -> String?)? = nil
     ) async -> String? {
         let generation = GitHubCredentials.current.generation
         let (explicit, usesCLI, hit) = rememberedToken(now: now, generation: generation)
@@ -551,33 +561,30 @@ public enum ChangelogService {
         } else if !usesCLI {
             resolved = nil
         } else {
-            guard let answer = await cliLookup.load(generation: generation, timeout: timeout, resolve: {
+            let answer = await cliLookup.load(
+                generation: generation, now: now, timeout: timeout, sleepUntil: sleepUntil
+            ) {
                 if let cli { return await cli() }
                 return await GitHubToken.resolve(explicit: explicit, usesCLI: usesCLI)
-            }) else {
-                // A deadline is not a completed "no token" answer. Do not cache it.
-                Log.source.error("changelog GitHub token resolve timed out — continuing anonymous")
-                return nil
             }
-            // The credentials changed in Settings while `gh` ran: its answer is
-            // the old credentials', and the request about to carry it would be
-            // counted under the new ones (`countedData` reads the generation when
-            // it is made) — a 401 to it would reject the new token. Ask again
-            // under the new settings instead (review, #1064).
-            guard answer.generation == generation, GitHubCredentials.current.generation == generation else {
-                return await gitHubToken(now: now, timeout: timeout, environment: environment, cli: cli)
+            // The helper may have started under the previous settings, or
+            // settings changed while this request was waiting (#1064).
+            if GitHubCredentials.current.generation == generation {
+                switch answer {
+                case .resolved(let source, let token) where source == generation:
+                    return token
+                case .timeout:
+                    // A deadline is not a completed "no token" answer. Do not cache it.
+                    Log.source.error("changelog GitHub token resolve timed out — continuing anonymous")
+                    return nil
+                default: break
+                }
             }
-            resolved = answer.token
+            return await gitHubToken(now: now, timeout: timeout, environment: environment,
+                                     sleepUntil: sleepUntil, cli: cli)
         }
 
         rememberToken(resolved, generation: generation, explicit: explicit, usesCLI: usesCLI, at: now)
-
-        // `.notice`, not `.debug`: a third-party subsystem's debug/info lines are
-        // not persisted, and this one answers "am I exposed to the 60/hour
-        // unauthenticated limit right now?" — exactly what you want to be able to
-        // read back after the fact. At most once per TTL, so it costs nothing.
-        Log.source.notice(
-            "changelog GitHub auth: \(resolved != nil ? "token" : "anonymous", privacy: .public)")
         return resolved
     }
 
@@ -588,38 +595,63 @@ public enum ChangelogService {
     /// release the callers and keep the slot occupied until the helper exits:
     /// a stuck Keychain prompt must not start one process per subsequent request.
     actor CLILookup {
-        typealias Answer = (generation: Int, token: String?)
-        private var waiters: [CheckedContinuation<Answer?, Never>] = []
+        enum Answer: Sendable {
+            case resolved(generation: Int, token: String?)
+            case timeout
+            case settingsChanged
+        }
+
+        private var waiters: [CheckedContinuation<Answer, Never>] = []
         private(set) var isRunning = false
         var waiterCount: Int { waiters.count }
 
         func load(
-            generation: Int, timeout: Duration,
+            generation: Int, now: Date, timeout: Duration,
+            sleepUntil: @escaping @Sendable (ContinuousClock.Instant) async throws -> Void,
             resolve: @escaping @Sendable () async -> String?
-        ) async -> Answer? {
-            if isRunning && waiters.isEmpty { return nil }  // Already timed out.
+        ) async -> Answer {
+            // Another lookup can finish between the caller's miss and this turn.
+            // Its answer is published here, before the slot becomes available.
+            let credentials = GitHubCredentials.current
+            let state = rememberedToken(now: now, generation: generation)
+            guard credentials.generation == generation, state.explicit == nil, state.usesCLI
+            else { return .settingsChanged }
+            if let hit = state.hit { return .resolved(generation: generation, token: hit) }
+            if isRunning && waiters.isEmpty { return .timeout }
             return await withCheckedContinuation { waiter in
                 waiters.append(waiter)
                 guard !isRunning else { return }
                 isRunning = true
+                let deadline = ContinuousClock.now + timeout
                 let alarm = Task {
-                    try? await Task.sleep(for: timeout)
-                    if !Task.isCancelled { resumeAll(nil) }
+                    try? await sleepUntil(deadline)
+                    if !Task.isCancelled { resumeAll(.timeout) }
                 }
                 Task.detached(priority: .utility) {
                     let token = await resolve()
-                    await self.finished((generation, token), alarm: alarm)
+                    await self.finished(token, generation: generation, credentials: credentials,
+                                        now: now, deadline: deadline, alarm: alarm)
                 }
             }
         }
 
-        private func finished(_ answer: Answer, alarm: Task<Void, Never>) {
+        private func finished(
+            _ token: String?, generation: Int, credentials: GitHubCredentials, now: Date,
+            deadline: ContinuousClock.Instant, alarm: Task<Void, Never>
+        ) {
             alarm.cancel()
-            isRunning = false
-            resumeAll(answer)  // No waiters remain for an answer past the deadline.
+            defer { isRunning = false }
+            guard !waiters.isEmpty else { return }
+            // The timer can be ready but still waiting for its actor turn.
+            guard ContinuousClock.now < deadline else { return resumeAll(.timeout) }
+            let state = rememberedToken(now: now, generation: generation)
+            guard credentials.generation == generation, state.explicit == nil, state.usesCLI
+            else { return resumeAll(.settingsChanged) }
+            rememberToken(token, generation: generation, explicit: nil, usesCLI: true, at: now)
+            resumeAll(.resolved(generation: generation, token: token))
         }
 
-        private func resumeAll(_ answer: Answer?) {
+        private func resumeAll(_ answer: Answer) {
             for waiter in waiters { waiter.resume(returning: answer) }
             waiters.removeAll()
         }

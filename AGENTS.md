@@ -14,7 +14,13 @@ Define the observable result and the existing behavior to preserve. Choose
 try another approach. Ask before changing the acceptance criteria and report
 any verification that still needs a real machine.
 
+To read overloads or a group of scattered definitions in a large Swift file, use
+`python3 scripts/swift_context.py [--rev REF] FILE.swift NAME [NAME ...]`.
+Use a direct read for simple lookups. Expand for ambiguous results, attributes,
+callers, state changes and tests.
+
 See the [workflow guide](bench/workflows/) for examples and optional model choices.
+Use [duo-workflow](.agents/skills/duo-workflow/SKILL.md) for workflow evaluations.
 
 ## Code Review Rules
 

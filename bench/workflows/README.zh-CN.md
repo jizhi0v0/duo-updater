@@ -21,6 +21,21 @@
 
 选档建议参考了[跨项目实验](https://github.com/jizhi0v0/gpt-coding-benchmarks/blob/main/gpt-6.3/README.zh-CN.md)。Duo 实验尚未确定哪一档最适合审查。模型档位本身不能满足[本地对抗审查](../../scripts/check_adversarial_review.py)或[真机验证](../../.github/workflows/real-machine.yml)的证据要求。提交 PR 时仍按仓库规则及其例外执行。
 
+## 本地评估
+
+查找分散的定义时，可以运行 `python3 scripts/swift_context.py App/Sources/AppListModel.swift openTestFlight openToolbox`。加 `--rev HEAD` 读取已提交的版本。工具调用本机 Swift 解析器，返回从函数声明行到闭括号的源码和行号，默认合计上限 8 KiB。函数较长时可调大 `--max-bytes`。遇到无法识别的解析结果或分支歧义，直接查原文。另行核对前面的属性和相关调用方。
+
+对比工作流时，选取两个可信的提交。在仓库根目录分别执行以下步骤，每次创建新目录。
+
+```sh
+trial=$(mktemp -d)
+python3 bench/workflows/evals.py prepare "$trial/repo" --rev HEAD > "$trial/task.txt"
+# 在 repo 中启动新的只读 Agent，交给它 task.txt 的内容，将答案另存到外部的 answer.json。
+python3 bench/workflows/evals.py score "$trial/repo" < "$trial/answer.json"
+```
+
+六个任务用合成数据检查版本选择、重载函数、失效链接、并行 CI、告警复发和取消重试。只复制选定提交中已有的仓库指引、工作流技能和 Swift 工具。脚本离线运行，不会启动模型。保持提示、模型和推理档位相同，交替运行顺序。评分器核对六项答案和工作区的未提交改动。另查实际读取内容、返回字节和耗时，仅凭行号正确无法证明读完了函数。
+
 ## 官方指导与本地选择
 
 OpenAI 的 [GPT-6.3 提示指南](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra#prompting-best-practices)建议从现有提示开始，逐条移除宽泛的限制，保留项目依赖的约定。用相同任务和日常推理档位比较效果。[Codex 最佳实践](https://learn.chatgpt.com/guides/best-practices)建议保持仓库指令简短，反复出现的问题再写入长期规则。

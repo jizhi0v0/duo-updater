@@ -92517,6 +92517,71 @@
         }
       }
     },
+    "The input method could not be restored. Check it in Keyboard settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Eingabemethode konnte nicht wiederhergestellt werden. Überprüfe sie in den Tastatureinstellungen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo restaurar el método de entrada. Revísalo en los ajustes del teclado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de rétablir la méthode de saisie. Vérifiez-la dans les réglages du clavier."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile ripristinare il metodo di input. Controllalo nelle impostazioni della tastiera."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力ソースを復元できませんでした。「キーボード」設定で確認してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível restaurar o método de entrada. Verifique-o nos ajustes do teclado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось восстановить метод ввода. Проверьте его в настройках клавиатуры."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giriş yöntemi geri yüklenemedi. Klavye ayarlarında kontrol edin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法恢复输入法。请在“键盘”设置中检查该输入法。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法回復輸入法。請在「鍵盤」設定中檢查該輸入法。"
+          }
+        }
+      }
+    },
     "The install finished without an error, but %@ on disk is still %@ — what was downloaded wasn't %@.": {
       "extractionState": "manual",
       "localizations": {
@@ -98692,6 +98757,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "請在設定中更新或移除"
+          }
+        }
+      }
+    },
+    "Update stopped because the input method could not be fully backed up.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Update wurde gestoppt, weil die Eingabemethode nicht vollständig gesichert werden konnte."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se detuvo la actualización porque no se pudo hacer una copia de seguridad completa del método de entrada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La mise à jour a été interrompue, car la méthode de saisie n’a pas pu être sauvegardée intégralement."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiornamento interrotto perché non è stato possibile completare il backup del metodo di input."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力ソースを完全にバックアップできなかったため、アップデートを中止しました。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A atualização foi interrompida porque não foi possível fazer o backup completo do método de entrada."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновление остановлено, поскольку не удалось создать полную резервную копию метода ввода."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giriş yöntemi tam olarak yedeklenemediği için güncelleme durduruldu."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法完整备份输入法，更新已停止。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法完整備份輸入法，已停止更新。"
           }
         }
       }

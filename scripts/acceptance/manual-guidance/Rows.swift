@@ -790,13 +790,36 @@ func checkRows(_ language: Language, store: Bool) {
                 await check("doubao-backup-refusal") {
                     try await ime.checkBackup(Preferences(defaults: defaults))
                 }
-                await check("doubao-quit-and-reopen") {
-                    try require(try await InputMethodHandoff.Request.checkRouteFixture(ime.offer()),
-                                "Expected quit before exchange and recovery on success and cancellation")
+                func route(_ scenario: InputMethodHandoff.ProbeCase) async throws {
+                    try require(try await InputMethodHandoff.Request.checkRouteFixture(ime.offer(), scenario),
+                                "Unexpected signed exchange or process events for \(scenario)")
                 }
+                await check("doubao-quit-and-reopen") {
+                    try await route(.running)
+                    try await route(.cancellation)
+                }
+                await check("doubao-signature-and-process-races") {
+                    try await route(.damagedBeforeQuit)
+                    try await route(.changedBeforeQuit)
+                    try await route(.damagedAfterQuit)
+                }
+                await check("doubao-final-exchange-guard") {
+                    try await route(.relaunched)
+                    try await route(.settings)
+                    try await route(.writer)
+                }
+                await check("doubao-stopped-update") { try await route(.stopped) }
+                await check("doubao-cli-without-request") { try await route(.cli) }
                 await check("doubao-cancelled-recovery") {
                     try require(try await InputMethodHandoff.Request.checkRecoveryFixture(ime.offer()),
                                 "Cancelled recovery lost its signature check or selected the wrong build")
+                }
+            } else if language == .zh {
+                await check("doubao-guidance-zh") {
+                    let recovery = String(localized: "The input method could not be restored. Check it in Keyboard settings.")
+                    let backup = String(localized: "Update stopped because the input method could not be fully backed up.")
+                    try require(recovery == "无法恢复输入法。请在“键盘”设置中检查该输入法。"
+                                && backup == "无法完整备份输入法，更新已停止。", "Missing Chinese input method guidance")
                 }
             }
             model.prefs.vendorInstallPolicy = .deferWhenRunning

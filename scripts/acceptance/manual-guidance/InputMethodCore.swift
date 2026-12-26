@@ -85,21 +85,152 @@ extension InputMethodHandoff.Request {
     }
 }
 
-// The only terminate/launch implementation available to the exported request.
-// The PID confirms that the probe is live. All mutations are in memory.
-@MainActor private final class ProbeApplication {
+import Synchronization
+
+extension InputMethodHandoff {
+    public enum ProbeCase: Sendable {
+        case running, cancellation, stopped, cli, relaunched, settings, writer
+        case damagedBeforeQuit, changedBeforeQuit, damagedAfterQuit
+    }
+}
+
+// One synthetic OS per sequential acceptance child. The coordinator also
+// reads it from Dispatch queues, which do not inherit task-local values.
+enum ProbeOS {
+    typealias Scenario = InputMethodHandoff.ProbeCase
+    static let logicalPath = "/Library/Input Methods/DoubaoIme.app"
+    static let fixtureID = "com.duoupdater.acceptance.ime-fixture"
+    static let productID = "com.bytedance.inputmethod.doubaoime"
+    static var root: URL { DuoStateDirectory.base.appendingPathComponent("IME") }
+    static var installed: URL { root.appendingPathComponent("Library/Input Methods/DoubaoIme.app") }
+    struct Failure: Error {}
+    struct State: Sendable {
+        var scenario: Scenario = .running
+        var running = true
+        var applying = false
+        var events: [String] = []
+        var beforeStaging = false
+        var whileStaged = false
+        var sawMain = false
+        var damaged = false
+    }
+    static let state = Mutex(State())
+
+    static func physical(_ url: URL) -> URL { url.path == logicalPath ? installed : url }
+    static func destination(_ url: URL) throws -> URL {
+        let path = physical(url)
+        guard path.resolvingSymlinksInPath().path.hasPrefix(DuoStateDirectory.base.resolvingSymlinksInPath().path + "/")
+        else { throw Failure() }
+        return path
+    }
+
+    // Both applications have genuine signatures, the same test identity and
+    // different CDHashes. Project only that identity onto the vendor's fields.
+    static func info(of url: URL) -> [String: Any] {
+        var values = SignatureVerifier.infoPlist(of: physical(url))
+        if values["CFBundleIdentifier"] as? String == fixtureID { values["CFBundleIdentifier"] = productID }
+        return values
+    }
+
+    static func team(at url: URL) throws -> String? {
+        let team = try SignatureVerifier.teamIdentifier(at: physical(url))
+        guard let team, team == (try SignatureVerifier.teamIdentifier(at: Bundle.main.bundleURL)) else { return nil }
+        return "96L78H6LMH"
+    }
+
+    static func download(_ url: URL) throws -> DownloadedUpdate {
+        guard url.host == "example.invalid", let zip = Bundle.main.url(forResource: "Installer", withExtension: "zip")
+        else { throw Failure() }
+        let work = root.appendingPathComponent("Download")
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
+        let copy = work.appendingPathComponent("Installer.zip")
+        try FileManager.default.copyItem(at: zip, to: copy)
+        return DownloadedUpdate(archiveURL: copy, bytesDownloaded: 0, workDir: work)
+    }
+
+    static func signatureRead(_ url: URL) -> URL {
+        if url.path == logicalPath { state.withLock { $0.events.append("verify") } }
+        return physical(url)
+    }
+
+    static func damageSeal() {
+        // Keep the plist parseable but invalidate its signature in this copy.
+        let plist = installed.appendingPathComponent("Contents/Info.plist")
+        do {
+            var data = try Data(contentsOf: plist)
+            data.append(10)
+            try data.write(to: plist, options: .atomic)
+            state.withLock { $0.damaged = true }
+        } catch { /* missing damage is an assertion failure below */ }
+    }
+
+    static func progress(_ stage: InstallStage) {
+        guard case .installing = stage else { return }
+        let scenario = state.withLock { $0.applying = true; return $0.scenario }
+        if scenario == .damagedBeforeQuit { damageSeal() }
+    }
+
+    static func snapshot() -> [NestedAppGuard.RunningProcess] {
+        let staged = installed.appendingPathComponent(InPlaceSwap.rotationStagedName)
+        let exchanging = FileManager.default.fileExists(atPath: staged.path)
+        let live = state.withLock { data in
+            if data.running { data.sawMain = true }
+            if exchanging { data.whileStaged = true }
+            else if data.applying && !data.running { data.beforeStaging = true }
+            return data
+        }
+        func process(_ pid: pid_t, _ path: String, regular: Bool = false) -> NestedAppGuard.RunningProcess {
+            .init(pid: pid, parentPID: 1, executablePath: path, isRegularApp: regular,
+                  startedAt: Date(), userID: geteuid())
+        }
+        let contents = logicalPath + "/Contents/"
+        let main = contents + "MacOS/DoubaoIme"
+        let settings = contents + "Applications/DoubaoImeSettings.app/Contents/MacOS/DoubaoImeSettings"
+        // A stopped copy has no processes under its bundle, but enumeration
+        // succeeded. A completely empty system snapshot must be refused.
+        var processes = [process(1, "/sbin/launchd")]
+        if live.running { processes.append(process(getpid(), main)) }
+        if live.scenario == .changedBeforeQuit && live.applying { processes.append(process(82, settings)) }
+        if live.scenario == .running && !live.running {
+            processes.append(process(81, contents + "Frameworks/Parfait.framework/Versions/A/Resources/parfait_crash_handler"))
+        }
+        if exchanging {
+            switch live.scenario {
+            case .relaunched: processes.append(process(83, main))
+            // Regular settings windows pass the generic nested-app filter.
+            // The input method's own final guard must stop this one.
+            case .settings: processes.append(process(84, settings, regular: true))
+            case .writer: processes.append(process(85, contents + "Resources/UnknownWriter"))
+            default: break
+            }
+        }
+        return processes
+    }
+
+    static func instances(of app: InstalledApp) -> [pid_t] {
+        guard app.path.path == logicalPath else {
+            return AppRestarter.runningInstances(of: app).map(\.processIdentifier)
+        }
+        return state.withLock { $0.running ? [getpid()] : [] }
+    }
+
+    static func launch(_ path: URL, activates: Bool) -> Bool {
+        guard path.path == logicalPath, !activates,
+              let build = info(of: path)["Wave Build Version Number"] as? String else { return false }
+        return state.withLock {
+            $0.events.append("open-" + build)
+            $0.running = true
+            return true
+        }
+    }
+}
+
+private struct ProbeApplication: Sendable {
     let processIdentifier: pid_t
     let bundleIdentifier: String?
     let bundleURL: URL
     let executableURL: URL?
-    let held = false
-    var isTerminated = false
-    var installedHash = "old"
-    var events: [String] = []
-    var process: NestedAppGuard.RunningProcess {
-        .init(pid: processIdentifier, parentPID: 1, executablePath: executableURL?.path,
-              isRegularApp: false, startedAt: Date(), userID: geteuid())
-    }
+    var isTerminated: Bool { ProbeOS.state.withLock { !$0.running } }
 
     init?(_ pid: pid_t, app: InstalledApp) {
         guard pid == getpid(), NSRunningApplication(processIdentifier: pid) != nil else { return nil }
@@ -110,48 +241,85 @@ extension InputMethodHandoff.Request {
     }
 
     func terminate() -> Bool {
-        events.append("quit")
-        isTerminated = true
-        return true
-    }
-
-    func launch(_ path: URL, activates: Bool) -> Bool {
-        guard path == bundleURL, !activates, isTerminated else { return false }
-        events.append("reopen")
-        isTerminated = false
+        let scenario = ProbeOS.state.withLock {
+            $0.events.append("quit")
+            $0.running = false
+            return $0.scenario
+        }
+        if scenario == .damagedAfterQuit { ProbeOS.damageSeal() }
+        if scenario == .cancellation || scenario == .damagedAfterQuit {
+            withUnsafeCurrentTask { $0?.cancel() }
+        }
         return true
     }
 }
 
 extension InputMethodHandoff.Request {
-    public static func checkRouteFixture(_ result: UpdateResult) async throws -> Bool {
-        guard let pin = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: Bundle.main.bundleURL)
-        else { return false }
-        for cancel in [false, true] {
-            guard let plan = Self(for: result, observed: [getpid()], permits: { true }),
-                  let process = plan.original else { return false }
-            let passed = try await Task { @MainActor in
-                do {
-                    let outcome = try await InstallCoordinator.handoffRoute(result, inputMethodRequest: plan) {
-                        try await InputMethodHandoff.beforeSwap(result, pin: pin)
-                        if cancel {
-                            process.events.append("cancel")
-                            withUnsafeCurrentTask { $0?.cancel() }
-                            throw CancellationError()
-                        }
-                        process.events.append("swap")
-                        process.installedHash = pin
-                        return .init(bytesDownloaded: 0, finalHost: nil, stagedPackageURL: nil, applied: true)
-                    }
-                    guard !cancel, outcome.applied, outcome.appNotRestored == nil else { return false }
-                } catch is CancellationError {
-                    guard cancel, Task.isCancelled else { return false }
+    public static func checkRouteFixture(_ result: UpdateResult, _ scenario: InputMethodHandoff.ProbeCase) async throws -> Bool {
+        let files = FileManager.default
+        guard result.app.path.path == ProbeOS.logicalPath,
+              let oldZip = Bundle.main.url(forResource: "Original", withExtension: "zip") else { return false }
+        let root = ProbeOS.root
+        let target = try ProbeOS.destination(result.app.path)
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        let source = try await ArchiveExtractor.extractApp(from: oldZip, workDir: root)
+        try files.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try files.moveItem(at: source, to: target)
+        guard let old = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target),
+              try ProbeOS.team(at: target) == "96L78H6LMH" else { return false }
+        let running = scenario != .stopped
+        ProbeOS.state.withLock { $0 = .init(scenario: scenario, running: running) }
+        let request = scenario == .cli ? nil : Self(for: result, observed: running ? [getpid()] : [], permits: { true })
+        guard scenario == .cli || request?.mayQuit == running else { return false }
+        let coordinator = InstallCoordinator(runningProcesses: { ProbeOS.snapshot() },
+                                             agentProcesses: { [] }, signalAgent: { _, _ in })
+        let passed = try await Task { @MainActor in
+            do {
+                let outcome: InstallCoordinator.Outcome
+                if scenario == .cli {
+                    // Like DuoKit.Install, deliberately omit the request.
+                    outcome = try await coordinator.perform(result, route: .vendor, installedPopulation: [result.app],
+                        digestOnlyAllowed: false, progress: ProbeOS.progress)
+                } else {
+                    outcome = try await coordinator.perform(result, route: .vendor, installedPopulation: [result.app],
+                        digestOnlyAllowed: false, inputMethodRequest: request, progress: ProbeOS.progress)
                 }
-                return !plan.needsManualRecovery && !process.isTerminated
-                    && process.events == ["quit", cancel ? "cancel" : "swap", "reopen"]
-            }.value
-            guard passed else { return false }
+                guard outcome.applied, outcome.appNotRestored == nil else { return false }
+                return scenario == .running || scenario == .stopped || scenario == .cli
+            } catch is CancellationError {
+                return Task.isCancelled && (scenario == .cancellation || scenario == .damagedAfterQuit)
+            } catch is AppMustQuitBeforeUpdate {
+                return [.changedBeforeQuit, .relaunched, .settings, .writer].contains(scenario)
+            } catch SignatureVerifier.VerifyError.codeSignatureInvalid {
+                return scenario == .damagedBeforeQuit
+            }
+        }.value
+        let observed = ProbeOS.state.withLock { $0 }
+        let disk = try? SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
+        let build = ProbeOS.info(of: target)["Wave Build Version Number"] as? String
+        try files.removeItem(at: root)
+        guard passed, observed.sawMain == running, (request?.needsManualRecovery ?? false) == (scenario == .damagedAfterQuit)
+        else { return false }
+        let applied = scenario == .running || scenario == .stopped || scenario == .cli
+        guard build == (applied ? "1020102" : "1000207") else { return false }
+        if scenario == .damagedAfterQuit || scenario == .damagedBeforeQuit {
+            guard observed.damaged, disk == nil else { return false }
+        } else {
+            guard let disk, (disk != old) == applied else { return false }
         }
-        return true
+        switch scenario {
+        case .running:
+            return observed.beforeStaging && observed.whileStaged && observed.events == ["verify", "quit", "verify", "open-1020102"]
+        case .cancellation:
+            return observed.events == ["verify", "quit", "verify", "open-1000207"]
+        case .stopped, .cli:
+            return observed.whileStaged && observed.events.isEmpty
+        case .changedBeforeQuit, .damagedBeforeQuit:
+            return observed.events == ["verify"]
+        case .damagedAfterQuit:
+            return observed.events == ["verify", "quit", "verify"]
+        case .relaunched, .settings, .writer:
+            return observed.beforeStaging && observed.whileStaged && observed.events == ["verify", "quit", "verify", "open-1000207"]
+        }
     }
 }

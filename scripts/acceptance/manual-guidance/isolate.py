@@ -203,60 +203,42 @@ replace(model, """        let toolbox = await Task.detached(priority: .userIniti
 replace(model, "        let sources = await makeSources(token: githubToken)",
         "        let sources: [any UpdateSource] = [NestedFeed()]")
 
-# Exercise the coordinator's production success/error paths with a local route.
-# Stop the vendor path immediately before the first filesystem operation.
-install = host.parent.parent / "Install"
-transition = (install / "InputMethodTransition.swift").resolve()
-coordinator = (install / "InstallCoordinator.swift").read_text()
-start = coordinator.index("                    let request = route == .vendor && !AutomaticInstall.active")
-end = coordinator.index("\n                }", start)
-route = coordinator[start:end]
-first = route.index("try await performRoute(")
-last = route.index("\n                        }", first)
-route = route[:first] + "try await performRoute()" + route[last:]
-vendor = (install / "VendorInstaller.swift").read_text()
-first = vendor.index("        let handoff = InputMethodHandoff.request")
-last = vendor.index("        do {\n            _ = try await InstallCommit.run", first)
-beforeSwap = vendor[first:last].replace("SignatureVerifier.infoPlist(of: newApp)", "fixturePayload()")
-
-# Only the exported Request sees a synthetic process. Its identity, preflight
-# snapshot, on-disk hash and launch are all confined to the test double.
+# Keep perform, swap, preExchangeCheck, Request.quit/restore and the actual
+# signature verifier. Feed only OS observations, a local zip and a private
+# filesystem destination. Never substitute the vendor's ID in a signed file.
+install = (host.parent.parent / "Install").resolve()
+transition = install / "InputMethodTransition.swift"
+policy = install / "InputMethodHandoff.swift"
+vendor = install / "VendorInstaller.swift"
 replace(transition, "private let original: NSRunningApplication?", "private let original: ProbeApplication?")
 replace(transition, "NSRunningApplication(processIdentifier: observed[0])",
         "ProbeApplication(observed[0], app: result.app)")
-replace(transition, "await OpenConfirmationHold.isHeld([original])", "original.held")
-text = transition.read_text()
-first = text.index("            let (main, old) = try await offCooperativePool")
-last = text.index("            try Task.checkCancellation()", first)
-replace(transition, text[first:last], """            let old = original.installedHash
-            let main = mainProcess(for: result, processes: [original.process])
-""")
-replace(transition, "let verified = try? await offCooperativePool {",
-        """let verified: String?
-                if let original {
-                    verified = original.installedHash
-                } else {
-                    verified = try? await offCooperativePool {""")
-replace(transition, "                guard verified == expected", "                }\n                guard verified == expected")
-replace(transition, "guard AppRestarter.runningInstances(of: app).isEmpty",
-        "guard original?.isTerminated ?? AppRestarter.runningInstances(of: app).isEmpty")
+replace(transition, "OpenConfirmationHold.isHeld([original])",
+        """OpenConfirmationHold.isHeld([original], read: { @Sendable _ in
+                    .init(finishedLaunching: true, windows: 0, quarantinePending: false)
+                }, settle: { @Sendable in })""")
+replace(transition, "NestedAppGuard.liveProcesses(includeUninspectable: true)", "ProbeOS.snapshot()")
+replace(transition, "AppRestarter.runningInstances(of: app)", "ProbeOS.instances(of: app)")
 replace(transition, "await AppRestarter.launchApp(app.path, activates: false)",
-        "original?.launch(app.path, activates: false) ?? false")
-with transition.open("a") as stream:
-    stream.write("""
-extension InstallCoordinator {
-    static func handoffRoute(_ result: UpdateResult, inputMethodRequest: InputMethodHandoff.Request,
-                                       performRoute: @MainActor @Sendable () async throws -> Outcome) async throws -> Outcome {
-        let route = Route.vendor
-""" + route + """
-    }
-}
-extension InputMethodHandoff {
-    static func beforeSwap(_ result: UpdateResult, pin: String) async throws {
-        let target = result.app.path
-        let newApp = Bundle.main.bundleURL
-        let stagedCheck: InPlaceSwap.StagedCopyRequirement? = .init(text: "unused", pinnedCdhash: pin)
-""" + beforeSwap + """
-    }
-}
-""")
+        "ProbeOS.launch(app.path, activates: false)")
+for path in ["result.app.path", "app.path"]:
+    replace(transition, f"verifyCodeSignatureCapturingCdhash(appAt: {path})",
+            f"verifyCodeSignatureCapturingCdhash(appAt: ProbeOS.signatureRead({path}))")
+replace(policy, "SignatureVerifier.infoPlist(of: app.path)", "ProbeOS.info(of: app.path)")
+replace(policy, "SignatureVerifier.teamIdentifier(at: app.path)", "ProbeOS.team(at: app.path)")
+replace(vendor, "InputMethodHandoff.checkPayload(SignatureVerifier.infoPlist(of: newApp)",
+        "InputMethodHandoff.checkPayload(ProbeOS.info(of: newApp)")
+replace(vendor, "        // Bytes this app's OWN updater has already fetched for exactly this release.",
+        """        if result.app.path.path == ProbeOS.logicalPath {
+            return try ProbeOS.download(downloadURL)
+        }
+        // Bytes this app's OWN updater has already fetched for exactly this release.""")
+replace(vendor, "let installed = result.app.path", "let installed = ProbeOS.physical(result.app.path)")
+replace(vendor, "installedApp: result.app.path,\n            trust: trust",
+        "installedApp: ProbeOS.physical(result.app.path),\n            trust: trust")
+replace(vendor, "let installedApp = result.app.path, finalTrust = trust",
+        "let installedApp = ProbeOS.physical(result.app.path), finalTrust = trust")
+replace(vendor, "let target = result.app.path", "let target = try ProbeOS.destination(result.app.path)")
+replace(install / "DiskSpaceGuard.swift", "let path = app.path", "let path = ProbeOS.physical(app.path)")
+replace(install / "NestedAppGuard.swift", "launchAgents: launchAgents(inBundle: path)",
+        "launchAgents: launchAgents(inBundle: ProbeOS.physical(URL(fileURLWithPath: path)).path)")

@@ -65,6 +65,10 @@ replace(model, "Task { await AppRestarter.launchApp(path, activates: activating)
 # Drive the production preparation and settlement with a local bundle. Stop
 # exactly at the installer boundary, before launching a store or a brew process.
 source = (sources / model).read_text()
+# Keep the user's actual restart preference and eligibility checks. Supply
+# observable PIDs without asking LaunchServices to find a real input method.
+request = source.index("        let inputMethodRequest = InputMethodHandoff.Request(")
+requestBody = source[request:source.index("        defer {", request)]
 begin = source.index("        let backupRoute = InstallCoordinator.route(", source.index("    private func performInstall("))
 end = source.index("        // Cancelled during the copy", begin)
 # Detect even a transient attempt, before either copy can be settled or removed.
@@ -73,6 +77,17 @@ stage = "stages.enter(.backingUp)"
 if preparation.count(stage) != 2:
     raise ValueError("Expected both backup branches")
 preparation = preparation.replace(stage, "try beforeBackup()\n                " + stage)
+# The input method fixture injects the backup result, never reading a real
+# input method or user dictionary. Leave the production decision and UI intact.
+backup = "let backup = await backupCurrent(result, route: backupRoute)"
+if preparation.count(backup) != 1:
+    raise ValueError("Missing backup observation point")
+preparation = preparation.replace(backup, """let backup: InstallCoordinator.BackupOutcome
+                if let imeFixture {
+                    backup = imeFixture.outcome
+                } else {
+                    backup = await backupCurrent(result, route: backupRoute)
+                }""")
 # Record the handoff after process and staging checks, before backup or download.
 # This target must never apply an update or claim it installed anything.
 anchor = "        let backupRoute = InstallCoordinator.route("
@@ -85,10 +100,19 @@ replace(model, anchor, """        if NestedProbe.stopBeforeDownload(result) {
 with (sources / model).open("a") as stream:
     stream.write("""
 extension AppListModel {
+    func prepareHandoffFixture(_ result: UpdateResult, observed preInstallPIDs: [pid_t],
+                               nestedRetry: NestedInstallRetry? = nil) -> InputMethodHandoff.Request? {
+""" + requestBody + """
+        return inputMethodRequest
+    }
+
     func prepareProtectionFixture(_ result: UpdateResult, once backUpOnce: Bool,
+                                  imeFixture: (request: InputMethodHandoff.Request,
+                                               outcome: InstallCoordinator.BackupOutcome)? = nil,
                                   beforeBackup: () throws -> Void = {},
                                   inspect: (InstallStage?) throws -> Void) async throws -> InstallAttemptOutcome {
         let id = result.id
+        let inputMethodRequest = imeFixture?.request
         let stages = InstallStageTracker(.checking)
         let journal: InstallJournal.Recording? = nil
         var applied = false

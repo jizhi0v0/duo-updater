@@ -26,6 +26,9 @@ ditto CLI "$root/CLI"
 ditto "$suite" "$root/$suite"
 python3 "$suite/isolate.py" "$work/Sources"
 cat "$suite/ModelInputs.swift" >> "$work/Sources/AppListModel.swift"
+# Exercise internal handoff checks and seed the post-quit state without
+# terminating an input method or touching the user's real application.
+cat "$suite/InputMethodCore.swift" >> "$root/DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodTransition.swift"
 # Only the exported Core exposes the synthetic CLI fixture to the app.
 cat "$suite/ChangelogDeadline.swift" >> "$root/DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/ChangelogService.swift"
 touch "$work/GalleryProduct.txt"
@@ -41,6 +44,7 @@ cat >> "$work/project.yml" <<'YAML'
       - ../scripts/acceptance/manual-guidance/Rambox.swift
       - ../scripts/acceptance/manual-guidance/Rows.swift
       - ../scripts/acceptance/manual-guidance/NestedRetry.swift
+      - ../scripts/acceptance/manual-guidance/InputMethod.swift
       - path: Resources/Localizable.xcstrings
         buildPhase: resources
       - path: GalleryProduct.txt

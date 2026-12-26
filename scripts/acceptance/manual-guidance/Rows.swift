@@ -776,6 +776,24 @@ func checkRows(_ language: Language, store: Bool) {
                     try require(await ChangelogService.checkDeadline(), "Changelog deadline or retry failed")
                 }
                 await check("source-section-refresh") { try await model.checkSourceSections() }
+                let ime = InputMethodProbe()
+                await check("doubao-install-location") {
+                    try ime.checkRows(AppListModel(prefs: Preferences(defaults: defaults)))
+                }
+                await check("doubao-quit-authority") {
+                    try ime.checkAuthority(AppListModel(prefs: Preferences(defaults: defaults)))
+                }
+                await check("doubao-exchange-processes") { try ime.checkExchange() }
+                await check("doubao-wave-and-signer") {
+                    try require(try await InputMethodHandoff.checkVendorFixture(ime.offer()), "Wave or signer gate")
+                }
+                await check("doubao-backup-refusal") {
+                    try await ime.checkBackup(AppListModel(prefs: Preferences(defaults: defaults)))
+                }
+                await check("doubao-cancelled-recovery") {
+                    try require(try await InputMethodHandoff.Request.checkRecoveryFixture(ime.offer()),
+                                "Cancelled recovery lost its signature check or selected the wrong build")
+                }
             }
             model.prefs.vendorInstallPolicy = .deferWhenRunning
             await check("manual-guidance-model-\(language.rawValue)") {

@@ -915,6 +915,23 @@ func checkRows(_ language: Language, store: Bool) {
                     try qianwen.checkProcesses(AppListModel(prefs: Preferences(defaults: defaults)))
                     try await ime.checkBackup(Preferences(defaults: defaults), offer: qianwen.offer())
                 }
+                await check("qianwen-cli-backup") {
+                    try await qianwen.checkCLI(Preferences(defaults: defaults), domain: domain)
+                }
+                await check("qianwen-planned-quit") {
+                    let passed = try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), .plannedQuit) {
+                        try await qianwen.checkPlannedQuit(Preferences(defaults: defaults))
+                    }
+                    try require(passed, "Coordinator consumed the planned quit or started a download")
+                }
+                await check("qianwen-cli-rejections") {
+                    for scenario in [InputMethodHandoff.ProbeCase.cliLateService, .cliVendorStage, .secondCopy] {
+                        try require(try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), scenario),
+                                    "CLI missed a writer or vendor stage")
+                    }
+                    try require(try await InputMethodHandoff.Request.checkRouteFixture(
+                        qianwen.offer(offered: "1.3.10.77"), .cliWrongBuild), "CLI accepted a different signed build")
+                }
                 await check("qianwen-build-and-signer") {
                     try require(try InputMethodHandoff.checkQianwenBuild(qianwen.offer(), sameVersion: qianwen.offer(build: "1.3.10.75")),
                                 "Unexpected Qianwen signature, release or build")
@@ -928,6 +945,10 @@ func checkRows(_ language: Language, store: Bool) {
                 await check("qianwen-restore") {
                     try await restore(.qianwen)
                     try await restore(.qianwenWriter)
+                    try await restore(.qianwenSecondCopy)
+                    try await restore(.qianwenVendorStage)
+                    try await restore(.qianwenUserTarget)
+                    try await restore(.qianwenOutside)
                 }
                 let weType = WeTypeProbe()
                 await check("wetype-install-location") {

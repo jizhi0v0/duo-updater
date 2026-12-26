@@ -2169,8 +2169,13 @@ public enum BackupStore {
         let restoresUserData = InPlaceSwap.usesContentsRotation(target: target)
         // A CLI or workbench restore has no menu selection. Bind the two
         // halves of a guarded restore to the generation we just looked up too.
-        let requireSameGeneration = requireSameGeneration || (restoresUserData && InputMethodHandoff.Method(
-            bundleID: SignatureVerifier.infoPlist(of: staged)["CFBundleIdentifier"] as? String) != nil)
+        let method = InputMethodHandoff.Method(
+            bundleID: SignatureVerifier.infoPlist(of: staged)["CFBundleIdentifier"] as? String)
+        // Reject an unsupported target before the ordinary bundle-only fallback.
+        if method?.requiresStoppedCopy == true, !restoresUserData {
+            throw InPlaceSwap.SwapError.invalidTarget("Restore this input method only at its system installation path.")
+        }
+        let requireSameGeneration = requireSameGeneration || (restoresUserData && method != nil)
         if restoresUserData {
             switch backup.location {
             case .outbox:

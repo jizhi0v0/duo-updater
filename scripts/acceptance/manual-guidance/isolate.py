@@ -165,8 +165,16 @@ kit = Path("CLI/Sources/DuoKit")
 settings = (kit / "Settings.swift").read_text()
 parser = (kit / "ArgParser.swift").read_text()
 install = (kit / "Install.swift").read_text()
-start = install.index("            if keepBackups, toInstall.remote?.vendorInstallerApp == nil,")
+start = install.index("            var incompleteInputMethodBackup = false")
 stop = install.index("            // Cancelled during the copy", start)
+# Exercise the same section of Install.apply up to the coordinator call.
+# Only the backup result and console/JSON sinks are synthetic.
+end = install.index("            do {\n                let installOutcome = try await InstallJournal.recording(journal) {\n                    try await coordinator.perform(", stop)
+attempt = install[start:end]
+copy = "await InstallCoordinator.backUp(toInstall.app, route: route)"
+if attempt.count(copy) != 1:
+    raise ValueError("Missing CLI copy boundary")
+attempt = attempt.replace(copy, "fixtureBackup()")
 (sources / "ProtectionCLI.swift").write_text("""
 import Foundation
 import DuoUpdaterCore
@@ -177,6 +185,43 @@ enum ProtectionCLI {
         guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("Missing CLI defaults") }
         return await Settings.load(defaults: defaults, githubTokenOverride: "fixture",
                                            keychain: { _ in nil }, store: { _, _ in })
+    }
+
+    enum Result { case cancelled, failed }
+    struct Tally {
+        var results: [Result] = []
+        mutating func record(_ result: Result) { results.append(result) }
+    }
+
+    @MainActor
+    static func checkCLI(_ toInstall: UpdateResult, domain: String,
+                         backup: InstallCoordinator.BackupOutcome, expectBackup: Bool, proceed: Bool) async throws {
+        let settings = try await loadPreferences(domain)
+        let keepBackups = settings.keepBackups
+        let route = InstallCoordinator.route(for: toInstall, requiresInstaller: false)
+        let name = toInstall.app.name
+        let stages = InstallStageTracker(.checking)
+        let journal: InstallJournal.Recording? = nil
+        let json = true
+        var tally = Tally()
+        var emitted: [Result] = []
+        var copied = false
+        var reachedInstall = false
+        func fixtureBackup() -> InstallCoordinator.BackupOutcome { copied = true; return backup }
+        func emitSkipped(name: String, route: InstallCoordinator.Route, reason: String, outcome: Result, json: Bool) {
+            if json && reason.contains("fully backed up") { emitted.append(outcome) }
+        }
+        func emitCancelled(_ app: InstalledApp, route: InstallCoordinator.Route, at: InstallStage, json: Bool) {
+            emitted.append(.cancelled)
+        }
+        for _ in 0..<1 {
+            let applied = false
+""" + attempt + """
+            reachedInstall = true
+        }
+        let expected: [Result] = proceed ? [] : [.failed]
+        try require(copied == expectBackup && reachedInstall == proceed
+                    && tally.results == expected && emitted == expected, "Wrong CLI backup decision or failure row")
     }
 
     @MainActor
@@ -246,6 +291,21 @@ for path in ["result.app.path", "app.path"]:
     replace(transition, f"verifyCodeSignatureCapturingCdhash(appAt: {path})",
             f"verifyCodeSignatureCapturingCdhash(appAt: ProbeOS.signatureRead({path}))")
 replace(policy, "SignatureVerifier.infoPlist(of: app.path)", "ProbeOS.info(of: app.path)")
+replace(policy, "SignatureVerifier.infoPlist(of: root)", "ProbeOS.info(of: root)")
+# Map only the designated fixture installation. Alternate restore targets
+# must still reach the production system-path comparison unchanged.
+replace(policy, "return path.path == location && NestedAppGuard.resolvedPath(location) == location",
+        """let candidate = path.path == ProbeOS.installed.path ? ProbeOS.logicalPath : path.path
+        return candidate == location && NestedAppGuard.resolvedPath(location) == location""")
+replace(install / "AutomaticInstall.swift", "NestedAppGuard.liveProcesses(includeUninspectable: true, diagnostic: capture)",
+        "ProbeOS.snapshot()")
+replace(install / "InstallCoordinator.swift", "NestedAppGuard.liveProcesses(includeUninspectable: handoff || stoppedOnly)",
+        "(result.app.path.path == ProbeOS.logicalPath ? ProbeOS.snapshot() : NestedAppGuard.liveProcesses(includeUninspectable: handoff || stoppedOnly))")
+replace(model, "let confirmed = await recheck(result)", """let confirmed: UpdateResult?
+        if let input = Self.qianwenRecheck { confirmed = input } else { confirmed = await recheck(result) }""")
+replace(model, """            && NetworkMonitor.shared.hasObservedPath
+            && NetworkMonitor.shared.path.allowsDiscretionaryTraffic && !Task.isCancelled""",
+        """            && !Task.isCancelled""")
 replace(policy, "SignatureVerifier.teamIdentifier(at: app.path)", "ProbeOS.team(at: app.path)")
 replace(vendor, "InputMethodHandoff.checkPayload(SignatureVerifier.infoPlist(of: newApp)",
         "InputMethodHandoff.checkPayload(ProbeOS.info(of: newApp)")
@@ -368,5 +428,5 @@ replace(model, body, isolated)
 
 data_backup = install / "InputMethodDataBackup.swift"
 replace(data_backup, "NestedAppGuard.liveProcesses(includeUninspectable: true)", "ProbeOS.snapshot(at: app)")
-replace(install / "BackupStore.swift", 'bundleID: SignatureVerifier.infoPlist(of: staged)["CFBundleIdentifier"] as? String) != nil)',
-        'bundleID: ProbeOS.info(of: staged)["CFBundleIdentifier"] as? String) != nil)')
+replace(install / "BackupStore.swift", 'bundleID: SignatureVerifier.infoPlist(of: staged)["CFBundleIdentifier"] as? String)',
+        'bundleID: ProbeOS.info(of: staged)["CFBundleIdentifier"] as? String)')

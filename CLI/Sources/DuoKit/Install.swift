@@ -1223,13 +1223,16 @@ public enum Install {
                 app: toInstall.app, route: route, target: toInstall.remote?.versionSide)
             defer { await journal?.finish(succeeded: applied) }
             // The same rollback point the menu-bar app takes, honouring the same
-            // preference. Not fatal when it fails — but said out loud, because
-            // the alternative is discovering the safety net is gone only when a
-            // later rollback finds nothing.
+            // preference. A stopped-only input method needs a usable snapshot
+            // when requested. Other backup failures remain warnings.
+            var incompleteInputMethodBackup = false
             if keepBackups, toInstall.remote?.vendorInstallerApp == nil,
                InstallCoordinator.wantsBackup(route) {
                 stages.enter(.backingUp)
-                switch await InstallCoordinator.backUp(toInstall.app, route: route) {
+                let backup = await InstallCoordinator.backUp(toInstall.app, route: route)
+                incompleteInputMethodBackup = InputMethodHandoff.requiresCompleteBackup(for: toInstall.app)
+                    && !InputMethodHandoff.backupPermitsInstall(backup)
+                switch backup {
                 case .saved:
                     if !json { print("   backed up \(toInstall.app.shortVersion ?? "current")") }
                 case .savedWithoutUserData(let missing):
@@ -1252,7 +1255,9 @@ public enum Install {
                 case .skippedForEarlierInstall:
                     break  // said above
                 case .failed:
-                    if !json { print("   could not back up — installing without a restore point") }
+                    if !json && !incompleteInputMethodBackup {
+                        print("   could not back up — installing without a restore point")
+                    }
                 }
             }
             // Match the app's temporary protection for Homebrew.
@@ -1278,6 +1283,13 @@ public enum Install {
             if Task.isCancelled {
                 emitCancelled(toInstall.app, route: route, at: stages.stage, json: json)
                 tally.record(.cancelled)
+                continue
+            }
+            if incompleteInputMethodBackup {
+                let message = "Update stopped because the input method could not be fully backed up."
+                tally.record(.failed)
+                emitSkipped(name: name, route: route, reason: message, outcome: .failed, json: json)
+                FileHandle.standardError.write(Data("   failed: \(message)\n".utf8))
                 continue
             }
             do {

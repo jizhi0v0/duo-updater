@@ -16,7 +16,7 @@ extension InputMethodHandoff {
     }
 
     public enum RestoreCase: Sendable {
-        case qianwen, qianwenWriter
+        case qianwen, qianwenWriter, qianwenSecondCopy, qianwenVendorStage, qianwenUserTarget, qianwenOutside
         case absent, unreadable, beforeRotation, duringRotation, afterRotation, latePreference, redirected
         case ambiguous, damagedAfterQuit, damagedAfterSwap, redirectedBeforeQuit, updatedBeforeRescan
         case running, stopped, cli, permission, settings, updater, relaunched, cancellation, missing, lateWriter, weType
@@ -38,10 +38,10 @@ extension InputMethodHandoff.Request {
     ) async throws -> Bool {
         let product: ProbeOS.Product = switch scenario {
         case .weType: .weType
-        case .qianwen, .qianwenWriter: .qianwen
+        case .qianwen, .qianwenWriter, .qianwenSecondCopy, .qianwenVendorStage, .qianwenUserTarget, .qianwenOutside: .qianwen
         default: .doubao
         }
-        let running = ![.qianwen, .qianwenWriter, .stopped, .absent, .unreadable, .beforeRotation, .duringRotation,
+        let running = ![.qianwen, .qianwenWriter, .qianwenSecondCopy, .qianwenVendorStage, .qianwenUserTarget, .qianwenOutside, .stopped, .absent, .unreadable, .beforeRotation, .duringRotation,
                         .afterRotation, .latePreference].contains(scenario)
         let observed: ProbeOS.Scenario = switch scenario {
         case .damagedAfterQuit: .damagedAfterQuit
@@ -57,7 +57,11 @@ extension InputMethodHandoff.Request {
         let fm = FileManager.default
         let root = ProbeOS.root
         let path = URL(fileURLWithPath: ProbeOS.logicalPath)
-        let target = try ProbeOS.destination(path)
+        let target: URL = switch scenario {
+        case .qianwenUserTarget: root.appendingPathComponent("User/Library/Input Methods/QianwenIME.app")
+        case .qianwenOutside: root.appendingPathComponent("Applications/QianwenIME.app")
+        default: try ProbeOS.destination(path)
+        }
         let store = root.appendingPathComponent("store")
         let key = BackupStore.key(bundleID: product.bundleID, path: target)
         let data = [ProbeOS.words, ProbeOS.preference, ProbeOS.download,
@@ -91,6 +95,10 @@ extension InputMethodHandoff.Request {
                 try fm.removeItem(at: target)
                 let current = try await install(product.newZip)
                 guard current != old else { return false }
+                if scenario == .qianwenSecondCopy {
+                    try fm.createDirectory(at: ProbeOS.otherCopy.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try fm.copyItem(at: target, to: ProbeOS.otherCopy)
+                }
                 for item in data { try Data("new".utf8).write(to: item) }
                 let app = InstalledApp(name: product.executable, bundleID: product.bundleID,
                                        shortVersion: product.marketing,
@@ -177,7 +185,7 @@ extension InputMethodHandoff.Request {
                     try fm.createDirectory(at: root.appendingPathComponent("Library/Application Support/DuoUpdater"),
                                            withIntermediateDirectories: false)
                 }
-                let gui = ![.cli, .unreadable, .absent].contains(scenario)
+                let gui = ![.cli, .unreadable, .absent, .qianwenUserTarget, .qianwenOutside].contains(scenario)
                 let request = gui ? prepare(result) : nil
                 if gui, request?.mayQuit != (running && scenario != .permission && scenario != .ambiguous) { return false }
                 let success = [.running, .stopped, .weType, .qianwen, .damagedAfterSwap, .unreadable, .absent,
@@ -214,7 +222,12 @@ extension InputMethodHandoff.Request {
                                 && fm.contentsOfDirectory(atPath: unrelated.path).isEmpty
                         }
                         return scenario == .missing
+                    } catch InPlaceSwap.SwapError.notReplaceable(let reason) {
+                        return scenario == .qianwenVendorStage && reason.contains("Contents_update")
                     } catch InPlaceSwap.SwapError.invalidTarget(let reason) {
+                        if [.qianwenUserTarget, .qianwenOutside].contains(scenario) {
+                            return reason.contains("system installation path")
+                        }
                         return !success && reason.contains("input source")
                     }
                 }.value
@@ -227,11 +240,16 @@ extension InputMethodHandoff.Request {
                     events = quit ? ["verify", "quit", "verify"] + (product == .weType || damaged ? [] :
                         ["open-" + (success ? product.oldBuild : product.newBuild)]) : []
                 }
+                if scenario == .qianwenVendorStage {
+                    guard try Data(contentsOf: ProbeOS.vendorStage.appendingPathComponent("payload")) == Data("vendor".utf8)
+                    else { return false }
+                    try fm.removeItem(at: ProbeOS.vendorStage)
+                }
                 let disk = try? SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
                 guard correct, state.damaged == damaged,
                       ProbeOS.info(of: target)[product.buildKey] as? String == (success ? product.oldBuild : product.newBuild),
                       state.events == events, request?.needsManualRecovery != true,
-                      state.whileStaged == ((success && scenario != .absent) || [.settings, .updater, .relaunched, .lateWriter, .qianwenWriter].contains(scenario)),
+                      state.whileStaged == ((success && scenario != .absent) || [.settings, .updater, .relaunched, .lateWriter, .qianwenWriter, .qianwenSecondCopy, .qianwenVendorStage].contains(scenario)),
                       disk == (damaged ? nil : (success ? old : current)),
                       try Data(contentsOf: archived.appendingPathComponent("Updates/DownloadSessions/package")) == Data("old".utf8),
                       try Data(contentsOf: archived.appendingPathComponent("EngineUserDict/words")) == Data("old".utf8)

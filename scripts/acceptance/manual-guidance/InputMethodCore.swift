@@ -100,6 +100,7 @@ import Synchronization
 extension InputMethodHandoff {
     public enum ProbeCase: Sendable {
         case running, cancellation, stopped, startedWhileStaged, cli, relaunched, settings, writer
+        case cliLateService, cliWrongBuild, cliVendorStage, plannedQuit, secondCopy
         case damagedBeforeQuit, changedBeforeQuit, damagedAfterQuit, damagedAfterSwap
     }
 }
@@ -192,6 +193,7 @@ enum ProbeOS {
         var running = true
         var restore: InputMethodHandoff.RestoreCase?
         var applying = false
+        var fetched = false
         var events: [String] = []
         var beforeStaging = false
         var whileStaged = false
@@ -233,6 +235,7 @@ enum ProbeOS {
         let ext = product == .qianwen ? "dmg" : "zip"
         guard url.host == "example.invalid", let archive = Bundle.main.url(forResource: name, withExtension: ext)
         else { throw Failure() }
+        state.withLock { $0.fetched = true }
         let work = root.appendingPathComponent("Download")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
         let copy = work.appendingPathComponent("Installer." + ext)
@@ -275,6 +278,9 @@ enum ProbeOS {
         if scenario == .damagedBeforeQuit { damageSeal() }
     }
 
+    static var otherCopy: URL { root.appendingPathComponent("User/Library/Input Methods/Renamed.app") }
+    static var vendorStage: URL { installed.appendingPathComponent("Contents_update") }
+
     static func snapshot(at path: URL? = nil) -> [NestedAppGuard.RunningProcess] {
         let staged = installed.appendingPathComponent(InPlaceSwap.rotationStagedName)
         let exchanging = FileManager.default.fileExists(atPath: staged.path)
@@ -300,6 +306,14 @@ enum ProbeOS {
             processes.append(process(81, contents + live.product.helper))
         }
         if exchanging {
+            let restored = live.restore != nil && (try? Data(contentsOf: words)) == Data("old".utf8)
+            if live.scenario == .cliVendorStage || (live.restore == .qianwenVendorStage && restored) {
+                try? FileManager.default.createDirectory(at: vendorStage, withIntermediateDirectories: false)
+                try? Data("vendor".utf8).write(to: vendorStage.appendingPathComponent("payload"), options: .withoutOverwriting)
+            }
+            if live.scenario == .secondCopy || (live.restore == .qianwenSecondCopy && restored) {
+                processes.append(process(88, otherCopy.path + "/Contents/" + live.product.settings, regular: true))
+            }
             if live.restore == .latePreference {
                 try? Data("late".utf8).write(to: preference, options: .withoutOverwriting)
             }
@@ -313,7 +327,7 @@ enum ProbeOS {
             case .relaunched, .startedWhileStaged: processes.append(process(83, main))
             // Regular settings windows pass the generic nested-app filter.
             // The input method's own final guard must stop this one.
-            case .settings: processes.append(process(84, settings, regular: true))
+            case .settings, .cliLateService: processes.append(process(84, settings, regular: true))
             case .writer: processes.append(process(85, contents + "Resources/UnknownWriter"))
             default: break
             }
@@ -369,7 +383,8 @@ private struct ProbeApplication: Sendable {
 }
 
 extension InputMethodHandoff.Request {
-    public static func checkRouteFixture(_ result: UpdateResult, _ scenario: InputMethodHandoff.ProbeCase) async throws -> Bool {
+    public static func checkRouteFixture(_ result: UpdateResult, _ scenario: InputMethodHandoff.ProbeCase,
+        beforeInstall: @MainActor () async throws -> Void = {}) async throws -> Bool {
         let files = FileManager.default
         let product: ProbeOS.Product = switch result.app.bundleID {
         case ProbeOS.Product.weType.bundleID: .weType
@@ -388,14 +403,36 @@ extension InputMethodHandoff.Request {
         try files.moveItem(at: source, to: target)
         guard let old = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target),
               try ProbeOS.team(at: target) == product.team else { return false }
-        let request = scenario == .cli ? nil : Self(for: result, observed: running ? [getpid()] : [], permits: { true })
-        guard scenario == .cli || request?.mayQuit == running else { return false }
+        if scenario == .secondCopy {
+            try files.createDirectory(at: ProbeOS.otherCopy.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try files.copyItem(at: target, to: ProbeOS.otherCopy)
+        }
+        let requestless = [.cli, .cliLateService, .cliWrongBuild, .cliVendorStage, .plannedQuit, .secondCopy].contains(scenario)
+        let request = requestless ? nil : Self(for: result, observed: running ? [getpid()] : [], permits: { true })
+        guard requestless || request?.mayQuit == running else { return false }
+        try await beforeInstall()
         let coordinator = InstallCoordinator(runningProcesses: { ProbeOS.snapshot() },
                                              agentProcesses: { [] }, signalAgent: { _, _ in })
         let passed = try await Task { @MainActor in
             do {
                 let outcome: InstallCoordinator.Outcome
-                if scenario == .cli {
+                if scenario == .plannedQuit {
+                    let quit = AutomaticInstall.QuitBeforeApply { throw ProbeOS.Failure() }
+                    do {
+                        _ = try await AutomaticInstall.$active.withValue(true) {
+                            try await AutomaticInstall.$permission.withValue({ true }) {
+                                try await AutomaticInstall.$quitBeforeApply.withValue(quit) {
+                                    try await coordinator.perform(result, route: .vendor, installedPopulation: [result.app],
+                                        digestOnlyAllowed: false, progress: ProbeOS.progress)
+                                }
+                            }
+                        }
+                        return false
+                    } catch let error as AutomaticInstall.Deferred {
+                        return quit.pending && error.reason == AppMustQuitBeforeUpdate(appName: result.app.name).localizedDescription
+                    }
+                }
+                if requestless {
                     // Like DuoKit.Install, deliberately omit the request.
                     outcome = try await coordinator.perform(result, route: .vendor, installedPopulation: [result.app],
                         digestOnlyAllowed: false, progress: ProbeOS.progress)
@@ -411,12 +448,23 @@ extension InputMethodHandoff.Request {
             } catch is CancellationError {
                 return Task.isCancelled && (scenario == .cancellation || scenario == .damagedAfterQuit)
             } catch is AppMustQuitBeforeUpdate {
-                return [.changedBeforeQuit, .relaunched, .startedWhileStaged, .settings, .writer].contains(scenario)
+                return [.changedBeforeQuit, .relaunched, .startedWhileStaged, .settings, .writer,
+                        .cliLateService, .secondCopy].contains(scenario)
+            } catch VendorInstaller.InstallError.packageVersionMismatch(let expected, let downloaded) {
+                return scenario == .cliWrongBuild && expected == VersionSide(marketing: "1.3.10", build: "1.3.10.77")
+                    && downloaded == VersionSide(marketing: "1.3.10", build: "1.3.10.76")
+            } catch InPlaceSwap.SwapError.notReplaceable(let message) {
+                return scenario == .cliVendorStage && message.contains("Contents_update")
             } catch SignatureVerifier.VerifyError.codeSignatureInvalid {
                 return scenario == .damagedBeforeQuit
             }
         }.value
         let observed = ProbeOS.state.withLock { $0 }
+        if scenario == .cliVendorStage {
+            guard try Data(contentsOf: ProbeOS.vendorStage.appendingPathComponent("payload")) == Data("vendor".utf8)
+            else { return false }
+            try files.removeItem(at: ProbeOS.vendorStage)
+        }
         let disk = try? SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
         let build = ProbeOS.info(of: target)[product.buildKey] as? String
         try files.removeItem(at: root)
@@ -436,7 +484,11 @@ extension InputMethodHandoff.Request {
             return observed.beforeStaging && observed.whileStaged && observed.events == expected
         case .cancellation:
             return observed.events == ["verify", "quit", "verify", "open-" + product.oldBuild]
-        case .stopped, .startedWhileStaged, .cli:
+        case .plannedQuit:
+            return !observed.fetched && !observed.applying && !observed.whileStaged && observed.events.isEmpty
+        case .cliWrongBuild:
+            return observed.fetched && !observed.whileStaged && observed.events.isEmpty
+        case .stopped, .startedWhileStaged, .cli, .cliLateService, .secondCopy, .cliVendorStage:
             return observed.whileStaged && observed.events.isEmpty
         case .changedBeforeQuit, .damagedBeforeQuit:
             return observed.events == ["verify"]

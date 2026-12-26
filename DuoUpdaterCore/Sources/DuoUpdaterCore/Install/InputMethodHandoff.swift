@@ -91,6 +91,12 @@ public enum InputMethodHandoff {
         }
     }
 
+    /// A CLI install has no GUI request. A requested backup must still
+    /// protect the shared data of a stopped-only input method.
+    public static func requiresCompleteBackup(for app: InstalledApp) -> Bool {
+        Method(app)?.requiresStoppedCopy == true
+    }
+
     public static func supports(_ result: UpdateResult) -> Bool {
         guard result.hasUpdate, let method = Method(result.app),
               result.app.buildVersion != nil, let remote = result.remote, remote.sourceName == "Vendor",
@@ -100,8 +106,12 @@ public enum InputMethodHandoff {
     }
 
     static func supportsHandoff(_ app: InstalledApp, method: Method) -> Bool {
+        isSystemCopy(app.path, method: method)
+    }
+
+    static func isSystemCopy(_ path: URL, method: Method) -> Bool {
         let location = "/Library/Input Methods/\(method.rawValue).app"
-        return app.path.path == location && NestedAppGuard.resolvedPath(location) == location
+        return path.path == location && NestedAppGuard.resolvedPath(location) == location
     }
 
     /// A vendor update can land during our download. Recheck the scanner's
@@ -151,7 +161,11 @@ public enum InputMethodHandoff {
         guard let method = Method(app) else { return refusal }
         var sawMain = false
         for process in processes {
-            guard let relative = NestedAppGuard.relativePath(process.path, under: prefix) else { continue }
+            guard let relative = NestedAppGuard.relativePath(process.path, under: prefix) else {
+                if method == .qianwen, process.userID == nil || process.userID == geteuid(),
+                   isOtherQianwenWriter(process.path) { return refusal }
+                continue
+            }
             guard process.executablePath != nil, process.userID == geteuid(),
                   process.startedAt != nil else { return refusal }
             if relative == method.survivingHelper { continue }
@@ -159,6 +173,21 @@ public enum InputMethodHandoff {
             sawMain = true
         }
         return nil
+    }
+
+    // Other installations write the same user dictionary. Check the outer
+    // bundle, including a renamed copy containing a nested service. A name
+    // alone is not authority to quit (or to block an unrelated application).
+    private static func isOtherQianwenWriter(_ path: String) -> Bool {
+        guard path.contains("/Library/Input Methods/") || path.contains("/QianwenIME") else { return false }
+        var remaining = path[...]
+        while let boundary = remaining.range(of: ".app/Contents/", options: .backwards) {
+            let root = URL(fileURLWithPath: String(remaining[..<boundary.lowerBound]) + ".app")
+            let info = SignatureVerifier.infoPlist(of: root)
+            if Method(bundleID: info["CFBundleIdentifier"] as? String) == .qianwen { return true }
+            remaining = remaining[..<boundary.lowerBound]
+        }
+        return false
     }
 
     /// Pass the same snapshot used for refusal. Never authorize a quit by

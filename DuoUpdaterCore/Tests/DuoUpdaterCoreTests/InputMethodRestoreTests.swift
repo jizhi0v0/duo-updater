@@ -8,7 +8,13 @@ import Testing
     struct Fixture {
         let home: URL
         let method: InputMethodHandoff.Method
-        var id: String { method == .doubao ? AppScanner.doubaoImeBundleID : "com.tencent.inputmethod.wetype" }
+        var id: String {
+            switch method {
+            case .doubao: AppScanner.doubaoImeBundleID
+            case .weType: "com.tencent.inputmethod.wetype"
+            case .qianwen: "com.qianwen.inputmethod.desktopime"
+            }
+        }
         var app: URL { home.appendingPathComponent("Library/Input Methods/\(method.rawValue).app") }
         var root: URL { home.appendingPathComponent("store") }
         var support: URL { home.appendingPathComponent("Library/Application Support/" + method.rawValue) }
@@ -72,6 +78,38 @@ import Testing
                 } else {
                     #expect(try Data(contentsOf: f.cache) == Data("saved".utf8))
                 }
+            }
+        }
+    }
+
+    @Test func vendorStagingDuringRotationLeavesTheOriginalAndVendorDataIntact() async throws {
+        for (staging, restoring) in [(".Contents.update", false), ("Contents_update", true)] {
+            try await withSnapshot(.qianwen) { f in
+                let files = FileManager.default
+                let original = f.app.appendingPathComponent("Contents/original")
+                let incoming = f.scratch.appendingPathComponent("Incoming.app")
+                let vendor = f.app.appendingPathComponent(staging)
+                let marker = vendor.appendingPathComponent("payload")
+                try Data("app".utf8).write(to: original)
+                try files.createDirectory(at: incoming.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+                let data = restoring ? try await f.prepare() : nil
+                let words = f.words
+                do {
+                    _ = try await InPlaceSwap.$preExchangeCheck.withValue({
+                        if restoring, try Data(contentsOf: words) != Data("saved".utf8) { return }
+                        try FileManager.default.createDirectory(at: vendor, withIntermediateDirectories: false)
+                        try Data("vendor".utf8).write(to: marker)
+                    }) {
+                        try await InPlaceSwap.rotateContents(newApp: incoming, over: f.app, restoringData: data)
+                    }
+                    Issue.record("Rotated while a vendor update was in flight")
+                } catch InPlaceSwap.SwapError.notReplaceable(let reason) {
+                    #expect(reason.contains(staging))
+                }
+                #expect(try Data(contentsOf: original) == Data("app".utf8))
+                #expect(try Data(contentsOf: marker) == Data("vendor".utf8))
+                #expect(!files.fileExists(atPath: f.app.appendingPathComponent(InPlaceSwap.rotationStagedName).path))
+                try f.verifyCurrent()
             }
         }
     }

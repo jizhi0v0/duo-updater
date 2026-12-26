@@ -88,6 +88,34 @@ extension QianwenIMETests {
         }
     }
 
+    @Test func otherCopiesCanWriteTheSameDictionary() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let result = offer()
+        #expect(InputMethodHandoff.requiresCompleteBackup(for: result.app))
+        for folder in ["Library/Input Methods/QianwenIME.app", "Library/Input Methods/Renamed.app", "Other.app"] {
+            let copy = root.appendingPathComponent(folder)
+            let contents = copy.appendingPathComponent("Contents")
+            try files.createDirectory(at: contents, withIntermediateDirectories: true)
+            #expect(!InputMethodHandoff.isSystemCopy(copy, method: .qianwen))
+            for owner in [id, "org.example.unrelated"] {
+                let plist = try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": owner],
+                                                               format: .xml, options: 0)
+                try plist.write(to: contents.appendingPathComponent("Info.plist"))
+                for executable in ["MacOS/QianwenIME", "Helpers/QianwenIMEService.app/Contents/MacOS/QianwenIMEService"] {
+                    for user in [geteuid(), geteuid() + 1] {
+                        let writer = NestedAppGuard.RunningProcess(pid: 77, parentPID: 1,
+                            executablePath: contents.appendingPathComponent(executable).path,
+                            isRegularApp: true, startedAt: Date(), userID: user)
+                        let refusal = InputMethodHandoff.processRefusal(for: result.app, processes: [writer], beforeExchange: true)
+                        #expect((refusal is AppMustQuitBeforeUpdate) == (owner == id && user == geteuid()))
+                    }
+                }
+            }
+        }
+    }
+
     @MainActor @Test func neitherManualNorUnattendedUpdatesMayQuitOrIgnoreWriters() throws {
         let result = offer()
         let plan = try #require(InputMethodHandoff.Request(for: result, observed: [getpid()]) { true })

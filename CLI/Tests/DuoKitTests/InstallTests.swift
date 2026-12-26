@@ -1233,13 +1233,32 @@ import DuoUpdaterCore
             status: hasUpdate ? .updateAvailable(latest: "2.0") : .upToDate)
     }
 
+    @Test func ordinaryIgnoreBesideHiddenCopyPreservesBothPaths() {
+        let defaults = scratchDefaults()
+        let hidden = app("/Applications/Foo Beta.app")
+        let other = app("/Applications/Foo_Beta.app")
+        #expect(InstallPreferenceKey.key(for: hidden) == InstallPreferenceKey.key(for: other))
+        defaults.set([hidden.id], forKey: UpdateSettings.ignoredKeysKey)
+        defaults.set([hidden.id], forKey: UpdateSettings.hiddenIgnoredKeysKey)
+        let first = UpdateResult(app: hidden, remote: nil, status: .upToDate)
+        let second = UpdateResult(app: other, remote: nil, status: .upToDate)
+        guard case .success = Visibility.apply(.ignore, to: second, in: defaults),
+              case .success = Visibility.apply(.unignore, to: first, in: defaults) else {
+            Issue.record("Could not ignore or restore a colliding install"); return
+        }
+        let keys = Set(defaults.stringArray(forKey: UpdateSettings.ignoredKeysKey) ?? [])
+        #expect(VisibilityRules.deservesCheck(hidden, ignoredKeys: keys))
+        #expect(!VisibilityRules.deservesCheck(other, ignoredKeys: keys))
+        #expect(defaults.stringArray(forKey: UpdateSettings.hiddenIgnoredKeysKey) == [])
+    }
+
     @Test func ignoringWritesTheSharedKeyAndIsIdempotent() {
         let defaults = scratchDefaults()
         guard case .success = Visibility.apply(.ignore, to: result(hasUpdate: true), in: defaults) else {
             Issue.record("first ignore should succeed"); return
         }
         #expect(defaults.stringArray(forKey: UpdateSettings.ignoredKeysKey)
-            == [InstallPreferenceKey.key(for: app())])
+            == [app().id])
         guard case .failure = Visibility.apply(.ignore, to: result(hasUpdate: true), in: defaults) else {
             Issue.record("ignoring twice should report it was already ignored"); return
         }
@@ -1267,8 +1286,8 @@ import DuoUpdaterCore
         #expect(stored?[InstallPreferenceKey.key(for: app())] == "2.0")
     }
 
-    /// Migration can leave both the current path key and the legacy bundle-id key.
-    /// Un-ignoring must clear both, or the app still matches the one left behind.
+    /// Migration can leave exact, normalized and legacy entries together.
+    /// Un-ignoring clears all three so a leftover cannot keep the app ignored.
     @Test func unignoringClearsCurrentAndLegacyKeysTogether() {
         let defaults = scratchDefaults()
         let current = InstallPreferenceKey.key(for: app())
@@ -1276,7 +1295,7 @@ import DuoUpdaterCore
         defaults.set([app().id, current, legacy], forKey: UpdateSettings.ignoredKeysKey)
         defaults.set([app().id, "other"], forKey: UpdateSettings.hiddenIgnoredKeysKey)
         guard case .success = Visibility.apply(.unignore, to: result(hasUpdate: true), in: defaults) else {
-            Issue.record("unignore should clear both entry forms"); return
+            Issue.record("unignore should clear all entry forms"); return
         }
         #expect(defaults.stringArray(forKey: UpdateSettings.ignoredKeysKey)?.isEmpty == true)
         #expect(defaults.stringArray(forKey: UpdateSettings.hiddenIgnoredKeysKey) == ["other"])

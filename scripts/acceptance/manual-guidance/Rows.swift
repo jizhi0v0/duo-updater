@@ -1206,7 +1206,7 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
     let popoverIgnore = try await button(ignoreTitle)
     try popoverIgnore.press()
     try await waitFor("Popover lost ordinary ignore") { prefs.isIgnored(target.app) && !prefs.isHidden(target.app) }
-    prefs.removeIgnored(key: prefs.key(for: target.app))
+    prefs.removeIgnored(key: target.id)
     let hide = try await button(hideTitle)
     model.supplyIgnoreRows([row("One", "example.replacement"), other])
     try await pressHide(hide)
@@ -1281,4 +1281,26 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
     model.ignoreAndHide(sibling)
     try require(prefs.isHidden(sibling.app) && !prefs.isHidden(unrelated.app)
                 && prefs.deservesCheck(unrelated.app), "Normalized names hid the wrong copy")
+    model.toggleIgnore(unrelated)
+    prefs.removeIgnored(key: sibling.id)
+    try require(prefs.deservesCheck(sibling.app) && !prefs.deservesCheck(unrelated.app)
+                && !prefs.isHidden(unrelated.app), "Ordinary ignore prevented independent Settings restore")
+    prefs.removeIgnored(key: unrelated.id)
+    model.ignoreAndHide(sibling)
+    guard case .success = Visibility.apply(.ignore, to: unrelated, in: defaults),
+          case .success = Visibility.apply(.unignore, to: sibling, in: defaults) else {
+        throw Failure("CLI could not separate colliding paths")
+    }
+    prefs.reloadVisibilityLists()
+    try require(prefs.deservesCheck(sibling.app) && !prefs.deservesCheck(unrelated.app)
+                && !prefs.isHidden(sibling.app), "CLI restored both installs")
+    try require(prefs.ignore(path: sibling.app.path) && !prefs.ignore(path: unrelated.app.path),
+                "Side-by-side install claimed an existing ignore")
+    XcodeDownloadCenter.undoAddedIgnore(sibling.app.path, prefs: prefs)
+    try require(prefs.deservesCheck(sibling.app) && !prefs.deservesCheck(unrelated.app),
+                "Failed move removed another install's ignore")
+    try FileManager.default.createDirectory(at: sibling.app.path, withIntermediateDirectories: true)
+    try require(prefs.ignore(path: sibling.app.path), "Could not reserve a second ignore")
+    XcodeDownloadCenter.undoAddedIgnore(sibling.app.path, prefs: prefs)
+    try require(!prefs.deservesCheck(sibling.app), "Installed copy lost its ignore")
 }

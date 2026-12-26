@@ -13,6 +13,7 @@
     "App/Sources/InstallTable.swift",
     "App/Sources/MenuContentView.swift",
     "App/Sources/WorkbenchWindowView.swift",
+    "App/Sources/XcodeDownloadCenter.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/NestedAppGuard.swift",
     "App/Sources/PopoverRowAction.swift",
     "App/Sources/Preferences.swift",

@@ -1132,7 +1132,7 @@ final class Preferences {
 
     func setIgnored(_ ignored: Bool, _ app: InstalledApp) {
         if ignored {
-            ignoredKeys.insert(key(for: app))
+            ignoredKeys.insert(app.id)
         } else {
             // Clear exact, normalized and legacy keys.
             removeIgnored(key: app.id)
@@ -1156,11 +1156,11 @@ final class Preferences {
         if hiddenIgnoredKeys.remove(old) != nil { hiddenIgnoredKeys.insert(new) }
         let oldKey = InstallPreferenceKey.preferenceKey(old)
         let newKey = InstallPreferenceKey.preferenceKey(new)
+        if ignoredKeys.remove(oldKey) != nil { ignoredKeys.insert(new) }
         guard oldKey != newKey else { return }
         var brewPolicy = brewFallback
         brewPolicy.migrate(from: oldKey, to: newKey)
         store(brewPolicy)
-        if ignoredKeys.remove(oldKey) != nil { ignoredKeys.insert(newKey) }
         if let skipped = skippedVersions.removeValue(forKey: oldKey) { skippedVersions[newKey] = skipped }
         if declinedElevationKeys.remove(oldKey) != nil { declinedElevationKeys.insert(newKey) }
         automaticUpdateChoices.migrate(from: oldKey, to: newKey)
@@ -1178,8 +1178,8 @@ final class Preferences {
     /// removes only what it added.
     @discardableResult
     func ignore(path: URL) -> Bool {
-        guard !ignoredKeys.contains(path.path) else { return false }
-        return ignoredKeys.insert(InstallPreferenceKey.preferenceKey(path.path)).inserted
+        guard !ignoredKeys.contains(InstallPreferenceKey.preferenceKey(path.path)) else { return false }
+        return ignoredKeys.insert(path.path).inserted
     }
 
     // MARK: - Declined administrator prompts

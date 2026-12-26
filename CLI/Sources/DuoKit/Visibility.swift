@@ -7,7 +7,8 @@ import DuoUpdaterCore
 /// The only commands that **write** the app's preferences. Two things make that
 /// safe rather than a race:
 ///
-///  - The keys are derived by `InstallPreferenceKey`, shared with the app, and
+///  - New ignores use the exact install path. Older ignores and version skips
+///    use `InstallPreferenceKey`, shared with the app, and
 ///    their UserDefaults names come from `UpdateSettings`. A key derived even
 ///    slightly differently would not read as empty — it would build a second,
 ///    invisible ignore list while the app kept using the first.
@@ -99,7 +100,8 @@ public enum Visibility {
         switch action {
         case .ignore:
             var keys = Set(defaults.stringArray(forKey: UpdateSettings.ignoredKeysKey) ?? [])
-            guard !keys.contains(result.id), keys.insert(key).inserted else { return .failure("already ignored") }
+            guard !VisibilityRules.isIgnored(result.app, ignoredKeys: keys) else { return .failure("already ignored") }
+            keys.insert(result.id)
             defaults.set(Array(keys).sorted(), forKey: UpdateSettings.ignoredKeysKey)
             return .success("ignored")
 

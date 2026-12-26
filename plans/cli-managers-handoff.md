@@ -19,7 +19,7 @@ The three plan edits (#1719, #1722, this) each touch `plans/cli-managers-redesig
 - **P5: do it.** "Other tools" stays a flat list of what the user installed on its own — no groups in it. Anything a manager keeps (npm/pnpm/Yarn globals, bun's packages) moves to that manager's own level. D-P5-2…13 are still recommendations: **ask the owner before P5.2** (the switch).
 - **Go logo**: none for now. An approval request went to trademark@golang.org from jizhiovo@gmail.com (signed "jizhi") on 2026-10-27. If they approve, the asset already in the repo (`App/Resources/Assets.xcassets/FormulaLogos/brew-go.imageset`) can be reused for the go level, in the form the request described (single colour, not cropped).
 - **cargo-binstall**: show it (done in #1724).
-- **`/usr/local/go`**: trust Google's signature (done in #1724). The owner's Mac now has go.dev's Go in `/usr/local/go` (+ `/etc/paths.d/go`); whether to keep it is the owner's call (uninstall: `sudo rm -rf /usr/local/go /etc/paths.d/go && sudo pkgutil --forget org.golang.go`).
+- **`/usr/local/go`**: trust Google's signature (done in #1724).
 
 ## 3. Still waiting on the owner
 
@@ -50,4 +50,3 @@ The three plan edits (#1719, #1722, this) each touch `plans/cli-managers-redesig
 - **zsh does not split variables** (`$XY` with "265 238" is one argument): three "identical" trials ran nothing before this was noticed. Put trial loops in `bash` scripts.
 - **mise fixture trap**: downgrading with `mise install node@old && mise uninstall node@new` after an upgrade leaves `old` in purgatory → no row (see §5). Clear `~/.local/state/mise/tool-purgatory.json`'s entry, or don't uninstall the new one.
 - **Session probe**: to see whether a vendor's descendants stay in the command's session, walk descendants by ppid every 50 ms and read `os.getsid`; a descendant read after it exited gives `ESRCH`, which is not an escape.
-- **Fixtures left on the owner's Mac** (per the ledger memory): mise node at 20.20.2 (20.10.0 in purgatory, pruned by mise within 24 h); tokei 15.0.0; gofumpt v0.12.0; `/usr/local/go` installed.

@@ -32,8 +32,14 @@ xcuserdata/
 # machine ran them — installed-app inventories, per-app versions, licence and
 # beta-channel state — so they are kept local rather than published.
 /STATUS.md
-/plans/
+# Only design references belong here. Keep local paths and machine inventories out.
+/plans/*
+!/plans/cli-managers-redesign.md
+!/plans/cli-managers-handoff.md
+!/plans/cli-managers-int-on-main.md
+!/plans/update-cancellation.md
 /docs/*
+!/docs/nsh-logo.md
 # `application-test` 的输出是草稿，不跟踪。结论要写进 docs/app-audits/<bundle-id>.md —
 # 那里是唯一维护的参考。records/ 曾经长成了第二份参考并开始漂移，2026-08-30 合并删除。
 /application-test/records/
@@ -43,7 +49,7 @@ xcuserdata/
 # they belong next to the code they explain rather than drifting on one machine.
 # Scrubbed 2026-08-27 of everything the rule above exists for: no `/Users/` paths,
 # no cross-app inventory, and no record of which channel this machine runs an app
-# on. The rest of /docs/ stays out: it IS the inventory.
+# on. Keep scan inventories local.
 !/docs/app-audits/
 
 # …and this one cross-cutting note, which is about the update FAMILIES rather

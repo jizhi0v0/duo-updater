@@ -789,7 +789,7 @@ public enum InputMethodDataBackup {
         if let refusal = pendingRestoreRefusal(method) { throw refusal }
     }
 
-    /// The two handoff-capable input methods own a dictionary outside the
+    /// The supported input methods own a dictionary outside the
     /// bundle. Never replace just part of a recorded set or follow a link
     /// when detaching a vendor download from our private copy.
     static func prepareRestore(
@@ -813,6 +813,13 @@ public enum InputMethodDataBackup {
         let staging = scratch.appendingPathComponent("PreparedUserData")
         try fm.createDirectory(at: staging, withIntermediateDirectories: false,
                                attributes: [.posixPermissions: 0o700])
+        // Match the vendor's spelling on case-sensitive volumes. These
+        // directories include pending install sessions as well as packages.
+        let pendingDirectory: String? = switch method {
+        case .doubao: "Updates"
+        case .qianwen: "updates"
+        case .weType: nil
+        }
         var items: [PreparedRestore.Item] = []
         for entry in manifest.entries {
             try Task.checkCancellation()
@@ -826,10 +833,10 @@ public enum InputMethodDataBackup {
             guard type(source) == expected, type(target) == nil || type(target) == expected,
                   InPlaceSwap.isAbsent(staged), await copyTree(from: source, to: staged),
                   type(staged) == expected else { throw invalid }
-            if method == .doubao, target.path == support.path {
-                // Existing snapshots include pending installers. Move only
-                // the top-level Updates out of the copy that will go live.
-                let updates = staged.appendingPathComponent("Updates")
+            if let pendingDirectory, target.path == support.path {
+                // Detach only the staged copy's top-level directory. Never
+                // alter the snapshot or the live profile during preparation.
+                let updates = staged.appendingPathComponent(pendingDirectory)
                 if renamex_np(updates.path, scratch.appendingPathComponent("PendingUpdates").path,
                               UInt32(RENAME_EXCL)) != 0, errno != ENOENT {
                     throw invalid

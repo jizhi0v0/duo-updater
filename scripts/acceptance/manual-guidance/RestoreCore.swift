@@ -25,8 +25,9 @@ extension InputMethodHandoff {
 
 extension ProbeOS {
     static var support: URL { root.appendingPathComponent("Library/Application Support/" + product.executable) }
-    static var words: URL { support.appendingPathComponent("EngineUserDict/words") }
-    static var download: URL { support.appendingPathComponent("Updates/DownloadSessions/package") }
+    static var words: URL {
+        support.appendingPathComponent(product == .qianwen ? "Qime/quick_phrases.json" : "EngineUserDict/words")
+    }
     static var preference: URL { root.appendingPathComponent("Library/Preferences/" + product.bundleID + ".plist") }
 }
 
@@ -64,8 +65,17 @@ extension InputMethodHandoff.Request {
         }
         let store = root.appendingPathComponent("store")
         let key = BackupStore.key(bundleID: product.bundleID, path: target)
-        let data = [ProbeOS.words, ProbeOS.preference, ProbeOS.download,
-                    ProbeOS.support.appendingPathComponent("EngineUserDict/Updates")]
+        // Seed both the saved and the live profile with distinct bytes, so
+        // keeping either set of pending downloads is observable after restore.
+        let profile = product == .qianwen
+            ? ["Qime/quick_phrases.json", "Qime/qianwen_engine_preferences.conf", "Qime/settings-helper-state.json",
+               "Qime/qw.userdb/entry", "Qime/updates/keep"]
+            : ["EngineUserDict/words", "EngineUserDict/Updates"]
+        let downloads = product == .qianwen
+            ? ["updates/pending-install.json", "updates/silent-install-session.json", "updates/installer.dmg"]
+            : ["Updates/DownloadSessions/package"]
+        let pending = downloads.map { ProbeOS.support.appendingPathComponent($0) }
+        let data = [ProbeOS.preference] + profile.map { ProbeOS.support.appendingPathComponent($0) } + pending
         func install(_ resource: String) async throws -> String {
             guard let zip = Bundle.main.url(forResource: resource, withExtension: "zip") else { throw ProbeOS.Failure() }
             let work = root.appendingPathComponent(resource)
@@ -163,7 +173,7 @@ extension InputMethodHandoff.Request {
                           try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
                             == (scenario == .afterRotation ? old : current) else { return false }
                     for item in data {
-                        if scenario == .afterRotation && item == ProbeOS.download {
+                        if scenario == .afterRotation && pending.contains(item) {
                             guard !fm.fileExists(atPath: item.path) else { return false }
                         } else if scenario == .beforeRotation && item == ProbeOS.preference {
                             guard try Data(contentsOf: item) == Data("later".utf8) else { return false }
@@ -250,13 +260,15 @@ extension InputMethodHandoff.Request {
                       ProbeOS.info(of: target)[product.buildKey] as? String == (success ? product.oldBuild : product.newBuild),
                       state.events == events, request?.needsManualRecovery != true,
                       state.whileStaged == ((success && scenario != .absent) || [.settings, .updater, .relaunched, .lateWriter, .qianwenWriter, .qianwenSecondCopy, .qianwenVendorStage].contains(scenario)),
-                      disk == (damaged ? nil : (success ? old : current)),
-                      try Data(contentsOf: archived.appendingPathComponent("Updates/DownloadSessions/package")) == Data("old".utf8),
-                      try Data(contentsOf: archived.appendingPathComponent("EngineUserDict/words")) == Data("old".utf8)
+                      disk == (damaged ? nil : (success ? old : current))
                 else { return false }
+                for path in profile + downloads {
+                    guard try Data(contentsOf: archived.appendingPathComponent(path)) == Data("old".utf8) else { return false }
+                }
                 for item in data {
-                    if success && product == .doubao && item == ProbeOS.download {
-                        guard !fm.fileExists(atPath: ProbeOS.support.appendingPathComponent("Updates").path) else { return false }
+                    if success && product != .weType && pending.contains(item) {
+                        let directory = product == .qianwen ? "updates" : "Updates"
+                        guard !fm.fileExists(atPath: ProbeOS.support.appendingPathComponent(directory).path) else { return false }
                     } else if try Data(contentsOf: item) != Data((success ? "old" : "new").utf8) { return false }
                 }
                 return true

@@ -18,14 +18,27 @@ import Testing
         var app: URL { home.appendingPathComponent("Library/Input Methods/\(method.rawValue).app") }
         var root: URL { home.appendingPathComponent("store") }
         var support: URL { home.appendingPathComponent("Library/Application Support/" + method.rawValue) }
-        var words: URL { support.appendingPathComponent("EngineUserDict/words") }
-        var cache: URL { support.appendingPathComponent("Updates/DownloadSessions/installer") }
+        var words: URL { support.appendingPathComponent(method == .qianwen ? "Qime/quick_phrases.json" : "EngineUserDict/words") }
+        var cache: URL { support.appendingPathComponent(method == .qianwen ? "updates/pending-install.json" : "Updates/DownloadSessions/installer") }
         var pref: URL { home.appendingPathComponent("Library/Preferences/\(id).plist") }
         var scratch: URL { home.appendingPathComponent("scratch") }
         var snapshot: URL { InputMethodDataBackup.snapshotDirectory(forKey: "test", in: root) }
 
+        var profileFiles: [URL] {
+            guard method == .qianwen else { return [words, pref, support.appendingPathComponent("EngineUserDict/Updates")] }
+            return [words, pref] + ["Qime/qianwen_engine_preferences.conf", "Qime/settings-helper-state.json",
+                                    "Qime/qw.userdb/entry", "Qime/updates/keep"].map { support.appendingPathComponent($0) }
+        }
+
         func write(_ value: String) throws {
-            for url in [words, cache, pref, support.appendingPathComponent("EngineUserDict/Updates")] {
+            var files = profileFiles + [cache]
+            if method == .qianwen {
+                files += ["updates/silent-install-session.json", "updates/installer.dmg"].map { support.appendingPathComponent($0) }
+                if try home.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames == true {
+                    files.append(support.appendingPathComponent("Updates/keep"))
+                }
+            }
+            for url in files {
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try Data(value.utf8).write(to: url)
             }
@@ -36,7 +49,7 @@ import Testing
         }
 
         func verifyCurrent() throws {
-            for url in [words, cache, pref] { #expect(try Data(contentsOf: url) == Data("current".utf8)) }
+            for url in profileFiles + [cache] { #expect(try Data(contentsOf: url) == Data("current".utf8)) }
         }
     }
 
@@ -78,6 +91,39 @@ import Testing
                 } else {
                     #expect(try Data(contentsOf: f.cache) == Data("saved".utf8))
                 }
+            }
+        }
+    }
+
+    @Test func qianwenRestoreDropsOnlyTheStagedUpdaterAndCanReverseTheExchange() async throws {
+        try await withSnapshot(.qianwen) { f in
+            let plan = try await f.prepare()
+            let saved = f.snapshot.appendingPathComponent("Application_Support-QianwenIME")
+            let pending = ["updates/pending-install.json", "updates/silent-install-session.json", "updates/installer.dmg"]
+            try f.verifyCurrent()
+            for path in pending {
+                #expect(try Data(contentsOf: saved.appendingPathComponent(path)) == Data("saved".utf8))
+            }
+            do {
+                try plan.exchange(over: f.app, check: {
+                    #expect(!FileManager.default.fileExists(atPath: f.support.appendingPathComponent("updates").path))
+                    #expect(try Data(contentsOf: f.words) == Data("saved".utf8))
+                    throw CancellationError()
+                }, finish: {})
+                Issue.record("Expected cancellation")
+            } catch is CancellationError {}
+            try f.verifyCurrent()
+            for path in pending {
+                #expect(try Data(contentsOf: f.support.appendingPathComponent(path)) == Data("current".utf8))
+            }
+            try plan.exchange(over: f.app, check: {}, finish: {})
+            #expect(!FileManager.default.fileExists(atPath: f.support.appendingPathComponent("updates").path))
+            for file in f.profileFiles { #expect(try Data(contentsOf: file) == Data("saved".utf8)) }
+            if try f.home.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames == true {
+                #expect(try Data(contentsOf: f.support.appendingPathComponent("Updates/keep")) == Data("saved".utf8))
+            }
+            for path in pending {
+                #expect(try Data(contentsOf: saved.appendingPathComponent(path)) == Data("saved".utf8))
             }
         }
     }

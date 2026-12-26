@@ -227,6 +227,17 @@ CLI 开启备份时，词库或偏好备份不完整、读取失败或空间不�
 ~/Library/Preferences/com.qianwen.inputmethod.desktopime.installer.plist
 ```
 
+两次干净 VM 对照中，1.2.26.41 在默认联网设置下约两分钟内把 DMG 和 `pending-install.json` 写入
+`~/Library/Application Support/QianwenIME/updates/`。切换至 ABC 后曾观察到无确认升级。
+`QianwenIMEService` 启动 `QianwenIMEUpdater`，应用内出现 `Contents_update`，
+随后 `QianwenIMERelaunch` 重新启动 1.3.10.76。完成后仍有 DMG 和 `silent-install-session.json`。
+这次替换由厂商完成，Duo 没有执行安装或生成备份。
+
+恢复只在准备上线的副本中移出顶层小写 `updates` 目录，原始备份不变。
+`Qime/quick_phrases.json`、`Qime/qw.userdb/` 和两份翻页偏好
+`Qime/qianwen_engine_preferences.conf`、`Qime/settings-helper-state.json` 随用户数据一起恢复。
+实测设置页未见关闭自动更新的选项。恢复不会阻止千问重新联网下载和升级，不能保证停留在旧版。
+
 ## 已知问题
 - `ch` 回落静默（上面「回落是静默的」一节）——失败方向是安全的，但值得在 verify 报表里认出来
 - 增量那栏的“服务端实际下发”永远填不上，除非有人能解开 WSG

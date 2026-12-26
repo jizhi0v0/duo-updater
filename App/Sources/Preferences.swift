@@ -1113,15 +1113,27 @@ final class Preferences {
         hiddenIgnoredKeys.isEmpty ? rows : rows.filter { !isHidden($0.app) }
     }
 
-    /// Expand shared legacy entries only for copies that would lose their
-    /// ignore. A second, surviving key already represents its copy in Settings.
+    /// A bundle ignore can overlap a normalized path ignore on one copy.
+    /// Split all linked entries together so removing any one exact path
+    /// cannot also remove a sibling's last ignore. Leave unrelated keys alone.
     private func expandingIgnores(_ candidates: Set<String>, among results: [UpdateResult]) -> Set<String> {
-        let shared = ignoredKeys.intersection(candidates)
-        guard !shared.isEmpty else { return ignoredKeys }
-        var keys = ignoredKeys.subtracting(shared)
-        for row in results where VisibilityRules.isIgnored(row.app, ignoredKeys: shared)
-            && !VisibilityRules.isIgnored(row.app, ignoredKeys: keys) {
-            keys.insert(row.id)
+        var pending = ignoredKeys.intersection(candidates)
+        guard !pending.isEmpty else { return ignoredKeys }
+        var copies: [String: [InstalledApp]] = [:]
+        for row in results {
+            for alias in Set([key(for: row.app), legacyKey(for: row.app)]) where ignoredKeys.contains(alias) {
+                copies[alias, default: []].append(row.app)
+            }
+        }
+        var keys = ignoredKeys
+        while let shared = pending.popFirst() {
+            keys.remove(shared)
+            for app in copies[shared] ?? [] {
+                keys.insert(app.id)
+                let path = key(for: app), bundle = legacyKey(for: app)
+                if keys.contains(path) { pending.insert(path) }
+                if keys.contains(bundle) { pending.insert(bundle) }
+            }
         }
         return keys
     }

@@ -1324,10 +1324,22 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
     try require(prefs.deservesCheck(sibling.app) && !prefs.deservesCheck(unrelated.app)
                 && !prefs.isHidden(unrelated.app), "Normalized sibling lost its ordinary ignore")
 
-    seedIgnores([prefs.legacyKey(for: target.app), normalized])
+    seedIgnores([prefs.legacyKey(for: target.app), normalized, "unmatched"])
     model.ignoreAndHide(target)
-    try require(prefs.ignoredKeys == [target.id, normalized] && !prefs.isHidden(sibling.app),
-                "A surviving ignore gained a duplicate Settings row")
+    try require(prefs.ignoredKeys == [target.id, sibling.id, unrelated.id, "unmatched"]
+                && prefs.isHidden(target.app) && !prefs.isHidden(sibling.app) && !prefs.isHidden(unrelated.app),
+                "Overlapping ignores must yield one Settings entry per copy")
+    guard case .success = Visibility.apply(.unignore, to: unrelated, in: defaults) else {
+        throw Failure("CLI could not remove the overlapping ignore")
+    }
+    prefs.reloadVisibilityLists()
+    try require(prefs.deservesCheck(unrelated.app) && !prefs.deservesCheck(sibling.app)
+                && prefs.isHidden(target.app) && prefs.ignoredKeys.contains("unmatched"),
+                "CLI removed a sibling's last ignore")
+
+    // A previous install at the rename destination left a normalized ignore.
+    defaults.set([target.id, normalized], forKey: UpdateSettings.ignoredKeysKey)
+    prefs.reloadVisibilityLists()
     prefs.migrateInstallPreferences(fromPath: target.id, toPath: sibling.id, among: [target, unrelated])
     try require(prefs.ignoredKeys == [sibling.id, unrelated.id] && prefs.isHidden(sibling.app)
                 && !prefs.isHidden(target.app), "Rename left overlapping destination keys")

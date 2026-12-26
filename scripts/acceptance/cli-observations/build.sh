@@ -22,10 +22,7 @@ else
         https://releases.fx.sh/v0.0.12/fx-macos-aarch64.tar.gz -o "$archive"
 fi
 test "$(shasum -a 256 "$archive" | awk '{print $1}')" = c59dae590fd1244af5f02d3bfaf86a83f9d738e1f3dfb8d0bfab7ff15fb8ce20
-# Use the existing settings fixture isolation (no live model services,
-# keychain or TCC lookups). Never import a developer's SSH aliases.
-python3 scripts/acceptance/brew-guidance/isolate.py "$app/Sources"
-sed -i '' 's/aliases = Self.configAliases()/aliases = []/' "$app/Sources/Settings/RemoteHostsSettingsPage.swift"
+python3 "$scenario/isolate.py" "$app/Sources"
 sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER: com.duoupdater.app$/PRODUCT_BUNDLE_IDENTIFIER: local.duoupdater.acceptance.cli-observations/' "$app/project.yml"
 cp "$scenario/Samples.swift" "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/ObservationSamples.swift"
 core="$stage/DuoUpdaterCore/Sources/DuoUpdaterCore"

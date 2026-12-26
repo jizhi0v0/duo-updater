@@ -272,6 +272,11 @@ extension MenuContentView {
     var filterIDs: [String] { visible.apps.map { $0.id } }
     var candidateIDs: [String] { filterMatches.apps.map { $0.id } }
     var failureBanner: some View { checkFailureBanner }
+    var toolControls: some View {
+        var view = self
+        view._toolsPageOpen = State(initialValue: true)
+        return view.searchControls
+    }
 
     func observedApps(all: Bool, query: String = "") -> [String] {
         var view = self
@@ -383,6 +388,3 @@ data_backup = install / "InputMethodDataBackup.swift"
 replace(data_backup, "NestedAppGuard.liveProcesses(includeUninspectable: true)", "ProbeOS.snapshot(at: app)")
 replace(install / "BackupStore.swift", 'bundleID: SignatureVerifier.infoPlist(of: staged)["CFBundleIdentifier"] as? String) != nil)',
         'bundleID: ProbeOS.info(of: staged)["CFBundleIdentifier"] as? String) != nil)')
-
-# Host the actual panel independently so the probe can measure layout and press its buttons.
-replace("AppFilters.swift", "private struct AppFilterOptions:", "struct AppFilterOptions:")

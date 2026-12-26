@@ -86,9 +86,9 @@ private struct AppFilterOptions: View {
     let candidates: [UpdateResult]
     @Environment(\.dismiss) private var dismiss
 
-    // Keep choices that were present when the popover opened, even if a
-    // refresh removes their last candidate while the user is selecting.
-    @State private var retainedChoices: Set<AppFacet> = []
+    // Counts stay live, but a refresh must not insert a new choice under
+    // the pointer or move the remaining buttons during this presentation.
+    @State private var choicesAtOpen: Set<AppFacet>?
 
     // Count each choice with only the other groups applied.
     private var counts: [AppFacet: Int] {
@@ -106,12 +106,12 @@ private struct AppFilterOptions: View {
 
     var body: some View {
         let counts = counts
-        let available = Set(counts.keys).union(model.appFilters)
+        let available = choicesAtOpen ?? Set(counts.keys).union(model.appFilters)
         let titles = [String(localized: "Status"), String(localized: "Update Source"), String(localized: "App type")]
         let groups = AppFacet.groups.map { group in
             group.filter { item in
                 if case .status = item { return true }
-                return available.contains(item) || retainedChoices.contains(item)
+                return available.contains(item)
             }
         }
         let rows = groups.reduce(0) { $0 + ($1.count + 1) / 2 }
@@ -147,9 +147,8 @@ private struct AppFilterOptions: View {
             .background(Color.primary.opacity(0.025))
         }
         .frame(width: 380)
-        .onChange(of: available, initial: true) { _, choices in
-            retainedChoices.formUnion(choices)
-        }
+        .onAppear { choicesAtOpen = available }
+        .onDisappear { choicesAtOpen = nil }
     }
 
     private func section(title: String, items: [AppFacet], counts: [AppFacet: Int]) -> some View {

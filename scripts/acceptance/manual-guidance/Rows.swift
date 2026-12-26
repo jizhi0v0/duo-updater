@@ -1505,6 +1505,19 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
     }
 }
 
+// Evaluate the same controls again when the observable inventory changes.
+private struct FilterControls: View {
+    let model: AppListModel
+    let workbench: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if workbench { WorkbenchWindowView(model: model).filterControls }
+            else { MenuContentView(model: model).filterControls }
+        }
+    }
+}
+
 @MainActor
 private func checkAppFilters(_ language: Language) async throws {
     let domain = "com.duoupdater.acceptance.filters." + UUID().uuidString
@@ -1534,13 +1547,13 @@ private func checkAppFilters(_ language: Language) async throws {
     }
 
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 420),
-                          styleMask: .borderless, backing: .buffered, defer: false)
+                          styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
-    window.ignoresMouseEvents = true
+    window.center()
     defer { window.close() }
     func host(_ view: some View) {
         window.contentView = NSHostingView(rootView: view)
-        window.orderFrontRegardless()
+        window.makeKeyAndOrderFront(nil)
     }
     func button(_ title: String) async throws -> ButtonInfo {
         var match: ButtonInfo?
@@ -1554,10 +1567,33 @@ private func checkAppFilters(_ language: Language) async throws {
     let filter = language == .en ? "Filter apps" : "筛选应用"
     let error = language == .en ? "Check failed" : "检查失败"
     let clear = language == .en ? "Clear" : "清除"
-    host(VStack { menu.filterControls })
-    _ = try await button(filter)
-    host(VStack { bench.filterControls })
-    _ = try await button(filter)
+    let done = language == .en ? "Done" : "完成"
+    func openPanel() async throws {
+        try await button(filter).press()
+        _ = try await button(done)
+        try await Task.sleep(for: .milliseconds(250))
+    }
+    func closePanel() async throws {
+        try await button(done).press()
+        try await waitFor("Done left the panel open") {
+            !ButtonInfo.current().buttons.contains { $0.label == done }
+        }
+        try await Task.sleep(for: .milliseconds(200))
+    }
+    func checkCounts(_ expected: Int) async throws {
+        let footer = language == .en ? "\(expected) of \(expected) apps" : "\(expected) / \(expected) 个 App"
+        try await waitFor("Wrong displayed count: " + footer) {
+            let screen = ButtonInfo.current()
+            return screen.labels.contains(footer) && screen.buttons.contains {
+                $0.help == error && $0.label.contains(String(expected))
+            }
+        }
+    }
+    let appsHeight = NSHostingView(rootView: VStack { menu.filterControls }).fittingSize.height
+    let toolsHeight = NSHostingView(rootView: VStack { menu.toolControls }).fittingSize.height
+    try require(appsHeight == toolsHeight && appsHeight > 28, "Tools moved the search controls")
+
+    host(FilterControls(model: model, workbench: true))
     try await button(error).press()
     try await waitFor("Shortcut did not select errors") { model.appFilters == [.status(.failed)] }
     try expect([failed], "Unknown app leaked into failed checks")
@@ -1573,18 +1609,43 @@ private func checkAppFilters(_ language: Language) async throws {
         model.appSearchText.isEmpty && model.appFilters == [.status(.failed)]
     }
     try expect([failed], "Banner opened the wrong rows")
-    let panel = NSHostingView(rootView: AppFilterOptions(model: model, candidates: rows))
-    window.contentView = panel
-    let available = language == .en ? "Update available" : "可更新"
-    let choice = try await button(available)
-    let originalSize = panel.fittingSize
-    let refreshed = Array(rows.reversed())
-    model.supplyIgnoreRows(refreshed)
-    panel.rootView = AppFilterOptions(model: model, candidates: refreshed)
-    try await Task.sleep(for: .milliseconds(100))
-    try await button(available).press()
-    try await waitFor("Lost status choice after refresh") { model.appFilters.contains(.status(.available)) }
-    try require(choice.enabled && panel.fittingSize == originalSize, "Status selection resized the panel")
+    // With no Electron yet, Qt occupies the first app-type slot. Keep
+    // that exact target through a refresh that both inserts and removes.
+    model.appFilters = []
+    model.supplyIgnoreRows([offer, unknown, managed])
+    host(FilterControls(model: model, workbench: false))
+    try await openPanel()
+    let qt = try await button("Qt")
+    func position(_ button: ButtonInfo) throws -> CGPoint {
+        var value: CFTypeRef?
+        var point = CGPoint.zero
+        guard AXUIElementCopyAttributeValue(button.element, kAXPositionAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXValueGetTypeID(),
+              AXValueGetValue(value as! AXValue, .cgPoint, &point) else { throw Failure("Missing filter position") }
+        return point
+    }
+    let original = try position(qt)
+    model.supplyIgnoreRows([managed, current, failed, offer])
+    try await waitFor("Panel kept stale counts") {
+        ButtonInfo.current().buttons.contains { $0.help == error && $0.label.contains("1") }
+    }
+    try require(try position(qt) == original && !ButtonInfo.current().buttons.contains { $0.help == "Electron" },
+                "Refresh moved the original choice")
+    try qt.press()
+    try await waitFor("Lost original Qt target") { model.appFilters == [.runtime(.qt)] }
+    try expect([managed, offer], "Qt selected the wrong rows")
+    try await closePanel()
+    try await openPanel()
+    _ = try await button("Electron")
+    try await button("Qt").press()
+    try await waitFor("Reopened panel missed first click") { model.appFilters.isEmpty }
+    try await closePanel()
+    model.supplyIgnoreRows(rows)
+    model.appFilters = [.status(.failed)]
+    host(FilterControls(model: model, workbench: true))
+    try await openPanel()
+    try await button(language == .en ? "Update available" : "可更新").press()
+    try await waitFor("Lost status choice") { model.appFilters.contains(.status(.available)) }
     try expect([failed, offer], "Same-group union failed")
     try await button("Sparkle").press()
     try await waitFor("Source did not apply") { model.appFilters.contains(.source(.sparkle)) }
@@ -1599,6 +1660,7 @@ private func checkAppFilters(_ language: Language) async throws {
     try expect([current], "Reset did not restore current row")
     try await button(clear).press()
     try await waitFor("Panel clear left filters") { model.appFilters.isEmpty }
+    try await closePanel()
     let strip = NSHostingView(rootView: AppFilterStrip(model: model, candidates: rows, offerShortcut: false).frame(width: 280))
     window.contentView = strip
     let height = strip.fittingSize.height
@@ -1632,7 +1694,19 @@ private func checkAppFilters(_ language: Language) async throws {
     try require(model.failedCheckResults.isEmpty, "Ignored failure remained a retry target")
     model.appSearchText = "example.alpha"
     try expect([failed], "Ordinary ignore lost bundle search")
-    prefs.ignoreAndHide(failed.app, among: rows)
-    try expect([], "Hidden app appeared in search")
-    try require(menu.candidateIDs.isEmpty && bench.candidateIDs.isEmpty, "Hidden app inflated counts")
+    let other = row("Alpine", .error("Offline"), .qt)
+    model.appSearchText = "example.al"
+    model.supplyIgnoreRows(rows + [other])
+    for workbench in [false, true] {
+        prefs.setIgnored(false, failed.app)
+        prefs.setIgnored(true, failed.app)
+        host(FilterControls(model: model, workbench: workbench))
+        try await openPanel()
+        try await checkCounts(2)
+        prefs.ignoreAndHide(failed.app, among: rows + [other])
+        try await checkCounts(1)
+        try expect([other], "Hidden app appeared in search")
+        try require(menu.candidateIDs == [other.id] && bench.candidateIDs == [other.id], "Hidden app inflated counts")
+        try await closePanel()
+    }
 }

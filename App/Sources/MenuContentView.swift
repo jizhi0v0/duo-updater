@@ -155,13 +155,13 @@ struct MenuContentView: View {
                 AppSearchField(
                     text: toolsPageOpen ? $toolsSearchText : $model.appSearchText,
                     prompt: toolsPageOpen ? String(localized: "Search tools") : String(localized: "Search apps"))
-                if !toolsPageOpen { AppFilterButton(model: model, candidates: candidates) }
+                AppFilterButton(model: model, candidates: candidates)
+                    .keptLayer(isShown: !toolsPageOpen)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            if !toolsPageOpen {
-                AppFilterStrip(model: model, candidates: candidates, offerShortcut: !showCheckFailureBanner && !showRateLimitBanner)
-            }
+            AppFilterStrip(model: model, candidates: candidates, offerShortcut: !showCheckFailureBanner && !showRateLimitBanner)
+                .keptLayer(isShown: !toolsPageOpen)
         }
     }
 

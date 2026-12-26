@@ -160,7 +160,8 @@ public enum Reconcile {
 
         // Allow a publishing gap (twelve observations at the usual six-hour
         // cadence). Never delay a parser failure or an additional warning.
-        if finding.registry == .changelog, finding.status == .warn,
+        if entry.issueNumber == nil || entry.closedAt != nil,
+           finding.registry == .changelog, finding.status == .warn,
            !finding.publicWarnings.isEmpty, finding.publicWarnings.allSatisfy({
                $0.hasPrefix("newest changelog entry (")
                    && ($0.contains(") trails the detected version (")

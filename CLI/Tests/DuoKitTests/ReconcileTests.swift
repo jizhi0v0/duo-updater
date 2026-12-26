@@ -87,6 +87,12 @@ import Foundation
             #expect(!decision([drift], 11).isWrite)
             #expect(!decision([drift], 2, closed: true).isWrite)
             #expect(decision([drift], 12).isWrite)
+            let changed = Finding(recipeID: "changelog:a:-", registry: .changelog, bundleID: "a",
+                channel: "-", status: .warn, warnings: [drift], endpointHost: "example.com")
+            let open = entry(issue: 42, streak: 3, previousSignature: "noDetailLink", commentedDaysAgo: 1)
+            guard case .comment(42, let body) = Reconcile.decide(changed, entry: open, reportable: true)
+            else { Issue.record("expected immediate update on the open issue"); return }
+            #expect(body.contains("noDetailLink"))
             #expect(decision([drift, "entry count COLLAPSED to one"], 2).isWrite)
             #expect(decision([drift], 2, status: .broken).isWrite)
         }

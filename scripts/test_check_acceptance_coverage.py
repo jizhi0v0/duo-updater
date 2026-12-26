@@ -211,6 +211,14 @@ class Coverage(unittest.TestCase):
         self.write("CHANGELOG.md", self.notes)
         self.assertIsNone(self.plan())
 
+    def test_wrong_language_heading_with_correct_meaning(self):
+        self.release_fixture()
+        self.write("changelog/de.md", self.translation.replace("Verbesserungen", "Improvements"))
+        with self.assertRaisesRegex(ValueError, "unexpected or duplicate category"):
+            self.plan()
+        self.write("changelog/de.md", self.translation)
+        self.assertIsNone(self.plan())
+
     def test_same_count_wrong_category_cannot_skip_review(self):
         self.release_fixture()
         self.write("changelog/de.md", self.translation.replace("Verbesserungen", "Änderungen"))

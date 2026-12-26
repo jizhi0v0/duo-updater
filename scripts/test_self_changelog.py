@@ -73,6 +73,30 @@ class PublishedHistory(unittest.TestCase):
                              "# Changelog\n\n## [1.1] - 2026-02-01\n\n### 新功能\n- 搜索。\n### 变更\n"
                              "- 默认值。\n\n## [1.0] - 2026-01-01\n\n### 新增\n- 旧版。\n")
 
+    def test_refresh_shared_historical_headings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            published = root / "changelog/published"
+            published.mkdir(parents=True)
+            for locale, path, removal, security in (
+                ("en", "CHANGELOG.md", "Removed", "Security"),
+                ("de", "changelog/de.md", "Entfallen", "Schutz"),
+            ):
+                body = f"### {security}\n- A."
+                notes = f"## 1.1\n\n{body}\n\n## 1.0\n\n### {removal}\n- B.\n{body}\n"
+                (root / path).write_text(notes)
+                history = notes.replace("## 1.1", "## [1.1] - 2026-02-01").replace("## 1.0", "## [1.0] - 2026-01-01")
+                (published / f"{locale}.md").write_text("# Changelog\n\n" + history)
+            command = [sys.executable, str(Path(__file__).with_name("self_changelog.py")), directory]
+            before = (published / "de.md").read_bytes()
+            for version in ("1.0", "1.1"):
+                subprocess.run(command + [version, "--refresh"], check=True)
+                self.assertEqual((published / "de.md").read_bytes(), before)
+            # Shared headings must not let a new mistranslation through on retry.
+            (root / "changelog/de.md").write_text(notes.replace("Schutz", "Änderungen"))
+            self.assertNotEqual(subprocess.run(command + ["1.1", "--refresh"], capture_output=True).returncode, 0)
+            self.assertEqual((published / "de.md").read_bytes(), before)
+
     def test_all_locales_cover_the_release_sections(self):
         locales = {p.stem for p in (Path(__file__).resolve().parents[1] / "changelog").glob("*.md")}
         self.assertEqual(set(HEADINGS), locales | {"en"})

@@ -78,6 +78,38 @@ def check_notes(body, *, locale="en", legacy=False):
     return groups
 
 
+def published_sections(path):
+    parts = PUBLISHED.split(path.read_text())
+    return dict(zip(parts[1::3], parts[2::3])), dict(zip(parts[1::3], parts[3::3]))
+
+
+def historical_layout(published):
+    """Recognize old-only headings and old ordering from the shipped text."""
+    if not published.strip().startswith("### "):
+        return False
+    try:
+        check_notes(published)
+    except ValueError:
+        check_notes(published, legacy=True)
+        return True
+    return False
+
+
+def unchanged_legacy_titles(index, version, english, localized, path):
+    # A release containing only shared headings can fit both grammars.
+    # Preserve free-form titles only for an already published pair of headings.
+    titles = re.compile(r"^### (.+)$", re.M)
+    original = titles.findall(english)
+    if not original or not set(original).issubset(LEGACY):
+        return False
+    translation = index.with_name(path.name)
+    if not translation.exists():
+        return False
+    _, history = published_sections(translation)
+    previous = titles.findall(history.get(version, ""))
+    return previous != original and previous == titles.findall(localized)
+
+
 def require_source_versions(english, dates):
     missing = dates.keys() - english.keys()
     if missing:
@@ -120,20 +152,26 @@ if __name__ == "__main__":
     index = destination / "en.md"
     if not index.exists():
         index = source_history / "en.md"
-    history = PUBLISHED.split(index.read_text())
-    dates = dict(zip(history[1::3], history[2::3]))
-    published = dict(zip(history[1::3], history[3::3]))
+    dates, published = published_sections(index)
     if not dates:
         parser.error(f"no published versions in {index}")
     require_source_versions(notes, dates)
     # Already-shipped prose can be republished without rewriting history.
     if args.version not in dates or notes[args.version].startswith("### "):
-        legacy = args.version in dates and bool(re.search(
-            r"^### (Added|Changed|Fixed)[ \t]*$", published[args.version], re.M))
+        legacy = historical_layout(published.get(args.version, ""))
         layout = check_notes(notes[args.version], legacy=legacy)
         for path in (args.root / "changelog").glob("*.md"):
             localized = sections(path).get(args.version)
-            if localized is not None and check_notes(localized, locale=path.stem, legacy=legacy) != layout:
+            if localized is None:
+                continue
+            expected = layout
+            use_legacy = legacy
+            shipped = published.get(args.version, "")
+            if (not legacy and shipped.strip() == notes[args.version]
+                    and unchanged_legacy_titles(index, args.version, shipped, localized, path)):
+                expected = [(None, count) for _, count in layout]
+                use_legacy = True
+            if check_notes(localized, locale=path.stem, legacy=use_legacy) != expected:
                 parser.error(f"{path}: categories or bullet counts differ from English")
     if args.check_file and args.check_file.read_text().strip() != notes[args.version]:
         parser.error(f"{args.check_file} differs from the curated section for {args.version}")

@@ -51,11 +51,15 @@ def extract(source, names):
             continue
         start, column, end, last = map(int, match.groups()[:4])
         if not (1 <= start <= end <= len(lines)
-                and lines[start - 1][column - 1:].startswith(b"func")
+                and re.match(rb"(?:func|static|class)\b", lines[start - 1][column - 1:])
                 and lines[end - 1][last - 1:last] == b"}"):
             raise ValueError(f"{name}: unsupported function range or missing body. Read the file.")
         body = lines[start - 1:end]
         body[-1] = body[-1][:last]
+        # Keep ordinary declaration modifiers. On a line shared with another
+        # statement or scope, start at the compiler's declaration offset.
+        if re.search(rb"[;{}]", body[0][:column - 1]):
+            body[0] = body[0][column - 1:]
         snippets.append((f"// {name} L{start}-{end}", b"\n".join(body) + b"\n"))
         found[name] += 1
 

@@ -63,6 +63,26 @@ class SwiftContextTests(unittest.TestCase):
                 self.assertEqual(result.stdout, b"")
                 self.assertIn(message, result.stderr)
 
+    def test_same_line_siblings_do_not_consume_the_budget(self):
+        source = 'func before() { print("花") }; func show() {}; func after() {}\n'
+        self.file.write_text(source, encoding="utf-8")
+        expected = b"// show L1-1\nfunc show() {}\n"
+        result = self.cli("--max-bytes", str(len(expected)))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, expected)
+
+    def test_type_methods_retain_their_modifiers(self):
+        source = """class Model {
+    private static func show(_ number: Int) {}
+    class func show(_ name: String) {}
+}
+"""
+        self.file.write_text(source)
+        result = self.cli()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, b"// show L2-2\n    private static func show(_ number: Int) {}\n"
+                                        b"// show L3-3\n    class func show(_ name: String) {}\n")
+
     def test_conditional_overload_is_included_or_reported(self):
         source = SOURCE + "#if NEVER_DEFINED\nfunc show() {}\n#endif"
         self.file.write_text(source, encoding="utf-8")

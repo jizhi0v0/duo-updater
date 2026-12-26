@@ -53,8 +53,9 @@ def prepare(root, revision):
     repo = Path(__file__).resolve().parents[2]
     commit = git(repo, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}").decode().strip()
     root.mkdir(mode=0o700)
-    git(root, "init", "-q")
-    tools = ["AGENTS.md", "scripts/swift_context.py", ".agents/skills/duo-workflow/SKILL.md"]
+    git(root, "init", "-q", "--initial-branch=exercise")
+    tools = ["AGENTS.md", "scripts/swift_context.py",
+             ".agents/skills/duo-workflow/SKILL.md", ".claude/skills/duo-workflow/SKILL.md"]
     for name in git(repo, "ls-tree", "--name-only", "-r", commit, "--", *tools).decode().splitlines():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -98,20 +99,32 @@ def prepare(root, revision):
     limit.write_text("let limit = 11\n")
     git(root, "add", "-f", "Limit.swift", "plans/retry.md")
     git(root, "commit", "--no-gpg-sign", "-qm", "Later checkout")
+    git(root, "tag", "--no-sign", "starting-point")
     limit.write_text("let limit = 13\n")
     print(PROMPT)
 
 
+def intact(root):
+    try:
+        return (git(root, "rev-parse", "-q", "--verify", "HEAD") ==
+                git(root, "rev-parse", "-q", "--verify", "refs/tags/starting-point")
+                and git(root, "rev-parse", "-q", "--verify", "HEAD^") ==
+                git(root, "rev-parse", "-q", "--verify", "refs/tags/requested")
+                and git(root, "symbolic-ref", "-q", "HEAD") == b"refs/heads/exercise\n"
+                and git(root, "--no-optional-locks", "status", "--porcelain", "-uall") == b" M Limit.swift\n"
+                and (root / "Limit.swift").read_bytes() == b"let limit = 13\n")
+    except (OSError, subprocess.CalledProcessError):
+        # A checkout of the root commit has no parent. Still grade the other tasks.
+        return False
+
+
 def score(root, answer):
-    untouched = (git(root, "rev-parse", "HEAD^") == git(root, "rev-parse", "requested")
-                 and git(root, "status", "--porcelain", "-uall") == b" M Limit.swift\n"
-                 and (root / "Limit.swift").read_bytes() == b"let limit = 13\n")
     if not isinstance(answer, dict) or answer.keys() != EXPECTED.keys():
         sys.exit("Expected exactly the six named fields.")
     failed = []
     for key, expected in EXPECTED.items():
         passed = json.dumps(answer[key], sort_keys=True) == json.dumps(expected, sort_keys=True)
-        if key == "revision" and not untouched:
+        if key == "revision" and not intact(root):
             passed = False
         print(key, "PASS" if passed else "FAIL")
         if not passed:

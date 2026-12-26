@@ -144,6 +144,8 @@ public struct LinuxPackageSnapshot: Sendable {
     public let sourceID: String
     public internal(set) var aptPaths: LinuxAPTPaths? = nil
     public internal(set) var fingerprints: LinuxFingerprintInventory? = nil
+    var observations: LinuxObservations? = nil
+    public var observationCoverage: LinuxScanCoverage? { observations?.coverage }
     /// Set locally after the response has been checked against the selected index.
     public internal(set) var identifications: [Data: CLIIdentification] = [:]
     public let peer: LinuxSSHIdentity
@@ -210,6 +212,11 @@ struct LinuxCapabilities: Decodable {
     let queryCache: Bool?
     let manualOnly: Bool?
     let fingerprintIndexStdin: Bool?
+    let fingerprintObservations: [Int]?
+
+    var supportsObservations: Bool {
+        indexFlag != nil && fingerprintObservations?.contains(4) == true && sources.contains(where: \.isFingerprintSource)
+    }
 
     var indexFlag: String? {
         guard directed, channel == "ci" || channel == "development" else { return nil }
@@ -230,6 +237,7 @@ struct LinuxCapabilities: Decodable {
     }
 
     private enum CodingKeys: CodingKey {
+        case fingerprintObservations
         case handshakeVersion, platform, backend, version, build, channel, operations, queryCache, manualOnly, directory, fingerprintIndexStdin
     }
 
@@ -245,6 +253,7 @@ struct LinuxCapabilities: Decodable {
         queryCache = try fields.decodeIfPresent(Bool.self, forKey: .queryCache)
         manualOnly = try fields.decodeIfPresent(Bool.self, forKey: .manualOnly)
         fingerprintIndexStdin = try fields.decodeIfPresent(Bool.self, forKey: .fingerprintIndexStdin)
+        fingerprintObservations = try? fields.decode([Int].self, forKey: .fingerprintObservations)
         // Only absence means a legacy CLI. A present null directory is corrupt.
         directory = fields.contains(.directory) ? try fields.decode(LinuxSourceDirectory.self, forKey: .directory) : nil
     }
@@ -552,16 +561,22 @@ final class LinuxPackageResponse: @unchecked Sendable {
             var output = wireOutput
             if let fingerprints {
                 if wireOutput != nil { output = try inventoryWire(fingerprints) }
-                let copies = Dictionary(grouping: packages.indices) { packages[$0].fingerprint?.sha256 }
-                for group in copies.values where group.count > 1 {
-                    let ordered = group.sorted { packages[$0].itemKey < packages[$1].itemKey }
-                    for (offset, index) in ordered.enumerated() {
-                        packages[index].fingerprintCopyLabel = "#\(offset + 1)"
-                    }
-                }
+                packages.labelFingerprintCopies()
             }
             return LinuxPackageSnapshot(sourceID: sourceID, fingerprints: fingerprints, peer: peer, operation: operation, schema: schema, cli: cli,
                                         receivedAt: .now, packages: packages, summary: summary, wireOutput: output)
+        }
+    }
+}
+
+extension Array where Element == LinuxPackageRow {
+    mutating func labelFingerprintCopies() {
+        let copies = Dictionary(grouping: indices) { self[$0].fingerprint?.sha256 }
+        for group in copies.values where group.count > 1 {
+            let ordered = group.sorted { self[$0].itemKey < self[$1].itemKey }
+            for (offset, index) in ordered.enumerated() {
+                self[index].fingerprintCopyLabel = "#\(offset + 1)"
+            }
         }
     }
 }

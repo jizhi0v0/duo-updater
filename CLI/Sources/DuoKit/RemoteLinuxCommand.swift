@@ -47,9 +47,7 @@ public enum RemoteLinuxCommand {
             } else {
                 for package in snapshot.packages {
                     if let release = package.fingerprint {
-                        let copy = package.fingerprintCopyLabel.map { "  " + $0 } ?? ""
-                        print(terminalText("\(package.name):\(package.architecture)  \(package.installedVersion)\(copy)"
-                                           + "  release: \(release.publisher)  installed by: unknown  SHA-256: \(release.sha256)"))
+                        print(fingerprintLine(package, release: release, schema: snapshot.schema))
                         continue
                     }
                     let candidate = package.candidateVersion.map { " → " + $0 } ?? ""
@@ -60,6 +58,9 @@ public enum RemoteLinuxCommand {
                     let revision = inventory.indexRevision.map { " r\($0)" } ?? ""
                     print("\(snapshot.packages.count) matched, \(inventory.unmatched) unmatched."
                           + " Fingerprint index: \(inventory.indexState.rawValue)\(revision).")
+                    if let coverage = snapshot.observationCoverage {
+                        for line in coverageLines(coverage) { print(line) }
+                    }
                 } else if let summary = snapshot.summary {
                     let evidence = snapshot.sourceID == "apt" ? " Index coverage: \(summary.indexCoverage.rawValue)." : ""
                     print("\(snapshot.packages.count) newer candidate(s)." + evidence)
@@ -86,6 +87,19 @@ public enum RemoteLinuxCommand {
             report("Could not read the Linux CLI manifest or launch the local command.")
             return 1
         }
+    }
+
+    private static func fingerprintLine(_ row: LinuxPackageRow, release: LinuxReleaseFingerprint, schema: Int) -> String {
+        let copy = row.fingerprintCopyLabel.map { "  " + $0 } ?? ""
+        let digest = schema == 3 ? "  SHA-256: \(release.sha256)" : ""
+        return terminalText("\(row.name):\(row.architecture)  \(row.installedVersion)\(copy)"
+                            + "  release: \(release.publisher)  installed by: unknown" + digest)
+    }
+
+    private static func coverageLines(_ coverage: LinuxScanCoverage) -> [String] {
+        var lines = ["Scan coverage: \(coverage.state.rawValue)."]
+        if let message = coverage.explanation { lines.append(terminalText(message)) }
+        return lines
     }
 
     private static func terminalText(_ text: String) -> String {

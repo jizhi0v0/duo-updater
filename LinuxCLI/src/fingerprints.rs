@@ -1,4 +1,6 @@
 //! Opt-in inventory of release bytes. Nothing here determines the installer or an update.
+pub mod observations;
+
 use crate::line;
 use anyhow::{Context, Result, ensure};
 use rustix::fs::{CWD, Mode, OFlags, openat};
@@ -109,6 +111,22 @@ fn snapshot(m: &Metadata) -> Snapshot {
 }
 
 impl Index {
+    fn candidates(&self, header: &[u8; 64], size: u64) -> impl Iterator<Item = &Entry> {
+        let arch =
+            if &header[..7] == b"\x7fELF\x02\x01\x01" && matches!(&header[16..18], [2 | 3, 0]) {
+                match &header[18..20] {
+                    [62, 0] => "x86_64",
+                    [183, 0] => "aarch64",
+                    _ => "",
+                }
+            } else {
+                ""
+            };
+        self.entries
+            .iter()
+            .filter(move |e| e.arch == arch && e.size == size)
+    }
+
     fn identify(&self, handle: &File, size: u64, remaining: &mut u64) -> Result<Option<&Entry>> {
         if !self.entries.iter().any(|entry| entry.size == size) {
             return Ok(None);
@@ -124,19 +142,7 @@ impl Index {
         };
         let mut header = [0; 64];
         file.read_exact(&mut header)?;
-        if &header[..7] != b"\x7fELF\x02\x01\x01" || !matches!(&header[16..18], [2 | 3, 0]) {
-            return Ok(None);
-        }
-        let arch = match &header[18..20] {
-            [62, 0] => "x86_64",
-            [183, 0] => "aarch64",
-            _ => return Ok(None),
-        };
-        let mut candidates = self
-            .entries
-            .iter()
-            .filter(|e| e.arch == arch && e.size == size)
-            .peekable();
+        let mut candidates = self.candidates(&header, size).peekable();
         if candidates.peek().is_none() {
             return Ok(None);
         }
@@ -347,7 +353,7 @@ mod tests {
     use super::*;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
-    fn elf(machine: u8, tail: &[u8]) -> Vec<u8> {
+    pub(super) fn elf(machine: u8, tail: &[u8]) -> Vec<u8> {
         let mut bytes = vec![0; 64];
         bytes[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
         bytes[16] = 3;
@@ -356,12 +362,12 @@ mod tests {
         bytes
     }
 
-    fn entry(arch: &str, data: &[u8], version: &str) -> Value {
+    pub(super) fn entry(arch: &str, data: &[u8], version: &str) -> Value {
         json!({"name":"Example CLI", "version":version, "publisher":"example/tool",
                "arch":arch, "size":data.len(), "sha256":sha256(data)})
     }
 
-    fn index(revision: u32, entries: &[Value]) -> (Vec<u8>, String) {
+    pub(super) fn index(revision: u32, entries: &[Value]) -> (Vec<u8>, String) {
         let mut data =
             serde_json::to_vec(&json!({"schema":1,"revision":revision,"entries":entries})).unwrap();
         data.push(b'\n');
@@ -369,7 +375,7 @@ mod tests {
         (data, sum)
     }
 
-    fn put(home: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+    pub(super) fn put(home: &Path, name: &str, bytes: &[u8]) -> PathBuf {
         let dir = home.join(".local/bin");
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join(name);

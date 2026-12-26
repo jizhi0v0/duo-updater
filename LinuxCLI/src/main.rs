@@ -92,6 +92,8 @@ fn main() -> ExitCode {
         });
         if fingerprint_index_stdin() {
             capabilities["fingerprintIndexStdin"] = true.into();
+            // Older clients require the fingerprint directory to contain exactly list:[3].
+            capabilities["fingerprintObservations"] = serde_json::json!([4]);
         }
         return report(line(&mut io::stdout().lock(), &capabilities));
     }
@@ -107,12 +109,22 @@ fn main() -> ExitCode {
             "fingerprints",
             "--json",
             "--schema",
-            "3",
+            schema @ ("3" | "4"),
             "--index-stdin",
             slot @ ("current" | "previous"),
             digest,
         ] = args.as_slice()
     {
+        if *schema == "4" && *slot == "current" {
+            return report(fingerprints::observations::from_stream(
+                io::stdin().lock(),
+                io::stdout().lock(),
+                digest,
+            ));
+        }
+        if *schema != "3" {
+            return ExitCode::from(2);
+        }
         return report(fingerprints::from_stream(
             io::stdin().lock(),
             io::stdout().lock(),

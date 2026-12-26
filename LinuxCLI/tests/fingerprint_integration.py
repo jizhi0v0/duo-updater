@@ -8,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 
+import observations
+
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
@@ -19,7 +21,8 @@ def encode(index):
 
 def snapshot(home):
     return {
-        path.relative_to(home): (path.stat().st_ctime_ns, path.stat().st_mode,
+        path.relative_to(home): (path.lstat().st_ctime_ns, path.lstat().st_mode,
+                                 os.readlink(path) if path.is_symlink() else
                                  digest(path.read_bytes()) if path.is_file() else None)
         for path in home.rglob("*")
     }
@@ -72,6 +75,8 @@ def verify(binary, home):
     conflict = encode(dict(schema=1, revision=4, entries=[entry, dict(entry, name="other")]))
     run(command + ["--index-stdin", "current", digest(conflict)], conflict, reject=True)
     assert before == snapshot(home)
+    assert caps["fingerprintObservations"] == [4]
+    observations.verify(run, home, entry, encode(dict(schema=1, revision=4, entries=[entry])), snapshot)
 
 
 if __name__ == "__main__":

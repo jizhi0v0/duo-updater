@@ -6,6 +6,7 @@ public enum RemoteLinuxError: LocalizedError {
     case invalidExecutablePath
     case invalidManifest
     case invalidFingerprintIndex
+    case observationFailed(LinuxScanCoverage)
     case unsupportedABI
     case syncRequired(LinuxCLISyncRequest)
     case syncVerificationFailed
@@ -29,6 +30,7 @@ public enum RemoteLinuxError: LocalizedError {
         case .invalidExecutablePath: String(localized: "Enter the absolute path to the Linux CLI.")
         case .invalidManifest: String(localized: "The Linux CLI manifest is invalid.")
         case .invalidFingerprintIndex: String(localized: "Fingerprint index unavailable")
+        case .observationFailed(let coverage): coverage.explanation
         case .unsupportedABI: String(localized: "This client has no Linux CLI for the device’s user-space ABI.")
         case .syncRequired(let request):
             request.damaged ? String(localized: "The remote Linux CLI failed verification.")
@@ -276,7 +278,10 @@ public struct RemoteLinuxClient: Sendable {
         on session: SSHSession
     ) async throws -> LinuxPackageSnapshot {
         let directed = identity.capabilities?.directed == true
-        let schema = try target.schema(for: operation, directed: directed)
+        let original = try target.schema(for: operation, directed: directed)
+        let observations = target.isFingerprintSource && identity.capabilities?.supportsObservations == true
+            ? LinuxObservationRequest() : nil
+        let schema = observations == nil ? original : 4
         let sourceFlag = directed ? " --source " + SSHSession.quote(target.id) : ""
         // Release matches report files only. There is no package installation mark to filter.
         let filterPackages = manualOnly && !target.isFingerprintSource
@@ -294,8 +299,16 @@ public struct RemoteLinuxClient: Sendable {
             guard let flag = identity.capabilities?.indexFlag else {
                 throw RemoteLinuxError.unavailableSource
             }
-            index = try BundledFingerprintIndex.load(from: catalogDirectories)
+            index = try BundledFingerprintIndex.load(from: catalogDirectories, request: observations)
             command += " \(flag) current \(BundledFingerprintIndex.digest)"
+        }
+        if let observations, let index {
+            let result = try await session.run(command, stage: operation.rawValue, input: index.input,
+                                               output: .capture, stdoutLimit: LinuxObservations.maximumBytes)
+            if reportChannelRefusal, SSHSession.ChannelRefused.matches(result) { throw SSHSession.ChannelRefused() }
+            try session.requireSuccess(result, stage: operation.rawValue)
+            return try LinuxObservations.snapshot(result.standardOutput, request: observations, index: index,
+                                                  cli: identity.cli, peer: session.peer, capture: captureWireOutput)
         }
         let result = try await session.run(
             command, stage: operation.rawValue, input: index?.input, output: captureWireOutput ? .capture : .discard,

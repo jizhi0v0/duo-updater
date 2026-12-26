@@ -516,6 +516,7 @@ struct LinuxPackageProtocolTests {
         let decoder = JSONDecoder()
         let fixture = try decoder.decode(LinuxCapabilities.self, from: Data(shared.utf8))
         #expect(fixture.fingerprintIndexStdin == true)
+        #expect(!fixture.supportsObservations)
         #expect(fixture.sources.map(\.id) == ["apt"])
         for channel in ["ci", "development"] {
             let wire = shared.replacingOccurrences(of: #""channel":"fixture""#, with: #""channel":"\#(channel)""#)
@@ -523,6 +524,11 @@ struct LinuxPackageProtocolTests {
             try caps.validate()
             #expect(caps.sources.map(\.id) == ["apt", "fingerprints"])
             #expect(caps.indexFlag == "--index-stdin")
+            #expect(caps.supportsObservations)
+            let legacy = wire.replacingOccurrences(of: "fingerprintObservations", with: "ignored")
+            let older = try decoder.decode(LinuxCapabilities.self, from: Data(legacy.utf8))
+            #expect(!older.supportsObservations)
+            #expect(try older.source("fingerprints").schema(for: .list, directed: true) == 3)
             #expect(try caps.source(nil).id == "apt")
             #expect(try caps.source("fingerprints").isFingerprintSource)
             for invalid in [wire.replacingOccurrences(of: "fingerprintIndexStdin", with: "ignored"),

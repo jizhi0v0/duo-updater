@@ -116,6 +116,39 @@ extension QianwenIMETests {
         }
     }
 
+    @Test func unlinkedWritersStillOwnTheSharedDictionary() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let result = offer()
+        let contents = root.appendingPathComponent("Renamed.app/Contents")
+        let service = "Helpers/QianwenIMEService.app/Contents/"
+        let writers = ["MacOS/QianwenIME", "Helpers/QianwenIMEUpdater", "Helpers/QianwenIMERelaunch",
+                       "Helpers/QianwenIMEAtomicSwap", service + "MacOS/QianwenIMEService",
+                       service + "Library/LoginItems/QianwenIMELoginHelper.app/Contents/MacOS/QianwenIMELoginHelper"]
+        for reused in [false, true] {
+            if reused {
+                try files.createDirectory(at: contents, withIntermediateDirectories: true)
+                let plist = try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "org.example.other"],
+                                                               format: .xml, options: 0)
+                try plist.write(to: contents.appendingPathComponent("Info.plist"))
+            }
+            for path in writers + ["Helpers/QianwenIME", "MacOS/QianwenIMEService",
+                                   "Helpers/QianwenIMEUpdater.old", "Resources/MacOS/QianwenIME"] {
+                for user: uid_t? in [nil, geteuid(), geteuid() + 1] {
+                    let process = NestedAppGuard.RunningProcess(pid: 77, parentPID: 1, executablePath: nil,
+                        launchedPath: contents.appendingPathComponent(path).path, isRegularApp: false, userID: user)
+                    let refusal = InstallCoordinator.processRefusal(for: result, route: .vendor, processes: { [process] })
+                    let blocks = writers.contains(path) && user != geteuid() + 1
+                    #expect((refusal is AppMustQuitBeforeUpdate) == blocks)
+                    let final = InputMethodHandoff.processRefusal(for: result.app, processes: [process], beforeExchange: true)
+                    #expect((final != nil) == blocks)
+                    #expect(InputMethodHandoff.mainProcess(for: result, processes: [process]) == nil)
+                }
+            }
+        }
+    }
+
     @MainActor @Test func neitherManualNorUnattendedUpdatesMayQuitOrIgnoreWriters() throws {
         let result = offer()
         let plan = try #require(InputMethodHandoff.Request(for: result, observed: [getpid()]) { true })

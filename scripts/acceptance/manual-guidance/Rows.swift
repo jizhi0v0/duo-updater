@@ -925,7 +925,7 @@ func checkRows(_ language: Language, store: Bool) {
                     try require(passed, "Coordinator consumed the planned quit or started a download")
                 }
                 await check("qianwen-cli-rejections") {
-                    for scenario in [InputMethodHandoff.ProbeCase.cliLateService, .cliVendorStage, .secondCopy] {
+                    for scenario in [InputMethodHandoff.ProbeCase.cliLateService, .cliVendorStage, .secondCopy, .unlinkedCopy] {
                         try require(try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), scenario),
                                     "CLI missed a writer or vendor stage")
                     }
@@ -946,6 +946,7 @@ func checkRows(_ language: Language, store: Bool) {
                     try await restore(.qianwen)
                     try await restore(.qianwenWriter)
                     try await restore(.qianwenSecondCopy)
+                    try await restore(.qianwenUnlinkedCopy)
                     try await restore(.qianwenVendorStage)
                     try await restore(.qianwenUserTarget)
                     try await restore(.qianwenOutside)

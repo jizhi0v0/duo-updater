@@ -100,7 +100,7 @@ import Synchronization
 extension InputMethodHandoff {
     public enum ProbeCase: Sendable {
         case running, cancellation, stopped, startedWhileStaged, cli, relaunched, settings, writer
-        case cliLateService, cliWrongBuild, cliVendorStage, plannedQuit, secondCopy
+        case cliLateService, cliWrongBuild, cliVendorStage, plannedQuit, secondCopy, unlinkedCopy
         case damagedBeforeQuit, changedBeforeQuit, damagedAfterQuit, damagedAfterSwap
     }
 }
@@ -314,6 +314,13 @@ enum ProbeOS {
             if live.scenario == .secondCopy || (live.restore == .qianwenSecondCopy && restored) {
                 processes.append(process(88, otherCopy.path + "/Contents/" + live.product.settings, regular: true))
             }
+            if live.scenario == .unlinkedCopy || (live.restore == .qianwenUnlinkedCopy && restored) {
+                // The saved exec path outlives the removed copy. During Restore,
+                // expose it only after the saved dictionary is already live.
+                processes.append(.init(pid: 89, parentPID: 1, executablePath: nil,
+                    launchedPath: otherCopy.path + "/Contents/" + live.product.settings,
+                    isRegularApp: false, startedAt: Date(), userID: geteuid()))
+            }
             if live.restore == .latePreference {
                 try? Data("late".utf8).write(to: preference, options: .withoutOverwriting)
             }
@@ -407,7 +414,7 @@ extension InputMethodHandoff.Request {
             try files.createDirectory(at: ProbeOS.otherCopy.deletingLastPathComponent(), withIntermediateDirectories: true)
             try files.copyItem(at: target, to: ProbeOS.otherCopy)
         }
-        let requestless = [.cli, .cliLateService, .cliWrongBuild, .cliVendorStage, .plannedQuit, .secondCopy].contains(scenario)
+        let requestless = [.cli, .cliLateService, .cliWrongBuild, .cliVendorStage, .plannedQuit, .secondCopy, .unlinkedCopy].contains(scenario)
         let request = requestless ? nil : Self(for: result, observed: running ? [getpid()] : [], permits: { true })
         guard requestless || request?.mayQuit == running else { return false }
         try await beforeInstall()
@@ -449,7 +456,7 @@ extension InputMethodHandoff.Request {
                 return Task.isCancelled && (scenario == .cancellation || scenario == .damagedAfterQuit)
             } catch is AppMustQuitBeforeUpdate {
                 return [.changedBeforeQuit, .relaunched, .startedWhileStaged, .settings, .writer,
-                        .cliLateService, .secondCopy].contains(scenario)
+                        .cliLateService, .secondCopy, .unlinkedCopy].contains(scenario)
             } catch VendorInstaller.InstallError.packageVersionMismatch(let expected, let downloaded) {
                 return scenario == .cliWrongBuild && expected == VersionSide(marketing: "1.3.10", build: "1.3.10.77")
                     && downloaded == VersionSide(marketing: "1.3.10", build: "1.3.10.76")
@@ -488,7 +495,7 @@ extension InputMethodHandoff.Request {
             return !observed.fetched && !observed.applying && !observed.whileStaged && observed.events.isEmpty
         case .cliWrongBuild:
             return observed.fetched && !observed.whileStaged && observed.events.isEmpty
-        case .stopped, .startedWhileStaged, .cli, .cliLateService, .secondCopy, .cliVendorStage:
+        case .stopped, .startedWhileStaged, .cli, .cliLateService, .secondCopy, .unlinkedCopy, .cliVendorStage:
             return observed.whileStaged && observed.events.isEmpty
         case .changedBeforeQuit, .damagedBeforeQuit:
             return observed.events == ["verify"]

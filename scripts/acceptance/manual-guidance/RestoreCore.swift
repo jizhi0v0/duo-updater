@@ -16,7 +16,7 @@ extension InputMethodHandoff {
     }
 
     public enum RestoreCase: Sendable {
-        case qianwen, qianwenWriter, qianwenSecondCopy, qianwenVendorStage, qianwenUserTarget, qianwenOutside
+        case qianwen, qianwenWriter, qianwenSecondCopy, qianwenUnlinkedCopy, qianwenVendorStage, qianwenUserTarget, qianwenOutside
         case absent, unreadable, beforeRotation, duringRotation, afterRotation, latePreference, redirected
         case ambiguous, damagedAfterQuit, damagedAfterSwap, redirectedBeforeQuit, updatedBeforeRescan
         case running, stopped, cli, permission, settings, updater, relaunched, cancellation, missing, lateWriter, weType
@@ -39,10 +39,10 @@ extension InputMethodHandoff.Request {
     ) async throws -> Bool {
         let product: ProbeOS.Product = switch scenario {
         case .weType: .weType
-        case .qianwen, .qianwenWriter, .qianwenSecondCopy, .qianwenVendorStage, .qianwenUserTarget, .qianwenOutside: .qianwen
+        case .qianwen, .qianwenWriter, .qianwenSecondCopy, .qianwenUnlinkedCopy, .qianwenVendorStage, .qianwenUserTarget, .qianwenOutside: .qianwen
         default: .doubao
         }
-        let running = ![.qianwen, .qianwenWriter, .qianwenSecondCopy, .qianwenVendorStage, .qianwenUserTarget, .qianwenOutside, .stopped, .absent, .unreadable, .beforeRotation, .duringRotation,
+        let running = ![.qianwen, .qianwenWriter, .qianwenSecondCopy, .qianwenUnlinkedCopy, .qianwenVendorStage, .qianwenUserTarget, .qianwenOutside, .stopped, .absent, .unreadable, .beforeRotation, .duringRotation,
                         .afterRotation, .latePreference].contains(scenario)
         let observed: ProbeOS.Scenario = switch scenario {
         case .damagedAfterQuit: .damagedAfterQuit
@@ -195,7 +195,7 @@ extension InputMethodHandoff.Request {
                     try fm.createDirectory(at: root.appendingPathComponent("Library/Application Support/DuoUpdater"),
                                            withIntermediateDirectories: false)
                 }
-                let gui = ![.cli, .unreadable, .absent, .qianwenUserTarget, .qianwenOutside].contains(scenario)
+                let gui = ![.cli, .qianwenUnlinkedCopy, .unreadable, .absent, .qianwenUserTarget, .qianwenOutside].contains(scenario)
                 let request = gui ? prepare(result) : nil
                 if gui, request?.mayQuit != (running && scenario != .permission && scenario != .ambiguous) { return false }
                 let success = [.running, .stopped, .weType, .qianwen, .damagedAfterSwap, .unreadable, .absent,
@@ -259,7 +259,7 @@ extension InputMethodHandoff.Request {
                 guard correct, state.damaged == damaged,
                       ProbeOS.info(of: target)[product.buildKey] as? String == (success ? product.oldBuild : product.newBuild),
                       state.events == events, request?.needsManualRecovery != true,
-                      state.whileStaged == ((success && scenario != .absent) || [.settings, .updater, .relaunched, .lateWriter, .qianwenWriter, .qianwenSecondCopy, .qianwenVendorStage].contains(scenario)),
+                      state.whileStaged == ((success && scenario != .absent) || [.settings, .updater, .relaunched, .lateWriter, .qianwenWriter, .qianwenSecondCopy, .qianwenUnlinkedCopy, .qianwenVendorStage].contains(scenario)),
                       disk == (damaged ? nil : (success ? old : current))
                 else { return false }
                 for path in profile + downloads {

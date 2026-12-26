@@ -163,7 +163,7 @@ public enum InputMethodHandoff {
         for process in processes {
             guard let relative = NestedAppGuard.relativePath(process.path, under: prefix) else {
                 if method == .qianwen, process.userID == nil || process.userID == geteuid(),
-                   isOtherQianwenWriter(process.path) { return refusal }
+                   isOtherQianwenWriter(process) { return refusal }
                 continue
             }
             guard process.executablePath != nil, process.userID == geteuid(),
@@ -178,8 +178,23 @@ public enum InputMethodHandoff {
     // Other installations write the same user dictionary. Check the outer
     // bundle, including a renamed copy containing a nested service. A name
     // alone is not authority to quit (or to block an unrelated application).
-    private static func isOtherQianwenWriter(_ path: String) -> Bool {
+    private static func isOtherQianwenWriter(_ process: NestedAppGuard.RunningProcess) -> Bool {
+        let path = process.path
         guard path.contains("/Library/Input Methods/") || path.contains("/QianwenIME") else { return false }
+        // An unlinked executable can keep writing after its bundle disappeared
+        // or was replaced. Only the saved launch path describes that image.
+        // Match the shipped layout under any outer app name, for refusal only.
+        if process.executablePath == nil, path.hasPrefix("/") {
+            let service = ".app/Contents/Helpers/QianwenIMEService.app/Contents/"
+            if path.hasSuffix(".app/Contents/MacOS/QianwenIME")
+                || path.hasSuffix(".app/Contents/Helpers/QianwenIMEUpdater")
+                || path.hasSuffix(".app/Contents/Helpers/QianwenIMERelaunch")
+                || path.hasSuffix(".app/Contents/Helpers/QianwenIMEAtomicSwap")
+                || path.hasSuffix(service + "MacOS/QianwenIMEService")
+                || path.hasSuffix(service + "Library/LoginItems/QianwenIMELoginHelper.app/Contents/MacOS/QianwenIMELoginHelper") {
+                return true
+            }
+        }
         var remaining = path[...]
         while let boundary = remaining.range(of: ".app/Contents/", options: .backwards) {
             let root = URL(fileURLWithPath: String(remaining[..<boundary.lowerBound]) + ".app")

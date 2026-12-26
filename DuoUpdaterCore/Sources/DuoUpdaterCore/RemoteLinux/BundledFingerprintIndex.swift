@@ -75,7 +75,8 @@ struct BundledFingerprintIndex {
         guard index.schema == 1, index.revision == revision, !index.entries.isEmpty,
               Set(index.entries.map(\.sha256)).count == index.entries.count
         else { throw RemoteLinuxError.invalidFingerprintIndex }
-        for entry in index.entries { try entry.release.validate() }
+        let format = LinuxReleaseFingerprint.Format()
+        for entry in index.entries { try entry.release.validate(using: format) }
         return (index, data)
     }
 

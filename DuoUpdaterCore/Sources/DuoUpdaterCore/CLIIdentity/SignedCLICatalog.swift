@@ -66,9 +66,10 @@ struct CLICatalogEnvelope: Codable, Sendable {
               file.artifacts.contains(where: { $0.platform == .linux }),
               file.artifacts.contains(where: { $0.platform == .macOS }) else { throw CLICatalogError.invalid }
         var digests = Set(manifest.revoked)
+        let format = LinuxReleaseFingerprint.Format()
         for item in file.artifacts {
             guard digests.insert(item.sha256).inserted else { throw CLICatalogError.invalid }
-            try item.validateCatalogEntry()
+            try item.validateCatalogEntry(using: format)
         }
         return file
     }
@@ -77,15 +78,15 @@ struct CLICatalogEnvelope: Codable, Sendable {
 extension CLIArtifact {
     /// Reuse the wire limits for both platforms. Only known product IDs
     /// map to display names. A catalog cannot provide a command or URL.
-    func validateCatalogEntry() throws {
+    func validateCatalogEntry(using format: LinuxReleaseFingerprint.Format) throws {
         switch platform {
         case .linux:
-            try linuxRelease.validate()
+            try linuxRelease.validate(using: format)
         case .macOS:
             guard ["arm64", "x86_64", "universal"].contains(architecture),
                   LinuxCLIManifest.isSHA256(sha256), (64...512 * 1024 * 1024).contains(size),
-                  version.wholeMatch(of: /[0-9][A-Za-z0-9.\-]{0,63}/) != nil,
-                  publisher.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,99})?/) != nil
+                  version.wholeMatch(of: format.version) != nil,
+                  publisher.wholeMatch(of: format.publisher) != nil
             else { throw CLICatalogError.invalid }
         }
     }

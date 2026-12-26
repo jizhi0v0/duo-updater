@@ -71,6 +71,29 @@ import Testing
         #expect(try cache.current().revision == 5)
     }
 
+    @Test func releaseFieldsAreCheckedOnBothPlatformsThroughoutACatalog() throws {
+        let version = "1" + String(repeating: "a", count: 63)
+        let owner = String(repeating: "A", count: 100)
+        let publisher = owner + "/" + owner
+        func replacing(_ entry: CLIArtifact, _ version: String, _ publisher: String) -> CLIArtifact {
+            .init(product: entry.product, platform: entry.platform, architecture: entry.architecture,
+                  version: version, sha256: entry.sha256, size: entry.size, publisher: publisher)
+        }
+        let valid = records.map { replacing($0, version, publisher) }
+        try cache.install(signed(5, valid))
+        #expect(try cache.current().records == valid)
+        for i in [0, 2] {
+            for (tag, source) in [(version + "0", publisher), ("v1", publisher),
+                                  (version, publisher + "x"), (version, "one/two/three")] {
+                var invalid = valid
+                invalid[i] = replacing(valid[i], tag, source)
+                let bytes = try signed(6, invalid)
+                #expect(throws: Error.self) { try cache.install(bytes) }
+                #expect(try cache.current().revision == 5)
+            }
+        }
+    }
+
     @Test func fallbackCannotRestoreRevokedFingerprints() throws {
         try cache.install(signed(5))
         let earlier = try cache.current()

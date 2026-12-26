@@ -11,8 +11,7 @@ public struct FxProvider: CLIToolProvider {
         self.userPaths = userPaths
     }
 
-    /// Runs each Vercel-signed copy's `--version` (`FxScanner`): nothing else
-    /// says which version a copy is.
+    /// Copies recognized by signature outside provider paths stay inventory-only.
     public func scan() async -> [CLIToolSighting] {
         await FxScanner().scan(userPaths: userPaths).map(Self.sighting)
     }
@@ -22,7 +21,7 @@ public struct FxProvider: CLIToolProvider {
     static func sighting(_ install: FxInstall) -> CLIToolSighting {
         CLIToolSighting(
             kind: .fx, path: install.path, version: install.version,
-            state: [install.signature?.rawValue, install.quarantined ? "quarantined" : nil,
+            state: [install.origin.rawValue, install.signature?.rawValue, install.quarantined ? "quarantined" : nil,
                     install.problem?.rawValue, install.executable]
                 .map { $0 ?? "-" }.joined(separator: "|"))
     }

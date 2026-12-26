@@ -9,6 +9,18 @@ struct BundledFingerprintIndex {
     private static let indexLimit = 8 << 20
     let input: FileHandle
     let releases: [String: LinuxReleaseFingerprint]
+    let store: FingerprintStore
+
+    init(input: FileHandle, releases: [String: LinuxReleaseFingerprint]) {
+        self.input = input
+        self.releases = releases
+        store = FingerprintStore(releases.values.compactMap { release in
+            guard let product = CLIProduct.allCases.first(where: { $0.name == release.name }) else { return nil }
+            return CLIArtifact(product: product, platform: .linux, architecture: release.architecture,
+                               version: release.installedVersion, sha256: release.sha256, size: release.size,
+                               publisher: release.publisher)
+        })
+    }
 
     static func load(from directories: [URL]) throws -> Self {
         for directory in directories {
@@ -43,7 +55,9 @@ struct BundledFingerprintIndex {
         let input = FileHandle(fileDescriptor: copy, closeOnDealloc: true)
         try input.write(contentsOf: data)
         try input.seek(toOffset: 0)
-        return Self(input: input, releases: Dictionary(uniqueKeysWithValues: index.entries.map { ($0.sha256, $0.release) }))
+        let catalog = Self(input: input, releases: Dictionary(uniqueKeysWithValues: index.entries.map { ($0.sha256, $0.release) }))
+        guard catalog.store.artifacts.count == index.entries.count else { throw RemoteLinuxError.invalidFingerprintIndex }
+        return catalog
     }
 
     func verify(_ snapshot: LinuxPackageSnapshot) throws {
@@ -54,6 +68,19 @@ struct BundledFingerprintIndex {
                 throw RemoteLinuxError.invalidResponse
             }
         }
+    }
+
+    func identified(_ snapshot: LinuxPackageSnapshot) throws -> LinuxPackageSnapshot {
+        try verify(snapshot)
+        var result = snapshot
+        for row in snapshot.packages {
+            guard let release = row.fingerprint, let id = row.entryID,
+                  let artifact = store.match(sha256: release.sha256, platform: .linux,
+                                             architecture: row.architecture, size: release.size)
+            else { throw RemoteLinuxError.invalidResponse }
+            result.identifications[id] = .exact(artifact)
+        }
+        return result
     }
 
     private struct Entry: Decodable {

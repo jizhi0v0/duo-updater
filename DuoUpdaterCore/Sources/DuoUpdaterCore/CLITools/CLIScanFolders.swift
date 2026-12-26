@@ -4,7 +4,7 @@ import Foundation
 enum CLIScanFolders {
     @TaskLocal static var configuredFolders: [String]?
 
-    private static var folders: [String] {
+    static var folders: [String] {
         if let configuredFolders { return configuredFolders }
         guard !DuoStateDirectory.isTestProcess else { return [] }
         let custom = UserDefaults(suiteName: "com.duoupdater.app")?.stringArray(forKey: "CustomScanPaths") ?? []

@@ -305,8 +305,7 @@ public struct RemoteLinuxClient: Sendable {
         }
         try session.requireSuccess(result, stage: operation.rawValue)
         let snapshot = try response.finish(cli: identity.cli, peer: session.peer, wireOutput: captureWireOutput ? result.standardOutput : nil)
-        try index?.verify(snapshot)
-        return snapshot
+        return try index?.identified(snapshot) ?? snapshot
     }
 
     /// Publishes remote bytes after the user has selected Sync for this host and build.

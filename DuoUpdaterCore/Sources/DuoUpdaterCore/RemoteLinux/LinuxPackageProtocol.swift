@@ -144,6 +144,8 @@ public struct LinuxPackageSnapshot: Sendable {
     public let sourceID: String
     public internal(set) var aptPaths: LinuxAPTPaths? = nil
     public internal(set) var fingerprints: LinuxFingerprintInventory? = nil
+    /// Set locally after the response has been checked against the selected index.
+    public internal(set) var identifications: [Data: CLIIdentification] = [:]
     public let peer: LinuxSSHIdentity
     public let operation: LinuxPackageOperation
     public let schema: Int

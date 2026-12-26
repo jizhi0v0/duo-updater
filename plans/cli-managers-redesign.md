@@ -1065,10 +1065,10 @@ Proposed managers (D-P5-2): `npm`, `bun`, `pnpm`, `yarn` — four `ManagerID`s, 
 
 | Manager | root | key | Example tag |
 |---|---|---|---|
-| `npm` | the prefix as discovered (`/opt/homebrew`, `~/.nvm/versions/node/v24.13.0`, fnm's `…/v24.12.0/installation`, `~/.npm-global`, npmrc's) | install name (`@scope/x` allowed) | `managed:npm|<home>/.nvm/versions/node/v22.0.0|cowsay` |
-| `bun` | `~/.bun/install/global` | name | `managed:bun|<home>/.bun/install/global|cowsay` |
-| `pnpm` | pnpm home `~/Library/pnpm` | name (collision rule in §15.5) | `managed:pnpm|<home>/Library/pnpm|cowsay` |
-| `yarn` | `~/.config/yarn/global` | name | `managed:yarn|<home>/.config/yarn/global|cowsay` |
+| `npm` | the prefix as discovered (`/opt/homebrew`, `~/.nvm/versions/node/v24.13.0`, fnm's `…/v24.12.0/installation`, `~/.npm-global`, npmrc's) | install name (`@scope/x` allowed) | `managed:npm\|<home>/.nvm/versions/node/v22.0.0\|cowsay` |
+| `bun` | `~/.bun/install/global` | name | `managed:bun\|<home>/.bun/install/global\|cowsay` |
+| `pnpm` | pnpm home `~/Library/pnpm` | name (collision rule in §15.5) | `managed:pnpm\|<home>/Library/pnpm\|cowsay` |
+| `yarn` | `~/.config/yarn/global` | name | `managed:yarn\|<home>/.config/yarn/global\|cowsay` |
 
 `installPath` = today's package directory, unchanged, so `status.path`, the runtime tag (P11) and duo's `path` keep their meaning.
 

@@ -134,6 +134,12 @@ import Testing
             let id = try #require(separate.items.first { $0.version == "2" }?.id)
             var replaced = absent()
             replaced.entities[copy] = .init(entries: [entry: .regular], identity: .signature(product, version: "2"))
+            var partial = replaced
+            partial.missing = []
+            partial.complete = false
+            let during = try await observe(partial, at: 0.5)
+            #expect(during.items.first { $0.id == id }?.change == (product == .fx ? .replaced : .otherProduct))
+            #expect(during.items.allSatisfy { $0.missingSince == nil })
             let after = try await observe(replaced, at: 1)
             let winner = try #require(after.items.first { $0.id == id })
             #expect(winner.change == (product == .fx ? .replaced : .otherProduct))
@@ -149,6 +155,11 @@ import Testing
         #expect(first.items.first?.launchers == 1)
         var partial = hit()
         partial.complete = false
+        let added = CLIIdentityToken.random()
+        partial.entities[object]?.entries[added] = .symlink
+        let firstPartial = try await observe(partial, at: 0.5)
+        #expect(firstPartial.items.first?.launchers == 1)
+        partial.entities[object]?.entries[added] = nil
         let current = try await observe(partial, at: 1)
         let positive = try #require(current.items.first)
         #expect(positive.confirmed && positive.launchers == 0 && positive.entries == 1)
@@ -157,14 +168,47 @@ import Testing
         let denied = try await observe(partial, at: 2)
         #expect(denied.lastSuccess == date(1) && denied.items.first?.confirmed == false)
         let targeted = try await context(3)
-        #expect(Set(targeted.request.entries) == [launcher, entry])
-        try await store.commit(targeted, batch: absent(), now: date(3))
-        let unconfirmed = await store.history(for: target)
-        #expect(unconfirmed.items.first?.missingSince == nil)
+        #expect(Set(targeted.request.entries) == [launcher, added, entry])
         var checked = absent()
         checked.checkedEntries.insert(launcher)
+        try await store.commit(targeted, batch: checked, now: date(3))
+        let unconfirmed = await store.history(for: target)
+        #expect(unconfirmed.items.first?.missingSince == nil)
+        checked.checkedEntries.insert(added)
         let missing = try await observe(checked, at: 4)
         #expect(missing.items.first?.missingSince == date(4))
+    }
+
+    @Test func aPartialMovePastTheEntryBudgetNeedsPositiveReconciliation() async throws {
+        var group = hit()
+        for i in 1..<4096 {
+            group.entities[object]?.entries[CLIIdentityToken.digest("old-\(i)")] = .hardLink
+        }
+        let initial = try await observe(group, at: 0)
+        let id = try #require(initial.items.first?.id)
+        let moved = CLIIdentityToken.random()
+        var part = hit(moved)
+        part.complete = false
+        let current = try await observe(part, at: 1)
+        #expect(current.items.first?.id == id && current.items.first?.entries == 1)
+        let limited = try await context(2)
+        let former = try #require(group.entities[object]?.entries.keys)
+        #expect(limited.request.objects == [object] && Set(limited.request.entries) == Set(former))
+        var missing = absent()
+        missing.checkedEntries = Set(limited.request.entries)
+        try await store.commit(limited, batch: missing, now: date(2))
+        let unconfirmed = await store.history(for: target)
+        #expect(unconfirmed.items.first?.missingSince == nil)
+        var restored = hit(moved)
+        restored.checkedEntries = Set(former)
+        let rechecked = try await observe(restored, at: 3)
+        #expect(rechecked.items.first?.id == id && rechecked.items.first?.confirmed == true)
+        let next = try await context(4)
+        #expect(next.request.entries == [moved])
+        missing.checkedEntries = [moved]
+        try await store.commit(next, batch: missing, now: date(4))
+        let gone = await store.history(for: target)
+        #expect(gone.items.first?.missingSince == date(4))
     }
 
     @Test func orderedTicketsAcrossClientsCancellationAndReset() async throws {

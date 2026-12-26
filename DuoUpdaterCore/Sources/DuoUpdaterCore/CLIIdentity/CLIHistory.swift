@@ -110,14 +110,10 @@ struct CLIHistoryGeneration: Codable {
     struct Instance: Codable {
         var id = UUID()
         var entries: [String: LinuxObservation.LinkKind]
-        // A partial scan can confirm a file but miss a launcher. Display only
-        // what it saw. Preserve the last full set for the next absence check.
+        // Show only the latest positive entries. A launcher seen during one
+        // partial scan may itself become inaccessible during the next one.
         var partialEntries: [String: LinuxObservation.LinkKind]?
-        var targets: Set<String> {
-            var result = Set(entries.keys)
-            if let partialEntries { result.formUnion(partialEntries.keys) }
-            return result
-        }
+        var unresolvedEntries: Set<String>?
         var identity: CLIIdentification?
         var previous: CLIProduct?
         var content: String?
@@ -127,6 +123,28 @@ struct CLIHistoryGeneration: Codable {
         var missingSince: Date?
         var archivedAt: Date?
         var endedAt: Date?
+
+        var targets: Set<String> {
+            var result = Set(entries.keys)
+            if let partialEntries { result.formUnion(partialEntries.keys) }
+            if let unresolvedEntries { result.formUnion(unresolvedEntries) }
+            return result
+        }
+
+        mutating func recordEntries(_ latest: [String: LinuxObservation.LinkKind], complete: Bool,
+                                    rechecked: Set<String>, replacement: Bool) {
+            // A positive match can occur even when this turn of the bounded
+            // request omitted earlier names. Retire only rechecked entries.
+            var remaining = targets
+            if complete { remaining.subtract(rechecked) }
+            // A verified replacement establishes a new location immediately.
+            // Unrelated partial coverage must not turn it into a later rename.
+            if replacement || complete { entries = latest }
+            partialEntries = complete ? nil : latest
+            remaining.subtract(entries.keys)
+            remaining.subtract(latest.keys)
+            unresolvedEntries = remaining.isEmpty ? nil : remaining
+        }
 
         func item(from observation: String?) -> CLIHistory.Item {
             let entries = partialEntries ?? self.entries
@@ -165,9 +183,15 @@ struct CLIHistoryGeneration: Codable {
             let key = keys[(start + i) % keys.count]
             guard let old = active[key] else { continue }
             let tokens = old.targets
-            // Two individually bounded sets may not fit together. A new
-            // complete positive observation can reduce the set again.
-            if tokens.count > 4096 { continue }
+            if tokens.count > 4096 {
+                // Prioritize old names when partial sets span more than a
+                // request. Only a positive response can reduce this backlog.
+                if objects.isEmpty {
+                    objects.append(key)
+                    entries = Set(tokens.subtracting((old.partialEntries ?? old.entries).keys).sorted().prefix(4096))
+                }
+                break
+            }
             let extra = tokens.lazy.filter { !entries.contains($0) }.count
             if objects.count == 4096 || entries.count + extra > 4096 { break }
             objects.append(key)
@@ -186,7 +210,7 @@ struct CLIHistoryGeneration: Codable {
         if reliable { lastSuccess = now }
         lastScanID = request.scanID
         let tracked = Set(request.objects)
-        let targets = Set(request.entries)
+        let rechecked = Set(request.entries).intersection(batch.checkedEntries)
         var prior: [String: Instance] = [:]
         for record in active.values where record.missingSince == nil {
             for entry in (record.partialEntries ?? record.entries).keys {
@@ -203,6 +227,9 @@ struct CLIHistoryGeneration: Codable {
             var change: CLIHistory.Change?
             // An inaccessible file is not positive evidence of a reinstallation.
             if observation.unavailable && old?.missingSince != nil { continue }
+            // Once a single copy exceeds the request budget, keep its last
+            // evidence intact until a full recheck can retire old entries.
+            if !reliable, let old, old.missingSince == nil, !different, old.targets.count > 4096 { continue }
             if var ended = old, ended.missingSince != nil || different {
                 ended.endedAt = now
                 closed.append(ended)
@@ -236,8 +263,9 @@ struct CLIHistoryGeneration: Codable {
                     current.content = observation.content
                     current.lastSeen = now
                     current.scanID = request.scanID
-                    if reliable { current.entries = observation.entries }
-                    current.partialEntries = reliable ? nil : observation.entries
+                    current.recordEntries(observation.entries, complete: reliable,
+                                          rechecked: rechecked,
+                                          replacement: change == .replaced || change == .otherProduct)
                     current.previous = product ?? current.identity?.product ?? current.previous
                     current.identity = observation.identity
                 }
@@ -253,8 +281,7 @@ struct CLIHistoryGeneration: Codable {
         }
         if reliable {
             for key in batch.missing where tracked.contains(key) && batch.entities[key] == nil {
-                guard var record = active[key], targets.isSuperset(of: record.targets),
-                      batch.checkedEntries.isSuperset(of: record.targets) else { continue }
+                guard var record = active[key], rechecked.isSuperset(of: record.targets) else { continue }
                 if let since = record.missingSince {
                     if now.timeIntervalSince(since) >= 72 * 3600 {
                         record.archivedAt = now

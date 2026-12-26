@@ -56,6 +56,8 @@
     "mac-provider-history-and-withdrawal",
     "same-entry-replacement-history",
     "revoke-grant-before-publication",
+    "consecutive-partial-entry-evidence",
+    "partial-replacement-remains-replacement",
     "superseded-inventory-not-presented",
     "managed-history-on-legacy-and-failure",
     "history-during-refresh-and-reinstall",

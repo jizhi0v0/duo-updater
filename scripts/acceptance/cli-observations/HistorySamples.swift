@@ -286,5 +286,63 @@ public enum HistorySamples {
         try require(retained.lastScan == .failed && retained.lastSuccess == swapped.lastSuccess
                     && retained.items.first { $0.id == second.id }?.life == .observed)
         print("CASE revoke-grant-before-publication")
+
+        // A launcher first seen during a partial scan may itself break
+        // before the next complete scan. It must still be rechecked.
+        try await store.reset(.local)
+        let otherLink = folder.appending(path: "second-launcher")
+        try fm.createSymbolicLink(atPath: link.path, withDestinationPath: copy.lastPathComponent)
+        let baseline = await scan(roots)
+        guard let live = baseline.items.first, live.confirmed, live.launchers == 1 else {
+            throw Failure.unexpected(#line)
+        }
+        try fm.moveItem(at: copy, to: first)
+        try fm.createSymbolicLink(atPath: otherLink.path, withDestinationPath: first.lastPathComponent)
+        let one = await scan(roots)
+        try require(one.lastScan == .partial && one.items.first?.id == live.id
+                    && one.items.first?.launchers == 1 && one.items.first?.confirmed == true)
+        try fm.removeItem(at: link)
+        try fm.moveItem(at: first, to: moved)
+        let two = await scan(roots)
+        try require(two.lastScan == .partial && two.items.first?.id == live.id
+                    && two.items.first?.launchers == 0 && two.items.first?.confirmed == true)
+        try fm.removeItem(at: moved)
+        _ = await scan(roots)
+        let danglingSecond = await reader.history(for: .local)
+        try require(danglingSecond.lastScan == .partial && danglingSecond.items.first?.id == live.id
+                    && danglingSecond.items.first?.missingSince == nil && danglingSecond.items.first?.confirmed == false)
+        try fm.removeItem(at: otherLink)
+        let cleared = await scan(roots)
+        try require(cleared.lastScan == .complete && cleared.items.first?.life == .missing)
+        print("CASE consecutive-partial-entry-evidence")
+
+        // An unrelated dangling launcher makes a genuine replacement partial.
+        // Removing only that launcher cannot turn the replacement into a rename.
+        try await store.reset(.local)
+        try file.standardOutput.write(to: moved)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: moved.path)
+        let single = await scan(roots)
+        guard let known = single.items.first, known.confirmed else { throw Failure.unexpected(#line) }
+        try fm.copyItem(at: moved, to: copy)
+        try fm.copyItem(at: moved, to: first)
+        try fm.createSymbolicLink(atPath: link.path, withDestinationPath: first.lastPathComponent)
+        let three = await scan(roots)
+        try require(three.lastScan == .complete && three.items.filter(\.confirmed).count == 3)
+        try require(rename(moved.path, copy.path) == 0)
+        try fm.removeItem(at: first)
+        let during = await scan(roots)
+        try require(during.lastScan == .partial && during.items.first { $0.id == known.id }?.change == .replaced
+                    && during.items.allSatisfy { $0.missingSince == nil })
+        try fm.removeItem(at: link)
+        _ = await scan(roots)
+        let after = await reader.history(for: .local)
+        try require(after.lastScan == .complete && after.items.filter { $0.life == .missing }.count == 2
+                    && after.items.first { $0.confirmed }?.id == known.id
+                    && after.items.first { $0.confirmed }?.change == .replaced)
+        try fm.moveItem(at: copy, to: first)
+        let later = await scan(roots)
+        try require(later.items.first { $0.confirmed }?.id == known.id
+                    && later.items.first { $0.confirmed }?.change == .renamed)
+        print("CASE partial-replacement-remains-replacement")
     }
 }

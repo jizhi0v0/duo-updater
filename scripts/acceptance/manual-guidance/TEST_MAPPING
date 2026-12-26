@@ -36,6 +36,7 @@
     "desktop-package-help",
     "source-section-refresh",
     "changelog-queued-cancellation",
+    "changelog-started-load",
     "changelog-cli-deadline",
     "manual-guidance-catalog",
     "manual-guidance-fallback",

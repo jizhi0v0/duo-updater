@@ -812,6 +812,14 @@ class Coverage(unittest.TestCase):
             with patch.object(candidate, "git", side_effect=missing), self.assertRaises(subprocess.CalledProcessError):
                 gate.plan(base, candidate, [PICKER])
 
+    def test_reused_mapping_still_requires_the_driver_in_the_candidate(self):
+        self.write(NEW, "pause")
+        self.register()
+        self.base = self.commit()
+        (self.root / SUITE / "build.sh").unlink()
+        with self.assertRaisesRegex(ValueError, r"Missing scripts/acceptance/pausing/build\.sh"):
+            self.plan()
+
     def test_driver_required_and_its_changes_trigger_all_cases(self):
         self.write(NEW, "pause")
         self.register()

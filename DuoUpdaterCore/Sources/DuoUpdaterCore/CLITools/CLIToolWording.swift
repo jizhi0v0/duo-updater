@@ -10,6 +10,10 @@ import Foundation
 /// prints the English source.
 public enum CLIToolWording {
 
+    public static var scanFolderHelp: String {
+        String(localized: "Choose a folder containing apps or supported command-line tools. Tools are found by name directly inside the folder. Renamed copies of fx are also identified by signature and shown for reference only. Choosing an app adds its folder.")
+    }
+
     /// Who signs `kind`'s releases, as `wrongSigner` names them; nil for a tool
     /// whose releases carry no signature to check (bub, a Python package).
     ///

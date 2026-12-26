@@ -45,7 +45,7 @@ struct FoldersSettingsPage: View {
             if lastAddWasDuplicate {
                 Label("That folder is already covered.", systemImage: "info.circle")
             } else {
-                Text("Choose a folder containing apps or supported command-line tools. Tools are checked under their published names directly inside the folder. Choosing an app adds its folder.")
+                Text(CLIToolWording.scanFolderHelp)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

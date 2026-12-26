@@ -1,6 +1,7 @@
 import Foundation
 
-/// Extra candidates are direct children with the provider's published command name.
+/// Shared roots for direct children. Providers use published command names.
+/// Passive signature matches use the same roots without adding provider paths.
 enum CLIScanFolders {
     @TaskLocal static var configuredFolders: [String]?
 

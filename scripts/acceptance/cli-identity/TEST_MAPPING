@@ -1,0 +1,26 @@
+{
+  "paths": [
+    "App/Resources/Localizable.xcstrings",
+    "App/Sources/Settings/FoldersSettingsPage.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLIIdentity/CLIIdentity.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLIIdentity/LocalCLIIdentity.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/CLIScanFolders.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/CLIToolWording.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/FxCheck.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/FxInstall.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/FxProvider.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/BundledFingerprintIndex.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/LinuxPackageProtocol.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/RemoteLinuxClient.swift"
+  ],
+  "presubmit": [
+    "r4-offline-schema-three",
+    "refuse-conflicting-evidence",
+    "reject-wrong-signer",
+    "provider-and-quarantine",
+    "rename-copy-hard-link",
+    "reference-only-verdict",
+    "scope-and-ownership",
+    "replacement-and-withdrawal"
+  ]
+}

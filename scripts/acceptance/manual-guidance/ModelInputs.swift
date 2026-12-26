@@ -291,3 +291,17 @@ extension AppListModel {
         try require(await gate.availablePermits == 4, "Started prewarm leaked a permit")
     }
 }
+
+extension AppListModel {
+    func supplyIgnoreRows(_ rows: [UpdateResult]) {
+        results = rows
+        justUpdated = Set(rows.map { $0.id })
+        rollbackBackups = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, BackupStore.earlierBackup(for: $0.app)) })
+        backupSides = rollbackBackups.mapValues { $0.versionSide }
+    }
+}
+
+@MainActor
+enum IgnoreActionProbe {
+    static var targets: [String] = []
+}

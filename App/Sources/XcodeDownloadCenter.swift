@@ -191,12 +191,15 @@ final class XcodeDownloadCenter {
             // itself — the rest of "installing Xcode" that no archive carries.
             NSWorkspace.shared.open(app)
         } catch {
-            if let added = addedIgnore,
-               (try? FileManager.default.attributesOfItem(atPath: added.path)) == nil {
-                Preferences.shared.removeIgnored(key: InstallPreferenceKey.preferenceKey(added.path))
-            }
+            Self.undoAddedIgnore(addedIgnore, prefs: .shared)
             addedIgnore = nil
             throw error
+        }
+    }
+
+    static func undoAddedIgnore(_ added: URL?, prefs: Preferences) {
+        if let added, (try? FileManager.default.attributesOfItem(atPath: added.path)) == nil {
+            prefs.removeIgnored(key: added.path)
         }
     }
 

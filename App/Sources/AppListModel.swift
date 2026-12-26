@@ -4574,7 +4574,8 @@ final class AppListModel {
                 do {
                     try FileManager.default.moveItem(at: path, to: destination)
                     prefs.migrateInstallPreferences(
-                        fromPath: path.path, toPath: destination.path)
+                        fromPath: path.path, toPath: destination.path,
+                        bundleID: AppScanner.xcodeBundleID, among: results)
                     Log.install.notice(
                         "rename: \(path.lastPathComponent, privacy: .public) → \(destination.lastPathComponent, privacy: .public)")
                     renamed = true
@@ -10785,10 +10786,24 @@ final class AppListModel {
         }
     }
 
+    /// Menu actions can outlive a rescan. Match the same copy, even if rows moved.
+    func ignoreAndHide(_ result: UpdateResult) {
+        guard let current = results.first(where: { $0.id == result.id }),
+              current.app.bundleID == result.app.bundleID,
+              interruptedInstall(for: current) == nil else { return }
+        let alreadyIgnored = prefs.isIgnored(current.app)
+        prefs.ignoreAndHide(current.app, among: results)
+        if !alreadyIgnored { ignoreChanged(current, nowIgnored: true) }
+    }
+
     /// Toggle whether this app is hidden from update checks entirely.
     func toggleIgnore(_ result: UpdateResult) {
         let nowIgnored = !prefs.isIgnored(result.app)
         prefs.setIgnored(nowIgnored, result.app)
+        ignoreChanged(result, nowIgnored: nowIgnored)
+    }
+
+    private func ignoreChanged(_ result: UpdateResult, nowIgnored: Bool) {
         syncDockBadge()
         if nowIgnored {
             // A "Relaunch to apply it" banner already sitting in Notification Center
@@ -10817,10 +10832,10 @@ final class AppListModel {
     /// matches no row names a copy installed while it was hidden, which no scan
     /// has listed yet — rescan first, then look again.
     private func recheckExternallyUnignored(_ keys: Set<String>) async {
-        var affected = results.filter { keys.contains(InstallPreferenceKey.key(for: $0.app)) }
+        var affected = results.filter { keys.contains($0.id) || keys.contains(InstallPreferenceKey.key(for: $0.app)) }
         if affected.isEmpty {
             await performLocalRescan(unattended: false)
-            affected = results.filter { keys.contains(InstallPreferenceKey.key(for: $0.app)) }
+            affected = results.filter { keys.contains($0.id) || keys.contains(InstallPreferenceKey.key(for: $0.app)) }
         }
         for result in affected { await recheckAfterUnignore(result) }
     }

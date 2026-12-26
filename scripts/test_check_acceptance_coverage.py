@@ -72,6 +72,40 @@ class Coverage(unittest.TestCase):
         changed = self.git("diff", "--name-only", "--no-renames", self.base, head).splitlines()
         return gate.plan(gate.Tree(self.root, self.base), gate.Tree(self.root, head), changed)
 
+    def test_reconciliation_only_edits_keep_shared_cli_and_mixed_changes_in_scope(self):
+        source = "CLI/Sources/DuoKit/Reconcile.swift"
+        tests = "CLI/Tests/DuoKitTests/ReconcileTests.swift"
+        self.write(source, "original")
+        self.write(tests, "original")
+        self.base = self.commit()
+        self.write(source, "issue grouping")
+        self.assertIsNone(self.plan())
+        self.write(tests, "updated assertions")
+        self.assertIsNone(self.plan())
+        for other in ("CLI/Sources/DuoKit/Verify.swift", "CLI/Sources/DuoKit/InstallVerify.swift",
+                      PICKER, "scripts/check_acceptance_coverage.py", "README.md"):
+            with self.subTest(other=other):
+                self.write(other, "mixed")
+                with self.assertRaisesRegex(ValueError, "No TEST_MAPPING"):
+                    self.plan()
+                self.git("reset", "--hard", self.base)
+                self.write(source, "issue grouping")
+        self.register(paths=[source])
+        self.assertIn("pausing", self.plan()["suites"])
+
+    def test_reconciliation_requires_existing_regular_files(self):
+        source = "CLI/Sources/DuoKit/Reconcile.swift"
+        self.write(source, "new file")
+        with self.assertRaisesRegex(ValueError, "No TEST_MAPPING"):
+            self.plan()
+        self.base = self.git("rev-parse", "HEAD")
+        (self.root / source).unlink()
+        with self.assertRaisesRegex(ValueError, "No TEST_MAPPING"):
+            self.plan()
+        (self.root / source).symlink_to("Verify.swift")
+        with self.assertRaisesRegex(ValueError, "No TEST_MAPPING"):
+            self.plan()
+
     def test_new_file_is_not_a_prose_exemption(self):
         self.write(NEW, "pause")
         with self.assertRaisesRegex(ValueError, "ScanFolderPause"):

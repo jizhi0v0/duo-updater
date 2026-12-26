@@ -10,6 +10,15 @@ Include the closest supported input that must keep working and an input
 that must be refused. Give each observation
 a stable name and check it where the result becomes visible or durable.
 
+## Nightly issue reconciliation
+
+Edits confined to the existing regular file `CLI/Sources/DuoKit/Reconcile.swift`
+and optionally its existing `CLI/Tests/DuoKitTests/ReconcileTests.swift` skip
+the product Mac and VM scenario gate while the command has no registered suite.
+Run CLI tests, review independently and record the observed reconciliation
+result in the PR. Other files, including shared verification and installation
+logic, follow the ordinary rules. The separate JSON-only scan state check is unchanged.
+
 ## Add a feature
 
 1. Add the exact shipped paths to `scripts/acceptance/<suite>/TEST_MAPPING`.

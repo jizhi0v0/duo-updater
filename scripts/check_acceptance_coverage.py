@@ -235,6 +235,25 @@ def release_metadata(base, head, changed):
     return True
 
 
+# This command reconciles sweep reports with tracker issues. It does not run
+# in the app or resolve updates. Keep shared verification and install code out.
+RECONCILE = "CLI/Sources/DuoKit/Reconcile.swift"
+RECONCILE_TESTS = "CLI/Tests/DuoKitTests/ReconcileTests.swift"
+
+
+def reconciliation_only(base, head, changed):
+    if RECONCILE not in changed or set(changed) - {RECONCILE, RECONCILE_TESTS}:
+        return False
+    # Use committed modes, including in sparse checkouts. Deletion, creation
+    # and link replacement must not count as edits to the existing command.
+    for tree in (base, head):
+        for path in changed:
+            row = tree.git("ls-tree", "-z", tree.sha, "--", path)
+            if not row.startswith("100644 blob ") or not row.endswith("\t" + path + "\0"):
+                return False
+    return True
+
+
 def plan(base, head, changed):
     if release_metadata(base, head, changed):
         print("Validated release versions, builds and localized notes", file=sys.stderr)
@@ -269,6 +288,10 @@ def plan(base, head, changed):
         absent = introduced.difference(base.files(), head.files())
         if absent:
             raise ValueError("Expected committed file paths in TEST_MAPPING: " + ", ".join(sorted(absent)))
+    # A future explicit suite for this command takes precedence.
+    if (not any(RECONCILE in data["paths"] for data in new.values())
+            and reconciliation_only(base, head, changed)):
+        return None
     unmatched = shipped.difference(*(data["paths"] for data in new.values()))
     if unmatched:
         raise ValueError("No TEST_MAPPING for " + ", ".join(sorted(unmatched)))

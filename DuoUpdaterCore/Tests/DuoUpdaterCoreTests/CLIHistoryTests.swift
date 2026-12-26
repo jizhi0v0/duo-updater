@@ -233,6 +233,25 @@ import Testing
         #expect(hidden.migration == nil && hidden.items.isEmpty && hidden.pausedCount == 2)
     }
 
+    @Test func aDamagedRotationCursorLeavesTheDocumentUnchanged() async throws {
+        var batch = hit()
+        batch.entities[CLIIdentityToken.random()] = .init(
+            entries: [CLIIdentityToken.random(): .regular], identity: .signature(.fx, version: "2"))
+        let original = try await observe(batch, at: 0)
+        #expect(original.items.count == 2)
+        let url = directory.appending(path: device.uuidString + ".json")
+        var document = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        var generation = try #require(document["current"] as? [String: Any])
+        generation["cursor"] = -1
+        document["current"] = generation
+        let damaged = try JSONSerialization.data(withJSONObject: document)
+        try damaged.write(to: url)
+        let history = await store.history(for: target)
+        #expect(history.readOnly)
+        await #expect(throws: (any Error).self) { _ = try await store.begin(target, now: date(1)) }
+        #expect(try Data(contentsOf: url) == damaged)
+    }
+
     @Test func rootReplacementAndCorruptOrFutureDocuments() async throws {
         _ = try await observe(hit(), at: 0)
         var replaced = absent()

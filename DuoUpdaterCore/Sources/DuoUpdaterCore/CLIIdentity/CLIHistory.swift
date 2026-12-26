@@ -134,7 +134,7 @@ struct CLIHistoryGeneration: Codable {
     var lastScanID: String?
     var active: [String: Instance] = [:]
     var closed: [Instance] = []
-    var cursor = 0
+    var cursor: UInt = 0
 
     mutating func context(_ ticket: CLIHistoryTicket) -> CLIHistoryContext {
         let keys = active.keys.sorted()
@@ -142,7 +142,8 @@ struct CLIHistoryGeneration: Codable {
         // Rotate the bounded request, never infer the absence of omitted records.
         var objects: [String] = []
         var entries = Set<String>()
-        let start = cursor % max(keys.count, 1)
+        let rotation = UInt(max(keys.count, 1))
+        let start = Int(cursor % rotation)
         for i in keys.indices {
             let key = keys[(start + i) % keys.count]
             guard let old = active[key] else { continue }
@@ -151,7 +152,7 @@ struct CLIHistoryGeneration: Codable {
             objects.append(key)
             entries.formUnion(old.entries.keys)
         }
-        cursor = (start + objects.count) % max(keys.count, 1)
+        cursor = UInt(start + objects.count) % rotation
         let request = LinuxObservationRequest(scanID: ticket.scanID, scopeSalt: salt, priorRoot: root,
                                               objects: objects, entries: entries.sorted())
         return CLIHistoryContext(ticket: ticket, generation: id, request: request)

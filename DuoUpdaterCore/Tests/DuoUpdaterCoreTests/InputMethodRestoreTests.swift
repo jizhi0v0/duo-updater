@@ -9,6 +9,7 @@ import Testing
         let home: URL
         let method: InputMethodHandoff.Method
         var id: String { method == .doubao ? AppScanner.doubaoImeBundleID : "com.tencent.inputmethod.wetype" }
+        var app: URL { home.appendingPathComponent("Library/Input Methods/\(method.rawValue).app") }
         var root: URL { home.appendingPathComponent("store") }
         var support: URL { home.appendingPathComponent("Library/Application Support/" + method.rawValue) }
         var words: URL { support.appendingPathComponent("EngineUserDict/words") }
@@ -39,7 +40,9 @@ import Testing
         let home = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let fixture = Fixture(home: home, method: method)
         defer { try? files.removeItem(at: home) }
-        for folder in [fixture.root.appendingPathComponent("test"), fixture.scratch] {
+        for folder in [fixture.root.appendingPathComponent("test"), fixture.scratch,
+                       fixture.app.appendingPathComponent("Contents"),
+                       fixture.app.appendingPathComponent(InPlaceSwap.rotationStagedName)] {
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         try await InputMethodDataBackup.$homeOverride.withValue(home) {
@@ -57,7 +60,7 @@ import Testing
             try await withSnapshot(method) { f in
                 let plan = try await f.prepare()
                 try f.verifyCurrent()
-                try plan.exchange(check: {}, finish: {})
+                try plan.exchange(over: f.app, check: {}, finish: {})
                 #expect(try Data(contentsOf: f.words) == Data("saved".utf8))
                 #expect(try Data(contentsOf: f.pref) == Data("saved".utf8))
                 let nested = f.support.appendingPathComponent("EngineUserDict/Updates")
@@ -78,7 +81,7 @@ import Testing
             let plan = try await f.prepare()
             for refuse in [true, false] {
                 do {
-                    try plan.exchange(check: {
+                    try plan.exchange(over: f.app, check: {
                         #expect(try Data(contentsOf: f.words) == Data("saved".utf8))
                         if refuse { throw Failure.blocked }
                     }, finish: {
@@ -90,7 +93,7 @@ import Testing
                 try f.verifyCurrent()
             }
             try FileManager.default.removeItem(at: try #require(plan.items.last).staged)
-            #expect(throws: POSIXError.self) { try plan.exchange(check: {}, finish: {}) }
+            #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) { try plan.exchange(over: f.app, check: {}, finish: {}) }
             try f.verifyCurrent()
         }
     }
@@ -106,9 +109,13 @@ import Testing
             try FileManager.default.removeItem(at: f.pref)
             let plan = try await InputMethodDataBackup.prepareRestore(
                 from: nil, in: f.scratch, method: f.method, bundleID: f.id)
+            try Data("preference only".utf8).write(to: f.pref)
+            #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) {
+                try plan.exchange(over: f.app, check: {}, finish: {})
+            }
             try f.write("current")
             #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) {
-                try plan.exchange(check: {}, finish: {})
+                try plan.exchange(over: f.app, check: {}, finish: {})
             }
             try f.verifyCurrent()
         }
@@ -118,17 +125,93 @@ import Testing
         try await withSnapshot { f in
             let plan = try await f.prepare()
             do {
-                try plan.exchange(check: {
+                _ = try plan.exchange(over: f.app, check: {
                     try FileManager.default.removeItem(at: f.support)
                     throw Failure.blocked
                 }, finish: { Issue.record("Must not commit") })
             } catch let error as InputMethodDataBackup.PreparedRestore.RecoveryRequired {
+                #expect(error.names == ["Application_Support-DoubaoIme"])
                 let original = error.directory.appendingPathComponent("Application_Support-DoubaoIme/EngineUserDict/words")
                 #expect(try Data(contentsOf: original) == Data("current".utf8))
                 #expect(try Data(contentsOf: f.pref) == Data("current".utf8))
                 return
             }
             Issue.record("Expected the remaining originals to be reported")
+        }
+    }
+
+    @Test func rejectsNoncanonicalParentsAndDuplicatePreferenceAliases() async throws {
+        for duplicate in [false, true] {
+            try await withSnapshot { f in
+                let file = f.snapshot.appendingPathComponent("userdata.json")
+                var manifest = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+                var entries = try #require(manifest["entries"] as? [[String: String]])
+                var entry = try #require(entries.first { $0["originalPath"] == f.pref.path })
+                let original = try #require(entry["storedName"])
+                let from = duplicate ? "doubaoime" : "Preferences"
+                let to = duplicate ? "DoubaoIme" : "preferences"
+                entry["originalPath"] = f.pref.path.replacingOccurrences(of: from, with: to)
+                let stored = original.replacingOccurrences(of: from, with: to)
+                entry["storedName"] = stored
+                let alias = f.snapshot.appendingPathComponent(stored)
+                if !FileManager.default.fileExists(atPath: alias.path) {
+                    try Data("stale".utf8).write(to: alias)
+                }
+                if !duplicate { entries.removeAll { $0["originalPath"] == f.pref.path } }
+                entries.append(entry)
+                manifest["entries"] = entries
+                try JSONSerialization.data(withJSONObject: manifest).write(to: file)
+                await #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) { try await f.prepare() }
+                try f.verifyCurrent()
+            }
+        }
+    }
+
+    @Test func launchRecoversOnlyTheIncompleteDataExchange() async throws {
+        for landed in [false, true] {
+            try await withSnapshot { f in
+                let plan = try await f.prepare()
+                let (journal, directory) = try plan.publish(over: f.app)
+                let app = InstalledApp(name: f.method.rawValue, bundleID: f.id, shortVersion: nil, buildVersion: nil,
+                                       path: f.app, isMASApp: false, sparkleFeedURL: nil)
+                let result = UpdateResult(app: app, remote: nil, status: .upToDate)
+                #expect(InstallCoordinator.processRefusal(for: result, route: .vendor, processes: { [] }) != nil)
+                for entry in journal.entries {
+                    try #require(renamex_np(directory.appendingPathComponent(entry.stored).path,
+                                            entry.target, UInt32(RENAME_SWAP)) == 0)
+                    if !landed { break }
+                }
+                #expect(try Data(contentsOf: f.words) == Data("saved".utf8))
+                if landed {
+                    let staged = f.app.appendingPathComponent(InPlaceSwap.rotationStagedName)
+                    _ = try FileManager.default.replaceItemAt(f.app.appendingPathComponent("Contents"),
+                                                             withItemAt: staged, backupItemName: InPlaceSwap.rotationBackupName)
+                }
+                try InputMethodDataBackup.recoverRestore(in: f.app)
+                try InputMethodDataBackup.recoverRestore(in: f.app)
+                #expect(InstallCoordinator.processRefusal(for: result, route: .vendor, processes: { [] }) == nil)
+                #expect(!FileManager.default.fileExists(atPath: directory.path))
+                if landed {
+                    #expect(try Data(contentsOf: f.words) == Data("saved".utf8))
+                    #expect(try Data(contentsOf: f.pref) == Data("saved".utf8))
+                } else {
+                    try f.verifyCurrent()
+                }
+            }
+        }
+    }
+
+    @Test func refusesAPreferenceParentRedirectedWhileQuitting() async throws {
+        try await withSnapshot { f in
+            let plan = try await f.prepare()
+            let parent = f.pref.deletingLastPathComponent()
+            let other = f.home.appendingPathComponent("Elsewhere")
+            try FileManager.default.moveItem(at: parent, to: other)
+            try FileManager.default.createSymbolicLink(at: parent, withDestinationURL: other)
+            #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) {
+                try plan.exchange(over: f.app, check: {}, finish: { Issue.record("Must not commit") })
+            }
+            try f.verifyCurrent()
         }
     }
 

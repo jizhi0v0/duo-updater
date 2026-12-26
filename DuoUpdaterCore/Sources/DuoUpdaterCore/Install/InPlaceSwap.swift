@@ -111,7 +111,7 @@ public enum InPlaceSwap {
     /// taken, just before `osascript` shows the panel. A
     /// task-local for the reason `elevatedShellOverride` is one: it reaches
     /// through the installers and `InstallCommit`'s inheriting `Task { }`
-    /// without a parameter on each. Unset for a restore (`BackupStore`).
+    /// without a parameter on each. Guarded input method restores use it too.
     @TaskLocal static var preExchangeCheck: (@Sendable () throws -> Void)?
 
     /// Capture task locals before hopping to Dispatch, which does not inherit them.
@@ -119,11 +119,12 @@ public enum InPlaceSwap {
         let automatic = AutomaticInstall.active
         let permission = AutomaticInstall.commitPermission
         let processes = preExchangeCheck
+        let home = InputMethodDataBackup.homeOverride
         return {
             if automatic, permission?() != true {
                 throw AutomaticInstall.Deferred("Automatic updates are paused.")
             }
-            try processes?()
+            try InputMethodDataBackup.$homeOverride.withValue(home) { try processes?() }
             // Process inspection may wait for the helper. A grant withdrawn
             // during that wait must still stop the exchange.
             if automatic, permission?() != true {
@@ -192,7 +193,10 @@ public enum InPlaceSwap {
         // parking all three cooperative threads on a 3-core runner, and this is
         // reached from a `Task.detached` that runs on that same pool. See
         // `offCooperativePool`.
-        await offCooperativePool(qos: .utility) { sweepInterruptedSwaps(in: directory) }
+        let home = InputMethodDataBackup.homeOverride
+        await offCooperativePool(qos: .utility) {
+            InputMethodDataBackup.$homeOverride.withValue(home) { sweepInterruptedSwaps(in: directory) }
+        }
         return true
     }
 
@@ -242,6 +246,13 @@ public enum InPlaceSwap {
             } else if name.hasSuffix(".app"), usesContentsRotation(target: entry) {
                 recoverInterruptedRotation(in: entry)
             }
+        }
+        // A place-back interrupted before its last rename has no app entry.
+        for method in InputMethodHandoff.Method.allCases {
+            let target = directory.appendingPathComponent(method.rawValue + ".app")
+            guard usesContentsRotation(target: target) else { continue }
+            do { try InputMethodDataBackup.recoverRestore(in: target) }
+            catch { Log.install.error("Input method data recovery deferred: \(error.localizedDescription, privacy: .private)") }
         }
     }
 
@@ -600,7 +611,7 @@ public enum InPlaceSwap {
     /// signature to check against, so its elevated route is refused.
     static func placeBack(
         newApp: URL, at target: URL, stagedCheck: StagedCopyRequirement? = nil,
-        refuseElevationWithoutCheck: Bool = false
+        refuseElevationWithoutCheck: Bool = false, restoringData: InputMethodDataBackup.PreparedRestore? = nil
     ) async throws {
         try validatePlacement(target)
         await stripQuarantine(newApp)
@@ -608,15 +619,16 @@ public enum InPlaceSwap {
         Log.install.notice(
             "place back start: \(target.lastPathComponent, privacy: .public) elevated=\(elevated, privacy: .public)")
         if elevated {
-            if refuseElevationWithoutCheck, stagedCheck == nil {
+            if restoringData != nil || (refuseElevationWithoutCheck && stagedCheck == nil) {
                 throw UnverifiableRestoreError(targetPath: target.path)
             }
             try await privilegedPlaceBack(newApp: newApp, target: target, stagedCheck: stagedCheck)
         } else {
             // Off the pool: the first move can be a whole-bundle copy when the
             // scratch copy is on another volume.
+            let check = finalExchangeCheck()
             try await offCooperativePool(qos: .userInitiated) {
-                try placeUnprivileged(newApp: newApp, at: target)
+                try placeUnprivileged(newApp: newApp, at: target, restoringData: restoringData, check: check)
             }
         }
         Log.install.notice("place back done: \(target.lastPathComponent, privacy: .public)")
@@ -650,16 +662,26 @@ public enum InPlaceSwap {
     /// launch sweep already clears (`.duoupdater-staged-`), then one rename. So
     /// the app appears whole or not at all — a copy cut off across volumes
     /// leaves only a hidden leftover — and `moveItem` refuses to overwrite.
-    private static func placeUnprivileged(newApp: URL, at target: URL) throws {
+    private static func placeUnprivileged(
+        newApp: URL, at target: URL, restoringData: InputMethodDataBackup.PreparedRestore?, check: () throws -> Void
+    ) throws {
         let fm = FileManager.default
         let staged = target.deletingLastPathComponent()
             .appendingPathComponent(".duoupdater-staged-\(target.lastPathComponent)")
         try? fm.removeItem(at: staged)
         do {
             try fm.moveItem(at: newApp, to: staged)
-            try fm.moveItem(at: staged, to: target)
+            if let restoringData {
+                try check()
+                try restoringData.exchange(over: target, placement: staged, check: check) {
+                    try InputMethodDataBackup.PreparedRestore.move(staged, to: target)
+                }
+            } else {
+                try fm.moveItem(at: staged, to: target)
+            }
         } catch {
             try? fm.removeItem(at: staged)
+            if restoringData != nil { throw error }
             Log.install.error(
                 "place back: \(target.lastPathComponent, privacy: .public) was not put back — \(error.localizedDescription, privacy: .public)")
             if isAppManagementDenial(error) {
@@ -1400,7 +1422,7 @@ public enum InPlaceSwap {
             do {
                 try check()
                 if let restoringData {
-                    return try restoringData.exchange(check: check) {
+                    return try restoringData.exchange(over: target, check: check) {
                         try finishRotation(staged: staged, over: target)
                     }
                 }

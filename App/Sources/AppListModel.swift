@@ -10052,7 +10052,9 @@ final class AppListModel {
             if handoff?.needsManualRecovery == true {
                 let note = String(localized: "The input method could not be restored. Check it in Keyboard settings.")
                 if let error = installErrors[id] {
-                    installErrors[id] = error + "\n" + note
+                    let message = error + "\n" + note
+                    installErrors[id] = message
+                    failedRestores[id] = .init(message: message, failedOn: result.app.versionSide)
                 } else {
                     installNotes[id] = note
                 }

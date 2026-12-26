@@ -1,8 +1,21 @@
 
 extension InputMethodHandoff {
-    public static func restoreInstances(_ app: InstalledApp) -> [pid_t] { ProbeOS.instances(of: app) }
+    public static func restoreInstances(_ app: InstalledApp) -> [pid_t] {
+        if ProbeOS.state.withLock({ $0.restore == .ambiguous }) { return [getpid(), getpid() + 1] }
+        return ProbeOS.instances(of: app)
+    }
+
+    public static func restoreReadback(_ result: UpdateResult) -> [InstalledApp] {
+        let info = ProbeOS.info(of: result.app.path)
+        guard let build = info[ProbeOS.product.buildKey] as? String else { return [] }
+        return [InstalledApp(name: ProbeOS.product.executable, bundleID: info["CFBundleIdentifier"] as? String,
+                             shortVersion: info["CFBundleShortVersionString"] as? String, buildVersion: build,
+                             path: result.app.path, isMASApp: false, sparkleFeedURL: nil)]
+    }
 
     public enum RestoreCase: Sendable {
+        case absent, unreadable, beforeRotation, afterRotation, latePreference
+        case ambiguous, damagedAfterQuit, damagedAfterSwap
         case running, stopped, cli, permission, settings, updater, relaunched, cancellation, missing, lateWriter, weType
     }
 }
@@ -17,11 +30,14 @@ extension ProbeOS {
 extension InputMethodHandoff.Request {
     public static func checkRestore(
         _ scenario: InputMethodHandoff.RestoreCase,
-        prepare: @MainActor (UpdateResult) -> InputMethodHandoff.Request?
+        prepare: @MainActor (UpdateResult) -> InputMethodHandoff.Request?,
+        rollback: @escaping @MainActor (UpdateResult, BackupStore.Backup) async -> Bool
     ) async throws -> Bool {
         let product: ProbeOS.Product = scenario == .weType ? .weType : .doubao
-        let running = scenario != .stopped
+        let running = ![.stopped, .absent, .unreadable, .beforeRotation, .afterRotation, .latePreference].contains(scenario)
         let observed: ProbeOS.Scenario = switch scenario {
+        case .damagedAfterQuit: .damagedAfterQuit
+        case .damagedAfterSwap: .damagedAfterSwap
         case .settings: .settings
         case .relaunched: .relaunched
         case .cancellation: .cancellation
@@ -36,7 +52,8 @@ extension InputMethodHandoff.Request {
         let target = try ProbeOS.destination(path)
         let store = root.appendingPathComponent("store")
         let key = BackupStore.key(bundleID: product.bundleID, path: target)
-        let data = [ProbeOS.words, ProbeOS.preference, ProbeOS.download]
+        let data = [ProbeOS.words, ProbeOS.preference, ProbeOS.download,
+                    ProbeOS.support.appendingPathComponent("EngineUserDict/Updates")]
         func install(_ resource: String) async throws -> String {
             guard let zip = Bundle.main.url(forResource: resource, withExtension: "zip") else { throw ProbeOS.Failure() }
             let work = root.appendingPathComponent(resource)
@@ -71,13 +88,72 @@ extension InputMethodHandoff.Request {
                                        shortVersion: product == .doubao ? "1.2.1" : "3.0.4",
                                        buildVersion: product.newBuild, path: path, isMASApp: false, sparkleFeedURL: nil)
                 let result = UpdateResult(app: app, remote: nil, status: .upToDate)
-                let request = scenario == .cli ? nil : prepare(result)
-                if scenario != .cli, request?.mayQuit != (running && scenario != .permission) { return false }
-                let success = [.running, .stopped, .weType].contains(scenario)
+                if scenario == .latePreference {
+                    // No captured or live data at preparation time. A preference
+                    // appears only when Contents is staged, with no dictionary.
+                    try fm.removeItem(at: snapshot)
+                    try fm.removeItem(at: ProbeOS.support)
+                    try fm.removeItem(at: ProbeOS.preference)
+                    do {
+                        _ = try await BackupStore.restoreReportingUserData(forKey: key, over: target)
+                        return false
+                    } catch is InputMethodDataBackup.UnavailableSnapshot {
+                        guard try Data(contentsOf: ProbeOS.preference) == Data("late".utf8),
+                              !fm.fileExists(atPath: ProbeOS.support.path),
+                              try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target) == current,
+                              ProbeOS.state.withLock({ $0.events.isEmpty && $0.whileStaged }) else { return false }
+                        return true
+                    }
+                }
+                if scenario == .beforeRotation || scenario == .afterRotation {
+                    // Seed an interrupted exchange with the real journal and the
+                    // two signed builds. Only the launch sweep may settle it.
+                    let work = root.appendingPathComponent("Interrupted")
+                    try fm.createDirectory(at: work, withIntermediateDirectories: false)
+                    let plan = try await InputMethodDataBackup.prepareRestore(
+                        from: snapshot, in: work, method: .doubao, bundleID: product.bundleID)
+                    let alias = target.appendingPathComponent(InPlaceSwap.rotationStagedName)
+                    let contents = target.appendingPathComponent("Contents")
+                    try fm.copyItem(at: backup.bundlePath.appendingPathComponent("Contents"), to: alias)
+                    let (journal, directory) = try plan.publish(over: target)
+                    for entry in journal.entries {
+                        guard renamex_np(directory.appendingPathComponent(entry.stored).path, entry.target,
+                                         UInt32(RENAME_SWAP)) == 0 else { throw ProbeOS.Failure() }
+                        if scenario == .beforeRotation { break }
+                    }
+                    if scenario == .afterRotation {
+                        _ = try fm.replaceItemAt(contents, withItemAt: alias, backupItemName: InPlaceSwap.rotationBackupName)
+                    }
+                    guard try Data(contentsOf: ProbeOS.words) == Data("old".utf8),
+                          InstallCoordinator.processRefusal(for: result, route: .vendor, processes: { [] }) != nil,
+                          await InPlaceSwap.recoverInterruptedSwaps(in: target.deletingLastPathComponent()),
+                          !fm.fileExists(atPath: directory.path),
+                          InstallCoordinator.processRefusal(for: result, route: .vendor, processes: { [] }) == nil,
+                          try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
+                            == (scenario == .afterRotation ? old : current) else { return false }
+                    for item in data {
+                        if scenario == .afterRotation && item == ProbeOS.download {
+                            guard !fm.fileExists(atPath: item.path) else { return false }
+                        } else if try Data(contentsOf: item) != Data((scenario == .afterRotation ? "old" : "new").utf8) {
+                            return false
+                        }
+                    }
+                    return true
+                }
+                if scenario == .unreadable { try fm.removeItem(at: target.appendingPathComponent("Contents/Info.plist")) }
+                if scenario == .absent { try fm.removeItem(at: target) }
+                let gui = ![.cli, .unreadable, .absent].contains(scenario)
+                let request = gui ? prepare(result) : nil
+                if gui, request?.mayQuit != (running && scenario != .permission && scenario != .ambiguous) { return false }
+                let success = [.running, .stopped, .weType, .damagedAfterSwap, .unreadable, .absent].contains(scenario)
+                let damaged = scenario == .damagedAfterSwap || scenario == .damagedAfterQuit
                 let correct = try await Task { @MainActor in
+                    if damaged || scenario == .running || scenario == .ambiguous {
+                        return await rollback(result, backup)
+                    }
                     do {
                         let outcome = try await BackupStore.restoreReportingUserData(
-                            forKey: key, over: target, matching: backup, handoff: request)
+                            forKey: key, over: target, matching: scenario == .cli ? nil : backup, handoff: request)
                         return success && outcome.userData == .restored(2)
                     } catch is CancellationError {
                         return scenario == .cancellation && Task.isCancelled
@@ -88,12 +164,15 @@ extension InputMethodHandoff.Request {
                     }
                 }.value
                 let state = ProbeOS.state.withLock { $0 }
-                let quit = running && ![.permission, .cli, .missing].contains(scenario)
-                let events = quit ? ["verify", "quit", "verify"] + (product == .weType ? [] :
+                let quit = running && ![.permission, .cli, .missing, .ambiguous].contains(scenario)
+                let events = quit ? ["verify", "quit", "verify"] + (product == .weType || damaged ? [] :
                     ["open-" + (success ? product.oldBuild : product.newBuild)]) : []
-                guard correct, state.events == events, request?.needsManualRecovery != true,
-                      state.whileStaged == (success || [.settings, .updater, .relaunched, .lateWriter].contains(scenario)),
-                      try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target) == (success ? old : current),
+                let disk = try? SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
+                guard correct, state.damaged == damaged,
+                      ProbeOS.info(of: target)[product.buildKey] as? String == (success ? product.oldBuild : product.newBuild),
+                      state.events == events, request?.needsManualRecovery != true,
+                      state.whileStaged == ((success && scenario != .absent) || [.settings, .updater, .relaunched, .lateWriter].contains(scenario)),
+                      disk == (damaged ? nil : (success ? old : current)),
                       try Data(contentsOf: archived.appendingPathComponent("Updates/DownloadSessions/package")) == Data("old".utf8),
                       try Data(contentsOf: archived.appendingPathComponent("EngineUserDict/words")) == Data("old".utf8)
                 else { return false }

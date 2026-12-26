@@ -291,3 +291,12 @@ extension AppListModel {
         try require(await gate.availablePermits == 4, "Started prewarm leaked a permit")
     }
 }
+
+
+extension AppListModel {
+    func refreshRestoreErrors() { pruneSettledInstallErrors() }
+}
+
+@MainActor enum RestoreNotifications {
+    static var messages: [(id: String, body: String)] = []
+}

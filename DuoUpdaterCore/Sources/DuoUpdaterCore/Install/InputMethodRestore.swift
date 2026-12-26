@@ -8,6 +8,10 @@ extension InputMethodHandoff {
         let method: Method
         let bundleID: String
         let restoredHash: String
+        let missing: Bool
+        let interrupted: Bool
+        let originalContents: InputMethodDataBackup.PreparedRestore.Identity?
+        let originalInfo: Data?
 
         init?(staged: URL, target: URL, request: Request?) throws {
             let info = SignatureVerifier.infoPlist(of: staged)
@@ -25,6 +29,11 @@ extension InputMethodHandoff {
                   try SignatureVerifier.teamIdentifier(at: staged) == method.team,
                   let hash = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: staged)
             else { throw BackupStore.BackupError.backupCorrupted(target.lastPathComponent) }
+            missing = InPlaceSwap.isAbsent(target)
+            interrupted = request == nil && (live.isEmpty || method.build(live) == nil ||
+                (try? SignatureVerifier.teamIdentifier(at: target)) == nil)
+            originalContents = try InputMethodDataBackup.PreparedRestore.Identity.read(target.appendingPathComponent("Contents"))
+            originalInfo = try? Data(contentsOf: target.appendingPathComponent("Contents/Info.plist"))
             self.app = installed
             self.method = method
             self.bundleID = id
@@ -33,7 +42,16 @@ extension InputMethodHandoff {
 
         func check() throws {
             let processes = NestedAppGuard.liveProcesses(includeUninspectable: true)
-            if let error = refusal(for: app, processes: processes, beforeExchange: true) {
+            // The verified path-scoped backup can repair a damaged or missing
+            // copy. No quit authority. Refuse a concurrent repair or update.
+            if interrupted {
+                guard missing == InPlaceSwap.isAbsent(app.path),
+                      try InputMethodDataBackup.PreparedRestore.Identity.read(app.path.appendingPathComponent("Contents")) == originalContents,
+                      (try? Data(contentsOf: app.path.appendingPathComponent("Contents/Info.plist"))) == originalInfo else {
+                    throw BackupStore.BackupError.backupChanged(app.name)
+                }
+                if let error = processRefusal(for: app, processes: processes, beforeExchange: true) { throw error }
+            } else if let error = refusal(for: app, processes: processes, beforeExchange: true) {
                 throw error
             }
         }
@@ -50,8 +68,13 @@ extension InputMethodHandoff {
                         try originalCheck?()
                         try check()
                     }) {
-                        _ = try await InPlaceSwap.replace(newApp: staged, over: app.path,
-                                                         refuseElevation: true, restoringData: data)
+                        if missing {
+                            try await InPlaceSwap.placeBack(newApp: staged, at: app.path,
+                                                           refuseElevationWithoutCheck: true, restoringData: data)
+                        } else {
+                            _ = try await InPlaceSwap.replace(newApp: staged, over: app.path,
+                                                             refuseElevation: true, restoringData: data)
+                        }
                     }
                     InstallJournal.resolveInterrupted(at: app.path)
                     await request?.restore(app, applied: true)

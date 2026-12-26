@@ -2127,17 +2127,10 @@ public enum BackupStore {
         try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
         // Deleting a whole bundle copy, so it goes to Dispatch; flags cleared
         // because the copy carries whatever the backed-up app set on its files.
-        var keepOriginals = false
-        defer { if !keepOriginals { await removeClearingImmutableFlagsOffPool(at: scratch) } }
-        let outcome: RestoreOutcome
-        do {
-            outcome = try await restore(
-                backup, key: key, stagingIn: scratch, over: target,
-                requireSameGeneration: selectedBackup != nil, handoff: handoff)
-        } catch let error as InputMethodDataBackup.PreparedRestore.RecoveryRequired {
-            keepOriginals = true
-            throw error
-        }
+        defer { await removeClearingImmutableFlagsOffPool(at: scratch) }
+        let outcome = try await restore(
+            backup, key: key, stagingIn: scratch, over: target,
+            requireSameGeneration: selectedBackup != nil, handoff: handoff)
         if purpose == .installRollbackPoint { await removeRollbackPoint(forKey: key) }
         return outcome
     }
@@ -2256,7 +2249,7 @@ public enum BackupStore {
         }
         // A live input method can keep serving the displaced dictionary.
         // Prepare both halves first, then commit them under one process guard.
-        if restoresUserData, !InPlaceSwap.isAbsent(target),
+        if restoresUserData,
            let plan = try await offCooperativePool(qos: .userInitiated, {
                try InputMethodHandoff.Restore(staged: staged, target: target, request: handoff)
            }) {

@@ -236,6 +236,9 @@ enum ProbeOS {
             processes.append(process(81, contents + live.product.helper))
         }
         if exchanging {
+            if live.restore == .latePreference {
+                try? Data("late".utf8).write(to: preference, options: .withoutOverwriting)
+            }
             if live.restore == .updater {
                 processes.append(process(86, contents + "MacOS/DoubaoImeUpdater"))
             }

@@ -4,7 +4,7 @@ import Foundation
 /// Process policy for the GUI's opt-in handoff. A matching vendor archive is
 /// still verified by VendorInstaller before the host may request any quit.
 public enum InputMethodHandoff {
-    enum Method: String {
+    enum Method: String, CaseIterable {
         case doubao = "DoubaoIme"
         case weType = "WeType"
 

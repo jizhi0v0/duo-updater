@@ -300,8 +300,11 @@ public struct RemoteLinuxClient: Sendable {
             guard let flag = identity.capabilities?.indexFlag else {
                 throw RemoteLinuxError.unavailableSource
             }
-            index = try BundledFingerprintIndex.load(from: catalogDirectories, request: observations)
-            command += " \(flag) current \(BundledFingerprintIndex.digest)"
+            let selected = try await offCooperativePool { [observations] in
+                try BundledFingerprintIndex.load(from: catalogDirectories, request: observations)
+            }
+            index = selected
+            command += " \(flag) current \(selected.catalogDigest)"
         }
         if let observations, let index {
             let result = try await session.run(command, stage: operation.rawValue, input: index.input,

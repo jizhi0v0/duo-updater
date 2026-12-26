@@ -19,6 +19,8 @@ public struct FxProvider: CLIToolProvider {
     /// Observe a provider scan once. History is never consulted by the
     /// updater, by revalidation, or when deciding which executable to run.
     func observe(scanner: FxScanner = FxScanner(), store: LocalIdentityStore = .shared) async -> [FxInstall] {
+        var scanner = scanner
+        scanner.catalog = store.catalog
         let folders = CLIScanFolders.folders
         let selection = MacCLISelection(folders: folders, files: [scanner.conventionalPath.path] + userPaths)
         guard let ticket = try? await store.begin(.local, folders: folders) else {
@@ -35,8 +37,10 @@ public struct FxProvider: CLIToolProvider {
             }
             try Task.checkCancellation()
             let batch = try await offCooperativePool {
-                let result = before.observations(installs: installs, context: context)
-                guard try before == selection.snapshot() else { throw MacCLIInventory.Failure.unstable }
+                let catalog = try store.catalog.current()
+                let result = before.observations(installs: installs, context: context, catalog: catalog)
+                guard try before == selection.snapshot(), try store.catalog.isCurrent(catalog)
+                else { throw MacCLIInventory.Failure.unstable }
                 return result
             }
             guard folders == CLIScanFolders.folders else { throw LocalIdentityStore.Failure.stale }

@@ -55,9 +55,11 @@ extension LocalIdentityStore {
                 request.bindings = .init(objects: [.init(token: object, salt: salt)])
                 let selection = CLIHistoryContext(ticket: ticket, generation: context.generation,
                                                   request: request, folderBoundObjects: [object])
-                let observed = inventory.observations(installs: [], context: selection)
+                let catalog = try self.catalog.current()
+                let observed = inventory.observations(installs: [], context: selection, catalog: catalog, selectedOnly: true)
                 guard var evidence = observed.entities[object],
-                      try inventory == grants.snapshot() else { throw CLIAssociationError.changed }
+                      try inventory == grants.snapshot(), try self.catalog.isCurrent(catalog)
+                else { throw CLIAssociationError.changed }
                 if signed { evidence.identity = .signature(.fx, version: nil) }
                 return (observed.root, object, evidence)
             }

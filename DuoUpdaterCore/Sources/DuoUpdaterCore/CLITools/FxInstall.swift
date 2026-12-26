@@ -46,6 +46,7 @@ public struct FxInstall: Sendable, Equatable, Codable {
     public enum Problem: String, Sendable, Codable {
         /// The path is a symlink to nothing, or to an empty file.
         case executableMissing
+        case identityConflict
     }
 
     public let path: String
@@ -61,7 +62,8 @@ public struct FxInstall: Sendable, Equatable, Codable {
     public let quarantined: Bool
 
     public var identification: CLIIdentification? {
-        signature == .vercel ? .signature(.fx, version: version) : nil
+        if problem == .identityConflict { return .conflict }
+        return signature == .vercel ? .signature(.fx, version: version) : nil
     }
 
     public init(
@@ -182,6 +184,7 @@ public struct FxScanner: Sendable {
     let readVersion: VersionReader
     let isQuarantined: QuarantineCheck
     var checkIdentifier: @Sendable (URL) -> Bool = FxScanner.hasFxIdentifier
+    var catalog: CLICatalogCache = .shared
 
     public init(
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
@@ -224,7 +227,7 @@ public struct FxScanner: Sendable {
         guard install.origin != .identified else { return nil }
         let path = install.path
         let located = await offCooperativePool { self.locate(userPaths: [path]).first { $0.path == path } }
-        guard let located else { return nil }
+        guard let located, located.problem != .identityConflict else { return nil }
         return await withVersion(located)
     }
 
@@ -242,13 +245,13 @@ public struct FxScanner: Sendable {
         // would break the bundle's seal. Neither checked nor updated, even when
         // the user adds it by hand. `owningApp` looks at the path as given and
         // once resolved, which covers a link into a bundle.
-        return found.filter { ClaudeCodeScanner.owningApp(of: $0.path) == nil }
+        return checkingForConflicts(found.filter { ClaudeCodeScanner.owningApp(of: $0.path) == nil })
     }
 
     /// The signature is the gate: `--version` runs only for a Vercel-signed file
     /// with no quarantine flag.
     func withVersion(_ install: FxInstall) async -> FxInstall {
-        guard install.origin != .identified, install.signature == .vercel,
+        guard install.origin != .identified, install.signature == .vercel, install.problem == nil,
               !install.quarantined, let executable = install.executable else {
             return install
         }

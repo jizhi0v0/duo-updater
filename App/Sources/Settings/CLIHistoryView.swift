@@ -185,6 +185,12 @@ private struct CLIHistoryRow: View {
                     Text(verbatim: String(item.id.uuidString.prefix(8))).font(.caption.monospaced()).foregroundStyle(.tertiary)
                 }
                 Text(description).font(.callout)
+                if let issue = item.issue {
+                    switch issue {
+                    case .conflict: Text("Product identities disagree.").font(.caption).foregroundStyle(.orange)
+                    case .untrusted: Text("The earlier fingerprint can’t be verified.").font(.caption).foregroundStyle(.orange)
+                    }
+                }
                 if item.association != nil {
                     if item.associationPaused {
                         Text("Association paused. Select the file again to confirm.").font(.caption).foregroundStyle(.orange)

@@ -145,6 +145,8 @@ public enum CLIToolWording {
     public static func reason(_ withheld: CLIToolWithheld, of status: CLIToolStatus) -> String {
         let quarantined = String(localized: "Quarantined, so not run")
         switch (withheld, status.detail) {
+        case (.unsupportedInstaller, .fx(let install)) where install.problem == .identityConflict:
+            return String(localized: "Product identities disagree.")
         case (.unsupportedInstaller, .fx(let install)) where install.origin == .identified:
             return String(localized: "Identified by the fx signature. This copy is shown for reference only.")
         case (.unsupportedInstaller, .zigRelease(let install)) where install.hasCompanion:

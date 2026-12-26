@@ -1,6 +1,326 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Automatically download the latest CLI fingerprint catalog": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktuellen CLI-Fingerabdruckkatalog automatisch laden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descargar automáticamente el último catálogo de huellas de CLI"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Télécharger automatiquement le dernier catalogue d’empreintes CLI"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scarica automaticamente il catalogo aggiornato delle impronte CLI"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最新の CLI フィンガープリントカタログを自動的にダウンロード"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixar automaticamente o catálogo mais recente de impressões digitais de CLI"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматически загружать актуальный каталог отпечатков CLI"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En son CLI parmak izi kataloğunu otomatik indir"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动获取最新 CLI 指纹库"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動取得最新 CLI 指紋庫"
+          }
+        }
+      }
+    },
+    "Downloads the complete signed catalog for Mac and Linux. The server sees your IP address, but no files, names or scan results. Turning this off keeps verified data on this Mac.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lädt den vollständigen signierten Katalog für Mac und Linux. Der Server sieht deine IP-Adresse, aber keine Dateien, Namen oder Scanergebnisse. Beim Deaktivieren bleiben geprüfte Daten auf diesem Mac."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descarga el catálogo firmado completo para Mac y Linux. El servidor ve tu dirección IP, pero no recibe archivos, nombres ni resultados del análisis. Los datos verificados se conservan en este Mac al desactivar la opción."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Télécharge le catalogue signé complet pour Mac et Linux. Le serveur voit votre adresse IP, mais ne reçoit aucun fichier, nom ou résultat d’analyse. Les données vérifiées restent sur ce Mac si vous désactivez cette option."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scarica il catalogo firmato completo per Mac e Linux. Il server vede il tuo indirizzo IP, ma non riceve file, nomi o risultati delle scansioni. Se disattivi l’opzione, i dati verificati rimangono sul Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac と Linux 用の署名済みカタログ全体をダウンロードします。サーバーには IP アドレスが伝わりますが、ファイルや名前、スキャン結果は送信されません。オフにしても検証済みデータはこの Mac に残ります。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixa o catálogo assinado completo para Mac e Linux. O servidor vê seu endereço IP, mas não recebe arquivos, nomes nem resultados da verificação. Ao desativar, os dados verificados permanecem neste Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загружается полный подписанный каталог для Mac и Linux. Сервер видит ваш IP-адрес, но не получает файлы, имена и результаты сканирования. При отключении проверенные данные останутся на этом Mac."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac ve Linux için imzalı kataloğun tamamını indirir. Sunucu IP adresinizi görür, dosyaları, adları ve tarama sonuçlarını almaz. Kapattığınızda doğrulanmış veriler bu Mac’te kalır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载适用于 Mac 和 Linux 的完整签名指纹库。服务器能看到你的 IP 地址，不会收到文件、文件名或扫描结果。关闭后，已验证的数据仍保留在这台 Mac 上。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載適用於 Mac 和 Linux 的完整簽署指紋庫。伺服器可看到你的 IP 位址，不會收到檔案、檔名或掃描結果。關閉後，已驗證的資料仍會保留在這部 Mac 上。"
+          }
+        }
+      }
+    },
+    "Downloads are unavailable in this build. Offline identification still works.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In dieser Version sind keine Downloads verfügbar. Die Offline-Erkennung funktioniert weiterhin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las descargas no están disponibles en esta versión. La identificación sin conexión sigue funcionando."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le téléchargement n’est pas disponible dans cette version. L’identification hors ligne reste possible."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I download non sono disponibili in questa versione. L’identificazione offline rimane attiva."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このビルドではダウンロードできません。オフラインでの識別は引き続き利用できます。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta versão não permite downloads do catálogo. A identificação offline continua funcionando."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузка каталога в этой сборке недоступна. Распознавание без интернета по-прежнему работает."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sürümde katalog indirilemiyor. Çevrimdışı tanıma çalışmaya devam eder."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前构建暂不提供下载，仍可离线识别。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本暫不提供下載，仍可離線辨識。"
+          }
+        }
+      }
+    },
+    "Product identities disagree.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Produktangaben widersprechen sich."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las identidades del producto no coinciden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les identités du produit ne correspondent pas."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le identità del prodotto non coincidono."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "製品の識別情報が一致しません。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As identidades do produto não coincidem."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Данные о продукте не совпадают."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ürün kimlikleri eşleşmiyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "产品识别证据相互冲突。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "產品識別證據互相衝突。"
+          }
+        }
+      }
+    },
+    "The earlier fingerprint can’t be verified.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der frühere Fingerabdruck kann nicht überprüft werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede verificar la huella anterior."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de vérifier l’ancienne empreinte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile verificare l’impronta precedente."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以前のフィンガープリントを検証できません。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar a impressão digital anterior."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить прежний отпечаток."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önceki parmak izi doğrulanamıyor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先前的指纹已无法验证。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法驗證先前的指紋。"
+          }
+        }
+      }
+    },
     "Associate File…": {
       "localizations": {
         "de": {

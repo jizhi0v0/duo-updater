@@ -8,10 +8,12 @@ public struct LocalIdentityStore: Sendable {
     public static let shared = Self()
     public static let didChange = Notification.Name("DuoCLIHistoryDidChange")
     let directory: URL
+    let catalog: CLICatalogCache
 
-    init(directory: URL? = nil) {
+    init(directory: URL? = nil, catalog: CLICatalogCache = .shared) {
         let base = DuoStateDirectory.isTestProcess ? DuoStateDirectory.testProcessScratchRoot : DuoStateDirectory.base
         self.directory = directory ?? base.appending(path: "com.duoupdater.app/CLIIdentity", directoryHint: .isDirectory)
+        self.catalog = catalog
     }
 
     enum Failure: Error { case readOnly, stale, unavailable }
@@ -60,7 +62,7 @@ public struct LocalIdentityStore: Sendable {
             return current.id
         }
 
-        func history(_ target: CLIHistoryTarget, readOnly: Bool = false) -> CLIHistory {
+        func history(_ target: CLIHistoryTarget, readOnly: Bool = false, revoked: Set<String>? = nil) -> CLIHistory {
             let paused = suspended.reduce(0) { $0 + $1.active.count + $1.closed.count }
             guard route == target.route else {
                 return .init(items: [], lastScan: nil, lastSuccess: nil, readOnly: readOnly || !(1...2).contains(version),
@@ -68,8 +70,8 @@ public struct LocalIdentityStore: Sendable {
                              associationCount: 0)
             }
             let observed = pending == nil && (lastScan == .complete || lastScan == .partial) ? current?.lastScanID : nil
-            var items = current?.active.values.map { $0.item(from: observed) } ?? []
-            items += current?.closed.map { $0.item(from: nil) } ?? []
+            var items = current?.active.values.map { $0.item(from: observed, revoked: revoked) } ?? []
+            items += current?.closed.map { $0.item(from: nil, revoked: revoked) } ?? []
             items.sort { $0.lastSeen == $1.lastSeen ? $0.id.uuidString < $1.id.uuidString : $0.lastSeen > $1.lastSeen }
             return .init(items: items, lastScan: lastScan, lastSuccess: current?.lastSuccess,
                          readOnly: readOnly || !(1...2).contains(version), migration: migration(target),
@@ -182,7 +184,7 @@ public struct LocalIdentityStore: Sendable {
 
     public func history(for target: CLIHistoryTarget) async -> CLIHistory {
         do {
-            return try await access(target, writing: false) { $0.history(target) }
+            return try await access(target, writing: false) { $0.history(target, revoked: try? catalog.revocations()) }
         } catch {
             return Document().history(target, readOnly: true)
         }

@@ -16,6 +16,7 @@ public enum CLIHistoryTarget: Sendable, Hashable {
 public struct CLIHistory: Sendable {
     public enum Scan: String, Codable, Sendable { case complete, partial, failed, legacy }
     public enum Life: String, Codable, Sendable { case observed, missing, archived, ended }
+    public enum EvidenceIssue: Sendable { case conflict, untrusted }
     public enum Change: String, Codable, Sendable {
         case renamed, links, content, unavailable, replaced, otherProduct, rediscovered
     }
@@ -33,6 +34,7 @@ public struct CLIHistory: Sendable {
         public let hardLinks: Int
         public let launchers: Int
         public let confirmed: Bool
+        public let issue: EvidenceIssue?
         public let association: CLIProduct?
         public let associationID: UUID?
         public let associationPaused: Bool
@@ -158,19 +160,26 @@ struct CLIHistoryGeneration: Codable {
             unresolvedEntries = remaining.isEmpty ? nil : remaining
         }
 
-        func item(from observation: String?) -> CLIHistory.Item {
+        func item(from observation: String?, revoked: Set<String>?) -> CLIHistory.Item {
             let entries = partialEntries ?? self.entries
             let life: CLIHistory.Life = if archivedAt != nil { .archived }
                 else if endedAt != nil { .ended }
                 else if missingSince != nil { .missing }
                 else { .observed }
-            return .init(id: id, product: identity?.product ?? previous, version: identity?.version,
+            let issue: CLIHistory.EvidenceIssue?
+            switch identity {
+            case .exact(let artifact) where revoked?.contains(artifact.sha256) != false: issue = .untrusted
+            case .conflict: issue = .conflict
+            default: issue = nil
+            }
+            return .init(id: id, product: identity?.product ?? previous, version: issue == nil ? identity?.version : nil,
                          change: change, life: life, lastSeen: lastSeen, missingSince: missingSince,
                          archivedAt: archivedAt, entries: entries.count,
                          hardLinks: entries.values.filter { $0 == .hardLink }.count,
                          launchers: entries.values.filter { $0 == .symlink }.count,
                          confirmed: life == .observed && scanID == observation && identity?.product != nil
-                            && change != .unavailable && intent == nil,
+                            && change != .unavailable && intent == nil && issue == nil,
+                         issue: issue,
                          association: intent?.product, associationID: intent?.id, associationPaused: intent?.paused == true)
         }
     }
@@ -314,7 +323,7 @@ struct CLIHistoryGeneration: Codable {
                 }
                 active[token] = current
                 ids[token] = current.id
-            } else if let product, !observation.unavailable {
+            } else if !observation.unavailable && (product != nil || observation.identity == .conflict) {
                 let record = Instance(entries: observation.entries, identity: observation.identity,
                                       previous: product, content: observation.content, change: change,
                                       lastSeen: now, scanID: request.scanID)

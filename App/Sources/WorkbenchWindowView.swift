@@ -73,9 +73,7 @@ struct WorkbenchWindowView: View {
     /// Which list rather than whether: a tab's list is kept once built
     /// (`builtTabs`), so the hidden ones are alive beside the one on screen.
     @FocusState private var listFocus: SidebarTab?
-    /// Sidebar filter text, applied to the list the current tab shows. Empty shows
-    /// everything; otherwise rows whose name (or bundle id) contains the query,
-    /// case/diacritic-insensitively.
+    /// CLI and Rollback search independently of the shared Apps query.
     @State private var searchText = ""
     @State private var collapsedRemoteGroups: Set<String> = []
     @State private var addingRemoteHost = false
@@ -864,13 +862,46 @@ struct WorkbenchWindowView: View {
     }
 
     @ViewBuilder
+    private func searchControls(_ lists: SidebarLists) -> some View {
+        let tab = shownTab(lists)
+        @Bindable var remote = model.remoteLinux
+        HStack(spacing: 8) {
+            AppSearchField(text: tab == .remote ? $remote.searchText : (tab == .apps ? $model.appSearchText : $searchText),
+                           prompt: tab == .remote ? String(localized: "Search remote packages") : String(localized: "Search apps"))
+            if tab == .apps { AppFilterButton(model: model, candidates: lists.filterCandidates) }
+            if tab == .remote, !remote.devices.isEmpty {
+                if remote.devices.count > 1 {
+                    RemoteHostFilter(model: remote, manageHosts: manageRemoteHosts)
+                }
+                let refreshing = remote.devices.contains { remote.isRunning($0) }
+                Button {
+                    Task { await remote.lane.handle(.manual) }
+                } label: {
+                    Label("Check all remote hosts", systemImage: "arrow.clockwise")
+                        .labelStyle(.iconOnly)
+                        .opacity(refreshing ? 0 : 1)
+                        .overlay {
+                            if refreshing { ProgressView().controlSize(.small) }
+                        }
+                }
+                .buttonStyle(.borderless)
+                .help("Check all remote hosts")
+                .disabled(refreshing)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .padding(.bottom, tab == .rollback ? 10 : 4)
+
+        if tab == .apps { AppFilterStrip(model: model, candidates: lists.filterCandidates) }
+    }
+
+    @ViewBuilder
     private func sidebar(
         _ lists: SidebarLists, remotePackages: [RemoteLinuxWorkbenchModel.Package]
     ) -> some View {
         let tab = shownTab(lists)
         @Bindable var remote = model.remoteLinux
-        let showsCategoryBar = tab == .cli || tab == .remote
-            || (tab == .apps && lists.appSections.first?.kind.scrollID != nil)
         VStack(spacing: 0) {
             // The whole row picks one layout: one line per tab while every tab fits,
             // two lines for all of them otherwise. Deciding per tab would stack
@@ -904,35 +935,7 @@ struct WorkbenchWindowView: View {
             .padding(.horizontal, 10)
             .padding(.top, 8)
 
-            HStack(spacing: 8) {
-                AppSearchField(text: tab == .remote ? $remote.searchText : (tab == .apps ? $model.appSearchText : $searchText),
-                               prompt: tab == .remote ? String(localized: "Search remote packages") : String(localized: "Search apps"))
-                if tab == .apps { AppFilterButton(model: model, candidates: lists.filterCandidates) }
-                if tab == .remote, !remote.devices.isEmpty {
-                    if remote.devices.count > 1 {
-                        RemoteHostFilter(model: remote, manageHosts: manageRemoteHosts)
-                    }
-                    let refreshing = remote.devices.contains { remote.isRunning($0) }
-                    Button {
-                        Task { await remote.lane.handle(.manual) }
-                    } label: {
-                        Label("Check all remote hosts", systemImage: "arrow.clockwise")
-                            .labelStyle(.iconOnly)
-                            .opacity(refreshing ? 0 : 1)
-                            .overlay {
-                                if refreshing { ProgressView().controlSize(.small) }
-                            }
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Check all remote hosts")
-                    .disabled(refreshing)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, showsCategoryBar ? 4 : 10)
-
-            if tab == .apps { AppFilterStrip(model: model, candidates: lists.filterCandidates) }
+            searchControls(lists)
 
             // Every list built so far, the one on screen above the others
             // (`builtTabs`). Each is its own branch, so showing one leaves the

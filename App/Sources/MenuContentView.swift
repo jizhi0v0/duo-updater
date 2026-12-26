@@ -100,26 +100,26 @@ struct MenuContentView: View {
         !SearchMatch.trimmed(searchText).isEmpty || !model.appFilters.isEmpty
     }
 
-    private var filterCandidates: [UpdateResult] {
-        let rows = model.interruptedStandIns + model.prefs.visibleApps(model.results)
+    private var filterMatches: SearchMatch.AppMatches<UpdateResult> {
+        let rows = model.prefs.visibleApps(model.interruptedStandIns + model.results)
         if SearchMatch.trimmed(searchText).isEmpty {
-            return model.prefs.ignoredKeys.isEmpty ? rows : rows.filter { !model.prefs.isIgnored($0.app) }
+            return .init(apps: model.prefs.ignoredKeys.isEmpty ? rows : rows.filter { !model.prefs.isIgnored($0.app) })
         }
-        return SearchMatch.rankedApps(searchText, in: rows, name: \.app.name, bundleID: \.app.bundleID).apps
+        return SearchMatch.rankedApps(searchText, in: rows, name: \.app.name, bundleID: \.app.bundleID)
     }
 
     private var visible: SearchMatch.AppMatches<UpdateResult> {
         // The apps an interrupted install left gone first: they have no scanned
         // row, and the way back is the most urgent thing the list offers.
-        let standIns = model.interruptedStandIns
-        let apps = model.prefs.visibleApps(model.results)
         // While searching, look across every app (not just pending ones): typing a
         // name should find an up-to-date app too, not come back empty.
         if isSearching {
-            if SearchMatch.trimmed(searchText).isEmpty { return .init(apps: model.matchingApps(filterCandidates)) }
-            return SearchMatch.rankedApps(searchText, in: model.matchingApps(standIns + apps),
-                                          name: \.app.name, bundleID: \.app.bundleID)
+            let matches = filterMatches
+            return .init(apps: model.matchingApps(matches.apps),
+                         bundleIDOnly: model.matchingApps(matches.bundleIDOnly))
         }
+        let standIns = model.interruptedStandIns
+        let apps = model.prefs.visibleApps(model.results)
         return .init(apps: standIns + (showAll ? apps
             : apps.filter {
                 // The same predicate the menu-bar badge counts, so what the list
@@ -147,6 +147,24 @@ struct MenuContentView: View {
             }))
     }
 
+    @ViewBuilder
+    private var searchControls: some View {
+        if showsSearchField {
+            let candidates = filterMatches.apps
+            HStack(spacing: 6) {
+                AppSearchField(
+                    text: toolsPageOpen ? $toolsSearchText : $model.appSearchText,
+                    prompt: toolsPageOpen ? String(localized: "Search tools") : String(localized: "Search apps"))
+                if !toolsPageOpen { AppFilterButton(model: model, candidates: candidates) }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            if !toolsPageOpen {
+                AppFilterStrip(model: model, candidates: candidates, offerShortcut: !showCheckFailureBanner && !showRateLimitBanner)
+            }
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -170,20 +188,7 @@ struct MenuContentView: View {
             // One field for both: it keeps its place when the page opens, so
             // nothing below it moves (2026-10-24: hidden on the page, every row
             // shifted by its height).
-            if showsSearchField {
-                let candidates = filterCandidates
-                HStack(spacing: 6) {
-                    AppSearchField(
-                        text: toolsPageOpen ? $toolsSearchText : $model.appSearchText,
-                        prompt: toolsPageOpen ? String(localized: "Search tools") : String(localized: "Search apps"))
-                    if !toolsPageOpen { AppFilterButton(model: model, candidates: candidates) }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                if !toolsPageOpen {
-                    AppFilterStrip(model: model, candidates: candidates, offerShortcut: !showCheckFailureBanner && !showRateLimitBanner)
-                }
-            }
+            searchControls
             // The tool groups' page stands in the list's place, at its own
             // height (`setToolsPage`).
             // Both stay in the tree and slide by offset, side by side. With an

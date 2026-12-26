@@ -1,0 +1,36 @@
+{
+  "paths": [
+    "App/LinuxCLI/duo-linux-aarch64.tar.gz",
+    "App/LinuxCLI/duo-linux-armv7.tar.gz",
+    "App/LinuxCLI/duo-linux-i686.tar.gz",
+    "App/LinuxCLI/duo-linux-powerpc64le.tar.gz",
+    "App/LinuxCLI/duo-linux-riscv64.tar.gz",
+    "App/LinuxCLI/duo-linux-x86_64.tar.gz",
+    "App/LinuxCLI/manifest.json",
+    "App/Resources/Localizable.xcstrings",
+    "App/Sources/RemoteLinuxWorkbench.swift",
+    "App/Sources/Settings/RemoteHostsSettingsPage.swift",
+    "CLI/Sources/DuoKit/RemoteLinuxCommand.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/BundledFingerprintIndex.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/LinuxObservations.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/LinuxPackageProtocol.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/RemoteLinuxClient.swift",
+    "LinuxCLI/Cargo.lock",
+    "LinuxCLI/Cargo.toml",
+    "LinuxCLI/src/fingerprints.rs",
+    "LinuxCLI/src/fingerprints/observations.rs",
+    "LinuxCLI/src/main.rs"
+  ],
+  "presubmit": [
+    "verify-embedded-elf-builds",
+    "negotiate-v4-or-legacy",
+    "private-scoped-input",
+    "linked-entities-and-copies",
+    "complete-targeted-absence",
+    "reject-untrusted-results",
+    "cli-private-output",
+    "links-in-details",
+    "partial-host-warning",
+    "failed-refresh-clears-inventory"
+  ]
+}

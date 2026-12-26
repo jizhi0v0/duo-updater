@@ -1,10 +1,47 @@
 # 搜狗输入法 (SogouInput)
 
-> 审计于 2026-08-28，一键于 2026-09-20 接入。搜狗的输入法，官网 `shurufa.sogou.com` / `pinyin.sogou.com` 下载。
-> 结论：**检测读厂商自己的条件更新接口**（不是官网更新日志）；**一键走 Contents 轮换**，
-> 包由 `ContentsPayload` 从双层 zip 里装配出来，厂商的三个脚本一个都不跑。
->
-> **⚠️ 本文 2026-08-28 版的 detection-only 结论有一条理由是错的**，见「一键安装」一节的更正。
+## Current policy (#2738)
+
+Duo detects the stable Mac edition (`com.sogou.inputmethod.sogou`) through
+the vendor's conditional version service. Compare all four components, including
+the build. Open the [official Mac page](https://shurufa.sogou.com/mac) for the
+installer. The response's nested ZIP is for the vendor updater. Duo no longer
+offers to install it, including from a cached offer, or to restore an older
+Sogou generation. Existing backups remain available for inspection.
+
+### Why the previous route was retired
+
+A clean macOS 27.2 VM reproduced the following on the **previous** Duo route.
+These are negative controls for the policy, not verification of the new build.
+
+* The official 6.25.4.12030 installation in `/Library/Input Methods` was writable
+  and had no `SGQuDao` override. The original payload passed strict signature
+  verification. After use, two extra `sgim_*serdata.bin.*` resources were present
+  and the installed copy failed that check. Keep strict verification intact.
+* With Settings open, both the CLI and GUI stopped on nested processes (#2660).
+  Switching to ABC, closing Settings and retrying left SogouTaskManager. After
+  ordinary quits of the main app and task manager, Duo reported a successful
+  update to 6.25.5.12049. The replacement passed signature verification, but
+  more than 320 seconds later the same SogouServices process still mapped the
+  old executable and frameworks from the discarded tree. A clear nested-process
+  check (#2712) does not establish that the input engine has switched versions.
+* Both pending and completed backups captured a synthetic unrelated sibling in
+  `Application Support/Sogou` and an unrelated preferences file whose name
+  contained “Sogou”. The GUI with App Management permission restored **both**
+  controls from B to A. The ordinary CLI lacked write permission in this trial.
+  On disk the bundle returned to 6.25.4, the custom phrase file
+  (`sgim_phrases.bin`) matched its original hash and `UserPreferences.plist`
+  had its original punctuation setting. Yet the newer engine and task manager
+  still mapped discarded code. Typing the same shortcut produced the newer
+  phrase “乙” instead of “甲”. After a full VM reboot and selecting Sogou
+  again, the service and engine mapped the on-disk binaries and the original
+  phrase worked again. Both unrelated files still held the overwritten values.
+
+The same data and process boundaries cannot be established for a renamed,
+user-local or external copy. No copy gets an exception. Duo does not quit
+services, modify vendor settings, or attempt to reconstruct ownership from a
+shared folder or a preference substring. The installation and profile notes
+below describe the historical implementation.
 
 ## 头条：自更新接口不是“latest API”，但它没有坏
 
@@ -51,7 +88,7 @@ update_notice=0
 
 |            | Sparkle | Homebrew | MAS | GitHub | VendorProbe |
 |------------|---------|----------|-----|--------|-------------|
-| **stable** | —       | —        | —   | —      | ✓ ★ 一键     |
+| **stable** | —       | —        | —   | —      | ✓ 仅检测     |
 
 **接入前的状态**：`AppScanner` 扫 `/Library/Input Methods`，所以 `duo list` 能看到
 `SogouInput 6.24.1.11676`，但优先链里没有源应答 → 常驻 `unknown`。和豆包接入前一样，
@@ -216,7 +253,7 @@ HTTPS 可用（抓包里客户端走的是 http）。同一 URL 连打五次**�
 
 顺带一条：`624b/c/d` 这类**没有公告的重发**，正好就是上面"只改第四段看不见"的那个盲区的实物。
 
-## 一键安装
+## 一键安装（历史实现，已停用）
 
 - 状态: **已接入**（2026-09-20）。源 `VendorProbe` 的 `install`，`kind: .zip`，
   `contentsArchivePattern: ^Contents[0-9.]+\.zip$`，
@@ -450,7 +487,7 @@ Contents”，并为迁移脚本建立明确版本门控；不是把官网安装
 `v` 取六个历史值都拿到真实新版本和 payload URL。缺的是"在本机把旧副本真的更上来"，
 下次搜狗发版时补。
 
-## 建议下一步
+## 当时的建议（历史记录）
 
 1. 搜狗发 6.25 时补一次真机红→绿，并保存新 payload 的脚本与目录差异。
 2. 盯厂商是否改哨兵语义。判据：`v=0.0.0.1` 那个请求什么时候开始不返回 `update_pack_url`——

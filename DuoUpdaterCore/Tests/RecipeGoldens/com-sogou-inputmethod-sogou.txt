@@ -30,17 +30,7 @@ probes[0].publishedAtPattern = nil
 probes[0].minimumSystemVersionPattern = nil
 probes[0].maximumSystemVersionPattern = nil
 probes[0].entryStartPattern = nil
-probes[0].install? = struct VendorInstallSpec
-probes[0].install?.urlSource = .bodyPattern(_:)
-probes[0].install?.urlSource.0 = "\\npid=0\\n(?:[^\\[]*?\\n)?version=[0-9]+(?:\\.[0-9]+)+[^\\[]*?\\nupdate_pack_url=(https?://[^\\s]+\\.zip)"
-probes[0].install?.kind = .zip
-probes[0].install?.installerApp = nil
-probes[0].install?.checksumPattern = nil
-probes[0].install?.checksumFormat = .sha512Base64
-probes[0].install?.requestHeaders = Dictionary(count: 0)
-probes[0].install?.nestedArchivePath = nil
-probes[0].install?.contentsArchivePattern? = "^Contents[0-9.]+\\.zip$"
-probes[0].install?.myGoPublicKey = nil
+probes[0].install = nil
 probes[0].requestBody = nil
 probes[0].followRedirects = true
 probes[0].requestHeaders = Dictionary(count: 0)
@@ -99,7 +89,12 @@ loginWalls = Dictionary(count: 0)
 
 changelogPages = Dictionary(count: 0)
 
-oneClickGates = Array(count: 0)
+oneClickGates = Array(count: 1)
+oneClickGates[0] = struct OneClickGate
+oneClickGates[0].bundleID = "com.sogou.inputmethod.sogou"
+oneClickGates[0].requirement = .manualOnly
+oneClickGates[0].reason = "Use the official Sogou Input for Mac installer. A background service can keep running the old version."
+oneClickGates[0].offering = nil
 
 loginItemAgentRestarts = Dictionary(count: 0)
 

@@ -48,7 +48,7 @@ struct AutomaticUpdateReasonTextTests {
     @Test func manualGuidanceTracksVersionAndMigrationGates() {
         let reasons = Set(OneClickGateRegistry.gates.compactMap { gate -> String? in
             switch gate.requirement {
-            case .installedVersion, .migratedMajor: gate.reason
+            case .manualOnly, .installedVersion, .migratedMajor: gate.reason
             default: nil
             }
         })

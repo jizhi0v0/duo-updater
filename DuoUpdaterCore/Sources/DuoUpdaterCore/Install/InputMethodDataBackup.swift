@@ -124,11 +124,10 @@ public enum InputMethodDataBackup {
     /// apps. Sandbox containers are included for whatever comes next; neither of
     /// these two has one.
     ///
-    /// SogouInput is the app that showed the bundle name is not always the name on
-    /// disk, so a third input is `declaredDataNames` — see there for what it is
-    /// for and why it is declared rather than guessed. Every name in play, the
-    /// bundle's own included, drives BOTH rules.
+    /// Sogou's support directory is shared with unrelated tools. Neither
+    /// its vendor name nor a substring of a preference domain proves ownership.
     public static func locations(bundleName: String, bundleID: String?) -> [Location] {
+        guard !com_sogou_inputmethod_sogou.matches(bundleID), !isSharedName(bundleName) else { return [] }
         let fm = FileManager.default
         let library = home.appendingPathComponent("Library", isDirectory: true)
         var found: [Location] = []
@@ -140,7 +139,7 @@ public enum InputMethodDataBackup {
             found.append(Location(original: url, storedName: name))
         }
 
-        let names = [bundleName] + (bundleID.flatMap { declaredDataNames[$0] } ?? [])
+        let names = [bundleName]
         for name in names {
             add(library.appendingPathComponent("Application Support/\(name)", isDirectory: true))
         }
@@ -160,50 +159,15 @@ public enum InputMethodDataBackup {
 
     /// Whether a preferences file named `stem` belongs to this input method:
     /// the rule `locations` captures by, and `restore` holds a manifest to.
+    private static func isSharedName(_ name: String) -> Bool {
+        ["sogou", "sogouinput"].contains(name.lowercased())
+    }
+
     private static func preferencesMatch(stem: String, names: [String], bundleID: String?) -> Bool {
         let matchesID = bundleID.map { stem == $0 || stem.hasPrefix($0 + ".") } ?? false
         let matchesName = names.contains { stem.localizedCaseInsensitiveContains($0) }
         return matchesID || matchesName
     }
-
-    /// Extra names an input method's user data is filed under, for an app where
-    /// the bundle name is not that name. Keyed by bundle id, and declared here
-    /// rather than derived, for the same reason the vendor rotation names in
-    /// `InPlaceSwap` are: a rule wide enough to *infer* these would take other
-    /// apps' data with it.
-    ///
-    /// SogouInput (measured 2026-09-20, the machine this was written on) is why it
-    /// exists. Its bundle is `SogouInput.app`, but nothing on disk is called that:
-    ///
-    ///     ~/Library/Application Support/Sogou/{InputMethod,PicFaceTool,ResHub,SkinShop}
-    ///     ~/Library/Preferences/SogouServices.plist
-    ///     ~/Library/Preferences/com.sogou.{SGInputStatPanel,SogouInstaller,
-    ///                                      SogouPreference,SogouTaskManager}.plist
-    ///     ~/Library/Preferences/com.sogou.inputmethod.sogou.plist
-    ///
-    /// That is SEVEN locations as this module counts them — a location is what
-    /// gets captured, and the support directory is captured whole, so its four
-    /// children above are one, not four. Of the seven, the rules above found
-    /// exactly ONE: the last plist, by bundle id.
-    /// `Application Support/SogouInput` does not exist, so the support rule
-    /// captured nothing at all, and `com.sogou.SogouPreference` is the settings
-    /// pane: the same shape as WeType's `com.tencent.WeTypeSettings`, which the
-    /// name rule was added for and which the name `SogouInput` cannot reach.
-    /// Declaring `Sogou` reaches all seven, the 17 MB learned dictionary included.
-    ///
-    /// The inference that was rejected: take the vendor token out of the bundle id
-    /// (`com.sogou.…` → `Sogou`). It works here and misfires next door — the same
-    /// rule reads `com.tencent.inputmethod.wetype` as `Tencent` and would snapshot
-    /// `~/Library/Application Support/Tencent`, which WeType shares with every
-    /// other Tencent app on the Mac.
-    ///
-    /// A name here widens BOTH rules, so it must be specific to this app's data.
-    /// `Sogou` over `Preferences` is a substring match, and it is meant to be: the
-    /// helpers that carry the user's state are named for the vendor, not for the
-    /// bundle.
-    static let declaredDataNames: [String: [String]] = [
-        "com.sogou.inputmethod.sogou": ["Sogou"],
-    ]
 
     /// A flat, filesystem-safe name for one captured location. Keeps the leaf
     /// readable and prefixes the library subdirectory it came from, so
@@ -431,6 +395,22 @@ public enum InputMethodDataBackup {
               (0...(Int.max - manifest.entries.count)).contains(manifest.uncaptured ?? 0)
         else { throw BackupStore.BackupError.noBackup(key) }
 
+        // Old snapshots may include the entire shared Sogou directory and
+        // unrelated preferences. Reject the whole generation before entry one,
+        // including callers that have only the manifest and no bundle identity.
+        if com_sogou_inputmethod_sogou.matches(owner?.id) || owner.map({ isSharedName($0.name) }) == true {
+            throw com_sogou_inputmethod_sogou.UnsafeRestore()
+        }
+        if manifest.entries.contains(where: { entry in
+            let path = URL(fileURLWithPath: entry.originalPath)
+            switch path.deletingLastPathComponent().lastPathComponent {
+            case "Application Support": return isSharedName(path.lastPathComponent)
+            case "Containers": return com_sogou_inputmethod_sogou.matches(path.lastPathComponent)
+            case "Preferences": return owner == nil && path.lastPathComponent.localizedCaseInsensitiveContains("Sogou")
+            default: return false
+            }
+        }) { throw com_sogou_inputmethod_sogou.UnsafeRestore() }
+
         var restored: [Location] = []
         for entry in manifest.entries {
             guard let target = allowedTarget(for: entry, owner: owner) else {
@@ -485,7 +465,7 @@ public enum InputMethodDataBackup {
                 == library.appendingPathComponent(name, isDirectory: true)
                     .resolvingSymlinksInPath().path
         }
-        let names = owner.map { [$0.name] + ($0.id.flatMap { declaredDataNames[$0] } ?? []) }
+        let names = owner.map { [$0.name] }
         if isParent("Application Support") {
             guard names?.contains(leaf) ?? true else { return nil }
         } else if isParent("Containers") {

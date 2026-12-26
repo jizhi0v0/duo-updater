@@ -11414,6 +11414,10 @@ final class AppListModel {
     /// Explain the actual route/guard for this installed copy, not its app name.
     /// Keep this read-only: an explanation never relaxes install eligibility.
     func manualAutomaticUpdateReason(_ result: UpdateResult) -> String {
+        if let gate = OneClickGateRegistry.manualVersionGate(for: result.app, offering: result.remote),
+           case .manualOnly = gate.requirement {
+            return AutomaticUpdateReasonText.manualGuidance(gate.reason)
+        }
         if result.app.bundleID == AppScanner.xcodeBundleID {
             return String(localized: "Xcode downloads use your Apple Developer account and require a manual update action.")
         }

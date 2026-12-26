@@ -39,6 +39,9 @@ public struct OneClickGate: Sendable {
     public let offering: String?
 
     public enum Requirement: Sendable {
+        /// No installed version or cached package can authorize a write.
+        case manualOnly
+
         /// `CFBundleShortVersionString` matches this pattern (searched; write
         /// your own anchors). A copy without one is not admitted.
         case installedVersion(pattern: String)
@@ -110,6 +113,7 @@ public struct OneClickGate: Sendable {
     /// for the install-time gate, which runs once, off the main actor.
     public func admits(_ app: InstalledApp, offering remote: RemoteVersion? = nil, fresh: Bool = false) -> Bool {
         switch requirement {
+        case .manualOnly: return false
         case .installedVersion(let pattern):
             guard let version = app.shortVersion else { return false }
             return version.range(of: pattern, options: .regularExpression) != nil
@@ -329,7 +333,7 @@ public enum OneClickGateRegistry {
     public static func manualVersionGate(for app: InstalledApp, offering remote: RemoteVersion?) -> OneClickGate? {
         withholding(app, offering: remote, fresh: false) { requirement in
             switch requirement {
-            case .installedVersion, .migratedMajor: true
+            case .manualOnly, .installedVersion, .migratedMajor: true
             default: false
             }
         }
@@ -357,7 +361,10 @@ public enum OneClickGateRegistry {
         guard let id = app.recipeBundleID?.lowercased(), let candidates = byBundleID[id] else { return nil }
         let identity = offerIdentity(remote)
         return candidates.first { gate in
-            guard case .installedVersion = gate.requirement else { return false }
+            switch gate.requirement {
+            case .manualOnly, .installedVersion: break
+            default: return false
+            }
             return gate.applies(toOffer: identity) && !gate.admits(app, offering: remote)
         }?.reason
     }
@@ -368,7 +375,7 @@ public enum OneClickGateRegistry {
         let identity = offerIdentity(remote)
         for gate in candidates where gate.applies(toOffer: identity) {
             switch gate.requirement {
-            case .installedAt, .privilegedHelperAbsent, .woxDataOutsideBundle, .vendorBundleExecutable, .bundleResource:
+            case .manualOnly, .installedAt, .privilegedHelperAbsent, .woxDataOutsideBundle, .vendorBundleExecutable, .bundleResource:
                 if !gate.admits(app, offering: remote) {
                     return Withheld(appName: app.name, reason: gate.reason)
                 }
@@ -430,7 +437,7 @@ public enum OneClickGateRegistry {
             switch gate.requirement {
             case .executableContains(let marker): return PackageMarker(marker: marker, present: true)
             case .executableLacks(let marker): return PackageMarker(marker: marker, present: false)
-            case .installedVersion, .installedAt, .migratedMajor, .asarEntry,
+            case .manualOnly, .installedVersion, .installedAt, .migratedMajor, .asarEntry,
                  .privilegedHelperAbsent, .woxDataOutsideBundle, .vendorBundleExecutable,
                  .bundleResource: return nil
             }

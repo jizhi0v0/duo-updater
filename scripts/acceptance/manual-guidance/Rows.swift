@@ -883,7 +883,8 @@ func checkRows(_ language: Language, store: Bool) {
                     try require(try await InputMethodHandoff.checkVendorFixture(ime.offer()), "Wave or signer gate")
                 }
                 await check("doubao-backup-refusal") {
-                    try await ime.checkBackup(Preferences(defaults: defaults), offer: ime.offer())
+                    try await ime.checkBackup(Preferences(defaults: defaults), offer: ime.offer(),
+                                              interruptedCanProceed: true)
                 }
                 func route(_ scenario: InputMethodHandoff.ProbeCase) async throws {
                     try require(try await InputMethodHandoff.Request.checkRouteFixture(ime.offer(), scenario),
@@ -912,6 +913,76 @@ func checkRows(_ language: Language, store: Bool) {
                     try require(try await InputMethodHandoff.Request.checkRecoveryFixture(ime.offer()),
                                 "Cancelled recovery lost its signature check or selected the wrong build")
                 }
+
+                let qianwen = QianwenProbe()
+                await check("qianwen-install-location") {
+                    try qianwen.checkRows(AppListModel(prefs: Preferences(defaults: defaults)))
+                }
+                await check("qianwen-stopped-only") {
+                    try qianwen.checkProcesses(AppListModel(prefs: Preferences(defaults: defaults)))
+                    try await ime.checkBackup(Preferences(defaults: defaults), offer: qianwen.offer(),
+                                              interruptedCanProceed: false)
+                }
+                await check("qianwen-complete-backup") {
+                    try require(try await InputMethodHandoff.checkQianwenBackup(),
+                                "Incomplete Qianwen discovery, copy, pending publication or empty-profile check")
+                }
+                await check("qianwen-cli-backup") {
+                    try await qianwen.checkCLI(Preferences(defaults: defaults), domain: domain)
+                }
+                await check("qianwen-planned-quit") {
+                    // The next attempt creates the same exclusive root. A
+                    // failed assertion must release it before control returns.
+                    struct Interrupted: Error {}
+                    do {
+                        _ = try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), .plannedQuit) { _ in
+                            throw Interrupted()
+                        }
+                        throw Failure("Expected an interrupted fixture")
+                    } catch is Interrupted {}
+                    let passed = try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), .plannedQuit) { fixture in
+                        try await qianwen.checkPlannedQuit(Preferences(defaults: defaults), fixture: fixture)
+                    }
+                    try require(passed, "Coordinator consumed the planned quit or started a download")
+                }
+                await check("qianwen-cli-rejections") {
+                    for scenario in [InputMethodHandoff.ProbeCase.cliLateService, .cliVendorStage, .secondCopy, .unlinkedCopy] {
+                        try require(try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), scenario),
+                                    "CLI missed a writer or vendor stage")
+                    }
+                    try require(try await InputMethodHandoff.Request.checkRouteFixture(
+                        qianwen.offer(offered: "1.3.10.77"), .cliWrongBuild), "CLI accepted a different signed build")
+                }
+                await check("qianwen-cli-pin") {
+                    try require(try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), .cliPin),
+                                "Missing or wrong CLI signature pin reached replacement")
+                }
+                await check("qianwen-build-and-signer") {
+                    let refused = ["1.3.10.76", "1.3.10.100", "1.2.3", "1.2..4", "1.2.3.4a"].map { qianwen.offer(build: $0) }
+                    try require(try InputMethodHandoff.checkQianwenBuild(
+                        qianwen.offer(), sameVersion: qianwen.offer(build: "1.3.10.75"), refused: refused),
+                        "Unexpected Qianwen signature, release or build")
+                }
+                await check("qianwen-nested-dmg") {
+                    for scenario in [InputMethodHandoff.ProbeCase.stopped, .cli, .startedWhileStaged, .settings, .writer] {
+                        try require(try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), scenario),
+                                    "Unexpected Qianwen exchange for \(scenario)")
+                    }
+                }
+                await check("qianwen-cli-repair") {
+                    try await restore(.qianwenSigner)
+                    try await restore(.qianwenRepair)
+                    try await restore(.qianwenAbsent)
+                }
+                await check("qianwen-restore") {
+                    try await restore(.qianwen)
+                    try await restore(.qianwenWriter)
+                    try await restore(.qianwenSecondCopy)
+                    try await restore(.qianwenUnlinkedCopy)
+                    try await restore(.qianwenVendorStage)
+                    try await restore(.qianwenUserTarget)
+                    try await restore(.qianwenOutside)
+                }
                 let weType = WeTypeProbe()
                 await check("wetype-install-location") {
                     try weType.checkRows(AppListModel(prefs: Preferences(defaults: defaults)))
@@ -920,7 +991,8 @@ func checkRows(_ language: Language, store: Bool) {
                     try weType.checkAuthority(AppListModel(prefs: Preferences(defaults: defaults)))
                 }
                 await check("wetype-backup-refusal") {
-                    try await ime.checkBackup(Preferences(defaults: defaults), offer: weType.offer())
+                    try await ime.checkBackup(Preferences(defaults: defaults), offer: weType.offer(),
+                                              interruptedCanProceed: true)
                 }
                 await check("wetype-exchange-processes") { try weType.checkExchange() }
                 await check("wetype-build-and-signer") {
@@ -952,7 +1024,8 @@ func checkRows(_ language: Language, store: Bool) {
                 await check("doubao-guidance-zh") {
                     let ime = InputMethodProbe()
                     let result = ime.offer()
-                    try await ime.checkBackup(Preferences(defaults: defaults), offer: result, expected: "无法完整备份输入法，更新已停止。")
+                    try await ime.checkBackup(Preferences(defaults: defaults), offer: result, interruptedCanProceed: true,
+                                              expected: "无法完整备份输入法，更新已停止。")
                     for applied in [false, true] {
                         let model = AppListModel(prefs: Preferences(defaults: defaults))
                         guard let (request, outcome) = await InputMethodHandoff.Request.failedRecovery(result, applied: applied)

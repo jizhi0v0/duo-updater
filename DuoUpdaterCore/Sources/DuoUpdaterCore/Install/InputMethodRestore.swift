@@ -35,28 +35,54 @@ extension InputMethodHandoff {
         let interrupted: Bool
         let originalContents: InputMethodDataBackup.PreparedRestore.Identity?
         let originalInfo: Data?
+        let originalTeam: String?
+
+        // A damaged installation may have lost its signature or plist.
+        // An identifiable copy still has to be the expected stable release.
+        static func permitsRepair(_ live: [String: Any], method: Method, id: String, team: String?) -> Bool {
+            guard method == .qianwen else { return true }
+            guard team == nil || team == method.team else { return false }
+            return live.isEmpty || (live["CFBundleIdentifier"] as? String == id
+                && live["CFBundleExecutable"] as? String == method.rawValue && method.validRelease(live))
+        }
+
+        // Contents and Info.plist can stay in place while another repair
+        // replaces the executable. Even a newly identifiable vendor build
+        // needs a fresh restore so its own signature can bind the backup.
+        static func repairStillMatches(_ live: [String: Any], method: Method, id: String,
+                                       originalTeam: String?, team: String?) -> Bool {
+            originalTeam == team && permitsRepair(live, method: method, id: id, team: team)
+        }
 
         init?(staged: URL, target: URL, request: Request?) throws {
             let info = SignatureVerifier.infoPlist(of: staged)
             guard let id = info["CFBundleIdentifier"] as? String, let method = Method(bundleID: id)
             else { return nil }
+            let originalInfo = try? Data(contentsOf: target.appendingPathComponent("Contents/Info.plist"))
             let live = SignatureVerifier.infoPlist(of: target)
             let installed = request?.restoreTarget?.app ?? InstalledApp(
                 name: method.rawValue, bundleID: id, shortVersion: live["CFBundleShortVersionString"] as? String,
                 buildVersion: method.build(live), path: target, isMASApp: false, sparkleFeedURL: nil)
+            guard !method.requiresStoppedCopy || isSystemCopy(target, method: method) else {
+                throw InPlaceSwap.SwapError.invalidTarget("Restore this input method only at its system installation path.")
+            }
             guard installed.path.path == target.path, installed.bundleID == id,
                   target.lastPathComponent == method.rawValue + ".app",
                   info["CFBundleExecutable"] as? String == method.rawValue,
-                  let build = method.build(info),
+                  let build = method.build(info), method.validRelease(info),
                   method != .doubao || info["CHANNEL_NAME"] == nil || info["CHANNEL_NAME"] as? String == "release",
                   try SignatureVerifier.teamIdentifier(at: staged) == method.team,
                   let hash = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: staged)
             else { throw BackupStore.BackupError.backupCorrupted(target.lastPathComponent) }
             missing = InPlaceSwap.isAbsent(target)
-            interrupted = request == nil && (live.isEmpty || method.build(live) == nil ||
-                (try? SignatureVerifier.teamIdentifier(at: target)) == nil)
+            let team = request == nil ? try? SignatureVerifier.teamIdentifier(at: target) : nil
+            interrupted = request == nil && (live.isEmpty || method.build(live) == nil || team == nil)
+            guard !interrupted || Self.permitsRepair(live, method: method, id: id, team: team) else {
+                throw InPlaceSwap.SwapError.invalidTarget("The installed input method could not be verified. Check for updates again.")
+            }
             originalContents = try InputMethodDataBackup.PreparedRestore.Identity.read(target.appendingPathComponent("Contents"))
-            originalInfo = try? Data(contentsOf: target.appendingPathComponent("Contents/Info.plist"))
+            self.originalInfo = originalInfo
+            originalTeam = team
             self.app = installed
             self.target = target
             self.method = method
@@ -74,6 +100,11 @@ extension InputMethodHandoff {
                       try InputMethodDataBackup.PreparedRestore.Identity.read(app.path.appendingPathComponent("Contents")) == originalContents,
                       (try? Data(contentsOf: app.path.appendingPathComponent("Contents/Info.plist"))) == originalInfo else {
                     throw BackupStore.BackupError.backupChanged(app.name)
+                }
+                if method == .qianwen,
+                   !Self.repairStillMatches(SignatureVerifier.infoPlist(of: app.path), method: method, id: bundleID,
+                                            originalTeam: originalTeam, team: try? SignatureVerifier.teamIdentifier(at: app.path)) {
+                    throw InPlaceSwap.SwapError.invalidTarget("The installed input method could not be verified. Check for updates again.")
                 }
                 if let error = processRefusal(for: app, processes: processes, beforeExchange: true) { throw error }
             } else if let error = refusal(for: app, processes: processes, beforeExchange: true) {

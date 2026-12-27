@@ -228,7 +228,8 @@ private enum ObservationAcceptance {
         window.contentView = NSHostingView(rootView: CLIHistoryView.observationRow(conflict).frame(width: 560))
         // CLIHistoryRow combines its children into one accessibility label on
         // some systems. Check the full wording even when it shares a label.
-        try rendered(window, containing: [disagreement], excluding: [untrusted, "1.2.3"])
+        try rendered(window, containing: [disagreement],
+                     excluding: [untrusted, "1.2.3", "0.0.12", String(localized: "Contents or signature changed")])
         print("CASE conflict-blocks-provider-and-reread")
         window.contentView = NSHostingView(rootView: CLIHistoryView.observationRow(revoked).frame(width: 560))
         try rendered(window, containing: [untrusted, "Codex"],

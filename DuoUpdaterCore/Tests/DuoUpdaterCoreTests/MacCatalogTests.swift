@@ -159,18 +159,20 @@ import Testing
         let file = try make("fx", binary)
         let second = try make("another", binary)
         let cache = release.cache
-        let rows = [file, second].map {
-            FxInstall(path: $0.path, executable: $0.path, version: "0.0.1", signature: .vercel)
-        }
+        let provider = FxProvider(userPaths: [file.path, second.path])
+        let probe = FxScanner(home: home, checkSignature: { _ in .vercel }, readVersion: { _ in "0.0.1" })
         for (revision, automatic) in [(UInt32(5), true), (7, false)] {
-            let scan = FxScan(rows, catalog: cache)
             let update = try release.signed(revision, [artifact()] + release.records)
-            let report = await FxProvider.report(scan: scan, settings: .init(channel: .stable, autoUpgrade: automatic),
-                processes: [], check: FxCheck(latest: { _ in
-                    #expect(try cache.current().revision != revision)
-                    try cache.install(update)
-                    return .stable(version: "2.0.0")
-                }))
+            let channel = FxCheck(latest: { _ in
+                #expect(try cache.current().revision != revision)
+                try cache.install(update)
+                return .stable(version: "2.0.0")
+            })
+            let report = await CLIScanFolders.$configuredFolders.withValue([folder.path]) {
+                await provider.check(scanner: probe, store: store, check: channel) {
+                    (.init(channel: .stable, autoUpgrade: automatic), [])
+                }
+            }
             #expect(try cache.current().revision == revision)
             #expect(report.statuses.count == 2 && report.sightings.count == 2)
             for result in report.statuses {
@@ -178,8 +180,121 @@ import Testing
                 #expect(result.installedVersion == nil && result.withheld == .unsupportedInstaller)
             }
             #expect(report.sightings.allSatisfy { $0.version == nil })
+            let history = await store.history(for: .local)
+            #expect(history.items.count == 2 && history.lastScan == .complete)
+            #expect(history.items.allSatisfy { !$0.confirmed && $0.issue == .conflict && $0.version == nil })
             try cache.install(release.signed(revision + 1))
         }
+    }
+
+    @Test func resetDuringChannelLookupStillWins() async throws {
+        let file = try make("fx", binary)
+        let provider = FxProvider(userPaths: [file.path])
+        let probe = FxScanner(home: home, checkSignature: { _ in .vercel }, readVersion: { _ in "0.0.1" })
+        let history = store
+        let channel = FxCheck(latest: { _ in
+            try await history.reset(.local)
+            return .stable(version: "2.0.0")
+        })
+        let report = await CLIScanFolders.$configuredFolders.withValue([folder.path]) {
+            await provider.check(scanner: probe, store: history, check: channel) { (.init(), []) }
+        }
+        #expect(report.statuses.first?.latestVersion == "2.0.0")
+        #expect(await history.history(for: .local).items.isEmpty)
+    }
+
+    @Test func supersededCatalogCannotCommitSignatureHistory() async throws {
+        let file = try make("fx", binary)
+        let selection = MacCLISelection(folders: [folder.path], files: [])
+        let history = store
+        try await CLIScanFolders.$configuredFolders.withValue([folder.path]) {
+            let ticket = try await history.begin(.local)
+            let context = try await history.prepare(ticket, scope: selection.scope)
+            let old = try release.cache.current()
+            let installed = FxInstall(path: file.path, executable: file.path, version: "0.0.1", signature: .vercel)
+            let batch = try selection.snapshot().observations(installs: [installed], context: context, catalog: old)
+            #expect(batch.entities.count == 1)
+            try release.cache.install(release.signed(5, [artifact()] + release.records))
+            await #expect(throws: LocalIdentityStore.Failure.stale) {
+                try await history.commit(context, batch: batch, catalogView: old)
+            }
+            await history.finish(ticket)
+            let result = await history.history(for: .local)
+            #expect(result.items.isEmpty && result.lastScan == .failed)
+        }
+    }
+
+    private actor Reads {
+        var paths: [URL] = []
+        func record(_ url: URL) { paths.append(url) }
+    }
+
+    @Test(arguments: [true, false], [true, false])
+    func catalogCannotAuthorizeLaterCopies(blocked: Bool, replaced: Bool) async throws {
+        let first = try make("first", binary + Data([1]))
+        let second = try make("second", binary)
+        let initial = try #require(LocalCLIFile(second.path))
+        let cache = release.cache
+        let match = artifact()
+        try cache.install(release.signed(5, blocked ? [match] + release.records : release.records))
+        let clean = try release.signed(6, revoked: blocked ? [match.sha256] : [])
+        let reads = Reads()
+        var probe = FxScanner(home: home, checkSignature: { _ in .vercel }, readVersion: { file in
+            await reads.record(file)
+            if file == first {
+                do {
+                    if replaced {
+                        try Data("replacement".utf8).write(to: second, options: .atomic)
+                        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: second.path)
+                    }
+                    try cache.install(clean)
+                } catch { Issue.record(error) }
+            }
+            return "0.0.1"
+        }, isQuarantined: { $0 == second && LocalCLIFile($0.path) != initial })
+        probe.catalog = cache
+        await CLIScanFolders.$configuredFolders.withValue([]) {
+            let found = await probe.scan(userPaths: [first.path, second.path])
+            #expect(found.count == 2 && found.first?.version == "0.0.1")
+            #expect(await reads.paths == (blocked || replaced ? [first] : [first, second]))
+            if blocked || replaced {
+                #expect(found.last?.problem == .identityUnavailable && found.last?.version == nil)
+            } else {
+                #expect(found.last?.problem == nil && found.last?.version == "0.0.1")
+            }
+
+            let fresh = await probe.scan(userPaths: [second.path])
+            #expect(fresh.first?.quarantined == replaced)
+            #expect(fresh.first?.version == (replaced ? nil : "0.0.1"))
+        }
+        #expect(try cache.current().revision == 6)
+        #expect((LocalCLIFile(second.path) != initial) == replaced)
+    }
+
+    @Test func unchangedSignatureCanEnterAndLeaveConflictWithoutAFileEdit() async throws {
+        let file = try make("renamed", binary)
+        let stamp = LocalCLIFile(file.path)
+        var probe = FxScanner(home: home, checkSignature: { _ in .vercel }, readVersion: { _ in
+            Issue.record("Ran an inventory-only copy")
+            return nil
+        })
+        probe.checkIdentifier = { _ in true }
+        let initial = try #require(await observe(probe).items.first)
+        #expect(initial.confirmed && initial.product == .fx && initial.issue == nil)
+        try release.cache.install(release.signed(5, [artifact()] + release.records))
+        let conflict = try #require(await observe(probe).items.first)
+        #expect(conflict.id == initial.id && conflict.issue == .conflict && !conflict.confirmed)
+        #expect(conflict.change != .content)
+        try release.cache.install(release.signed(6, revoked: [artifact().sha256]))
+        let restored = try #require(await observe(probe).items.first)
+        #expect(restored.id == initial.id && restored.confirmed && restored.issue == nil)
+        #expect(restored.change != .content && stamp == LocalCLIFile(file.path))
+
+        let edit = try FileHandle(forWritingTo: file)
+        try edit.write(contentsOf: Data([0]))
+        try edit.close()
+        let changed = try #require(await observe(probe).items.first)
+        #expect(changed.id == initial.id && changed.change == .content)
     }
 
     @Test func exhaustionAndUnreadableCatalogWithholdTheCopyWithoutClaimingConflict() async throws {

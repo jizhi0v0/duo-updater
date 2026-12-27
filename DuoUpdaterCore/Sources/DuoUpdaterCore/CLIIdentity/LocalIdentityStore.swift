@@ -109,8 +109,9 @@ public struct LocalIdentityStore: Sendable {
     }
 
     @discardableResult
-    func commit(_ context: CLIHistoryContext, batch: CLIObservationBatch, now: Date = .now) async throws -> [String: UUID] {
-        try await access(context.ticket.target, requiring: context.ticket.folders) { doc in
+    func commit(_ context: CLIHistoryContext, batch: CLIObservationBatch, now: Date = .now,
+                catalogView: CLICatalogView? = nil) async throws -> [String: UUID] {
+        try await access(context.ticket.target, requiring: context.ticket.folders, catalogView: catalogView) { doc in
             guard doc.pending == context.ticket.scanID, doc.current?.id == context.generation,
                   doc.current?.salt == context.request.scopeSalt else { throw Failure.stale }
             doc.pending = nil
@@ -284,6 +285,7 @@ public struct LocalIdentityStore: Sendable {
     }
 
     private func access<T: Sendable>(_ target: CLIHistoryTarget, writing: Bool = true, requiring folders: [String]? = nil,
+                                     catalogView: CLICatalogView? = nil,
                                      _ body: @escaping @Sendable (inout Document) throws -> T) async throws -> T {
         let cancelled = OSAllocatedUnfairLock(initialState: false)
         let configured = CLIScanFolders.configuredFolders
@@ -330,10 +332,19 @@ public struct LocalIdentityStore: Sendable {
                 try output.write(contentsOf: data)
                 try output.synchronize()
                 try output.close()
-                try cancelled.withLock {
-                    guard !$0 else { throw CancellationError() }
-                    if let folders, folders != (configured ?? CLIScanFolders.folders) { throw Failure.stale }
-                    guard rename(temporary.path, url.path) == 0 else { throw Failure.unavailable }
+                func publish() throws {
+                    try cancelled.withLock {
+                        guard !$0 else { throw CancellationError() }
+                        if let folders, folders != (configured ?? CLIScanFolders.folders) { throw Failure.stale }
+                        guard rename(temporary.path, url.path) == 0 else { throw Failure.unavailable }
+                    }
+                }
+                // A catalog can change even while a large history is being
+                // written. Validate at publication, after the temporary file is durable.
+                if let catalogView {
+                    guard try self.catalog.withCurrent(catalogView, publish) else { throw Failure.stale }
+                } else {
+                    try publish()
                 }
                 return result
             }

@@ -106,12 +106,16 @@ import Testing
         let fallback = try cache.current()
         #expect(fallback.revision == 5 && fallback.revoked == [c])
         #expect(!fallback.records.contains { $0.sha256 == c })
+        #expect(try cache.isCurrent(fallback))
         #expect(throws: Error.self) { try cache.install(signed(5)) }
         try Data().write(to: root.appending(path: "catalog-5.json"))
         let bundled = try cache.current()
         #expect(bundled.records.isEmpty && bundled.revoked == [c] && bundled.revision == 4)
+        #expect(try !cache.isCurrent(fallback))
+        #expect(try cache.isCurrent(bundled))
         try cache.install(next)
         #expect(try cache.current().revision == 6)
+        #expect(try !cache.isCurrent(bundled))
     }
 
     @Test func incompletePublicationAndIncompatibleState() throws {

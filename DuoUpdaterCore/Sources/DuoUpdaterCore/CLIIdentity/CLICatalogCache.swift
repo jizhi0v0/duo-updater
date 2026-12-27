@@ -56,23 +56,38 @@ struct CLICatalogCache: Sendable {
     func current() throws -> CLICatalogView {
         try access { fd in
             guard let fd, let state = try state(fd) else { return .bundled }
-            let revoked = Set(state.latest.manifest.revoked)
-            for receipt in [state.latest, state.previous].compactMap({ $0 }) {
-                if let entries = snapshot(fd, receipt) {
-                    return .init(revision: receipt.manifest.revision,
-                                 records: entries.filter { !revoked.contains($0.sha256) },
-                                 revoked: revoked, latest: state.latest)
-                }
-            }
-            return .init(revision: BundledFingerprintIndex.revision, records: [], revoked: revoked, latest: state.latest)
+            return resolve(fd, state)
         }
+    }
+
+    private func resolve(_ fd: Int32, _ state: State) -> CLICatalogView {
+        let revoked = Set(state.latest.manifest.revoked)
+        for receipt in [state.latest, state.previous].compactMap({ $0 }) {
+            if let entries = snapshot(fd, receipt) {
+                return .init(revision: receipt.manifest.revision,
+                             records: entries.filter { !revoked.contains($0.sha256) },
+                             revoked: revoked, latest: state.latest)
+            }
+        }
+        return .init(revision: BundledFingerprintIndex.revision, records: [], revoked: revoked, latest: state.latest)
     }
 
     /// Do not accept an answer to a pre-revocation query after publication.
     func isCurrent(_ view: CLICatalogView) throws -> Bool {
+        try withCurrent(view) {}
+    }
+
+    /// Keep the existing catalog's shared lock through the final history
+    /// rename. All scanning, network calls and staging happen outside it.
+    func withCurrent(_ view: CLICatalogView, _ publish: () throws -> Void) throws -> Bool {
         try access { fd in
-            guard let fd else { return view.latest == nil }
-            return try state(fd)?.latest == view.latest
+            let state = try fd.flatMap { try self.state($0) }
+            guard state?.latest == view.latest else { return false }
+            // A repair can replace a fallback without advancing the receipt.
+            if let fd, let state, state.latest.manifest.revision != view.revision,
+               resolve(fd, state).revision != view.revision { return false }
+            try publish()
+            return true
         }
     }
 

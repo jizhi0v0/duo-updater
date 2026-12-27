@@ -307,6 +307,10 @@ struct CLIHistoryGeneration: Codable {
                 // no such token for automatic matches, but a withdrawn digest
                 // also makes an unchanged file stop matching there.
                 let sameContent = current.content == observation.content
+                // A catalog can contradict or cease to contradict a signature
+                // without changing a single byte of the observed Mac file.
+                let conflictOnly = current.content != nil && sameContent
+                    && (current.identity == .conflict || observation.identity == .conflict)
                 let lostFingerprint: Bool
                 if observation.identity != nil || !sameContent {
                     lostFingerprint = false
@@ -321,7 +325,7 @@ struct CLIHistoryGeneration: Codable {
                     current.change = .unavailable
                 } else if let change {
                     current.change = change
-                } else if !lostFingerprint && !restored && (!sameContent || current.identity?.product != product
+                } else if !conflictOnly && !lostFingerprint && !restored && (!sameContent || current.identity?.product != product
                             || (current.content == nil && current.identity != observation.identity)) {
                     current.change = .content
                 } else if current.entries != observation.entries && reliable {

@@ -198,22 +198,50 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
             print("CASE catalog-change-during-version-read")
 
             let channel = CLICatalogCache(directory: home.appending(path: "channel"), publicKey: cache.publicKey)
-            var verified = FxScanner(home: home, readVersion: { _ in "0.0.12" })
-            verified.catalog = channel
-            let before = await verified.checkedScan(userPaths: [renamed.path])
-            try require(before.installs.map(\.version) == ["0.0.12", "0.0.12"])
-            let report = await FxProvider.report(scan: before, settings: .init(), processes: [],
-                check: FxCheck(latest: { _ in
-                    guard try channel.current().revision == 4 else { fatalError("Lookup after publication") }
-                    try channel.install(publication)
-                    return .stable(version: "1.0.0")
-                }))
+            let historyStore = LocalIdentityStore(directory: home.appending(path: "channel-history"), catalog: channel)
+            let verified = FxScanner(home: home, readVersion: { _ in "0.0.12" })
+            let source = FxProvider(userPaths: [renamed.path])
+            let before = await source.observe(scanner: verified, store: historyStore)
+            try require(before.map(\.version) == ["0.0.12", "0.0.12"])
+            let prior = await historyStore.history(for: .local)
+            let ids = Set(prior.items.filter { $0.product == .fx && $0.confirmed && $0.version == "0.0.12" }.map(\.id))
+            try require(ids.count == 2)
+            let lookup = FxCheck(latest: { _ in
+                guard try channel.current().revision == 4 else { fatalError("Lookup after publication") }
+                try channel.install(publication)
+                return .stable(version: "1.0.0")
+            })
+            let report = await source.check(scanner: verified, store: historyStore, check: lookup) { (.init(), []) }
             try require(try channel.current().revision == 5)
             try require(report.statuses.count == 2 && report.statuses.allSatisfy {
                 $0.installedVersion == nil && $0.latestVersion == nil && $0.oneClick == nil && $0.manualCommand == nil
             })
             try require(report.sightings.count == 2 && report.sightings.allSatisfy { $0.version == nil })
             print("CASE catalog-change-during-channel-check")
+            let recorded = await historyStore.history(for: .local)
+            let blocked = recorded.items.filter { ids.contains($0.id) }
+            try require(recorded.lastScan == .complete && blocked.count == 2 && blocked.allSatisfy {
+                !$0.confirmed && $0.issue == .conflict && $0.version == nil && $0.change != .content
+            })
+            guard let publishedConflict = blocked.first else { throw Failure.unexpected(#line) }
+            let clean = try signed(key, 6, linux + [exact], revoked: [other.sha256])
+            try channel.install(clean)
+            _ = await source.observe(scanner: verified, store: historyStore)
+            let recovered = await historyStore.history(for: .local).items.filter { ids.contains($0.id) }
+            try require(recovered.count == 2 && recovered.allSatisfy {
+                $0.confirmed && $0.issue == nil && $0.version == "0.0.12" && $0.change != .content
+            })
+            print("CASE catalog-conflict-history-and-recovery")
+
+            for blocked in [true, false] {
+                let start = try signed(key, 5, linux + [blocked ? other : exact])
+                for replaced in [true, false] {
+                    try await laterCopy(home: home.appending(path: "later-\(blocked)-\(replaced)"),
+                                        release: provider, publicKey: cache.publicKey, publication: start,
+                                        clean: clean, blocked: blocked, replaced: replaced)
+                }
+            }
+            print("CASE catalog-change-keeps-later-copy-blocked")
 
             let bounded = FxScan([original, link, another], catalog: cache, limit: Int64(other.size))
             try require(bounded.installs.map(\.problem) == [.identityConflict, .identityConflict, .identityUnavailable])
@@ -256,7 +284,58 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
             try require(checked.issue == .untrusted && checked.version == nil && !checked.confirmed)
             try require(checked.change != .content && checked.life == .observed)
             try require(files.map { LocalCLIFile($0.path) } == stamps)
-            return (conflict, checked)
+            return (publishedConflict, checked)
+        }
+    }
+
+    /// Only the inert leading control has an injected signature.
+    /// The later copy and its quarantined replacement both have real fx seals.
+    private static func laterCopy(home: URL, release: URL, publicKey: Data,
+                                  publication: Data, clean: Data, blocked: Bool, replaced: Bool) async throws {
+        let fm = FileManager.default
+        let cache = CLICatalogCache(directory: home.appending(path: "catalog"), publicKey: publicKey)
+        try cache.install(publication)
+        let earlier = home.resolvingSymlinksInPath().appending(path: "first")
+        try Data("inert version reader control".utf8).write(to: earlier)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: earlier.path)
+        let later = home.resolvingSymlinksInPath().appending(path: "later")
+        let replacement = home.appending(path: "replacement")
+        for path in [later, replacement] { try fm.copyItem(at: release, to: path) }
+        let attribute = Data("0081;00000000;Fixture;".utf8)
+        try require(attribute.withUnsafeBytes {
+            setxattr(replacement.path, "com.apple.quarantine", $0.baseAddress, $0.count, 0, 0)
+        } == 0)
+        let reads = OSAllocatedUnfairLock(initialState: [URL]())
+        var probe = FxScanner(home: home, checkSignature: { url in
+            url == earlier ? .vercel : FxScanner.verifyVercelSignature(url)
+        }, readVersion: { url in
+            reads.withLock { $0.append(url) }
+            if url == earlier {
+                guard !replaced || rename(replacement.path, later.path) == 0 else { return nil }
+                do { try cache.install(clean) } catch { return nil }
+            }
+            return "0.0.12"
+        })
+        probe.catalog = cache
+        let scanner = probe
+        try await CLIScanFolders.$configuredFolders.withValue([]) {
+            let paths = [earlier.path, later.path]
+            let initial = scanner.locate(userPaths: paths).installs
+            try require(initial.count == 2 && initial[1].problem == (blocked ? .identityConflict : nil)
+                        && !initial[1].quarantined && initial[1].signature == .vercel)
+            let found = await scanner.scan(userPaths: paths)
+            try require(try cache.current().revision == 6 && found.count == 2 && found[0].version == "0.0.12")
+            let withheld = blocked || replaced
+            try require(found[1].version == (withheld ? nil : "0.0.12"))
+            try require(found[1].problem == (withheld ? .identityUnavailable : nil))
+            var expected = withheld ? [earlier] : [earlier, later]
+            try require(reads.withLock { $0 } == expected)
+
+            let fresh = await scanner.scan(userPaths: [later.path])
+            try require(fresh.count == 1 && fresh[0].signature == .vercel && fresh[0].quarantined == replaced)
+            try require(fresh[0].version == (replaced ? nil : "0.0.12"))
+            if !replaced { expected.append(later) }
+            try require(reads.withLock { $0 } == expected)
         }
     }
 
@@ -353,6 +432,7 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
         try Data().write(to: body)
         let recovery = try cache.current()
         try require(recovery.revision == 5 && !recovery.records.contains { $0.sha256 == revoked })
+        try require(try cache.isCurrent(recovery))
         try Data().write(to: directory.appending(path: "catalog-5.json"))
         let filtered = try BundledFingerprintIndex.load(from: [manifest.directory], cache: cache)
         defer { try? filtered.input.close() }
@@ -360,6 +440,35 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
         try reject(old)
         try require(try cache.current().revoked == [revoked])
         print("CASE rollback-revocation-and-interrupted-publication")
+
+        // Repair the same signed revision while a local history write is
+        // pending. The receipt is identical, the effective catalog is not.
+        let fallback = try cache.current()
+        try require(try !cache.isCurrent(recovery) && cache.isCurrent(fallback))
+        let local = LocalIdentityStore(directory: directory.appending(path: "pending"), catalog: cache)
+        try await CLIScanFolders.$configuredFolders.withValue([]) {
+            let selection = MacCLISelection(folders: [], files: [])
+            let pending = try await local.begin(.local)
+            let context = try await local.prepare(pending, scope: selection.scope)
+            let batch = try selection.snapshot().observations(installs: [], context: context, catalog: fallback)
+            try cache.install(next)
+            let repaired = try cache.current()
+            try require(repaired.latest == fallback.latest && repaired.revision == 6 && fallback.revision == 4)
+            try require(try !cache.isCurrent(fallback) && cache.isCurrent(repaired))
+            do {
+                try await local.commit(context, batch: batch, catalogView: fallback)
+                throw Failure.unexpected(#line)
+            } catch LocalIdentityStore.Failure.stale {
+                await local.finish(pending)
+            }
+            try require(await local.history(for: .local).lastScan == .failed)
+            let fresh = try await local.begin(.local)
+            let retry = try await local.prepare(fresh, scope: selection.scope)
+            let newBatch = try selection.snapshot().observations(installs: [], context: retry, catalog: repaired)
+            try await local.commit(retry, batch: newBatch, catalogView: repaired)
+            try require(await local.history(for: .local).lastScan == .complete)
+        }
+        print("CASE repaired-catalog-rejects-stale-history")
         let live = CLICatalogCache(directory: directory.appending(path: "workbench"), publicKey: cache.publicKey)
         try live.install(old)
         return CLICatalogUpdates(endpoint: CatalogFile.url, cache: live) { _ in next }

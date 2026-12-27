@@ -316,8 +316,10 @@ struct FxScan: Sendable {
     var installs: [FxInstall]
     let view: CLICatalogView?
     private let catalog: CLICatalogCache
+    private var files: [String: LocalCLIFile] = [:]
 
-    init(_ found: [FxInstall], catalog: CLICatalogCache, limit: Int64 = 2 << 30) {
+    init(_ found: [FxInstall], catalog: CLICatalogCache, limit: Int64 = 2 << 30,
+         rechecking priorFiles: [String: LocalCLIFile]? = nil) {
         self.catalog = catalog
         guard found.contains(where: { $0.signature == .vercel }) else {
             installs = found
@@ -331,10 +333,21 @@ struct FxScan: Sendable {
         }
         let index = MacReleaseIndex(current, excluding: .fx)
         var remaining = limit
+        var observed: [String: LocalCLIFile] = [:]
         var checked: [LocalCLIFile.Object: (stamp: LocalCLIFile, problem: FxInstall.Problem?)] = [:]
         func problem(_ install: FxInstall) -> FxInstall.Problem? {
-            guard !index.candidates.isEmpty, install.signature == .vercel else { return nil }
-            guard let path = install.executable, let stamp = LocalCLIFile(path) else { return .identityUnavailable }
+            guard install.signature == .vercel else { return nil }
+            guard let path = install.executable, let stamp = LocalCLIFile(path) else {
+                return priorFiles == nil && index.candidates.isEmpty ? nil : .identityUnavailable
+            }
+            if let priorFiles {
+                // Never apply the old seal or quarantine result to a new object
+                // or to an entry that was redirected during an async read.
+                guard priorFiles[path] == stamp,
+                      URL(fileURLWithPath: install.path, isDirectory: false).resolvingSymlinksInPath().path == path
+                else { return .identityUnavailable }
+            }
+            observed[path] = stamp
             guard index.candidates[stamp.size] != nil else { return nil }
             if let prior = checked[stamp.object], prior.stamp == stamp { return prior.problem }
             let result: FxInstall.Problem?
@@ -356,17 +369,15 @@ struct FxScan: Sendable {
             return
         }
         installs = copies
+        files = observed
         view = current
     }
 
     func revalidated() async -> Self {
         guard let view else { return self }
         return await offCooperativePool {
-            // Repairing a damaged body can change a fallback without changing
-            // the latest signed receipt. Reopen recovered views in that case.
-            if (view.latest == nil || view.latest?.manifest.revision == view.revision),
-               (try? catalog.isCurrent(view)) == true { return self }
-            return Self(installs, catalog: catalog)
+            if (try? catalog.isCurrent(view)) == true { return self }
+            return Self(installs, catalog: catalog, rechecking: files)
         }
     }
 }
@@ -374,7 +385,9 @@ struct FxScan: Sendable {
 private extension FxInstall {
     func checkingIdentity(_ issue: Problem?) -> Self {
         guard signature == .vercel, issue != problem else { return self }
+        // Removing a veto requires fresh discovery. A mid-scan catalog
+        // change alone cannot authorize a version read on a blocked copy.
         return Self(path: path, origin: origin, executable: executable, version: nil,
-                    signature: signature, problem: issue, quarantined: quarantined)
+                    signature: signature, problem: issue ?? .identityUnavailable, quarantined: quarantined)
     }
 }

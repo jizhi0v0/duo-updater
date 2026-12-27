@@ -33,7 +33,7 @@ These are negative controls for the policy, not verification of the new build.
   (`sgim_phrases.bin`) matched its original hash and `UserPreferences.plist`
   had its original punctuation setting. Yet the newer engine and task manager
   still mapped discarded code. Typing the same shortcut produced the newer
-  phrase “乙” instead of “甲”. After a full VM reboot and selecting Sogou
+  phrase “搜狗乙” instead of “搜狗甲”. After a full VM reboot and selecting Sogou
   again, the service and engine mapped the on-disk binaries and the original
   phrase worked again. Both unrelated files still held the overwritten values.
 
@@ -52,7 +52,7 @@ Virtualization stopped unexpectedly after a normal pause. Testing resumed
 from the isolated disk without granting optional permissions such as Contacts.
 The cause of the stalls was not established.
 
-With 6.25.4.12030 selected, the shortcut produced “甲” and punctuation used
+With 6.25.4.12030 selected, the shortcut produced “搜狗甲” and punctuation used
 an ASCII comma. During the official upgrade one sample could not read the
 version. The next showed 6.25.5.12049 and all three old processes had exited.
 Before launch, the new app passed strict signature verification and Gatekeeper.
@@ -61,8 +61,8 @@ binaries. The service still matched after 312 seconds. After use, two extra
 dictionary resources appeared and strict verification failed again.
 
 The phrase file hash and punctuation preference survived the upgrade, both
-unrelated controls stayed at A, and TextEdit received “甲,”. After changing
-the phrase, punctuation and controls, TextEdit received “乙，” both before
+unrelated controls stayed at A, and TextEdit received “搜狗甲,”. After changing
+the phrase, punctuation and controls, TextEdit received “搜狗乙，” both before
 and after a full reboot. All three processes still mapped build 12049 and
 both unrelated controls retained B.
 

@@ -201,10 +201,14 @@ public enum InputMethodDataBackup {
         ["sogou", "sogouinput"].contains(name.lowercased())
     }
 
-    private static func preferencesMatch(stem: String, names: [String], bundleID: String?) -> Bool {
+    private static func preferencesMatch(
+        stem: String, names: [String], bundleID: String?, recoveringPublishedJournal: Bool = false
+    ) -> Bool {
         let matchesID = bundleID.map { stem == $0 || stem.hasPrefix($0 + ".") } ?? false
         if matchesID { return true }
-        guard !stem.localizedCaseInsensitiveContains("Sogou") else { return false }
+        // A published exchange may already hold displaced data under a
+        // formerly eligible name. Only recovery can use that older rule.
+        guard recoveringPublishedJournal || !stem.localizedCaseInsensitiveContains("Sogou") else { return false }
         return names.contains { stem.localizedCaseInsensitiveContains($0) }
     }
 
@@ -534,7 +538,8 @@ public enum InputMethodDataBackup {
     /// Support`, its bundle id under `Containers`, a matching `.plist` under
     /// `Preferences`.
     private static func allowedTarget(
-        for entry: Manifest.Entry, owner: (name: String, id: String?)?
+        for entry: Manifest.Entry, owner: (name: String, id: String?)?,
+        recoveringPublishedJournal: Bool = false
     ) -> URL? {
         let path = entry.originalPath
         guard path.hasPrefix("/"),
@@ -553,7 +558,8 @@ public enum InputMethodDataBackup {
             guard leaf.hasSuffix(".plist"), leaf != ".plist" else { return nil }
             if let owner, let names {
                 let stem = String(leaf.dropLast(".plist".count))
-                guard preferencesMatch(stem: stem, names: names, bundleID: owner.id) else { return nil }
+                guard preferencesMatch(stem: stem, names: names, bundleID: owner.id,
+                                       recoveringPublishedJournal: recoveringPublishedJournal) else { return nil }
             }
         } else {
             return nil
@@ -789,7 +795,8 @@ public enum InputMethodDataBackup {
               Set(journal.entries.map { $0.stored.lowercased() }).count == journal.entries.count,
               journal.entries.allSatisfy({ entry in
                   let item = Manifest.Entry(originalPath: entry.target, storedName: entry.stored)
-                  return restoreTarget(item, method: method, bundleID: id)?.path == entry.target
+                  return restoreTarget(item, method: method, bundleID: id,
+                                       recoveringPublishedJournal: true)?.path == entry.target
               })
         else { throw UnavailableSnapshot() }
         if contents == journal.before {
@@ -817,9 +824,11 @@ public enum InputMethodDataBackup {
     }
 
     private static func restoreTarget(
-        _ entry: Manifest.Entry, method: InputMethodHandoff.Method, bundleID: String
+        _ entry: Manifest.Entry, method: InputMethodHandoff.Method, bundleID: String,
+        recoveringPublishedJournal: Bool = false
     ) -> URL? {
-        guard let target = allowedTarget(for: entry, owner: (method.rawValue, bundleID)) else { return nil }
+        guard let target = allowedTarget(for: entry, owner: (method.rawValue, bundleID),
+                                         recoveringPublishedJournal: recoveringPublishedJournal) else { return nil }
         let parent = target.deletingLastPathComponent()
         guard ["Preferences", "Containers", "Application Support"].contains(parent.lastPathComponent),
               parent.deletingLastPathComponent().path == home.appendingPathComponent("Library").path,

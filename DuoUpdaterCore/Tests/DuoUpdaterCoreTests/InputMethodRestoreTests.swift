@@ -521,6 +521,97 @@ import Testing
         }
     }
 
+    @Test func aLegacySnapshotCannotStartANewExchange() async throws {
+        try await withSnapshot { f in
+            let leaf = "org.example.DoubaoImeSogou.plist"
+            let live = f.pref.deletingLastPathComponent().appendingPathComponent(leaf)
+            try Data("current".utf8).write(to: live)
+            let file = f.snapshot.appendingPathComponent("userdata.json")
+            let manifest = try String(contentsOf: file, encoding: .utf8)
+            try manifest.replacingOccurrences(of: f.pref.lastPathComponent, with: leaf)
+                .write(to: file, atomically: true, encoding: .utf8)
+            try FileManager.default.moveItem(at: f.snapshot.appendingPathComponent("Preferences-" + f.pref.lastPathComponent),
+                                             to: f.snapshot.appendingPathComponent("Preferences-" + leaf))
+            await #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) { try await f.prepare() }
+            await #expect(throws: com_sogou_inputmethod_sogou.UnsafeRestore.self) {
+                try await InputMethodDataBackup.restoreReporting(forKey: "test", from: f.snapshot,
+                                                                  bundleName: f.method.rawValue, bundleID: f.id)
+            }
+            try f.verifyCurrent()
+            #expect(try Data(contentsOf: live) == Data("current".utf8))
+        }
+    }
+
+    enum LegacyExchange: CaseIterable {
+        case untouched, swapped, committed, unrelated, redirected, replacedLive, replacedParked
+    }
+
+    @Test(arguments: LegacyExchange.allCases)
+    func recoversPublishedLegacyPreference(_ state: LegacyExchange) async throws {
+        try await withSnapshot { f in
+            typealias Plan = InputMethodDataBackup.PreparedRestore
+            let fm = FileManager.default
+            let plan = try await f.prepare()
+            let (journal, directory) = try plan.publish(over: f.app)
+            // Older builds also published name-only matches containing Sogou.
+            // Supply that extra entry with real live and parked identities.
+            let leaf = state == .unrelated ? "org.example.Sogou.plist" : "org.example.DoubaoImeSogou.plist"
+            let parent = state == .redirected ? f.scratch.appendingPathComponent("Preferences")
+                                             : f.pref.deletingLastPathComponent()
+            try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+            let live = parent.appendingPathComponent(leaf)
+            let parked = directory.appendingPathComponent("Preferences-" + leaf)
+            try Data("current".utf8).write(to: live)
+            try Data("saved".utf8).write(to: parked)
+            let extra = Plan.Journal.Entry(target: live.path, stored: parked.lastPathComponent,
+                                           original: try Plan.Identity.read(live),
+                                           replacement: try #require(try Plan.Identity.read(parked)))
+            let legacy = Plan.Journal(appPath: journal.appPath, bundleID: journal.bundleID,
+                                      before: journal.before, after: journal.after, entries: journal.entries + [extra])
+            try JSONEncoder().encode(legacy).write(to: directory.appendingPathComponent("restore.json"), options: .atomic)
+            for entry in legacy.entries {
+                if state == .untouched && entry.target != f.support.path { continue }
+                try #require(renamex_np(directory.appendingPathComponent(entry.stored).path,
+                                        entry.target, UInt32(RENAME_SWAP)) == 0)
+            }
+            #expect(try Data(contentsOf: f.words) == Data("saved".utf8))
+            switch state {
+            case .unrelated, .redirected:
+                #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) {
+                    try InputMethodDataBackup.recoverRestore(in: f.app)
+                }
+                #expect(try Data(contentsOf: f.words) == Data("saved".utf8))
+                #expect(try Data(contentsOf: live) == Data("saved".utf8))
+                #expect(try Data(contentsOf: parked) == Data("current".utf8))
+                return
+            case .replacedLive, .replacedParked:
+                let changed = state == .replacedLive ? live : parked
+                try Data("later".utf8).write(to: changed, options: .atomic)
+                for _ in 0..<2 {
+                    #expect(throws: Plan.RecoveryRequired.self) { try InputMethodDataBackup.recoverRestore(in: f.app) }
+                    #expect(try Data(contentsOf: changed) == Data("later".utf8))
+                    #expect(try Data(contentsOf: f.words) == Data("current".utf8))
+                }
+                return
+            case .untouched:
+                try Data("later".utf8).write(to: live, options: .atomic)
+            case .committed:
+                _ = try fm.replaceItemAt(f.app.appendingPathComponent("Contents"),
+                                         withItemAt: f.app.appendingPathComponent(InPlaceSwap.rotationStagedName),
+                                         backupItemName: InPlaceSwap.rotationBackupName)
+            case .swapped: break
+            }
+            try InputMethodDataBackup.recoverRestore(in: f.app)
+            try InputMethodDataBackup.recoverRestore(in: f.app)
+            #expect(!fm.fileExists(atPath: directory.path))
+            let expected = state == .committed ? "saved" : "current"
+            #expect(try Data(contentsOf: f.words) == Data(expected.utf8))
+            #expect(try Data(contentsOf: live) == Data((state == .untouched ? "later" : expected).utf8))
+            let fresh = InputMethodDataBackup.locations(bundleName: f.method.rawValue, bundleID: f.id)
+            #expect(!fresh.contains { $0.original.path == live.path })
+        }
+    }
+
     @Test func launchRecoversOnlyTheIncompleteDataExchange() async throws {
         for landed in [false, true] {
             try await withSnapshot { f in

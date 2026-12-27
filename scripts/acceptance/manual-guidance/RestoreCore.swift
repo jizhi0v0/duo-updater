@@ -220,13 +220,28 @@ extension InputMethodHandoff.Request {
                     let contents = target.appendingPathComponent("Contents")
                     try fm.copyItem(at: backup.bundlePath.appendingPathComponent("Contents"), to: alias)
                     let (journal, directory) = try plan.publish(over: target)
-                    for entry in journal.entries {
+                    // Earlier builds included this name-only match. Extend the
+                    // published journal without relaxing today's capture rules.
+                    typealias Plan = InputMethodDataBackup.PreparedRestore
+                    let legacy = ProbeOS.preference.deletingLastPathComponent()
+                        .appendingPathComponent("org.example.DoubaoImeSogou.plist")
+                    let parked = directory.appendingPathComponent("Preferences-" + legacy.lastPathComponent)
+                    try Data("new".utf8).write(to: legacy)
+                    try Data("old".utf8).write(to: parked)
+                    guard let saved = try Plan.Identity.read(parked) else { return false }
+                    let extra = Plan.Journal.Entry(target: legacy.path, stored: parked.lastPathComponent,
+                                                   original: try Plan.Identity.read(legacy), replacement: saved)
+                    let published = Plan.Journal(appPath: journal.appPath, bundleID: journal.bundleID,
+                                                 before: journal.before, after: journal.after, entries: journal.entries + [extra])
+                    try JSONEncoder().encode(published).write(to: directory.appendingPathComponent("restore.json"), options: .atomic)
+                    for entry in published.entries {
                         guard renamex_np(directory.appendingPathComponent(entry.stored).path, entry.target,
                                          UInt32(RENAME_SWAP)) == 0 else { throw ProbeOS.Failure() }
                         if scenario == .beforeRotation { break }
                     }
                     if scenario == .beforeRotation {
                         try Data("later".utf8).write(to: ProbeOS.preference, options: .atomic)
+                        try Data("later".utf8).write(to: legacy, options: .atomic)
                     } else if scenario == .duringRotation {
                         // Both siblings survive with no Contents. A damaged
                         // original must keep both copies and the pending data.
@@ -250,6 +265,8 @@ extension InputMethodHandoff.Request {
                           InstallCoordinator.processRefusal(for: result, route: .vendor, processes: { [] }) == nil,
                           try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
                             == (scenario == .afterRotation ? old : current) else { return false }
+                    let expected = scenario == .beforeRotation ? "later" : (scenario == .afterRotation ? "old" : "new")
+                    guard try Data(contentsOf: legacy) == Data(expected.utf8) else { return false }
                     for item in data {
                         if scenario == .afterRotation && pending.contains(item) {
                             guard !fm.fileExists(atPath: item.path) else { return false }

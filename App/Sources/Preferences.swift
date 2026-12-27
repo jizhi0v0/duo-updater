@@ -119,6 +119,7 @@ final class Preferences {
         static let stagedPackages = "StagedPackages"
         static let showRuntimeTags = "ShowRuntimeTags"
         static let showCLIRuntimeTags = "ShowCLIRuntimeTags"
+        static let automaticCLICatalog = "AutomaticCLICatalog"
         static let appSortOrder = "AppSortOrder"
         static let appGrouping = "AppGrouping"
         static let renewAppleDeveloperSession = AppleDeveloperSessionRenewal.enabledKey
@@ -420,6 +421,14 @@ final class Preferences {
     /// `showRuntimeTags`; `duo` prints the runtime regardless.
     var showCLIRuntimeTags: Bool {
         didSet { defaults.set(showCLIRuntimeTags, forKey: Key.showCLIRuntimeTags) }
+    }
+
+    let catalogUpdates: CLICatalogUpdates
+    var automaticCLICatalog: Bool {
+        didSet {
+            defaults.set(automaticCLICatalog, forKey: Key.automaticCLICatalog)
+            catalogUpdates.refreshIfDue(enabled: automaticCLICatalog)
+        }
     }
 
     /// How the apps list orders rows inside a status tier — by name (the long-
@@ -761,8 +770,10 @@ final class Preferences {
         GitHubToken.storedToken(defaults: defaults) ?? ""
     }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, catalogUpdates: CLICatalogUpdates = .shared) {
         self.defaults = defaults
+        self.catalogUpdates = catalogUpdates
+        self.automaticCLICatalog = catalogUpdates.available && defaults.bool(forKey: Key.automaticCLICatalog)
         self.githubToken = Self.loadGitHubToken(defaults: defaults)
         self.githubTokenAccount = defaults.string(forKey: Key.githubTokenAccount) ?? ""
         self.useGitHubCLIToken = defaults.object(forKey: GitHubToken.usesCLIKey) as? Bool ?? true

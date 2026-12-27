@@ -13,6 +13,7 @@ for directory in App CLI DuoUpdaterCore; do
 done
 app="$stage/App"
 python3 "$scenario/capture.py" "$app/LinuxCLI"
+cp "$scenario/Fixtures/rehearsal-v5.json" "$app/LinuxCLI/"
 # Build an unknown executable on the build Mac. Transfer only inert bytes
 # with the signed fixture. No compiler is needed in the guest.
 xcrun clang -arch arm64 -mmacosx-version-min=15 -x c -o "$app/LinuxCLI/local-fixture.bin" - <<'C'
@@ -41,12 +42,29 @@ else
 fi
 test "$(shasum -a 256 "$archive" | awk '{print $1}')" = c59dae590fd1244af5f02d3bfaf86a83f9d738e1f3dfb8d0bfab7ff15fb8ce20
 python3 "$scenario/isolate.py" "$app/Sources"
+python3 - "$app/Sources/Settings/GeneralSettingsPage.swift" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+probe = "await GitHubToken.resolve(explicit: explicit) != nil"
+if s.count(probe) != 1:
+    raise SystemExit("Expected one token availability probe")
+p.write_text(s.replace(probe, "explicit != nil"))
+PY
 sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER: com.duoupdater.app$/PRODUCT_BUNDLE_IDENTIFIER: local.duoupdater.acceptance.cli-observations/' "$app/project.yml"
 cp "$scenario/Samples.swift" "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/ObservationSamples.swift"
 core="$stage/DuoUpdaterCore/Sources/DuoUpdaterCore"
-cp "$scenario/LinuxTrace.swift" "$core/LinuxTrace.swift"
+cp "$scenario/LinuxTrace.swift" "$scenario/CatalogSamples.swift" "$core/"
 cp "$scenario/HistorySamples.swift" "$scenario/HistoryReplay.swift" "$scenario/AssociationSamples.swift" "$core/"
 cp "$scenario/AssociationReplay.swift" "$core/"
+cat >> "$core/CLIIdentity/CLICatalogDistribution.swift" <<'SWIFT'
+
+extension CLICatalogUpdates {
+    // Observe only work already scheduled by the application refresh.
+    public func settleCatalogTransfer() async { await inFlight?.value }
+}
+SWIFT
 python3 - "$core/RemoteLinux/RemoteLinuxClient.swift" <<'PY'
 from pathlib import Path
 import sys
@@ -67,9 +85,22 @@ p = Path(sys.argv[1])
 s = p.read_text()
 start = s.index("  DuoUpdater:\n")
 deps = s.index("    dependencies:\n", start) + len("    dependencies:\n")
-p.write_text(s[:deps] + "      - package: duo\n        product: DuoKit\n" + s[deps:])
+s = s[:deps] + ("      - package: duo\n        product: DuoKit\n"
+                "      - target: duo-cli\n        embed: false\n") + s[deps:]
+# Run the signed command's actual help in both environments. Copy it
+# alongside the helper before the isolated app receives its final seal.
+embed = '          cp "$BUILT_PRODUCTS_DIR/DuoUpdaterHelper" "$APP/Contents/MacOS/DuoUpdaterHelper"'
+if s.count(embed) != 1:
+    raise SystemExit("Expected the helper embedding step")
+p.write_text(s.replace(embed, embed + '\n          cp "$BUILT_PRODUCTS_DIR/duo-cli" "$APP/Contents/MacOS/duo-cli"'))
 PY
 cat "$scenario/Driver.swift" >> "$app/Sources/RemoteLinuxWorkbench.swift"
+cat >> "$app/Sources/Settings/CLIHistoryView.swift" <<'SWIFT'
+
+extension CLIHistoryView {
+    static func observationRow(_ item: CLIHistory.Item) -> some View { CLIHistoryRow(item: item) }
+}
+SWIFT
 cat >> "$app/Sources/Settings/RemoteHostsSettingsPage.swift" <<'SWIFT'
 
 extension RemoteHostsSettingsPage {

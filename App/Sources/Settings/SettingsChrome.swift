@@ -46,7 +46,7 @@ enum SettingsAnchor: Hashable, Sendable {
     case backups
 
     // General
-    case launchAtLogin, checkFrequency, animateMenuBarIcon, hideDockIcon, appRuntimeTags, cliRuntimeTags
+    case launchAtLogin, checkFrequency, animateMenuBarIcon, hideDockIcon, appRuntimeTags, cliRuntimeTags, cliCatalog
     case automaticUpdates, autoRelaunch, concurrency, appStoreUpdates, selfUpdatingApps, setappBackgroundUpdates, brewFallback, digestOnlyInstalls
     // Notifications
     case notifyApps, notifyCLITools, notifyHomebrew
@@ -76,7 +76,7 @@ enum SettingsAnchor: Hashable, Sendable {
     var section: SettingsSection {
         switch self {
         case .testFlightDetection, .launchAtLogin, .checkFrequency, .animateMenuBarIcon, .hideDockIcon,
-             .appRuntimeTags, .cliRuntimeTags, .autoRelaunch, .concurrency,
+             .appRuntimeTags, .cliRuntimeTags, .cliCatalog, .autoRelaunch, .concurrency,
              .appStoreUpdates, .selfUpdatingApps, .setappBackgroundUpdates, .brewFallback, .digestOnlyInstalls: .general
         case .automaticUpdates: .automaticUpdates
         case .notifyApps, .notifyCLITools, .notifyHomebrew: .notifications

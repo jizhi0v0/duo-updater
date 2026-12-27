@@ -182,7 +182,8 @@ public enum CLIIdentityProbe {
             try fm.linkItem(at: renamed, to: hard)
             try fm.copyItem(at: URL(fileURLWithPath: "/bin/echo"), to: fx)
             let before = [renamed, copy, hard, fx].map { LocalCLIFile($0.path) }
-            let rows = await probe.scan()
+            let scan = await probe.checkedScan(userPaths: [])
+            let rows = scan.installs
             try verify(rows.map(\.path) == [copy.path, renamed.path] && rows[0].quarantined && !rows[1].quarantined)
             try verify(rows.allSatisfy { $0.identification == .signature(.fx, version: nil) })
             try verify(before[0]?.object == original.object && before[1]?.object != original.object)
@@ -191,7 +192,7 @@ public enum CLIIdentityProbe {
             print("CASE rename-copy-hard-link")
 
             let passive = FxCheck(latest: { _ in fatalError("Release query for passive discovery") })
-            let report = await FxProvider.report(installs: rows, settings: FxSettings(), processes: [], check: passive)
+            let report = await FxProvider.report(scan: scan, settings: FxSettings(), processes: [], check: passive)
             try verify(report.sightings.count == 2 && report.statuses.count == 2)
             for verdict in report.statuses {
                 guard verdict.withheld == .unsupportedInstaller, case .fx(let item) = verdict.detail,

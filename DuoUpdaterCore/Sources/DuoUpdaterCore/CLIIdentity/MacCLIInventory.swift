@@ -1,6 +1,33 @@
 import CryptoKit
 import Darwin
 import Foundation
+import MachO
+
+/// The catalog is deliberately separate from path-based discovery. Only
+/// matching lengths and Mach-O architectures warrant a full untracked read.
+struct MacReleaseIndex {
+    let store: FingerprintStore
+    let candidates: [Int64: Set<String>]
+
+    init(_ view: CLICatalogView, excluding product: CLIProduct? = nil) {
+        let entries = view.records.filter { $0.platform == .macOS && $0.product != product }
+        store = FingerprintStore(entries)
+        candidates = Dictionary(grouping: entries, by: { Int64($0.size) }).mapValues { Set($0.map(\.architecture)) }
+    }
+
+    func architecture(_ fd: Int32) throws -> String? {
+        var header = mach_header_64()
+        guard pread(fd, &header, 8, 0) == 8 else { throw MacCLIInventory.Failure.unavailable }
+        switch header.magic {
+        case MH_MAGIC_64:
+            if header.cputype == CPU_TYPE_ARM64 { return "arm64" }
+            if header.cputype == CPU_TYPE_X86_64 { return "x86_64" }
+            return nil
+        case FAT_CIGAM, FAT_CIGAM_64, FAT_MAGIC, FAT_MAGIC_64: return "universal"
+        default: return nil
+        }
+    }
+}
 
 /// Use the directory grant only for direct children. A provider's conventional
 /// path and the user's explicit paths grant no access to their siblings.
@@ -57,10 +84,21 @@ struct MacCLIInventory: Equatable, Sendable {
             return CLIIdentityToken.digest("mac-object\0\(salt)\0\(volume)\0\(object.inode)\0\(object.birthSeconds)\0\(object.birthNanos)")
         }
 
-        /// Never read content for every executable. Only identified, tracked
-        /// or deliberately selected files enter this path.
-        func content(salt: String, remaining: inout Int64) throws -> String {
-            guard executable, stamp.size > 0, stamp.size <= remaining else { throw Failure.limit }
+        /// Only the scoped token and a verified public release can escape
+        /// this read. The plain digest for an unknown file is never saved.
+        struct Content {
+            let token: String
+            let artifact: CLIArtifact?
+        }
+
+        func content(salt: String, remaining: inout Int64, targeted: Bool = true,
+                     index: MacReleaseIndex = MacReleaseIndex(.bundled)) throws -> Content? {
+            guard executable, stamp.size > 0 else { throw Failure.unavailable }
+            return try Self.read(path, stamp: stamp, salt: salt, remaining: &remaining, targeted: targeted, index: index)
+        }
+
+        static func read(_ path: String, stamp: LocalCLIFile, salt: String, remaining: inout Int64,
+                         targeted: Bool, index: MacReleaseIndex) throws -> Content? {
             let fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
             guard fd >= 0 else { throw Failure.unavailable }
             let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
@@ -71,17 +109,30 @@ struct MacCLIInventory: Equatable, Sendable {
                     && LocalCLIFile(metadata: info) == stamp && LocalCLIFile(path) == stamp
             }
             guard stable() else { throw Failure.unstable }
+            var arch: String?
+            if let candidates = index.candidates[stamp.size], let cpu = try index.architecture(fd), candidates.contains(cpu) {
+                arch = cpu
+            }
+            guard targeted || arch != nil else { return nil }
+            guard stamp.size <= remaining else { throw Failure.limit }
             remaining -= stamp.size
             var hash = SHA256()
+            var release = arch == nil ? nil : SHA256()
             hash.update(data: Data("mac-content\0\(salt)\0".utf8))
             var left = stamp.size
             while left > 0 {
                 guard let data = try handle.read(upToCount: Int(min(left, 1 << 20))), !data.isEmpty else { throw Failure.unstable }
                 hash.update(data: data)
+                release?.update(data: data)
                 left -= Int64(data.count)
             }
             guard stable() else { throw Failure.unstable }
-            return hash.finalize().map { String(format: "%02x", $0) }.joined()
+            var artifact: CLIArtifact?
+            if let arch, let release {
+                let digest = release.finalize().map { String(format: "%02x", $0) }.joined()
+                artifact = index.store.match(sha256: digest, platform: .macOS, architecture: arch, size: Int(stamp.size))
+            }
+            return Content(token: hash.finalize().map { String(format: "%02x", $0) }.joined(), artifact: artifact)
         }
     }
 
@@ -169,7 +220,9 @@ struct MacCLIInventory: Equatable, Sendable {
         return nil
     }
 
-    func observations(installs: [FxInstall], context: CLIHistoryContext) -> CLIObservationBatch {
+    func observations(installs: [FxInstall], context: CLIHistoryContext,
+                      catalog: CLICatalogView = .bundled, selectedOnly: Bool = false) -> CLIObservationBatch {
+        let index = MacReleaseIndex(catalog)
         let request = context.request
         let salt = request.scopeSalt
         let anchors = roots.keys.sorted().map { path in
@@ -182,9 +235,11 @@ struct MacCLIInventory: Equatable, Sendable {
         let entries = Set(request.entries)
         let challenges = Dictionary(uniqueKeysWithValues: (request.bindings?.objects ?? []).map { ($0.token, $0.salt) })
         var matches: [LocalCLIFile.Object: CLIIdentification] = [:]
+        var unavailable = Set<LocalCLIFile.Object>()
         for item in installs {
-            guard let identity = item.identification, let path = item.executable,
-                  let file = resolve(path), file.executable else { continue }
+            guard let path = item.executable, let file = resolve(path), file.executable else { continue }
+            if item.problem == .identityUnavailable { unavailable.insert(file.stamp.object) }
+            guard let identity = item.identification else { continue }
             if matches[file.stamp.object]?.version == nil { matches[file.stamp.object] = identity }
         }
         var remaining: Int64 = 2 << 30
@@ -192,6 +247,7 @@ struct MacCLIInventory: Equatable, Sendable {
         // sorts first. A hard link is a separate entry for the same instance.
         var launchers: [(String, String)] = []
         var outsideFolders = Set<String>()
+        var skipped = Set<String>()
         for path in nodes.keys.sorted() {
             let entry = CLIIdentityToken.digest("mac-entry\0\(salt)\0\(path)")
             guard let file = resolve(path) else {
@@ -199,6 +255,11 @@ struct MacCLIInventory: Equatable, Sendable {
                 continue
             }
             let object = file.token(salt)
+            if unavailable.contains(file.stamp.object) {
+                batch.complete = false
+                batch.entities[object] = .init(entries: [:], unavailable: true)
+                continue
+            }
             // A conventional provider path can identify a signed product.
             // It cannot prove a manual choice. A hard link inside a granted
             // folder can still prove the same object, in either sort order.
@@ -210,14 +271,26 @@ struct MacCLIInventory: Equatable, Sendable {
                 launchers.append((entry, object))
                 continue
             }
-            let identity = matches[file.stamp.object]
-            guard identity != nil || tracked.contains(object) else { continue }
+            let native = matches[file.stamp.object]
+            let targeted = native != nil || tracked.contains(object)
+            guard targeted || (!selectedOnly && file.executable && index.candidates[file.stamp.size] != nil),
+                  !skipped.contains(object) else { continue }
             if batch.entities[object] != nil {
                 batch.entities[object]?.entries[entry] = .hardLink
                 continue
             }
-            let proof = try? file.content(salt: salt, remaining: &remaining)
-            if proof == nil { batch.complete = false }
+            var contents: File.Content?
+            do {
+                contents = try file.content(salt: salt, remaining: &remaining, targeted: targeted, index: index)
+            } catch {
+                batch.complete = false
+            }
+            guard targeted || contents?.artifact != nil else {
+                skipped.insert(object)
+                continue
+            }
+            let proof = contents?.token
+            let identity = CLIIdentification.resolve(artifact: contents?.artifact, native: native)
             let binding = proof.flatMap { content in
                 challenges[object].map { CLIIdentityToken.digest("mac-bound-v1\0\($0)\0\(content)") }
             }
@@ -234,5 +307,87 @@ struct MacCLIInventory: Equatable, Sendable {
             batch.checkedEntries = entries
         }
         return batch
+    }
+}
+
+/// Keep the catalog decision with the copies it governs across async reads.
+/// A catalog can block an action, never authorize one. Nothing here is saved.
+struct FxScan: Sendable {
+    var installs: [FxInstall]
+    let view: CLICatalogView?
+    private let catalog: CLICatalogCache
+    private var files: [String: LocalCLIFile] = [:]
+
+    init(_ found: [FxInstall], catalog: CLICatalogCache, limit: Int64 = 2 << 30,
+         rechecking priorFiles: [String: LocalCLIFile]? = nil) {
+        self.catalog = catalog
+        guard found.contains(where: { $0.signature == .vercel }) else {
+            installs = found
+            view = nil
+            return
+        }
+        guard let current = try? catalog.current() else {
+            installs = found.map { $0.checkingIdentity(.identityUnavailable) }
+            view = nil
+            return
+        }
+        let index = MacReleaseIndex(current, excluding: .fx)
+        var remaining = limit
+        var observed: [String: LocalCLIFile] = [:]
+        var checked: [LocalCLIFile.Object: (stamp: LocalCLIFile, problem: FxInstall.Problem?)] = [:]
+        func problem(_ install: FxInstall) -> FxInstall.Problem? {
+            guard install.signature == .vercel else { return nil }
+            guard let path = install.executable, let stamp = LocalCLIFile(path) else {
+                return priorFiles == nil && index.candidates.isEmpty ? nil : .identityUnavailable
+            }
+            if let priorFiles {
+                // Never apply the old seal or quarantine result to a new object
+                // or to an entry that was redirected during an async read.
+                guard priorFiles[path] == stamp,
+                      URL(fileURLWithPath: install.path, isDirectory: false).resolvingSymlinksInPath().path == path
+                else { return .identityUnavailable }
+            }
+            observed[path] = stamp
+            guard index.candidates[stamp.size] != nil else { return nil }
+            if let prior = checked[stamp.object], prior.stamp == stamp { return prior.problem }
+            let result: FxInstall.Problem?
+            do {
+                let file = try MacCLIInventory.File.read(path, stamp: stamp, salt: current.latest?.manifest.digest ?? "",
+                    remaining: &remaining, targeted: false, index: index)
+                result = file?.artifact == nil ? nil : .identityConflict
+            } catch {
+                result = .identityUnavailable
+            }
+            checked[stamp.object] = (stamp, result)
+            return result
+        }
+        let copies = found.map { $0.checkingIdentity(problem($0)) }
+        // A large batch can outlive the catalog it was hashed against.
+        guard (try? catalog.isCurrent(current)) == true else {
+            installs = found.map { $0.checkingIdentity(.identityUnavailable) }
+            view = nil
+            return
+        }
+        installs = copies
+        files = observed
+        view = current
+    }
+
+    func revalidated() async -> Self {
+        guard let view else { return self }
+        return await offCooperativePool {
+            if (try? catalog.isCurrent(view)) == true { return self }
+            return Self(installs, catalog: catalog, rechecking: files)
+        }
+    }
+}
+
+private extension FxInstall {
+    func checkingIdentity(_ issue: Problem?) -> Self {
+        guard signature == .vercel, issue != problem else { return self }
+        // Removing a veto requires fresh discovery. A mid-scan catalog
+        // change alone cannot authorize a version read on a blocked copy.
+        return Self(path: path, origin: origin, executable: executable, version: nil,
+                    signature: signature, problem: issue ?? .identityUnavailable, quarantined: quarantined)
     }
 }

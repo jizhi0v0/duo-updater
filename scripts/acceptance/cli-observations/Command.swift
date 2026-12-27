@@ -32,30 +32,48 @@ public enum ObservationCommand {
               !json.contains(rows[0].suffix(64)), !json.contains("private-"), !json.contains("scopeSalt")
         else { throw RemoteLinuxError.invalidResponse }
         print("CASE cli-private-output")
+
+        let message = try await output(manifest, .futureLedger)
+        guard message == "duo: The local fingerprint catalog is unavailable or changed during the query. Retry the query.\n"
+        else { throw RemoteLinuxError.invalidResponse }
+        print("CASE cli-catalog-failure-guidance")
+
+        guard let command = Bundle.main.executableURL?.deletingLastPathComponent().appending(path: "duo-cli")
+        else { throw RemoteLinuxError.invalidResponse }
+        let result = try await ChildProcess.run(command.path, ["--help"],
+            deadline: .init(terminateAfter: .seconds(10), killAfter: .seconds(12)), onCancel: .terminateChild)
+        let help = String(decoding: result.standardOutput, as: UTF8.self)
+        guard result.succeeded, help.contains("against the verified local catalog. A newer signed catalog takes precedence."),
+              help.contains("For the bundled fallback, --manifest looks beside the manifest"),
+              help.contains("--existing looks in DuoUpdater.app in /Applications or ~/Applications.")
+        else { throw RemoteLinuxError.invalidResponse }
+        print("CASE cli-catalog-selection-help")
     }
 
     /// The exported probe is single-purpose. Capture the command's real
-    /// stdout serially, restoring the case-report stream before any assertion.
+    /// output serially, restoring the case-report stream before any assertion.
     private static func output(_ manifest: LinuxCLIManifest, _ scenario: LinuxTrace.Scenario,
                                json: Bool = false) async throws -> String {
         let invalid = RemoteLinuxError.invalidResponse
         guard let file = tmpfile() else { throw invalid }
         defer { fclose(file) }
-        let saved = dup(STDOUT_FILENO)
+        let existing = scenario == .futureLedger
+        let stream = existing ? STDERR_FILENO : STDOUT_FILENO
+        let saved = dup(stream)
         guard saved >= 0 else { throw invalid }
         defer { close(saved) }
-        guard fflush(nil) == 0, dup2(fileno(file), STDOUT_FILENO) >= 0 else { throw invalid }
+        guard fflush(nil) == 0, dup2(fileno(file), stream) >= 0 else { throw invalid }
         let status: Int32
         do {
-            defer { fflush(nil); dup2(saved, STDOUT_FILENO) }
+            defer { fflush(nil); dup2(saved, stream) }
             status = try await LinuxTrace.withCommand(manifest, scenario: scenario) { client, url in
-                await RemoteLinuxCommand.run(.list, client: client, existing: nil, manifest: url,
-                                             source: "fingerprints", json: json)
+                await RemoteLinuxCommand.run(.list, client: client, existing: existing ? "/fixture/duo" : nil,
+                                             manifest: existing ? nil : url, source: "fingerprints", json: json)
             }
         }
         let handle = FileHandle(fileDescriptor: fileno(file), closeOnDealloc: false)
         try handle.seek(toOffset: 0)
-        guard status == 0, let data = try handle.readToEnd(), let text = String(data: data, encoding: .utf8)
+        guard status == (existing ? 1 : 0), let data = try handle.readToEnd(), let text = String(data: data, encoding: .utf8)
         else { throw invalid }
         return text
     }

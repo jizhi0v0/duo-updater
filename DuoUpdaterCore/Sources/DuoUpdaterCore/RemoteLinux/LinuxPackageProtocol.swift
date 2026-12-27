@@ -37,12 +37,20 @@ public struct LinuxReleaseFingerprint: Codable, Equatable, Sendable {
     let installedVersion: String
     let installation: String
 
-    func validate() throws {
+    /// Compile once per index. The same field limits apply to the signed
+    /// catalog, its Linux projection, and individual schema 3 responses.
+    struct Format {
+        let name = /[A-Za-z0-9][A-Za-z0-9 .+_-]{0,63}/
+        let version = /[0-9][A-Za-z0-9.\-]{0,63}/
+        let publisher = /[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,99})?/
+    }
+
+    func validate(using format: Format = .init()) throws {
         guard installation == "unknown", ["x86_64", "aarch64"].contains(architecture),
               LinuxCLIManifest.isSHA256(sha256), (64...512 * 1024 * 1024).contains(size),
-              name.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9 .+_-]{0,63}/) != nil,
-              installedVersion.wholeMatch(of: /[0-9][A-Za-z0-9.\-]{0,63}/) != nil,
-              publisher.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,99})?/) != nil
+              name.wholeMatch(of: format.name) != nil,
+              installedVersion.wholeMatch(of: format.version) != nil,
+              publisher.wholeMatch(of: format.publisher) != nil
         else { throw RemoteLinuxError.invalidResponse }
     }
 }

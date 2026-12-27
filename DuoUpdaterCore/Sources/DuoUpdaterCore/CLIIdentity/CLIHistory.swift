@@ -16,6 +16,7 @@ public enum CLIHistoryTarget: Sendable, Hashable {
 public struct CLIHistory: Sendable {
     public enum Scan: String, Codable, Sendable { case complete, partial, failed, legacy }
     public enum Life: String, Codable, Sendable { case observed, missing, archived, ended }
+    public enum EvidenceIssue: Sendable { case conflict, untrusted }
     public enum Change: String, Codable, Sendable {
         case renamed, links, content, unavailable, replaced, otherProduct, rediscovered
     }
@@ -33,6 +34,7 @@ public struct CLIHistory: Sendable {
         public let hardLinks: Int
         public let launchers: Int
         public let confirmed: Bool
+        public let issue: EvidenceIssue?
         public let association: CLIProduct?
         public let associationID: UUID?
         public let associationPaused: Bool
@@ -127,6 +129,9 @@ struct CLIHistoryGeneration: Codable {
         var identity: CLIIdentification?
         var previous: CLIProduct?
         var content: String?
+        // The release stopped matching without evidence of a file edit.
+        // Older documents omit this flag. Never retain a confirmed version.
+        var unverifiedFingerprint: Bool?
         var change: CLIHistory.Change?
         var lastSeen: Date
         var scanID: String
@@ -158,19 +163,27 @@ struct CLIHistoryGeneration: Codable {
             unresolvedEntries = remaining.isEmpty ? nil : remaining
         }
 
-        func item(from observation: String?) -> CLIHistory.Item {
+        func item(from observation: String?, revoked: Set<String>?) -> CLIHistory.Item {
             let entries = partialEntries ?? self.entries
             let life: CLIHistory.Life = if archivedAt != nil { .archived }
                 else if endedAt != nil { .ended }
                 else if missingSince != nil { .missing }
                 else { .observed }
-            return .init(id: id, product: identity?.product ?? previous, version: identity?.version,
+            let issue: CLIHistory.EvidenceIssue?
+            switch identity {
+            case .exact(let artifact) where revoked?.contains(artifact.sha256) != false: issue = .untrusted
+            case nil where unverifiedFingerprint == true: issue = .untrusted
+            case .conflict: issue = .conflict
+            default: issue = nil
+            }
+            return .init(id: id, product: identity?.product ?? previous, version: issue == nil ? identity?.version : nil,
                          change: change, life: life, lastSeen: lastSeen, missingSince: missingSince,
                          archivedAt: archivedAt, entries: entries.count,
                          hardLinks: entries.values.filter { $0 == .hardLink }.count,
                          launchers: entries.values.filter { $0 == .symlink }.count,
                          confirmed: life == .observed && scanID == observation && identity?.product != nil
-                            && change != .unavailable && intent == nil,
+                            && change != .unavailable && intent == nil && issue == nil,
+                         issue: issue,
                          association: intent?.product, associationID: intent?.id, associationPaused: intent?.paused == true)
         }
     }
@@ -230,7 +243,7 @@ struct CLIHistoryGeneration: Codable {
     }
 
     mutating func apply(_ batch: CLIObservationBatch, request: LinuxObservationRequest,
-                        at now: Date) -> [String: UUID] {
+                        at now: Date, revoked: Set<String>? = []) -> [String: UUID] {
         let reliable = batch.complete && (root == nil || root == batch.root)
         if root == nil { root = batch.root }
         if reliable { lastSuccess = now }
@@ -290,19 +303,38 @@ struct CLIHistoryGeneration: Codable {
                 }
             }
             if var current = old {
+                // Mac observations include a scoped content token. Linux has
+                // no such token for automatic matches, but a withdrawn digest
+                // also makes an unchanged file stop matching there.
+                let sameContent = current.content == observation.content
+                // A catalog can contradict or cease to contradict a signature
+                // without changing a single byte of the observed Mac file.
+                let conflictOnly = current.content != nil && sameContent
+                    && (current.identity == .conflict || observation.identity == .conflict)
+                let lostFingerprint: Bool
+                if observation.identity != nil || !sameContent {
+                    lostFingerprint = false
+                } else if case .exact(let artifact) = current.identity {
+                    lostFingerprint = current.content != nil || revoked?.contains(artifact.sha256) != false
+                } else {
+                    lostFingerprint = current.unverifiedFingerprint == true
+                }
+                let restored = current.unverifiedFingerprint == true && current.content != nil && sameContent
+                    && product == current.previous && product != nil
                 if observation.unavailable {
                     current.change = .unavailable
                 } else if let change {
                     current.change = change
-                } else if current.content != observation.content || current.identity?.product != observation.identity?.product
-                            || (current.content == nil && current.identity != observation.identity) {
+                } else if !conflictOnly && !lostFingerprint && !restored && (!sameContent || current.identity?.product != product
+                            || (current.content == nil && current.identity != observation.identity)) {
                     current.change = .content
                 } else if current.entries != observation.entries && reliable {
                     current.change = current.entries.count == 1 && observation.entries.count == 1 ? .renamed : .links
-                } else if current.change == .unavailable {
+                } else if current.change == .unavailable || (lostFingerprint && current.change == .content) {
                     current.change = nil
                 }
                 if !observation.unavailable {
+                    current.unverifiedFingerprint = lostFingerprint ? true : nil
                     current.content = observation.content
                     current.lastSeen = now
                     current.scanID = request.scanID
@@ -314,7 +346,7 @@ struct CLIHistoryGeneration: Codable {
                 }
                 active[token] = current
                 ids[token] = current.id
-            } else if let product, !observation.unavailable {
+            } else if !observation.unavailable && (product != nil || observation.identity == .conflict) {
                 let record = Instance(entries: observation.entries, identity: observation.identity,
                                       previous: product, content: observation.content, change: change,
                                       lastSeen: now, scanID: request.scanID)

@@ -953,6 +953,7 @@ func checkRows(_ language: Language, store: Bool) {
                     }
                 }
                 await check("qianwen-cli-repair") {
+                    try await restore(.qianwenSigner)
                     try await restore(.qianwenRepair)
                     try await restore(.qianwenAbsent)
                 }

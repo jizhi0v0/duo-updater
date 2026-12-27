@@ -35,6 +35,7 @@ extension InputMethodHandoff {
         let interrupted: Bool
         let originalContents: InputMethodDataBackup.PreparedRestore.Identity?
         let originalInfo: Data?
+        let originalTeam: String?
 
         // A damaged installation may have lost its signature or plist.
         // An identifiable copy still has to be the expected stable release.
@@ -43,6 +44,14 @@ extension InputMethodHandoff {
             guard team == nil || team == method.team else { return false }
             return live.isEmpty || (live["CFBundleIdentifier"] as? String == id
                 && live["CFBundleExecutable"] as? String == method.rawValue && method.validRelease(live))
+        }
+
+        // Contents and Info.plist can stay in place while another repair
+        // replaces the executable. Even a newly identifiable vendor build
+        // needs a fresh restore so its own signature can bind the backup.
+        static func repairStillMatches(_ live: [String: Any], method: Method, id: String,
+                                       originalTeam: String?, team: String?) -> Bool {
+            originalTeam == team && permitsRepair(live, method: method, id: id, team: team)
         }
 
         init?(staged: URL, target: URL, request: Request?) throws {
@@ -73,6 +82,7 @@ extension InputMethodHandoff {
             }
             originalContents = try InputMethodDataBackup.PreparedRestore.Identity.read(target.appendingPathComponent("Contents"))
             self.originalInfo = originalInfo
+            originalTeam = team
             self.app = installed
             self.target = target
             self.method = method
@@ -90,6 +100,11 @@ extension InputMethodHandoff {
                       try InputMethodDataBackup.PreparedRestore.Identity.read(app.path.appendingPathComponent("Contents")) == originalContents,
                       (try? Data(contentsOf: app.path.appendingPathComponent("Contents/Info.plist"))) == originalInfo else {
                     throw BackupStore.BackupError.backupChanged(app.name)
+                }
+                if method == .qianwen,
+                   !Self.repairStillMatches(SignatureVerifier.infoPlist(of: app.path), method: method, id: bundleID,
+                                            originalTeam: originalTeam, team: try? SignatureVerifier.teamIdentifier(at: app.path)) {
+                    throw InPlaceSwap.SwapError.invalidTarget("The installed input method could not be verified. Check for updates again.")
                 }
                 if let error = processRefusal(for: app, processes: processes, beforeExchange: true) { throw error }
             } else if let error = refusal(for: app, processes: processes, beforeExchange: true) {

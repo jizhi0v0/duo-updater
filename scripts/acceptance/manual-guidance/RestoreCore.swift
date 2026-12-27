@@ -16,7 +16,7 @@ extension InputMethodHandoff {
     }
 
     public enum RestoreCase: Sendable {
-        case qianwen, qianwenRepair, qianwenAbsent, qianwenWriter, qianwenSecondCopy, qianwenUnlinkedCopy, qianwenVendorStage, qianwenUserTarget, qianwenOutside
+        case qianwen, qianwenRepair, qianwenSigner, qianwenAbsent, qianwenWriter, qianwenSecondCopy, qianwenUnlinkedCopy, qianwenVendorStage, qianwenUserTarget, qianwenOutside
         case absent, unreadable, beforeRotation, duringRotation, afterRotation, latePreference, redirected
         case ambiguous, damagedAfterQuit, damagedAfterSwap, redirectedBeforeQuit, updatedBeforeRescan
         case running, stopped, cli, permission, settings, updater, relaunched, cancellation, missing, lateWriter, weType
@@ -58,6 +58,54 @@ extension InputMethodHandoff.Request {
         return try Data(contentsOf: words) == Data("old".utf8)
     }
 
+    // A repair can replace only the executable. Put the genuine signed
+    // fixture back at each exchange boundary without changing the plist or
+    // Contents identity. No fixture executable is launched.
+    private static func rejectsArrivingSigner(key: String, target: URL, current: String,
+                                               live: [URL], archived: URL) async throws -> Bool {
+        let fm = FileManager.default
+        let contents = target.appendingPathComponent("Contents")
+        let plist = contents.appendingPathComponent("Info.plist")
+        let executable = contents.appendingPathComponent("MacOS/QianwenIME")
+        let parked = ProbeOS.root.appendingPathComponent("ParkedExecutable")
+        let staged = target.appendingPathComponent(InPlaceSwap.rotationStagedName)
+        let bytes = try Data(contentsOf: plist)
+        guard let identity = try InputMethodDataBackup.PreparedRestore.Identity.read(contents),
+              let team = try SignatureVerifier.teamIdentifier(at: target), team != ProbeOS.product.team
+        else { return false }
+        for afterData in [false, true] {
+            try fm.moveItem(at: executable, to: parked)
+            guard (try? SignatureVerifier.teamIdentifier(at: target)) == nil else { return false }
+            let inserted = Mutex(false)
+            do {
+                _ = try await InPlaceSwap.$preExchangeCheck.withValue({
+                    let fm = FileManager.default
+                    guard fm.fileExists(atPath: staged.path) else { return }
+                    let words = try Data(contentsOf: ProbeOS.words)
+                    if afterData && words == Data("new".utf8) { return }
+                    let expected = Data((afterData ? "old" : "new").utf8)
+                    guard words == expected, try Data(contentsOf: ProbeOS.preference) == expected
+                    else { throw ProbeOS.Failure() }
+                    try fm.moveItem(at: parked, to: executable)
+                    guard try SignatureVerifier.teamIdentifier(at: target) == team else { throw ProbeOS.Failure() }
+                    inserted.withLock { $0 = true }
+                }) {
+                    try await BackupStore.restoreReportingUserData(forKey: key, over: target)
+                }
+                return false
+            } catch InPlaceSwap.SwapError.invalidTarget(let reason) {
+                guard reason.contains("installed input method"), inserted.withLock({ $0 }),
+                      try InputMethodDataBackup.PreparedRestore.Identity.read(contents) == identity,
+                      try Data(contentsOf: plist) == bytes, !fm.fileExists(atPath: staged.path),
+                      try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target) == current,
+                      try live.allSatisfy({ try Data(contentsOf: $0) == Data("new".utf8) }),
+                      try Data(contentsOf: archived.appendingPathComponent("Qime/quick_phrases.json")) == Data("old".utf8),
+                      ProbeOS.state.withLock({ $0.whileStaged && $0.events.isEmpty }) else { return false }
+            }
+        }
+        return true
+    }
+
     public static func checkRestore(
         _ scenario: InputMethodHandoff.RestoreCase,
         prepare: @MainActor (UpdateResult) -> InputMethodHandoff.Request?,
@@ -65,7 +113,7 @@ extension InputMethodHandoff.Request {
     ) async throws -> Bool {
         let product: ProbeOS.Product = switch scenario {
         case .weType: .weType
-        case .qianwen, .qianwenRepair, .qianwenAbsent, .qianwenWriter, .qianwenSecondCopy, .qianwenUnlinkedCopy, .qianwenVendorStage, .qianwenUserTarget, .qianwenOutside: .qianwen
+        case .qianwen, .qianwenRepair, .qianwenSigner, .qianwenAbsent, .qianwenWriter, .qianwenSecondCopy, .qianwenUnlinkedCopy, .qianwenVendorStage, .qianwenUserTarget, .qianwenOutside: .qianwen
         default: .doubao
         }
         let running = product != .qianwen && ![.stopped, .absent, .unreadable, .beforeRotation, .duringRotation,
@@ -136,6 +184,10 @@ extension InputMethodHandoff.Request {
                     try fm.copyItem(at: target, to: ProbeOS.otherCopy)
                 }
                 for item in data { try Data("new".utf8).write(to: item) }
+                if scenario == .qianwenSigner {
+                    return try await rejectsArrivingSigner(key: key, target: target, current: current,
+                                                           live: data, archived: archived)
+                }
                 let app = InstalledApp(name: product.executable, bundleID: product.bundleID,
                                        shortVersion: product.marketing,
                                        buildVersion: product.newBuild, path: path, isMASApp: false, sparkleFeedURL: nil)

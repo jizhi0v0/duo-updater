@@ -110,6 +110,28 @@ extension QianwenIMETests {
         }
     }
 
+    @Test func interruptedRepairRequiresAnUnchangedSignerAtEveryExchange() {
+        let vendor = InputMethodHandoff.Method.qianwen.team
+        let stable = ["CFBundleIdentifier": id, "CFBundleExecutable": "QianwenIME",
+                      "CFBundleShortVersionString": "1.3.10", "CFBundleVersion": "1.3.10.76",
+                      "QianwenSubVersion": "release", "QianwenUpdateChannel": "stable"]
+        func matches(_ original: String?, _ current: String?, info: [String: String] = [:]) -> Bool {
+            InputMethodHandoff.Restore.repairStillMatches(info, method: .qianwen, id: id,
+                                                         originalTeam: original, team: current)
+        }
+        #expect(matches(nil, nil, info: stable))
+        #expect(!matches(nil, "OTHER", info: stable))
+        #expect(!matches(nil, vendor, info: stable))
+        #expect(matches(nil, nil))
+        #expect(matches(vendor, vendor))
+        #expect(!matches(vendor, nil))
+        #expect(!matches(vendor, "OTHER"))
+        #expect(!matches("OTHER", "OTHER"))
+        var beta = stable
+        beta["QianwenUpdateChannel"] = "beta"
+        #expect(!matches(nil, nil, info: beta))
+    }
+
     @Test func otherCopiesCanWriteTheSameDictionary() throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -12,6 +12,58 @@ public enum CompositorCoreProbe {
         }
     }
 
+    public static func checkCape(_ session: URLSession) async throws {
+        let app = URL.applicationSupportDirectory.appending(path: "Cape.app")
+        let binary = app.appending(path: "Contents/MacOS/cape")
+        try FileManager.default.createDirectory(at: binary.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let copy = InstalledApp(name: "Cape", bundleID: "so.cape.app", shortVersion: "0.3.11",
+                                buildVersion: "0.3.11", path: app, isMASApp: false, sparkleFeedURL: nil)
+        let vendor = VendorProbeSource(session: session, hostOSVersion: "26.0")
+        let arm = Data([0xcf, 0xfa, 0xed, 0xfe, 12, 0, 0, 1, 0, 0, 0, 0])
+        let intel = Data([0xcf, 0xfa, 0xed, 0xfe, 7, 0, 0, 1, 3, 0, 0, 0])
+        var fat = Data([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2])
+        for offset: UInt8 in [48, 60] {
+            fat.append(Data(repeating: 0, count: 11))
+            fat.append(offset)
+            fat.append(Data(repeating: 0, count: 8))
+        }
+        let html = #"""
+        <article><a><time dateTime="2026-12-22">December 22, 2026</time></a><span>0.3.13</span>
+        <div><li>Repeated highlight</li></div>
+        <section><h3>Fonts<span>1</span></h3><ul><li>Font &amp; style</li></ul></section></article>
+        """#
+        for (header, variant, suffix, digit) in [(fat + arm + intel, "universal", "", "a"),
+                                                (arm, "arm64", "-arm64", "b"), (intel, "x86_64", "-x86_64", "c")] {
+            try header.write(to: binary)
+            guard let result = await vendor.probeDiagnostic(for: copy),
+                  result.recipeID == "vendor:so.cape.app:stable:\(variant)", let offer = result.remote,
+                  UpdateChecker.evaluate(installed: copy, remote: offer) == .updateAvailable(latest: "0.3.13")
+            else { throw ProbeFailure(description: "Cape variant \(variant)") }
+            if variant == "x86_64" && !HostArch.canRunIntelBuilds {
+                try expect(offer.requiresManualInstaller, "Cape Intel compatibility")
+            } else {
+                try expect(offer.downloadURL?.lastPathComponent == "Cape-0.3.13\(suffix).zip" &&
+                           offer.vendorInstallerKind == .zip && offer.requiresExactPackageVersion &&
+                           offer.expectedSHA256 == String(repeating: digit, count: 64), "Cape mismatched archive")
+            }
+            let row = UpdateResult(app: copy, remote: offer, status: .updateAvailable(latest: "0.3.13"))
+            guard let recipe = ChangelogRecipeSelection.recipe(for: row),
+                  let note = ChangelogService.parse(recipe, body: html)?.entries.first,
+                  note.version == "0.3.13", note.items == ["Font & style"]
+            else { throw ProbeFailure(description: "Cape duplicated highlights or lost the full list") }
+        }
+        print("CASE cape-archives-and-notes")
+        try arm.write(to: binary)
+        let olderOS = VendorProbeSource(session: session, hostOSVersion: "15.7")
+        guard case .outsideVendorOSWindow = await olderOS.probeDiagnostic(for: copy)?.failure
+        else { throw ProbeFailure(description: "Cape offered below the minimum OS") }
+        try Data().write(to: binary)
+        guard let manual = try await vendor.latestVersion(for: copy), manual.requiresManualInstaller,
+              manual.vendorInstallerKind == nil, manual.downloadURL?.absoluteString == "https://cape.so/download"
+        else { throw ProbeFailure(description: "Cape guessed an unknown architecture") }
+        print("CASE cape-os-and-unreadable-copy")
+    }
+
     // Exercise the package version gate after the independent signature check.
     public static func checkOrbStackPackage(_ remote: RemoteVersion) throws {
         let app = FileManager.default.temporaryDirectory

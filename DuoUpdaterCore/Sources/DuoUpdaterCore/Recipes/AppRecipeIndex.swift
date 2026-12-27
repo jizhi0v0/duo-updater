@@ -620,6 +620,7 @@ public enum AppRecipeIndex {
         sh_brew_app.set,
         sh_paseo_desktop.set,
         sh_waku.set,
+        so_cape_app.set,
         so_pen_herdr_gpui.set,
         sparkle_app.set,
         finalshell.set,

@@ -36,6 +36,13 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
             body = #"{"url":"https://download.codebuddy.cn/aiide/darwin-arm64/WorkBuddy-darwin-arm64-5.1.0.46905490-03118aa3-cn.zip","productVersion":"5.1.0.46905490"}"#
         case "https://fixtures.invalid/intel":
             body = #"{"url":"https://download.codebuddy.cn/aiide/darwin-x64/WorkBuddyCode-darwin-x64-5.1.0.46905490-03118aa3-cn.zip","productVersion":"5.1.0.46905490"}"#
+        case "https://cdn.cape.so/mac/latest.json":
+            body = #"""
+            {"version":"0.3.13","minimum_system":"26.0","date":"2026-12-22T15:52:52Z",
+             "variants":{"arm64":{"url":"https://cdn.cape.so/mac/Cape-0.3.13-arm64.zip","sha256":"\#(String(repeating: "b", count: 64))"},
+                         "x86_64":{"url":"https://cdn.cape.so/mac/Cape-0.3.13-x86_64.zip","sha256":"\#(String(repeating: "c", count: 64))"}},
+             "url":"https://cdn.cape.so/mac/Cape-0.3.13.zip","sha256":"\#(String(repeating: "a", count: 64))"}
+            """#
         case "https://release.gitkraken.com/darwin-arm64/RELEASES?v=0.0.0&darwin=24.0.0":
             body = #"{"name":"12.8.0","url":"https://api.gitkraken.dev/releases/production/darwin/arm64/12.8.0/GitKraken-v12.8.0.zip"}"#
         case "https://cdn-updates.orbstack.dev/arm64/appcast.new.xml":
@@ -261,6 +268,7 @@ public enum RecipeProbe {
         let source = VendorProbeSource(session: session)
         try await CompositorCoreProbe.checkBaiduArchive()
         try await CompositorCoreProbe.checkWeChat(session)
+        try await CompositorCoreProbe.checkCape(session)
         try await raycastNotes()
         try await winc(session)
         try await desktopReleases(session, source)

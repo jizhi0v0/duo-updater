@@ -133,24 +133,31 @@ public struct HistoryReplay: Sendable {
         let moved = token("moved"), added = token("added"), current = token("current")
         let hard = token("hard"), link = token("link"), next = token("next")
         let copy = token("independent"), other = token("other")
+        func originalPage() -> [String] { (0..<4096).map { token("old-\($0)") } }
         switch step {
-        case .full, .moved, .addedLauncher, .reconciled:
-            let page = (0..<4096).map { token("old-\($0)") }
+        case .full, .moved, .addedLauncher:
+            let page = originalPage()
             if step == .full {
                 try expect([], [])
                 return [match(object, page[0])] + page.dropFirst().map { match(object, $0, "symlink") }
             }
-            // Even after 4,097 and 4,098 distinct entries, only the 4,096
-            // earlier names fit. New positives must survive this full page.
             try expect([object], Set(page))
-            if step == .reconciled { return [match(object, current)] + page.map(gone) }
-            var rows = [match(object, moved), ["entryToken": page[1], "observation": "unavailable"]]
-            if step == .addedLauncher { rows.append(match(object, added, "symlink")) }
-            return rows
-        case .copies:
-            try expect([object], [moved, added, current])
+            let dangling = ["entryToken": page[1], "observation": "unavailable"]
+            if step == .moved { return [match(object, moved), dangling] }
+            // Move again. Even after excluding both current positives,
+            // the first move and all 4,096 original entries need a recheck.
+            return [match(object, current), match(object, added, "symlink"), dangling]
+        case .reconciled, .copies:
+            let pending = Set(originalPage() + [moved])
+            guard pending.count == 4097, let deferred = pending.max() else { throw invalid }
+            if step == .reconciled {
+                // The sorted page must leave exactly the largest token for later.
+                try expect([object], pending.subtracting([deferred]))
+                return [match(object, current)] + entries.map(gone)
+            }
+            try expect([object], [deferred, added, current])
             return [match(object, current), match(object, hard, "hardLink"), match(object, link, "symlink"),
-                    match(copy, other), gone(moved), gone(added)]
+                    match(copy, other), gone(deferred), gone(added)]
         case .partial:
             try expect([object, copy], [current, hard, link, other])
             // The launcher no longer resolves. The copy omitted by this

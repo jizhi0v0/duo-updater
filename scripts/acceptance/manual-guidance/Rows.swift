@@ -1075,6 +1075,7 @@ func checkRows(_ language: Language, store: Bool) {
                 ], language: language, model: model)
             }
             await check("app-filters-\(language.rawValue)") { try await checkAppFilters(language) }
+            await check("native-row-menu-\(language.rawValue)") { try await checkNativeRowMenu(language) }
             await check("ignore-and-hide-\(language.rawValue)") { try await checkIgnoreAndHide(language) }
             for surface in NestedSurface.allCases {
                 await check("nested-retry-\(surface.rawValue)-\(language.rawValue)") {
@@ -1370,6 +1371,57 @@ private func checkStore(_ model: AppListModel, language: Language) async throws 
                 && text.contains(language == .en ? "manually" : "手动更新")
         }
     }
+}
+
+// Inspect the AppKit menu itself. Hosting rowMenu in a window supplies a
+// different environment and can mask untranslated native menu items.
+@MainActor
+private func checkNativeRowMenu(_ language: Language) async throws {
+    let domain = "com.duoupdater.acceptance.menu." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No menu defaults") }
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let prefs = Preferences(defaults: defaults)
+    let model = AppListModel(prefs: prefs)
+    func row(_ name: String, _ bundle: String) -> UpdateResult {
+        let app = InstalledApp(name: name, bundleID: bundle, shortVersion: "1", buildVersion: "1",
+                               path: DuoStateDirectory.base.appendingPathComponent(name + ".app"),
+                               isMASApp: false, sparkleFeedURL: nil)
+        return UpdateResult(app: app, remote: nil, status: .upToDate)
+    }
+    let target = row("Fixture", "example.target"), other = row("Other", "example.other")
+    model.supplyIgnoreRows([target, other])
+    let view = AppRow(result: target, model: model, matchedBundleID: nil, onMenuTrackingChange: { _ in })
+    let menu = view.makeRowMenu()
+    menu.update()
+    let english = language == .en
+    let hide = english ? "Ignore and Hide Fixture" : "忽略并隐藏 Fixture"
+    let automatic = english ? "Automatic Updates" : "自动更新"
+    let titles = english
+        ? ["Open", "Changelog", "Check Again", "Ignore Fixture", "Restore 0.9"]
+        : ["打开", "更新日志", "重新检查", "忽略 Fixture", "恢复到 0.9"]
+    for title in titles + [hide, automatic] {
+        try require(menu.item(withTitle: title) != nil, "Missing native item " + title)
+    }
+    guard let submenu = menu.item(withTitle: automatic)?.submenu else { throw Failure("Missing automatic menu") }
+    submenu.update()
+    let choices = english ? ["Only When Not Running", "Keep Up to Date", "Never"] : ["仅在未运行时", "保持最新", "从不"]
+    for title in choices {
+        try require(submenu.item(withTitle: title) != nil, "Missing native choice " + title)
+    }
+
+    model.supplyIgnoreRows([other, target])
+    menu.performActionForItem(at: menu.indexOfItem(withTitle: hide))
+    try await waitFor("Native action missed the original copy") { prefs.isHidden(target.app) }
+    try require(prefs.ignoredKeys == [target.id], "Native action ignored the wrong copy")
+    prefs.removeIgnored(key: target.id)
+    let reopened = view.makeRowMenu()
+    reopened.update()
+    guard let item = reopened.item(withTitle: hide) else { throw Failure("Reopened menu lost its title") }
+    model.supplyIgnoreRows([row("Fixture", "example.replacement"), other])
+    IgnoreActionProbe.targets = []
+    reopened.performActionForItem(at: reopened.index(of: item))
+    try await waitFor("Native action was not delivered") { IgnoreActionProbe.targets == [target.id] }
+    try require(prefs.ignoredKeys.isEmpty, "Native action hid a replacement")
 }
 
 @MainActor

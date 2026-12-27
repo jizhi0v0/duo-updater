@@ -344,6 +344,7 @@ visibility = (kit / "Visibility.swift").read_text()
 
 # Mount each row's real menu contents in the probe window. This keeps the
 # production view builders and closures but avoids system-wide menu tracking.
+replace("MenuContentView.swift", "private func makeRowMenu()", "func makeRowMenu()")
 replace("MenuContentView.swift", "private var rowMenu: some View", "var rowMenu: some View")
 replace("WorkbenchWindowView.swift", "private struct WorkbenchAppRow:", "struct WorkbenchAppRow:")
 replace("WorkbenchWindowView.swift", "        .contextMenu {", "        .observedMenu {")

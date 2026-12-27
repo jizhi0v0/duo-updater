@@ -40,6 +40,17 @@ for permission in ("appManagementStatus", "fullDiskAccessStatus"):
 replace(model, "let helperClient = PrivilegedHelperClient()",
         "let helperClient = PrivilegedHelperClient(readStatus: { .notRegistered }, probe: { _ in false })")
 
+# Keep the ordinary refresh trigger, lane, coalescing and catalog scheduling.
+# Stop at the first unrelated application scan. Count entries independently
+# of whether a catalog task ran, so a skipped refresh cannot prove opt-out.
+replace(model, "TCCPreflight.admitsOtherAppsData(fullDiskAccess: TCCPreflight.fullDiskAccessStatus())",
+        "TCCPreflight.admitsOtherAppsData(fullDiskAccess: .unknown)")
+refresh = "    private func performRefresh(intent: RefreshIntent) async {"
+replace(model, refresh, "    @ObservationIgnored var observationRefreshes = 0\n" + refresh)
+text = (source / model).read_text()
+start = text.index("        let detection = prefs.testFlightDetection", text.index(refresh))
+replace(model, text[start:text.index("\n    }", start)], "        observationRefreshes += 1")
+
 # This probe cannot operate the system file picker in a different process.
 # Supply only the modal result. Keep the panel configuration, the actual
 # Choose File action, validation, save and withdrawal in the tested path.

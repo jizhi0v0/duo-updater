@@ -129,6 +129,9 @@ struct CLIHistoryGeneration: Codable {
         var identity: CLIIdentification?
         var previous: CLIProduct?
         var content: String?
+        // The release stopped matching without evidence of a file edit.
+        // Older documents omit this flag. Never retain a confirmed version.
+        var unverifiedFingerprint: Bool?
         var change: CLIHistory.Change?
         var lastSeen: Date
         var scanID: String
@@ -169,6 +172,7 @@ struct CLIHistoryGeneration: Codable {
             let issue: CLIHistory.EvidenceIssue?
             switch identity {
             case .exact(let artifact) where revoked?.contains(artifact.sha256) != false: issue = .untrusted
+            case nil where unverifiedFingerprint == true: issue = .untrusted
             case .conflict: issue = .conflict
             default: issue = nil
             }
@@ -239,7 +243,7 @@ struct CLIHistoryGeneration: Codable {
     }
 
     mutating func apply(_ batch: CLIObservationBatch, request: LinuxObservationRequest,
-                        at now: Date) -> [String: UUID] {
+                        at now: Date, revoked: Set<String>? = []) -> [String: UUID] {
         let reliable = batch.complete && (root == nil || root == batch.root)
         if root == nil { root = batch.root }
         if reliable { lastSuccess = now }
@@ -299,19 +303,34 @@ struct CLIHistoryGeneration: Codable {
                 }
             }
             if var current = old {
+                // Mac observations include a scoped content token. Linux has
+                // no such token for automatic matches, but a withdrawn digest
+                // also makes an unchanged file stop matching there.
+                let sameContent = current.content == observation.content
+                let lostFingerprint: Bool
+                if observation.identity != nil || !sameContent {
+                    lostFingerprint = false
+                } else if case .exact(let artifact) = current.identity {
+                    lostFingerprint = current.content != nil || revoked?.contains(artifact.sha256) != false
+                } else {
+                    lostFingerprint = current.unverifiedFingerprint == true
+                }
+                let restored = current.unverifiedFingerprint == true && current.content != nil && sameContent
+                    && product == current.previous && product != nil
                 if observation.unavailable {
                     current.change = .unavailable
                 } else if let change {
                     current.change = change
-                } else if current.content != observation.content || current.identity?.product != observation.identity?.product
-                            || (current.content == nil && current.identity != observation.identity) {
+                } else if !lostFingerprint && !restored && (!sameContent || current.identity?.product != product
+                            || (current.content == nil && current.identity != observation.identity)) {
                     current.change = .content
                 } else if current.entries != observation.entries && reliable {
                     current.change = current.entries.count == 1 && observation.entries.count == 1 ? .renamed : .links
-                } else if current.change == .unavailable {
+                } else if current.change == .unavailable || (lostFingerprint && current.change == .content) {
                     current.change = nil
                 }
                 if !observation.unavailable {
+                    current.unverifiedFingerprint = lostFingerprint ? true : nil
                     current.content = observation.content
                     current.lastSeen = now
                     current.scanID = request.scanID

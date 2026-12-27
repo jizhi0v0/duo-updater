@@ -235,9 +235,11 @@ struct MacCLIInventory: Equatable, Sendable {
         let entries = Set(request.entries)
         let challenges = Dictionary(uniqueKeysWithValues: (request.bindings?.objects ?? []).map { ($0.token, $0.salt) })
         var matches: [LocalCLIFile.Object: CLIIdentification] = [:]
+        var unavailable = Set<LocalCLIFile.Object>()
         for item in installs {
-            guard let identity = item.identification, let path = item.executable,
-                  let file = resolve(path), file.executable else { continue }
+            guard let path = item.executable, let file = resolve(path), file.executable else { continue }
+            if item.problem == .identityUnavailable { unavailable.insert(file.stamp.object) }
+            guard let identity = item.identification else { continue }
             if matches[file.stamp.object]?.version == nil { matches[file.stamp.object] = identity }
         }
         var remaining: Int64 = 2 << 30
@@ -253,6 +255,11 @@ struct MacCLIInventory: Equatable, Sendable {
                 continue
             }
             let object = file.token(salt)
+            if unavailable.contains(file.stamp.object) {
+                batch.complete = false
+                batch.entities[object] = .init(entries: [:], unavailable: true)
+                continue
+            }
             // A conventional provider path can identify a signed product.
             // It cannot prove a manual choice. A hard link inside a granted
             // folder can still prove the same object, in either sort order.
@@ -303,23 +310,71 @@ struct MacCLIInventory: Equatable, Sendable {
     }
 }
 
-extension FxScanner {
-    /// Only a contradiction can affect a provider action. A catalog match
-    /// can never confer the right to execute, install or upgrade a file.
-    /// Both discovery and the final reread at click time use this check.
-    func checkingForConflicts(_ found: [FxInstall]) -> [FxInstall] {
-        guard found.contains(where: { $0.signature == .vercel }),
-              let view = try? catalog.current() else { return found }
-        let index = MacReleaseIndex(view, excluding: .fx)
-        guard !index.candidates.isEmpty else { return found }
-        var remaining: Int64 = 2 << 30
-        return found.map { install in
-            guard install.signature == .vercel, let path = install.executable,
-                  let stamp = LocalCLIFile(path), index.candidates[stamp.size] != nil,
-                  let file = try? MacCLIInventory.File.read(path, stamp: stamp, salt: view.latest?.manifest.digest ?? "",
-                      remaining: &remaining, targeted: false, index: index), file.artifact != nil else { return install }
-            return FxInstall(path: install.path, origin: install.origin, executable: path, version: nil,
-                             signature: install.signature, problem: .identityConflict, quarantined: install.quarantined)
+/// Keep the catalog decision with the copies it governs across async reads.
+/// A catalog can block an action, never authorize one. Nothing here is saved.
+struct FxScan: Sendable {
+    var installs: [FxInstall]
+    let view: CLICatalogView?
+    private let catalog: CLICatalogCache
+
+    init(_ found: [FxInstall], catalog: CLICatalogCache, limit: Int64 = 2 << 30) {
+        self.catalog = catalog
+        guard found.contains(where: { $0.signature == .vercel }) else {
+            installs = found
+            view = nil
+            return
         }
+        guard let current = try? catalog.current() else {
+            installs = found.map { $0.checkingIdentity(.identityUnavailable) }
+            view = nil
+            return
+        }
+        let index = MacReleaseIndex(current, excluding: .fx)
+        var remaining = limit
+        var checked: [LocalCLIFile.Object: (stamp: LocalCLIFile, problem: FxInstall.Problem?)] = [:]
+        func problem(_ install: FxInstall) -> FxInstall.Problem? {
+            guard !index.candidates.isEmpty, install.signature == .vercel else { return nil }
+            guard let path = install.executable, let stamp = LocalCLIFile(path) else { return .identityUnavailable }
+            guard index.candidates[stamp.size] != nil else { return nil }
+            if let prior = checked[stamp.object], prior.stamp == stamp { return prior.problem }
+            let result: FxInstall.Problem?
+            do {
+                let file = try MacCLIInventory.File.read(path, stamp: stamp, salt: current.latest?.manifest.digest ?? "",
+                    remaining: &remaining, targeted: false, index: index)
+                result = file?.artifact == nil ? nil : .identityConflict
+            } catch {
+                result = .identityUnavailable
+            }
+            checked[stamp.object] = (stamp, result)
+            return result
+        }
+        let copies = found.map { $0.checkingIdentity(problem($0)) }
+        // A large batch can outlive the catalog it was hashed against.
+        guard (try? catalog.isCurrent(current)) == true else {
+            installs = found.map { $0.checkingIdentity(.identityUnavailable) }
+            view = nil
+            return
+        }
+        installs = copies
+        view = current
+    }
+
+    func revalidated() async -> Self {
+        guard let view else { return self }
+        return await offCooperativePool {
+            // Repairing a damaged body can change a fallback without changing
+            // the latest signed receipt. Reopen recovered views in that case.
+            if (view.latest == nil || view.latest?.manifest.revision == view.revision),
+               (try? catalog.isCurrent(view)) == true { return self }
+            return Self(installs, catalog: catalog)
+        }
+    }
+}
+
+private extension FxInstall {
+    func checkingIdentity(_ issue: Problem?) -> Self {
+        guard signature == .vercel, issue != problem else { return self }
+        return Self(path: path, origin: origin, executable: executable, version: nil,
+                    signature: signature, problem: issue, quarantined: quarantined)
     }
 }

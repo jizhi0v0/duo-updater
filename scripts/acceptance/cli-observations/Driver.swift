@@ -137,11 +137,13 @@ private enum ObservationAcceptance {
         let label = String(localized: "Automatically download the latest CLI fingerprint catalog")
         let unavailable = String(localized: "Downloads are unavailable in this build. Offline identification still works.")
         let privacy = String(localized: "Downloads the complete signed catalog for Mac and Linux. The server sees your IP address, but no files, names or scan results. Turning this off keeps verified data on this Mac.")
-        func show(_ prefs: Preferences) {
-            window.contentView = NSHostingView(rootView: GeneralSettingsPage(prefs: prefs, model: AppListModel(prefs: prefs))
+        @discardableResult func show(_ prefs: Preferences) -> AppListModel {
+            let model = AppListModel(prefs: prefs)
+            window.contentView = NSHostingView(rootView: GeneralSettingsPage(prefs: prefs, model: model)
                 .defaultAppStorage(defaults).frame(width: 650, height: 650))
             window.center()
             window.makeKeyAndOrderFront(nil)
+            return model
         }
         func toggle(enabled: Bool, checked: Bool) throws -> AXUIElement {
             var active: CFTypeRef?
@@ -175,27 +177,44 @@ private enum ObservationAcceptance {
             try await Task.sleep(for: .milliseconds(100))
         }
         try require(prefs.automaticCLICatalog && CatalogSamples.transfers == 1 && CatalogSamples.installed)
-        let reopened = Preferences(defaults: defaults, catalogUpdates: updates)
+        // New process, same preference and verified cache, no recent attempt.
+        let nextLaunch = try CatalogSamples.adapter(manifest)
+        let reopened = Preferences(defaults: defaults, catalogUpdates: nextLaunch)
         try require(reopened.automaticCLICatalog)
-        show(reopened)
+        let apps = show(reopened)
         try await expectUI([label, privacy])
+        try require(CatalogSamples.transfers == 1)
+        await apps.appsLane.handle(.manual)
+        await nextLaunch.settleCatalogTransfer()
+        try require(apps.observationRefreshes == 1 && CatalogSamples.transfers == 2)
+        await apps.appsLane.handle(.manual)
+        await nextLaunch.settleCatalogTransfer()
+        try require(apps.observationRefreshes == 2 && CatalogSamples.transfers == 2)
         let disable = try toggle(enabled: true, checked: true)
         try require(AXUIElementPerformAction(disable, kAXPressAction as CFString) == .success)
         try await expectUI([privacy])
         _ = try toggle(enabled: true, checked: false)
-        try require(!reopened.automaticCLICatalog && !Preferences(defaults: defaults, catalogUpdates: updates).automaticCLICatalog)
-        try require(CatalogSamples.installed && CatalogSamples.transfers == 1)
+        let optedOut = try CatalogSamples.adapter(manifest)
+        let saved = Preferences(defaults: defaults, catalogUpdates: optedOut)
+        try require(!reopened.automaticCLICatalog && !saved.automaticCLICatalog)
+        try require(CatalogSamples.installed && CatalogSamples.transfers == 2)
         print("CASE opt-in-reopen-and-disable")
+        let disabledApps = AppListModel(prefs: saved)
+        await disabledApps.appsLane.handle(.manual)
+        await optedOut.settleCatalogTransfer()
+        try require(disabledApps.observationRefreshes == 1 && CatalogSamples.transfers == 2 && CatalogSamples.installed)
+        print("CASE ordinary-app-refresh-respects-catalog-preference")
         guard let digest = samples.complete.packages.first?.fingerprint?.sha256 else { throw Failure.state(#line) }
         let (withdrawal, conflict, revoked) = try await CatalogSamples.verify(root: root, manifest: manifest,
-                                                                            updates: updates, withdrawing: digest)
+                                                                            updates: nextLaunch, withdrawing: digest)
         let disagreement = String(localized: "Product identities disagree.")
         let untrusted = String(localized: "The earlier fingerprint can’t be verified.")
         window.contentView = NSHostingView(rootView: CLIHistoryView.observationRow(conflict).frame(width: 560))
         try rendered(window, including: [disagreement], excluding: [untrusted, "1.2.3"])
         print("CASE conflict-blocks-provider-and-reread")
         window.contentView = NSHostingView(rootView: CLIHistoryView.observationRow(revoked).frame(width: 560))
-        try rendered(window, including: [untrusted, "Codex"], excluding: [disagreement, "1.2.3"])
+        try rendered(window, including: [untrusted, "Codex"],
+                     excluding: [disagreement, "1.2.3", String(localized: "Contents or signature changed")])
         print("CASE exact-match-precedence-and-withdrawal")
         let model = RemoteLinuxWorkbenchModel(catalogUpdates: withdrawal)
         try model.accept(.success(samples.complete), source: samples.source, round: 1)
@@ -204,10 +223,13 @@ private enum ObservationAcceptance {
         let warning = String(localized: "A release fingerprint was withdrawn. Refresh to check again.")
         try rendered(window, including: ["Graff"], excluding: [warning])
         try require(model.visiblePackages.count == 2)
+        let launches = LinuxTrace.sshAttempts
+        try require(launches > 0)
         await withdrawal.refreshIfDue(enabled: true)?.value
         try require(withdrawal.revokedFingerprints == [digest])
         try require(model.visiblePackages.isEmpty && !model.isRunning(device))
         try rendered(window, including: [warning], excluding: ["Graff"])
+        try require(LinuxTrace.sshAttempts == launches)
         // The SSH reply can be decoded just before publication and reach
         // the main actor only after the new catalog has taken effect.
         try model.accept(.success(samples.complete), source: samples.source, round: 2)
@@ -215,6 +237,9 @@ private enum ObservationAcceptance {
         try require(model.visiblePackages.isEmpty && result?.snapshots[.list] == nil && result?.errors[.list] == warning)
         try rendered(window, including: [warning], excluding: ["Graff"])
         print("CASE withdrawn-live-and-delayed-inventory")
+        try await Task.sleep(for: .milliseconds(300))
+        try require(!model.isRunning(device) && LinuxTrace.sshAttempts == launches)
+        print("CASE withdrawal-makes-no-ssh-attempt")
     }
 
     private static func display(_ model: RemoteLinuxWorkbenchModel, samples: ObservationSamples) throws {

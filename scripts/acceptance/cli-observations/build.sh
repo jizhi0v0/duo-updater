@@ -58,6 +58,13 @@ core="$stage/DuoUpdaterCore/Sources/DuoUpdaterCore"
 cp "$scenario/LinuxTrace.swift" "$scenario/CatalogSamples.swift" "$core/"
 cp "$scenario/HistorySamples.swift" "$scenario/HistoryReplay.swift" "$scenario/AssociationSamples.swift" "$core/"
 cp "$scenario/AssociationReplay.swift" "$core/"
+cat >> "$core/CLIIdentity/CLICatalogDistribution.swift" <<'SWIFT'
+
+extension CLICatalogUpdates {
+    // Observe only work already scheduled by the application refresh.
+    public func settleCatalogTransfer() async { await inFlight?.value }
+}
+SWIFT
 python3 - "$core/RemoteLinux/RemoteLinuxClient.swift" <<'PY'
 from pathlib import Path
 import sys
@@ -78,7 +85,14 @@ p = Path(sys.argv[1])
 s = p.read_text()
 start = s.index("  DuoUpdater:\n")
 deps = s.index("    dependencies:\n", start) + len("    dependencies:\n")
-p.write_text(s[:deps] + "      - package: duo\n        product: DuoKit\n" + s[deps:])
+s = s[:deps] + ("      - package: duo\n        product: DuoKit\n"
+                "      - target: duo-cli\n        embed: false\n") + s[deps:]
+# Run the signed command's actual help in both environments. Copy it
+# alongside the helper before the isolated app receives its final seal.
+embed = '          cp "$BUILT_PRODUCTS_DIR/DuoUpdaterHelper" "$APP/Contents/MacOS/DuoUpdaterHelper"'
+if s.count(embed) != 1:
+    raise SystemExit("Expected the helper embedding step")
+p.write_text(s.replace(embed, embed + '\n          cp "$BUILT_PRODUCTS_DIR/duo-cli" "$APP/Contents/MacOS/duo-cli"'))
 PY
 cat "$scenario/Driver.swift" >> "$app/Sources/RemoteLinuxWorkbench.swift"
 cat >> "$app/Sources/Settings/CLIHistoryView.swift" <<'SWIFT'

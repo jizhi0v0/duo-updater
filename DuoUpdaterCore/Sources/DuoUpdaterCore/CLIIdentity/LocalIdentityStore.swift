@@ -122,7 +122,8 @@ public struct LocalIdentityStore: Sendable {
                 return [:]
             }
             doc.lastScan = batch.complete ? .complete : .partial
-            return doc.current?.apply(batch, request: context.request, at: now) ?? [:]
+            let revoked: Set<String>? = context.ticket.target == .local ? [] : try? self.catalog.revocations()
+            return doc.current?.apply(batch, request: context.request, at: now, revoked: revoked) ?? [:]
         }
     }
 

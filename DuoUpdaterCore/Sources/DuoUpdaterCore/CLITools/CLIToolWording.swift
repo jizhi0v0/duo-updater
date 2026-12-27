@@ -147,6 +147,8 @@ public enum CLIToolWording {
         switch (withheld, status.detail) {
         case (.unsupportedInstaller, .fx(let install)) where install.problem == .identityConflict:
             return String(localized: "Product identities disagree.")
+        case (.unsupportedInstaller, .fx(let install)) where install.problem == .identityUnavailable:
+            return String(localized: "Couldn’t verify this copy")
         case (.unsupportedInstaller, .fx(let install)) where install.origin == .identified:
             return String(localized: "Identified by the fx signature. This copy is shown for reference only.")
         case (.unsupportedInstaller, .zigRelease(let install)) where install.hasCompanion:

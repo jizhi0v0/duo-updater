@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 /// Public fixture data produced from the exact signed app's archived ELF
 /// executables at build time. Neither Mac needs a live remote host.
@@ -23,7 +24,9 @@ public struct LinuxTrace: Decodable, Sendable {
     let homeChecks: [String]
     let packageChecks: [String: String]
 
-    public enum Scenario: Sendable { case legacy, initial, partial, copies, systemChecks }
+    public enum Scenario: Sendable { case legacy, initial, partial, copies, systemChecks, futureLedger }
+    private static let attempts = OSAllocatedUnfairLock(initialState: 0)
+    public static var sshAttempts: Int { attempts.withLock { $0 } }
 
     private struct Replay: Sendable {
         let trace: LinuxTrace
@@ -42,8 +45,25 @@ public struct LinuxTrace: Decodable, Sendable {
         guard let build = manifest.builds.first(where: { $0.abi == "aarch64" }), build.sha256 == trace.digest
         else { throw RemoteLinuxError.invalidResponse }
         let catalog = try Data(contentsOf: directory.appending(path: "fingerprints-r4.json"))
-        let fixture = Replay(trace: trace, catalog: catalog, scenario: scenario, managed: build.sha256)
+        let existing = scenario == .futureLedger
+        let fixture = Replay(trace: trace, catalog: catalog, scenario: scenario, managed: existing ? nil : build.sha256)
         let client = RemoteLinuxClient(destination: try .init(host: "fixture.invalid"))
+        let cache = CLICatalogCache.shared
+        if existing {
+            guard let root = ProcessInfo.processInfo.environment["DUO_STATE_DIR"], !root.isEmpty,
+                  cache.directory.path.hasPrefix(root + "/"), !FileManager.default.fileExists(atPath: cache.directory.path)
+            else { throw RemoteLinuxError.invalidResponse }
+            try cache.install(Data(contentsOf: directory.appending(path: "rehearsal-v5.json")))
+            let state = cache.directory.appending(path: "state.json")
+            var ledger = try JSONSerialization.jsonObject(with: Data(contentsOf: state)) as! [String: Any]
+            ledger["version"] = 2
+            try JSONSerialization.data(withJSONObject: ledger, options: [.sortedKeys]).write(to: state)
+            do {
+                _ = try cache.current()
+                throw RemoteLinuxError.invalidResponse
+            } catch CLICatalogError.unsupported {}
+        }
+        defer { if existing { try? FileManager.default.removeItem(at: cache.directory) } }
         return await $replay.withValue(fixture) { await run(client, directory.appending(path: "manifest.json")) }
     }
 
@@ -56,6 +76,8 @@ public struct LinuxTrace: Decodable, Sendable {
         onCancel: ChildProcess.Cancellation, onOutputChunk: (@Sendable (Data) -> Void)?,
         inputFile: FileHandle?, outputLimits: ChildProcess.OutputLimits
     ) async throws -> ChildProcess.Outcome {
+        // Count failed and unexpected launches too, even without a replay.
+        attempts.withLock { $0 += 1 }
         let invalid = RemoteLinuxError.invalidResponse
         if let history = HistoryReplay.current ?? HistoryReplay.connection.withLock({ $0 }), executable == "/usr/bin/ssh" {
             return try await history.run(args, input: inputFile, output: onOutputChunk)

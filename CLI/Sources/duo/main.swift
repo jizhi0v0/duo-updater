@@ -100,9 +100,10 @@ Remote Linux:
       Supply --existing /absolute/path for an installed copy or --manifest FILE
       for the exact build selected by the local package manifest.
       Use list --source fingerprints to match files in the remote ~/.local/bin
-      against the bundled release catalog. With --manifest, the catalog must
-      be beside the manifest. With --existing, install the matching DuoUpdater.app
-      in /Applications or ~/Applications. The installer remains unknown.
+      against the verified local catalog. A newer signed catalog takes precedence.
+      For the bundled fallback, --manifest looks beside the manifest and
+      --existing looks in DuoUpdater.app in /Applications or ~/Applications.
+      The installer remains unknown.
   duo remote sync --host user@host --manifest FILE [--identity FILE] [--json]
       Upload and verify only the CLI selected by the manifest.
 

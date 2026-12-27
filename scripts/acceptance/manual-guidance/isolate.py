@@ -297,6 +297,13 @@ replace(policy, "SignatureVerifier.infoPlist(of: root)", "ProbeOS.info(of: root)
 replace(policy, "return path.path == location && NestedAppGuard.resolvedPath(location) == location",
         """let candidate = path.path == ProbeOS.installed.path ? ProbeOS.logicalPath : path.path
         return candidate == location && NestedAppGuard.resolvedPath(location) == location""")
+# Only redirect the filesystem query. Path facts still use the logical
+# input-method path for rotation and for the administrator-required set.
+replace(install / "InPlaceSwap.swift", """        if usesContentsRotation(target: target) {
+            return !fm.isWritableFile(atPath: target.path)
+        }""", """        if usesContentsRotation(target: target) {
+            return !fm.isWritableFile(atPath: ProbeOS.permissionPath(target))
+        }""")
 replace(install / "AutomaticInstall.swift", "NestedAppGuard.liveProcesses(includeUninspectable: true, diagnostic: capture)",
         "ProbeOS.snapshot()")
 replace(install / "InstallCoordinator.swift", "NestedAppGuard.liveProcesses(includeUninspectable: handoff || stoppedOnly)",

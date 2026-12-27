@@ -46,26 +46,43 @@ struct QianwenProbe {
         try await ProtectionCLI.checkCLI(offer(), domain: domain, backup: .failed, expectBackup: false, proceed: true)
     }
 
-    func checkPlannedQuit(_ prefs: Preferences) async throws {
+    func checkPlannedQuit(_ prefs: Preferences, fixture: URL) async throws {
         let previous = prefs.automaticUpdates
         let frequency = prefs.checkFrequency
         defer { prefs.automaticUpdates = previous; prefs.checkFrequency = frequency }
         prefs.automaticUpdates = true
         prefs.checkFrequency = .every6Hours
         let result = offer()
+        let model = AppListModel(prefs: prefs)
+        let expected = DuoStateDirectory.base.appendingPathComponent("IME" + location)
+        guard fixture.path == expected.path, geteuid() != 0 else { throw Failure("Expected a private user fixture") }
+        let fd = open(fixture.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard fd >= 0 else { throw Failure("Cannot open the signed Qianwen fixture") }
+        defer { close(fd) }
+        var original = stat()
+        guard fstat(fd, &original) == 0, original.st_uid == geteuid() else { throw Failure("Not our Qianwen fixture") }
+        let mode = original.st_mode & 0o7777
         let quit = AutomaticInstall.QuitBeforeApply { throw Failure("Unexpected planned quit") }
         let count = NestedProbe.handoffs.count
         defer { NestedProbe.handoffs.removeLast(NestedProbe.handoffs.count - count) }
         try await AutomaticInstall.$active.withValue(true) {
             try await AutomaticInstall.$permission.withValue({ true }) {
-                let refused = await AutomaticInstall.$quitBeforeApply.withValue(quit) {
-                    await AppListModel(prefs: prefs).plannedInstallFixture(result)
+                let refused = try await AutomaticInstall.$quitBeforeApply.withValue(quit) {
+                    guard fchmod(fd, mode & ~0o222) == 0 else { throw Failure("Cannot make test copy read-only") }
+                    defer { _ = fchmod(fd, mode) }
+                    let blocked = await model.plannedInstallFixture(result)
+                    guard blocked == .deferred(reason: "Updating it needs administrator authorization."),
+                          quit.pending, NestedProbe.handoffs.count == count else {
+                        throw Failure("Read-only fixture did not require permission: " + String(describing: blocked))
+                    }
+                    guard fchmod(fd, mode) == 0 else { throw Failure("Cannot restore test copy permissions") }
+                    return await model.plannedInstallFixture(result)
                 }
                 guard case .deferred(let reason) = refused, reason == "Quit QianwenIME, then update again.",
                       quit.pending, NestedProbe.handoffs.count == count else {
                     throw Failure("Planned quit did not defer before backup: " + String(describing: refused))
                 }
-                _ = await AppListModel(prefs: prefs).plannedInstallFixture(result)
+                _ = await model.plannedInstallFixture(result)
                 try require(NestedProbe.handoffs.count == count + 1 && NestedProbe.handoffs.last?.id == result.id,
                             "A stopped copy did not reach the backup boundary")
             }

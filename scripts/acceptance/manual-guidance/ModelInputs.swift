@@ -6,6 +6,8 @@ extension AppListModel {
 
     func plannedInstallFixture(_ result: UpdateResult) async -> InstallAttemptOutcome {
         supplyGuidanceResult(result, digest: false)
+        // A rescan of the same URL refreshes its permissions asynchronously.
+        while let refresh = pathFactsRefresh { await refresh.value }
         let claim = InstallClaim(rowRuns.claim(result.id), result: result)
         await rowRuns.enter(result.id, claim.run)
         defer { rowRuns.leave(result.id, claim.run) }

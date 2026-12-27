@@ -202,6 +202,13 @@ enum ProbeOS {
     }
     static let state = Mutex(State())
 
+    // A detached path-facts refresh can outlive the current scenario.
+    // Never depend on the mutable selected product for this lookup.
+    static func permissionPath(_ target: URL) -> String {
+        let path = "Library/Input Methods/" + Product.qianwen.executable + ".app"
+        return target.path == "/" + path ? root.appendingPathComponent(path).path : target.path
+    }
+
     static func physical(_ url: URL) -> URL { url.path == logicalPath ? installed : url }
     static func destination(_ url: URL) throws -> URL {
         let path = physical(url)
@@ -391,7 +398,7 @@ private struct ProbeApplication: Sendable {
 
 extension InputMethodHandoff.Request {
     public static func checkRouteFixture(_ result: UpdateResult, _ scenario: InputMethodHandoff.ProbeCase,
-        beforeInstall: @MainActor () async throws -> Void = {}) async throws -> Bool {
+        beforeInstall: @MainActor (URL) async throws -> Void = { _ in }) async throws -> Bool {
         let files = FileManager.default
         let product: ProbeOS.Product = switch result.app.bundleID {
         case ProbeOS.Product.weType.bundleID: .weType
@@ -404,14 +411,19 @@ extension InputMethodHandoff.Request {
               let oldZip = Bundle.main.url(forResource: product.oldZip, withExtension: "zip") else { return false }
         let root = ProbeOS.root
         let target = try ProbeOS.destination(result.app.path)
-        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        // Never adopt an existing directory. A thrown assertion or an
+        // early refusal must not leave this case's installation for the next.
+        typealias Identity = InputMethodDataBackup.PreparedRestore.Identity
+        guard mkdir(root.path, 0o700) == 0, let owned = try Identity.read(root) else { throw ProbeOS.Failure() }
+        defer {
+            if (try? Identity.read(root)) == owned { try? files.removeItem(at: root) }
+        }
         let source = try await ArchiveExtractor.extractApp(from: oldZip, workDir: root)
         try files.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         try files.moveItem(at: source, to: target)
         guard let old = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target),
               try ProbeOS.team(at: target) == product.team else { return false }
         if scenario == .cliPin {
-            defer { try? files.removeItem(at: root) }
             guard product == .qianwen, InputMethodHandoff.request == nil,
                   let zip = Bundle.main.url(forResource: product.newZip, withExtension: "zip") else { return false }
             let work = root.appendingPathComponent("Candidate")
@@ -441,7 +453,7 @@ extension InputMethodHandoff.Request {
         let requestless = [.cli, .cliLateService, .cliWrongBuild, .cliVendorStage, .plannedQuit, .secondCopy, .unlinkedCopy].contains(scenario)
         let request = requestless ? nil : Self(for: result, observed: running ? [getpid()] : [], permits: { true })
         guard requestless || request?.mayQuit == running else { return false }
-        try await beforeInstall()
+        try await beforeInstall(target)
         let coordinator = InstallCoordinator(runningProcesses: { ProbeOS.snapshot() },
                                              agentProcesses: { [] }, signalAgent: { _, _ in })
         let passed = try await Task { @MainActor in
@@ -498,7 +510,6 @@ extension InputMethodHandoff.Request {
         }
         let disk = try? SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
         let build = ProbeOS.info(of: target)[product.buildKey] as? String
-        try files.removeItem(at: root)
         let damagedAtRecovery = scenario == .damagedAfterQuit || scenario == .damagedAfterSwap
         guard passed, observed.sawMain == running, (request?.needsManualRecovery ?? false) == damagedAtRecovery
         else { return false }

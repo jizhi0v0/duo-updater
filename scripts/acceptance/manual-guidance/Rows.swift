@@ -923,8 +923,17 @@ func checkRows(_ language: Language, store: Bool) {
                     try await qianwen.checkCLI(Preferences(defaults: defaults), domain: domain)
                 }
                 await check("qianwen-planned-quit") {
-                    let passed = try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), .plannedQuit) {
-                        try await qianwen.checkPlannedQuit(Preferences(defaults: defaults))
+                    // The next attempt creates the same exclusive root. A
+                    // failed assertion must release it before control returns.
+                    struct Interrupted: Error {}
+                    do {
+                        _ = try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), .plannedQuit) { _ in
+                            throw Interrupted()
+                        }
+                        throw Failure("Expected an interrupted fixture")
+                    } catch is Interrupted {}
+                    let passed = try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), .plannedQuit) { fixture in
+                        try await qianwen.checkPlannedQuit(Preferences(defaults: defaults), fixture: fixture)
                     }
                     try require(passed, "Coordinator consumed the planned quit or started a download")
                 }

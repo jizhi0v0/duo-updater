@@ -533,7 +533,7 @@ public actor VendorInstaller {
         let expectedBundleID = result.app.recipeBundleID
         let archiveAlone = try await offCooperativePool {
             try Self.verifyOfferedPackage(
-                app: stagedApp, remote: remote, expectedBundleID: expectedBundleID)
+                app: stagedApp, remote: remote, expectedBundleID: expectedBundleID, installedApp: installedApp)
             return SignatureVerifier.originRestsOnArchiveAlone(trust: finalTrust, installedApp: installedApp)
         }
         return (newApp, stagedCheck, archiveAlone)
@@ -542,8 +542,16 @@ public actor VendorInstaller {
     /// Check the edition and exact version against the same signed payload
     /// in both a real install and the nightly artifact sweep.
     static func verifyOfferedPackage(
-        app: URL, remote: RemoteVersion, expectedBundleID: String?
+        app: URL, remote: RemoteVersion, expectedBundleID: String?, installedApp: URL? = nil
     ) throws {
+        if expectedBundleID == so_cape_app.bundleID, remote.sourceName == VendorProbeSource.sourceName {
+            // All three builds share a signer and version. A universal-to-arm64
+            // swap also passes the general runnable-architecture check.
+            guard let build = so_cape_app.Variant.installed(at: app),
+                  let version = remote.shortVersion, remote.downloadURL?.absoluteString == build.archive(version),
+                  installedApp.map({ so_cape_app.Variant.installed(at: $0) == build }) ?? true
+            else { throw InstallError.packageEditionMismatch }
+        }
         if OneClickGateRegistry.lacksVendorBundleExecutable(
             for: expectedBundleID, offering: remote, in: app
         ) {

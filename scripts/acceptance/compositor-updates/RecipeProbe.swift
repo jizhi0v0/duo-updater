@@ -62,6 +62,31 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
             body = #"{"url":"https://download.codebuddy.cn/aiide/darwin-arm64/WorkBuddy-darwin-arm64-5.1.0.46905490-03118aa3-cn.zip","productVersion":"5.1.0.46905490"}"#
         case "https://fixtures.invalid/intel":
             body = #"{"url":"https://download.codebuddy.cn/aiide/darwin-x64/WorkBuddyCode-darwin-x64-5.1.0.46905490-03118aa3-cn.zip","productVersion":"5.1.0.46905490"}"#
+        case let address where address.hasPrefix("https://fixtures.invalid/cape-sha/"):
+            // The last path components carry the digests of the ZIPs made by the probe.
+            let digests = url.pathComponents.suffix(2)
+            body = #"""
+            {"version":"0.3.13","minimum_system":"26.0",
+             "variants":{"arm64":{"url":"https://cdn.cape.so/mac/Cape-0.3.13-arm64.zip","sha256":"\#(digests.first!)"},
+                         "x86_64":{"url":"https://cdn.cape.so/mac/Cape-0.3.13-x86_64.zip","sha256":"\#(digests.last!)"}}}
+            """#
+        case "https://cdn.cape.so/mac/latest.json", "https://fixtures.invalid/cape-digest",
+             "https://fixtures.invalid/cape-url", "https://fixtures.invalid/cape-no-url",
+             "https://fixtures.invalid/cape-new-floor":
+            let feed = #"""
+            {"version":"0.3.13","minimum_system":"26.0","date":"2026-12-22T15:52:52Z",
+             "variants":{"arm64":{"url":"https://cdn.cape.so/mac/Cape-0.3.13-arm64.zip","sha256":"\#(String(repeating: "b", count: 64))"},
+                         "x86_64":{"url":"https://cdn.cape.so/mac/Cape-0.3.13-x86_64.zip","sha256":"\#(String(repeating: "c", count: 64))"}},
+             "url":"https://cdn.cape.so/mac/Cape-0.3.13.zip","sha256":"\#(String(repeating: "a", count: 64))"}
+            """#
+            switch url.lastPathComponent {
+            case "cape-digest": body = feed.replacingOccurrences(of: String(repeating: "b", count: 64), with: "")
+            case "cape-url": body = feed.replacingOccurrences(of: "-arm64.zip", with: "-x86_64.zip")
+            case "cape-no-url":
+                body = feed.replacingOccurrences(of: #""url":"https://cdn.cape.so/mac/Cape-0.3.13-arm64.zip","#, with: "")
+            case "cape-new-floor": body = feed.replacingOccurrences(of: "26.0", with: "27.1")
+            default: body = feed
+            }
         case "https://release.gitkraken.com/darwin-arm64/RELEASES?v=0.0.0&darwin=24.0.0":
             body = #"{"name":"12.8.0","url":"https://api.gitkraken.dev/releases/production/darwin/arm64/12.8.0/GitKraken-v12.8.0.zip"}"#
         case "https://cdn-updates.orbstack.dev/arm64/appcast.new.xml":
@@ -315,6 +340,7 @@ public enum RecipeProbe {
         let source = VendorProbeSource(session: session)
         try await CompositorCoreProbe.checkBaiduArchive()
         try await CompositorCoreProbe.checkWeChat(session)
+        try await CompositorCoreProbe.checkCape(session)
         try await raycastNotes()
         try await winc(session)
         try await desktopReleases(session, source)

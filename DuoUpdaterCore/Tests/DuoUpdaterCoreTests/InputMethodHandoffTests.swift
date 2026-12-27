@@ -118,12 +118,13 @@ import Testing
     }
 
     @Test func incompleteUserDataStopsTheUpdateButAProtectedRetryCanProceed() {
-        #expect(InputMethodHandoff.backupPermitsInstall(.saved))
-        #expect(InputMethodHandoff.backupPermitsInstall(.savedWithoutRuntimeState(omitted: 1)))
-        #expect(InputMethodHandoff.backupPermitsInstall(.skippedForEarlierInstall(.interrupted)))
+        let app = update().app
+        #expect(InputMethodHandoff.backupPermitsInstall(.saved, for: app))
+        #expect(InputMethodHandoff.backupPermitsInstall(.savedWithoutRuntimeState(omitted: 1), for: app))
+        #expect(InputMethodHandoff.backupPermitsInstall(.skippedForEarlierInstall(.interrupted), for: app))
         for outcome: InstallCoordinator.BackupOutcome in [.savedWithoutUserData(missing: 1), .failed,
             .insufficientSpace, .cancelled, .unreadable(path: root), .skippedForEarlierInstall(.stillRunning(pid: 42))] {
-            #expect(!InputMethodHandoff.backupPermitsInstall(outcome))
+            #expect(!InputMethodHandoff.backupPermitsInstall(outcome, for: app))
         }
     }
 
@@ -215,6 +216,10 @@ import Testing
             #expect(InputMethodHandoff.processRefusal(for: result.app, processes: [other], beforeExchange: true)
                     is AppMustQuitBeforeUpdate)
         }
+    }
+
+    @Test func interruptedInstallCanStillRetryWithWeType() {
+        #expect(InputMethodHandoff.backupPermitsInstall(.skippedForEarlierInstall(.interrupted), for: update().app))
     }
 
     @Test func weTypeStartsOnDemandOnlyAfterASuccessfulExchange() {

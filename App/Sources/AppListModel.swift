@@ -6089,7 +6089,7 @@ final class AppListModel {
 
         // Refuse blocked processes before clearing staging or replacing the
         // rollback point. An automatic plan can still quit the app before apply.
-        if !AutomaticInstall.appQuitsBeforeApply, let refused = InstallCoordinator.processRefusal(
+        if let refused = InstallCoordinator.processRefusal(
             for: result,
             route: InstallCoordinator.route(for: result, requiresInstaller: requiresInstaller(result)), inputMethodRequest: inputMethodRequest) {
             if let nested = refused as? NestedAppRunningError {
@@ -6301,7 +6301,7 @@ final class AppListModel {
                 stages.enter(.backingUp)
                 installing[id] = .backingUp
                 let backup = await backupCurrent(result, route: backupRoute)
-                if inputMethodRequest != nil, !InputMethodHandoff.backupPermitsInstall(backup), !Task.isCancelled {
+                if inputMethodRequest != nil, !InputMethodHandoff.backupPermitsInstall(backup, for: result.app), !Task.isCancelled {
                     installing[id] = nil
                     installNotes[id] = nil
                     installErrors[id] = String(localized: "Update stopped because the input method could not be fully backed up.")

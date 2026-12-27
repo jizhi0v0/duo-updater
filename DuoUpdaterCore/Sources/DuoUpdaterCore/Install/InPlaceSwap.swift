@@ -1445,7 +1445,12 @@ public enum InPlaceSwap {
             }
         }
 
-        let check = finalExchangeCheck()
+        let finalCheck = finalExchangeCheck()
+        let check: @Sendable () throws -> Void = {
+            try finalCheck()
+            // A vendor can stage while we verify, or during the data exchange.
+            try refuseVendorRotation(in: target)
+        }
         return try await offCooperativePool(qos: .userInitiated) {
             do {
                 try check()
@@ -1459,6 +1464,15 @@ public enum InPlaceSwap {
                 throw error
             }
             return try finishRotation(staged: staged, over: target)
+        }
+    }
+
+    private static func refuseVendorRotation(in target: URL) throws {
+        for name in vendorRotationStagingNames
+        where FileManager.default.fileExists(atPath: target.appendingPathComponent(name).path) {
+            throw SwapError.notReplaceable(
+                "“\(target.lastPathComponent)” has its vendor updater's “\(name)” staged inside it — "
+                + "that update is still in flight, so this one would race it.")
         }
     }
 
@@ -1476,12 +1490,7 @@ public enum InPlaceSwap {
         // In-flight first: two of the vendors' staging names are not hidden, so
         // the top-level check would otherwise reject them with a message about the
         // wrong thing.
-        for name in vendorRotationStagingNames
-        where fm.fileExists(atPath: target.appendingPathComponent(name).path) {
-            throw SwapError.notReplaceable(
-                "“\(target.lastPathComponent)” has its vendor updater's “\(name)” staged inside it — "
-                + "that update is still in flight, so this one would race it.")
-        }
+        try refuseVendorRotation(in: target)
         try requireOnlyContents(at: target, describedAs: "The installed")
         try requireOnlyContents(at: newApp, describedAs: "The downloaded")
         // The one permission the exchange uses, checked before anything moves so

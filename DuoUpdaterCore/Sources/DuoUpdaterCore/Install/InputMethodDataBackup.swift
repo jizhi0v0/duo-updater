@@ -54,10 +54,8 @@ public enum InputMethodDataBackup {
         homeOverride ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
     }
 
-    /// Subdirectory of a `BackupStore` key directory. Written after
-    /// `BackupStore.save` has swapped that directory into place, because save
-    /// builds the directory in staging and replaces it wholesale — anything put
-    /// there first would be thrown away with the copy it superseded.
+    /// Subdirectory of a `BackupStore` generation. Required snapshots travel
+    /// with the staged bundle. Best-effort snapshots attach after publication.
     ///
     /// Living inside the key directory is what gives this retention, pruning and
     /// removal for free: it is the same generation as the bundle it was taken
@@ -86,7 +84,7 @@ public enum InputMethodDataBackup {
     /// back where it came from rather than re-deriving paths from a heuristic
     /// that may have changed by then.
     private struct Manifest: Codable {
-        struct Entry: Codable {
+        struct Entry: Codable, Equatable {
             let originalPath: String
             let storedName: String
         }
@@ -129,14 +127,33 @@ public enum InputMethodDataBackup {
     /// for and why it is declared rather than guessed. Every name in play, the
     /// bundle's own included, drives BOTH rules.
     public static func locations(bundleName: String, bundleID: String?) -> [Location] {
+        discover(bundleName: bundleName, bundleID: bundleID, requireComplete: false) ?? []
+    }
+
+    /// A failed lookup is not evidence that the location is absent. Only
+    /// ENOENT proves absence. A preference already seen in the listing must
+    /// still be captured, even if it disappears before the next lookup.
+    private static func discover(bundleName: String, bundleID: String?, requireComplete: Bool) -> [Location]? {
         let fm = FileManager.default
         let library = home.appendingPathComponent("Library", isDirectory: true)
         var found: [Location] = []
 
-        func add(_ url: URL) {
-            guard fm.fileExists(atPath: url.path) else { return }
+        func absent(_ url: URL) -> Bool {
+            (try? PreparedRestore.Identity.read(url) == nil) == true
+        }
+        var complete = true
+        func add(_ url: URL, listed: Bool = false) {
+            guard fm.fileExists(atPath: url.path) else {
+                if requireComplete && (listed || !absent(url)) { complete = false }
+                return
+            }
             let name = storedName(for: url)
-            guard !found.contains(where: { $0.storedName == name }) else { return }
+            if requireComplete {
+                // Two different preferences may sanitize to the same filename,
+                // or alias one another under the restore target comparison.
+                guard !found.contains(where: { $0.storedName.lowercased() == name.lowercased()
+                    || $0.original.path.lowercased() == url.path.lowercased() }) else { complete = false; return }
+            } else if found.contains(where: { $0.storedName == name }) { return }
             found.append(Location(original: url, storedName: name))
         }
 
@@ -149,13 +166,23 @@ public enum InputMethodDataBackup {
         }
 
         let prefs = library.appendingPathComponent("Preferences", isDirectory: true)
-        let entries = (try? fm.contentsOfDirectory(atPath: prefs.path)) ?? []
+        let entries: [String]
+        do {
+            entries = try fm.contentsOfDirectory(atPath: prefs.path)
+        } catch {
+            if requireComplete && !absent(prefs) { return nil }
+            entries = []
+        }
         for entry in entries where entry.hasSuffix(".plist") {
             let stem = String(entry.dropLast(".plist".count))
             guard preferencesMatch(stem: stem, names: names, bundleID: bundleID) else { continue }
-            add(prefs.appendingPathComponent(entry))
+            add(prefs.appendingPathComponent(entry), listed: true)
         }
-        return found
+        return complete ? found : nil
+    }
+
+    private static func hasNoUserData(_ method: InputMethodHandoff.Method, bundleID: String) -> Bool {
+        discover(bundleName: method.rawValue, bundleID: bundleID, requireComplete: method == .qianwen)?.isEmpty == true
     }
 
     /// Whether a preferences file named `stem` belongs to this input method:
@@ -290,10 +317,36 @@ public enum InputMethodDataBackup {
         return SnapshotResult(locations: stored, missing: sources.count - stored.count)
     }
 
-    /// `save` from the point its staging directory exists: copy, write the
-    /// manifest, swap into `dir`. Returns the locations stored.
-    private static func snapshot(
-        _ sources: [Location], key: String, stagingIn staging: URL, into dir: URL
+    /// The parent generation is still hidden. A partial snapshot must never
+    /// be eligible for promotion, even if the vendor updates the app later.
+    static func stageCompleteSnapshot(bundleName: String, bundleID: String?, key: String, in generation: URL) async -> Bool {
+        guard let bundleID, let method = InputMethodHandoff.Method(bundleID: bundleID),
+              bundleName == method.rawValue,
+              (try? PreparedRestore.checkParent(method, home: home)) != nil,
+              let sources = discover(bundleName: bundleName, bundleID: bundleID, requireComplete: true)
+        else { return false }
+        guard !sources.isEmpty else { return true }
+        let entries = sources.map { Manifest.Entry(originalPath: $0.original.path, storedName: $0.storedName) }
+        // Never snapshot through a redirected parent or a linked leaf. The
+        // published copy must also satisfy the same contract as a restore.
+        func eligible(_ entry: Manifest.Entry, in directory: URL? = nil) -> Bool {
+            guard let target = restoreTarget(entry, method: method, bundleID: bundleID) else { return false }
+            let expected = expectedType(target)
+            guard type(target) == expected else { return false }
+            guard let directory else { return true }
+            return type(directory.appendingPathComponent(entry.storedName)) == expected
+        }
+        guard entries.allSatisfy({ eligible($0) }) else { return false }
+        let staging = generation.appendingPathComponent(directoryName, isDirectory: true)
+        guard (try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)) != nil
+        else { return false }
+        let stored = await writeSnapshot(sources, key: key, stagingIn: staging)
+        guard stored.count == sources.count, completeEntries(in: staging) == entries else { return false }
+        return entries.allSatisfy { eligible($0, in: staging) }
+    }
+
+    private static func writeSnapshot(
+        _ sources: [Location], key: String, stagingIn staging: URL
     ) async -> [Location] {
         var stored: [Location] = []
         for source in sources {
@@ -321,6 +374,14 @@ public enum InputMethodDataBackup {
             return []
         }
 
+        return stored
+    }
+
+    private static func snapshot(
+        _ sources: [Location], key: String, stagingIn staging: URL, into dir: URL
+    ) async -> [Location] {
+        let stored = await writeSnapshot(sources, key: key, stagingIn: staging)
+        guard !stored.isEmpty else { return [] }
         // `replaceItemAt` deletes the snapshot it displaces — a copy of the user's
         // whole input-method data directory — so the exchange goes to Dispatch.
         let failure: String? = await offCooperativePool(qos: .userInitiated) {
@@ -670,7 +731,7 @@ public enum InputMethodDataBackup {
             else { throw UnavailableSnapshot() }
             guard let staging = items.first?.staged.deletingLastPathComponent() else {
                 let empty = $homeOverride.withValue(userHome) {
-                    locations(bundleName: method.rawValue, bundleID: bundleID).isEmpty
+                    hasNoUserData(method, bundleID: bundleID)
                 }
                 guard empty else { throw UnavailableSnapshot() }
                 return try finish()
@@ -789,7 +850,23 @@ public enum InputMethodDataBackup {
         if let refusal = pendingRestoreRefusal(method) { throw refusal }
     }
 
-    /// The two handoff-capable input methods own a dictionary outside the
+    private static func type(_ url: URL) -> FileAttributeType? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
+    }
+
+    private static func expectedType(_ target: URL) -> FileAttributeType {
+        target.deletingLastPathComponent().lastPathComponent == "Preferences" ? .typeRegular : .typeDirectory
+    }
+
+    private static func completeEntries(in directory: URL) -> [Manifest.Entry]? {
+        let metadata = directory.appendingPathComponent("userdata.json")
+        guard type(directory) == .typeDirectory, type(metadata) == .typeRegular,
+              let manifest = try? JSONDecoder().decode(Manifest.self, from: Data(contentsOf: metadata)),
+              !manifest.entries.isEmpty, manifest.uncaptured ?? 0 == 0 else { return nil }
+        return manifest.entries
+    }
+
+    /// The supported input methods own a dictionary outside the
     /// bundle. Never replace just part of a recorded set or follow a link
     /// when detaching a vendor download from our private copy.
     static func prepareRestore(
@@ -800,36 +877,36 @@ public enum InputMethodDataBackup {
         let invalid = UnavailableSnapshot()
         try checkJournalAvailability(method)
         guard let directory else {
-            guard locations(bundleName: method.rawValue, bundleID: bundleID).isEmpty else { throw invalid }
+            guard hasNoUserData(method, bundleID: bundleID) else { throw invalid }
             return PreparedRestore(items: [], method: method, bundleID: bundleID, userHome: home)
         }
-        func type(_ url: URL) -> FileAttributeType? {
-            (try? fm.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
-        }
-        let metadata = directory.appendingPathComponent("userdata.json")
-        guard type(directory) == .typeDirectory, type(metadata) == .typeRegular,
-              let manifest = try? JSONDecoder().decode(Manifest.self, from: Data(contentsOf: metadata)),
-              !manifest.entries.isEmpty, manifest.uncaptured ?? 0 == 0 else { throw invalid }
+        guard let entries = completeEntries(in: directory) else { throw invalid }
         let staging = scratch.appendingPathComponent("PreparedUserData")
         try fm.createDirectory(at: staging, withIntermediateDirectories: false,
                                attributes: [.posixPermissions: 0o700])
+        // Match the vendor's spelling on case-sensitive volumes. These
+        // directories include pending install sessions as well as packages.
+        let pendingDirectory: String? = switch method {
+        case .doubao: "Updates"
+        case .qianwen: "updates"
+        case .weType: nil
+        }
         var items: [PreparedRestore.Item] = []
-        for entry in manifest.entries {
+        for entry in entries {
             try Task.checkCancellation()
             guard let target = restoreTarget(entry, method: method, bundleID: bundleID),
                   !items.contains(where: { $0.target.path.lowercased() == target.path.lowercased() })
             else { throw invalid }
-            let expected: FileAttributeType = target.deletingLastPathComponent().lastPathComponent == "Preferences"
-                ? .typeRegular : .typeDirectory
+            let expected = expectedType(target)
             let source = directory.appendingPathComponent(entry.storedName)
             let staged = staging.appendingPathComponent(entry.storedName)
             guard type(source) == expected, type(target) == nil || type(target) == expected,
                   InPlaceSwap.isAbsent(staged), await copyTree(from: source, to: staged),
                   type(staged) == expected else { throw invalid }
-            if method == .doubao, target.path == support.path {
-                // Existing snapshots include pending installers. Move only
-                // the top-level Updates out of the copy that will go live.
-                let updates = staged.appendingPathComponent("Updates")
+            if let pendingDirectory, target.path == support.path {
+                // Detach only the staged copy's top-level directory. Never
+                // alter the snapshot or the live profile during preparation.
+                let updates = staged.appendingPathComponent(pendingDirectory)
                 if renamex_np(updates.path, scratch.appendingPathComponent("PendingUpdates").path,
                               UInt32(RENAME_EXCL)) != 0, errno != ENOENT {
                     throw invalid
@@ -850,11 +927,17 @@ public enum InputMethodDataBackup {
     /// this is a real copy and a real cost; it still happens, because a snapshot
     /// that silently did not exist is the failure this module was written to
     /// prevent. Not killed on cancellation, for the same reason.
-    private static func copyTree(from source: URL, to dest: URL) async -> Bool {
+    static func copyTree(from source: URL, to dest: URL) async -> Bool {
         guard let outcome = try? await ChildProcess.run(
             "/usr/bin/ditto", [source.path, dest.path],
-            standardOutput: .discard, standardError: .discard, onCancel: .runToCompletion)
+            standardOutput: .discard, standardError: .capture, onCancel: .runToCompletion)
         else { return false }
-        return outcome.succeeded
+        return copySucceeded(outcome)
+    }
+
+    // ditto can skip unreadable descendants, report a diagnostic and still
+    // exit zero. Do not publish the tree or log paths from the diagnostic.
+    static func copySucceeded(_ outcome: ChildProcess.Outcome) -> Bool {
+        outcome.succeeded && outcome.standardError.isEmpty
     }
 }

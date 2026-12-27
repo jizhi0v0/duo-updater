@@ -12,9 +12,11 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
         let repo = budsy ? "vedatkilic/budsy" : "git-tree-app/gittree"
         let name = budsy ? "Budsy-\(image ?? version).dmg" : "Git-Tree_\(image ?? version)_universal.dmg"
         let url = "https://github.com/\(repo)/releases/download/v\(version)/\(name)"
+        let first = budsy ? "**New**" : "## New"
+        let second = budsy ? "**Fixed**" : "## Fixed"
         let footer = budsy ? #"\n**Install / upgrade**\n- Download the DMG."# : ""
         return #"""
-        {"tag_name":"v\#(version)","prerelease":\#(preview),"draft":false,"body":"## Changes\n- Update \#(version)\#(footer)",
+        {"tag_name":"v\#(version)","prerelease":\#(preview),"draft":false,"body":"\#(first)\n- Update \#(version)\n\n\#(second)\n- Restore selection.\n\#(footer)",
         "assets":[{"name":"\#(name)","browser_download_url":"\#(url)","digest":"sha256:\#(String(repeating: "d", count: 64))"}]}
         """#
     }
@@ -482,8 +484,8 @@ extension RecipeProbe {
                   remote.shortVersion == latest,
                   UpdateChecker.evaluate(installed: app, remote: remote) == .updateAvailable(latest: latest)
             else { throw Failure.mismatch("wrong stable release for \(id)") }
-            try CompositorCoreProbe.checkNotes(app, remote, body: RecipeResponse.macReleases(budsy: budsy),
-                                               versions: [latest, budsy ? "1.6.1" : "2.2.8"], item: "Update \(latest)")
+            try await CompositorCoreProbe.checkNotes(app, remote, session: session,
+                                                     versions: [latest, budsy ? "1.6.1" : "2.2.8"], item: "Update \(latest)")
             let row = UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: latest))
             if archive.isEmpty {
                 guard case .refuse = Install.classify(row, settings: settings, environment: env)

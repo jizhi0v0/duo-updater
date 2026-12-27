@@ -144,8 +144,10 @@ import Foundation
     /// detailedNotesUseTheReleaseTitleWithoutPatchHeadings.
     /// 30 (Diri Odin tags) moves neither fixture. See diriChangelogMatchesBothMacGenerations.
     /// 31 (Raycast v1 article) moves neither fixture. See v1ArticleRejectsOtherTrains.
+    /// 32 (match versioned disk images per release) moves neither fixture.
+    /// See GitTreeReleaseTests.highestStableImageAndNotesAgree.
     @Test func pinnedGeneration() {
-        #expect(Changelog.parserGeneration == 31)
+        #expect(Changelog.parserGeneration == 32)
     }
 
     /// Stable (v4.3.6, bulleted): exercises `skipSections` — the `### Included

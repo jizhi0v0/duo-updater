@@ -267,11 +267,15 @@ extension CompositorCoreProbe {
     }
 
     public static func checkNotes(_ app: InstalledApp, _ offer: RemoteVersion,
-                                  body: String, versions: [String], item: String) throws {
+                                  session: URLSession, versions: [String], item: String) async throws {
         let result = UpdateResult(app: app, remote: offer, status: UpdateChecker.evaluate(installed: app, remote: offer))
         guard let recipe = ChangelogRecipeSelection.recipe(for: result),
-              let log = ChangelogService.parse(recipe, body: body),
-              log.entries.map(\.version) == versions, log.entries.first?.items == [item]
+              let log = await ChangelogService.loadUncached(recipe, feedPage: nil, session: session),
+              log.entries.map(\.version) == versions, let current = log.entries.first,
+              current.items == [item, "Restore selection."],
+              current.content == [.heading("New"), .note(item), .heading("Fixed"), .note("Restore selection.")],
+              let inline = offer.structuredChangelog?.entries.first,
+              inline.version == current.version, inline.content == current.content
         else { throw ProbeFailure(description: "release history mismatch for \(app.name)") }
     }
 

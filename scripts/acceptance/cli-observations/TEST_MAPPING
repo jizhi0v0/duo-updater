@@ -60,6 +60,8 @@
     "launcher-added-after-request-limit",
     "partial-replacement-remains-replacement",
     "superseded-inventory-not-presented",
+    "bounded-managed-recheck-pages",
+    "managed-linked-copies-and-replacement",
     "managed-history-on-legacy-and-failure",
     "history-during-refresh-and-reinstall",
     "verified-key-migration",

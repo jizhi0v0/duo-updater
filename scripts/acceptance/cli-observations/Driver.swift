@@ -104,6 +104,7 @@ private enum ObservationAcceptance {
         try await HistorySamples.verify(root: root, manifest: model.manifest.get())
         try display(model, samples: samples)
         try await exerciseSupersession(model)
+        try await exerciseManagedEntries(model)
         try await exerciseHistory(model)
         try await exerciseEditedHost(model, samples: samples)
         try await exerciseReadOnlyRemoval(model, samples: samples, root: root)
@@ -169,6 +170,68 @@ private enum ObservationAcceptance {
                         && result?.errors[.list] != nil)
         }
         print("CASE superseded-inventory-not-presented")
+    }
+
+    private static func exerciseManagedEntries(_ model: RemoteLinuxWorkbenchModel) async throws {
+        let device = model.devices[0]
+        let target = device.historyTarget
+        let store = LocalIdentityStore.shared
+        func scan(_ step: HistoryReplay.Inventory, visible: Int, coverage: CLIHistory.Scan) async throws -> CLIHistory {
+            try await HistoryReplay.withHost(.inventory(step), manifest: model.manifest.get()) {
+                await model.checkHistory(device)
+            }
+            // Read back the saved device document independently of the live list.
+            let saved = await store.history(for: target)
+            guard let snapshot = model.results[device.id]?.sources["fingerprints"]?.snapshots[.list],
+                  let report = snapshot.observationCoverage else { throw Failure.state(#line) }
+            try require(report.state == (coverage == .partial ? .partial : .complete)
+                        && report.reasons == (coverage == .partial ? [.unavailable] : []))
+            try require(saved.lastScan == coverage && !saved.readOnly && model.visiblePackages.count == visible)
+            let confirmed = saved.items.filter(\.confirmed)
+            let links = snapshot.packages.compactMap { snapshot.linkCounts(for: $0) }
+            try require(confirmed.count == visible && saved.items.allSatisfy { $0.product == .graff }
+                        && links.count == visible
+                        && links.map(\.hardLinks).sorted() == confirmed.map(\.hardLinks).sorted()
+                        && links.map(\.symlinks).sorted() == confirmed.map(\.launchers).sorted())
+            return saved
+        }
+        try await store.reset(target)
+        let full = try await scan(.full, visible: 1, coverage: .complete)
+        guard let first = full.items.first else { throw Failure.state(#line) }
+        try require(full.items.count == 1 && first.entries == 4096 && first.launchers == 4095)
+        let moved = try await scan(.moved, visible: 1, coverage: .partial)
+        try require(moved.items.first?.id == first.id && moved.items.first?.entries == 1)
+        let added = try await scan(.addedLauncher, visible: 1, coverage: .partial)
+        try require(added.items.first?.id == first.id && added.items.first?.entries == 2
+                    && added.items.first?.launchers == 1 && added.items.first?.missingSince == nil)
+        let reconciled = try await scan(.reconciled, visible: 1, coverage: .complete)
+        try require(reconciled.items.first?.id == first.id && reconciled.items.first?.entries == 1)
+        // This call must send exactly the two deferred tokens and the new location.
+        let linked = try await scan(.copies, visible: 2, coverage: .complete)
+        guard let original = linked.items.first(where: { $0.id == first.id }),
+              let copy = linked.items.first(where: { $0.id != first.id }) else { throw Failure.state(#line) }
+        try require(linked.items.count == 2 && original.entries == 3 && original.launchers == 1
+                    && original.hardLinks == 1 && original.change == .links && copy.entries == 1
+                    && first.version != nil && original.version == first.version && copy.version == first.version)
+        print("CASE bounded-managed-recheck-pages")
+
+        let partial = try await scan(.partial, visible: 1, coverage: .partial)
+        guard let current = partial.items.first(where: \.confirmed),
+              let unseen = partial.items.first(where: { $0.id == copy.id }) else { throw Failure.state(#line) }
+        try require(partial.items.count == 2 && current.id == first.id && current.entries == 2
+                    && current.hardLinks == 1 && current.launchers == 0 && !unseen.confirmed
+                    && unseen.lastSeen == copy.lastSeen && partial.items.allSatisfy { $0.missingSince == nil })
+        let replaced = try await scan(.replacement, visible: 1, coverage: .complete)
+        guard let winner = replaced.items.first(where: \.confirmed),
+              let since = replaced.items.first(where: { $0.id == first.id })?.missingSince else { throw Failure.state(#line) }
+        try require(replaced.items.count == 2 && winner.id == copy.id && winner.change == .replaced
+                    && winner.entries == 1 && winner.missingSince == nil)
+        let stable = try await scan(.stable, visible: 1, coverage: .complete)
+        try require(stable.items.count == 2 && stable.items.first { $0.confirmed }?.id == copy.id
+                    && stable.items.first { $0.confirmed }?.change == .replaced
+                    && stable.items.first { $0.id == first.id }?.missingSince == since)
+        try await store.reset(target)
+        print("CASE managed-linked-copies-and-replacement")
     }
 
     private static func exerciseHistory(_ model: RemoteLinuxWorkbenchModel) async throws {

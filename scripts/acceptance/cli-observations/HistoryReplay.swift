@@ -4,7 +4,13 @@ import os
 /// A saved-host fixture. Only the SSH subprocess is substituted. The app
 /// still chooses its device, asks for a managed list and consumes the result.
 public struct HistoryReplay: Sendable {
-    public enum State: Sendable { case found, missing, legacy, offline, rekeyed, removal }
+    public enum State: Sendable, Equatable {
+        case found, missing, legacy, offline, rekeyed, removal
+        case inventory(Inventory)
+    }
+    public enum Inventory: Sendable {
+        case full, moved, addedLauncher, reconciled, copies, partial, replacement, stable
+    }
     public enum Reset: Sendable { case connecting(CLIHistoryTarget), responding(CLIHistoryTarget) }
     let state: State
     let reset: Reset?
@@ -23,7 +29,9 @@ public struct HistoryReplay: Sendable {
         let index = try BundledFingerprintIndex.load(from: [manifest.directory])
         defer { try? index.input.close() }
         guard let build = manifest.builds.first(where: { $0.abi == "aarch64" }),
-              let item = index.releases.values.first(where: { $0.name == "Graff" && $0.architecture == build.abi }),
+              // Keep the same release throughout a sequence of saved-host queries.
+              let item = index.releases.values.filter({ $0.name == "Graff" && $0.architecture == build.abi })
+                  .min(by: { $0.sha256 < $1.sha256 }),
               let catalog = try index.input.readToEnd() else { throw RemoteLinuxError.invalidFingerprintIndex }
         let replay = Self(state: state, reset: reset, build: build, catalog: catalog, release: item.artifactID)
         if state == .rekeyed || state == .removal { connection.withLock { $0 = replay } }
@@ -82,13 +90,19 @@ public struct HistoryReplay: Sendable {
                     guard request["priorRoot"] as? String == root, request["objects"] as? [String] == [object],
                           request["entries"] as? [String] == [entry] else { throw invalid }
                 }
-                let rows: [[String: String]] = state == .missing
+                var rows: [[String: String]] = state == .missing
                     ? [["objectToken": object, "observation": "missing"], ["entryToken": entry, "observation": "missing"]]
                     : [["objectToken": object, "entryToken": entry, "linkKind": "regular", "observation": "matched",
                         "artifactID": release]]
+                var reasons: [String] = []
+                if case .inventory(let step) = state {
+                    rows = try inventory(step, request: request, salt: salt, root: root, object: object)
+                    if step == .moved || step == .addedLauncher || step == .partial { reasons = ["unavailable"] }
+                }
                 let header: [String: Any] = ["schemaVersion": 4, "platform": "linux", "source": "fingerprints",
                     "command": "list", "catalogDigest": BundledFingerprintIndex.digest, "catalogRevision": 4,
-                    "coverage": ["state": "complete", "scope": "userBin", "rootToken": root, "reasons": []],
+                    "coverage": ["state": reasons.isEmpty ? "complete" : "partial", "scope": "userBin",
+                                 "rootToken": root, "reasons": reasons],
                     "rowCount": rows.count, "unmatched": 0, "scanID": scanID]
                 data = try JSONSerialization.data(withJSONObject: header) + Data([10])
                 for row in rows { data += try JSONSerialization.data(withJSONObject: row) + Data([10]) }
@@ -96,5 +110,58 @@ public struct HistoryReplay: Sendable {
         } else { throw invalid }
         return .init(terminationStatus: status, uncaughtSignal: false, timedOut: false,
                      standardOutput: data, standardError: Data())
+    }
+
+    // Inspect the actual JSON delivered to SSH, including the entry tokens
+    // from previous replies. A response is available only for that request.
+    private func inventory(_ step: Inventory, request: [String: Any], salt: String, root: String,
+                           object: String) throws -> [[String: String]] {
+        let invalid = RemoteLinuxError.invalidResponse
+        guard let entries = request["entries"] as? [String], let objects = request["objects"] as? [String],
+              entries.count <= 4096, objects.count <= 4096 else { throw invalid }
+        func expect(_ expectedObjects: Set<String>, _ expectedEntries: Set<String>) throws {
+            guard objects.count == expectedObjects.count, Set(objects) == expectedObjects,
+                  entries.count == expectedEntries.count, Set(entries) == expectedEntries,
+                  (request["priorRoot"] as? String) == (expectedObjects.isEmpty ? nil : root)
+            else { throw invalid }
+        }
+        func token(_ name: String) -> String { CLIIdentityToken.digest("inventory\0\(salt)\0\(name)") }
+        func match(_ id: String, _ entry: String, _ kind: String = "regular") -> [String: String] {
+            ["objectToken": id, "entryToken": entry, "linkKind": kind, "observation": "matched", "artifactID": release]
+        }
+        func gone(_ entry: String) -> [String: String] { ["entryToken": entry, "observation": "missing"] }
+        let moved = token("moved"), added = token("added"), current = token("current")
+        let hard = token("hard"), link = token("link"), next = token("next")
+        let copy = token("independent"), other = token("other")
+        switch step {
+        case .full, .moved, .addedLauncher, .reconciled:
+            let page = (0..<4096).map { token("old-\($0)") }
+            if step == .full {
+                try expect([], [])
+                return [match(object, page[0])] + page.dropFirst().map { match(object, $0, "symlink") }
+            }
+            // Even after 4,097 and 4,098 distinct entries, only the 4,096
+            // earlier names fit. New positives must survive this full page.
+            try expect([object], Set(page))
+            if step == .reconciled { return [match(object, current)] + page.map(gone) }
+            var rows = [match(object, moved), ["entryToken": page[1], "observation": "unavailable"]]
+            if step == .addedLauncher { rows.append(match(object, added, "symlink")) }
+            return rows
+        case .copies:
+            try expect([object], [moved, added, current])
+            return [match(object, current), match(object, hard, "hardLink"), match(object, link, "symlink"),
+                    match(copy, other), gone(moved), gone(added)]
+        case .partial:
+            try expect([object, copy], [current, hard, link, other])
+            // The launcher no longer resolves. The copy omitted by this
+            // partial listing cannot start its absence timer.
+            return [match(object, next), match(object, hard, "hardLink"),
+                    ["entryToken": link, "observation": "unavailable"]]
+        case .replacement, .stable:
+            var earlier = [current, hard, link]
+            if step == .replacement { earlier.append(other) }
+            try expect([object, copy], Set(earlier + [next]))
+            return [match(copy, next), ["objectToken": object, "observation": "missing"]] + earlier.map(gone)
+        }
     }
 }

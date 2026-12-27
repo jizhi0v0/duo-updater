@@ -1,3 +1,4 @@
+import Combine
 import DuoUpdaterCore
 import SwiftUI
 
@@ -223,7 +224,11 @@ final class RemoteLinuxWorkbenchModel {
         for waiter in inspectionWaiters.removeValue(forKey: device.id) ?? [] { waiter.resume() }
     }
 
-    init() {
+    private let catalogUpdates: CLICatalogUpdates
+    @ObservationIgnored private var catalogChanges: AnyCancellable?
+
+    init(catalogUpdates: CLICatalogUpdates = .shared) {
+        self.catalogUpdates = catalogUpdates
         if let data = defaults.data(forKey: devicesKey),
            let saved = try? JSONDecoder().decode([Device].self, from: data) {
             devices = saved
@@ -235,6 +240,8 @@ final class RemoteLinuxWorkbenchModel {
             }
             return try LinuxCLIManifest(contentsOf: url)
         }
+        catalogChanges = NotificationCenter.default.publisher(for: LocalIdentityStore.didChange, object: catalogUpdates)
+            .sink { [weak self] _ in self?.rebuildPackages() }
     }
 
     var scopedDevices: [Device] {
@@ -243,6 +250,20 @@ final class RemoteLinuxWorkbenchModel {
     }
 
     private func rebuildPackages() {
+        // A signed withdrawal can arrive after a query's final verification.
+        // Also discard results for hosts hidden by the current filter. Counts
+        // belong to the complete snapshot, so let the next manual check replace it.
+        let revoked = catalogUpdates.revokedFingerprints
+        if !revoked.isEmpty {
+            for id in results.keys {
+                guard let snapshot = results[id]?.sources["fingerprints"]?.snapshots[.list],
+                      snapshot.packages.contains(where: { row in
+                          row.fingerprint.map { revoked.contains($0.sha256) } == true
+                      }) else { continue }
+                let message = String(localized: "A release fingerprint was withdrawn. Refresh to check again.")
+                results[id]?.sources["fingerprints"]?.fail(.list, message: message)
+            }
+        }
         let packages = scopedDevices.flatMap { device -> [Package] in
             guard let sources = results[device.id]?.sources else { return [] }
             return sources.values.flatMap { state -> [Package] in

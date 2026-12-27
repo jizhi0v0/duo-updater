@@ -153,8 +153,8 @@ struct LinuxObservations: Sendable {
               let header = try? decoder.decode(Header.self, from: first),
               header.platform == "linux", header.command == "list", header.source == "fingerprints",
               header.schemaVersion == 4, header.scanID == request.scanID,
-              header.catalogRevision == BundledFingerprintIndex.revision,
-              header.catalogDigest == BundledFingerprintIndex.digest,
+              header.catalogRevision == index.catalogRevision,
+              header.catalogDigest == index.catalogDigest,
               (0...4096).contains(header.unmatched), header.rowCount == lines.count - 1,
               header.rowCount <= 4096 + request.entries.count + request.objects.count else { throw invalid }
         try header.coverage.validate(for: request)

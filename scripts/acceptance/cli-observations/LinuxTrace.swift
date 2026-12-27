@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import os
 
 /// Public fixture data produced from the exact signed app's archived ELF
 /// executables at build time. Neither Mac needs a live remote host.
@@ -8,6 +10,8 @@ public struct LinuxTrace: Decodable, Sendable {
     let legacy: String
     let initial: String
     let partial: String
+    let revision5: String
+    let legacy5: String
     let links: String
     let copies: String
     let replaced: String
@@ -20,7 +24,9 @@ public struct LinuxTrace: Decodable, Sendable {
     let homeChecks: [String]
     let packageChecks: [String: String]
 
-    public enum Scenario: Sendable { case legacy, initial, partial, copies, systemChecks }
+    public enum Scenario: Sendable { case legacy, initial, partial, copies, systemChecks, futureLedger }
+    private static let attempts = OSAllocatedUnfairLock(initialState: 0)
+    public static var sshAttempts: Int { attempts.withLock { $0 } }
 
     private struct Replay: Sendable {
         let trace: LinuxTrace
@@ -28,6 +34,7 @@ public struct LinuxTrace: Decodable, Sendable {
         let scenario: Scenario
         var managed: String?
         var legacy: Bool { scenario == .legacy }
+        var updated = false
     }
     @TaskLocal private static var replay: Replay?
 
@@ -38,8 +45,25 @@ public struct LinuxTrace: Decodable, Sendable {
         guard let build = manifest.builds.first(where: { $0.abi == "aarch64" }), build.sha256 == trace.digest
         else { throw RemoteLinuxError.invalidResponse }
         let catalog = try Data(contentsOf: directory.appending(path: "fingerprints-r4.json"))
-        let fixture = Replay(trace: trace, catalog: catalog, scenario: scenario, managed: build.sha256)
+        let existing = scenario == .futureLedger
+        let fixture = Replay(trace: trace, catalog: catalog, scenario: scenario, managed: existing ? nil : build.sha256)
         let client = RemoteLinuxClient(destination: try .init(host: "fixture.invalid"))
+        let cache = CLICatalogCache.shared
+        if existing {
+            guard let root = ProcessInfo.processInfo.environment["DUO_STATE_DIR"], !root.isEmpty,
+                  cache.directory.path.hasPrefix(root + "/"), !FileManager.default.fileExists(atPath: cache.directory.path)
+            else { throw RemoteLinuxError.invalidResponse }
+            try cache.install(Data(contentsOf: directory.appending(path: "rehearsal-v5.json")))
+            let state = cache.directory.appending(path: "state.json")
+            var ledger = try JSONSerialization.jsonObject(with: Data(contentsOf: state)) as! [String: Any]
+            ledger["version"] = 2
+            try JSONSerialization.data(withJSONObject: ledger, options: [.sortedKeys]).write(to: state)
+            do {
+                _ = try cache.current()
+                throw RemoteLinuxError.invalidResponse
+            } catch CLICatalogError.unsupported {}
+        }
+        defer { if existing { try? FileManager.default.removeItem(at: cache.directory) } }
         return await $replay.withValue(fixture) { await run(client, directory.appending(path: "manifest.json")) }
     }
 
@@ -52,6 +76,8 @@ public struct LinuxTrace: Decodable, Sendable {
         onCancel: ChildProcess.Cancellation, onOutputChunk: (@Sendable (Data) -> Void)?,
         inputFile: FileHandle?, outputLimits: ChildProcess.OutputLimits
     ) async throws -> ChildProcess.Outcome {
+        // Count failed and unexpected launches too, even without a replay.
+        attempts.withLock { $0 += 1 }
         let invalid = RemoteLinuxError.invalidResponse
         if let history = HistoryReplay.current ?? HistoryReplay.connection.withLock({ $0 }), executable == "/usr/bin/ssh" {
             return try await history.run(args, input: inputFile, output: onOutputChunk)
@@ -97,12 +123,13 @@ public struct LinuxTrace: Decodable, Sendable {
             onOutputChunk(data)
         } else {
             let schema = replay.legacy ? 3 : 4
+            let digest = SHA256.hash(data: replay.catalog).map { String(format: "%02x", $0) }.joined()
             guard command.contains("list --source"), command.contains("fingerprints"),
-                  command.contains("--json --schema \(schema) --index-stdin current " + BundledFingerprintIndex.digest),
+                  command.contains("--json --schema \(schema) --index-stdin current " + digest),
                   let input = try inputFile?.readToEnd() else { throw invalid }
             if replay.legacy {
                 guard input == replay.catalog, let onOutputChunk else { throw invalid }
-                data = Data(replay.trace.legacy.utf8)
+                data = Data((replay.updated ? replay.trace.legacy5 : replay.trace.legacy).utf8)
                 onOutputChunk(data)
             } else {
                 guard let split = input.firstIndex(of: 10), input.dropFirst(split + 1) == replay.catalog,
@@ -112,7 +139,7 @@ public struct LinuxTrace: Decodable, Sendable {
                       info["objects"] as? [String] == [], info["entries"] as? [String] == [] else { throw invalid }
                 let number: Int, wire: String
                 switch replay.scenario {
-                case .initial: (number, wire) = (1, replay.trace.initial)
+                case .initial: (number, wire) = replay.updated ? (10, replay.trace.revision5) : (1, replay.trace.initial)
                 case .partial: (number, wire) = (11, replay.trace.partial)
                 case .copies: (number, wire) = (12, replay.trace.copies)
                 default: throw invalid
@@ -126,8 +153,9 @@ public struct LinuxTrace: Decodable, Sendable {
                      standardOutput: data, standardError: Data())
     }
 
-    static func verify(_ manifest: LinuxCLIManifest, index: BundledFingerprintIndex, catalog: Data) async throws {
+    static func verify(_ manifest: LinuxCLIManifest, index: BundledFingerprintIndex, catalog: Data) async throws -> LinuxPackageSnapshot {
         let invalid = RemoteLinuxError.invalidResponse
+        var apt: LinuxPackageSnapshot?
         for abi in ["aarch64", "x86_64"] {
             let resource = manifest.directory.appending(path: "fixture-\(abi).json")
             let trace = try JSONDecoder().decode(Self.self, from: Data(contentsOf: resource))
@@ -171,9 +199,10 @@ public struct LinuxTrace: Decodable, Sendable {
                               $0.name == name && $0.candidateVersion == version && $0.fingerprint == nil
                           }), let bytes = result.wireOutput, String(decoding: bytes, as: UTF8.self) == trace.packageChecks[id]
                     else { throw invalid }
+                    if id == "apt" && abi == "aarch64" { apt = result }
                 }
             }
-            let scans = ["capabilities", "legacy"] + ([1, 2, 3, 4, 5, 6, 7, 11, 12] + Array(20...23) + Array(30...33)).map { "scan-\($0)" }
+            let scans = ["capabilities", "legacy", "legacy5"] + ([1, 2, 3, 4, 5, 6, 7, 10, 11, 12] + Array(20...23) + Array(30...33)).map { "scan-\($0)" }
             guard Set(scans).isSubset(of: trace.homeChecks) else { throw invalid }
 
             var target = LinuxObservationRequest(scopeSalt: String(repeating: "a", count: 64))
@@ -228,6 +257,35 @@ public struct LinuxTrace: Decodable, Sendable {
         print("CASE package-checks-without-inventory")
         print("CASE temporary-home-unchanged")
         print("CASE packaged-script-and-elf-associations")
+        guard let apt else { throw invalid }
+        return apt
+    }
+
+    static func verifyDownloaded(_ manifest: LinuxCLIManifest) async throws {
+        let index = try BundledFingerprintIndex.load(from: [manifest.directory])
+        defer { try? index.input.close() }
+        guard index.catalogRevision == 5, index.catalogDigest != BundledFingerprintIndex.digest,
+              index.releases.count == 231, let catalog = try index.input.readToEnd() else {
+            throw RemoteLinuxError.invalidFingerprintIndex
+        }
+        for abi in ["aarch64", "x86_64"] {
+            let resource = manifest.directory.appending(path: "fixture-\(abi).json")
+            let trace = try JSONDecoder().decode(Self.self, from: Data(contentsOf: resource))
+            let client = RemoteLinuxClient(destination: try .init(host: "fixture.invalid"))
+            for legacy in [true, false] {
+                let replay = Replay(trace: trace, catalog: catalog, scenario: legacy ? .legacy : .initial, updated: true)
+                let result = try await $replay.withValue(replay) {
+                    try await client.query(.list, using: .existing(absolutePath: "/fixture/duo"), sourceID: "fingerprints",
+                                           catalogDirectories: [manifest.directory])
+                }
+                guard result.schema == (legacy ? 3 : 4), result.fingerprints?.indexRevision == 5,
+                      result.packages.count == 1, let item = result.packages.first, item.name == "Graff",
+                      item.architecture == abi, item.installedVersion == "0.302.74.110", item.candidateVersion == nil,
+                      let key = item.entryID, result.identifications[key]?.product == .graff
+                else { throw RemoteLinuxError.invalidResponse }
+            }
+        }
+        print("CASE updated-catalog-on-both-linux-protocols")
     }
 }
 

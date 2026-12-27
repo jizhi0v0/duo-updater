@@ -90,6 +90,26 @@ import Testing
         #expect(silent.items.isEmpty)
     }
 
+    @Test func unmatchedRemoteCopyAfterRevocationHasNoProofOfAnEdit() async throws {
+        let release = CLICatalogTests()
+        let store = LocalIdentityStore(directory: directory, catalog: release.cache)
+        let artifact = release.records[1]
+        try release.cache.install(release.signed(5))
+        var batch = hit()
+        batch.entities[object]?.identity = .exact(artifact)
+        try await store.commit(context(0), batch: batch, now: date(0))
+        let old = try #require(await store.history(for: target).items.first)
+        #expect(old.confirmed && old.version == artifact.version)
+        try release.cache.install(release.signed(6, release.records.filter { $0 != artifact }, revoked: [artifact.sha256]))
+        batch.entities[object]?.identity = nil
+        for hour in [1.0, 2.0] {
+            try await store.commit(context(hour), batch: batch, now: date(hour))
+            let current = try #require(await store.history(for: target).items.first)
+            #expect(current.id == old.id && !current.confirmed && current.version == nil)
+            #expect(current.issue == .untrusted && current.change != .content && current.life == .observed)
+        }
+    }
+
     @Test func objectEntryAndProductTransitions() async throws {
         let first = try await observe(hit(), at: 0)
         let id = try #require(first.items.first?.id)

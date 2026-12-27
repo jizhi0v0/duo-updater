@@ -73,6 +73,13 @@ outside = root / "private-outside"
 outside.symlink_to("/fixture/duo")
 partial = observe(11)
 outside.unlink()
+# The signed dual-platform fixture retains exactly r4's Linux entries
+# under revision 5. Collect both protocols independently of the Mac encoder.
+bundled = catalog
+catalog = json.dumps(dict(json.loads(bundled), revision=5), sort_keys=True, separators=(",", ":")).encode() + b"\n"
+revision5 = observe(10)
+legacy5 = run("legacy5", *flags(3), data=catalog)
+catalog = bundled
 header, installed = map(json.loads, initial.splitlines())
 tracked = dict(priorRoot=header["coverage"]["rootToken"], objects=[installed["objectToken"]],
                entries=[installed["entryToken"]])
@@ -143,4 +150,5 @@ other.chmod(0o500)
 compiled = binding(other, binary, "e" * 64, 30)
 print(json.dumps(dict(digest=digest(binary), capabilities=capabilities, legacy=legacy, initial=initial, partial=partial,
                       links=links, copies=copies, replaced=replaced, denied=denied, missing=missing, homeChecks=home_checks,
-                      changedRoot=changed_root, unanchored=unanchored, script=script, compiled=compiled)))
+                      changedRoot=changed_root, unanchored=unanchored, script=script, compiled=compiled,
+                      legacy5=legacy5, revision5=revision5)))

@@ -77,8 +77,8 @@ public enum RemoteLinuxCommand {
             let reason = request.damaged ? "failed verification" : "is missing"
             report("Linux CLI \(terminalText(build.version)) \(reason). Run `duo remote sync` to deploy the selected build.")
             return 1
-        } catch RemoteLinuxError.invalidFingerprintIndex where existing != nil {
-            report("Could not verify the bundled fingerprint index. Install the matching DuoUpdater.app or use --manifest.")
+        } catch RemoteLinuxError.invalidFingerprintIndex {
+            report("The local fingerprint catalog is unavailable or changed during the query. Retry the query.")
             return 1
         } catch let error as RemoteLinuxError {
             report(error.localizedDescription)

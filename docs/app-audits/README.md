@@ -353,6 +353,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Single-channel — GitHub Releases
 
+- [x] [**Budsy**](com-nivorbit-budsy.md) · G C · 正式版 DMG，Galaxy Buds 两个旧 ID 手动迁移 · 2026-12-27
 - [x] [**Deskflow**](org-deskflow-deskflow.md) · G · ARM64 DMG，须匹配团队 · 2026-12-25
 - [x] [**milkup**](com-auto-plugin-milkup.md) · G · 仅提醒 · 2026-12-25
 - [x] [**Notepad--**](www-itdp-cn.md) · G · 仅提醒 · 2026-12-25
@@ -366,6 +367,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 - [x] [**NipaPlay**](com-aimessoft-nipaplay.md) · G C · GitHub updates and structured notes on Classic and Next Alpha · 2026-12-14
 - [x] [**BoxPlayer**](com-xbyboxplayer-app.md) · G C · GitHub updates and structured notes · 2026-12-14
 - [x] [**Fluent Reader**](me-hyliu-fluentreader.md) · G C · GitHub updates and structured notes · 2026-12-14
+- [x] [**Git Tree (GitTree)**](com-eslamfaisal-opengittree.md) · G C · 按版本选取通用版 DMG，结构化发布说明 · 2026-12-27
 - [x] [**LobsterAI**](com-lobsterai-app.md) · `com.lobsterai.app` — G · 官方 arm64 DMG、发布说明 · 2026-12-10
 - [x] [**Noda**](app-noda-mac.md) · `app.noda.mac` — G · arm64 DMG, macOS 26+ · 2026-12-14
 - [x] [**PicList**](com-kuingsmile-piclist.md) · `com.kuingsmile.piclist` — G+C · arm64 DMG and release notes without download tables · 2026-12-14

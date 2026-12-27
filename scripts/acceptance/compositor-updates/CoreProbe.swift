@@ -56,16 +56,18 @@ public enum CompositorCoreProbe {
                 try expect(offer.downloadURL?.lastPathComponent == "Cape-0.3.13\(suffix).zip" &&
                            offer.vendorInstallerKind == .zip && offer.requiresExactPackageVersion &&
                            offer.expectedSHA256 == String(repeating: digit, count: 64), "Cape mismatched archive")
-                func verify() throws {
+                func verify(installedApp: URL?) throws {
                     try VendorInstaller.verifyOfferedPackage(
-                        app: app, remote: offer, expectedBundleID: "so.cape.app", installedApp: installed)
+                        app: app, remote: offer, expectedBundleID: "so.cape.app", installedApp: installedApp)
                 }
-                try verify()
+                try verify(installedApp: nil)
+                try verify(installedApp: installed)
                 let other = variant == "universal" ? arm : fat + arm + intel
-                for changed in [binary, liveBinary] {
+                // The installer sweep has no installed copy to catch a ZIP for a different architecture.
+                for (changed, live) in [(binary, nil as URL?), (binary, installed), (liveBinary, installed)] {
                     try other.write(to: changed)
                     do {
-                        try verify()
+                        try verify(installedApp: live)
                         throw ProbeFailure(description: "Cape accepted a different staged or installed architecture")
                     } catch VendorInstaller.InstallError.packageEditionMismatch {}
                     try header.write(to: changed)

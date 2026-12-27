@@ -23,7 +23,7 @@
 | 机制 | 客户端证据 | 服务端或实测 | Duo |
 |---|---|---|---|
 | 增量更新 | 0.3.13 的可执行文件未见 bspatch 标记，客户端能力未确认 | 2026-12-27 获取的公开清单只列完整 ZIP | 下载完整 ZIP |
-| 已停放整包 | 未确认自更新器缓存布局 | 公开清单没有本地缓存的完成标记 | 未接入本地缓存复用 |
+| 已停放整包 | 0.3.11 将新版解压到 `~/Library/Caches/Cape/updates/.tmp*/unpacked/Cape.app` | 出现 Update ready 时，包内已是 0.3.13，文件合计 117,295,159 字节，严格验签通过。退出后缓存目录中的应用原位移到安装位置，inode 相同 | Duo 下载官网 ZIP，未复用该目录 |
 
 ## Changelog
 
@@ -47,7 +47,9 @@
 | [Apple Silicon](https://cdn.cape.so/mac/Cape-0.3.13-arm64.zip) | 26,094,039 | `f693d7ed1a864bbb798e803006b2e05b267e3c5a1a7861ca16a44866ff44ac7e` |
 | [Intel](https://cdn.cape.so/mac/Cape-0.3.13-x86_64.zip) | 28,221,846 | `26cc25a748d4b3afe1bfa0164134963cfc4610d1758cc7a4792fe60c83380302` |
 
-官网日志有 12 个版本，0.3.13 的完整列表有 9 个分组共 35 条。`channel-verify` 在 0.1.0 和 0.3.11 通用版上得到 0.3.13，0.3.13 的三种包均为最新。退出与运行中升级、重启和备份按提交记录在关联 [#2741](https://github.com/jizhi0v0/duo-updater/issues/2741) 的 PR 中。
+官网日志有 12 个版本，0.3.13 的完整列表有 9 个分组共 35 条。`channel-verify` 在 0.1.0 和 0.3.11 通用版上得到 0.3.13，0.3.13 的三种包均为最新。
+
+在 macOS 27.2 虚拟机用已签名的 Release 版从工作台测试 0.3.11 通用包。关闭状态更新到 0.3.13 后保持关闭。关闭 Cape 的 Download updates automatically 并确认没有缓存包，运行中更新时，Duo 自动重启开启会换到新进程，关闭则保留原进程，点击 Relaunch 后换到新进程。三次更新均保留 0.3.11 备份，签名与 Gatekeeper 检查通过，复查为最新。若 Cape 已停放同版更新，退出时还会应用它自己的副本。退出与运行中升级、重启和备份按提交记录在关联 [#2741](https://github.com/jizhi0v0/duo-updater/issues/2741) 的 PR 中。
 
 ## 如何复验
 

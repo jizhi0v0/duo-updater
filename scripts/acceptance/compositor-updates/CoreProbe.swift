@@ -371,6 +371,43 @@ public enum CompositorCoreProbe {
 }
 
 extension CompositorCoreProbe {
+    public static func checkImageVersion(_ id: String, _ remote: RemoteVersion,
+                                         previous: String, latest: String) throws {
+        let app = URL.applicationSupportDirectory.appending(path: id + ".app")
+        let contents = app.appending(path: "Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        for version in [latest, previous] {
+            let info = ["CFBundleIdentifier": id, "CFBundleShortVersionString": version, "CFBundleVersion": version]
+            let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            try data.write(to: contents.appending(path: "Info.plist"))
+            do {
+                try VendorInstaller.verifyOfferedPackageVersion(app: app, remote: remote, expectedBundleID: id)
+                try expect(version == latest, "Accepted a stale disk image")
+            } catch VendorInstaller.InstallError.packageVersionMismatch(let expected, let downloaded) {
+                try expect(version == previous && expected.marketing == latest && downloaded.marketing == previous,
+                           "Unexpected disk image mismatch")
+            }
+        }
+    }
+
+    public static func checkStoreNotes(_ app: InstalledApp) throws {
+        let result = UpdateResult(app: app, remote: nil, status: .unknown)
+        try expect(ChangelogRecipeSelection.recipe(for: result) == nil, "Store copy inherited GitHub notes")
+    }
+
+    public static func checkNotes(_ app: InstalledApp, _ offer: RemoteVersion,
+                                  session: URLSession, versions: [String], item: String) async throws {
+        let result = UpdateResult(app: app, remote: offer, status: UpdateChecker.evaluate(installed: app, remote: offer))
+        guard let recipe = ChangelogRecipeSelection.recipe(for: result),
+              let log = await ChangelogService.loadUncached(recipe, feedPage: nil, session: session),
+              log.entries.map(\.version) == versions, let current = log.entries.first,
+              current.items == [item, "Restore selection."],
+              current.content == [.heading("New"), .note(item), .heading("Fixed"), .note("Restore selection.")],
+              let inline = offer.structuredChangelog?.entries.first,
+              inline.version == current.version, inline.content == current.content
+        else { throw ProbeFailure(description: "release history mismatch for \(app.name)") }
+    }
+
     public static func decodedHeading(_ recipe: ChangelogRecipe, version: String) throws -> String {
         let body = recipe.bundleID == "notion.id"
             ? #"{"recordMap":{"block":{"p":{"value":{"value":{"type":"page","content":["h","b"]}}},"h":{"value":{"value":{"type":"header","properties":{"title":[["v\#(version)"]]}}}},"b":{"value":{"value":{"type":"bulleted_list","properties":{"title":[["Desktop fixes"]]}}}}}}}"#

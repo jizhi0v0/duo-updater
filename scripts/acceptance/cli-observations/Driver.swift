@@ -226,10 +226,12 @@ private enum ObservationAcceptance {
         let disagreement = String(localized: "Product identities disagree.")
         let untrusted = String(localized: "The earlier fingerprint can’t be verified.")
         window.contentView = NSHostingView(rootView: CLIHistoryView.observationRow(conflict).frame(width: 560))
-        try rendered(window, including: [disagreement], excluding: [untrusted, "1.2.3"])
+        // CLIHistoryRow combines its children into one accessibility label on
+        // some systems. Check the full wording even when it shares a label.
+        try rendered(window, containing: [disagreement], excluding: [untrusted, "1.2.3"])
         print("CASE conflict-blocks-provider-and-reread")
         window.contentView = NSHostingView(rootView: CLIHistoryView.observationRow(revoked).frame(width: 560))
-        try rendered(window, including: [untrusted, "Codex"],
+        try rendered(window, containing: [untrusted, "Codex"],
                      excluding: [disagreement, "1.2.3", String(localized: "Contents or signature changed")])
         print("CASE exact-match-precedence-and-withdrawal")
         let model = RemoteLinuxWorkbenchModel(catalogUpdates: withdrawal)
@@ -736,33 +738,41 @@ private enum ObservationAcceptance {
         try require(result == .success || result == .cannotComplete)
     }
 
-    nonisolated private static func control(_ role: String, title: String) -> AXUIElement? {
-        func read(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
-            var value: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
-            return value
-        }
-        func visit(_ element: AXUIElement) -> AXUIElement? {
-            let kind = read(element, kAXRoleAttribute) as? String
-            guard kind != kAXMenuBarRole else { return nil }
-            if kind == role, [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXPlaceholderValueAttribute]
-                .contains(where: { read(element, $0) as? String == title }) { return element }
-            for child in read(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
-                if let found = visit(child) { return found }
+    nonisolated private static func attribute(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(node, key as CFString, &value) == .success else { return nil }
+        return value
+    }
+
+    // On macOS 27.3 an AX child can lead back to the application. Visit each
+    // element once per sample, preserving the order used for menu selection.
+    nonisolated private static func appElements(skippingMenuBar: Bool = false) -> AnyIterator<AXUIElement> {
+        var pending = [AXUIElementCreateApplication(getpid())]
+        var seen = Set<AXUIElement>()
+        return AnyIterator {
+            while let node = pending.popLast() {
+                guard seen.insert(node).inserted else { continue }
+                if skippingMenuBar, attribute(node, kAXRoleAttribute) as? String == kAXMenuBarRole { continue }
+                if let children = attribute(node, kAXChildrenAttribute) as? [AXUIElement] {
+                    pending.append(contentsOf: children.reversed())
+                }
+                return node
             }
             return nil
         }
-        return visit(AXUIElementCreateApplication(getpid()))
+    }
+
+    nonisolated private static func control(_ role: String, title: String) -> AXUIElement? {
+        appElements(skippingMenuBar: true).first { element in
+            attribute(element, kAXRoleAttribute) as? String == role &&
+                [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXPlaceholderValueAttribute]
+                    .contains { attribute(element, $0) as? String == title }
+        }
     }
 
     private static func expectUI(_ expected: [String], excluding forbidden: [String] = [],
                                  press button: String? = nil, role: String = kAXButtonRole, untilGone marker: String? = nil,
                                  line: Int = #line) async throws {
-        func attribute(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
-            var value: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(node, key as CFString, &value) == .success else { return nil }
-            return value
-        }
         var values = [String]()
         var target: AXUIElement?
         func collect(_ node: AXUIElement) {
@@ -772,7 +782,6 @@ private enum ObservationAcceptance {
             values.append(contentsOf: text)
             if let button, text.contains(button), attribute(node, kAXRoleAttribute) as? String == role,
                attribute(node, kAXEnabledAttribute) as? Bool == true { target = node }
-            for child in attribute(node, kAXChildrenAttribute) as? [AXUIElement] ?? [] { collect(child) }
         }
         let end = Date().addingTimeInterval(10)
         var closing: String?
@@ -780,7 +789,7 @@ private enum ObservationAcceptance {
             try await Task.sleep(for: .milliseconds(100))
             values.removeAll()
             target = nil
-            collect(AXUIElementCreateApplication(getpid()))
+            for node in appElements() { collect(node) }
             func contains(_ value: String) -> Bool { values.contains { $0.contains(value) } }
             if let closing {
                 if !contains(closing) { return }
@@ -802,14 +811,10 @@ private enum ObservationAcceptance {
         throw Failure.rendering(line)
     }
 
-    private static func rendered(_ window: NSWindow, including expected: Set<String>,
+    private static func rendered(_ window: NSWindow, including expected: Set<String> = [],
+                                 containing phrases: Set<String> = [],
                                  excluding forbidden: Set<String> = [], rows: [String: String] = [:],
                                  line: Int = #line) throws {
-        func attribute(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
-            var value: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(node, key as CFString, &value) == .success else { return nil }
-            return value
-        }
         var values = Set<String>()
         var positions: [String: [CGFloat]] = [:]
         func collect(_ node: AXUIElement) {
@@ -823,7 +828,6 @@ private enum ObservationAcceptance {
                     positions[value, default: []].append(point.y)
                 }
             }
-            for child in attribute(node, kAXChildrenAttribute) as? [AXUIElement] ?? [] { collect(child) }
         }
         let end = Date().addingTimeInterval(10)
         var seen = false
@@ -832,13 +836,15 @@ private enum ObservationAcceptance {
             window.displayIfNeeded()
             values.removeAll()
             positions.removeAll()
-            collect(AXUIElementCreateApplication(getpid()))
+            for node in appElements() { collect(node) }
             let aligned = rows.allSatisfy { label, count in
                 positions[label, default: []].contains { y in
                     positions[count, default: []].contains { abs($0 - y) < 4 }
                 }
             }
-            let matches = aligned && values.isSuperset(of: expected) && values.isDisjoint(with: forbidden)
+            func contains(_ phrase: String) -> Bool { values.contains { $0.contains(phrase) } }
+            let matches = aligned && values.isSuperset(of: expected)
+                && phrases.allSatisfy(contains) && !forbidden.contains(where: contains)
             if matches && seen { return }
             seen = matches
         } while Date() < end

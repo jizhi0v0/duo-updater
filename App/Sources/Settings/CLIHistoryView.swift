@@ -12,6 +12,7 @@ struct CLIHistoryButton: View {
         Button("CLI History…", systemImage: "clock.arrow.circlepath") { showing = true }
             .sheet(isPresented: $showing) {
                 CLIHistoryView(target: target, title: title, security: security, remote: remote)
+                    .id(target)
             }
     }
 }
@@ -25,7 +26,7 @@ struct CLIHistoryView: View {
     var remote: CLIHostSelection?
     @Environment(\.dismiss) private var dismiss
     @State private var history: CLIHistory?
-    @State private var revision = 0
+    @State private var pendingRead: Task<Void, Never>?
     @State private var reset = false
     @State private var rotation: UUID?
     @State private var saving = false
@@ -83,7 +84,7 @@ struct CLIHistoryView: View {
                     .disabled(history?.readOnly != false)
                 if saving { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("Refresh", systemImage: "arrow.clockwise") { revision += 1 }
+                Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
             .disabled(saving)
@@ -91,7 +92,7 @@ struct CLIHistoryView: View {
         .padding(20)
         .frame(width: 570, height: 490)
         .interactiveDismissDisabled(saving)
-        .sheet(isPresented: $associating, onDismiss: { revision += 1 }) {
+        .sheet(isPresented: $associating, onDismiss: refresh) {
             CLIFileAssociationForm(target: target, title: title, security: security, remote: remote)
         }
         .alert("Remove all associations?", isPresented: $removingAll) {
@@ -102,12 +103,10 @@ struct CLIHistoryView: View {
         } message: {
             Text("This also removes paused associations for this device. Your files stay in place.")
         }
-        .task(id: revision) {
-            let latest = await LocalIdentityStore.shared.history(for: target)
-            if !Task.isCancelled { history = latest }
-        }
+        .onAppear(perform: refresh)
+        .onDisappear { pendingRead?.cancel() }
         .onReceive(NotificationCenter.default.publisher(for: LocalIdentityStore.didChange).receive(on: RunLoop.main)) { _ in
-            revision += 1
+            refresh()
         }
         .alert("Reset CLI history?", isPresented: $reset) {
             Button("Cancel", role: .cancel) {}
@@ -158,6 +157,16 @@ struct CLIHistoryView: View {
         }
     }
 
+    // A single scan can commit several changes before SwiftUI schedules a
+    // view task. Start the final read even when the preceding one just ended.
+    private func refresh() {
+        pendingRead?.cancel()
+        pendingRead = Task {
+            let latest = await LocalIdentityStore.shared.history(for: target)
+            if !Task.isCancelled { history = latest }
+        }
+    }
+
     private func save(_ operation: @escaping @MainActor () async throws -> Void) {
         guard !saving else { return }
         saving = true
@@ -165,7 +174,7 @@ struct CLIHistoryView: View {
         Task {
             do { try await operation() } catch { failed = true }
             saving = false
-            revision += 1
+            refresh()
         }
     }
 }

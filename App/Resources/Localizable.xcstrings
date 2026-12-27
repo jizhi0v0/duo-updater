@@ -1,6 +1,70 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "A release fingerprint was withdrawn. Refresh to check again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Fingerabdruck einer Veröffentlichung wurde zurückgezogen. Aktualisiere die Liste, um erneut zu prüfen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se ha retirado la huella de una versión. Actualiza la lista para volver a comprobarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’empreinte d’une version a été retirée. Actualisez la liste pour vérifier à nouveau."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’impronta di una versione è stata ritirata. Aggiorna l’elenco per verificare di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リリースのフィンガープリントが取り消されました。更新してもう一度確認してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A impressão digital de uma versão foi retirada. Atualize a lista para verificar novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отпечаток выпуска отозван. Обновите список для повторной проверки."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir sürümün parmak izi geri çekildi. Tekrar denetlemek için listeyi yenileyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有发布物的指纹已被撤销。请刷新后重新检查。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有發行版本的指紋已撤銷。請重新整理後再檢查。"
+          }
+        }
+      }
+    },
     "Automatically download the latest CLI fingerprint catalog": {
       "localizations": {
         "de": {

@@ -45,6 +45,24 @@ import Testing
         return await store.history(for: .local)
     }
 
+    @Test func standaloneCatalogMatchSurvivesAnotherScanWithoutAFolderGrant() async throws {
+        let file = try make("single-file", binary)
+        let known = artifact()
+        try release.cache.install(release.signed(5, [known] + release.records))
+        let provider = FxProvider(userPaths: [file.path])
+        func refresh() async -> CLIHistory {
+            _ = await CLIScanFolders.$configuredFolders.withValue([]) {
+                await provider.observe(scanner: scanner, store: store)
+            }
+            return await store.history(for: .local)
+        }
+        let first = try #require(await refresh().items.first)
+        #expect(first.confirmed && first.product == known.product && first.version == known.version)
+        let next = try #require(await refresh().items.first)
+        #expect(next.confirmed && next.id == first.id && next.version == known.version)
+        #expect(next.change != .unavailable && next.missingSince == nil)
+    }
+
     @Test func exactWinsWithoutAddingProviderRowsAndRevokesWhileOffline() async throws {
         let file = try make("private-mac", binary)
         let before = LocalCLIFile(file.path)

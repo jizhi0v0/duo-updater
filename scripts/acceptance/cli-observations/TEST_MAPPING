@@ -107,6 +107,9 @@
     "signed-mac-release-without-provider-authority",
     "reject-invalid-newer-catalog",
     "rollback-revocation-and-interrupted-publication",
-    "updated-catalog-on-both-linux-protocols"
+    "updated-catalog-on-both-linux-protocols",
+    "conflict-blocks-provider-and-reread",
+    "exact-match-precedence-and-withdrawal",
+    "withdrawn-live-and-delayed-inventory"
   ]
 }

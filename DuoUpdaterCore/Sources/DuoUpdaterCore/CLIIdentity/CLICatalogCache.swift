@@ -83,7 +83,8 @@ struct CLICatalogCache: Sendable {
         }
     }
 
-    func install(_ bytes: Data, cancelled: OSAllocatedUnfairLock<Bool> = .init(initialState: false)) throws {
+    @discardableResult
+    func install(_ bytes: Data, cancelled: OSAllocatedUnfairLock<Bool> = .init(initialState: false)) throws -> Set<String> {
         let file = try CLICatalogEnvelope.verified(bytes, key: publicKey)
         let next = file.receipt
         try access(writing: true) { fd in
@@ -107,6 +108,7 @@ struct CLICatalogCache: Sendable {
                 }
             }
         }
+        return Set(next.manifest.revoked)
     }
 
     /// A damaged or future ledger may contain revocations. Never silently

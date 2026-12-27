@@ -123,10 +123,10 @@ private enum ObservationAcceptance {
         try await exerciseHistory(model)
         try await exerciseEditedHost(model, samples: samples)
         try await exerciseReadOnlyRemoval(model, samples: samples, root: root)
-        try await exerciseCatalog(root: root, manifest: model.manifest.get())
+        try await exerciseCatalog(root: root, manifest: model.manifest.get(), samples: samples)
     }
 
-    private static func exerciseCatalog(root: URL, manifest: LinuxCLIManifest) async throws {
+    private static func exerciseCatalog(root: URL, manifest: LinuxCLIManifest, samples: ObservationSamples) async throws {
         let domain = "local.duoupdater.acceptance.catalog." + UUID().uuidString
         guard let defaults = UserDefaults(suiteName: domain) else { throw Failure.state(#line) }
         defer { defaults.removePersistentDomain(forName: domain) }
@@ -186,7 +186,35 @@ private enum ObservationAcceptance {
         try require(!reopened.automaticCLICatalog && !Preferences(defaults: defaults, catalogUpdates: updates).automaticCLICatalog)
         try require(CatalogSamples.installed && CatalogSamples.transfers == 1)
         print("CASE opt-in-reopen-and-disable")
-        try await CatalogSamples.verify(root: root, manifest: manifest, updates: updates)
+        guard let digest = samples.complete.packages.first?.fingerprint?.sha256 else { throw Failure.state(#line) }
+        let (withdrawal, conflict, revoked) = try await CatalogSamples.verify(root: root, manifest: manifest,
+                                                                            updates: updates, withdrawing: digest)
+        let disagreement = String(localized: "Product identities disagree.")
+        let untrusted = String(localized: "The earlier fingerprint can’t be verified.")
+        window.contentView = NSHostingView(rootView: CLIHistoryView.observationRow(conflict).frame(width: 560))
+        try rendered(window, including: [disagreement], excluding: [untrusted, "1.2.3"])
+        print("CASE conflict-blocks-provider-and-reread")
+        window.contentView = NSHostingView(rootView: CLIHistoryView.observationRow(revoked).frame(width: 560))
+        try rendered(window, including: [untrusted, "Codex"], excluding: [disagreement, "1.2.3"])
+        print("CASE exact-match-precedence-and-withdrawal")
+        let model = RemoteLinuxWorkbenchModel(catalogUpdates: withdrawal)
+        try model.accept(.success(samples.complete), source: samples.source, round: 1)
+        guard let device = model.devices.first else { throw Failure.state(#line) }
+        window.contentView = NSHostingView(rootView: ObservationScreen(model: model, device: device, source: samples.source))
+        let warning = String(localized: "A release fingerprint was withdrawn. Refresh to check again.")
+        try rendered(window, including: ["Graff"], excluding: [warning])
+        try require(model.visiblePackages.count == 2)
+        await withdrawal.refreshIfDue(enabled: true)?.value
+        try require(withdrawal.revokedFingerprints == [digest])
+        try require(model.visiblePackages.isEmpty && !model.isRunning(device))
+        try rendered(window, including: [warning], excluding: ["Graff"])
+        // The SSH reply can be decoded just before publication and reach
+        // the main actor only after the new catalog has taken effect.
+        try model.accept(.success(samples.complete), source: samples.source, round: 2)
+        let result = model.results[device.id]?.sources[samples.source.id]
+        try require(model.visiblePackages.isEmpty && result?.snapshots[.list] == nil && result?.errors[.list] == warning)
+        try rendered(window, including: [warning], excluding: ["Graff"])
+        print("CASE withdrawn-live-and-delayed-inventory")
     }
 
     private static func display(_ model: RemoteLinuxWorkbenchModel, samples: ObservationSamples) throws {

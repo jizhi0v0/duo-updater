@@ -61,6 +61,9 @@ enum CLICatalogDistribution {
 public final class CLICatalogUpdates {
     public static let shared = CLICatalogUpdates(endpoint: CLICatalogDistribution.endpoint, cache: .shared)
     public var available: Bool { endpoint != nil }
+    // Scans check the cache before decoding. The app must also discard
+    // results already decoded or displayed when a withdrawal arrives.
+    public private(set) var revokedFingerprints = Set<String>()
 
     private let endpoint: URL?
     private let cache: CLICatalogCache
@@ -99,12 +102,13 @@ public final class CLICatalogUpdates {
                 guard generation == ticket else { return }
                 try Task.checkCancellation()
                 let cancelled = OSAllocatedUnfairLock(initialState: false)
-                try await withTaskCancellationHandler {
+                let revoked = try await withTaskCancellationHandler {
                     try await offCooperativePool(qos: .utility) { try cache.install(bytes, cancelled: cancelled) }
                 } onCancel: {
                     cancelled.withLock { $0 = true }
                 }
-                NotificationCenter.default.post(name: LocalIdentityStore.didChange, object: nil)
+                revokedFingerprints.formUnion(revoked)
+                NotificationCenter.default.post(name: LocalIdentityStore.didChange, object: self)
             } catch {
                 // A failed attempt changes neither the last good catalog
                 // nor the user's settings. Never log a response body.

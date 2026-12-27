@@ -81,6 +81,12 @@ deps = s.index("    dependencies:\n", start) + len("    dependencies:\n")
 p.write_text(s[:deps] + "      - package: duo\n        product: DuoKit\n" + s[deps:])
 PY
 cat "$scenario/Driver.swift" >> "$app/Sources/RemoteLinuxWorkbench.swift"
+cat >> "$app/Sources/Settings/CLIHistoryView.swift" <<'SWIFT'
+
+extension CLIHistoryView {
+    static func observationRow(_ item: CLIHistory.Item) -> some View { CLIHistoryRow(item: item) }
+}
+SWIFT
 cat >> "$app/Sources/Settings/RemoteHostsSettingsPage.swift" <<'SWIFT'
 
 extension RemoteHostsSettingsPage {

@@ -197,6 +197,26 @@ enum ProtectionCLI {
 }
 """)
 
+# Take the CLI decision itself, with the isolated Settings loader above.
+# No console entry point, inventory scan, approval prompt or install.
+classification = install[install.index("    enum Decision {"):
+                         install.index("    // MARK: - Re-checking before an install actually starts")]
+with (sources / "ProtectionCLI.swift").open("a") as stream:
+    stream.write("""
+extension ProtectionCLI {
+""" + classification + """
+    static func checkSogou(_ row: UpdateResult, domain: String) async throws {
+        var settings = try await loadPreferences(domain)
+        settings.updateSettings.vendorInstallPolicy = .alwaysOverwrite
+        let env = InstallEnvironment(isHelperEnabled: false, runningAppPaths: [], stagedSelfUpdates: [:])
+        guard case .refuse(let reason, nil) = classify(row, settings: settings, environment: env),
+              reason.contains("official Sogou Input for Mac installer") else {
+            throw Failure("CLI did not refuse the cached Sogou offer with manual guidance")
+        }
+    }
+}
+""")
+
 # Only the store child sees a synthetic OS. Keep both gate resolution and
 # install policy intact, and intercept only the final LaunchServices call.
 host = sources.parents[1] / "DuoUpdaterCore/Sources/DuoUpdaterCore/Support/HostOS.swift"

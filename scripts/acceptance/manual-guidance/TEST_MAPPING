@@ -43,6 +43,7 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InstallCoordinator.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/SparkleInstaller.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Models/UpdateResult.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/RecipeCodableConformances.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift"
   ],
   "presubmit": [
@@ -103,6 +104,9 @@
     "rambox-edition-settings-zh",
     "rambox-edition-note-en",
     "rambox-edition-note-zh",
+    "sogou-cached-offer",
+    "sogou-shared-data",
+    "sogou-backup-history",
     "sogou-manual-en",
     "sogou-manual-zh",
     "breeze-backup-en",

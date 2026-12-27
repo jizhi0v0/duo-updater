@@ -79,8 +79,10 @@ private struct Sample {
                                path: DuoStateDirectory.base.appendingPathComponent("SogouInput.app"),
                                isMASApp: false, sparkleFeedURL: nil)
         let url = URL(string: cached ? "https://example.invalid/autosetup6.25.5.12049.zip" : "https://shurufa.sogou.com/mac")
-        let offer = RemoteVersion(shortVersion: "6.25.5.12049", version: nil, downloadURL: url, pageURL: url,
-                                  sourceName: "Vendor", requiresManualInstaller: !cached, vendorInstallerKind: cached ? .zip : nil)
+        let archive = DuoStateDirectory.base.appendingPathComponent("autosetup6.25.5.12049.zip")
+        let offer = RemoteVersion(shortVersion: "6.25.5.12049", version: nil, downloadURL: cached ? archive : url, pageURL: url,
+                                  sourceName: "Vendor", requiresManualInstaller: !cached, vendorInstallerKind: cached ? .zip : nil,
+                                  contentsArchivePattern: cached ? #"^Contents[0-9.]+\.zip$"# : nil)
         return try Self(app: app, offer: offer, expected: .sogou)
     }
 
@@ -1029,6 +1031,25 @@ func checkRows(_ language: Language, store: Bool) {
             for scenario in NoteScenario.allCases {
                 await check("\(scenario.rawValue)-\(language.rawValue)") {
                     try await checkNoteRows(model, language: language, scenario: scenario)
+                }
+            }
+            if language == .en {
+                await check("sogou-cached-offer") {
+                    let cached = try Sample.sogou(cached: true).result
+                    let other = try Sample.breeze("3.1.2", digest: true, .install).result
+                    // Both Update All and the automatic pass use installAllTargets.
+                    try require(model.mixedTargets(cached, other) == [other.id]
+                                && model.installsAutomatically(cached) == false, "Sogou joined unattended updates")
+                    try await ProtectionCLI.checkSogou(cached, domain: domain)
+                    try require(try await SogouProbe.check(.retained(cached)), "Accepted a retained download")
+                }
+                await check("sogou-shared-data") {
+                    try require(try await SogouProbe.check(.sharedData),
+                                "Shared Sogou data was captured or restored")
+                }
+                await check("sogou-backup-history") {
+                    try require(try await SogouProbe.check(.history),
+                                "A historical Sogou generation was published, consumed or restored")
                 }
             }
             await check("sogou-manual-\(language.rawValue)") {

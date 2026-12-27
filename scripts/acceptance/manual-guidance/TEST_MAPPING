@@ -44,6 +44,8 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift"
   ],
   "presubmit": [
+    "dbx-rollback-protection",
+    "dbx-same-plist-relaunch",
     "ime-restore-interrupted",
     "ime-restore-running",
     "ime-restore-stopped",

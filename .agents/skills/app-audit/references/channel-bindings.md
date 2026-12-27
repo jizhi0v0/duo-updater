@@ -68,6 +68,7 @@ these shapes before asking the user:
 | super.engineering `com.zarifpour.superconductor` | JSON `~/.super.engineering/settings.json` (legacy `~/.superconductor/settings.json`) | `update_channel` ("nightly" or absent = nightly) | selects VendorProbe recipe |
 | Mac Mouse Fix `com.nuebling.mac-mouse-fix` | `~/Library/Application Support/com.nuebling.mac-mouse-fix/config.plist` | `General.checkForPrereleases` true | feed swap |
 | Cua Driver `com.trycua.driver` | plain text `~/.cua-driver/release-channel` | file contents `"nightly"` | selects GitHubReleaseRule |
+| DBX `com.dbx.app` | SQLite `dbx.db`, `app_state.editor_settings` | `updateChannel` chooses stable or beta. Missing defaults to stable, unreadable is undetermined. | Channel-specific manifest and embedded Tauri build |
 | Cindy `com.xd.cindy` / `com.xd.cindycn` | JSON `~/Library/Application Support/{CindyGlobal,Cindy}/update-channel-settings.json` | `enableBeta` true; absent → `orgDefaultEnableBeta` | selects GitHubReleaseRule |
 | OBS `com.obsproject.obs-studio` | INI `~/Library/Application Support/obs-studio/global.ini` `[General]` | `UpdateBranch` = `beta`; `stable` → stable tag; absent → nil | Sparkle channel tag |
 | iTerm2 `com.googlecode.iterm2` | CFPrefs | `CheckTestRelease` true → bundle's `SUFeedURLForTesting` (nil on nightly) | feed swap from Info.plist (`bundleFeeds`) |

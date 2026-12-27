@@ -38,6 +38,25 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
         let url = request.url!
         let body: String
         switch url.absoluteString {
+        case "https://dl.dbxio.com/releases/stable/latest.json", "https://dl.dbxio.com/releases/beta/latest.json",
+             "https://fixtures.invalid/stable/dbx-beta-link", "https://fixtures.invalid/stable/dbx-older-build",
+             "https://fixtures.invalid/stable/dbx-native", "https://fixtures.invalid/stable/dbx-intel":
+            let stable = url.path.contains("/stable/")
+            let native = url.lastPathComponent == "dbx-native"
+            let build = native ? "0.6.85" : "0.6.85-beta.20261224.1"
+            let arch = url.lastPathComponent == "dbx-intel" ? "x86_64" : "arm64"
+            let version = stable ? "0.6.85" : build
+            let channel = stable ? "stable" : "beta"
+            let promotion = stable && !native ? #""promoted_from":"\#(build)","is_promoted":true"# : #""is_promoted":false"#
+            let note = stable ? "Improved query editing" : "Preview connection filters"
+            let archiveChannel = url.lastPathComponent == "dbx-beta-link" ? "beta" : channel
+            let archiveBuild = url.lastPathComponent == "dbx-older-build" ? "0.6.85-beta.20261223.1" : build
+            body = #"""
+            {"channel":"\#(channel)","version":"\#(version)","release_tag":"v\#(version)",\#(promotion),
+             "notes":"## Changes\n- \#(note)",
+             "platforms":{"darwin-x86_64":{"url":"https://fixtures.invalid/intel"},
+             "darwin-aarch64":{"url":"https://dl.dbxio.com/releases/\#(archiveChannel)/v\#(version)/DBX_\#(archiveBuild)_\#(arch).app.tar.gz?v=v\#(version)"}}}
+            """#
         case "https://api.github.com/repos/DEEIX-AI/Winc/releases?per_page=40":
             body = #"""
             [{"tag_name":"v0.3.1031-nightly.3","draft":false,"prerelease":true,"body":"- Nightly only."},
@@ -344,6 +363,7 @@ public enum RecipeProbe {
         try await raycastNotes()
         try await winc(session)
         try await desktopReleases(session, source)
+        try await CompositorCoreProbe.checkDBX(source)
         guard let cn = VendorProbeRegistry.recipes.first(where: { $0.bundleID == "com.tencent.codebuddycn" && $0.channel == .stable }),
               let git = VendorProbeRegistry.recipes.first(where: { $0.bundleID == "com.axosoft.gitkraken" && $0.channel == .stable })
         else { throw Failure.mismatch("stable probes") }

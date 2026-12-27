@@ -175,6 +175,10 @@ Info.plist 在 2.02 上**完全不可用**（版本是 Electron 的 `36.6.0`）�
   （`releases/download/nightly/metadata.json` 的 `build`，`versionIsBuild`），一键 pkg，`ChannelProofRegistry` 登记
   `.artifact(/releases/download/nightly/OpenScreenSharing.pkg)`。没有 FDA 时 nightly 副本按 stable 读，不会被降级。
 
+### DBX — Stable 与 Beta（2026-12-27）
+
+从应用设置读取所选渠道。正式版可能直接晋升某个每日包，用完整构建识别同版号的新旧副本。不可读的设置不触发跨渠道更新。[审计](docs/app-audits/com-dbx-app.md)
+
 ### Recordly 与 Wox — Stable 与 Beta（2026-12-05）
 
 - **Recordly** 从 `experimentalUpdatesEnabled` 读取实验轨 opt-in。正式和实验轨从官方 GitHub Releases 选择 ARM64 DMG，实验轨可晋升到更新的正式包。 [审计](docs/app-audits/dev-recordly-app.md)

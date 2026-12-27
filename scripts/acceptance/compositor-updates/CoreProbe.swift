@@ -13,6 +13,135 @@ public enum CompositorCoreProbe {
         }
     }
 
+    public static func checkCape(_ session: URLSession) async throws {
+        let app = URL.applicationSupportDirectory.appending(path: "Cape.app")
+        let binary = app.appending(path: "Contents/MacOS/cape")
+        try FileManager.default.createDirectory(at: binary.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let info = ["CFBundleIdentifier": "so.cape.app", "CFBundleShortVersionString": "0.3.13",
+                    "CFBundleVersion": "0.3.13"]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: app.appending(path: "Contents/Info.plist"))
+        let installed = URL.applicationSupportDirectory.appending(path: "Installed/Cape.app")
+        let liveBinary = installed.appending(path: "Contents/MacOS/cape")
+        try FileManager.default.createDirectory(at: liveBinary.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let copy = InstalledApp(name: "Cape", bundleID: "so.cape.app", shortVersion: "0.3.11",
+                                buildVersion: "0.3.11", path: installed, isMASApp: false, sparkleFeedURL: nil)
+        let vendor = VendorProbeSource(session: session, hostOSVersion: "26.0")
+        let arm = Data([0xcf, 0xfa, 0xed, 0xfe, 12, 0, 0, 1, 0, 0, 0, 0])
+        let intel = Data([0xcf, 0xfa, 0xed, 0xfe, 7, 0, 0, 1, 3, 0, 0, 0])
+        var fat = Data([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2])
+        for offset: UInt8 in [48, 60] {
+            fat.append(Data(repeating: 0, count: 11))
+            fat.append(offset)
+            fat.append(Data(repeating: 0, count: 8))
+        }
+        let html = #"""
+        <article><a><time dateTime="2026-12-22">December 22, 2026</time></a><span>0.3.13</span>
+        <div><li>Repeated highlight</li></div>
+        <section><h3>Fonts<span>1</span></h3><ul><li>Font &amp; style</li></ul></section>
+        <section><h3>Fixes<span>2</span></h3><ul><li>Image zoom</li><li>Window size</li></ul></section></article>
+        <article><a><time dateTime="2026-12-09">December 9</time></a><span>0.1.0</span>
+        <section><ul><li>First release</li></ul></section></article>
+        """#
+        for (header, variant, suffix, digit) in [(fat + arm + intel, "universal", "", "a"),
+                                                (arm, "arm64", "-arm64", "b"), (intel, "x86_64", "-x86_64", "c")] {
+            try header.write(to: liveBinary)
+            try header.write(to: binary)
+            guard let result = await vendor.probeDiagnostic(for: copy),
+                  result.recipeID == "vendor:so.cape.app:stable:\(variant)", let offer = result.remote,
+                  UpdateChecker.evaluate(installed: copy, remote: offer) == .updateAvailable(latest: "0.3.13")
+            else { throw ProbeFailure(description: "Cape variant \(variant)") }
+            if variant == "x86_64" && !HostArch.canRunIntelBuilds {
+                try expect(offer.requiresManualInstaller, "Cape Intel compatibility")
+            } else {
+                try expect(offer.downloadURL?.lastPathComponent == "Cape-0.3.13\(suffix).zip" &&
+                           offer.vendorInstallerKind == .zip && offer.requiresExactPackageVersion &&
+                           offer.expectedSHA256 == String(repeating: digit, count: 64), "Cape mismatched archive")
+                func verify(installedApp: URL?) throws {
+                    try VendorInstaller.verifyOfferedPackage(
+                        app: app, remote: offer, expectedBundleID: "so.cape.app", installedApp: installedApp)
+                }
+                try verify(installedApp: nil)
+                try verify(installedApp: installed)
+                let other = variant == "universal" ? arm : fat + arm + intel
+                // The installer sweep has no installed copy to catch a ZIP for a different architecture.
+                for (changed, live) in [(binary, nil as URL?), (binary, installed), (liveBinary, installed)] {
+                    try other.write(to: changed)
+                    do {
+                        try verify(installedApp: live)
+                        throw ProbeFailure(description: "Cape accepted a different staged or installed architecture")
+                    } catch VendorInstaller.InstallError.packageEditionMismatch {}
+                    try header.write(to: changed)
+                }
+            }
+            let row = UpdateResult(app: copy, remote: offer, status: .updateAvailable(latest: "0.3.13"))
+            guard let recipe = ChangelogRecipeSelection.recipe(for: row),
+                  let notes = ChangelogService.parse(recipe, body: html)?.entries,
+                  notes.map(\.version) == ["0.3.13", "0.1.0"], notes.last?.items == ["First release"],
+                  notes.first?.items == ["Font & style", "Image zoom", "Window size"],
+                  notes.first?.content == [.heading("Fonts"), .note("Font & style"), .heading("Fixes"),
+                                           .note("Image zoom"), .note("Window size")]
+            else { throw ProbeFailure(description: "Cape duplicated highlights or lost the full list") }
+        }
+        print("CASE cape-archives-and-notes")
+        print("CASE cape-package-architecture")
+        try arm.write(to: liveBinary)
+        guard let armRecipe = so_cape_app.set.probes.first(where: { $0.variant == "arm64" }) else {
+            throw ProbeFailure(description: "Missing Cape arm64 probe")
+        }
+        for path in ["cape-url", "cape-no-url", "cape-digest"] {
+            let recipe = armRecipe.with(url: URL(string: "https://fixtures.invalid/" + path)!)
+            let broken = await vendor.probeDiagnostic(recipe)
+            try expect(broken.remote == nil, "Cape borrowed a sibling URL or checksum")
+        }
+        let root = app.deletingLastPathComponent()
+        func archive(_ architecture: String, _ header: Data) async throws -> URL {
+            try header.write(to: binary)
+            let name = "Cape-0.3.13-\(architecture).zip"
+            let made = try await ChildProcess.run("/usr/bin/zip", ["-qr", name, "Cape.app"],
+                                                  workingDirectory: root, onCancel: .runToCompletion)
+            try expect(made.succeeded, "Could not prepare Cape ZIP")
+            return root.appending(path: name)
+        }
+        let armZip = try await archive("arm64", arm)
+        let intelZip = try await archive("x86_64", intel)
+        let armHash = try BundleArchive.sha256(of: armZip)
+        let intelHash = try BundleArchive.sha256(of: intelZip)
+        try expect(armHash != intelHash, "Cape fixture ZIPs are identical")
+        for swapped in [false, true] {
+            let hashes = swapped ? "\(intelHash)/\(armHash)" : "\(armHash)/\(intelHash)"
+            let url = URL(string: "https://fixtures.invalid/cape-sha/" + hashes)!
+            guard let offer = await vendor.probeDiagnostic(armRecipe.with(url: url)).remote,
+                  offer.downloadURL?.lastPathComponent == armZip.lastPathComponent,
+                  offer.expectedSHA256 == (swapped ? intelHash : armHash)
+            else { throw ProbeFailure(description: "Cape digest fixture did not resolve") }
+            let work = root.appending(path: UUID().uuidString)
+            try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
+            let bytes = try Data(contentsOf: armZip).count
+            let download = DownloadedUpdate(archiveURL: armZip, bytesDownloaded: Int64(bytes), workDir: work)
+            do {
+                let payload = try await VendorInstaller.unpackVerified(
+                    offer, download: download, bundleName: "Cape", recipeBundleID: "so.cape.app",
+                    expectedBundleID: "so.cape.app", onStage: { _ in }, vetStub: { _ in })
+                try expect(!swapped, "Cape ZIP passed with the Intel digest")
+                try VendorInstaller.verifyOfferedPackage(
+                    app: payload, remote: offer, expectedBundleID: "so.cape.app", installedApp: installed)
+            } catch VendorInstaller.InstallError.checksumMismatch where swapped {}
+        }
+        print("CASE cape-archive-binding")
+        let olderOS = VendorProbeSource(session: session, hostOSVersion: "15.7")
+        guard case .outsideVendorOSWindow = await olderOS.probeDiagnostic(for: copy)?.failure
+        else { throw ProbeFailure(description: "Cape offered below the minimum OS") }
+        let raised = armRecipe.with(url: URL(string: "https://fixtures.invalid/cape-new-floor")!)
+        guard case .outsideVendorOSWindow = await vendor.probeDiagnostic(raised).failure
+        else { throw ProbeFailure(description: "Cape ignored a higher manifest floor") }
+        try Data().write(to: liveBinary)
+        guard let manual = try await vendor.latestVersion(for: copy), manual.requiresManualInstaller,
+              manual.vendorInstallerKind == nil, manual.downloadURL?.absoluteString == "https://cape.so/download"
+        else { throw ProbeFailure(description: "Cape guessed an unknown architecture") }
+        print("CASE cape-os-and-unreadable-copy")
+    }
+
     // Exercise the package version gate after the independent signature check.
     public static func checkOrbStackPackage(_ remote: RemoteVersion) throws {
         let app = FileManager.default.temporaryDirectory
@@ -243,6 +372,43 @@ public enum CompositorCoreProbe {
 }
 
 extension CompositorCoreProbe {
+    public static func checkImageVersion(_ id: String, _ remote: RemoteVersion,
+                                         previous: String, latest: String) throws {
+        let app = URL.applicationSupportDirectory.appending(path: id + ".app")
+        let contents = app.appending(path: "Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        for version in [latest, previous] {
+            let info = ["CFBundleIdentifier": id, "CFBundleShortVersionString": version, "CFBundleVersion": version]
+            let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            try data.write(to: contents.appending(path: "Info.plist"))
+            do {
+                try VendorInstaller.verifyOfferedPackageVersion(app: app, remote: remote, expectedBundleID: id)
+                try expect(version == latest, "Accepted a stale disk image")
+            } catch VendorInstaller.InstallError.packageVersionMismatch(let expected, let downloaded) {
+                try expect(version == previous && expected.marketing == latest && downloaded.marketing == previous,
+                           "Unexpected disk image mismatch")
+            }
+        }
+    }
+
+    public static func checkStoreNotes(_ app: InstalledApp) throws {
+        let result = UpdateResult(app: app, remote: nil, status: .unknown)
+        try expect(ChangelogRecipeSelection.recipe(for: result) == nil, "Store copy inherited GitHub notes")
+    }
+
+    public static func checkNotes(_ app: InstalledApp, _ offer: RemoteVersion,
+                                  session: URLSession, versions: [String], item: String) async throws {
+        let result = UpdateResult(app: app, remote: offer, status: UpdateChecker.evaluate(installed: app, remote: offer))
+        guard let recipe = ChangelogRecipeSelection.recipe(for: result),
+              let log = await ChangelogService.loadUncached(recipe, feedPage: nil, session: session),
+              log.entries.map(\.version) == versions, let current = log.entries.first,
+              current.items == [item, "Restore selection."],
+              current.content == [.heading("New"), .note(item), .heading("Fixed"), .note("Restore selection.")],
+              let inline = offer.structuredChangelog?.entries.first,
+              inline.version == current.version, inline.content == current.content
+        else { throw ProbeFailure(description: "release history mismatch for \(app.name)") }
+    }
+
     public static func decodedHeading(_ recipe: ChangelogRecipe, version: String) throws -> String {
         let body = recipe.bundleID == "notion.id"
             ? #"{"recordMap":{"block":{"p":{"value":{"value":{"type":"page","content":["h","b"]}}},"h":{"value":{"value":{"type":"header","properties":{"title":[["v\#(version)"]]}}}},"b":{"value":{"value":{"type":"bulleted_list","properties":{"title":[["Desktop fixes"]]}}}}}}}"#

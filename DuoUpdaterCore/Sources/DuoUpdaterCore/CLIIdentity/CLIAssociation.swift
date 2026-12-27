@@ -34,11 +34,11 @@ extension LocalIdentityStore {
     func associate(_ choice: CLIFileSelection, with product: CLIProduct, scanner: FxScanner) async throws {
         let folders = CLIScanFolders.folders
         let grants = MacCLISelection(folders: folders, files: [scanner.conventionalPath.path])
-        let ticket = try await begin(.local, folders: folders)
+        let ticket = try await begin(.local, folders: folders, purpose: .selection)
         do {
             let context = try await prepare(ticket, scope: grants.scope)
             let salt = CLIIdentityToken.random()
-            let (root, object, evidence, proof) = try await offCooperativePool {
+            let (root, object, evidence) = try await offCooperativePool {
                 let inventory = try grants.snapshot()
                 // A provider can inspect a conventional path outside the
                 // user's scan folders. That lookup is not a folder grant.
@@ -47,9 +47,7 @@ extension LocalIdentityStore {
                     throw CLIAssociationError.unavailable
                 }
                 let url = URL(fileURLWithPath: choice.path)
-                if scanner.checkIdentifier(url) || scanner.checkSignature(url) == .vercel {
-                    throw CLIAssociationError.alreadyIdentified
-                }
+                let signed = scanner.checkSignature(url) == .vercel
                 let object = file.token(context.request.scopeSalt)
                 var request = context.request
                 request.objects = [object]
@@ -57,12 +55,17 @@ extension LocalIdentityStore {
                 request.bindings = .init(objects: [.init(token: object, salt: salt)])
                 let selection = CLIHistoryContext(ticket: ticket, generation: context.generation, request: request)
                 let observed = inventory.observations(installs: [], context: selection)
-                guard let evidence = observed.entities[object], let proof = evidence.proof,
+                guard var evidence = observed.entities[object],
                       try inventory == grants.snapshot() else { throw CLIAssociationError.changed }
-                return (observed.root, object, evidence, proof)
+                if signed { evidence.identity = .signature(.fx, version: nil) }
+                return (observed.root, object, evidence)
             }
             guard folders == CLIScanFolders.folders, LocalCLIFile(choice.path) == choice.stamp
             else { throw CLIAssociationError.changed }
+            guard evidence.identity == nil, let proof = evidence.proof else {
+                try await rejectSelection(context, root: root, object: object,
+                                          reason: evidence.identity == nil ? .unavailable : .alreadyIdentified)
+            }
             try await associate(context, root: root, object: object, evidence: evidence,
                                 intent: .init(product: product, salt: salt, proof: proof))
         } catch {

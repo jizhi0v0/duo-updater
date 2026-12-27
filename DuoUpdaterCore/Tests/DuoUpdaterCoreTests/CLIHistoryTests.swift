@@ -504,6 +504,70 @@ import Testing
         #expect(trusted.request.bindings == nil)
     }
 
+    @Test func aMissingObjectPausesItsChoiceWhileAnEntryIsStillDeferred() async throws {
+        let intent = CLIAssociation(product: .ob, salt: CLIIdentityToken.random(), proof: CLIIdentityToken.random())
+        var file = CLIObservationBatch.Entity(entries: [entry: .regular], proof: intent.proof)
+        try await store.associate(context(), root: root, object: object, evidence: file, intent: intent, now: date(0))
+        for i in 1..<4096 { file.entries[CLIIdentityToken.digest("link-\(i)")] = .hardLink }
+        var group = CLIObservationBatch(root: root, complete: true)
+        group.entities[object] = file
+        _ = try await observe(group, at: 1)
+        let latest = CLIIdentityToken.random()
+        let selected = CLIObservationBatch.Entity(entries: [latest: .regular], proof: intent.proof)
+        try await store.associate(context(2), root: root, object: object, evidence: selected, intent: intent, now: date(2))
+        let page = try await context(3)
+        #expect(page.request.objects == [object] && Set(page.request.entries) == Set(file.entries.keys))
+        #expect(page.request.bindings?.objects.first?.salt == intent.salt)
+        var missing = absent()
+        missing.checkedEntries = Set(page.request.entries)
+        try await store.commit(page, batch: missing, now: date(3))
+        let paused = try #require(await store.history(for: target).items.first)
+        #expect(paused.associationPaused && paused.life == .observed && paused.missingSince == nil)
+        let restored = try await context(4)
+        #expect(restored.request.bindings == nil)
+        group.entities[object] = selected
+        group.checkedEntries = Set(restored.request.entries)
+        try await store.commit(restored, batch: group, now: date(4))
+        #expect(await store.history(for: target).items.first?.associationPaused == true)
+        let next = try await context(5)
+        #expect(next.request.entries == [latest])
+    }
+
+    @Test func anOldEntryCanLeadToAnotherPagesUnchallengedObject() throws {
+        var generation = CLIHistoryGeneration(scope: .linux(peer))
+        generation.root = root
+        let first = String(repeating: "1", count: 64)
+        let next = String(repeating: "2", count: 64)
+        let other = CLIIdentityToken.random()
+        let binding = CLIAssociation(product: .ob, salt: CLIIdentityToken.random(), proof: CLIIdentityToken.random())
+        let links = CLIObservationBatch.Entity(entries: [entry: .regular, other: .hardLink], proof: binding.proof)
+        generation.associate(next, evidence: links, intent: binding, scan: CLIIdentityToken.random(), now: date(1))
+        var old: [String: LinuxObservation.LinkKind] = [entry: .regular]
+        for i in 1..<4096 { old[CLIIdentityToken.digest("alias-\(i)")] = .hardLink }
+        generation.active[first] = .init(entries: old, identity: .signature(.fx, version: "1"),
+                                         lastSeen: date(0), scanID: CLIIdentityToken.random())
+        let page = generation.context(.init(target: target, scanID: CLIIdentityToken.random()))
+        #expect(page.request.objects == [first] && Set(page.request.entries) == Set(old.keys))
+        #expect(page.request.bindings == nil)
+        var report = CLIObservationBatch(root: root, complete: true)
+        report.missing = [first]
+        report.checkedEntries = Set(old.keys)
+        report.entities[next] = .init(entries: [entry: .regular])
+        _ = generation.apply(report, request: page.request, at: date(2))
+        let retained = try #require(generation.active[next])
+        #expect(retained.entries == links.entries && retained.intent?.paused == false && retained.lastSeen == date(1))
+        let following = generation.context(.init(target: target, scanID: CLIIdentityToken.random()))
+        #expect(following.request.objects == [next] && Set(following.request.entries) == [entry, other])
+        #expect(following.request.bindings?.objects.first?.salt == binding.salt)
+        // A schema 4 peer without binding support can observe the object
+        // on its own page but cannot supply the requested proof.
+        report.missing = []
+        report.checkedEntries = [entry, other]
+        report.entities[next] = .init(entries: links.entries)
+        _ = generation.apply(report, request: following.request, at: date(3))
+        #expect(generation.active[next]?.intent?.paused == true)
+    }
+
     @Test func aProofMismatchPausesTheAssociationEvenWithTooManyUnresolvedEntries() async throws {
         let intent = CLIAssociation(product: .ob, salt: CLIIdentityToken.random(), proof: CLIIdentityToken.random())
         var file = CLIObservationBatch.Entity(entries: [entry: .regular], proof: intent.proof)
@@ -564,6 +628,9 @@ import Testing
         try await store.verified(.linux(peer), check: matching)
         await #expect(throws: LocalIdentityStore.Failure.stale) {
             try await store.removeAssociation(target, id: intent.id)
+        }
+        await #expect(throws: LocalIdentityStore.Failure.stale) {
+            try await store.removeAllAssociations(target)
         }
         #expect(await store.history(for: edited).items.first?.associationID == intent.id)
         try await store.removeAssociation(edited, id: intent.id)

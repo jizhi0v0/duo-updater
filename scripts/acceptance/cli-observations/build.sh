@@ -28,6 +28,8 @@ int main(void) {
     return 91;
 }
 C
+# An ad hoc signature can claim the same identifier as the vendor.
+codesign --force --sign - --identifier com.vercel.fx "$app/LinuxCLI/local-fixture.bin"
 chmod 0644 "$app/LinuxCLI/local-fixture.bin"
 # Embed inert signed vendor bytes so both hosts exercise the default scanner.
 archive="$app/LinuxCLI/fx.tar.gz"
@@ -44,6 +46,7 @@ cp "$scenario/Samples.swift" "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/Obser
 core="$stage/DuoUpdaterCore/Sources/DuoUpdaterCore"
 cp "$scenario/LinuxTrace.swift" "$core/LinuxTrace.swift"
 cp "$scenario/HistorySamples.swift" "$scenario/HistoryReplay.swift" "$scenario/AssociationSamples.swift" "$core/"
+cp "$scenario/AssociationReplay.swift" "$core/"
 python3 - "$core/RemoteLinux/RemoteLinuxClient.swift" <<'PY'
 from pathlib import Path
 import sys

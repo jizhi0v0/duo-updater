@@ -48,9 +48,11 @@ public struct CLIHistory: Sendable {
 }
 
 struct CLIHistoryTicket: Sendable {
+    enum Purpose: Sendable { case inventory, selection }
     let target: CLIHistoryTarget
     let scanID: String
     var folders: [String]?
+    var purpose: Purpose = .inventory
 }
 
 struct CLIHistoryScope: Codable, Equatable, Sendable {
@@ -181,6 +183,12 @@ struct CLIHistoryGeneration: Codable {
     var cursor: UInt = 0
 
     mutating func context(_ ticket: CLIHistoryTicket) -> CLIHistoryContext {
+        // A selection neither consumes a recheck page nor requests proofs
+        // for any earlier choice.
+        if ticket.purpose == .selection {
+            let request = LinuxObservationRequest(scanID: ticket.scanID, scopeSalt: salt, priorRoot: root)
+            return CLIHistoryContext(ticket: ticket, generation: id, request: request)
+        }
         let keys = active.keys.sorted()
         // A replacement may leave several generations in the 72-hour window.
         // Rotate the bounded request, never infer the absence of omitted records.
@@ -240,6 +248,11 @@ struct CLIHistoryGeneration: Codable {
                     // A fresh trusted result takes precedence, even for a
                     // product different from the user's original choice.
                     old?.intent = nil
+                } else if !tracked.contains(token) && !observation.unavailable {
+                    // Another object's old entry can now point at this file.
+                    // The probe returned only that name and had no challenge
+                    // for this object. Its own page will verify all its names.
+                    continue
                 } else if !intent.paused && !observation.unavailable && intent.proof == observation.proof
                             && old?.missingSince == nil {
                     observation.identity = .associated(intent.product)
@@ -307,7 +320,14 @@ struct CLIHistoryGeneration: Codable {
         }
         if reliable {
             for key in batch.missing where tracked.contains(key) && batch.entities[key] == nil {
-                guard var record = active[key], rechecked.isSuperset(of: record.targets) else { continue }
+                guard var record = active[key] else { continue }
+                // The challenged object is gone. Even when a deferred name
+                // prevents a missing event, its proof must not be reused.
+                record.intent?.pause()
+                guard rechecked.isSuperset(of: record.targets) else {
+                    active[key] = record
+                    continue
+                }
                 if let since = record.missingSince {
                     if now.timeIntervalSince(since) >= 72 * 3600 {
                         record.archivedAt = now
@@ -316,7 +336,6 @@ struct CLIHistoryGeneration: Codable {
                     }
                 } else {
                     record.missingSince = now
-                    record.intent?.pause()
                     record.change = nil
                     active[key] = record
                 }

@@ -61,6 +61,7 @@ public enum AssociationSamples {
 
         let initial = try await observe()
         try require(initial.items.isEmpty)
+        try require(FxScanner.hasFxIdentifier(binary) && FxScanner.verifyVercelSignature(binary) == .otherSigner)
         try await assign(binary, .fx)
         try await assign(script, .codex)
         let selected = try await observe()
@@ -72,6 +73,36 @@ public enum AssociationSamples {
         let saved = String(decoding: try Data(contentsOf: file), as: UTF8.self)
         try require(!saved.contains("private-") && !saved.contains(home.path))
         print("CASE intentional-mac-associations")
+
+        let hard = folder.appending(path: "private-hard")
+        let link = folder.appending(path: "private-launcher")
+        let copy = folder.appending(path: "private-copy")
+        try fm.linkItem(at: script, to: hard)
+        try fm.createSymbolicLink(atPath: link.path, withDestinationPath: script.lastPathComponent)
+        try fm.copyItem(at: script, to: copy)
+        let linked = try await observe()
+        guard let row = linked.items.first(where: { $0.id == text.id }) else { throw Failure.unexpected(#line) }
+        try require(linked.items.count == 2 && linked.associationCount == 2 && !row.associationPaused)
+        try require(row.entries == 3 && row.launchers == 1 && row.hardLinks == 1 && row.association == .codex)
+        try require(row.associationID == text.associationID && !row.confirmed && row.version == nil)
+        try require(try Data(contentsOf: copy) == scriptBytes)
+        for alias in [hard, link, copy] { try fm.removeItem(at: alias) }
+        print("CASE linked-choice-and-independent-copy")
+
+        try fm.setAttributes([.posixPermissions: 0o111], ofItemAtPath: script.path)
+        do {
+            try await assign(script, .obg)
+            throw Failure.unexpected(#line)
+        } catch CLIAssociationError.unavailable {}
+        let refused = await store.history(for: .local)
+        try require(refused.lastScan == linked.lastScan && refused.lastSuccess == linked.lastSuccess)
+        try require(refused.items.first { $0.id == text.id }?.associationPaused == true)
+        try require(refused.items.first { $0.id == tool.id }?.associationPaused == false)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        try require(try await observe().items.first { $0.id == text.id }?.associationPaused == true)
+        try await assign(script, .codex)
+        try require(try await observe().items.first { $0.id == text.id }?.associationPaused == false)
+        print("CASE unreadable-choice-needs-confirmation")
 
         let moved = folder.appending(path: "private-moved")
         try fm.moveItem(at: binary, to: moved)
@@ -107,5 +138,21 @@ public enum AssociationSamples {
         try require(clean.items.isEmpty && clean.associationCount == 0)
         try require(try Data(contentsOf: binary) == bytes && Data(contentsOf: moved) == bytes && Data(contentsOf: script) == scriptBytes)
         print("CASE pause-reselect-and-withdraw")
+
+        try await assign(script, .codex)
+        try fm.moveItem(at: script, to: providerPath)
+        let outside = await CLIScanFolders.$configuredFolders.withValue(roots) {
+            await FxProvider().observe(scanner: scanner, store: store)
+        }
+        try require(!outside.isEmpty && outside.allSatisfy { $0.identification == nil })
+        let denied = await store.history(for: .local)
+        try require(denied.items.count == 1 && denied.items.first?.associationPaused == true)
+        try require(denied.items.first?.missingSince == nil)
+        try fm.moveItem(at: providerPath, to: script)
+        try require(try await observe().items.first?.associationPaused == true)
+        try await store.removeAllAssociations(.local)
+        try require(try Data(contentsOf: script) == scriptBytes && !fm.fileExists(atPath: sentinel.path))
+        print("CASE provider-only-location-pauses-choice")
+        try await AssociationReplay.verify(manifest)
     }
 }

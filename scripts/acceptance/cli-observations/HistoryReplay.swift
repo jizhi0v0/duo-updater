@@ -6,6 +6,8 @@ import os
 public struct HistoryReplay: Sendable {
     public enum State: Sendable, Equatable {
         case found, missing, legacy, offline, rekeyed, removal, choose, bound, edited
+        case observationsOnly, unreadableChoice, restored, promoted, anotherKey, migrated, anotherAccount
+        case deferredChoice
         case inventory(Inventory)
     }
     public enum Inventory: Sendable {
@@ -18,6 +20,13 @@ public struct HistoryReplay: Sendable {
     let catalog: Data
     let release: String
     @TaskLocal static var current: Self?
+    struct Traffic: Sendable {
+        var inputs = 0
+        var requests: [Data] = []
+        var connectionLog: URL?
+        var diagnostics: Data?
+    }
+    @TaskLocal static var traffic: OSAllocatedUnfairLock<Traffic>?
     // A button action starts a new UI task outside the driver's task locals.
     // Limit callbacks to the button being exercised in this interval.
     static let connection = OSAllocatedUnfairLock<Self?>(initialState: nil)
@@ -42,6 +51,14 @@ public struct HistoryReplay: Sendable {
     func run(_ args: [String], input: FileHandle?, output: (@Sendable (Data) -> Void)?) async throws -> ChildProcess.Outcome {
         let invalid = RemoteLinuxError.invalidResponse
         guard let command = args.last else { throw invalid }
+        if let traffic = Self.traffic {
+            guard !args.contains(where: { $0.contains("private-command") }) else { throw invalid }
+            if input != nil { traffic.withLock { $0.inputs += 1 } }
+            if args.contains("-O"), let log = traffic.withLock({ $0.connectionLog }) {
+                let bytes = try Data(contentsOf: log)
+                traffic.withLock { $0.diagnostics = bytes }
+            }
+        }
         var data = Data()
         var status: Int32 = 0
         if args.contains("-vvvG") || args.contains("-G") || args.contains("-O") {
@@ -50,9 +67,11 @@ public struct HistoryReplay: Sendable {
             let log = URL(fileURLWithPath: args[index + 1])
             guard args.contains("example.invalid"), command.contains(build.sha256), log.lastPathComponent == "log",
                   log.deletingLastPathComponent().lastPathComponent.hasPrefix("duo-ssh-") else { throw invalid }
-            let key = state == .rekeyed ? "second" : "first"
-            let info = "debug1: Server host key: fixture SHA256:\(key)\ndebug1: Authenticating to fixture as 'test'\n"
+            let key = [State.rekeyed, .anotherKey, .migrated, .anotherAccount].contains(state) ? "second" : "first"
+            let login = state == .anotherAccount ? "other" : "test"
+            let info = "debug1: Server host key: fixture SHA256:\(key)\ndebug1: Authenticating to fixture as '\(login)'\n"
             try Data(info.utf8).write(to: log, options: .withoutOverwriting)
+            Self.traffic?.withLock { $0.connectionLog = log }
             if case .connecting(let target) = reset { try await LocalIdentityStore.shared.reset(target) }
             if state == .offline { status = 255 }
             data = Data("Linux aarch64\0Linux aarch64 64 2-183\0Test\0\(build.sha256)  -\n\0\0".utf8)
@@ -62,7 +81,11 @@ public struct HistoryReplay: Sendable {
             guard input == nil, command == "/bin/sh -c '\(removal)'" else { throw invalid }
             Self.removals.withLock { $0 += 1 }
         } else if command.contains("capabilities --json") {
-            let observed = state == .legacy || state == .rekeyed ? "" : #","fingerprintObservations":[4],"fingerprintBindings":[1]"#
+            let observed = switch state {
+            case .legacy, .rekeyed: ""
+            case .observationsOnly: #","fingerprintObservations":[4]"#
+            default: #","fingerprintObservations":[4],"fingerprintBindings":[1]"#
+            }
             data = Data("""
             {"platform":"linux","handshakeVersion":1,"backend":"fingerprints","version":"\(build.version)",
              "build":"\(build.build)","channel":"\(build.channel)","operations":{},"fingerprintIndexStdin":true,
@@ -83,6 +106,7 @@ public struct HistoryReplay: Sendable {
                       let request = try JSONSerialization.jsonObject(with: bytes[..<separator]) as? [String: Any],
                       let salt = request["scopeSalt"] as? String, let scanID = request["scanID"] as? String
                 else { throw invalid }
+                Self.traffic?.withLock { $0.requests.append(Data(bytes[..<separator])) }
                 let root = CLIIdentityToken.digest("fixture-root\0" + salt)
                 let object = CLIIdentityToken.digest("fixture-object\0" + salt)
                 let entry = CLIIdentityToken.digest("fixture-entry\0" + salt)
@@ -99,7 +123,7 @@ public struct HistoryReplay: Sendable {
                     rows = try inventory(step, request: request, salt: salt, root: root, object: object)
                     if step == .moved || step == .addedLauncher || step == .partial { reasons = ["unavailable"] }
                 }
-                if [.choose, .bound, .edited].contains(state) {
+                if [.choose, .bound, .edited, .unreadableChoice, .migrated].contains(state) {
                     let name = "private-command"
                     let selected = LinuxObservationRequest(scopeSalt: salt).entryToken(name)
                     let instance = CLIIdentityToken.digest("unknown\0" + salt)
@@ -110,7 +134,7 @@ public struct HistoryReplay: Sendable {
                           let tracked = request["objects"] as? [String],
                           let entries = request["entries"] as? [String] else { throw invalid }
                     let challenge: [String: String]
-                    if state == .choose {
+                    if state == .choose || state == .unreadableChoice {
                         guard let selection = bindings["selection"] as? [String: String],
                               selection["token"] == selected, entries == [selected], tracked.isEmpty, objects.isEmpty
                         else { throw invalid }
@@ -122,15 +146,41 @@ public struct HistoryReplay: Sendable {
                     }
                     guard let key = challenge["salt"], LinuxCLIManifest.isSHA256(key), key != salt else { throw invalid }
                     let contents = CLIIdentityToken.digest(state == .edited ? "script-2" : "script-1")
-                    rows.append(["objectToken": instance, "entryToken": selected, "linkKind": "regular",
-                                 "observation": "changed",
-                                 "contentToken": CLIIdentityToken.digest("duo-bound-v1\0\(key)\0\(contents)")])
+                    if state == .unreadableChoice {
+                        reasons = ["unreadable"]
+                        rows.append(["objectToken": instance, "entryToken": selected, "linkKind": "regular",
+                                     "observation": "unreadable"])
+                    } else {
+                        rows.append(["objectToken": instance, "entryToken": selected, "linkKind": "regular",
+                                     "observation": "changed",
+                                     "contentToken": CLIIdentityToken.digest("duo-bound-v1\0\(key)\0\(contents)")])
+                    }
+                } else if state == .promoted || state == .restored || state == .deferredChoice {
+                    let selected = LinuxObservationRequest(scopeSalt: salt).entryToken("private-command")
+                    let instance = CLIIdentityToken.digest("unknown\0" + salt)
+                    var file = ["objectToken": instance, "entryToken": selected, "linkKind": "regular",
+                                "observation": state == .promoted ? "matched" : "changed"]
+                    if state == .promoted { file["artifactID"] = release }
+                    rows.append(file)
+                    if state == .deferredChoice {
+                        // This page requested another object and one of its
+                        // old names now points at the associated instance.
+                        guard let objects = request["objects"] as? [String], objects.count == 1,
+                              objects[0] != instance, let names = request["entries"] as? [String],
+                              names.contains(selected) else { throw invalid }
+                        rows.append(["objectToken": objects[0], "observation": "missing"])
+                        for old in names where old != selected {
+                            rows.append(["entryToken": old, "observation": "missing"])
+                        }
+                    }
                 }
                 let header: [String: Any] = ["schemaVersion": 4, "platform": "linux", "source": "fingerprints",
                     "command": "list", "catalogDigest": BundledFingerprintIndex.digest, "catalogRevision": 4,
                     "coverage": ["state": reasons.isEmpty ? "complete" : "partial", "scope": "userBin",
                                  "rootToken": root, "reasons": reasons],
-                    "rowCount": rows.count, "unmatched": rows.contains { $0["contentToken"] != nil } ? 1 : 0, "scanID": scanID]
+                    "rowCount": rows.count, "unmatched": rows.contains {
+                        $0["observation"] == "changed" || $0["observation"] == "unreadable"
+                    } ? 1 : 0, "scanID": scanID]
                 data = try JSONSerialization.data(withJSONObject: header) + Data([10])
                 for row in rows { data += try JSONSerialization.data(withJSONObject: row) + Data([10]) }
             }

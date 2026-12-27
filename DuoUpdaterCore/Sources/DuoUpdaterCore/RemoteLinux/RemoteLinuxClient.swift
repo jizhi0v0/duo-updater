@@ -336,14 +336,14 @@ public struct RemoteLinuxClient: Sendable {
     /// Reserve the scan before the first suspension on SSH. Neither aliases
     /// nor a value supplied by the remote executable identify a saved host.
     private func withObservationSession(
-        _ manifest: LinuxCLIManifest, includePaths: Bool, inventory: Bool, device: UUID?, route: UUID? = nil,
+        _ manifest: LinuxCLIManifest, includePaths: Bool, history: CLIHistoryTicket.Purpose?, device: UUID?, route: UUID? = nil,
         _ body: (SSHSession, CLIHistoryContext?) async throws -> Void
     ) async throws {
         let store = LocalIdentityStore.shared
         var ticket: CLIHistoryTicket?
         var check: LocalIdentityStore.Verification?
         if let device {
-            if inventory { ticket = try? await store.begin(.remote(device, route: route)) }
+            if let history { ticket = try? await store.begin(.remote(device, route: route), purpose: history) }
             else { check = await store.beginVerification(device: device, route: route) }
         }
         do {
@@ -373,7 +373,7 @@ public struct RemoteLinuxClient: Sendable {
                           manifest: LinuxCLIManifest, verified: Security) async throws {
         let salt = CLIIdentityToken.random()
         _ = try LinuxObservationRequest().selecting(name, salt: salt)
-        try await withObservationSession(manifest, includePaths: false, inventory: true, device: device, route: route) { session, context in
+        try await withObservationSession(manifest, includePaths: false, history: .selection, device: device, route: route) { session, context in
             guard let context, verified.matches(session.peer) else { throw CLIAssociationError.changed }
             let build = try verifiedBuild(on: session)
             let identity = try await identify(build.managedExecutable, expected: build, on: session)
@@ -384,9 +384,11 @@ public struct RemoteLinuxClient: Sendable {
                                         catalogDirectories: [manifest.directory], observationRequest: choice, on: session)
             guard let report = result.observations, let root = report.coverage.rootToken,
                   let row = report.rows.first(where: { $0.entryToken == choice.entries.first }),
-                  let object = row.objectToken, let kind = row.linkKind else { throw CLIAssociationError.unavailable }
-            if row.observation == .matched { throw CLIAssociationError.alreadyIdentified }
-            guard row.observation == .changed, let proof = row.contentToken else { throw CLIAssociationError.unavailable }
+                  let object = row.objectToken else { throw CLIAssociationError.unavailable }
+            guard row.observation == .changed, let proof = row.contentToken, let kind = row.linkKind else {
+                try await LocalIdentityStore.shared.rejectSelection(context, root: root, object: object,
+                                                                    reason: row.observation == .matched ? .alreadyIdentified : .unavailable)
+            }
             let selection = CLIObservationBatch.Entity(entries: [choice.entries[0]: kind], identity: nil, proof: proof)
             try await LocalIdentityStore.shared.associate(context, root: root, object: object, evidence: selection,
                                                          intent: .init(product: product, salt: salt, proof: proof))
@@ -401,7 +403,7 @@ public struct RemoteLinuxClient: Sendable {
         receive: @escaping @Sendable (String, LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>) async -> Void
     ) async throws {
         let list = operations.contains(.list)
-        try await withObservationSession(manifest, includePaths: list, inventory: includeFingerprints && list,
+        try await withObservationSession(manifest, includePaths: list, history: includeFingerprints && list ? .inventory : nil,
                                          device: identityDeviceID, route: identityRoute) { session, context in
             let build: LinuxCLIManifest.Build
             let identity: Negotiation

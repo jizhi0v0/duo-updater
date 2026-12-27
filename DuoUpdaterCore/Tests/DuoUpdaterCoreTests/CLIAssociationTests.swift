@@ -115,6 +115,81 @@ import Testing
         try bindAndCheckFile(tool)
     }
 
+    @Test func aProviderOnlyNameCannotKeepAnAssociationAlive() async throws {
+        let path = try file("script")
+        let provider = probe.conventionalPath
+        try fm.createDirectory(at: provider.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try await bind(path)
+        let bound = try #require(await check().items.first)
+        func refresh() async -> CLIHistory {
+            _ = await CLIScanFolders.$configuredFolders.withValue([bin.path]) {
+                await FxProvider().observe(scanner: probe, store: store)
+            }
+            return await store.history(for: .local)
+        }
+        try fm.linkItem(at: path, to: provider)
+        let linked = try #require(await refresh().items.first)
+        #expect(linked.id == bound.id && !linked.associationPaused)
+        try fm.removeItem(at: path)
+        let outside = try #require(await refresh().items.first)
+        #expect(outside.id == bound.id && outside.associationPaused && outside.missingSince == nil)
+        try fm.moveItem(at: provider, to: path)
+        #expect(await check().items.first?.associationPaused == true)
+        try bindAndCheckFile(path)
+    }
+
+    @Test func anIdentifierIsNotAnAuthenticatedSignature() async throws {
+        let path = try file("custom")
+        var scanner = FxScanner(home: home, checkSignature: { _ in .otherSigner })
+        scanner.checkIdentifier = { _ in true }
+        try await bind(path, scanner: scanner)
+        let choice = try #require(await check().items.first)
+        #expect(choice.association == .obg && choice.version == nil && !choice.confirmed)
+    }
+
+    @Test func unreadableReselectionPausesOnlyThatChoice() async throws {
+        let path = try file("first")
+        try await bind(path)
+        try await bind(file("second"), product: .fx)
+        let previous = await check()
+        let first = try #require(previous.items.first { $0.association == .obg })
+        let other = try #require(previous.items.first { $0.association == .fx })
+        try fm.setAttributes([.posixPermissions: 0o111], ofItemAtPath: path.path)
+        await #expect(throws: CLIAssociationError.self) { try await bind(path, product: .codex) }
+        let after = await store.history(for: .local)
+        #expect(after.lastScan == .complete && after.lastSuccess == previous.lastSuccess)
+        #expect(after.items.first { $0.id == first.id }?.associationPaused == true)
+        #expect(after.items.first { $0.id == other.id }?.associationPaused == false)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path.path)
+        #expect(await check().items.first { $0.id == first.id }?.associationPaused == true)
+        try await bind(path, product: .codex)
+        let again = try #require(await check().items.first { $0.id == first.id })
+        #expect(again.association == .codex && !again.associationPaused)
+    }
+
+    @Test func rejectedSelectionsPreserveAnUnrelatedVerifiedScan() async throws {
+        let known = try file("signed-product")
+        let outside = try file("outside", root: home)
+        var probe = FxScanner(home: home, checkSignature: { _ in .vercel }, readVersion: { _ in
+            Issue.record("Unexpected execution")
+            return nil
+        }, isQuarantined: { _ in true })
+        probe.checkIdentifier = { _ in true }
+        let scanner = probe
+        _ = await CLIScanFolders.$configuredFolders.withValue([bin.path]) {
+            await FxProvider().observe(scanner: scanner, store: store)
+        }
+        let before = await store.history(for: .local)
+        let id = try #require(before.items.first?.id)
+        #expect(before.items.first?.confirmed == true && before.lastScan == .complete)
+        for rejected in [outside, known] {
+            await #expect(throws: CLIAssociationError.self) { try await bind(rejected, scanner: scanner) }
+            let after = await store.history(for: .local)
+            #expect(after.lastScan == before.lastScan && after.lastSuccess == before.lastSuccess)
+            #expect(after.items.first?.id == id && after.items.first?.confirmed == true && after.associationCount == 0)
+        }
+    }
+
     @Test func replacementWithdrawalAndReinstallDoNotCarryIntent() async throws {
         let path = try file("tool")
         try await bind(path)

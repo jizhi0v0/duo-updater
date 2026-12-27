@@ -191,6 +191,7 @@ struct MacCLIInventory: Equatable, Sendable {
         // Record direct names before attaching launchers, even when a launcher
         // sorts first. A hard link is a separate entry for the same instance.
         var launchers: [(String, String)] = []
+        var outsideFolders = Set<String>()
         for path in nodes.keys.sorted() {
             let entry = CLIIdentityToken.digest("mac-entry\0\(salt)\0\(path)")
             guard let file = resolve(path) else {
@@ -198,6 +199,13 @@ struct MacCLIInventory: Equatable, Sendable {
                 continue
             }
             let object = file.token(salt)
+            // A conventional provider path can identify a signed product.
+            // It cannot prove a manual choice. A hard link inside a granted
+            // folder can still prove the same object, in either sort order.
+            if !file.inScanFolder, matches[file.stamp.object] == nil, tracked.contains(object) {
+                outsideFolders.insert(object)
+                continue
+            }
             if path != file.path {
                 launchers.append((entry, object))
                 continue
@@ -217,6 +225,10 @@ struct MacCLIInventory: Equatable, Sendable {
                                            unavailable: proof == nil, content: proof, proof: binding)
         }
         for (entry, object) in launchers { batch.entities[object]?.entries[entry] = .symlink }
+        for object in outsideFolders where batch.entities[object] == nil {
+            batch.entities[object] = .init(entries: [:], unavailable: true)
+            batch.complete = false
+        }
         if batch.complete {
             batch.missing = tracked.subtracting(batch.entities.keys)
             batch.checkedEntries = entries

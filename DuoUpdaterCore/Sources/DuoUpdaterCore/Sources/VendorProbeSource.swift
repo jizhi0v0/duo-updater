@@ -394,6 +394,15 @@ public struct VendorProbeSource: UpdateSource {
         // dmg off a drop-prone CDN. So resolve detection-only here.
         let allowInstall = !app.prefersVendorProbeOverToolbox
 
+        if bundleID == so_cape_app.bundleID {
+            let build = await offCooperativePool { so_cape_app.Variant.installed(at: app.path) }
+            // Without a readable slice table only show the version and download page.
+            guard let recipe = matching.first(where: { $0.variant == (build ?? .universal).rawValue })
+            else { return nil }
+            let compatible = build != nil && (build != .x86_64 || HostArch.canRunIntelBuilds)
+            return await probeOutcome(recipe, for: app, allowInstall: allowInstall && compatible)
+        }
+
         guard matching.count > 1 else {
             return await probeOutcome(matching[0], for: app, allowInstall: allowInstall)
         }
@@ -598,6 +607,10 @@ public struct VendorProbeSource: UpdateSource {
     /// so a recipe with `entryStartPattern` set can't have one reader (say, a
     /// future addition) forget to scope while the others do.
     private func scopedBody(_ recipe: VendorProbeRecipe, _ body: String) -> Scope {
+        if recipe.bundleID == so_cape_app.bundleID {
+            let release = so_cape_app.releaseBody(from: body, variant: recipe.variant)
+            return Scope(text: release ?? "", fellBack: false)
+        }
         if case .longbridgeManifest = recipe.mode {
             let release = com_longbridge_app_desktop.releaseBody(from: body, channel: recipe.channel)
             return Scope(text: release ?? "", fellBack: false)
@@ -1836,6 +1849,7 @@ public struct VendorProbeSource: UpdateSource {
                 || recipe.bundleID == com_jinghaoshe_qspace_pro.bundleID
                 || recipe.bundleID == com_titanium_OnyX.bundleID
                 || recipe.bundleID == com_syntevo_smartgit.bundleID
+                || recipe.bundleID == so_cape_app.bundleID
         }
         let marketingMatchesBundle = bundle != nil || requiresExactPackageVersion
             || (recipe.bundleID == net_xmind_vana_app.bundleID && display != nil)

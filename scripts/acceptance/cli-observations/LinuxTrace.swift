@@ -51,6 +51,9 @@ public struct LinuxTrace: Decodable, Sendable {
         inputFile: FileHandle?, outputLimits: ChildProcess.OutputLimits
     ) async throws -> ChildProcess.Outcome {
         let invalid = RemoteLinuxError.invalidResponse
+        if let history = HistoryReplay.current ?? HistoryReplay.connection.withLock({ $0 }), executable == "/usr/bin/ssh" {
+            return try await history.run(args, input: inputFile, output: onOutputChunk)
+        }
         guard let replay, executable == "/usr/bin/ssh", let command = args.last else { throw invalid }
         var data = Data()
         if args.contains("-vvvG") || args.contains("-G") || args.contains("-O") {

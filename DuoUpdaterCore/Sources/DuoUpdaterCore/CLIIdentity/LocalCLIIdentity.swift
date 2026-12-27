@@ -21,6 +21,10 @@ struct LocalCLIFile: Equatable, Sendable {
         var info = stat()
         guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
               info.st_mode & 0o111 != 0, info.st_size > 0 else { return nil }
+        self.init(metadata: info)
+    }
+
+    init(metadata info: stat) {
         object = Object(device: info.st_dev, inode: info.st_ino, birthSeconds: info.st_birthtimespec.tv_sec,
                         birthNanos: info.st_birthtimespec.tv_nsec)
         size = info.st_size

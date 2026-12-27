@@ -13,7 +13,38 @@ public struct FxProvider: CLIToolProvider {
 
     /// Copies recognized by signature outside provider paths stay inventory-only.
     public func scan() async -> [CLIToolSighting] {
-        await FxScanner().scan(userPaths: userPaths).map(Self.sighting)
+        await observe().map(Self.sighting)
+    }
+
+    /// Observe a provider scan once. History is never consulted by the
+    /// updater, by revalidation, or when deciding which executable to run.
+    func observe(scanner: FxScanner = FxScanner(), store: LocalIdentityStore = .shared) async -> [FxInstall] {
+        let folders = CLIScanFolders.folders
+        let selection = MacCLISelection(folders: folders, files: [scanner.conventionalPath.path] + userPaths)
+        guard let ticket = try? await store.begin(.local, folders: folders) else {
+            return await scanner.scan(userPaths: userPaths)
+        }
+        let context = try? await store.prepare(ticket, scope: selection.scope)
+        let before = try? await offCooperativePool { try selection.snapshot() }
+        let installs = await CLIScanFolders.$configuredFolders.withValue(folders) {
+            await scanner.scan(userPaths: userPaths)
+        }
+        do {
+            guard let before, let context, folders == CLIScanFolders.folders else {
+                throw LocalIdentityStore.Failure.unavailable
+            }
+            try Task.checkCancellation()
+            let batch = try await offCooperativePool {
+                let result = before.observations(installs: installs, context: context)
+                guard try before == selection.snapshot() else { throw MacCLIInventory.Failure.unstable }
+                return result
+            }
+            guard folders == CLIScanFolders.folders else { throw LocalIdentityStore.Failure.stale }
+            try await store.commit(context, batch: batch)
+        } catch {
+            await store.finish(ticket)
+        }
+        return installs
     }
 
     /// What a verdict rests on besides the version: the signature, quarantine,
@@ -27,8 +58,7 @@ public struct FxProvider: CLIToolProvider {
     }
 
     public func check() async -> CLIToolReport {
-        let userPaths = self.userPaths
-        let installs = await FxScanner().scan(userPaths: userPaths)
+        let installs = await observe()
         let (settings, processes) = await offCooperativePool {
             (FxSettings.read(), ClaudeCodeActivity.runningProcesses())
         }

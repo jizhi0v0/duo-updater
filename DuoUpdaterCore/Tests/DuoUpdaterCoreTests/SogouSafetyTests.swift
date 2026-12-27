@@ -88,6 +88,68 @@ import Testing
         }
     }
 
+    @Test(arguments: ["SogouInput", "sOgOu"])
+    func aliasStillOwnsItsIndependentPreferencesAndContainer(name: String) async throws {
+        try await withStore { home in
+            let owner = "org.example.inputmethod.Other"
+            let pref = home.appendingPathComponent("Library/Preferences/" + owner + ".settings.plist")
+            let container = home.appendingPathComponent("Library/Containers/" + owner)
+            let words = container.appendingPathComponent("words")
+            let shared = home.appendingPathComponent("Library/Application Support/" + name + "/control")
+            let unrelated = home.appendingPathComponent("Library/Preferences/org.example.SogouInputControl.plist")
+            let dir = InputMethodDataBackup.snapshotDirectory(forKey: "alias")
+            let old = Data("old".utf8), now = Data("now".utf8)
+            for file in [pref, words, shared, unrelated] { try write(now, file) }
+            for invalid in ["", ".", "..", "../Preferences"] {
+                #expect(InputMethodDataBackup.locations(bundleName: name, bundleID: invalid).isEmpty)
+            }
+            let found = InputMethodDataBackup.locations(bundleName: name, bundleID: owner)
+            #expect(Set(found.map { $0.original.path }) == [pref.path, container.path])
+            let entries = [["originalPath": pref.path, "storedName": "Preferences-" + pref.lastPathComponent],
+                           ["originalPath": container.path, "storedName": "Containers-" + owner]]
+            try write(old, dir.appendingPathComponent("Preferences-" + pref.lastPathComponent))
+            try write(old, dir.appendingPathComponent("Containers-" + owner + "/words"))
+            let manifest = dir.appendingPathComponent("userdata.json")
+            for extra in [shared.deletingLastPathComponent(), unrelated] {
+                let stored = extra == unrelated ? "Preferences-" + extra.lastPathComponent : "Application_Support-" + name
+                let mixed = entries + [["originalPath": extra.path, "storedName": stored]]
+                try write(try JSONSerialization.data(withJSONObject: ["savedAt": 0, "entries": mixed]), manifest)
+                await #expect(throws: com_sogou_inputmethod_sogou.UnsafeRestore.self) {
+                    try await InputMethodDataBackup.restore(forKey: "alias", from: dir, bundleName: name, bundleID: owner)
+                }
+                for file in [pref, words, shared, unrelated] { #expect(try Data(contentsOf: file) == now) }
+            }
+            try write(try JSONSerialization.data(withJSONObject: ["savedAt": 0, "entries": entries]), manifest)
+            let restored = try await InputMethodDataBackup.restore(forKey: "alias", from: dir, bundleName: name, bundleID: owner)
+            #expect(restored.count == 2)
+            for file in [pref, words] { #expect(try Data(contentsOf: file) == old) }
+            for file in [shared, unrelated] { #expect(try Data(contentsOf: file) == now) }
+        }
+    }
+
+    @Test func aLinkedParentCannotHideASharedSecondEntry() async throws {
+        try await withStore { home in
+            let dir = InputMethodDataBackup.snapshotDirectory(forKey: "legacy")
+            let prefs = home.appendingPathComponent("Library/Preferences")
+            let alias = home.appendingPathComponent("Alias")
+            let live = Data("live".utf8), old = Data("old".utf8)
+            let first = prefs.appendingPathComponent("org.example.Safe.plist")
+            let second = alias.appendingPathComponent("SogouServices.plist")
+            try write(live, first)
+            try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: prefs)
+            try write(live, second)
+            let entries = [["originalPath": first.path, "storedName": "Preferences-org.example.Safe.plist"],
+                           ["originalPath": second.path, "storedName": "Alias-SogouServices.plist"]]
+            for entry in entries { try write(old, dir.appendingPathComponent(entry["storedName"]!)) }
+            try write(try JSONSerialization.data(withJSONObject: ["savedAt": 0, "entries": entries]),
+                      dir.appendingPathComponent("userdata.json"))
+            await #expect(throws: com_sogou_inputmethod_sogou.UnsafeRestore.self) {
+                try await InputMethodDataBackup.restore(forKey: "legacy", from: dir)
+            }
+            for file in [first, second] { #expect(try Data(contentsOf: file) == live) }
+        }
+    }
+
     @Test func oldSharedSnapshotCannotWriteEvenItsFirstEntry() async throws {
         try await withStore { home in
             let directory = InputMethodDataBackup.snapshotDirectory(forKey: "legacy")

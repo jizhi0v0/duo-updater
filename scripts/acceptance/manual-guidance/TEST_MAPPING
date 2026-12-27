@@ -34,6 +34,7 @@
     "App/Sources/Settings/SettingsSearch.swift",
     "App/Sources/Settings/IgnoredSettingsPage.swift",
     "App/project.yml",
+    "CLI/Sources/DuoKit/Backups.swift",
     "CLI/Sources/DuoKit/Install.swift",
     "CLI/Sources/DuoKit/Settings.swift",
     "CLI/Sources/DuoKit/Visibility.swift",

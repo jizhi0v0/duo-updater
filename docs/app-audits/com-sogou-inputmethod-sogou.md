@@ -5,9 +5,10 @@
 Duo detects the stable Mac edition (`com.sogou.inputmethod.sogou`) through
 the vendor's conditional version service. Compare all four components, including
 the build. Open the [official Mac page](https://shurufa.sogou.com/mac) for the
-installer. The response's nested ZIP is for the vendor updater. Duo no longer
-offers to install it, including from a cached offer, or to restore an older
-Sogou generation. Existing backups remain available for inspection.
+installer. The response's nested ZIP is for the vendor updater. Duo blocks
+installation even from a cached offer. Historical backups remain visible
+and can be checked for integrity. Selecting Restore for a Sogou generation
+reports a refusal and keeps the backup.
 
 ### Why the previous route was retired
 

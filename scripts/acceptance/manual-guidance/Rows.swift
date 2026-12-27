@@ -73,16 +73,16 @@ private struct Sample {
                     "\(result.app.name) expected \(expected) but got \(state)")
     }
 
-    static func sogou(cached: Bool) throws -> Self {
+    static func cachedSogou() throws -> Self {
         let app = InstalledApp(name: "SogouInput", bundleID: "com.sogou.inputmethod.sogou",
                                shortVersion: "6.25.4.12030", buildVersion: "12030",
                                path: DuoStateDirectory.base.appendingPathComponent("SogouInput.app"),
                                isMASApp: false, sparkleFeedURL: nil)
-        let url = URL(string: cached ? "https://example.invalid/autosetup6.25.5.12049.zip" : "https://shurufa.sogou.com/mac")
+        let url = URL(string: "https://example.invalid/autosetup6.25.5.12049.zip")
         let archive = DuoStateDirectory.base.appendingPathComponent("autosetup6.25.5.12049.zip")
-        let offer = RemoteVersion(shortVersion: "6.25.5.12049", version: nil, downloadURL: cached ? archive : url, pageURL: url,
-                                  sourceName: "Vendor", requiresManualInstaller: !cached, vendorInstallerKind: cached ? .zip : nil,
-                                  contentsArchivePattern: cached ? #"^Contents[0-9.]+\.zip$"# : nil)
+        let offer = RemoteVersion(shortVersion: "6.25.5.12049", version: nil, downloadURL: archive, pageURL: url,
+                                  sourceName: "Vendor", requiresManualInstaller: false, vendorInstallerKind: .zip,
+                                  contentsArchivePattern: #"^Contents[0-9.]+\.zip$"#)
         return try Self(app: app, offer: offer, expected: .sogou)
     }
 
@@ -215,7 +215,7 @@ func waitFor(_ failure: String, until ready: () -> Bool) async throws {
 // generation itself must prevent the exchange, with a localized explanation.
 @MainActor
 private func checkSogouRestore(language: Language, model: AppListModel) async throws {
-    let sample = try Sample.sogou(cached: true)
+    let sample = try Sample.cachedSogou()
     let result = sample.result
     let app = result.app.path
     let key = BackupStore.key(bundleID: result.app.bundleID, path: app)
@@ -1035,7 +1035,7 @@ func checkRows(_ language: Language, store: Bool) {
             }
             if language == .en {
                 await check("sogou-cached-offer") {
-                    let cached = try Sample.sogou(cached: true).result
+                    let cached = try Sample.cachedSogou().result
                     let other = try Sample.breeze("3.1.2", digest: true, .install).result
                     // Both Update All and the automatic pass use installAllTargets.
                     try require(model.mixedTargets(cached, other) == [other.id]
@@ -1048,12 +1048,16 @@ func checkRows(_ language: Language, store: Bool) {
                                 "Shared Sogou data was captured or restored")
                 }
                 await check("sogou-backup-history") {
-                    try require(try await SogouProbe.check(.history),
+                    try require(try await SogouProbe.check(.history(ProtectionCLI.checkHistory)),
                                 "A historical Sogou generation was published, consumed or restored")
                 }
             }
             await check("sogou-manual-\(language.rawValue)") {
-                try await exercise([.sogou(cached: true), .sogou(cached: false)], language: language, model: model)
+                guard let (app, remote) = await SogouProbe.discovered() else {
+                    throw Failure("Sogou probe, fourth-component comparison or GBK changelog failed")
+                }
+                let fresh = try Sample(app: app, offer: remote, expected: .sogou)
+                try await exercise([.cachedSogou(), fresh], language: language, model: model)
                 try await checkSogouRestore(language: language, model: model)
             }
             await check("breeze-backup-\(language.rawValue)") {

@@ -127,7 +127,7 @@ public enum InputMethodDataBackup {
     /// Sogou's support directory is shared with unrelated tools. Neither
     /// its vendor name nor a substring of a preference domain proves ownership.
     public static func locations(bundleName: String, bundleID: String?) -> [Location] {
-        guard !com_sogou_inputmethod_sogou.matches(bundleID), !isSharedName(bundleName) else { return [] }
+        guard permitsOwner(name: bundleName, id: bundleID) else { return [] }
         let fm = FileManager.default
         let library = home.appendingPathComponent("Library", isDirectory: true)
         var found: [Location] = []
@@ -139,7 +139,7 @@ public enum InputMethodDataBackup {
             found.append(Location(original: url, storedName: name))
         }
 
-        let names = [bundleName]
+        let names = dataNames(for: bundleName)
         for name in names {
             add(library.appendingPathComponent("Application Support/\(name)", isDirectory: true))
         }
@@ -157,16 +157,28 @@ public enum InputMethodDataBackup {
         return found
     }
 
-    /// Whether a preferences file named `stem` belongs to this input method:
-    /// the rule `locations` captures by, and `restore` holds a manifest to.
+    // A different input method can be renamed SogouInput.app. Its own
+    // preference domain and container remain identifiable by bundle ID.
+    private static func permitsOwner(name: String, id: String?) -> Bool {
+        guard !com_sogou_inputmethod_sogou.matches(id) else { return false }
+        guard isSharedName(name) else { return true }
+        guard let id else { return false }
+        return !id.isEmpty && id != "." && id != ".." && !id.contains("/") && !id.contains("\0")
+    }
+
+    private static func dataNames(for name: String) -> [String] {
+        isSharedName(name) ? [] : [name]
+    }
+
     private static func isSharedName(_ name: String) -> Bool {
         ["sogou", "sogouinput"].contains(name.lowercased())
     }
 
     private static func preferencesMatch(stem: String, names: [String], bundleID: String?) -> Bool {
         let matchesID = bundleID.map { stem == $0 || stem.hasPrefix($0 + ".") } ?? false
-        let matchesName = names.contains { stem.localizedCaseInsensitiveContains($0) }
-        return matchesID || matchesName
+        if matchesID { return true }
+        guard !stem.localizedCaseInsensitiveContains("Sogou") else { return false }
+        return names.contains { stem.localizedCaseInsensitiveContains($0) }
     }
 
     /// A flat, filesystem-safe name for one captured location. Keeps the leaf
@@ -398,17 +410,21 @@ public enum InputMethodDataBackup {
         // Old snapshots may include the entire shared Sogou directory and
         // unrelated preferences. Reject the whole generation before entry one,
         // including callers that have only the manifest and no bundle identity.
-        if com_sogou_inputmethod_sogou.matches(owner?.id) || owner.map({ isSharedName($0.name) }) == true {
+        if let owner, !permitsOwner(name: owner.name, id: owner.id) {
             throw com_sogou_inputmethod_sogou.UnsafeRestore()
         }
         if manifest.entries.contains(where: { entry in
             let path = URL(fileURLWithPath: entry.originalPath)
-            switch path.deletingLastPathComponent().lastPathComponent {
-            case "Application Support": return isSharedName(path.lastPathComponent)
-            case "Containers": return com_sogou_inputmethod_sogou.matches(path.lastPathComponent)
-            case "Preferences": return owner == nil && path.lastPathComponent.localizedCaseInsensitiveContains("Sogou")
-            default: return false
+            let leaf = path.lastPathComponent
+            // A moved home may leave the old absolute path unresolved.
+            func under(_ folder: String) -> Bool {
+                path.deletingLastPathComponent().lastPathComponent == folder || isParent(of: path, named: folder)
             }
+            if isSharedName(leaf) { return under("Application Support") }
+            if com_sogou_inputmethod_sogou.matches(leaf) { return under("Containers") }
+            guard leaf.hasSuffix(".plist"), leaf.localizedCaseInsensitiveContains("Sogou"),
+                  under("Preferences") else { return false }
+            return !preferencesMatch(stem: String(leaf.dropLast(".plist".count)), names: [], bundleID: owner?.id)
         }) { throw com_sogou_inputmethod_sogou.UnsafeRestore() }
 
         var restored: [Location] = []
@@ -438,6 +454,14 @@ public enum InputMethodDataBackup {
                               missing: manifest.entries.count - restored.count + (manifest.uncaptured ?? 0))
     }
 
+    // Use the same resolved parent for the whole-manifest preflight and
+    // each individual write, including manifests with a symlinked parent.
+    private static func isParent(of target: URL, named name: String) -> Bool {
+        target.deletingLastPathComponent().resolvingSymlinksInPath().path
+            == home.appendingPathComponent("Library", isDirectory: true)
+                .appendingPathComponent(name, isDirectory: true).resolvingSymlinksInPath().path
+    }
+
     /// Where `entry` may be restored to, or nil when it names a place `save`
     /// could not have captured it from.
     ///
@@ -459,18 +483,12 @@ public enum InputMethodDataBackup {
         let target = URL(fileURLWithPath: path)
         guard entry.storedName == storedName(for: target) else { return nil }
         let leaf = target.lastPathComponent
-        let library = home.appendingPathComponent("Library", isDirectory: true)
-        func isParent(_ name: String) -> Bool {
-            target.deletingLastPathComponent().resolvingSymlinksInPath().path
-                == library.appendingPathComponent(name, isDirectory: true)
-                    .resolvingSymlinksInPath().path
-        }
-        let names = owner.map { [$0.name] }
-        if isParent("Application Support") {
+        let names = owner.map { dataNames(for: $0.name) }
+        if isParent(of: target, named: "Application Support") {
             guard names?.contains(leaf) ?? true else { return nil }
-        } else if isParent("Containers") {
+        } else if isParent(of: target, named: "Containers") {
             if let owner { guard let id = owner.id, leaf == id else { return nil } }
-        } else if isParent("Preferences") {
+        } else if isParent(of: target, named: "Preferences") {
             guard leaf.hasSuffix(".plist"), leaf != ".plist" else { return nil }
             if let owner, let names {
                 let stem = String(leaf.dropLast(".plist".count))

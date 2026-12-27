@@ -2,7 +2,7 @@
 // Compiled only into the private Core export. Build historical records by
 // hand because production must no longer create Sogou backups.
 public struct SogouProbe {
-    public enum Scenario: Sendable { case retained(UpdateResult), sharedData, history }
+    public enum Scenario: Sendable { case retained(UpdateResult), sharedData, history(@Sendable () async -> Bool) }
 
     private let home: URL
     private let id = "com.sogou.inputmethod.sogou"
@@ -25,7 +25,7 @@ public struct SogouProbe {
                         switch scenario {
                         case .retained(let cached): try await probe.retained(cached)
                         case .sharedData: try await probe.sharedData()
-                        case .history: try await probe.history()
+                        case .history(let inspect): try await probe.history(inspect)
                         }
                     }
                 }
@@ -83,11 +83,14 @@ public struct SogouProbe {
         let key = BackupStore.key(bundleID: id, path: target)
         let dir = InputMethodDataBackup.snapshotDirectory(forKey: key)
         let prefs = home.appendingPathComponent("Library/Preferences/org.example.Control.plist")
-        let matched = home.appendingPathComponent("Library/Preferences/org.example.SogouControl.plist")
+        let owner = "org.example.Control"
+        let container = home.appendingPathComponent("Library/Containers/" + owner)
+        let words = container.appendingPathComponent("words")
+        let matched = home.appendingPathComponent("Library/Preferences/org.example.SogouInputControl.plist")
         let support = home.appendingPathComponent("Library/Application Support/Sogou")
         let sibling = support.appendingPathComponent("duo-control/CONTROL")
         let old = Data("A".utf8), live = Data("B".utf8)
-        for url in [prefs, matched, sibling] { try put(live, at: url) }
+        for url in [prefs, matched, sibling, words] { try put(live, at: url) }
         let stored = "Preferences-" + prefs.lastPathComponent
         let shared = "Application_Support-Sogou"
         try put(old, at: dir.appendingPathComponent(stored))
@@ -98,12 +101,27 @@ public struct SogouProbe {
         try put(old, at: dir.appendingPathComponent(matchedName))
         guard InputMethodDataBackup.locations(bundleName: "SogouInput", bundleID: id).isEmpty,
               InputMethodDataBackup.locations(bundleName: "Sogou", bundleID: nil).isEmpty else { return false }
-        for second in [["originalPath": support.path, "storedName": shared],
+        for invalid in ["", ".", "..", "../Preferences"] {
+            guard InputMethodDataBackup.locations(bundleName: "SogouInput", bundleID: invalid).isEmpty else { return false }
+        }
+        let found = InputMethodDataBackup.locations(bundleName: "SogouInput", bundleID: owner)
+        guard Set(found.map { $0.original.path }) == [prefs.path, container.path] else { return false }
+        let alias = home.appendingPathComponent("Alias")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: matched.deletingLastPathComponent())
+        let linked = alias.appendingPathComponent(matched.lastPathComponent)
+        try put(old, at: dir.appendingPathComponent("Alias-" + linked.lastPathComponent))
+        for second in [["originalPath": linked.path, "storedName": "Alias-" + linked.lastPathComponent],
+                       ["originalPath": support.path, "storedName": shared],
                        ["originalPath": matched.path, "storedName": matchedName]] {
             let bytes = try JSONSerialization.data(withJSONObject: ["savedAt": 0, "entries": [first, second]])
             try put(bytes, at: manifest)
             do {
                 _ = try await InputMethodDataBackup.restore(forKey: key, from: dir)
+                return false
+            } catch is com_sogou_inputmethod_sogou.UnsafeRestore {}
+            do {
+                _ = try await InputMethodDataBackup.restoreReporting(forKey: key, from: dir,
+                                                                     bundleName: "SogouInput", bundleID: owner)
                 return false
             } catch is com_sogou_inputmethod_sogou.UnsafeRestore {}
             guard try Data(contentsOf: manifest) == bytes, try Data(contentsOf: prefs) == live,
@@ -117,11 +135,19 @@ public struct SogouProbe {
             return false
         } catch is com_sogou_inputmethod_sogou.UnsafeRestore {}
         guard try Data(contentsOf: prefs) == live else { return false }
-        let restored = try await InputMethodDataBackup.restore(forKey: key, from: dir)
-        return try restored.count == 1 && Data(contentsOf: prefs) == old && Data(contentsOf: sibling) == live
+        let neutral = try await InputMethodDataBackup.restore(forKey: key, from: dir)
+        guard neutral.count == 1, try Data(contentsOf: prefs) == old else { return false }
+        try put(live, at: prefs)
+        let folder = ["originalPath": container.path, "storedName": "Containers-" + owner]
+        try put(old, at: dir.appendingPathComponent("Containers-" + owner + "/words"))
+        try put(try JSONSerialization.data(withJSONObject: ["savedAt": 0, "entries": [first, folder]]), at: manifest)
+        let restored = try await InputMethodDataBackup.restoreReporting(forKey: key, from: dir,
+                                                                       bundleName: "SogouInput", bundleID: owner)
+        return try restored.locations.count == 2 && restored.missing == 0 && Data(contentsOf: prefs) == old
+            && Data(contentsOf: words) == old && Data(contentsOf: matched) == live && Data(contentsOf: sibling) == live
     }
 
-    private func history() async throws -> Bool {
+    private func history(_ inspect: @Sendable () async -> Bool) async throws -> Bool {
         // Keep the selected key even if the target later disappears.
         let key = BackupStore.key(bundleID: id, path: target)
         let generation = BackupStore.root.appendingPathComponent(key)
@@ -155,6 +181,7 @@ public struct SogouProbe {
                   try Data(contentsOf: generation.appendingPathComponent(source)) == archived,
                   try Data(contentsOf: generation.appendingPathComponent("backup.json")) == meta else { return false }
         }
+        guard await BackupStore.$knownDisksOverride.withValue([], operation: { await inspect() }) else { return false }
         let rollback = BackupStore.rollbackPointsRoot.appendingPathComponent(key)
         _ = try seed(rollback, original, rollback: true)
         try fm.removeItem(at: target)
@@ -182,11 +209,82 @@ public struct SogouProbe {
         let destination = BackupDestination(kind: .external, path: disk.path, identity: identity, volumeName: "TestDisk")
         return try await BackupStore.$destinationOverride.withValue(destination) {
             let archive = try await BackupStore.transferToDestination(forKey: key)
-            guard archive.location == .destination else { return false }
+            guard archive.location == .destination,
+                  await BackupStore.$knownDisksOverride.withValue([destination], operation: { await inspect() }) else { return false }
             let bytes = try Data(contentsOf: archive.bundlePath)
             try fm.removeItem(at: target)
             guard try await refused(), !fm.fileExists(atPath: target.path) else { return false }
             return try Data(contentsOf: archive.bundlePath) == bytes
         }
+    }
+}
+
+extension SogouProbe {
+    // Only transport is simulated. Unexpected requests (including the ZIP)
+    // never leave the private session.
+    private final class Responses: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+        override func startLoading() {
+            let contentType: String
+            let bytes: Data
+            switch request.url?.absoluteString {
+            case "https://macime.sogou.com/macversion.txt?v=0.0.0.1&sv=27.0&s=0":
+                contentType = "text/plain"
+                bytes = Data(("[product0]\npid=0\nversion=6.25.5.12049\nmd5=\n"
+                    + "update_pack_url=https://example.invalid/autosetup6.25.5.12049.zip\r\n[end]\nend=1\n").utf8)
+            case "https://pinyin.sogou.com/mac/update_log.php":
+                contentType = "text/html;charset=gbk"
+                let gbk = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
+                    CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+                bytes = """
+                <p class="post_message"><span class="post_type">搜狗输入法 for Mac touchbar7.0.0</span>
+                <span class="post_time">2026-12-02</span></p><p class="type_mes"><br>1、其他版本</p>
+                <p class="post_message"><span class="post_type">搜狗输入法 for Mac 6.25.5</span>
+                <span class="post_time">2026-12-01</span></p><p class="type_mes"><br/>1、修复部分已知问题</p>
+                """.data(using: gbk)!
+            default:
+                client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+                return
+            }
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Content-Type": contentType])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: bytes)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    public static func discovered() async -> (InstalledApp, RemoteVersion)? {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [Responses.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let source = VendorProbeSource(session: session)
+        func installed(_ build: String) -> InstalledApp {
+            InstalledApp(name: "SogouInput", bundleID: "com.sogou.inputmethod.sogou", shortVersion: "6.25.5." + build,
+                         buildVersion: build, path: DuoStateDirectory.base.appendingPathComponent("SogouInput.app"),
+                         isMASApp: false, sparkleFeedURL: nil)
+        }
+        let app = installed("12048")
+        let page = URL(string: "https://shurufa.sogou.com/mac")
+        guard let probe = VendorProbeRegistry.recipes.first(where: { $0.bundleID == app.bundleID }), probe.install == nil,
+              let remote = await source.probeDiagnostic(for: app)?.remote,
+              remote.shortVersion == "6.25.5.12049", remote.requiresManualInstaller,
+              remote.downloadURL == page, remote.pageURL == page, remote.vendorInstallerKind == nil,
+              remote.nestedArchivePath == nil, remote.contentsArchivePattern == nil,
+              remote.changelogURL?.absoluteString == "https://pinyin.sogou.com/mac/update_log.php" else { return nil }
+        let status = UpdateChecker.evaluate(installed: app, remote: remote)
+        let row = UpdateResult(app: app, remote: remote, status: status)
+        guard status == .updateAvailable(latest: "6.25.5.12049"),
+              UpdateChecker.evaluate(installed: installed("12049"), remote: remote) == .upToDate,
+              UpdateChecker.evaluate(installed: installed("12050"), remote: remote) == .upToDate,
+              let recipe = ChangelogRecipeSelection.recipe(for: row),
+              let notes = await ChangelogService.loadUncached(recipe,
+                  feedPage: ChangelogRecipeSelection.feedPage(for: row, recipe: recipe), session: session),
+              notes.entries.map(\.version) == ["6.25.5"],
+              notes.entries.first?.items == ["修复部分已知问题"] else { return nil }
+        return (app, remote)
     }
 }

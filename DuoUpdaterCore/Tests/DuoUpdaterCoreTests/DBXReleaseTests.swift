@@ -57,6 +57,26 @@ struct DBXReleaseTests {
         }
     }
 
+    @Test func sameBaseBetaIsAnUpdateOnlyAfterOptIn() throws {
+        let beta = try #require(com_dbx_app.offer(manifest(.beta), channel: .beta, allowInstall: true))
+        func copy(_ build: String, channel: ReleaseChannel = .beta) -> InstalledApp {
+            let base = String(build.prefix(while: { $0 != "-" }))
+            return InstalledApp(name: "DBX", bundleID: "com.dbx.app", shortVersion: base, buildVersion: base,
+                                vendorBuildVersion: build, path: URL(filePath: "/DBX.app"), isMASApp: false,
+                                sparkleFeedURL: nil, releaseChannel: channel, channelIsAuthoritative: true)
+        }
+        let plain = copy("0.6.85")
+        #expect(UpdateChecker.evaluate(installed: plain, remote: beta) == .updateAvailable(latest: daily))
+        #expect(UpdateChecker.reachedInstallTarget(installed: plain, remote: beta) == false)
+        #expect(UpdateChecker.evaluate(installed: copy(daily), remote: beta) == .upToDate)
+        #expect(UpdateChecker.reachedInstallTarget(installed: copy(daily), remote: beta) == true)
+        #expect(UpdateChecker.evaluate(installed: copy("0.6.86"), remote: beta) == .upToDate)
+        #expect(UpdateChecker.evaluate(installed: copy("0.6.85", channel: .stable), remote: beta) == .upToDate)
+        let stable = try #require(com_dbx_app.offer(manifest(), channel: .stable, allowInstall: true))
+        #expect(UpdateChecker.evaluate(installed: copy("0.6.85", channel: .stable), remote: stable) == .upToDate)
+        #expect(UpdateChecker.reachedInstallTarget(installed: copy("0.6.85", channel: .stable), remote: stable) == true)
+    }
+
     @Test func aNativeStableBuildHasNoDailyIdentity() throws {
         let native = manifest()
             .replacingOccurrences(of: #""promoted_from":"\#(daily)","is_promoted":true"#, with: #""is_promoted":false"#)
@@ -64,6 +84,11 @@ struct DBXReleaseTests {
         let offer = try #require(com_dbx_app.offer(native, channel: .stable, allowInstall: true))
         #expect(offer.shortVersion == "0.6.85" && offer.version == "0.6.85")
         #expect(!com_dbx_app.isPromotedArchive(offer))
+        let current = InstalledApp(name: "DBX", bundleID: "com.dbx.app", shortVersion: "0.6.85", buildVersion: "0.6.85",
+                                   vendorBuildVersion: daily, path: URL(filePath: "/DBX.app"), isMASApp: false,
+                                   sparkleFeedURL: nil, releaseChannel: .stable, channelIsAuthoritative: true)
+        #expect(UpdateChecker.evaluate(installed: current, remote: offer) == .updateAvailable(latest: "0.6.85"))
+        #expect(UpdateChecker.reachedInstallTarget(installed: current, remote: offer) == false)
         #expect(com_dbx_app.offer(native.replacingOccurrences(of: "DBX_0.6.85", with: "DBX_\(daily)"),
                                   channel: .stable, allowInstall: true) == nil)
     }

@@ -15,9 +15,9 @@
 
 [GitHub Releases](https://github.com/t8y2/dbx/releases) 混有代理、插件和其他平台的发布。分别读取官网[稳定版](https://dl.dbxio.com/releases/stable/latest.json)或 [Beta](https://dl.dbxio.com/releases/beta/latest.json) 清单，只取当前渠道和对应标签的 `platforms.darwin-aarch64.url`。路径、文件名、晋升前后的版本必须一致。拒绝错误目录、架构、跨渠道的标签与归属不明的包。
 
-[应用设置](https://github.com/t8y2/dbx/blob/main/apps/desktop/src/stores/settingsStore.ts)默认稳定版。可选每日版后，从[应用的 SQLite 存储](https://github.com/t8y2/dbx/blob/main/crates/dbx-core/src/persistence/storage.rs)只读查询 `app_state` 中 `editor_settings` 的 `updateChannel` 字段。数据库或键不存在时沿用默认值，读取失败、未知值、损坏或超时则暂不报价。运行时读取已提交的 WAL。扫描、启动和退出时重新读取，安装前复核。未监听业务数据库的每一次写入。[数据目录](https://github.com/t8y2/dbx/blob/main/src-tauri/src/data_dir.rs)默认为 `~/Library/Application Support/com.dbx.app`，也支持 Duo 进程可见的绝对路径 `DBX_DATA_DIR`。更新及回滚会在替换前复查数据目录和数据库路径。路径指向应用包内部或无法确认安全时拒绝替换。管理员授权期间无法继续复核这些条件，需要提权的副本仅提供检测和手动下载，Duo 不执行提权回滚。仅传给其他进程的环境变量不可见。厂商的 `portable.dbx` 仅用于 Windows。
+[应用设置](https://github.com/t8y2/dbx/blob/main/apps/desktop/src/stores/settingsStore.ts)默认稳定版。可选每日版后，从[应用的 SQLite 存储](https://github.com/t8y2/dbx/blob/main/crates/dbx-core/src/persistence/storage.rs)只读查询 `app_state` 中 `editor_settings` 的 `updateChannel` 字段。数据库或键不存在时沿用默认值，读取失败、未知值、损坏或超时则暂不报价。运行时读取已提交的 WAL。扫描、启动和退出时重新读取，安装前复核。未监听业务数据库的每一次写入。[数据目录](https://github.com/t8y2/dbx/blob/main/src-tauri/src/data_dir.rs)默认为 `~/Library/Application Support/com.dbx.app`，也支持 Duo 进程可见的绝对路径 `DBX_DATA_DIR`。更新及回滚会在替换前复查数据目录和数据库路径。路径指向应用包内部或无法确认安全时拒绝替换。管理员授权期间无法继续复核这些条件，需要提权的副本仅提供检测和手动下载，Duo 不提权覆盖现有应用。仅传给其他进程的环境变量不可见。厂商的 `portable.dbx` 仅用于 Windows。
 
-[正式版直接晋升已经测试的每日包](https://github.com/t8y2/dbx/blob/main/crates/dbx-core/src/host/update.rs)。[打包脚本](https://github.com/t8y2/dbx/blob/main/.github/scripts/prepare-macos-plist-config.mjs)会去掉两个 plist 字段的后缀。Duo 从主程序 `__TEXT,__const` 中与产品和 ID 相邻的版本字段识别构建，对比 `promoted_from`，展示清单的 `version`。新格式的完整版本缺失、矛盾或与 plist 不一致时，停止比较。选择 Beta 取决于用户设置，不能从包内的 Beta 后缀推断。
+[正式版直接晋升已经测试的每日包](https://github.com/t8y2/dbx/blob/main/crates/dbx-core/src/host/update.rs)。[打包脚本](https://github.com/t8y2/dbx/blob/main/.github/scripts/prepare-macos-plist-config.mjs)会去掉两个 plist 字段的后缀。Duo 从主程序 `__TEXT,__const` 中与产品和 ID 相邻的版本字段识别构建，对比 `promoted_from`，展示清单的 `version`。新格式的完整版本缺失、矛盾或与 plist 不一致时，停止比较。选择 Beta 取决于用户设置，不能从包内的 Beta 后缀推断。用户主动选择 Beta 后，允许从原生稳定版切换到同一基础版本的每日构建。已晋升的安装包仍按实际每日构建比较，避免重复安装或回退。
 
 ## Changelog
 

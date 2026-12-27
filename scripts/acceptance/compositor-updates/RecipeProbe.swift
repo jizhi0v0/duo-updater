@@ -22,11 +22,12 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
             let version = stable ? "0.6.85" : build
             let channel = stable ? "stable" : "beta"
             let promotion = stable && !native ? #""promoted_from":"\#(build)","is_promoted":true"# : #""is_promoted":false"#
+            let note = stable ? "Improved query editing" : "Preview connection filters"
             let archiveChannel = url.lastPathComponent == "dbx-beta-link" ? "beta" : channel
             let archiveBuild = url.lastPathComponent == "dbx-older-build" ? "0.6.85-beta.20261223.1" : build
             body = #"""
             {"channel":"\#(channel)","version":"\#(version)","release_tag":"v\#(version)",\#(promotion),
-             "notes":"## Changes\n- Improved query editing",
+             "notes":"## Changes\n- \#(note)",
              "platforms":{"darwin-x86_64":{"url":"https://fixtures.invalid/intel"},
              "darwin-aarch64":{"url":"https://dl.dbxio.com/releases/\#(archiveChannel)/v\#(version)/DBX_\#(archiveBuild)_\#(arch).app.tar.gz?v=v\#(version)"}}}
             """#

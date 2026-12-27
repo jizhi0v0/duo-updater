@@ -770,6 +770,9 @@ func checkRows(_ language: Language, store: Bool) {
             }
         } else {
             if language == .en {
+                await check("dbx-rollback-protection") {
+                    try require(try await BackupStore.checkDBXRollback(), "DBX rollback protection")
+                }
                 await check("dbx-same-plist-relaunch") {
                     try AppListModel(prefs: Preferences(defaults: defaults)).checkDBXRestart()
                 }

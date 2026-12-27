@@ -587,6 +587,8 @@ extension CompositorCoreProbe {
         let preview = try scan(earlier)
         guard preview.releaseChannel == .beta, let beta = try await vendor.latestVersion(for: preview),
               beta.releaseChannel == .beta, beta.shortVersion == target, beta.version == target,
+              beta.structuredChangelog?.entries.first?.version == target,
+              beta.structuredChangelog?.entries.first?.items == ["Preview connection filters"],
               OneClickGateRegistry.mutablePathRefusal(for: preview, offering: beta) == nil,
               UpdateChecker.evaluate(installed: preview, remote: beta) == .updateAvailable(latest: target),
               UpdateChecker.evaluate(installed: try scan(target), remote: beta) == .upToDate,
@@ -606,6 +608,24 @@ extension CompositorCoreProbe {
         try expect(plain.remote?.version == "0.6.85" &&
                    plain.remote?.downloadURL?.lastPathComponent == "DBX_0.6.85_arm64.app.tar.gz",
                    "DBX rejected a stable build without a promotion")
+        let optedIn = try scan("0.6.85")
+        let updated = try scan(target)
+        guard let native = plain.remote, optedIn.releaseChannel == .beta,
+              UpdateChecker.evaluate(installed: optedIn, remote: beta) == .updateAvailable(latest: target),
+              UpdateChecker.reachedInstallTarget(installed: optedIn, remote: beta) == false,
+              UpdateChecker.reachedInstallTarget(installed: updated, remote: beta) == true else {
+            throw ProbeFailure(description: "DBX skipped the user's opt-in to a same-base daily build")
+        }
+        try execute(#"UPDATE app_state SET value_json='{"updateChannel":"stable"}'"#)
+        let returning = try scan(target)
+        let onStable = try scan("0.6.85")
+        try expect(returning.releaseChannel == .stable &&
+                   UpdateChecker.evaluate(installed: returning, remote: native) == .updateAvailable(latest: "0.6.85") &&
+                   UpdateChecker.reachedInstallTarget(installed: returning, remote: native) == false &&
+                   UpdateChecker.evaluate(installed: onStable, remote: stable) == .upToDate &&
+                   UpdateChecker.reachedInstallTarget(installed: onStable, remote: native) == true,
+                   "DBX misordered a native stable build and a daily of the same base")
+        print("CASE dbx-same-base-channel-switch")
         for path in ["dbx-beta-link", "dbx-older-build", "dbx-intel"] {
             let recipe = release.with(url: URL(string: "https://fixtures.invalid/stable/" + path)!)
             let broken = await vendor.probeDiagnostic(recipe)

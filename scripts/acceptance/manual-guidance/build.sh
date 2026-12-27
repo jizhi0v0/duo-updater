@@ -39,12 +39,17 @@ printf 'int main(void) { return 1; }\n' | xcrun clang -arch arm64 -mmacosx-versi
 fixture() {
     local folder="$root/$1.app" version="$2" wave="$3" archive="$4"
     local executable="${5:-DoubaoIme}" build="${6:-1}"
+    local bundleID="${7:-com.duoupdater.acceptance.ime-fixture}"
+    local signingID="$bundleID"
+    # The DBX restore guard reads the plist. The inert fixture uses our
+    # acceptance signing identifier, distinct from the vendor's.
+    if [[ "$bundleID" = com.dbx.app ]]; then signingID=com.duoupdater.acceptance.dbx-fixture; fi
     mkdir -p "$folder/Contents/MacOS"
     cp "$root/inert" "$folder/Contents/MacOS/$executable"
     cat > "$folder/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.duoupdater.acceptance.ime-fixture</string>
+<key>CFBundleIdentifier</key><string>$bundleID</string>
 <key>CFBundleExecutable</key><string>$executable</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>$build</string>
@@ -53,7 +58,7 @@ fixture() {
 <key>Wave Build Version Number</key><string>$wave</string>
 </dict></plist>
 PLIST
-    codesign --force --options runtime --timestamp=none --sign "$identity" "$folder"
+    codesign --force --options runtime --timestamp=none --identifier "$signingID" --sign "$identity" "$folder"
     codesign --verify --strict "$folder"
     ditto -c -k --keepParent "$folder" "$archive"
 }
@@ -66,6 +71,8 @@ fixture Installer 1.2.1 1020102 "$work/Installer.zip"
 # CFBundleVersion, even when an unrelated Wave value disagrees.
 fixture WeTypeOld 2.2.3 1 "$work/WeTypeOld.zip" WeType 657
 fixture WeType 3.0.4 1 "$work/WeType.zip" WeType 702
+fixture DBXBackup 0.6.84 1 "$work/DBXBackup.zip" dbx 0.6.84 com.dbx.app
+fixture DBXCurrent 0.6.85 1 "$work/DBXCurrent.zip" dbx 0.6.85 com.dbx.app
 
 touch "$work/GalleryProduct.txt"
 cat >> "$work/project.yml" <<'YAML'
@@ -83,6 +90,10 @@ cat >> "$work/project.yml" <<'YAML'
       - ../scripts/acceptance/manual-guidance/InputMethod.swift
       - ../scripts/acceptance/manual-guidance/WeType.swift
       - path: Resources/Localizable.xcstrings
+        buildPhase: resources
+      - path: DBXBackup.zip
+        buildPhase: resources
+      - path: DBXCurrent.zip
         buildPhase: resources
       - path: WeTypeOld.zip
         buildPhase: resources

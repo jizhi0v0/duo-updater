@@ -55,13 +55,25 @@ enum com_dbx_app {
         guard remote.releaseChannel == .stable, remote.buildNamespace == .vendor,
               let version = remote.shortVersion, let build = remote.version,
               let archive = remote.downloadURL?.absoluteString,
-              isPromotion(version: version, build: build) else { return false }
+              isDailyBuild(version: version, build: build) else { return false }
         return matchesArchive(archive, channel: .stable, version: version, build: build)
     }
 
-    private static func isPromotion(version: String, build: String) -> Bool {
+    private static func isDailyBuild(version: String, build: String) -> Bool {
         build.hasPrefix(version + "-beta.") &&
             build.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]{8}\.[0-9]+/) != nil
+    }
+
+    // DBX lets users who select Beta switch from a native stable release
+    // to a daily build of that base even though SemVer ranks it lower.
+    // A promoted release already carries a daily version, so it cannot
+    // take this shortcut and still compares by the actual shipped build.
+    static func isBetaOptIn(installed: InstalledApp, remote: RemoteVersion) -> Bool {
+        guard installed.bundleID == bundleID, installed.releaseChannel == .beta,
+              remote.sourceName == VendorProbeSource.sourceName, remote.releaseChannel == .beta,
+              remote.buildNamespace == .vendor,
+              let current = installed.vendorBuildVersion, let target = remote.version else { return false }
+        return isDailyBuild(version: current, build: target)
     }
 
     // Promotion keeps the tested beta binary. The stable version is the label
@@ -75,7 +87,7 @@ enum com_dbx_app {
         case .stable:
             guard feed.is_promoted || feed.promoted_from == nil,
                   feed.version.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil,
-                  build == feed.version || isPromotion(version: feed.version, build: build)
+                  build == feed.version || isDailyBuild(version: feed.version, build: build)
             else { return nil }
         case .beta:
             guard !feed.is_promoted, feed.promoted_from == nil,

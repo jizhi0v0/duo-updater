@@ -60,6 +60,7 @@
     "desktop-manual-releases",
     "deskflow-stable-image",
     "dbx-stable-promotion",
+    "dbx-same-base-channel-switch",
     "dbx-archive-channel-proof",
     "dbx-channel-preference",
     "dbx-package-identity",

@@ -1,3 +1,4 @@
+import SQLite3
 import Synchronization
 import Foundation
 
@@ -438,5 +439,129 @@ extension CompositorCoreProbe {
                    && HomebrewCaskSource.weChatBuild(in: data, release: "4.2.2.13", dmg: dmg) == nil,
                    "Trusted incomplete feed or changed normal Sparkle parsing")
         print("CASE wechat-brew-unconfirmed")
+    }
+}
+
+extension CompositorCoreProbe {
+    // The entry point isolates Application Support. Exercise the actual scanner
+    // with identical numeric plists and different versions in Tauri's __const.
+    public static func checkDBX(_ vendor: VendorProbeSource) async throws {
+        let id = "com.dbx.app"
+        let dir = URL.applicationSupportDirectory.appending(path: id)
+        let app = dir.appending(path: "DBX.app")
+        let contents = app.appending(path: "Contents")
+        let macOS = contents.appending(path: "MacOS")
+        try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+        try expect(getenv("DBX_DATA_DIR") == nil, "DBX data directory must be isolated")
+        let info = ["CFBundleIdentifier": id, "CFBundleName": "DBX", "CFBundleExecutable": "dbx",
+                    "CFBundleShortVersionString": "0.6.85", "CFBundleVersion": "0.6.85"]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: contents.appending(path: "Info.plist"))
+
+        func scan(_ build: String) throws -> InstalledApp {
+            let config = Data(#"{"productName":"DBX","version":"\#(build)","identifier":"com.dbx.app"}"#.utf8)
+            var image = Data(count: 184)
+            func word(_ offset: Int, _ value: UInt32) {
+                withUnsafeBytes(of: value.littleEndian) { image.replaceSubrange(offset..<offset + 4, with: $0) }
+            }
+            word(0, 0xfeedfacf)
+            word(4, 0x0100000c)
+            word(12, 2)
+            word(16, 1)
+            word(20, 152)
+            word(32, 0x19)
+            word(36, 152)
+            image.replaceSubrange(40..<46, with: "__TEXT".utf8)
+            word(96, 1)
+            image.replaceSubrange(104..<111, with: "__const".utf8)
+            image.replaceSubrange(120..<126, with: "__TEXT".utf8)
+            word(144, UInt32(config.count))
+            word(152, 184)
+            image.append(config)
+            try image.write(to: macOS.appending(path: "dbx"))
+            guard let copy = AppScanner(locations: [dir]).readApp(at: app),
+                  copy.channelIsAuthoritative, copy.vendorBuildVersion == build else {
+                throw ProbeFailure(description: "missing DBX channel or Tauri build")
+            }
+            return copy
+        }
+        let earlier = "0.6.85-beta.20261223.1", target = "0.6.85-beta.20261224.1"
+        let old = try scan(earlier)
+        guard old.releaseChannel == .stable, let stable = try await vendor.latestVersion(for: old),
+              stable.shortVersion == "0.6.85", stable.version == target, stable.vendorInstallerKind == .tarGz,
+              stable.downloadURL?.lastPathComponent == "DBX_\(target)_arm64.app.tar.gz",
+              stable.structuredChangelog?.entries.first?.version == "0.6.85",
+              UpdateChecker.evaluate(installed: old, remote: stable) == .updateAvailable(latest: "0.6.85"),
+              UpdateChecker.reachedInstallTarget(installed: old, remote: stable) == false else {
+            throw ProbeFailure(description: "DBX promoted stable release")
+        }
+        do {
+            try VendorInstaller.verifyOfferedPackageVersion(app: app, remote: stable, expectedBundleID: id)
+            throw ProbeFailure(description: "DBX accepted another build with the same plist")
+        } catch VendorInstaller.InstallError.packageVersionMismatch {}
+        let current = try scan(target)
+        try VendorInstaller.verifyOfferedPackageVersion(app: app, remote: stable, expectedBundleID: id)
+        try expect(UpdateChecker.evaluate(installed: current, remote: stable) == .upToDate &&
+                   UpdateChecker.reachedInstallTarget(installed: current, remote: stable) == true &&
+                   UpdateChecker.evaluate(installed: try scan("0.6.85-beta.20261225.1"), remote: stable) == .upToDate,
+                   "DBX re-offered identical or older daily build")
+        print("CASE dbx-stable-promotion")
+        print("CASE dbx-package-identity")
+
+        try expect(OneClickGateRegistry.withholding(old, offering: stable) == nil,
+                   "DBX outside data directory was blocked")
+        try BackupStore.verifyRestoreDataLocation(stagedID: id, over: app)
+        let data = contents.appending(path: "local.db")
+        let link = dir.appending(path: "dbx.db")
+        try Data("keep".utf8).write(to: data)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: data)
+        try expect(OneClickGateRegistry.withholding(old, offering: stable) != nil &&
+                   OneClickGateRegistry.mutablePathRefusal(for: old, offering: stable) != nil,
+                   "DBX data moved into the bundle before replacement")
+        do {
+            try BackupStore.verifyRestoreDataLocation(stagedID: id, over: app)
+            throw ProbeFailure(description: "DBX rollback allowed over a database in the live bundle")
+        } catch is OneClickGateRegistry.Withheld {}
+        try expect(try Data(contentsOf: data) == Data("keep".utf8), "DBX data changed during refusal")
+        try FileManager.default.removeItem(at: link)
+        print("CASE dbx-data-location")
+
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        try expect(sqlite3_open(dir.appending(path: "dbx.db").path, &db) == SQLITE_OK, "DBX fixture database")
+        func execute(_ sql: String) throws {
+            try expect(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK, "DBX fixture setting")
+        }
+        try execute("PRAGMA journal_mode=WAL; CREATE TABLE app_state(key TEXT PRIMARY KEY, value_json TEXT NOT NULL)")
+        try execute(#"INSERT INTO app_state VALUES('editor_settings','{"updateChannel":"beta"}')"#)
+        try expect(OneClickGateRegistry.mutablePathRefusal(for: old, offering: stable) != nil,
+                   "DBX accepted the old offer after a live channel change")
+        let preview = try scan(earlier)
+        guard preview.releaseChannel == .beta, let beta = try await vendor.latestVersion(for: preview),
+              beta.releaseChannel == .beta, beta.shortVersion == target, beta.version == target,
+              OneClickGateRegistry.mutablePathRefusal(for: preview, offering: beta) == nil,
+              beta.downloadURL?.path.contains("/beta/") == true else {
+            throw ProbeFailure(description: "DBX ignored the committed channel")
+        }
+        guard let release = VendorProbeRegistry.recipes.first(where: { $0.bundleID == id && $0.channel == .stable }),
+              let daily = VendorProbeRegistry.recipes.first(where: { $0.bundleID == id && $0.channel == .beta }),
+              RecipeSanity.crossChannelArtifact(recipe: release, remote: stable) == nil,
+              RecipeSanity.crossChannelArtifact(recipe: daily, remote: beta) == nil,
+              RecipeSanity.crossChannelArtifact(recipe: release, remote: beta) != nil,
+              RecipeSanity.crossChannelArtifact(recipe: daily, remote: stable) != nil else {
+            throw ProbeFailure(description: "DBX sweep mixed promotion and beta channels")
+        }
+        for path in ["dbx-beta-link", "dbx-older-build"] {
+            let recipe = release.with(url: URL(string: "https://fixtures.invalid/stable/" + path)!)
+            let broken = await vendor.probeDiagnostic(recipe)
+            try expect(broken.remote == nil, "DBX offered an unbound promotion")
+        }
+        print("CASE dbx-archive-channel-proof")
+        try execute("UPDATE app_state SET value_json='{'")
+        let broken = try scan(earlier)
+        let refused = try await vendor.latestVersion(for: broken)
+        try expect(broken.releaseChannel == .undetermined && refused == nil,
+                   "DBX selected a channel for damaged settings")
+        print("CASE dbx-channel-preference")
     }
 }

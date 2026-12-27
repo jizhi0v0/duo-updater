@@ -360,6 +360,7 @@ extension RecipeSanity {
             let bare = "\(comps.scheme ?? "")://\(comps.host ?? "")\(comps.path)"
             guard bare.range(of: ChannelProofRegistry.preReleaseTokens,
                              options: .regularExpression) != nil else { return nil }
+            if recipe.bundleID == com_dbx_app.bundleID, com_dbx_app.isPromotedArchive(remote) { return nil }
             return "stable recipe resolved what looks like a PRE-RELEASE artifact: \(bare)"
         }
 

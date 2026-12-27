@@ -298,7 +298,7 @@ final class AppListModel {
     /// process launched with — i.e. updated (by us, the app's own updater, or
     /// brew) but not yet relaunched, so still executing old code.
     private(set) var needsRestart: Set<String> = []
-    /// Version of each surviving Feishu or PixPin process across in-place swaps.
+    /// Product version of each surviving process whose bundle build can stay fixed.
     /// The LaunchServices build can stay fixed even through an update and rollback.
     @ObservationIgnored private var sameBuildRunningVersions: [String: [pid_t: String]] = [:]
     /// Running apps whose bundle was replaced during Update All, before the batch's
@@ -6853,19 +6853,8 @@ final class AppListModel {
                 wasRunningBeforeInstall: wasRunningBeforeInstall,
                 preInstallPIDs: preInstallPIDs,
                 isAlive: { survivingPreInstallPIDs.contains($0) })
-            if updated.app.buildVersion == result.app.buildVersion,
-               let from = Self.versionWhenBuildIsFixed(result.app),
-               let to = Self.versionWhenBuildIsFixed(updated.app),
-               from != to, !survivingPreInstallPIDs.isEmpty {
-                let previous = sameBuildRunningVersions[updated.id, default: [:]]
-                let tracked = Dictionary(uniqueKeysWithValues:
-                    survivingPreInstallPIDs.map { ($0, previous[$0] ?? from) })
-                sameBuildRunningVersions[updated.id] = tracked
-                if !deferBookkeeping, !updated.hasUpdate,
-                   tracked.values.contains(where: { $0 != to }) {
-                    needsRestart.insert(updated.id)
-                }
-            }
+            trackSameBuildRestart(from: result.app, updated: updated,
+                                  survivingPIDs: survivingPreInstallPIDs, deferBookkeeping: deferBookkeeping)
             let disposition = PostInstallDisposition.resolve(
                 defersBookkeeping: deferBookkeeping,
                 preInstallProcessStillRunning: preInstallProcessStillRunning,
@@ -7195,9 +7184,24 @@ final class AppListModel {
         }
     }
 
+    private func trackSameBuildRestart(
+        from installed: InstalledApp, updated: UpdateResult, survivingPIDs: [pid_t], deferBookkeeping: Bool
+    ) {
+        guard updated.app.buildVersion == installed.buildVersion,
+              let from = Self.versionWhenBuildIsFixed(installed),
+              let to = Self.versionWhenBuildIsFixed(updated.app),
+              from != to, !survivingPIDs.isEmpty else { return }
+        let previous = sameBuildRunningVersions[updated.id, default: [:]]
+        let tracked = Dictionary(uniqueKeysWithValues: survivingPIDs.map { ($0, previous[$0] ?? from) })
+        sameBuildRunningVersions[updated.id] = tracked
+        if !deferBookkeeping, !updated.hasUpdate, tracked.values.contains(where: { $0 != to }) {
+            needsRestart.insert(updated.id)
+        }
+    }
+
     private static func versionWhenBuildIsFixed(_ app: InstalledApp) -> String? {
         switch app.bundleID {
-        case FeishuBuild.bundleID: return app.vendorBuildVersion
+        case FeishuBuild.bundleID, DBXBuild.bundleID: return app.vendorBuildVersion
         case "com.depthpicture.PixPin": return app.shortVersion
         default: return nil
         }

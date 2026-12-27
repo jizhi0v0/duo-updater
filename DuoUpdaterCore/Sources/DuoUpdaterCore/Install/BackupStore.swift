@@ -2277,17 +2277,12 @@ public enum BackupStore {
                 try await InPlaceSwap.placeBack(
                     newApp: staged, at: target, stagedCheck: rootCheck, refuseElevationWithoutCheck: true)
             } else {
-                // A rollback point may predate a Wox copy putting data inside its bundle.
+                // A rollback point may predate the user moving data inside the live bundle.
                 let stagedID = SignatureVerifier.infoPlist(of: staged)["CFBundleIdentifier"] as? String
-                let restoringWox = stagedID == com_github_wox.bundleID
                 let originalCheck = InPlaceSwap.preExchangeCheck
                 try await InPlaceSwap.$preExchangeCheck.withValue({
                     try originalCheck?()
-                    if restoringWox, !WoxChannel.canReplaceBundle(target) {
-                        throw OneClickGateRegistry.Withheld(
-                            appName: target.deletingPathExtension().lastPathComponent,
-                            reason: WoxChannel.dataProtectionReason)
-                    }
+                    try verifyRestoreDataLocation(stagedID: stagedID, over: target)
                 }) {
                     _ = try await InPlaceSwap.replace(
                         newApp: staged, over: target, stagedCheck: rootCheck,
@@ -2340,6 +2335,19 @@ public enum BackupStore {
             }
         }
         return RestoreOutcome(version: backup.version, userData: userData, inputMethodBuild: nil)
+    }
+
+    static func verifyRestoreDataLocation(stagedID: String?, over target: URL) throws {
+        let reason: String
+        switch stagedID {
+        case com_github_wox.bundleID where !WoxChannel.canReplaceBundle(target):
+            reason = WoxChannel.dataProtectionReason
+        case com_dbx_app.bundleID where !DBXChannel.canReplaceBundle(target):
+            reason = DBXChannel.dataProtectionReason
+        default: return
+        }
+        throw OneClickGateRegistry.Withheld(
+            appName: target.deletingPathExtension().lastPathComponent, reason: reason)
     }
 
     /// Refuse to put a backup back over a copy with a different bundle id,

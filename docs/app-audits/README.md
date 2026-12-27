@@ -112,6 +112,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Multi-channel families (audit covers all channels)
 
+- [x] [**DBX**](com-dbx-app.md) · P(stable/beta) B · 按渠道选择 ARM64 整包，按完整每日构建识别晋升版本 · 2026-12-27
 - [x] [**Unic Desktop**](app-uniclipboard-desktop.md) · P · Stable / Alpha，签名整包更新 · 2026-12-25
 - [x] [**MusicFree**](fun-upup-musicfree.md) · G C · GitHub releases, opt-in digest updates and structured notes with manual beta upgrades · 2026-12-14
 - [x] [**Screen Studio**](com-timpler-screenstudio.md) · `com.timpler.screenstudio` — P+C · Electron stable 与 Native beta 同 ID、分轨更新 · 2026-12-10

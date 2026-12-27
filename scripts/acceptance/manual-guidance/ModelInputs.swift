@@ -313,3 +313,24 @@ extension AppListModel {
 @MainActor enum RestoreNotifications {
     static var messages: [(id: String, body: String)] = []
 }
+
+extension AppListModel {
+    func checkDBXRestart() throws {
+        func copy(_ build: String) -> InstalledApp {
+            InstalledApp(name: "DBX", bundleID: "com.dbx.app", shortVersion: "0.6.85", buildVersion: "0.6.85",
+                         vendorBuildVersion: build, path: DuoStateDirectory.base.appending(path: "DBX.app"),
+                         isMASApp: false, sparkleFeedURL: nil)
+        }
+        let before = copy("0.6.85-beta.20261223.1")
+        let after = copy("0.6.85-beta.20261224.1")
+        let updated = UpdateResult(app: after, remote: nil, status: .upToDate)
+        let pid = ProcessInfo.processInfo.processIdentifier
+        trackSameBuildRestart(from: before, updated: updated, survivingPIDs: [], deferBookkeeping: false)
+        try require(!needsRestart.contains(updated.id), "Closed DBX was marked for relaunch")
+        trackSameBuildRestart(from: after, updated: updated, survivingPIDs: [pid], deferBookkeeping: false)
+        try require(!needsRestart.contains(updated.id), "Unchanged DBX was marked for relaunch")
+        trackSameBuildRestart(from: before, updated: updated, survivingPIDs: [pid], deferBookkeeping: false)
+        try require(needsRestart.contains(updated.id) && sameBuildRunningVersions[updated.id]?[pid] == before.vendorBuildVersion,
+                    "Surviving DBX process lost its earlier daily build")
+    }
+}

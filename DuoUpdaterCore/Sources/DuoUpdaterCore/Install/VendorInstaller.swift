@@ -563,6 +563,14 @@ public actor VendorInstaller {
         else { return }
         let expected = remote.versionSide
         let downloaded = StagedRelaunch.diskVersionSide(app)
+        if expectedBundleID == com_dbx_app.bundleID, remote.buildNamespace == .vendor {
+            // A different daily build can pass both plist comparisons.
+            guard let build = expected.build, let version = downloaded.marketing,
+                  downloaded.build == version,
+                  DBXBuild.version(in: app, bundleID: expectedBundleID, plistVersion: version) == build
+            else { throw InstallError.packageVersionMismatch(expected: expected, downloaded: downloaded) }
+            return
+        }
         if expectedBundleID == app_uniclipboard_desktop.bundleID,
            !app_uniclipboard_desktop.matchesIdentity(app, offer: remote) {
             throw InstallError.packageVersionMismatch(expected: expected, downloaded: downloaded)

@@ -73,7 +73,8 @@ enum com_dbx_app {
         let build = feed.promoted_from ?? feed.version
         switch channel {
         case .stable:
-            guard feed.is_promoted, feed.version.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil,
+            guard feed.is_promoted || feed.promoted_from == nil,
+                  feed.version.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil,
                   build == feed.version || isPromotion(version: feed.version, build: build)
             else { return nil }
         case .beta:

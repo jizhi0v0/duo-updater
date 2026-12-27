@@ -57,6 +57,17 @@ struct DBXReleaseTests {
         }
     }
 
+    @Test func aNativeStableBuildHasNoDailyIdentity() throws {
+        let native = manifest()
+            .replacingOccurrences(of: #""promoted_from":"\#(daily)","is_promoted":true"#, with: #""is_promoted":false"#)
+            .replacingOccurrences(of: "DBX_\(daily)", with: "DBX_0.6.85")
+        let offer = try #require(com_dbx_app.offer(native, channel: .stable, allowInstall: true))
+        #expect(offer.shortVersion == "0.6.85" && offer.version == "0.6.85")
+        #expect(!com_dbx_app.isPromotedArchive(offer))
+        #expect(com_dbx_app.offer(native.replacingOccurrences(of: "DBX_0.6.85", with: "DBX_\(daily)"),
+                                  channel: .stable, allowInstall: true) == nil)
+    }
+
     @Test func sweepRequiresThePublishedStablePathForAPromotion() throws {
         let stable = try #require(com_dbx_app.set.probes.first { $0.channel == .stable })
         let beta = try #require(com_dbx_app.set.probes.first { $0.channel == .beta })
@@ -112,6 +123,45 @@ struct DBXReleaseTests {
         #expect(try Data(contentsOf: database) == Data("keep".utf8))
     }
 
+    @Test func writableAndNonElevatedDBXOnly() async throws {
+        let root = TestScratch.directory("dbx-exchange")
+        let apps = root.appending(path: "Applications")
+        let installed = apps.appending(path: "DBX.app")
+        let incoming = root.appending(path: "Incoming.app")
+        for path in [installed, incoming] {
+            let contents = path.appending(path: "Contents")
+            try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+            let plist = ["CFBundleIdentifier": "com.dbx.app", "CFBundleShortVersionString": "0.6.84"]
+            try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+                .write(to: contents.appending(path: "Info.plist"))
+        }
+        let id = try #require(try BackupStore.verifyRestoreIdentity(staged: incoming, over: installed))
+        #expect(id == "com.dbx.app")
+        let marker = installed.appending(path: "Contents/old")
+        try Data("old".utf8).write(to: marker)
+        let app = InstalledApp(name: "DBX", bundleID: id, shortVersion: "0.6.84", buildVersion: "0.6.84",
+                               path: installed, isMASApp: false, sparkleFeedURL: nil)
+        let remote = try #require(com_dbx_app.offer(manifest(), channel: .stable, allowInstall: true))
+        let result = UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: "0.6.85"))
+        #expect(OneClickGateRegistry.withholding(app, offering: remote) == nil)
+        try BackupStore.verifyRestoreDataLocation(stagedID: id, over: installed)
+        defer { chmod(apps.path, 0o755) }
+        try #require(chmod(apps.path, 0o555) == 0 && InPlaceSwap.needsElevatedReplace(target: installed))
+        #expect(OneClickGateRegistry.withholding(app, offering: remote) != nil)
+        #expect(throws: OneClickGateRegistry.Withheld.self) {
+            try BackupStore.verifyRestoreDataLocation(stagedID: id, over: installed)
+        }
+        await InPlaceSwap.$elevatedShellOverride.withValue({ _ in
+            Issue.record("An administrator prompt could skip the DBX preference recheck")
+            throw CocoaError(.fileWriteNoPermission)
+        }) {
+            await #expect(throws: OneClickGateRegistry.Withheld.self) {
+                try await VendorInstaller().installApp(incoming, over: result, stagedCheck: nil, refuseElevation: false)
+            }
+        }
+        #expect(try Data(contentsOf: marker) == Data("old".utf8))
+    }
+
     @Test func channelReadsOnlyCommittedPreferencesAndLeavesAnIdleDatabaseAlone() throws {
         let file = TestScratch.file("dbx preferences")
         #expect(DBXChannel.channel(in: file) == .stable)
@@ -122,8 +172,10 @@ struct DBXReleaseTests {
         func execute(_ sql: String) throws {
             try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
         }
-        try execute("PRAGMA journal_mode=WAL; CREATE TABLE app_state (key TEXT PRIMARY KEY, value_json TEXT NOT NULL)")
+        try execute("PRAGMA journal_mode=WAL; CREATE TABLE app_state (key TEXT PRIMARY KEY, value_json TEXT)")
         #expect(DBXChannel.channel(in: file) == .stable)
+        try execute("INSERT INTO app_state VALUES ('editor_settings', NULL)")
+        #expect(DBXChannel.channel(in: file) == .undetermined)
         try execute("INSERT INTO app_state VALUES ('other', 'invalid')")
         for (setting, expected) in [
             ("{}", ReleaseChannel.stable), (#"{"updateChannel":"stable"}"#, .stable),

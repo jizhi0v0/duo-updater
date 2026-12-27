@@ -13,19 +13,22 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
         let body: String
         switch url.absoluteString {
         case "https://dl.dbxio.com/releases/stable/latest.json", "https://dl.dbxio.com/releases/beta/latest.json",
-             "https://fixtures.invalid/stable/dbx-beta-link", "https://fixtures.invalid/stable/dbx-older-build":
+             "https://fixtures.invalid/stable/dbx-beta-link", "https://fixtures.invalid/stable/dbx-older-build",
+             "https://fixtures.invalid/stable/dbx-native", "https://fixtures.invalid/stable/dbx-intel":
             let stable = url.path.contains("/stable/")
-            let build = "0.6.85-beta.20261224.1"
+            let native = url.lastPathComponent == "dbx-native"
+            let build = native ? "0.6.85" : "0.6.85-beta.20261224.1"
+            let arch = url.lastPathComponent == "dbx-intel" ? "x86_64" : "arm64"
             let version = stable ? "0.6.85" : build
             let channel = stable ? "stable" : "beta"
-            let promotion = stable ? #""promoted_from":"\#(build)","is_promoted":true"# : #""is_promoted":false"#
+            let promotion = stable && !native ? #""promoted_from":"\#(build)","is_promoted":true"# : #""is_promoted":false"#
             let archiveChannel = url.lastPathComponent == "dbx-beta-link" ? "beta" : channel
             let archiveBuild = url.lastPathComponent == "dbx-older-build" ? "0.6.85-beta.20261223.1" : build
             body = #"""
             {"channel":"\#(channel)","version":"\#(version)","release_tag":"v\#(version)",\#(promotion),
              "notes":"## Changes\n- Improved query editing",
              "platforms":{"darwin-x86_64":{"url":"https://fixtures.invalid/intel"},
-             "darwin-aarch64":{"url":"https://dl.dbxio.com/releases/\#(archiveChannel)/v\#(version)/DBX_\#(archiveBuild)_arm64.app.tar.gz?v=v\#(version)"}}}
+             "darwin-aarch64":{"url":"https://dl.dbxio.com/releases/\#(archiveChannel)/v\#(version)/DBX_\#(archiveBuild)_\#(arch).app.tar.gz?v=v\#(version)"}}}
             """#
         case "https://api.github.com/repos/DEEIX-AI/Winc/releases?per_page=40":
             body = #"""

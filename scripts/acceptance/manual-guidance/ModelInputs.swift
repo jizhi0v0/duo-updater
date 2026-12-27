@@ -316,7 +316,7 @@ extension AppListModel {
 
 extension AppListModel {
     func checkDBXRestart() throws {
-        func copy(_ build: String) -> InstalledApp {
+        func copy(_ build: String?) -> InstalledApp {
             InstalledApp(name: "DBX", bundleID: "com.dbx.app", shortVersion: "0.6.85", buildVersion: "0.6.85",
                          vendorBuildVersion: build, path: DuoStateDirectory.base.appending(path: "DBX.app"),
                          isMASApp: false, sparkleFeedURL: nil)
@@ -332,5 +332,14 @@ extension AppListModel {
         trackSameBuildRestart(from: before, updated: updated, survivingPIDs: [pid], deferBookkeeping: false)
         try require(needsRestart.contains(updated.id) && sameBuildRunningVersions[updated.id]?[pid] == before.vendorBuildVersion,
                     "Surviving DBX process lost its earlier daily build")
+        let unreadable = UpdateResult(app: copy(nil), remote: nil, status: .unknown)
+        let stale = sameBuildRestartState(unreadable, runningPIDs: [pid])
+        try require(stale.needsRestart && stale.survivors[pid] == before.vendorBuildVersion,
+                    "Temporary read failure lost a running DBX process")
+        sameBuildRunningVersions[updated.id] = stale.survivors
+        try require(sameBuildRestartState(updated, runningPIDs: [pid]).needsRestart,
+                    "Recovered DBX scan lost the relaunch action")
+        let stopped = sameBuildRestartState(unreadable, runningPIDs: [])
+        try require(stopped.survivors.isEmpty && !stopped.needsRestart, "Exited DBX process was retained")
     }
 }

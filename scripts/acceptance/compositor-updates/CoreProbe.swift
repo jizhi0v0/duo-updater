@@ -491,6 +491,7 @@ extension CompositorCoreProbe {
               stable.shortVersion == "0.6.85", stable.version == target, stable.vendorInstallerKind == .tarGz,
               stable.downloadURL?.lastPathComponent == "DBX_\(target)_arm64.app.tar.gz",
               stable.structuredChangelog?.entries.first?.version == "0.6.85",
+              stable.structuredChangelog?.entries.first?.items == ["Improved query editing"],
               UpdateChecker.evaluate(installed: old, remote: stable) == .updateAvailable(latest: "0.6.85"),
               UpdateChecker.reachedInstallTarget(installed: old, remote: stable) == false else {
             throw ProbeFailure(description: "DBX promoted stable release")
@@ -505,12 +506,24 @@ extension CompositorCoreProbe {
                    UpdateChecker.reachedInstallTarget(installed: current, remote: stable) == true &&
                    UpdateChecker.evaluate(installed: try scan("0.6.85-beta.20261225.1"), remote: stable) == .upToDate,
                    "DBX re-offered identical or older daily build")
+        try Data("unknown build".utf8).write(to: macOS.appending(path: "dbx"))
+        guard let unknown = AppScanner(locations: [dir]).readApp(at: app),
+              unknown.vendorBuildVersion == nil,
+              UpdateChecker.evaluate(installed: unknown, remote: stable) == .unknown,
+              UpdateChecker.reachedInstallTarget(installed: unknown, remote: stable) == nil else {
+            throw ProbeFailure(description: "DBX inferred a daily build from the numeric plist")
+        }
+        _ = try scan(earlier)
         print("CASE dbx-stable-promotion")
         print("CASE dbx-package-identity")
 
         try expect(OneClickGateRegistry.withholding(old, offering: stable) == nil,
                    "DBX outside data directory was blocked")
-        try BackupStore.verifyRestoreDataLocation(stagedID: id, over: app)
+        let staged = dir.appending(path: "Backup.app")
+        try FileManager.default.copyItem(at: app, to: staged)
+        let verifiedID = try BackupStore.verifyRestoreIdentity(staged: staged, over: app)
+        try FileManager.default.removeItem(at: staged.appending(path: "Contents/Info.plist"))
+        try BackupStore.verifyRestoreDataLocation(stagedID: verifiedID, over: app)
         let data = contents.appending(path: "local.db")
         let link = dir.appending(path: "dbx.db")
         try Data("keep".utf8).write(to: data)
@@ -519,12 +532,43 @@ extension CompositorCoreProbe {
                    OneClickGateRegistry.mutablePathRefusal(for: old, offering: stable) != nil,
                    "DBX data moved into the bundle before replacement")
         do {
-            try BackupStore.verifyRestoreDataLocation(stagedID: id, over: app)
+            try BackupStore.verifyRestoreDataLocation(stagedID: verifiedID, over: app)
             throw ProbeFailure(description: "DBX rollback allowed over a database in the live bundle")
         } catch is OneClickGateRegistry.Withheld {}
         try expect(try Data(contentsOf: data) == Data("keep".utf8), "DBX data changed during refusal")
         try FileManager.default.removeItem(at: link)
         print("CASE dbx-data-location")
+
+        // Wox uses the same path check with a different database name.
+        let wox = dir.appending(path: ".wox/wox-user")
+        try FileManager.default.createDirectory(at: wox, withIntermediateDirectories: true)
+        try expect(WoxChannel.canReplaceBundle(app, home: dir), "Wox external data was blocked")
+        try FileManager.default.createSymbolicLink(at: wox.appending(path: "wox.db"), withDestinationURL: data)
+        try expect(!WoxChannel.canReplaceBundle(app, home: dir), "Wox database inside the bundle was missed")
+        print("CASE wox-data-location")
+
+        do {
+            let incoming = dir.appending(path: "Incoming.app")
+            try FileManager.default.copyItem(at: app, to: incoming)
+            defer { chmod(app.path, 0o755) }
+            try expect(chmod(app.path, 0o555) == 0 && InPlaceSwap.needsElevatedReplace(target: app) &&
+                       OneClickGateRegistry.withholding(old, offering: stable) != nil, "DBX requires elevation")
+            do {
+                try BackupStore.verifyRestoreDataLocation(stagedID: verifiedID, over: app)
+                throw ProbeFailure(description: "DBX rollback over a protected copy")
+            } catch is OneClickGateRegistry.Withheld {}
+            let result = UpdateResult(app: old, remote: stable, status: .updateAvailable(latest: "0.6.85"))
+            try await InPlaceSwap.$elevatedShellOverride.withValue({ _ in
+                throw ProbeFailure(description: "DBX requested administrator privileges")
+            }) {
+                do {
+                    try await VendorInstaller().installApp(incoming, over: result, stagedCheck: nil, refuseElevation: false)
+                    throw ProbeFailure(description: "DBX replaced a protected copy")
+                } catch is OneClickGateRegistry.Withheld {}
+            }
+            try expect(try Data(contentsOf: data) == Data("keep".utf8), "DBX elevated refusal changed existing data")
+        }
+        print("CASE dbx-elevation-refusal")
 
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
@@ -532,14 +576,20 @@ extension CompositorCoreProbe {
         func execute(_ sql: String) throws {
             try expect(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK, "DBX fixture setting")
         }
-        try execute("PRAGMA journal_mode=WAL; CREATE TABLE app_state(key TEXT PRIMARY KEY, value_json TEXT NOT NULL)")
+        try execute("PRAGMA journal_mode=WAL; CREATE TABLE app_state(key TEXT PRIMARY KEY, value_json TEXT)")
         try execute(#"INSERT INTO app_state VALUES('editor_settings','{"updateChannel":"beta"}')"#)
         try expect(OneClickGateRegistry.mutablePathRefusal(for: old, offering: stable) != nil,
                    "DBX accepted the old offer after a live channel change")
+        try expect(DBXChannel.resolve(installedVersion: "0.6.60") == .stable &&
+                   DBXBuild.version(in: app, bundleID: id, plistVersion: "0.6.60") == "0.6.60" &&
+                   DBXBuild.version(in: app, bundleID: id, plistVersion: earlier) == earlier,
+                   "DBX misread an older or suffix-bearing copy")
         let preview = try scan(earlier)
         guard preview.releaseChannel == .beta, let beta = try await vendor.latestVersion(for: preview),
               beta.releaseChannel == .beta, beta.shortVersion == target, beta.version == target,
               OneClickGateRegistry.mutablePathRefusal(for: preview, offering: beta) == nil,
+              UpdateChecker.evaluate(installed: preview, remote: beta) == .updateAvailable(latest: target),
+              UpdateChecker.evaluate(installed: try scan(target), remote: beta) == .upToDate,
               beta.downloadURL?.path.contains("/beta/") == true else {
             throw ProbeFailure(description: "DBX ignored the committed channel")
         }
@@ -551,12 +601,19 @@ extension CompositorCoreProbe {
               RecipeSanity.crossChannelArtifact(recipe: daily, remote: stable) != nil else {
             throw ProbeFailure(description: "DBX sweep mixed promotion and beta channels")
         }
-        for path in ["dbx-beta-link", "dbx-older-build"] {
+        let direct = release.with(url: URL(string: "https://fixtures.invalid/stable/dbx-native")!)
+        let plain = await vendor.probeDiagnostic(direct)
+        try expect(plain.remote?.version == "0.6.85" &&
+                   plain.remote?.downloadURL?.lastPathComponent == "DBX_0.6.85_arm64.app.tar.gz",
+                   "DBX rejected a stable build without a promotion")
+        for path in ["dbx-beta-link", "dbx-older-build", "dbx-intel"] {
             let recipe = release.with(url: URL(string: "https://fixtures.invalid/stable/" + path)!)
             let broken = await vendor.probeDiagnostic(recipe)
             try expect(broken.remote == nil, "DBX offered an unbound promotion")
         }
         print("CASE dbx-archive-channel-proof")
+        try execute("UPDATE app_state SET value_json=NULL")
+        try expect(try scan(earlier).releaseChannel == .undetermined, "DBX interpreted SQL NULL as stable")
         try execute("UPDATE app_state SET value_json='{'")
         let broken = try scan(earlier)
         let refused = try await vendor.latestVersion(for: broken)

@@ -64,6 +64,8 @@
     "dbx-channel-preference",
     "dbx-package-identity",
     "dbx-data-location",
+    "wox-data-location",
+    "dbx-elevation-refusal",
     "unic-channel-and-archive",
     "unic-build-order",
     "unic-package-refusal",

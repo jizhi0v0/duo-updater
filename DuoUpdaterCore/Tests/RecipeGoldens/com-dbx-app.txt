@@ -111,7 +111,7 @@ oneClickGates = Array(count: 1)
 oneClickGates[0] = struct OneClickGate
 oneClickGates[0].bundleID = "com.dbx.app"
 oneClickGates[0].requirement = .dbxDataOutsideBundle
-oneClickGates[0].reason = "DBX data may be inside this app bundle. Move or back up your DBX data before replacing the app"
+oneClickGates[0].reason = "DBX needs a writable app and folder with its data outside the app. Check permissions and the DBX data location"
 oneClickGates[0].offering = nil
 
 loginItemAgentRestarts = Dictionary(count: 0)

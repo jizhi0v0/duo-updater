@@ -3,7 +3,7 @@ import SQLite3
 
 enum DBXChannel {
     static let dataProtectionReason =
-        "DBX data may be inside this app bundle. Move or back up your DBX data before replacing the app"
+        "DBX needs a writable app and folder with its data outside the app. Check permissions and the DBX data location"
 
     private static var dataDirectory: URL? {
         if let custom = ProcessInfo.processInfo.environment["DBX_DATA_DIR"], !custom.isEmpty {
@@ -14,8 +14,13 @@ enum DBXChannel {
     }
 
     static func canReplaceBundle(_ bundle: URL, directory: URL? = dataDirectory) -> Bool {
-        guard let directory else { return false }
+        // The administrator panel would open after the final user-side check.
+        guard let directory, !InPlaceSwap.needsElevatedReplace(target: bundle) else { return false }
         return OneClickGate.dataIsOutsideBundle(bundle, directory: directory, database: "dbx.db")
+    }
+
+    static func replacementRefusal(at target: URL) -> OneClickGateRegistry.Withheld {
+        .init(appName: target.deletingPathExtension().lastPathComponent, reason: dataProtectionReason)
     }
 
     static func resolve(installedVersion: String?) -> ReleaseChannel {
@@ -59,7 +64,7 @@ enum DBXChannel {
         // Project only this preference. The database also stores user data.
         let sql = """
             SELECT CASE
-              WHEN NOT json_valid(value_json) OR json_type(value_json) != 'object' THEN -1
+              WHEN json_valid(value_json) IS NOT 1 OR json_type(value_json) != 'object' THEN -1
               WHEN json_type(value_json, '$.updateChannel') IS NULL THEN 0
               WHEN json_extract(value_json, '$.updateChannel') = 'stable' THEN 0
               WHEN json_extract(value_json, '$.updateChannel') = 'beta' THEN 1

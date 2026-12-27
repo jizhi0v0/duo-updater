@@ -2246,9 +2246,9 @@ public enum BackupStore {
         // directory, and anything running as this user can replace it before
         // root copies it. Nil (no installed signature to check against) makes
         // the swap refuse its privileged route.
-        let rootCheck = try await offCooperativePool(qos: .userInitiated) {
-            try verifyRestoreIdentity(staged: staged, over: target)
-            return try verifyRestoreAuthenticity(staged: staged, over: target)
+        let (rootCheck, stagedID) = try await offCooperativePool(qos: .userInitiated) {
+            let stagedID = try verifyRestoreIdentity(staged: staged, over: target)
+            return (try verifyRestoreAuthenticity(staged: staged, over: target), stagedID)
         }
         // A live input method can keep serving the displaced dictionary.
         // Prepare both halves first, then commit them under one process guard.
@@ -2278,15 +2278,19 @@ public enum BackupStore {
                     newApp: staged, at: target, stagedCheck: rootCheck, refuseElevationWithoutCheck: true)
             } else {
                 // A rollback point may predate the user moving data inside the live bundle.
-                let stagedID = SignatureVerifier.infoPlist(of: staged)["CFBundleIdentifier"] as? String
                 let originalCheck = InPlaceSwap.preExchangeCheck
                 try await InPlaceSwap.$preExchangeCheck.withValue({
                     try originalCheck?()
                     try verifyRestoreDataLocation(stagedID: stagedID, over: target)
                 }) {
-                    _ = try await InPlaceSwap.replace(
-                        newApp: staged, over: target, stagedCheck: rootCheck,
-                        refuseElevationWithoutCheck: true)
+                    let isDBX = stagedID == com_dbx_app.bundleID
+                    do {
+                        _ = try await InPlaceSwap.replace(
+                            newApp: staged, over: target, stagedCheck: rootCheck,
+                            refuseElevationWithoutCheck: true, refuseElevation: isDBX)
+                    } catch is UnanchoredElevatedInstallError where isDBX {
+                        throw DBXChannel.replacementRefusal(at: target)
+                    }
                 }
             }
         }
@@ -2338,16 +2342,13 @@ public enum BackupStore {
     }
 
     static func verifyRestoreDataLocation(stagedID: String?, over target: URL) throws {
-        let reason: String
-        switch stagedID {
-        case com_github_wox.bundleID where !WoxChannel.canReplaceBundle(target):
-            reason = WoxChannel.dataProtectionReason
-        case com_dbx_app.bundleID where !DBXChannel.canReplaceBundle(target):
-            reason = DBXChannel.dataProtectionReason
-        default: return
+        if stagedID == com_github_wox.bundleID, !WoxChannel.canReplaceBundle(target) {
+            throw OneClickGateRegistry.Withheld(
+                appName: target.deletingPathExtension().lastPathComponent, reason: WoxChannel.dataProtectionReason)
         }
-        throw OneClickGateRegistry.Withheld(
-            appName: target.deletingPathExtension().lastPathComponent, reason: reason)
+        if stagedID == com_dbx_app.bundleID, !DBXChannel.canReplaceBundle(target) {
+            throw DBXChannel.replacementRefusal(at: target)
+        }
     }
 
     /// Refuse to put a backup back over a copy with a different bundle id,
@@ -2360,14 +2361,16 @@ public enum BackupStore {
     /// signs as its executable's name, not its bundle id (measured 2026-10-09:
     /// `clang` into `T.app` with `CFBundleIdentifier` `com.example.t` reports
     /// `Identifier=T`).
+    /// Retain the checked ID through the exchange. A later plist read may fail.
+    @discardableResult
     static func verifyRestoreIdentity(
         staged: URL, over target: URL, migrations: [BundleIDMigration] = BundleIDMigration.all
-    ) throws {
+    ) throws -> String? {
         let backup = SignatureVerifier.infoPlist(of: staged)
         let installed = SignatureVerifier.infoPlist(of: target)
         let backupID = backup["CFBundleIdentifier"] as? String
         let installedID = installed["CFBundleIdentifier"] as? String
-        guard backupID != installedID else { return }
+        guard backupID != installedID else { return backupID }
         // Nothing at the target names itself: it is gone, or brew emptied it.
         // There is no other identity to refuse in favour of, and the key —
         // path-scoped — already ties this backup to this location. Refusing
@@ -2375,7 +2378,7 @@ public enum BackupStore {
         guard installedID != nil || !installed.isEmpty else {
             Log.install.notice(
                 "rollback: nothing readable at \(target.lastPathComponent, privacy: .public) to compare with — restoring \(backupID ?? "?", privacy: .public) by its path-scoped key")
-            return
+            return backupID
         }
         guard let backupID, let installedID,
               BundleIDMigration.restoreMigration(
@@ -2390,6 +2393,7 @@ public enum BackupStore {
                 "rollback: the backup is \(backupID ?? "?", privacy: .public) and the installed copy is \(installedID ?? "?", privacy: .public), and no registered rename with a matching Team pairs them — refusing to restore")
             throw BackupError.identityMismatch(backup: backupID ?? "?", installed: installedID ?? "?")
         }
+        return backupID
     }
 
     /// Refuse to put a backup back over a certificate-signed app unless the

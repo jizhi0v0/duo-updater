@@ -885,6 +885,7 @@ public actor VendorInstaller {
     ) async throws {
         let target = result.app.path
         let crossesDeskPortProtocol = io_github_keithxc_DeskPort.crossesHelperProtocol(result)
+        let isDBX = result.app.recipeBundleID == com_dbx_app.bundleID
         // Awaited in place: the swap's child processes (including the privileged
         // `osascript` that waits on the administrator panel) go through
         // `ChildProcess`, and the swap runs to completion if this task is
@@ -911,12 +912,14 @@ public actor VendorInstaller {
         try await handoff?.quit(result, pinnedCdhash: stagedCheck?.pinnedCdhash)
         do {
             _ = try await InstallCommit.run("swap") {
-                // The administrator panel can stay open after the process check.
-                // This crossing needs the final check at the unprivileged exchange.
+                // A process, data location or update channel can change while
+                // the administrator panel is open after the last local check.
                 try await InPlaceSwap.replace(
                     newApp: newApp, over: target, stagedCheck: stagedCheck,
-                    refuseElevation: refuseElevation || crossesDeskPortProtocol)
+                    refuseElevation: refuseElevation || crossesDeskPortProtocol || isDBX)
             }
+        } catch is UnanchoredElevatedInstallError where isDBX {
+            throw DBXChannel.replacementRefusal(at: target)
         } catch is UnanchoredElevatedInstallError where crossesDeskPortProtocol {
             throw InstallError.deskPortNeedsManualUpdate
         }

@@ -7207,6 +7207,19 @@ final class AppListModel {
         }
     }
 
+    // Keep PID evidence across a transient failure to read the product version.
+    // Relaunching or quitting still clears it, even on an unreadable scan.
+    private func sameBuildRestartState(
+        _ result: UpdateResult, runningPIDs: Set<pid_t>
+    ) -> (survivors: [pid_t: String], needsRestart: Bool) {
+        let live = (sameBuildRunningVersions[result.id] ?? [:]).filter { runningPIDs.contains($0.key) }
+        guard !live.isEmpty, !result.hasUpdate else { return (live, false) }
+        guard let version = Self.versionWhenBuildIsFixed(result.app) else {
+            return (live, needsRestart.contains(result.id))
+        }
+        return (live, live.values.contains { $0 != version })
+    }
+
     private func computeRestartInfo() async {
         reconcilePackageRestarts()
         let running = await Self.runningBuildVersions()
@@ -7232,16 +7245,11 @@ final class AppListModel {
             // can currently produce (it skips hidden entries and requires
             // `pathExtension == "app"`, so those components never reach here today).
             let runKey = UpdatePolicy.runtimeBundlePath(result.app.path)
-            if let productVersion = Self.versionWhenBuildIsFixed(result.app),
-               let tracked = sameBuildRunningVersions[result.id] {
+            if sameBuildRunningVersions[result.id] != nil {
                 let runningPIDs = Set(AppRestarter.runningInstances(of: result.app).map(\.processIdentifier))
-                let survivors = tracked.filter { runningPIDs.contains($0.key) }
-                if !survivors.isEmpty {
-                    liveSameBuildVersions[result.id] = survivors
-                    if !result.hasUpdate, survivors.values.contains(where: { $0 != productVersion }) {
-                        ids.insert(result.id)
-                    }
-                }
+                let state = sameBuildRestartState(result, runningPIDs: runningPIDs)
+                if !state.survivors.isEmpty { liveSameBuildVersions[result.id] = state.survivors }
+                if state.needsRestart { ids.insert(result.id) }
             }
             // Remember the marketing version this on-disk build carries, so that
             // AFTER a future self-update — when only the build survives in the running

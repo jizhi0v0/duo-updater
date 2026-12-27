@@ -36,10 +36,20 @@ extension InputMethodHandoff {
         let originalContents: InputMethodDataBackup.PreparedRestore.Identity?
         let originalInfo: Data?
 
+        // A damaged installation may have lost its signature or plist.
+        // An identifiable copy still has to be the expected stable release.
+        static func permitsRepair(_ live: [String: Any], method: Method, id: String, team: String?) -> Bool {
+            guard method == .qianwen else { return true }
+            guard team == nil || team == method.team else { return false }
+            return live.isEmpty || (live["CFBundleIdentifier"] as? String == id
+                && live["CFBundleExecutable"] as? String == method.rawValue && method.validRelease(live))
+        }
+
         init?(staged: URL, target: URL, request: Request?) throws {
             let info = SignatureVerifier.infoPlist(of: staged)
             guard let id = info["CFBundleIdentifier"] as? String, let method = Method(bundleID: id)
             else { return nil }
+            let originalInfo = try? Data(contentsOf: target.appendingPathComponent("Contents/Info.plist"))
             let live = SignatureVerifier.infoPlist(of: target)
             let installed = request?.restoreTarget?.app ?? InstalledApp(
                 name: method.rawValue, bundleID: id, shortVersion: live["CFBundleShortVersionString"] as? String,
@@ -56,10 +66,13 @@ extension InputMethodHandoff {
                   let hash = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: staged)
             else { throw BackupStore.BackupError.backupCorrupted(target.lastPathComponent) }
             missing = InPlaceSwap.isAbsent(target)
-            interrupted = request == nil && (live.isEmpty || method.build(live) == nil ||
-                (try? SignatureVerifier.teamIdentifier(at: target)) == nil)
+            let team = request == nil ? try? SignatureVerifier.teamIdentifier(at: target) : nil
+            interrupted = request == nil && (live.isEmpty || method.build(live) == nil || team == nil)
+            guard !interrupted || Self.permitsRepair(live, method: method, id: id, team: team) else {
+                throw InPlaceSwap.SwapError.invalidTarget("The installed input method could not be verified. Check for updates again.")
+            }
             originalContents = try InputMethodDataBackup.PreparedRestore.Identity.read(target.appendingPathComponent("Contents"))
-            originalInfo = try? Data(contentsOf: target.appendingPathComponent("Contents/Info.plist"))
+            self.originalInfo = originalInfo
             self.app = installed
             self.target = target
             self.method = method

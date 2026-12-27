@@ -88,6 +88,28 @@ extension QianwenIMETests {
         }
     }
 
+    @Test func interruptedRepairCannotOverrideKnownReleaseMetadata() {
+        let stable = ["CFBundleIdentifier": id, "CFBundleExecutable": "QianwenIME",
+                      "CFBundleShortVersionString": "1.3.10", "CFBundleVersion": "1.3.10.76",
+                      "QianwenSubVersion": "release", "QianwenUpdateChannel": "stable"]
+        func permits(_ live: [String: String], team: String? = nil) -> Bool {
+            InputMethodHandoff.Restore.permitsRepair(live, method: .qianwen, id: id, team: team)
+        }
+        #expect(permits([:]))
+        #expect(permits(stable))
+        #expect(!permits(stable, team: "OTHER"))
+        #expect(!permits([:], team: "OTHER"))
+        for (key, value) in ["CFBundleIdentifier": id + ".installer", "CFBundleExecutable": "QianwenIMEUpdater",
+                             "CFBundleVersion": "1.3..76", "CFBundleShortVersionString": "1.3.9",
+                             "QianwenSubVersion": "debug", "QianwenUpdateChannel": "beta"] {
+            var changed = stable
+            changed[key] = value
+            #expect(!permits(changed))
+            changed["CFBundleVersion"] = nil
+            #expect(!permits(changed))
+        }
+    }
+
     @Test func otherCopiesCanWriteTheSameDictionary() throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)

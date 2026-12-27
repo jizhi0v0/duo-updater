@@ -16,7 +16,7 @@ extension InputMethodHandoff {
     }
 
     public enum RestoreCase: Sendable {
-        case qianwen, qianwenWriter, qianwenSecondCopy, qianwenUnlinkedCopy, qianwenVendorStage, qianwenUserTarget, qianwenOutside
+        case qianwen, qianwenRepair, qianwenAbsent, qianwenWriter, qianwenSecondCopy, qianwenUnlinkedCopy, qianwenVendorStage, qianwenUserTarget, qianwenOutside
         case absent, unreadable, beforeRotation, duringRotation, afterRotation, latePreference, redirected
         case ambiguous, damagedAfterQuit, damagedAfterSwap, redirectedBeforeQuit, updatedBeforeRescan
         case running, stopped, cli, permission, settings, updater, relaunched, cancellation, missing, lateWriter, weType
@@ -32,6 +32,32 @@ extension ProbeOS {
 }
 
 extension InputMethodHandoff.Request {
+    private static func rejectsIncompleteRestore(snapshot: URL, archived: URL, key: String,
+                                                  target: URL, current: String, live: [URL]) async throws -> Bool {
+        let words = archived.appendingPathComponent("Qime/quick_phrases.json")
+        for item in [words, words.deletingLastPathComponent()] {
+            guard geteuid() != 0, chmod(item.path, 0) == 0 else { throw ProbeOS.Failure() }
+            defer { _ = chmod(item.path, 0o700) }
+            do {
+                _ = try await BackupStore.restoreReportingUserData(forKey: key, over: target)
+                return false
+            } catch BackupStore.BackupError.copyFailed(let path) {
+                guard path == snapshot.path else { return false }
+            }
+            let scratch = ProbeOS.root.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false)
+            do {
+                _ = try await InputMethodDataBackup.prepareRestore(
+                    from: snapshot, in: scratch, method: .qianwen, bundleID: ProbeOS.product.bundleID)
+                return false
+            } catch is InputMethodDataBackup.UnavailableSnapshot {}
+            guard try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target) == current,
+                  try live.allSatisfy({ try Data(contentsOf: $0) == Data("new".utf8) }),
+                  ProbeOS.state.withLock({ !$0.whileStaged && $0.events.isEmpty }) else { return false }
+        }
+        return try Data(contentsOf: words) == Data("old".utf8)
+    }
+
     public static func checkRestore(
         _ scenario: InputMethodHandoff.RestoreCase,
         prepare: @MainActor (UpdateResult) -> InputMethodHandoff.Request?,
@@ -39,10 +65,10 @@ extension InputMethodHandoff.Request {
     ) async throws -> Bool {
         let product: ProbeOS.Product = switch scenario {
         case .weType: .weType
-        case .qianwen, .qianwenWriter, .qianwenSecondCopy, .qianwenUnlinkedCopy, .qianwenVendorStage, .qianwenUserTarget, .qianwenOutside: .qianwen
+        case .qianwen, .qianwenRepair, .qianwenAbsent, .qianwenWriter, .qianwenSecondCopy, .qianwenUnlinkedCopy, .qianwenVendorStage, .qianwenUserTarget, .qianwenOutside: .qianwen
         default: .doubao
         }
-        let running = ![.qianwen, .qianwenWriter, .qianwenSecondCopy, .qianwenUnlinkedCopy, .qianwenVendorStage, .qianwenUserTarget, .qianwenOutside, .stopped, .absent, .unreadable, .beforeRotation, .duringRotation,
+        let running = product != .qianwen && ![.stopped, .absent, .unreadable, .beforeRotation, .duringRotation,
                         .afterRotation, .latePreference].contains(scenario)
         let observed: ProbeOS.Scenario = switch scenario {
         case .damagedAfterQuit: .damagedAfterQuit
@@ -183,8 +209,39 @@ extension InputMethodHandoff.Request {
                     }
                     return true
                 }
+                if scenario == .qianwenRepair {
+                    guard try await rejectsIncompleteRestore(snapshot: snapshot, archived: archived, key: key,
+                                                             target: target, current: current, live: data)
+                    else { return false }
+                    // With no signature or executable, readable metadata still
+                    // identifies an incompatible copy. Then retry with no plist.
+                    let contents = target.appendingPathComponent("Contents")
+                    let plist = contents.appendingPathComponent("Info.plist")
+                    let info = SignatureVerifier.infoPlist(of: target)
+                    try fm.removeItem(at: contents)
+                    try fm.createDirectory(at: contents, withIntermediateDirectories: false)
+                    for (keyName, value) in ["QianwenUpdateChannel": "beta", "QianwenSubVersion": "debug",
+                                             "CFBundleExecutable": "QianwenIMEUpdater", "CFBundleVersion": "1.3..76",
+                                             "CFBundleShortVersionString": "1.3.9"] {
+                        var changed = info
+                        changed[keyName] = value
+                        let bytes = try PropertyListSerialization.data(fromPropertyList: changed, format: .xml, options: 0)
+                        try bytes.write(to: plist)
+                        guard (try? SignatureVerifier.teamIdentifier(at: target)) == nil else { return false }
+                        do {
+                            _ = try await BackupStore.restoreReportingUserData(forKey: key, over: target)
+                            return false
+                        } catch InPlaceSwap.SwapError.invalidTarget(let reason) {
+                            guard reason.contains("installed input method"), try Data(contentsOf: plist) == bytes,
+                                  try data.allSatisfy({ try Data(contentsOf: $0) == Data("new".utf8) }),
+                                  ProbeOS.state.withLock({ !$0.whileStaged && $0.events.isEmpty }) else { return false }
+                        }
+                    }
+                    try fm.removeItem(at: plist)
+                }
                 if scenario == .unreadable { try fm.removeItem(at: target.appendingPathComponent("Contents/Info.plist")) }
-                if scenario == .absent { try fm.removeItem(at: target) }
+                let absent = scenario == .absent || scenario == .qianwenAbsent
+                if absent { try fm.removeItem(at: target) }
                 let unrelated = root.appendingPathComponent("Unrelated")
                 if scenario == .redirected {
                     try fm.createDirectory(at: unrelated, withIntermediateDirectories: false)
@@ -195,10 +252,10 @@ extension InputMethodHandoff.Request {
                     try fm.createDirectory(at: root.appendingPathComponent("Library/Application Support/DuoUpdater"),
                                            withIntermediateDirectories: false)
                 }
-                let gui = ![.cli, .qianwenUnlinkedCopy, .unreadable, .absent, .qianwenUserTarget, .qianwenOutside].contains(scenario)
+                let gui = ![.cli, .qianwenRepair, .qianwenAbsent, .qianwenUnlinkedCopy, .unreadable, .absent, .qianwenUserTarget, .qianwenOutside].contains(scenario)
                 let request = gui ? prepare(result) : nil
                 if gui, request?.mayQuit != (running && scenario != .permission && scenario != .ambiguous) { return false }
-                let success = [.running, .stopped, .weType, .qianwen, .damagedAfterSwap, .unreadable, .absent,
+                let success = [.running, .stopped, .weType, .qianwen, .qianwenRepair, .qianwenAbsent, .damagedAfterSwap, .unreadable, .absent,
                                .updatedBeforeRescan].contains(scenario)
                 let damaged = scenario == .damagedAfterSwap || scenario == .damagedAfterQuit
                 let correct = try await Task { @MainActor in
@@ -220,7 +277,7 @@ extension InputMethodHandoff.Request {
                     }
                     do {
                         let outcome = try await BackupStore.restoreReportingUserData(
-                            forKey: key, over: target, matching: scenario == .cli ? nil : backup, handoff: request)
+                            forKey: key, over: target, matching: [.cli, .qianwenRepair, .qianwenAbsent].contains(scenario) ? nil : backup, handoff: request)
                         return success && outcome.userData == .restored(2) && outcome.inputMethodBuild == product.oldBuild
                     } catch is CancellationError {
                         return scenario == .cancellation && Task.isCancelled
@@ -259,7 +316,7 @@ extension InputMethodHandoff.Request {
                 guard correct, state.damaged == damaged,
                       ProbeOS.info(of: target)[product.buildKey] as? String == (success ? product.oldBuild : product.newBuild),
                       state.events == events, request?.needsManualRecovery != true,
-                      state.whileStaged == ((success && scenario != .absent) || [.settings, .updater, .relaunched, .lateWriter, .qianwenWriter, .qianwenSecondCopy, .qianwenUnlinkedCopy, .qianwenVendorStage].contains(scenario)),
+                      state.whileStaged == ((success && !absent) || [.settings, .updater, .relaunched, .lateWriter, .qianwenWriter, .qianwenSecondCopy, .qianwenUnlinkedCopy, .qianwenVendorStage].contains(scenario)),
                       disk == (damaged ? nil : (success ? old : current))
                 else { return false }
                 for path in profile + downloads {
@@ -364,14 +421,50 @@ extension InputMethodHandoff {
             guard try await reject(path, mode: mode),
                   try capture(previous) == saved, try capture(pending) == waiting else { return false }
         }
+        func preserved() async throws -> Bool {
+            guard await take(.failed, .kept), try capture(previous) == saved,
+                  try capture(pending) == waiting else { return false }
+            return true
+        }
+        let parked = home.appendingPathComponent("Parked")
+        let containers = home.appendingPathComponent("Library/Containers")
+        try fm.createDirectory(at: containers.appendingPathComponent(id), withIntermediateDirectories: true)
+        for source in [prefs, support.deletingLastPathComponent(), containers, support, pref] {
+            try fm.moveItem(at: source, to: parked)
+            try fm.createSymbolicLink(at: source, withDestinationURL: parked)
+            guard try await preserved() else { return false }
+            try fm.removeItem(at: source)
+            try fm.moveItem(at: parked, to: source)
+        }
+        try fm.removeItem(at: containers)
+        try fm.moveItem(at: support, to: parked)
+        try Data("file".utf8).write(to: support)
+        guard try await preserved() else { return false }
+        try fm.removeItem(at: support)
+        try fm.moveItem(at: parked, to: support)
+        let extra = prefs.appendingPathComponent(id + ".qa one.plist")
+        try Data("one".utf8).write(to: extra)
+        for stem in ["qa+one", "QA+one"] {
+            let alias = prefs.appendingPathComponent(id + "." + stem + ".plist")
+            try Data("two".utf8).write(to: alias)
+            guard try await preserved() else { return false }
+            try fm.removeItem(at: alias)
+        }
+        try fm.removeItem(at: extra)
+        try fm.removeItem(at: pref)
+        try fm.createDirectory(at: pref, withIntermediateDirectories: false)
+        guard try await preserved() else { return false }
         try fm.removeItem(at: pref)
         try fm.createSymbolicLink(at: pref, withDestinationURL: home.appendingPathComponent("missing"))
         guard try fm.contentsOfDirectory(atPath: prefs.path).contains(pref.lastPathComponent),
-              await take(.failed, .kept), try capture(previous) == saved, try capture(pending) == waiting else { return false }
+              try await preserved() else { return false }
         try fm.removeItem(at: pref)
         try write("next")
         guard await take(.saved, .kept), try capture(previous) == saved,
               try capture(pending).suffix(2).allSatisfy({ $0 == Data("next".utf8) }) else { return false }
+        let plan = try await InputMethodDataBackup.prepareRestore(
+            from: pending.appendingPathComponent("UserData"), in: home, method: .qianwen, bundleID: id)
+        guard Set(plan.items.map { $0.target.path }) == [support.path, pref.path] else { return false }
         try fm.removeItem(at: prefs)
         guard await take(.saved, .kept), !fm.fileExists(atPath: pending.appendingPathComponent(storedPref).path),
               try Data(contentsOf: pending.appendingPathComponent(storedWords)) == Data("next".utf8)

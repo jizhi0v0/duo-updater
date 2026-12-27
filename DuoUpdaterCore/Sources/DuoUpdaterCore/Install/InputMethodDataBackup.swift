@@ -84,7 +84,7 @@ public enum InputMethodDataBackup {
     /// back where it came from rather than re-deriving paths from a heuristic
     /// that may have changed by then.
     private struct Manifest: Codable {
-        struct Entry: Codable {
+        struct Entry: Codable, Equatable {
             let originalPath: String
             let storedName: String
         }
@@ -148,7 +148,12 @@ public enum InputMethodDataBackup {
                 return
             }
             let name = storedName(for: url)
-            guard !found.contains(where: { $0.storedName == name }) else { return }
+            if requireComplete {
+                // Two different preferences may sanitize to the same filename,
+                // or alias one another under the restore target comparison.
+                guard !found.contains(where: { $0.storedName.lowercased() == name.lowercased()
+                    || $0.original.path.lowercased() == url.path.lowercased() }) else { complete = false; return }
+            } else if found.contains(where: { $0.storedName == name }) { return }
             found.append(Location(original: url, storedName: name))
         }
 
@@ -315,14 +320,29 @@ public enum InputMethodDataBackup {
     /// The parent generation is still hidden. A partial snapshot must never
     /// be eligible for promotion, even if the vendor updates the app later.
     static func stageCompleteSnapshot(bundleName: String, bundleID: String?, key: String, in generation: URL) async -> Bool {
-        guard let sources = discover(bundleName: bundleName, bundleID: bundleID, requireComplete: true)
+        guard let bundleID, let method = InputMethodHandoff.Method(bundleID: bundleID),
+              bundleName == method.rawValue,
+              (try? PreparedRestore.checkParent(method, home: home)) != nil,
+              let sources = discover(bundleName: bundleName, bundleID: bundleID, requireComplete: true)
         else { return false }
         guard !sources.isEmpty else { return true }
+        let entries = sources.map { Manifest.Entry(originalPath: $0.original.path, storedName: $0.storedName) }
+        // Never snapshot through a redirected parent or a linked leaf. The
+        // published copy must also satisfy the same contract as a restore.
+        func eligible(_ entry: Manifest.Entry, in directory: URL? = nil) -> Bool {
+            guard let target = restoreTarget(entry, method: method, bundleID: bundleID) else { return false }
+            let expected = expectedType(target)
+            guard type(target) == expected else { return false }
+            guard let directory else { return true }
+            return type(directory.appendingPathComponent(entry.storedName)) == expected
+        }
+        guard entries.allSatisfy({ eligible($0) }) else { return false }
         let staging = generation.appendingPathComponent(directoryName, isDirectory: true)
         guard (try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)) != nil
         else { return false }
         let stored = await writeSnapshot(sources, key: key, stagingIn: staging)
-        return stored.count == sources.count
+        guard stored.count == sources.count, completeEntries(in: staging) == entries else { return false }
+        return entries.allSatisfy { eligible($0, in: staging) }
     }
 
     private static func writeSnapshot(
@@ -830,6 +850,22 @@ public enum InputMethodDataBackup {
         if let refusal = pendingRestoreRefusal(method) { throw refusal }
     }
 
+    private static func type(_ url: URL) -> FileAttributeType? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
+    }
+
+    private static func expectedType(_ target: URL) -> FileAttributeType {
+        target.deletingLastPathComponent().lastPathComponent == "Preferences" ? .typeRegular : .typeDirectory
+    }
+
+    private static func completeEntries(in directory: URL) -> [Manifest.Entry]? {
+        let metadata = directory.appendingPathComponent("userdata.json")
+        guard type(directory) == .typeDirectory, type(metadata) == .typeRegular,
+              let manifest = try? JSONDecoder().decode(Manifest.self, from: Data(contentsOf: metadata)),
+              !manifest.entries.isEmpty, manifest.uncaptured ?? 0 == 0 else { return nil }
+        return manifest.entries
+    }
+
     /// The supported input methods own a dictionary outside the
     /// bundle. Never replace just part of a recorded set or follow a link
     /// when detaching a vendor download from our private copy.
@@ -844,13 +880,7 @@ public enum InputMethodDataBackup {
             guard hasNoUserData(method, bundleID: bundleID) else { throw invalid }
             return PreparedRestore(items: [], method: method, bundleID: bundleID, userHome: home)
         }
-        func type(_ url: URL) -> FileAttributeType? {
-            (try? fm.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
-        }
-        let metadata = directory.appendingPathComponent("userdata.json")
-        guard type(directory) == .typeDirectory, type(metadata) == .typeRegular,
-              let manifest = try? JSONDecoder().decode(Manifest.self, from: Data(contentsOf: metadata)),
-              !manifest.entries.isEmpty, manifest.uncaptured ?? 0 == 0 else { throw invalid }
+        guard let entries = completeEntries(in: directory) else { throw invalid }
         let staging = scratch.appendingPathComponent("PreparedUserData")
         try fm.createDirectory(at: staging, withIntermediateDirectories: false,
                                attributes: [.posixPermissions: 0o700])
@@ -862,13 +892,12 @@ public enum InputMethodDataBackup {
         case .weType: nil
         }
         var items: [PreparedRestore.Item] = []
-        for entry in manifest.entries {
+        for entry in entries {
             try Task.checkCancellation()
             guard let target = restoreTarget(entry, method: method, bundleID: bundleID),
                   !items.contains(where: { $0.target.path.lowercased() == target.path.lowercased() })
             else { throw invalid }
-            let expected: FileAttributeType = target.deletingLastPathComponent().lastPathComponent == "Preferences"
-                ? .typeRegular : .typeDirectory
+            let expected = expectedType(target)
             let source = directory.appendingPathComponent(entry.storedName)
             let staged = staging.appendingPathComponent(entry.storedName)
             guard type(source) == expected, type(target) == nil || type(target) == expected,

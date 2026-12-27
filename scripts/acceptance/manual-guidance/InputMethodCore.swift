@@ -100,7 +100,7 @@ import Synchronization
 extension InputMethodHandoff {
     public enum ProbeCase: Sendable {
         case running, cancellation, stopped, startedWhileStaged, cli, relaunched, settings, writer
-        case cliLateService, cliWrongBuild, cliVendorStage, plannedQuit, secondCopy, unlinkedCopy
+        case cliLateService, cliPin, cliWrongBuild, cliVendorStage, plannedQuit, secondCopy, unlinkedCopy
         case damagedBeforeQuit, changedBeforeQuit, damagedAfterQuit, damagedAfterSwap
     }
 }
@@ -410,6 +410,30 @@ extension InputMethodHandoff.Request {
         try files.moveItem(at: source, to: target)
         guard let old = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target),
               try ProbeOS.team(at: target) == product.team else { return false }
+        if scenario == .cliPin {
+            defer { try? files.removeItem(at: root) }
+            guard product == .qianwen, InputMethodHandoff.request == nil,
+                  let zip = Bundle.main.url(forResource: product.newZip, withExtension: "zip") else { return false }
+            let work = root.appendingPathComponent("Candidate")
+            try files.createDirectory(at: work, withIntermediateDirectories: false)
+            let app = try await ArchiveExtractor.extractApp(from: zip, workDir: work)
+            guard let hash = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: app), hash != old
+            else { return false }
+            try InputMethodHandoff.checkPayload(ProbeOS.info(of: app), for: result)
+            let wrong = InPlaceSwap.StagedCopyRequirement(text: "never", pinnedCdhash: old)
+            for check in [nil, wrong] {
+                do {
+                    try await VendorInstaller().installApp(app, over: result, stagedCheck: check, refuseElevation: true)
+                    return false
+                } catch InPlaceSwap.SwapError.invalidTarget(let message) {
+                    guard message.contains("input method download"),
+                          try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target) == old,
+                          ProbeOS.info(of: target)[product.buildKey] as? String == product.oldBuild,
+                          ProbeOS.state.withLock({ !$0.whileStaged && $0.events.isEmpty }) else { return false }
+                }
+            }
+            return true
+        }
         if scenario == .secondCopy {
             try files.createDirectory(at: ProbeOS.otherCopy.deletingLastPathComponent(), withIntermediateDirectories: true)
             try files.copyItem(at: target, to: ProbeOS.otherCopy)
@@ -493,6 +517,7 @@ extension InputMethodHandoff.Request {
             return observed.events == ["verify", "quit", "verify", "open-" + product.oldBuild]
         case .plannedQuit:
             return !observed.fetched && !observed.applying && !observed.whileStaged && observed.events.isEmpty
+        case .cliPin: return false // handled before the coordinator
         case .cliWrongBuild:
             return observed.fetched && !observed.whileStaged && observed.events.isEmpty
         case .stopped, .startedWhileStaged, .cli, .cliLateService, .secondCopy, .unlinkedCopy, .cliVendorStage:
@@ -509,7 +534,7 @@ extension InputMethodHandoff.Request {
 }
 
 extension InputMethodHandoff {
-    public static func checkQianwenBuild(_ result: UpdateResult, sameVersion: UpdateResult) throws -> Bool {
+    public static func checkQianwenBuild(_ result: UpdateResult, sameVersion: UpdateResult, refused: [UpdateResult]) throws -> Bool {
         let team = "8T9NQJXDU3"
         var info = ["CFBundleIdentifier": "com.qianwen.inputmethod.desktopime", "CFBundleExecutable": "QianwenIME",
                     "CFBundleShortVersionString": "1.2.26", "CFBundleVersion": "1.2.26.41",
@@ -521,6 +546,12 @@ extension InputMethodHandoff {
         guard !matchesInstalledCopy(result.app, info: info, team: team) else { return false }
         try checkPayload(info, for: result)
         try checkPayload(info, for: sameVersion)
+        for offer in refused {
+            do { try checkPayload(info, for: offer); return false }
+            catch VendorInstaller.InstallError.packageVersionMismatch(let expected, let downloaded) {
+                guard expected == downloaded else { return false }
+            }
+        }
         for (key, value) in ["CFBundleVersion": "1.3.10.77", "CFBundleShortVersionString": "1.2.26",
                              "CFBundleExecutable": "QianwenIMEUpdater", "QianwenSubVersion": "debug",
                              "QianwenUpdateChannel": "beta", "CFBundleIdentifier": "com.qianwen.inputmethod.desktopime.installer"] {

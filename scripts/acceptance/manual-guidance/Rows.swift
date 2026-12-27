@@ -936,15 +936,25 @@ func checkRows(_ language: Language, store: Bool) {
                     try require(try await InputMethodHandoff.Request.checkRouteFixture(
                         qianwen.offer(offered: "1.3.10.77"), .cliWrongBuild), "CLI accepted a different signed build")
                 }
+                await check("qianwen-cli-pin") {
+                    try require(try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), .cliPin),
+                                "Missing or wrong CLI signature pin reached replacement")
+                }
                 await check("qianwen-build-and-signer") {
-                    try require(try InputMethodHandoff.checkQianwenBuild(qianwen.offer(), sameVersion: qianwen.offer(build: "1.3.10.75")),
-                                "Unexpected Qianwen signature, release or build")
+                    let refused = ["1.3.10.76", "1.3.10.100", "1.2.3", "1.2..4", "1.2.3.4a"].map { qianwen.offer(build: $0) }
+                    try require(try InputMethodHandoff.checkQianwenBuild(
+                        qianwen.offer(), sameVersion: qianwen.offer(build: "1.3.10.75"), refused: refused),
+                        "Unexpected Qianwen signature, release or build")
                 }
                 await check("qianwen-nested-dmg") {
                     for scenario in [InputMethodHandoff.ProbeCase.stopped, .cli, .startedWhileStaged, .settings, .writer] {
                         try require(try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), scenario),
                                     "Unexpected Qianwen exchange for \(scenario)")
                     }
+                }
+                await check("qianwen-cli-repair") {
+                    try await restore(.qianwenRepair)
+                    try await restore(.qianwenAbsent)
                 }
                 await check("qianwen-restore") {
                     try await restore(.qianwen)

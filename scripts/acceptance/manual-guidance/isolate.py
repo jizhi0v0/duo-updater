@@ -421,6 +421,7 @@ replace(model, "    func ignoreAndHide(_ result: UpdateResult) {", """
 restore = install / "InputMethodRestore.swift"
 replace(restore, "SignatureVerifier.infoPlist(of: staged)", "ProbeOS.info(of: staged)")
 replace(restore, "SignatureVerifier.infoPlist(of: target)", "ProbeOS.info(of: target)")
+replace(restore, "SignatureVerifier.teamIdentifier(at: target)", "ProbeOS.team(at: target)")
 replace(restore, "SignatureVerifier.teamIdentifier(at: staged)", "ProbeOS.team(at: staged)")
 replace(restore, "installed.path.path == target.path", "ProbeOS.physical(installed.path).path == target.path")
 replace(install / "InPlaceSwap.swift", "private static func sweepInterruptedSwaps(in directory:",

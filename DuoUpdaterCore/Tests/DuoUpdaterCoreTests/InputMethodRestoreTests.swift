@@ -142,6 +142,55 @@ import Testing
         }
     }
 
+    @Test(arguments: ["redirect", "fileLink", "directoryPlist", "supportFile", "sanitized", "case"])
+    func strictGenerationMustBeRestorable(defect: String) async throws {
+        try await withQianwenBackup { f, key, previous in
+            let app = InstalledApp(name: f.method.rawValue, bundleID: f.id, shortVersion: "1.2.26",
+                                   buildVersion: "1.2.26.41", path: f.app, isMASApp: false, sparkleFeedURL: nil)
+            let fm = FileManager.default
+            let pending = InputMethodDataBackup.snapshotDirectory(forKey: key, in: BackupStore.pendingBackupsRoot)
+            let manifest = pending.appendingPathComponent("userdata.json")
+            try #require(await InstallCoordinator.backUp(app, route: .vendor) == .saved)
+            let original = try Data(contentsOf: manifest)
+            let prefs = f.pref.deletingLastPathComponent()
+            let parked = f.home.appendingPathComponent("parked")
+            let source: URL
+            switch defect {
+            case "redirect": source = prefs
+            case "supportFile": source = f.support
+            default: source = f.pref
+            }
+            try fm.moveItem(at: source, to: parked)
+            var extras: [URL] = []
+            switch defect {
+            case "redirect", "fileLink": try fm.createSymbolicLink(at: source, withDestinationURL: parked)
+            case "directoryPlist": try fm.createDirectory(at: source, withIntermediateDirectories: false)
+            case "supportFile": try Data("file".utf8).write(to: source)
+            default:
+                // Distinct even on case-insensitive volumes. The stored
+                // names differ only by case after sanitization.
+                let stems = defect == "case" ? ["QA+one", "qa one"] : ["qa+one", "qa one"]
+                for stem in stems {
+                    let url = prefs.appendingPathComponent(f.id + "." + stem + ".plist")
+                    try Data(stem.utf8).write(to: url)
+                    extras.append(url)
+                }
+            }
+            #expect(await InstallCoordinator.backUp(app, route: .vendor) == .failed)
+            #expect(try Data(contentsOf: manifest) == original)
+            #expect(try Data(contentsOf: previous) == Data("saved".utf8))
+            for item in extras.isEmpty ? [source] : extras { try fm.removeItem(at: item) }
+            try fm.moveItem(at: parked, to: source)
+            try f.write("retry")
+            try #require(await InstallCoordinator.backUp(app, route: .vendor) == .saved)
+            let restored = try await InputMethodDataBackup.prepareRestore(
+                from: pending, in: f.scratch, method: f.method, bundleID: f.id)
+            #expect(restored.items.count == 2)
+            #expect(try Data(contentsOf: pending.appendingPathComponent("Preferences-" + f.pref.lastPathComponent))
+                == Data("retry".utf8))
+        }
+    }
+
     @Test func aListedPreferenceWithAMissingLinkTargetIsNotAbsent() async throws {
         try await withSnapshot(.qianwen) { f in
             let prefs = f.pref.deletingLastPathComponent()

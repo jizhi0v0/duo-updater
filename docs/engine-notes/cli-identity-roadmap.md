@@ -12,7 +12,7 @@ M1 至 M4 覆盖离线识别、实例历史和用户关联。M5 使用同一套�
 | M2 | Linux schema 4，分离实体与入口，报告覆盖范围 | 已验收，未发布 | [#2747](https://github.com/jizhi0v0/duo-updater/pull/2747) · [协议测试](../../LinuxCLI/tests/observations.py) · [Mac 解码](../../DuoUpdaterCore/Tests/DuoUpdaterCoreTests/LinuxObservationTests.swift) · [实机记录](#m2-双架构验收) |
 | M3 | Mac 保存历史、计算差异、双次确认缺失 | 已验收，未发布 | [#2755](https://github.com/jizhi0v0/duo-updater/pull/2755) · [历史测试](../../DuoUpdaterCore/Tests/DuoUpdaterCoreTests/CLIHistoryTests.swift) · [实机记录](#m3-历史与迁移验收) |
 | M4 | 未知文件的主动关联与撤销 | 已验收，未发布 | [#2762](https://github.com/jizhi0v0/duo-updater/pull/2762) · [关联测试](../../DuoUpdaterCore/Tests/DuoUpdaterCoreTests/CLIAssociationTests.swift) · [协议测试](../../LinuxCLI/tests/observations.py) · [实机记录](#m4-文件关联验收) |
-| M5 | 可选下载完整签名指纹库 | 已验收，未发布 | [#2767](https://github.com/jizhi0v0/duo-updater/pull/2767) · [验签与回退](../../DuoUpdaterCore/Tests/DuoUpdaterCoreTests/CLICatalogTests.swift) · [分发测试](../../DuoUpdaterCore/Tests/DuoUpdaterCoreTests/CLICatalogDeliveryTests.swift) · [本机识别](../../DuoUpdaterCore/Tests/DuoUpdaterCoreTests/MacCatalogTests.swift) · [实机记录](#m5-签名库离线验收) |
+| M5 | 可选下载完整签名指纹库 | 已验收，未发布 | [#2770](https://github.com/jizhi0v0/duo-updater/pull/2770) · [验签与回退](../../DuoUpdaterCore/Tests/DuoUpdaterCoreTests/CLICatalogTests.swift) · [分发测试](../../DuoUpdaterCore/Tests/DuoUpdaterCoreTests/CLICatalogDeliveryTests.swift) · [本机识别](../../DuoUpdaterCore/Tests/DuoUpdaterCoreTests/MacCatalogTests.swift) · [实机记录](#m5-签名库离线验收) |
 
 每个阶段的实现 PR 应同步更新上表，链接对应 PR、测试和脱敏的实机验收结论。代码已合并但验收未完成时标为“待验收”。通过文末对应阶段的验收条件后才标为“已验收”，发布版本另记。变更身份、隐私或迁移规则时说明对旧数据和旧客户端的影响。
 
@@ -110,6 +110,10 @@ OpenSSL 独立核验了演练目录和两次使用临时密钥生成的签名。
 
 在隔离测试中，历史临时文件写完并同步到磁盘后才切换目录。过期结果没有覆盖历史，本轮显示检查未完成。另一次先损坏最新目录，再用原签名修复。即使最新签名收据相同，基于回退目录的待写入结果仍被拒绝，重新扫描后可以保存。
 
+首次装入指纹库与历史写入共用同一个目录锁。普通离线读取不创建目录。首次保存本机扫描结果时，可以建立仅当前用户可访问的空目录用于加锁。隔离测试中，旧版可在历史即将写入时装入冲突目录，导致报告隐去版本，历史仍确认旧版本。修复后，先装入目录会阻止过期结果写入。先提交历史时，安装方要等写入结束，下次扫描按新目录显示冲突。
+
+另用两个签名进程在禁网环境中检查首次写入。一个进程在历史提交的加锁区间写入测试标记，另一个安装签名目录。历史先写、目录先装、历史写入中断各测 8 组，另测 24 组同时启动。48 组均未发现过期写入，中断后安装也能完成。
+
 用签名的 Mac 测试程序复查真实 fx 的 315 个硬链接，所有入口共享一个实例和同一个冲突判定。换成 315 份独立副本，前 314 份查出冲突，最后一份超出 2 GiB 读取预算，标为无法核验。所有副本都没有运行，也没有获得升级权限。目录扩至 4,097 项或其中一份文件不可读时，均未误报缺失。复查后逐一比对，315 份内容均与原件一致。
 
 另用签名的 Mac 测试程序加载 r5，调用实际的目录转换和结果解码代码，通过回环 SSH 连接两个隔离环境。0.8.0 的 AArch64 原生探针和模拟的 x86_64 探针各通过 7 轮 schema 4 检查，覆盖改名、链接、复制、替换、部分可读、内容改变、缺失和目录变化。每次扫描前后的目标文件相同，响应不含文件名、路径、查询盐和可执行文件摘要。
@@ -120,13 +124,13 @@ OpenSSL 独立核验了演练目录和两次使用临时密钥生成的签名。
 
 #### 扫描成本
 
-在同一台 Apple Silicon Mac 上交错运行三种签名优化构建，共 24 轮，六种运行顺序各占四轮。每种场景预热一次后扫描 11 次，表中耗时取 24 轮中位数的中位数。内存列取各轮进程峰值常驻内存的中位数。
+在同一台 Apple Silicon Mac 上交错运行三种签名优化构建，共 24 轮，六种运行顺序各占四轮。每种场景预热一次后扫描 11 次，表中耗时取 24 轮中位数的中位数。内存列取各轮进程峰值常驻内存的中位数。测试期间 Mac 还有其他负载，结果适合比较同一轮中的三种配置。
 
 | 扫描配置 | 250 个脚本，比 fx 大 1 字节 | 250 个脚本，与 fx 同大小 | 同大小脚本再加一份改名的 fx | 峰值常驻内存 |
 |---|---|---|---|---|
-| M4 | 8.64 ms | 8.25 ms | 20.73 ms | 28.69 MiB |
-| M5 默认 | 8.48 ms | 8.55 ms | 20.65 ms | 29.12 MiB |
-| M5 加载演练库 | 11.87 ms | 15.29 ms | 30.31 ms | 32.39 MiB |
+| M4 | 8.93 ms | 8.90 ms | 21.26 ms | 33.23 MiB |
+| M5 默认 | 8.95 ms | 8.89 ms | 21.39 ms | 33.44 MiB |
+| M5 加载演练库 | 11.99 ms | 15.71 ms | 30.78 ms | 34.45 MiB |
 
 默认状态下，两版对 250 个未知脚本都只读 1,000 字节的文件头。加载演练库后，对同大小脚本增加了共 2,000 字节的架构检查。大小不符时仍读 1,000 字节。只有已识别的 fx 触发整文件哈希。每份目录复用一套发布物字段校验规则，2,490 组输入与此前逐条生成规则时的判定一致。
 

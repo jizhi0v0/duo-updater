@@ -457,6 +457,9 @@ extension InputMethodHandoff {
     public static func checkQianwenBackup() async throws -> Bool {
         let fm = FileManager.default
         let product = ProbeOS.Product.qianwen
+        let prior = ProbeOS.product
+        ProbeOS.state.withLock { $0.product = product }
+        defer { ProbeOS.state.withLock { $0.product = prior } }
         guard geteuid() != 0, let zip = Bundle.main.url(forResource: product.oldZip, withExtension: "zip")
         else { throw ProbeOS.Failure() }
         let home = DuoStateDirectory.base.appendingPathComponent(UUID().uuidString)
@@ -499,7 +502,10 @@ extension InputMethodHandoff {
             }
         }
         func capture(_ dir: URL) throws -> [Data] {
-            try ["backup.json", "UserData/userdata.json", storedWords, storedPref].map {
+            let copy = dir.appendingPathComponent(app.path.lastPathComponent)
+            guard let hash = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: copy)
+            else { throw ProbeOS.Failure() }
+            return try [Data(hash.utf8)] + ["backup.json", "UserData/userdata.json", storedWords, storedPref].map {
                 try Data(contentsOf: dir.appendingPathComponent($0))
             }
         }
@@ -507,6 +513,7 @@ extension InputMethodHandoff {
             let outcome = await InstallCoordinator.backUp(app, route: .vendor)
             let settled = await InstallCoordinator.settlePendingBackup(for: app, lock: lock)
             return outcome == expected && settled == settlement
+                && backupPermitsInstall(outcome, for: app) == (expected == .saved)
         }
         func interruptedRetry(_ expected: BackupStore.PendingSettlement) async throws -> Bool {
             let target = VersionSide(marketing: "1.3.10", build: "1.3.10.76")
@@ -562,6 +569,19 @@ extension InputMethodHandoff {
                   try capture(pending) == waiting else { return false }
             return true
         }
+        // The designated requirement and scanner facts still match. Only
+        // resource verification distinguishes this copy from the healthy one.
+        let resource = app.path.appendingPathComponent("Contents/Resources/BackupCheck.txt")
+        let original = try Data(contentsOf: resource)
+        try Data("damaged".utf8).write(to: resource, options: .atomic)
+        guard try Data(contentsOf: resource) == Data("damaged".utf8),
+              try BackupStore.verifyRestoreAuthenticity(staged: app.path, over: app.path) != nil,
+              matchesInstalledCopy(app, info: ProbeOS.info(of: app.path), team: try ProbeOS.team(at: app.path)),
+              (try? SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: app.path)) == nil,
+              try await preserved(), try Data(contentsOf: words) == Data("next".utf8),
+              try Data(contentsOf: pref) == Data("next".utf8) else { return false }
+        try original.write(to: resource, options: .atomic)
+        guard try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: app.path) != nil else { return false }
         let parked = home.appendingPathComponent("Parked")
         let containers = home.appendingPathComponent("Library/Containers")
         try fm.createDirectory(at: containers.appendingPathComponent(id), withIntermediateDirectories: true)

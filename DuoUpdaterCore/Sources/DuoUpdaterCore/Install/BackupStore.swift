@@ -972,7 +972,13 @@ public enum BackupStore {
         }
 
         if requireCompleteUserData {
-            guard await InputMethodDataBackup.stageCompleteSnapshot(
+            let restorable = await offCooperativePool(qos: .userInitiated) {
+                guard InputMethodHandoff.Method(bundleID: bundleID) == .qianwen else { return true }
+                let installed = InstalledApp(name: name, bundleID: bundleID, shortVersion: version,
+                                             buildVersion: buildVersion, path: appPath, isMASApp: false, sparkleFeedURL: nil)
+                return InputMethodHandoff.restorableBackup(at: staged, for: installed)
+            }
+            guard restorable, await InputMethodDataBackup.stageCompleteSnapshot(
                 bundleName: appPath.deletingPathExtension().lastPathComponent,
                 bundleID: bundleID, key: key, in: staging)
             else {

@@ -89,7 +89,8 @@ import Testing
     private func withQianwenBackup(_ body: (Fixture, String, URL) async throws -> Void) async throws {
         try await withSnapshot(.qianwen) { f in
             let info = try PropertyListSerialization.data(fromPropertyList: [
-                "CFBundleIdentifier": f.id, "CFBundleShortVersionString": "1.2.26", "CFBundleVersion": "1.2.26.41"
+                "CFBundleIdentifier": f.id, "CFBundleShortVersionString": "1.2.26", "CFBundleVersion": "1.2.26.41",
+                "CFBundleExecutable": f.method.rawValue, "QianwenSubVersion": "release", "QianwenUpdateChannel": "stable"
             ], format: .xml, options: 0)
             try info.write(to: f.app.appendingPathComponent("Contents/Info.plist"))
             try await BackupStore.$rootOverride.withValue(f.root) {
@@ -106,6 +107,38 @@ import Testing
         }
     }
 
+    // Unsigned fixtures can exercise the data layer independently of the
+    // signed end-to-end publication checks in manual-guidance.
+    private func seedPendingProfile(_ f: Fixture, key: String) async throws {
+        try await BackupStore.savePending(appPath: f.app, key: key, version: "1.2.26",
+                                          buildVersion: "1.2.26.41", bundleID: f.id)
+        let generation = BackupStore.pendingBackupsRoot.appendingPathComponent(key)
+        try #require(await InputMethodDataBackup.stageCompleteSnapshot(
+            bundleName: f.method.rawValue, bundleID: f.id, key: key, in: generation))
+    }
+
+    @Test func anUnsignedQianwenCopyCannotReplaceEitherBackupGeneration() async throws {
+        try await withQianwenBackup { f, key, previous in
+            let app = InstalledApp(name: f.method.rawValue, bundleID: f.id, shortVersion: "1.2.26",
+                                   buildVersion: "1.2.26.41", path: f.app, isMASApp: false, sparkleFeedURL: nil)
+            let lock = ProcessInstallLock(url: f.home.appendingPathComponent("install.lock"))
+            try await seedPendingProfile(f, key: key)
+            let root = BackupStore.pendingBackupsRoot
+            let pending = root.appendingPathComponent(key)
+            let meta = pending.appendingPathComponent("backup.json")
+            let original = try Data(contentsOf: meta)
+            try f.write("next")
+            let outcome = await InstallCoordinator.backUp(app, route: .vendor)
+            #expect(outcome == .failed)
+            #expect(!InputMethodHandoff.backupPermitsInstall(outcome, for: app))
+            #expect(await InstallCoordinator.settlePendingBackup(for: app, lock: lock) == .kept)
+            #expect(try Data(contentsOf: meta) == original)
+            #expect(try Data(contentsOf: previous) == Data("saved".utf8))
+            let contents = try FileManager.default.contentsOfDirectory(atPath: root.path)
+            #expect(!contents.contains { $0.hasPrefix(BackupStore.stagingPrefix(key: key)) })
+        }
+    }
+
     @Test(.enabled(if: geteuid() != 0), arguments: ["Preferences", "Application Support", "Containers"])
     func inaccessibleDiscoveryCannotReplacePendingQianwenData(folder: String) async throws {
         try await withQianwenBackup { f, key, previous in
@@ -118,7 +151,7 @@ import Testing
             let fm = FileManager.default
             let container = f.home.appendingPathComponent("Library/Containers/" + f.id)
             try fm.createDirectory(at: container, withIntermediateDirectories: true)
-            #expect(await InstallCoordinator.backUp(app, route: .vendor) == .saved)
+            try await seedPendingProfile(f, key: key)
             #expect(await InstallCoordinator.settlePendingBackup(for: app, lock: lock) == .kept)
             let original = try Data(contentsOf: manifest)
             try f.write("next")
@@ -128,12 +161,14 @@ import Testing
                 try #require(try Data(contentsOf: f.pref) == Data("next".utf8))
                 #expect(throws: (any Error).self) { try fm.contentsOfDirectory(atPath: blocked.path) }
             }
+            #expect(await !InputMethodDataBackup.stageCompleteSnapshot(
+                bundleName: f.method.rawValue, bundleID: f.id, key: key, in: f.scratch))
             #expect(await InstallCoordinator.backUp(app, route: .vendor) == .failed)
             #expect(await InstallCoordinator.settlePendingBackup(for: app, lock: lock) == .kept)
             #expect(try Data(contentsOf: manifest) == original)
             #expect(try Data(contentsOf: previous) == Data("saved".utf8))
             try #require(chmod(blocked.path, 0o700) == 0)
-            #expect(await InstallCoordinator.backUp(app, route: .vendor) == .saved)
+            try await seedPendingProfile(f, key: key)
             #expect(await InstallCoordinator.settlePendingBackup(for: app, lock: lock) == .kept)
             let pref = pending.appendingPathComponent("Preferences-" + f.pref.lastPathComponent)
             #expect(try Data(contentsOf: pref) == Data("next".utf8))
@@ -150,7 +185,7 @@ import Testing
             let fm = FileManager.default
             let pending = InputMethodDataBackup.snapshotDirectory(forKey: key, in: BackupStore.pendingBackupsRoot)
             let manifest = pending.appendingPathComponent("userdata.json")
-            try #require(await InstallCoordinator.backUp(app, route: .vendor) == .saved)
+            try await seedPendingProfile(f, key: key)
             let original = try Data(contentsOf: manifest)
             let prefs = f.pref.deletingLastPathComponent()
             let parked = f.home.appendingPathComponent("parked")
@@ -176,13 +211,15 @@ import Testing
                     extras.append(url)
                 }
             }
+            #expect(await !InputMethodDataBackup.stageCompleteSnapshot(
+                bundleName: f.method.rawValue, bundleID: f.id, key: key, in: f.scratch))
             #expect(await InstallCoordinator.backUp(app, route: .vendor) == .failed)
             #expect(try Data(contentsOf: manifest) == original)
             #expect(try Data(contentsOf: previous) == Data("saved".utf8))
             for item in extras.isEmpty ? [source] : extras { try fm.removeItem(at: item) }
             try fm.moveItem(at: parked, to: source)
             try f.write("retry")
-            try #require(await InstallCoordinator.backUp(app, route: .vendor) == .saved)
+            try await seedPendingProfile(f, key: key)
             let restored = try await InputMethodDataBackup.prepareRestore(
                 from: pending, in: f.scratch, method: f.method, bundleID: f.id)
             #expect(restored.items.count == 2)
@@ -235,12 +272,14 @@ import Testing
             let blocked = directory ? f.words.deletingLastPathComponent() : f.words
             try #require(chmod(blocked.path, 0) == 0)
             defer { _ = chmod(blocked.path, 0o700) }
+            #expect(await !InputMethodDataBackup.stageCompleteSnapshot(
+                bundleName: f.method.rawValue, bundleID: f.id, key: key, in: f.scratch))
             #expect(await InstallCoordinator.backUp(app, route: .vendor) == .failed)
             #expect(await InstallCoordinator.settlePendingBackup(for: app, lock: lock) == .none)
             #expect(!FileManager.default.fileExists(atPath: pending.deletingLastPathComponent().path))
             #expect(try Data(contentsOf: previous) == Data("saved".utf8))
             try #require(chmod(blocked.path, 0o700) == 0)
-            #expect(await InstallCoordinator.backUp(app, route: .vendor) == .saved)
+            try await seedPendingProfile(f, key: key)
             #expect(await InstallCoordinator.settlePendingBackup(for: app, lock: lock) == .kept)
             let words = pending.appendingPathComponent("Application_Support-QianwenIME/Qime/quick_phrases.json")
             #expect(try Data(contentsOf: words) == Data("current".utf8))

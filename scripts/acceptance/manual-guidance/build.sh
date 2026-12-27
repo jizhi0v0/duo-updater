@@ -46,6 +46,10 @@ fixture() {
     if [[ "$bundleID" = com.dbx.app ]]; then signingID=com.duoupdater.acceptance.dbx-fixture; fi
     mkdir -p "$folder/Contents/MacOS"
     cp "$root/inert" "$folder/Contents/MacOS/$executable"
+    if [[ "$1" = QianwenOld ]]; then
+        mkdir -p "$folder/Contents/Resources"
+        printf 'sealed' > "$folder/Contents/Resources/BackupCheck.txt"
+    fi
     cat > "$folder/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

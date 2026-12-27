@@ -128,6 +128,19 @@ public enum InputMethodHandoff {
         }
     }
 
+    // Read the actual copy that would be published. The restore requirement
+    // checks the signer, but only strict verification checks sealed resources.
+    static func restorableBackup(at staged: URL, for app: InstalledApp) -> Bool {
+        do {
+            try BackupStore.verifyRestoreAuthenticity(staged: staged, over: app.path)
+            guard try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: staged) != nil else { return false }
+            return matchesInstalledCopy(app, info: SignatureVerifier.infoPlist(of: staged),
+                                        team: try SignatureVerifier.teamIdentifier(at: staged))
+        } catch {
+            return false
+        }
+    }
+
     public static func refusal(
         for result: UpdateResult, processes: [NestedAppGuard.RunningProcess], beforeExchange: Bool
     ) -> (any LocalizedError)? {

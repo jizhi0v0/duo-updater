@@ -292,6 +292,9 @@ for path in ["result.app.path", "app.path"]:
             f"verifyCodeSignatureCapturingCdhash(appAt: ProbeOS.signatureRead({path}))")
 replace(policy, "SignatureVerifier.infoPlist(of: app.path)", "ProbeOS.info(of: app.path)")
 replace(policy, "SignatureVerifier.infoPlist(of: root)", "ProbeOS.info(of: root)")
+# Project only the inert backup's identity. Check its real signature and sealed resources.
+replace(policy, "SignatureVerifier.infoPlist(of: staged)", "ProbeOS.info(of: staged)")
+replace(policy, "SignatureVerifier.teamIdentifier(at: staged)", "ProbeOS.team(at: staged)")
 # Map only the designated fixture installation. Alternate restore targets
 # must still reach the production system-path comparison unchanged.
 replace(policy, "return path.path == location && NestedAppGuard.resolvedPath(location) == location",

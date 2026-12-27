@@ -140,6 +140,7 @@ public enum AppRecipeIndex {
         com_cu4uc_mounty.set,
         com_culturedcode_ThingsMac.set,
         com_DanPristupov_Fork.set,
+        com_dbx_app.set,
         com_deeflect_typeset.set,
         com_deeix_winc.set,
         com_deepseek_dsh.set,

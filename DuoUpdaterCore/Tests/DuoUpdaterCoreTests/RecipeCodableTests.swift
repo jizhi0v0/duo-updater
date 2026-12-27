@@ -169,6 +169,7 @@ struct RecipeCodableTests {
                     (.privilegedHelperAbsent(label: "com.example.helper"),
                      #"{"kind":"privilegedHelperAbsent","label":"com.example.helper"}"#),
                     (.woxDataOutsideBundle, #"{"kind":"woxDataOutsideBundle"}"#),
+                    (.dbxDataOutsideBundle, #"{"kind":"dbxDataOutsideBundle"}"#),
                     (.manualOnly, #"{"kind":"manualOnly"}"#),
                     (.vendorBundleExecutable(path: "Contents/bin/git"),
                      #"{"kind":"vendorBundleExecutable","path":"Contents\/bin\/git"}"#),

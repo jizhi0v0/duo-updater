@@ -832,6 +832,12 @@ func checkRows(_ language: Language, store: Bool) {
             }
         } else {
             if language == .en {
+                await check("dbx-rollback-protection") {
+                    try require(try await BackupStore.checkDBXRollback(), "DBX rollback protection")
+                }
+                await check("dbx-same-plist-relaunch") {
+                    try AppListModel(prefs: Preferences(defaults: defaults)).checkDBXRestart()
+                }
                 await check("changelog-queued-cancellation") { try await model.checkChangelogCancellation() }
                 await check("changelog-started-load") { try await model.checkStartedChangelog() }
                 await check("changelog-cli-deadline") {

@@ -286,6 +286,7 @@ let remotingName = mozillaINI.remotingName
 // Same production helper and bundle ids as `AppScanner`.
 let hyperFramesBuild = bundleID.map(AppScanner.hyperFramesBundleIDs.contains) == true
     ? AppScanner.hyperFramesBuildNumber(info) : nil
+let dbxBuild = DBXBuild.version(in: appPath, bundleID: bundleID, plistVersion: shortVersion)
 let xmindBuild = AppScanner.xmindArchiveBuild(bundleID: bundleID, bundleBuild: buildVersion)
 
 // WeChat DevTools keeps its real version and channel in its own `package.json`;
@@ -392,7 +393,7 @@ let app = InstalledApp(
     bundleID: bundleID,
     shortVersion: shortVersion,
     buildVersion: buildVersion,
-    vendorBuildVersion: feishuVersion ?? mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild,
+    vendorBuildVersion: feishuVersion ?? mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild ?? dbxBuild,
     vendorBuildDate: blender?.builtAt,
     path: appPath,
     isMASApp: false,
@@ -513,7 +514,7 @@ let chainApp = InstalledApp(
     bundleID: bundleID,
     shortVersion: shortVersion,
     buildVersion: buildVersion,
-    vendorBuildVersion: feishuVersion ?? mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild,
+    vendorBuildVersion: feishuVersion ?? mozillaINI.buildID ?? blender?.trackCommit ?? hyperFramesBuild ?? xmindBuild ?? dbxBuild,
     vendorBuildDate: blender?.builtAt,
     path: appPath,
     isMASApp: false,

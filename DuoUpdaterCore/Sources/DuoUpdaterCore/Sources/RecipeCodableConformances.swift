@@ -993,7 +993,7 @@ extension OneClickGate: Codable {
 extension OneClickGate.Requirement: Codable {
     enum CodingKind: String, CaseIterable {
         case installedVersion, installedAt, migratedMajor, asarEntry, executableContains, executableLacks
-        case privilegedHelperAbsent, woxDataOutsideBundle, vendorBundleExecutable, bundleResource, manualOnly
+        case privilegedHelperAbsent, woxDataOutsideBundle, dbxDataOutsideBundle, vendorBundleExecutable, bundleResource, manualOnly
     }
 
     public init(from decoder: Decoder) throws {
@@ -1006,7 +1006,7 @@ extension OneClickGate.Requirement: Codable {
             case .asarEntry: return ["path", "pattern"]
             case .executableContains, .executableLacks: return ["marker"]
             case .privilegedHelperAbsent: return ["label"]
-            case .woxDataOutsideBundle, .manualOnly: return []
+            case .woxDataOutsideBundle, .dbxDataOutsideBundle, .manualOnly: return []
             }
         }
         switch kind {
@@ -1037,6 +1037,8 @@ extension OneClickGate.Requirement: Codable {
         case .manualOnly: self = .manualOnly
         case .woxDataOutsideBundle:
             self = .woxDataOutsideBundle
+        case .dbxDataOutsideBundle:
+            self = .dbxDataOutsideBundle
         }
     }
 
@@ -1077,6 +1079,8 @@ extension OneClickGate.Requirement: Codable {
         case .manualOnly: kind = .manualOnly
         case .woxDataOutsideBundle:
             kind = .woxDataOutsideBundle
+        case .dbxDataOutsideBundle:
+            kind = .dbxDataOutsideBundle
         }
         try c.encode(kind.rawValue, forKey: .init("kind"))
     }

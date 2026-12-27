@@ -144,6 +144,11 @@ private enum Acceptance {
                                   attributes: [.posixPermissions: 0o700])
         let result = Result { () throws -> Bool in
             try files.createDirectory(atPath: directory + "/State", withIntermediateDirectories: false)
+            if mode == "rows", language == Language.en.identifier {
+                // DBX rollback checks the resolved Application Support path before writing its fixture.
+                try files.createDirectory(atPath: directory + "/Library/Application Support",
+                                          withIntermediateDirectories: true)
+            }
             let preferences = mode == "fallback" ? "(qaa,en)" : "(\"\(language)\")"
             // Changing only SwiftUI's environment locale leaves Foundation's
             // localized strings in the language selected at launch.

@@ -52,6 +52,7 @@
     "ime-restore-recovery",
     "qianwen-install-location",
     "qianwen-stopped-only",
+    "qianwen-complete-backup",
     "qianwen-cli-backup",
     "qianwen-planned-quit",
     "qianwen-cli-rejections",

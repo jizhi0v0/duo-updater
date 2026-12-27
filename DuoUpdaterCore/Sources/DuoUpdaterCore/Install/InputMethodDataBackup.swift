@@ -127,12 +127,26 @@ public enum InputMethodDataBackup {
     /// for and why it is declared rather than guessed. Every name in play, the
     /// bundle's own included, drives BOTH rules.
     public static func locations(bundleName: String, bundleID: String?) -> [Location] {
+        discover(bundleName: bundleName, bundleID: bundleID, requireComplete: false) ?? []
+    }
+
+    /// A failed lookup is not evidence that the location is absent. Only
+    /// ENOENT proves absence. A preference already seen in the listing must
+    /// still be captured, even if it disappears before the next lookup.
+    private static func discover(bundleName: String, bundleID: String?, requireComplete: Bool) -> [Location]? {
         let fm = FileManager.default
         let library = home.appendingPathComponent("Library", isDirectory: true)
         var found: [Location] = []
 
-        func add(_ url: URL) {
-            guard fm.fileExists(atPath: url.path) else { return }
+        func absent(_ url: URL) -> Bool {
+            (try? PreparedRestore.Identity.read(url) == nil) == true
+        }
+        var complete = true
+        func add(_ url: URL, listed: Bool = false) {
+            guard fm.fileExists(atPath: url.path) else {
+                if requireComplete && (listed || !absent(url)) { complete = false }
+                return
+            }
             let name = storedName(for: url)
             guard !found.contains(where: { $0.storedName == name }) else { return }
             found.append(Location(original: url, storedName: name))
@@ -147,13 +161,23 @@ public enum InputMethodDataBackup {
         }
 
         let prefs = library.appendingPathComponent("Preferences", isDirectory: true)
-        let entries = (try? fm.contentsOfDirectory(atPath: prefs.path)) ?? []
+        let entries: [String]
+        do {
+            entries = try fm.contentsOfDirectory(atPath: prefs.path)
+        } catch {
+            if requireComplete && !absent(prefs) { return nil }
+            entries = []
+        }
         for entry in entries where entry.hasSuffix(".plist") {
             let stem = String(entry.dropLast(".plist".count))
             guard preferencesMatch(stem: stem, names: names, bundleID: bundleID) else { continue }
-            add(prefs.appendingPathComponent(entry))
+            add(prefs.appendingPathComponent(entry), listed: true)
         }
-        return found
+        return complete ? found : nil
+    }
+
+    private static func hasNoUserData(_ method: InputMethodHandoff.Method, bundleID: String) -> Bool {
+        discover(bundleName: method.rawValue, bundleID: bundleID, requireComplete: method == .qianwen)?.isEmpty == true
     }
 
     /// Whether a preferences file named `stem` belongs to this input method:
@@ -291,7 +315,8 @@ public enum InputMethodDataBackup {
     /// The parent generation is still hidden. A partial snapshot must never
     /// be eligible for promotion, even if the vendor updates the app later.
     static func stageCompleteSnapshot(bundleName: String, bundleID: String?, key: String, in generation: URL) async -> Bool {
-        let sources = locations(bundleName: bundleName, bundleID: bundleID)
+        guard let sources = discover(bundleName: bundleName, bundleID: bundleID, requireComplete: true)
+        else { return false }
         guard !sources.isEmpty else { return true }
         let staging = generation.appendingPathComponent(directoryName, isDirectory: true)
         guard (try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)) != nil
@@ -686,7 +711,7 @@ public enum InputMethodDataBackup {
             else { throw UnavailableSnapshot() }
             guard let staging = items.first?.staged.deletingLastPathComponent() else {
                 let empty = $homeOverride.withValue(userHome) {
-                    locations(bundleName: method.rawValue, bundleID: bundleID).isEmpty
+                    hasNoUserData(method, bundleID: bundleID)
                 }
                 guard empty else { throw UnavailableSnapshot() }
                 return try finish()
@@ -816,7 +841,7 @@ public enum InputMethodDataBackup {
         let invalid = UnavailableSnapshot()
         try checkJournalAvailability(method)
         guard let directory else {
-            guard locations(bundleName: method.rawValue, bundleID: bundleID).isEmpty else { throw invalid }
+            guard hasNoUserData(method, bundleID: bundleID) else { throw invalid }
             return PreparedRestore(items: [], method: method, bundleID: bundleID, userHome: home)
         }
         func type(_ url: URL) -> FileAttributeType? {

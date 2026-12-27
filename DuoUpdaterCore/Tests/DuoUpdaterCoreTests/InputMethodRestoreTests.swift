@@ -106,6 +106,76 @@ import Testing
         }
     }
 
+    @Test(.enabled(if: geteuid() != 0), arguments: ["Preferences", "Application Support", "Containers"])
+    func inaccessibleDiscoveryCannotReplacePendingQianwenData(folder: String) async throws {
+        try await withQianwenBackup { f, key, previous in
+            let app = InstalledApp(name: f.method.rawValue, bundleID: f.id, shortVersion: "1.2.26",
+                                   buildVersion: "1.2.26.41", path: f.app, isMASApp: false, sparkleFeedURL: nil)
+            let lock = ProcessInstallLock(url: f.home.appendingPathComponent("install.lock"))
+            let pending = InputMethodDataBackup.snapshotDirectory(forKey: key, in: BackupStore.pendingBackupsRoot)
+            let manifest = pending.appendingPathComponent("userdata.json")
+            let blocked = f.home.appendingPathComponent("Library/" + folder)
+            let fm = FileManager.default
+            let container = f.home.appendingPathComponent("Library/Containers/" + f.id)
+            try fm.createDirectory(at: container, withIntermediateDirectories: true)
+            #expect(await InstallCoordinator.backUp(app, route: .vendor) == .saved)
+            #expect(await InstallCoordinator.settlePendingBackup(for: app, lock: lock) == .kept)
+            let original = try Data(contentsOf: manifest)
+            try f.write("next")
+            try #require(chmod(blocked.path, folder == "Preferences" ? 0o100 : 0) == 0)
+            defer { _ = chmod(blocked.path, 0o700) }
+            if folder == "Preferences" {
+                try #require(try Data(contentsOf: f.pref) == Data("next".utf8))
+                #expect(throws: (any Error).self) { try fm.contentsOfDirectory(atPath: blocked.path) }
+            }
+            #expect(await InstallCoordinator.backUp(app, route: .vendor) == .failed)
+            #expect(await InstallCoordinator.settlePendingBackup(for: app, lock: lock) == .kept)
+            #expect(try Data(contentsOf: manifest) == original)
+            #expect(try Data(contentsOf: previous) == Data("saved".utf8))
+            try #require(chmod(blocked.path, 0o700) == 0)
+            #expect(await InstallCoordinator.backUp(app, route: .vendor) == .saved)
+            #expect(await InstallCoordinator.settlePendingBackup(for: app, lock: lock) == .kept)
+            let pref = pending.appendingPathComponent("Preferences-" + f.pref.lastPathComponent)
+            #expect(try Data(contentsOf: pref) == Data("next".utf8))
+            let words = pending.appendingPathComponent("Application_Support-QianwenIME/Qime/quick_phrases.json")
+            #expect(try Data(contentsOf: words) == Data("next".utf8))
+        }
+    }
+
+    @Test func aListedPreferenceWithAMissingLinkTargetIsNotAbsent() async throws {
+        try await withSnapshot(.qianwen) { f in
+            let prefs = f.pref.deletingLastPathComponent()
+            try FileManager.default.removeItem(at: f.pref)
+            try FileManager.default.createSymbolicLink(at: f.pref, withDestinationURL: f.home.appendingPathComponent("missing"))
+            let names = try FileManager.default.contentsOfDirectory(atPath: prefs.path)
+            try #require(names.contains(f.pref.lastPathComponent))
+            try #require(!FileManager.default.fileExists(atPath: f.pref.path))
+            #expect(await !InputMethodDataBackup.stageCompleteSnapshot(
+                bundleName: f.method.rawValue, bundleID: f.id, key: "blocked", in: f.scratch))
+        }
+    }
+
+    @Test(.enabled(if: geteuid() != 0), arguments: [InputMethodHandoff.Method.doubao, .weType])
+    func bestEffortSnapshotsStillCollectTheReadableDictionary(method: InputMethodHandoff.Method) async throws {
+        try await withSnapshot(method) { f in
+            let prefs = f.pref.deletingLastPathComponent()
+            try #require(chmod(prefs.path, 0o100) == 0)
+            defer { _ = chmod(prefs.path, 0o700) }
+            let sources = InputMethodDataBackup.locations(bundleName: method.rawValue, bundleID: f.id)
+            #expect(sources.map { $0.original.path } == [f.support.path])
+        }
+    }
+
+    @Test func genuinelyAbsentPreferencesPermitACompleteQianwenSnapshot() async throws {
+        try await withSnapshot(.qianwen) { f in
+            try FileManager.default.removeItem(at: f.pref.deletingLastPathComponent())
+            #expect(await InputMethodDataBackup.stageCompleteSnapshot(
+                bundleName: f.method.rawValue, bundleID: f.id, key: "empty", in: f.scratch))
+            let words = f.scratch.appendingPathComponent("UserData/Application_Support-QianwenIME/Qime/quick_phrases.json")
+            #expect(try Data(contentsOf: words) == Data("current".utf8))
+        }
+    }
+
     @Test(.enabled(if: geteuid() != 0), arguments: [true, false])
     func aSkippedDescendantCannotBecomeAPendingQianwenBackup(directory: Bool) async throws {
         try await withQianwenBackup { f, key, previous in
@@ -268,6 +338,29 @@ import Testing
             try FileManager.default.removeItem(at: try #require(plan.items.last).staged)
             #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) { try plan.exchange(over: f.app, check: {}, finish: {}) }
             try f.verifyCurrent()
+        }
+    }
+
+    @Test(.enabled(if: geteuid() != 0))
+    func noQianwenSnapshotRequiresProvenAbsenceAtPreparationAndExchange() async throws {
+        try await withSnapshot(.qianwen) { f in
+            try FileManager.default.removeItem(at: f.support)
+            try FileManager.default.removeItem(at: f.pref)
+            let empty = try await InputMethodDataBackup.prepareRestore(
+                from: nil, in: f.scratch, method: f.method, bundleID: f.id)
+            #expect(try empty.exchange(over: f.app, check: {}, finish: { true }))
+            let prefs = f.pref.deletingLastPathComponent()
+            try Data("late".utf8).write(to: f.pref)
+            try #require(chmod(prefs.path, 0o100) == 0)
+            defer { _ = chmod(prefs.path, 0o700) }
+            await #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) {
+                try await InputMethodDataBackup.prepareRestore(
+                    from: nil, in: f.scratch, method: f.method, bundleID: f.id)
+            }
+            #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) {
+                try empty.exchange(over: f.app, check: {}, finish: { Issue.record("Must not commit") })
+            }
+            #expect(try Data(contentsOf: f.pref) == Data("late".utf8))
         }
     }
 

@@ -915,6 +915,10 @@ func checkRows(_ language: Language, store: Bool) {
                     try qianwen.checkProcesses(AppListModel(prefs: Preferences(defaults: defaults)))
                     try await ime.checkBackup(Preferences(defaults: defaults), offer: qianwen.offer())
                 }
+                await check("qianwen-complete-backup") {
+                    try require(try await InputMethodHandoff.checkQianwenBackup(),
+                                "Incomplete Qianwen discovery, copy, pending publication or empty-profile check")
+                }
                 await check("qianwen-cli-backup") {
                     try await qianwen.checkCLI(Preferences(defaults: defaults), domain: domain)
                 }

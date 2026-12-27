@@ -278,3 +278,120 @@ extension InputMethodHandoff.Request {
         return passed && !fm.fileExists(atPath: root.path)
     }
 }
+
+extension InputMethodHandoff {
+    // Unlike the GUI and CLI outcome fixtures, take each backup through
+    // production discovery, ditto, hidden staging and pending publication.
+    public static func checkQianwenBackup() async throws -> Bool {
+        let fm = FileManager.default
+        let product = ProbeOS.Product.qianwen
+        guard geteuid() != 0, let zip = Bundle.main.url(forResource: product.oldZip, withExtension: "zip")
+        else { throw ProbeOS.Failure() }
+        let home = DuoStateDirectory.base.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: home, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: home) }
+        let target = home.appendingPathComponent("Library/Input Methods/QianwenIME.app")
+        let source = try await ArchiveExtractor.extractApp(from: zip, workDir: home)
+        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.moveItem(at: source, to: target)
+        guard try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target) != nil else { return false }
+        let app = InstalledApp(name: product.executable, bundleID: product.bundleID, shortVersion: "1.2.26",
+                               buildVersion: product.oldBuild, path: target, isMASApp: false, sparkleFeedURL: nil)
+        return try await BackupStore.$rootOverride.withValue(home.appendingPathComponent("store")) {
+            try await BackupStore.$destinationOverride.withValue(.local) {
+                try await InstallJournal.$rootOverride.withValue(home.appendingPathComponent("journal")) {
+                    try await InputMethodDataBackup.$homeOverride.withValue(home) {
+                        try await checkGenerations(app, home: home, id: product.bundleID)
+                    }
+                }
+            }
+        }
+    }
+
+    private static func checkGenerations(_ app: InstalledApp, home: URL, id: String) async throws -> Bool {
+        let fm = FileManager.default
+        let key = BackupStore.key(bundleID: id, path: app.path)
+        let lock = ProcessInstallLock(url: home.appendingPathComponent("install.lock"))
+        let pending = BackupStore.pendingBackupsRoot.appendingPathComponent(key)
+        let previous = BackupStore.root.appendingPathComponent(key)
+        let support = home.appendingPathComponent("Library/Application Support/QianwenIME")
+        let words = support.appendingPathComponent("Qime/quick_phrases.json")
+        let prefs = home.appendingPathComponent("Library/Preferences")
+        let pref = prefs.appendingPathComponent(id + ".plist")
+        let storedWords = "UserData/Application_Support-QianwenIME/Qime/quick_phrases.json"
+        let storedPref = "UserData/Preferences-" + pref.lastPathComponent
+        func write(_ value: String) throws {
+            for file in [words, pref] {
+                try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(value.utf8).write(to: file)
+            }
+        }
+        func capture(_ dir: URL) throws -> [Data] {
+            try ["backup.json", "UserData/userdata.json", storedWords, storedPref].map {
+                try Data(contentsOf: dir.appendingPathComponent($0))
+            }
+        }
+        func take(_ expected: InstallCoordinator.BackupOutcome, _ settlement: BackupStore.PendingSettlement) async -> Bool {
+            let outcome = await InstallCoordinator.backUp(app, route: .vendor)
+            let settled = await InstallCoordinator.settlePendingBackup(for: app, lock: lock)
+            return outcome == expected && settled == settlement
+        }
+        func reject(_ path: URL, mode: mode_t, empty: Bool = false) async throws -> Bool {
+            guard chmod(path.path, mode) == 0 else { throw ProbeOS.Failure() }
+            defer { _ = chmod(path.path, 0o700) }
+            if path == prefs {
+                guard try Data(contentsOf: pref) == Data("next".utf8),
+                      (try? fm.contentsOfDirectory(atPath: prefs.path)) == nil else { return false }
+            }
+            return await take(.failed, empty ? .none : .kept)
+        }
+
+        try write("next")
+        guard try await reject(prefs, mode: 0o100, empty: true), !fm.fileExists(atPath: pending.path) else { return false }
+        try write("original")
+        guard await take(.saved, .kept), await BackupStore.promotePending(forKey: key) else { return false }
+        try write("pending")
+        guard await take(.saved, .kept) else { return false }
+        let saved = try capture(previous)
+        let waiting = try capture(pending)
+        guard saved.suffix(2).allSatisfy({ $0 == Data("original".utf8) }),
+              waiting.suffix(2).allSatisfy({ $0 == Data("pending".utf8) }) else { return false }
+
+        try write("next")
+        let denied: [(URL, mode_t)] = [(prefs, 0o100), (support.deletingLastPathComponent(), 0),
+                                        (words.deletingLastPathComponent(), 0), (words, 0)]
+        for (path, mode) in denied {
+            guard try await reject(path, mode: mode),
+                  try capture(previous) == saved, try capture(pending) == waiting else { return false }
+        }
+        try fm.removeItem(at: pref)
+        try fm.createSymbolicLink(at: pref, withDestinationURL: home.appendingPathComponent("missing"))
+        guard try fm.contentsOfDirectory(atPath: prefs.path).contains(pref.lastPathComponent),
+              await take(.failed, .kept), try capture(previous) == saved, try capture(pending) == waiting else { return false }
+        try fm.removeItem(at: pref)
+        try write("next")
+        guard await take(.saved, .kept), try capture(previous) == saved,
+              try capture(pending).suffix(2).allSatisfy({ $0 == Data("next".utf8) }) else { return false }
+        try fm.removeItem(at: prefs)
+        guard await take(.saved, .kept), !fm.fileExists(atPath: pending.appendingPathComponent(storedPref).path),
+              try Data(contentsOf: pending.appendingPathComponent(storedWords)) == Data("next".utf8)
+        else { return false }
+
+        // With no recorded snapshot, a late preference alone must still
+        // prevent a bundle-only downgrade, even when listing is denied.
+        try fm.removeItem(at: support)
+        func prepare() async throws -> InputMethodDataBackup.PreparedRestore {
+            try await InputMethodDataBackup.prepareRestore(from: nil, in: home, method: .qianwen, bundleID: id)
+        }
+        let empty = try await prepare()
+        guard try empty.exchange(over: app.path, check: {}, finish: { true }) else { return false }
+        try fm.createDirectory(at: prefs, withIntermediateDirectories: false)
+        try Data("late".utf8).write(to: pref)
+        guard chmod(prefs.path, 0o100) == 0 else { throw ProbeOS.Failure() }
+        defer { _ = chmod(prefs.path, 0o700) }
+        do { _ = try await prepare(); return false } catch is InputMethodDataBackup.UnavailableSnapshot {}
+        do { try empty.exchange(over: app.path, check: {}, finish: {}); return false }
+        catch is InputMethodDataBackup.UnavailableSnapshot {}
+        return try Data(contentsOf: pref) == Data("late".utf8)
+    }
+}

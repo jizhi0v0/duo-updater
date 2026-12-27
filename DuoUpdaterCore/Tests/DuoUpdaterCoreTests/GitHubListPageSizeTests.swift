@@ -183,6 +183,9 @@ struct GitHubListPageSizeTests {
         // Starting at 1.10.6, the highest stable DMG (1.9.16) was the
         // twentieth row. Pareto reads the vendor's default 30 on this track.
         "niteo.co.Pareto/stable": 20,
+        // All 28 Git Tree releases carried the tagged universal DMG.
+        // The highest stable version was first in every historical window.
+        "com.eslamfaisal.opengittree/stable": 1,
         // CleanClip Beta: among 59 public releases, the highest beta is at
         // index 7. The older beta at index 58 does not affect the offer.
         "com.antiless.cleanclip.mac/beta": 8,

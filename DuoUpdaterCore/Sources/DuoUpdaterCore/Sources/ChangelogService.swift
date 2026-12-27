@@ -240,7 +240,7 @@ public enum ChangelogService {
                 let tags = releases.filter { !rule.taggedMacImages(in: $0).isEmpty }.map(\.tag)
                 return StructuredChangelogDecoder.decodeGitHubReleases(
                     body, channel: recipe.channel, maxEntries: recipe.maxEntries, skipSections: recipe.skipSections,
-                    tagPattern: recipe.tagPattern, rankedAssetTags: Set(tags))
+                    tagPattern: recipe.tagPattern, rankedAssetTags: Set(tags), rewritingBody: rule.releaseNotes)
             }
             return StructuredChangelogDecoder.decode(
                 body, format: format, channel: recipe.channel, maxEntries: recipe.maxEntries,

@@ -8,6 +8,23 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 
+    static func macReleases(budsy: Bool) -> String {
+        let repo = budsy ? "vedatkilic/budsy" : "git-tree-app/gittree"
+        func release(_ version: String, image: String? = nil, preview: Bool = false) -> String {
+            let name = budsy ? "Budsy-\(image ?? version).dmg" : "Git-Tree_\(image ?? version)_universal.dmg"
+            let url = "https://github.com/\(repo)/releases/download/v\(version)/\(name)"
+            let footer = budsy ? #"\n**Install / upgrade**\n- Download the DMG."# : ""
+            return #"""
+            {"tag_name":"v\#(version)","prerelease":\#(preview),"draft":false,"body":"## Changes\n- Update \#(version)\#(footer)",
+            "assets":[{"name":"\#(name)","browser_download_url":"\#(url)","digest":"sha256:\#(String(repeating: "d", count: 64))"}]}
+            """#
+        }
+        return "[" + [
+            release(budsy ? "1.6.1" : "2.2.8"), release("5.0.0", preview: true),
+            release("4.1.0", image: "4.0.0"), release(budsy ? "1.6.2" : "3.2.1"),
+        ].joined(separator: ",") + "]"
+    }
+
     override func startLoading() {
         let url = request.url!
         let body: String
@@ -139,6 +156,12 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
             body = #"{"tag_name":"notepad-v3.9.3","draft":false,"prerelease":false,"assets":[]}"#
         case "https://api.github.com/repos/Auto-Plugin/milkup/releases/latest":
             body = #"{"tag_name":"v1.0.18","draft":false,"prerelease":false,"assets":[]}"#
+        case "https://api.github.com/repos/vedatkilic/budsy/releases/latest":
+            body = #"{"tag_name":"v5.0.0","draft":false,"prerelease":true,"assets":[]}"#
+        case "https://api.github.com/repos/vedatkilic/budsy/releases?per_page=20":
+            body = Self.macReleases(budsy: true)
+        case "https://api.github.com/repos/git-tree-app/gittree/releases?per_page=40":
+            body = Self.macReleases(budsy: false)
         case "https://api.github.com/repos/deskflow/deskflow/releases/latest",
              "https://api.github.com/repos/deskflow/deskflow/releases?per_page=20":
             func release(_ tag: String, file: String, count: Int = 1, preview: Bool = false) -> String {
@@ -418,6 +441,37 @@ extension RecipeProbe {
         try check(rolling.map { VendorProbeRecipe.extractVersion(from: "rolling", pattern: $0.versionPattern) == nil } == true,
                   "rolling accepted")
         print("CASE desktop-manual-releases")
+        for (id, installed, latest, archive) in [
+            ("com.nivorbit.budsy", "1.6.1", "1.6.2", "Budsy-1.6.2.dmg"),
+            ("com.nivorbit.budsapp", "1.2.1", "1.6.2", ""),
+            ("com.nivorbit.galaxybuds", "1.4.2", "1.6.2", ""),
+            ("com.eslamfaisal.opengittree", "3.2.0", "3.2.1", "Git-Tree_3.2.1_universal.dmg")
+        ] {
+            let app = copy(id, installed)
+            let budsy = id.hasPrefix("com.nivorbit.")
+            guard let remote = try await github.latestVersion(for: app),
+                  remote.shortVersion == latest,
+                  UpdateChecker.evaluate(installed: app, remote: remote) == .updateAvailable(latest: latest)
+            else { throw Failure.mismatch("wrong stable release for \(id)") }
+            try CompositorCoreProbe.checkNotes(app, remote, body: RecipeResponse.macReleases(budsy: budsy),
+                                               versions: [latest, budsy ? "1.6.1" : "2.2.8"], item: "Update \(latest)")
+            if archive.isEmpty {
+                try check(remote.requiresManualInstaller && remote.vendorInstallerKind == nil &&
+                          remote.downloadURL?.absoluteString == "https://github.com/vedatkilic/budsy/releases",
+                          "automatic migration of unsigned Galaxy Buds copy")
+            } else {
+                let row = UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: latest))
+                guard case .install(.vendor) = Install.classify(row, settings: settings, environment: env),
+                      remote.downloadURL?.lastPathComponent == archive,
+                      remote.expectedSHA256 == String(repeating: "d", count: 64),
+                      remote.vendorInstallerKind == .dmg, remote.requiresExactPackageVersion,
+                      UpdateChecker.evaluate(installed: copy(id, latest), remote: remote) == .upToDate
+                else { throw Failure.mismatch("wrong DMG or repeated update for \(id)") }
+            }
+        }
+        print("CASE budsy-image-and-manual-migration")
+        print("CASE git-tree-stable-image-and-notes")
+
         let desk = "org.deskflow.deskflow"
         let old = copy(desk, "1.26.0.0")
         guard let image = try await github.latestVersion(for: old), image.shortVersion == "1.27.0.0",

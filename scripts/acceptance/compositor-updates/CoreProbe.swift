@@ -242,6 +242,15 @@ public enum CompositorCoreProbe {
 }
 
 extension CompositorCoreProbe {
+    public static func checkNotes(_ app: InstalledApp, _ offer: RemoteVersion,
+                                  body: String, versions: [String], item: String) throws {
+        let result = UpdateResult(app: app, remote: offer, status: UpdateChecker.evaluate(installed: app, remote: offer))
+        guard let recipe = ChangelogRecipeSelection.recipe(for: result),
+              let log = ChangelogService.parse(recipe, body: body),
+              log.entries.map(\.version) == versions, log.entries.first?.items == [item]
+        else { throw ProbeFailure(description: "release history mismatch for \(app.name)") }
+    }
+
     public static func decodedHeading(_ recipe: ChangelogRecipe, version: String) throws -> String {
         let body = recipe.bundleID == "notion.id"
             ? #"{"recordMap":{"block":{"p":{"value":{"value":{"type":"page","content":["h","b"]}}},"h":{"value":{"value":{"type":"header","properties":{"title":[["v\#(version)"]]}}}},"b":{"value":{"value":{"type":"bulleted_list","properties":{"title":[["Desktop fixes"]]}}}}}}}"#

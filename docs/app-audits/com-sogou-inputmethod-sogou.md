@@ -43,6 +43,29 @@ services, modify vendor settings, or attempt to reconstruct ownership from a
 shared folder or a preference substring. The installation and profile notes
 below describe the historical implementation.
 
+### Official installer comparison (2026-12-27)
+
+This separate clean macOS 27.2 VM trial used the official installer directly.
+It does not validate the Duo build in #2753. Two initial activation attempts
+stalled. During the second, the guest kernel reported a virtual GPU timeout.
+Virtualization stopped unexpectedly after a normal pause. Testing resumed
+from the isolated disk without granting optional permissions such as Contacts.
+The cause of the stalls was not established.
+
+With 6.25.4.12030 selected, the shortcut produced “甲” and punctuation used
+an ASCII comma. During the official upgrade one sample could not read the
+version. The next showed 6.25.5.12049 and all three old processes had exited.
+Before launch, the new app passed strict signature verification and Gatekeeper.
+After activation, the engine, task manager and service all mapped the new
+binaries. The service still matched after 312 seconds. After use, two extra
+dictionary resources appeared and strict verification failed again.
+
+The phrase file hash and punctuation preference survived the upgrade, both
+unrelated controls stayed at A, and TextEdit received “甲,”. After changing
+the phrase, punctuation and controls, TextEdit received “乙，” both before
+and after a full reboot. All three processes still mapped build 12049 and
+both unrelated controls retained B.
+
 ## 头条：自更新接口不是“latest API”，但它没有坏
 
 从运行中的 `SogouServices` 抓到的真实请求（Surge，2026-08-28）：

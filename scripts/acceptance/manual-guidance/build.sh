@@ -46,6 +46,10 @@ fixture() {
     if [[ "$bundleID" = com.dbx.app ]]; then signingID=com.duoupdater.acceptance.dbx-fixture; fi
     mkdir -p "$folder/Contents/MacOS"
     cp "$root/inert" "$folder/Contents/MacOS/$executable"
+    if [[ "$1" = QianwenOld ]]; then
+        mkdir -p "$folder/Contents/Resources"
+        printf 'sealed' > "$folder/Contents/Resources/BackupCheck.txt"
+    fi
     cat > "$folder/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -55,6 +59,8 @@ fixture() {
 <key>CFBundleVersion</key><string>$build</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CHANNEL_NAME</key><string>release</string>
+<key>QianwenUpdateChannel</key><string>stable</string>
+<key>QianwenSubVersion</key><string>release</string>
 <key>Wave Build Version Number</key><string>$wave</string>
 </dict></plist>
 PLIST
@@ -74,6 +80,16 @@ fixture WeType 3.0.4 1 "$work/WeType.zip" WeType 702
 fixture DBXBackup 0.6.84 1 "$work/DBXBackup.zip" dbx 0.6.84 com.dbx.app
 fixture DBXCurrent 0.6.85 1 "$work/DBXCurrent.zip" dbx 0.6.85 com.dbx.app
 
+# A signed installer stub containing the actual signed input method ZIP.
+stub="$root/QianwenInstaller.app/Contents/Resources"
+mkdir -p "$stub" "$root/image"
+fixture QianwenOld 1.2.26 1 "$work/QianwenOld.zip" QianwenIME 1.2.26.41
+fixture QianwenIME 1.3.10 1 "$stub/QianwenIME.zip" QianwenIME 1.3.10.76
+cp "$stub/QianwenIME.zip" "$work/QianwenNew.zip"
+fixture QianwenInstaller 1.3.10 1 "$root/Stub.zip" QianwenInstaller 1.3.10.76
+mv "$root/QianwenInstaller.app" "$root/image/"
+hdiutil create -quiet -srcfolder "$root/image" -format UDZO -volname IMEFixture "$work/QianwenInstaller.dmg"
+
 touch "$work/GalleryProduct.txt"
 cat >> "$work/project.yml" <<'YAML'
 
@@ -90,6 +106,13 @@ cat >> "$work/project.yml" <<'YAML'
       - ../scripts/acceptance/manual-guidance/InputMethod.swift
       - ../scripts/acceptance/manual-guidance/WeType.swift
       - path: Resources/Localizable.xcstrings
+        buildPhase: resources
+      - ../scripts/acceptance/manual-guidance/Qianwen.swift
+      - path: QianwenOld.zip
+        buildPhase: resources
+      - path: QianwenNew.zip
+        buildPhase: resources
+      - path: QianwenInstaller.dmg
         buildPhase: resources
       - path: DBXBackup.zip
         buildPhase: resources

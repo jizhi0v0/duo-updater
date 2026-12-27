@@ -82,7 +82,7 @@ struct InputMethodProbe {
                     "Settings did not prevent the main quit")
     }
 
-    func checkBackup(_ prefs: Preferences, offer result: UpdateResult,
+    func checkBackup(_ prefs: Preferences, offer result: UpdateResult, interruptedCanProceed: Bool,
                      expected: String = "Update stopped because the input method could not be fully backed up.") async throws {
         guard let request = InputMethodHandoff.Request(for: result, observed: [], permits: { false })
         else { throw Failure("Missing backup request") }
@@ -93,7 +93,8 @@ struct InputMethodProbe {
                     "Backup settlement outside the isolated state directory")
         let outcomes: [(InstallCoordinator.BackupOutcome, Bool)] = [
             (.saved, true), (.savedWithoutRuntimeState(omitted: 1), true),
-            (.skippedForEarlierInstall(.interrupted), true), (.savedWithoutUserData(missing: 1), false),
+            (.skippedForEarlierInstall(.interrupted), interruptedCanProceed),
+            (.savedWithoutUserData(missing: 1), false),
             (.failed, false), (.insufficientSpace, false),
         ]
         for (backup, proceed) in outcomes {

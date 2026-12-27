@@ -84,6 +84,41 @@ import Testing
         }
     }
 
+    @Test func rejectedOwnershipIsNotAnEmptyProfile() async throws {
+        try await withScratchHome { home in
+            try await withScratchBackupRoot { root in
+                let sogou = "com.sogou.inputmethod.sogou"
+                let qianwen = "com.qianwen.inputmethod.desktopime"
+                let prefs = home.appendingPathComponent("Library/Preferences")
+                try makeDirectory(prefs)
+                #expect(await !InputMethodDataBackup.stageCompleteSnapshot(
+                    bundleName: "SogouInput", bundleID: sogou, key: "blocked", in: root))
+                #expect(await InputMethodDataBackup.stageCompleteSnapshot(
+                    bundleName: "QianwenIME", bundleID: qianwen, key: "empty", in: root))
+                // The no-snapshot restore path asks discovery itself to prove
+                // absence. A rejected ID must not become an empty restore.
+                await #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) {
+                    try await InputMethodDataBackup.prepareRestore(from: nil, in: root, method: .qianwen, bundleID: sogou)
+                }
+                let empty = try await InputMethodDataBackup.prepareRestore(
+                    from: nil, in: root, method: .qianwen, bundleID: qianwen)
+                #expect(empty.items.isEmpty)
+
+                let owner = "org.example.Other"
+                let container = home.appendingPathComponent("Library/Containers/" + owner)
+                let pref = prefs.appendingPathComponent(owner + ".plist")
+                try makeDirectory(container)
+                try makeDirectory(home.appendingPathComponent("Library/Application Support/SogouInput"))
+                try Data("other".utf8).write(to: pref)
+                try Data("shared".utf8).write(to: prefs.appendingPathComponent("SogouInputSettings.plist"))
+                try makeDirectory(root.appendingPathComponent("alias"))
+                let captured = await InputMethodDataBackup.save(
+                    bundleName: "SogouInput", bundleID: owner, key: "alias")
+                #expect(Set(captured.map(\.original.path)) == [pref.path, container.path])
+            }
+        }
+    }
+
     @Test func aBundleIdentifierDoesNotClaimItsVendorsDirectory() async throws {
         try await withScratchHome { home in
             let library = home.appendingPathComponent("Library")

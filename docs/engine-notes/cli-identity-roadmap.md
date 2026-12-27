@@ -10,7 +10,7 @@
 |---|---|---|---|
 | M1 | 统一产品和证据模型，验证 macOS 改名追踪 | 已验收，未发布 | [#2733](https://github.com/jizhi0v0/duo-updater/pull/2733) · [专项测试](../../DuoUpdaterCore/Tests/DuoUpdaterCoreTests/CLIIdentityTests.swift) · [实机记录](#m1-离线验收) |
 | M2 | Linux schema 4，分离实体与入口，报告覆盖范围 | 已验收，未发布 | [#2747](https://github.com/jizhi0v0/duo-updater/pull/2747) · [协议测试](../../LinuxCLI/tests/observations.py) · [Mac 解码](../../DuoUpdaterCore/Tests/DuoUpdaterCoreTests/LinuxObservationTests.swift) · [实机记录](#m2-双架构验收) |
-| M3 | Mac 保存历史、计算差异、双次确认缺失 | 已验收，未发布 | [#2751](https://github.com/jizhi0v0/duo-updater/pull/2751) · [历史测试](../../DuoUpdaterCore/Tests/DuoUpdaterCoreTests/CLIHistoryTests.swift) · [实机记录](#m3-历史与迁移验收) |
+| M3 | Mac 保存历史、计算差异、双次确认缺失 | 已验收，未发布 | [#2755](https://github.com/jizhi0v0/duo-updater/pull/2755) · [历史测试](../../DuoUpdaterCore/Tests/DuoUpdaterCoreTests/CLIHistoryTests.swift) · [实机记录](#m3-历史与迁移验收) |
 | M4 | 未知文件的主动关联与撤销 | 待开发 | — |
 | M5 | 可选下载完整签名指纹库 | 待开发 | — |
 
@@ -47,6 +47,8 @@
 历史仅保存在 Mac 上。每个目标使用一个带版本的本地文件，目录和文件权限分别为 0700 和 0600。进程间加锁并原子替换。在四轮测试中，每轮有 8 个进程同时等待提交，只有最后发起的请求生效。为请求分配代次后中断进程，重启扫描仍能识别原实例。正常移除设备或重置历史后，迟到的响应不能恢复旧记录。模拟 SSH 主机密钥轮换时，原历史暂停使用。只有同一账户在验证新密钥后才可明确迁移。
 
 同一入口先后被新文件和已知副本覆盖。重新打开历史文件后，两次都记为同位置替换，已知副本保留自己的实例编号。软链接失效时，仍可确认的硬链接保留，失效的启动器不计入本次结果。没有可靠命中的部分扫描保留原成功时间。在独立设置域内等待历史文件锁期间撤销目录授权，首次缺失与满 72 小时的归档均被拦下。
+
+[#2751](https://github.com/jizhi0v0/duo-updater/pull/2751) 的复核发现，待复查入口累计超过单次请求上限后，下一次部分扫描会漏记新启动器。用签名 fx 和两组各 2,048 个启动器复现。修复后，新入口立即显示，先前尚未复查的入口继续保留。移除目标后，仍有悬空的启动器时没有开始缺失计时。移除最后的启动器并完整复查后才开始计时。另用六次模拟观察累计 20,517 个不同入口，五轮有正向命中的复查后清除了积压。每个请求最多携带 4,096 个入口，未复查完的记录不能据此确认缺失。
 
 编辑已保存连接的地址、端口或登录身份后，在认证成功前隐藏原历史。仅改显示名称或开关后台检查会保留原记录。已有历史或正在扫描时，软件包查询和连接测试也会在等待 SSH 前登记请求，晚返回的旧连接不能恢复先前的身份。
 

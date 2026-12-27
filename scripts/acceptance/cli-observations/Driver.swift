@@ -53,6 +53,20 @@ private struct ObservationScreen: View {
     }
 }
 
+/// Provide the OS selection at the modal boundary. Both file URLs go through
+/// the shipping form, file checks, history store and rendered rows.
+@MainActor
+enum ObservationSelection {
+    static var next: URL?
+
+    static func selectedURL(in panel: NSOpenPanel) -> URL? {
+        defer { next = nil }
+        guard panel.canChooseFiles, !panel.canChooseDirectories, !panel.resolvesAliases,
+              panel.showsHiddenFiles, !panel.allowsMultipleSelection else { return nil }
+        return next
+    }
+}
+
 @main @MainActor
 private enum ObservationAcceptance {
     private enum Failure: Error { case state(Int), rendering(Int) }
@@ -289,6 +303,7 @@ private enum ObservationAcceptance {
         try await expectUI([String(localized: "Edit Host")], press: open)
         try await expectUI(["Graff"], press: associate)
         try await expectUI([select, String(localized: "Enter one file name in ~/.local/bin on this host. The name won’t be saved.")])
+        try await fillName("/private-command/")
         try await chooseProduct()
         let error = String(localized: "Enter a file name without a folder path.")
         try await expectUI(["Codex"], press: confirm)
@@ -378,6 +393,77 @@ private enum ObservationAcceptance {
         try await expectUI([empty], press: String(localized: "Done"), untilGone: reset)
         try await expectUI([open], excluding: [reset])
         print("CASE folders-opens-local-history")
+        try await exercisePickedFile()
+    }
+
+    private static func exercisePickedFile() async throws {
+        let root = DuoStateDirectory.base
+        let folder = root.appending(path: "chosen-bin", directoryHint: .isDirectory)
+        let inside = folder.appending(path: "inside-command")
+        let outside = root.appending(path: "outside-command")
+        let bytes = Data("#!/bin/sh\ntouch \"$DUO_STATE_DIR/unexpected-execution\"\n".utf8)
+        let fm = FileManager.default
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        for url in [inside, outside] {
+            try bytes.write(to: url, options: .withoutOverwriting)
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+        }
+        // This bundle has its own defaults domain. Registration never writes the grant.
+        UserDefaults.standard.register(defaults: ["CustomScanPaths": [folder.path]])
+        try require(UserDefaults.standard.stringArray(forKey: "CustomScanPaths") == [folder.path])
+        let store = LocalIdentityStore.shared
+        let open = String(localized: "CLI History…")
+        let empty = String(localized: "No observations yet")
+        let associate = String(localized: "Associate File…")
+        let local = String(localized: "Choose an executable directly inside a scan folder.")
+        let picker = String(localized: "Choose File…")
+        let confirm = String(localized: "Associate")
+        let refused = String(localized: "Couldn’t verify this executable in the scan folder.")
+        let bound = String(localized: "User association · Version unknown")
+        let remove = String(localized: "Remove Association")
+        let done = String(localized: "Done")
+
+        try await expectUI([open], press: open)
+        try await expectUI([empty, String(localized: "This Mac")], press: associate)
+        ObservationSelection.next = outside
+        try await expectUI([local, String(localized: "Choose a product")], press: picker)
+        try await expectUI([outside.lastPathComponent])
+        try await chooseProduct()
+        try await expectUI([outside.lastPathComponent, "Codex"], press: confirm)
+        try await expectUI([refused, outside.lastPathComponent, "Codex"])
+        try require(await store.history(for: .local).items.isEmpty)
+        ObservationSelection.next = inside
+        try await expectUI([refused], press: picker)
+        try await expectUI([inside.lastPathComponent, "Codex"], excluding: [refused, outside.lastPathComponent],
+                           press: confirm, untilGone: local)
+        let names = [inside.lastPathComponent, outside.lastPathComponent]
+        try await expectUI([bound, remove, "Codex"], excluding: names)
+        let saved = await store.history(for: .local)
+        guard let item = saved.items.first else { throw Failure.state(#line) }
+        try require(saved.items.count == 1 && saved.associationCount == 1 && item.association == .codex &&
+                    item.associationID != nil && !item.associationPaused && !item.confirmed && item.version == nil)
+        let file = root.appending(path: "com.duoupdater.app/CLIIdentity/mac-\(getuid()).json")
+        let document = try String(contentsOf: file, encoding: .utf8)
+        try require(!names.contains(where: { document.contains($0) }) && !document.contains(folder.path))
+        print("CASE local-picker-scope-and-submission")
+
+        let marker = String(item.id.uuidString.prefix(8))
+        try await expectUI([marker, bound], press: String(localized: "Refresh"))
+        try await expectUI([marker, bound], press: done, untilGone: associate)
+        try await expectUI([open], press: open)
+        try await expectUI([marker, bound, "Codex"], excluding: names,
+                           press: String(localized: "Remove All Associations…"))
+        let notice = String(localized: "Remove all associations?")
+        try await expectUI([notice], press: String(localized: "Remove All Associations"), untilGone: notice)
+        try await expectUI([empty], excluding: [bound, "Codex", remove], press: done, untilGone: associate)
+        let final = await store.history(for: .local)
+        try require(final.items.isEmpty && final.associationCount == 0)
+        try require(!fm.fileExists(atPath: root.appending(path: "unexpected-execution").path))
+        for url in [inside, outside] {
+            let attributes = try fm.attributesOfItem(atPath: url.path)
+            try require(try Data(contentsOf: url) == bytes && (attributes[.posixPermissions] as? NSNumber)?.intValue == 0o700)
+        }
+        print("CASE reopen-and-remove-all-local-associations")
     }
 
     private static func exerciseEditedHost(_ model: RemoteLinuxWorkbenchModel, samples: ObservationSamples) async throws {
@@ -481,7 +567,6 @@ private enum ObservationAcceptance {
     /// Scope all events to this process. A menu can enter a nested app
     /// run loop, so resolve its item independently of the picker press.
     private static func chooseProduct() async throws {
-        try await fillName("/private-command/")
         let title = String(localized: "Choose a product")
         guard let popup = control(kAXPopUpButtonRole, title: title) else { throw Failure.rendering(#line) }
         let pick = Task.detached {

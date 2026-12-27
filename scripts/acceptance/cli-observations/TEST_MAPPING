@@ -76,6 +76,8 @@
     "reset-cancel-confirm-and-forget",
     "saved-route-requires-authentication",
     "preserve-read-only-history-on-host-removal",
-    "folders-opens-local-history"
+    "folders-opens-local-history",
+    "local-picker-scope-and-submission",
+    "reopen-and-remove-all-local-associations"
   ]
 }

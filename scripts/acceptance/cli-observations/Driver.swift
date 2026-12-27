@@ -11,6 +11,22 @@ private extension RemoteLinuxWorkbenchModel {
         await tasks[device.id]?.task.value
     }
 
+    /// Keep the withdrawn copy out of the visible list during publication.
+    /// Both hosts also have a successful, independently decoded APT result.
+    func prepareFilteredHosts(_ samples: ObservationSamples) {
+        devices = [.init(host: "first.invalid", identityPath: nil, backgroundEnabled: false),
+                   .init(host: "second.invalid", identityPath: nil, backgroundEnabled: false)]
+        for (device, inventory) in zip(devices, [samples.complete, samples.otherRelease]) {
+            var state = DeviceState()
+            state.prepare([samples.source, samples.aptSource], operations: [.list, .check], includeFingerprints: true)
+            state.sources[samples.source.id]?.receive(.list, round: 1, outcome: .success(inventory))
+            state.sources[samples.aptSource.id]?.receive(.check, round: 1, outcome: .success(samples.apt))
+            state.finish()
+            results[device.id] = state
+        }
+        hostFilter = devices[1].id
+    }
+
     func accept(_ result: Result<LinuxPackageSnapshot, any Error>, source: LinuxPackageSource, round: Int) throws {
         if devices.isEmpty {
             devices = [.init(host: "example.invalid", identityPath: nil, backgroundEnabled: false)]
@@ -223,6 +239,14 @@ private enum ObservationAcceptance {
         let warning = String(localized: "A release fingerprint was withdrawn. Refresh to check again.")
         try rendered(window, including: ["Graff"], excluding: [warning])
         try require(model.visiblePackages.count == 2)
+        let filtered = RemoteLinuxWorkbenchModel(catalogUpdates: withdrawal)
+        filtered.prepareFilteredHosts(samples)
+        let hidden = filtered.devices[0]
+        let other = filtered.devices[1]
+        guard let kept = samples.otherRelease.packages.first?.fingerprint?.sha256, kept != digest,
+              let aptBytes = samples.apt.wireOutput else { throw Failure.state(#line) }
+        try require(filtered.scopedDevices == [other] && filtered.visiblePackages.compactMap { $0.row.fingerprint?.sha256 } == [kept])
+        try require(filtered.results[hidden.id]?.sources[samples.source.id]?.snapshots[.list]?.packages.count == 2)
         let launches = LinuxTrace.sshAttempts
         try require(launches > 0)
         await withdrawal.refreshIfDue(enabled: true)?.value
@@ -230,6 +254,17 @@ private enum ObservationAcceptance {
         try require(model.visiblePackages.isEmpty && !model.isRunning(device))
         try rendered(window, including: [warning], excluding: ["Graff"])
         try require(LinuxTrace.sshAttempts == launches)
+        // Inspect storage before changing the filter can rebuild the list.
+        let cleared = filtered.results[hidden.id]?.sources[samples.source.id]
+        try require(cleared?.snapshots[.list] == nil && cleared?.errors[.list] == warning)
+        try require(filtered.results[other.id]?.sources[samples.source.id]?.snapshots[.list]?.packages.first?.fingerprint?.sha256 == kept)
+        for host in [hidden, other] {
+            let apt = filtered.results[host.id]?.sources[samples.aptSource.id]
+            try require(apt?.snapshots[.check]?.wireOutput == aptBytes && apt?.errors[.check] == nil)
+        }
+        filtered.hostFilter = nil
+        try require(filtered.visiblePackages.compactMap { $0.row.fingerprint?.sha256 } == [kept])
+        print("CASE withdrawal-preserves-unaffected-host-and-apt")
         // The SSH reply can be decoded just before publication and reach
         // the main actor only after the new catalog has taken effect.
         try model.accept(.success(samples.complete), source: samples.source, round: 2)
@@ -238,7 +273,8 @@ private enum ObservationAcceptance {
         try rendered(window, including: [warning], excluding: ["Graff"])
         print("CASE withdrawn-live-and-delayed-inventory")
         try await Task.sleep(for: .milliseconds(300))
-        try require(!model.isRunning(device) && LinuxTrace.sshAttempts == launches)
+        try require(!model.isRunning(device) && !filtered.isRunning(hidden) && !filtered.isRunning(other)
+                    && LinuxTrace.sshAttempts == launches)
         print("CASE withdrawal-makes-no-ssh-attempt")
     }
 

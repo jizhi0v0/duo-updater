@@ -7,6 +7,9 @@ public struct ObservationSamples: Sendable {
     public let source: LinuxPackageSource
     public let complete: LinuxPackageSnapshot
     public let partial: LinuxPackageSnapshot
+    public let otherRelease: LinuxPackageSnapshot
+    public let aptSource: LinuxPackageSource
+    public let apt: LinuxPackageSnapshot
     public let failure: RemoteLinuxError
 
     private enum Failure: Error { case mismatch(Int) }
@@ -83,7 +86,7 @@ public struct ObservationSamples: Sendable {
                     && prefix["scanID"] as? String == request.scanID)
         try require(request.scopeSalt != LinuxObservationRequest().scopeSalt && request.objects.isEmpty && request.entries.isEmpty)
         print("CASE private-scoped-input")
-        try await LinuxTrace.verify(manifest, index: index, catalog: catalog)
+        let apt = try await LinuxTrace.verify(manifest, index: index, catalog: catalog)
 
         let release = index.releases.values.first { $0.name == "Graff" && $0.architecture == "aarch64" }!
         let marker = "unrecognized-private-field"
@@ -180,6 +183,11 @@ public struct ObservationSamples: Sendable {
             failure = .observationFailed(reason)
         }
         print("CASE reject-untrusted-results")
-        return Self(source: source, complete: complete, partial: partial, failure: failure)
+        guard let other = index.releases.values.filter({ $0.architecture == "aarch64" && $0.name != release.name })
+            .min(by: { $0.sha256 < $1.sha256 }) else { throw Failure.mismatch(#line) }
+        var otherRow = match(8, 9, "regular")
+        otherRow["artifactID"] = other.artifactID
+        return Self(source: source, complete: complete, partial: partial, otherRelease: try parse([otherRow]),
+                    aptSource: try current.source("apt"), apt: apt, failure: failure)
     }
 }

@@ -121,6 +121,7 @@
     "renamed-signature-conflict",
     "exact-match-precedence-and-withdrawal",
     "withdrawn-live-and-delayed-inventory",
+    "withdrawal-preserves-unaffected-host-and-apt",
     "withdrawal-makes-no-ssh-attempt"
   ]
 }

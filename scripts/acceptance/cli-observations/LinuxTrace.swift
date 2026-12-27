@@ -153,8 +153,9 @@ public struct LinuxTrace: Decodable, Sendable {
                      standardOutput: data, standardError: Data())
     }
 
-    static func verify(_ manifest: LinuxCLIManifest, index: BundledFingerprintIndex, catalog: Data) async throws {
+    static func verify(_ manifest: LinuxCLIManifest, index: BundledFingerprintIndex, catalog: Data) async throws -> LinuxPackageSnapshot {
         let invalid = RemoteLinuxError.invalidResponse
+        var apt: LinuxPackageSnapshot?
         for abi in ["aarch64", "x86_64"] {
             let resource = manifest.directory.appending(path: "fixture-\(abi).json")
             let trace = try JSONDecoder().decode(Self.self, from: Data(contentsOf: resource))
@@ -198,6 +199,7 @@ public struct LinuxTrace: Decodable, Sendable {
                               $0.name == name && $0.candidateVersion == version && $0.fingerprint == nil
                           }), let bytes = result.wireOutput, String(decoding: bytes, as: UTF8.self) == trace.packageChecks[id]
                     else { throw invalid }
+                    if id == "apt" && abi == "aarch64" { apt = result }
                 }
             }
             let scans = ["capabilities", "legacy", "legacy5"] + ([1, 2, 3, 4, 5, 6, 7, 10, 11, 12] + Array(20...23) + Array(30...33)).map { "scan-\($0)" }
@@ -255,6 +257,8 @@ public struct LinuxTrace: Decodable, Sendable {
         print("CASE package-checks-without-inventory")
         print("CASE temporary-home-unchanged")
         print("CASE packaged-script-and-elf-associations")
+        guard let apt else { throw invalid }
+        return apt
     }
 
     static func verifyDownloaded(_ manifest: LinuxCLIManifest) async throws {

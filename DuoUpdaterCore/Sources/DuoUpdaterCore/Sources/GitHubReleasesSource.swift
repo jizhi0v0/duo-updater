@@ -577,6 +577,10 @@ public struct GitHubReleaseRule: Sendable {
 
     var slug: String { "\(owner)/\(repo)" }
 
+    func releaseNotes(_ body: String, version _: String) -> String {
+        com_nivorbit_budsy.bundleIDs.contains(bundleID) ? com_nivorbit_budsy.notes(body) : body
+    }
+
     /// These releases carry the version in both the tag and the image name.
     /// Discovery and the notes pane must accept the same set of images.
     var taggedMacImageNames: ((String) -> [String])? {
@@ -585,6 +589,10 @@ public struct GitHubReleaseRule: Sendable {
             { ["NipaPlay_\($0)_macOS_Universal.dmg"] }
         case com_xbyboxplayer_app.bundleID, com_xbyboxplayer_app.originalID:
             { ["boxplayer-\($0)-mac-arm64.dmg", "boxplayer-\($0)-mac-universal.dmg"] }
+        case let id where com_nivorbit_budsy.bundleIDs.contains(id):
+            { ["Budsy-\($0).dmg"] }
+        case com_eslamfaisal_opengittree.bundleID:
+            { ["Git-Tree_\($0)_universal.dmg"] }
         case org_deskflow_deskflow.bundleID:
             { ["deskflow-\($0)-macos-arm64.dmg"] }
         case me_hyliu_fluentreader.bundleID:
@@ -631,10 +639,11 @@ public extension GitHubReleaseRule {
         return variant.map { "\(base):\($0)" } ?? base
     }
 
-    // Pareto's /api/updates redirects both channels to the releases list.
-    // Its updater filters by prerelease flag before taking the highest version.
+    // A backport can win /latest even when a newer stable release exists.
     fileprivate var ranksStableList: Bool {
-        bundleID == niteo_co_Pareto.bundleID && channel == .stable
+        channel == .stable && (bundleID == niteo_co_Pareto.bundleID
+            || bundleID == com_eslamfaisal_opengittree.bundleID
+            || com_nivorbit_budsy.bundleIDs.contains(bundleID))
     }
 
     internal var startsWithReleaseList: Bool { usePrereleases || ranksStableList }
@@ -1791,7 +1800,12 @@ public struct GitHubReleasesSource: UpdateSource {
         var releases = releases
         // Drafts are never releases, even when an authenticated token can see
         // them, and no scope should be able to offer one.
-        releases = rule.ranksStableList ? Self.stableOnly(releases) : releases.filter { !$0.isDraft }
+        // The notes parser requires an explicit publication state for tagged
+        // images. Apply that rule to the ranked list and any fallback page.
+        let requireState = rule.ranksStableList && rule.taggedMacImageNames != nil
+        releases = rule.ranksStableList
+            ? Self.stableOnly(releases, requiringState: requireState)
+            : releases.filter { !$0.isDraft }
         if [org_deskflow_deskflow.bundleID, sparkle_app.bundleID,
             www_itdp_cn.bundleID, com_auto_plugin_milkup.bundleID].contains(rule.bundleID) {
             releases = Self.stableOnly(releases)
@@ -1909,6 +1923,7 @@ public struct GitHubReleasesSource: UpdateSource {
         let requiredAssetPattern: String? = switch rule.bundleID {
         case _2dust_v2rayN.bundleID: _2dust_v2rayN.diskImagePattern(for: hostArch)
         case com_aimessoft_nipaplay.originalID: com_aimessoft_nipaplay.classicImage
+        case com_nivorbit_budsy.originalID, com_nivorbit_budsy.galaxyID: com_nivorbit_budsy.macImage
         case com_xbyboxplayer_app.originalID, com_xbyboxplayer_app.bundleID: com_xbyboxplayer_app.macImage
         default: rule.installAssetPattern
         }
@@ -1941,10 +1956,10 @@ public struct GitHubReleasesSource: UpdateSource {
             // reintroducing exactly the cross-channel mixing the channel gate
             // exists to prevent. Drafts go too: they are visible on this endpoint
             // to a token with push access and are not released at all.
-            // Pareto starts from the list. A full page of previews (or releases
-            // without the Mac DMG) must not hide the published stable installer.
+            // For rules that start from the list, a full page of previews or
+            // releases without a Mac DMG must not hide the stable installer.
             if let fallback = try await fetchReleases(rule, list: !rule.ranksStableList) {
-                releases = Self.stableOnly(fallback)
+                releases = Self.stableOnly(fallback, requiringState: requireState)
             }
         }
         // The same single-object problem for a release this host may not be
@@ -1954,7 +1969,7 @@ public struct GitHubReleasesSource: UpdateSource {
            releases.allSatisfy({ !rule.admits($0, on: hostArch) }) {
             Log.source.debug("GitHub \(rule.slug, privacy: .public): latest release is not offered to this host's architecture, falling back to the releases list")
             if let list = try await fetchReleases(rule, list: true) {
-                releases = Self.stableOnly(list)
+                releases = Self.stableOnly(list, requiringState: requireState)
             }
         }
         // Sort after the Stable fallback fetch as well. A backport can appear
@@ -2098,7 +2113,8 @@ public struct GitHubReleasesSource: UpdateSource {
                 let releaseVersion = isRune || isNipaPlayNext ? version : offered
                 let structured = body.flatMap { notes -> Changelog? in
                     if let parsed = GitHubMarkdownParser.parse(
-                        body: notes, version: releaseVersion, date: release.publishedAt) {
+                        body: rule.releaseNotes(notes, version: releaseVersion),
+                        version: releaseVersion, date: release.publishedAt) {
                         return parsed
                     }
                     guard rule.slug == phpstudy_xpfme_com.slug,
@@ -2238,7 +2254,7 @@ public struct GitHubReleasesSource: UpdateSource {
         let isDraft: Bool
         /// Exact-tag discovery must distinguish an explicit `false` from a
         /// response whose schema stopped carrying the two release-state fields.
-        /// List filtering keeps its historic missing-means-stable behavior.
+        /// Most older list rules still treat missing flags as stable.
         let hasExplicitReleaseState: Bool
     }
 
@@ -2246,8 +2262,8 @@ public struct GitHubReleasesSource: UpdateSource {
     /// the call site so the filter is testable without a fetch — the bug it
     /// prevents is invisible until the day a stable release ships without its
     /// macOS asset, which is far too late to find out.
-    static func stableOnly(_ releases: [Release]) -> [Release] {
-        releases.filter { !$0.isPrerelease && !$0.isDraft }
+    static func stableOnly(_ releases: [Release], requiringState: Bool = false) -> [Release] {
+        releases.filter { !$0.isPrerelease && !$0.isDraft && (!requiringState || $0.hasExplicitReleaseState) }
     }
 
     /// The lowercase hex out of an asset's `digest`, or nil unless it is exactly

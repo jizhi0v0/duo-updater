@@ -78,6 +78,8 @@ public struct OneClickGate: Sendable {
         case privilegedHelperAbsent(label: String)
         /// Wox can place its database and other data inside the app it runs from.
         case woxDataOutsideBundle
+        /// DBX permits a custom data directory which may resolve inside the app.
+        case dbxDataOutsideBundle
     }
 
     public init(bundleID: String, requirement: Requirement, reason: String, offering: String? = nil) {
@@ -143,7 +145,36 @@ public struct OneClickGate: Sendable {
             return Self.privilegedHelperIsAbsent(label: label)
         case .woxDataOutsideBundle:
             return WoxChannel.canReplaceBundle(app.path)
+        case .dbxDataOutsideBundle:
+            return DBXChannel.canReplaceBundle(app.path)
         }
+    }
+
+    static func dataIsOutsideBundle(_ bundle: URL, directory: URL, database: String) -> Bool {
+        var info = stat()
+        let bundlePaths = [bundle.standardizedFileURL.path, bundle.resolvingSymlinksInPath().path]
+        let locations = [directory, directory.appendingPathComponent(database)]
+        let resolvedLocations = locations.map { $0.resolvingSymlinksInPath() }
+        let dataPaths = locations.map { $0.standardizedFileURL.path } + resolvedLocations.map(\.path)
+        guard !bundlePaths.contains(where: { path in
+            dataPaths.contains { $0 == path || $0.hasPrefix(path + "/") }
+        }) else { return false }
+
+        // APFS firmlinks can expose the same directory via two paths even
+        // after symlink resolution. Compare filesystem identities as well.
+        var bundleInfo = stat()
+        guard stat(bundle.path, &bundleInfo) == 0 else { return false }
+        for var ancestor in resolvedLocations {
+            while ancestor.path != "/" {
+                if stat(ancestor.path, &info) == 0 {
+                    if info.st_dev == bundleInfo.st_dev, info.st_ino == bundleInfo.st_ino { return false }
+                } else if errno != ENOENT, errno != ENOTDIR {
+                    return false
+                }
+                ancestor.deleteLastPathComponent()
+            }
+        }
+        return true
     }
 
     fileprivate static func hasExecutable(_ path: String, in bundle: URL) -> Bool {
@@ -368,6 +399,15 @@ public enum OneClickGateRegistry {
         let identity = offerIdentity(remote)
         for gate in candidates where gate.applies(toOffer: identity) {
             switch gate.requirement {
+            case .dbxDataOutsideBundle:
+                if !gate.admits(app, offering: remote) {
+                    return Withheld(appName: app.name, reason: gate.reason)
+                }
+                // A channel switch during download invalidates this vendor offer.
+                if let remote, remote.sourceName == VendorProbeSource.sourceName,
+                   DBXChannel.resolve(installedVersion: app.shortVersion) != remote.releaseChannel {
+                    return Withheld(appName: app.name, reason: "DBX update channel changed. Check for updates again")
+                }
             case .installedAt, .privilegedHelperAbsent, .woxDataOutsideBundle, .vendorBundleExecutable, .bundleResource:
                 if !gate.admits(app, offering: remote) {
                     return Withheld(appName: app.name, reason: gate.reason)
@@ -431,7 +471,7 @@ public enum OneClickGateRegistry {
             case .executableContains(let marker): return PackageMarker(marker: marker, present: true)
             case .executableLacks(let marker): return PackageMarker(marker: marker, present: false)
             case .installedVersion, .installedAt, .migratedMajor, .asarEntry,
-                 .privilegedHelperAbsent, .woxDataOutsideBundle, .vendorBundleExecutable,
+                 .privilegedHelperAbsent, .woxDataOutsideBundle, .dbxDataOutsideBundle, .vendorBundleExecutable,
                  .bundleResource: return nil
             }
         }

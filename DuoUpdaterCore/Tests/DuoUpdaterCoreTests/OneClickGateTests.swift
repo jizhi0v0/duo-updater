@@ -160,7 +160,7 @@ struct OneClickGateTests {
                 "com.mucommander.muCommander", "com.bitwarden.desktop", "net.xmind.vana.app", "studio.fireball.OneSwitch",
                 "com.strokemouse.app", "com.bytedance.inputmethod.doubaoime", "com.tencent.inputmethod.wetype",
                 "com.qianwen.inputmethod.desktopime",
-                "com.panic.Transmit", "com.jinghaoshe.qspace.pro", "com.github.wox", "com.alibaba.DingTalkMac",
+                "com.panic.Transmit", "com.jinghaoshe.qspace.pro", "com.github.wox", "com.dbx.app", "com.alibaba.DingTalkMac",
                 "com.aimessoft.nipaplay", "com.xbyboxplayer.app", "com.syntevo.smartgit", "org.godotengine.godot", "party.mihomo.app"])
     }
 

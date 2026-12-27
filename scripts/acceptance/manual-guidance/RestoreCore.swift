@@ -388,6 +388,69 @@ extension InputMethodHandoff.Request {
     }
 }
 
+extension BackupStore {
+    public static func checkDBXRollback() async throws -> Bool {
+        let files = FileManager.default
+        let id = "com.dbx.app"
+        let root = DuoStateDirectory.base.appending(path: "DBXRollback")
+        let target = root.appending(path: "DBX.app")
+        let key = BackupStore.key(bundleID: id, path: target)
+        let support = URL.applicationSupportDirectory
+        guard getenv("DBX_DATA_DIR") == nil, support.resolvingSymlinksInPath().path ==
+            DuoStateDirectory.base.deletingLastPathComponent().appending(path: "Library/Application Support")
+                .resolvingSymlinksInPath().path else { throw ProbeOS.Failure() }
+        let data = support.appending(path: id + "/dbx.db")
+        try files.createDirectory(at: data.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let marker = Data("preserve".utf8)
+        try marker.write(to: data, options: .withoutOverwriting)
+
+        func digest() throws -> String {
+            guard let hash = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
+            else { throw ProbeOS.Failure() }
+            return hash
+        }
+        func install(_ resource: String) async throws -> String {
+            guard let archive = Bundle.main.url(forResource: resource, withExtension: "zip")
+            else { throw ProbeOS.Failure() }
+            let work = root.appending(path: resource)
+            try files.createDirectory(at: work, withIntermediateDirectories: true)
+            let payload = try await ArchiveExtractor.extractApp(from: archive, workDir: work)
+            try files.moveItem(at: payload, to: target)
+            return try digest()
+        }
+        return try await BackupStore.$rootOverride.withValue(root.appending(path: "store")) {
+            let before = try await install("DBXBackup")
+            let saved = try await BackupStore.save(appPath: target, key: key, version: "0.6.84",
+                                                   buildVersion: "0.6.84", bundleID: id)
+            try files.moveItem(at: target, to: root.appending(path: "Original.app"))
+            let current = try await install("DBXCurrent")
+            guard before != current,
+                  try verifyRestoreIdentity(staged: saved.bundlePath, over: target) == id,
+                  try verifyRestoreAuthenticity(staged: saved.bundlePath, over: target) != nil
+            else { return false }
+            return try await InPlaceSwap.$elevatedShellOverride.withValue({ _ in throw ProbeOS.Failure() }) {
+                guard chmod(target.path, 0o555) == 0 else { return false }
+                defer { chmod(target.path, 0o755) }
+                guard InPlaceSwap.needsElevatedReplace(target: target) else { return false }
+                do {
+                    // A privileged replacement would invoke this callback just
+                    // before authorization. DBX must refuse before that point.
+                    try await InPlaceSwap.$preExchangeCheck.withValue({ throw ProbeOS.Failure() }) {
+                        _ = try await BackupStore.restore(forKey: key, over: target)
+                    }
+                    return false
+                } catch is OneClickGateRegistry.Withheld {}
+                guard try digest() == current, try Data(contentsOf: data) == marker,
+                      BackupStore.backup(forKey: key) != nil,
+                      chmod(target.path, 0o755) == 0,
+                      try await BackupStore.restore(forKey: key, over: target) == "0.6.84",
+                      try digest() == before, try Data(contentsOf: data) == marker else { return false }
+                return true
+            }
+        }
+    }
+}
+
 extension InputMethodHandoff {
     // Unlike the GUI and CLI outcome fixtures, take each backup through
     // production discovery, ditto, hidden staging and pending publication.

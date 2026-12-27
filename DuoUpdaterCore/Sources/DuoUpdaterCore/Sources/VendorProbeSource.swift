@@ -749,9 +749,11 @@ public struct VendorProbeSource: UpdateSource {
         case .success(let fetched):
             body = fetched
         }
-        if recipe.bundleID == app_uniclipboard_desktop.bundleID {
-            guard let remote = app_uniclipboard_desktop.offer(body.text, channel: recipe.channel,
-                                                              allowInstall: allowInstall) else {
+        // These manifests bind several fields from the same artifact to the offer.
+        if recipe.bundleID == app_uniclipboard_desktop.bundleID || recipe.bundleID == com_dbx_app.bundleID {
+            let offer = recipe.bundleID == com_dbx_app.bundleID
+                ? com_dbx_app.offer : app_uniclipboard_desktop.offer
+            guard let remote = offer(body.text, recipe.channel, allowInstall) else {
                 return fail(.versionPatternNoMatch(sampleBytes: body.text.utf8.count), status: body.status)
             }
             var warnings: [ProbeWarning] = []

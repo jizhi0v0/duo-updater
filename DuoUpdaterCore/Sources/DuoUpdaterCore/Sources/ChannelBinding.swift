@@ -228,6 +228,7 @@ public enum ChannelBinding {
         MaestroChannel.bundleID.lowercased(),
         dev_recordly_app.bundleID,
         com_github_wox.bundleID,
+        com_dbx_app.bundleID,
         _2dust_v2rayN.bundleID.lowercased(),
         niteo_co_Pareto.bundleID.lowercased(),
         ClaudeDesktopChannel.bundleID,
@@ -365,6 +366,8 @@ public enum ChannelBinding {
         // A scan or app launch/quit picks up the change without watching those caches.
         // v2rayN writes guiNDB.db alongside guiNConfig.json. Pick up channel
         // changes on scans and launch/quit without watching database writes.
+        // DBX keeps the channel in its main database. Recheck it on scan,
+        // launch and quit without watching unrelated edits to that database.
         // Nagram Desktop's flags live beside active chat data. Its next scan
         // or launch/quit picks up a change and the installer rescans on click.
         //
@@ -489,7 +492,7 @@ public enum ChannelBinding {
            id == net_tunnelblick_tunnelblick.bundleID || id == com_jinghaoshe_qspace_pro.bundleID
                 || id == com_omnigroup_OmniDiskSweeper.bundleID.lowercased()
                 || id == com_oray_pgy_visitorent.bundleID
-                || id == com_github_wox.bundleID || id == dev_recordly_app.bundleID
+                || id == com_github_wox.bundleID || id == dev_recordly_app.bundleID || id == com_dbx_app.bundleID
                 || id == js_design.bundleID
                 || id == com_depthpicture_PixPin.bundleID.lowercased()
                 || id == EasydictChannel.bundleID.lowercased()
@@ -721,6 +724,10 @@ public enum ChannelBinding {
             return { _, strings in RecordlyChannel.resolveCurrent(installedVersion: strings["CFBundleShortVersionString"]) }
         case _2dust_v2rayN.bundleID.lowercased():
             return { _, _ in _2dust_v2rayN.resolveChannel() }
+        case com_dbx_app.bundleID:
+            return { _, strings in
+                ResolvedChannel(channel: DBXChannel.resolve(installedVersion: strings["CFBundleShortVersionString"]))
+            }
         case com_github_wox.bundleID:
             return { _, strings in WoxChannel.resolveCurrent(bundleURL: bundleURL, installedVersion: strings["CFBundleShortVersionString"]) }
         case niteo_co_Pareto.bundleID.lowercased():
@@ -951,6 +958,7 @@ public enum ChannelBinding {
         MaestroChannel.bundleID.lowercased(),
         dev_recordly_app.bundleID,
         com_github_wox.bundleID,
+        com_dbx_app.bundleID,
         _2dust_v2rayN.bundleID.lowercased(),
         niteo_co_Pareto.bundleID.lowercased(),
         ClaudeDesktopChannel.bundleID,

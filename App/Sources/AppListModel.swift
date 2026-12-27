@@ -298,7 +298,7 @@ final class AppListModel {
     /// process launched with — i.e. updated (by us, the app's own updater, or
     /// brew) but not yet relaunched, so still executing old code.
     private(set) var needsRestart: Set<String> = []
-    /// Version of each surviving Feishu or PixPin process across in-place swaps.
+    /// Product version of each surviving process whose bundle build can stay fixed.
     /// The LaunchServices build can stay fixed even through an update and rollback.
     @ObservationIgnored private var sameBuildRunningVersions: [String: [pid_t: String]] = [:]
     /// Running apps whose bundle was replaced during Update All, before the batch's
@@ -6853,19 +6853,8 @@ final class AppListModel {
                 wasRunningBeforeInstall: wasRunningBeforeInstall,
                 preInstallPIDs: preInstallPIDs,
                 isAlive: { survivingPreInstallPIDs.contains($0) })
-            if updated.app.buildVersion == result.app.buildVersion,
-               let from = Self.versionWhenBuildIsFixed(result.app),
-               let to = Self.versionWhenBuildIsFixed(updated.app),
-               from != to, !survivingPreInstallPIDs.isEmpty {
-                let previous = sameBuildRunningVersions[updated.id, default: [:]]
-                let tracked = Dictionary(uniqueKeysWithValues:
-                    survivingPreInstallPIDs.map { ($0, previous[$0] ?? from) })
-                sameBuildRunningVersions[updated.id] = tracked
-                if !deferBookkeeping, !updated.hasUpdate,
-                   tracked.values.contains(where: { $0 != to }) {
-                    needsRestart.insert(updated.id)
-                }
-            }
+            trackSameBuildRestart(from: result.app, updated: updated,
+                                  survivingPIDs: survivingPreInstallPIDs, deferBookkeeping: deferBookkeeping)
             let disposition = PostInstallDisposition.resolve(
                 defersBookkeeping: deferBookkeeping,
                 preInstallProcessStillRunning: preInstallProcessStillRunning,
@@ -7195,12 +7184,40 @@ final class AppListModel {
         }
     }
 
+    private func trackSameBuildRestart(
+        from installed: InstalledApp, updated: UpdateResult, survivingPIDs: [pid_t], deferBookkeeping: Bool
+    ) {
+        guard updated.app.buildVersion == installed.buildVersion,
+              let from = Self.versionWhenBuildIsFixed(installed),
+              let to = Self.versionWhenBuildIsFixed(updated.app),
+              from != to, !survivingPIDs.isEmpty else { return }
+        let previous = sameBuildRunningVersions[updated.id, default: [:]]
+        let tracked = Dictionary(uniqueKeysWithValues: survivingPIDs.map { ($0, previous[$0] ?? from) })
+        sameBuildRunningVersions[updated.id] = tracked
+        if !deferBookkeeping, !updated.hasUpdate, tracked.values.contains(where: { $0 != to }) {
+            needsRestart.insert(updated.id)
+        }
+    }
+
     private static func versionWhenBuildIsFixed(_ app: InstalledApp) -> String? {
         switch app.bundleID {
-        case FeishuBuild.bundleID: return app.vendorBuildVersion
+        case FeishuBuild.bundleID, DBXBuild.bundleID: return app.vendorBuildVersion
         case "com.depthpicture.PixPin": return app.shortVersion
         default: return nil
         }
+    }
+
+    // Keep PID evidence across a transient failure to read the product version.
+    // Relaunching or quitting still clears it, even on an unreadable scan.
+    private func sameBuildRestartState(
+        _ result: UpdateResult, runningPIDs: Set<pid_t>
+    ) -> (survivors: [pid_t: String], needsRestart: Bool) {
+        let live = (sameBuildRunningVersions[result.id] ?? [:]).filter { runningPIDs.contains($0.key) }
+        guard !live.isEmpty, !result.hasUpdate else { return (live, false) }
+        guard let version = Self.versionWhenBuildIsFixed(result.app) else {
+            return (live, needsRestart.contains(result.id))
+        }
+        return (live, live.values.contains { $0 != version })
     }
 
     private func computeRestartInfo() async {
@@ -7228,16 +7245,11 @@ final class AppListModel {
             // can currently produce (it skips hidden entries and requires
             // `pathExtension == "app"`, so those components never reach here today).
             let runKey = UpdatePolicy.runtimeBundlePath(result.app.path)
-            if let productVersion = Self.versionWhenBuildIsFixed(result.app),
-               let tracked = sameBuildRunningVersions[result.id] {
+            if sameBuildRunningVersions[result.id] != nil {
                 let runningPIDs = Set(AppRestarter.runningInstances(of: result.app).map(\.processIdentifier))
-                let survivors = tracked.filter { runningPIDs.contains($0.key) }
-                if !survivors.isEmpty {
-                    liveSameBuildVersions[result.id] = survivors
-                    if !result.hasUpdate, survivors.values.contains(where: { $0 != productVersion }) {
-                        ids.insert(result.id)
-                    }
-                }
+                let state = sameBuildRestartState(result, runningPIDs: runningPIDs)
+                if !state.survivors.isEmpty { liveSameBuildVersions[result.id] = state.survivors }
+                if state.needsRestart { ids.insert(result.id) }
             }
             // Remember the marketing version this on-disk build carries, so that
             // AFTER a future self-update — when only the build survives in the running

@@ -47,29 +47,7 @@ enum WoxChannel {
         var info = stat()
         guard lstat(portable.path, &info) == -1, errno == ENOENT,
               let directory = configuredDataDirectory(home: home) else { return false }
-        let bundlePaths = [bundle.standardizedFileURL.path, bundle.resolvingSymlinksInPath().path]
-        let locations = [directory, directory.appendingPathComponent("wox.db")]
-        let resolvedLocations = locations.map { $0.resolvingSymlinksInPath() }
-        let dataPaths = locations.map { $0.standardizedFileURL.path } + resolvedLocations.map(\.path)
-        guard !bundlePaths.contains(where: { path in
-            dataPaths.contains { $0 == path || $0.hasPrefix(path + "/") }
-        }) else { return false }
-
-        // APFS firmlinks can expose the same directory via two paths even
-        // after symlink resolution. Compare filesystem identities as well.
-        var bundleInfo = stat()
-        guard stat(bundle.path, &bundleInfo) == 0 else { return false }
-        for var ancestor in resolvedLocations {
-            while ancestor.path != "/" {
-                if stat(ancestor.path, &info) == 0 {
-                    if info.st_dev == bundleInfo.st_dev, info.st_ino == bundleInfo.st_ino { return false }
-                } else if errno != ENOENT, errno != ENOTDIR {
-                    return false
-                }
-                ancestor.deleteLastPathComponent()
-            }
-        }
-        return true
+        return OneClickGate.dataIsOutsideBundle(bundle, directory: directory, database: "wox.db")
     }
 
     static func channel(in database: URL) -> ReleaseChannel {

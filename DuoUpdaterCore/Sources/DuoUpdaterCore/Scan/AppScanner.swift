@@ -852,6 +852,7 @@ public struct AppScanner: Sendable {
         let hyperFramesBuild = bundleID.map(Self.hyperFramesBundleIDs.contains) == true
             ? Self.hyperFramesBuildNumber(plist) : nil
         let xmindBuild = Self.xmindArchiveBuild(bundleID: bundleID, bundleBuild: buildVersion)
+        let dbxBuild = DBXBuild.version(in: bundleURL, bundleID: bundleID, plistVersion: shortVersion)
         let codeBuddyBuild = bundleID == com_tencent_codebuddycn.bundleID
             ? CodeBuddyBuild.version(in: bundleURL) : nil
 
@@ -1013,7 +1014,7 @@ public struct AppScanner: Sendable {
             shortVersion: displayShortVersion,
             buildVersion: effectiveBuildVersion,
             vendorBuildVersion: feishuVersion ?? mozillaINI.buildID ?? blender?.trackCommit
-                ?? hyperFramesBuild ?? xmindBuild ?? codeBuddyBuild,
+                ?? hyperFramesBuild ?? xmindBuild ?? codeBuddyBuild ?? dbxBuild,
             vendorBuildDate: blender?.builtAt,
             path: bundleURL,
             isMASApp: isMAS,

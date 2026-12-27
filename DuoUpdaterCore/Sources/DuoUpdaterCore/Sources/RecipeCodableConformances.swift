@@ -152,7 +152,7 @@ extension VendorProbeRecipe.Mode: Codable {
             case .installedVersionJSONURL: return ["queryParameter"]
             case .versionedDirectory, .linkedReleasePage: return ["linkPattern"]
             case .zipEntryPlist: return ["entry", "key"]
-            case .redirectArchiveInfoPlist: return ["entry"]
+            case .redirectArchiveInfoPlist: return ["entry", "marketingFromBuildPattern"]
             }
         }
         switch kind {
@@ -179,7 +179,8 @@ extension VendorProbeRecipe.Mode: Codable {
                 key: try c.decode(String.self, forKey: .init("key")))
         case .redirectArchiveInfoPlist:
             self = .redirectArchiveInfoPlist(
-                entry: try c.decode(String.self, forKey: .init("entry")))
+                entry: try c.decode(String.self, forKey: .init("entry")),
+                marketingFromBuildPattern: try c.decodeIfPresent(String.self, forKey: .init("marketingFromBuildPattern")))
         }
     }
 
@@ -218,9 +219,10 @@ extension VendorProbeRecipe.Mode: Codable {
             try c.encode(CodingKind.zipEntryPlist.rawValue, forKey: .init("kind"))
             try c.encode(entry, forKey: .init("entry"))
             try c.encode(key, forKey: .init("key"))
-        case .redirectArchiveInfoPlist(let entry):
+        case .redirectArchiveInfoPlist(let entry, let pattern):
             try c.encode(CodingKind.redirectArchiveInfoPlist.rawValue, forKey: .init("kind"))
             try c.encode(entry, forKey: .init("entry"))
+            try c.encodeIfPresent(pattern, forKey: .init("marketingFromBuildPattern"))
         }
     }
 }

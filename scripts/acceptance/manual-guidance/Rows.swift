@@ -989,6 +989,7 @@ func checkRows(_ language: Language, store: Bool) {
                     .oneSwitch("1.35.2", offer: "2.0", .migrate),
                 ], language: language, model: model)
             }
+            await check("app-filters-\(language.rawValue)") { try await checkAppFilters(language) }
             await check("ignore-and-hide-\(language.rawValue)") { try await checkIgnoreAndHide(language) }
             for surface in NestedSurface.allCases {
                 await check("nested-retry-\(surface.rawValue)-\(language.rawValue)") {
@@ -1501,5 +1502,211 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
                     && reloaded.deservesCheck(unrelated.app)
                     && reloaded.ignoredKeys == [prefs.legacyKey(for: a.app), "unmatched"],
                     "Consecutive renames lost a bundle ignore or left stale path entries")
+    }
+}
+
+// Evaluate the same controls again when the observable inventory changes.
+private struct FilterControls: View {
+    let model: AppListModel
+    let workbench: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if workbench { WorkbenchWindowView(model: model).filterControls }
+            else { MenuContentView(model: model).filterControls }
+        }
+    }
+}
+
+@MainActor
+private func checkAppFilters(_ language: Language) async throws {
+    let domain = "com.duoupdater.acceptance.filters." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No filter defaults") }
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let prefs = Preferences(defaults: defaults)
+    let model = AppListModel(prefs: prefs)
+    let menu = MenuContentView(model: model)
+    let bench = WorkbenchWindowView(model: model)
+    func row(_ name: String, _ status: UpdateStatus, _ runtime: AppRuntime?, _ source: String? = nil) -> UpdateResult {
+        let app = InstalledApp(name: name, bundleID: "example." + name.lowercased(), shortVersion: "1",
+                               buildVersion: "1", path: DuoStateDirectory.base.appendingPathComponent(name + ".app"),
+                               isMASApp: false, sparkleFeedURL: nil, runtime: runtime)
+        let remote = source.map { RemoteVersion(shortVersion: "2", version: nil, downloadURL: nil, sourceName: $0) }
+        return UpdateResult(app: app, remote: remote, status: status)
+    }
+    let failed = row("Alpha", .error("Offline"), .electron)
+    let current = row("Beta", .upToDate, .electron, "Sparkle")
+    let offer = row("Gamma", .updateAvailable(latest: "2"), .qt, "Sparkle")
+    let unknown = row("Delta", .unknown, nil)
+    let managed = row("Epsilon", .appStoreManaged, .qt)
+    let rows = [failed, current, offer, unknown, managed]
+    model.supplyIgnoreRows(rows)
+    func expect(_ matches: [UpdateResult], _ reason: String) throws {
+        let ids = Set(matches.map(\.id))
+        try require(Set(menu.filterIDs) == ids && Set(bench.filterIDs) == ids, reason)
+    }
+
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 420),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.center()
+    defer { window.close() }
+    func host(_ view: some View) {
+        window.contentView = NSHostingView(rootView: view)
+        window.makeKeyAndOrderFront(nil)
+    }
+    func button(_ title: String) async throws -> ButtonInfo {
+        var match: ButtonInfo?
+        try await waitFor("Missing filter action " + title) {
+            match = ButtonInfo.current().buttons.first { $0.help == title || $0.label.hasPrefix(title) }
+            return match != nil
+        }
+        guard let match else { throw Failure("Missing filter button") }
+        return match
+    }
+    let filter = language == .en ? "Filter apps" : "筛选应用"
+    let error = language == .en ? "Check failed" : "检查失败"
+    let clear = language == .en ? "Clear" : "清除"
+    let done = language == .en ? "Done" : "完成"
+    func openPanel() async throws {
+        try await button(filter).press()
+        _ = try await button(done)
+        try await Task.sleep(for: .milliseconds(250))
+    }
+    func closePanel() async throws {
+        try await button(done).press()
+        try await waitFor("Done left the panel open") {
+            !ButtonInfo.current().buttons.contains { $0.label == done }
+        }
+        try await Task.sleep(for: .milliseconds(200))
+    }
+    func checkCounts(_ expected: Int) async throws {
+        let footer = language == .en ? "\(expected) of \(expected) apps" : "\(expected) / \(expected) 个 App"
+        try await waitFor("Wrong displayed count: " + footer) {
+            let screen = ButtonInfo.current()
+            return screen.labels.contains(footer) && screen.buttons.contains {
+                $0.help == error && $0.label.contains(String(expected))
+            }
+        }
+    }
+    let appsHeight = NSHostingView(rootView: VStack { menu.filterControls }).fittingSize.height
+    let toolsHeight = NSHostingView(rootView: VStack { menu.toolControls }).fittingSize.height
+    try require(appsHeight == toolsHeight && appsHeight > 28, "Tools moved the search controls")
+
+    host(FilterControls(model: model, workbench: true))
+    try await button(error).press()
+    try await waitFor("Shortcut did not select errors") { model.appFilters == [.status(.failed)] }
+    try expect([failed], "Unknown app leaked into failed checks")
+    try await button(clear).press()
+    try await waitFor("Failed chip did not clear") { model.appFilters.isEmpty }
+
+    model.appSearchText = "Beta"
+    model.appFilters = [.runtime(.qt)]
+    try expect([], "Search did not intersect type")
+    host(menu.failureBanner)
+    try await button(String(localized: "Show these apps in the list")).press()
+    try await waitFor("Failure banner retained stale criteria") {
+        model.appSearchText.isEmpty && model.appFilters == [.status(.failed)]
+    }
+    try expect([failed], "Banner opened the wrong rows")
+    // With no Electron yet, Qt occupies the first app-type slot. Keep
+    // that exact target through a refresh that both inserts and removes.
+    model.appFilters = []
+    model.supplyIgnoreRows([offer, unknown, managed])
+    host(FilterControls(model: model, workbench: false))
+    try await openPanel()
+    let qt = try await button("Qt")
+    func position(_ button: ButtonInfo) throws -> CGPoint {
+        var value: CFTypeRef?
+        var point = CGPoint.zero
+        guard AXUIElementCopyAttributeValue(button.element, kAXPositionAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXValueGetTypeID(),
+              AXValueGetValue(value as! AXValue, .cgPoint, &point) else { throw Failure("Missing filter position") }
+        return point
+    }
+    let original = try position(qt)
+    model.supplyIgnoreRows([managed, current, failed, offer])
+    try await waitFor("Panel kept stale counts") {
+        ButtonInfo.current().buttons.contains { $0.help == error && $0.label.contains("1") }
+    }
+    try require(try position(qt) == original && !ButtonInfo.current().buttons.contains { $0.help == "Electron" },
+                "Refresh moved the original choice")
+    try qt.press()
+    try await waitFor("Lost original Qt target") { model.appFilters == [.runtime(.qt)] }
+    try expect([managed, offer], "Qt selected the wrong rows")
+    try await closePanel()
+    try await openPanel()
+    _ = try await button("Electron")
+    try await button("Qt").press()
+    try await waitFor("Reopened panel missed first click") { model.appFilters.isEmpty }
+    try await closePanel()
+    model.supplyIgnoreRows(rows)
+    model.appFilters = [.status(.failed)]
+    host(FilterControls(model: model, workbench: true))
+    try await openPanel()
+    try await button(language == .en ? "Update available" : "可更新").press()
+    try await waitFor("Lost status choice") { model.appFilters.contains(.status(.available)) }
+    try expect([failed, offer], "Same-group union failed")
+    try await button("Sparkle").press()
+    try await waitFor("Source did not apply") { model.appFilters.contains(.source(.sparkle)) }
+    try expect([offer], "Source did not narrow both lists")
+    try await button("Electron").press()
+    try await waitFor("Runtime did not apply") { model.appFilters.contains(.runtime(.electron)) }
+    try expect([], "Zero-match combination retained rows")
+    try await button(language == .en ? "Reset" : "重置").press()
+    try await waitFor("Group reset changed other filters") {
+        model.appFilters == [.source(.sparkle), .runtime(.electron)]
+    }
+    try expect([current], "Reset did not restore current row")
+    try await button(clear).press()
+    try await waitFor("Panel clear left filters") { model.appFilters.isEmpty }
+    try await closePanel()
+    let strip = NSHostingView(rootView: AppFilterStrip(model: model, candidates: rows, offerShortcut: false).frame(width: 280))
+    window.contentView = strip
+    let height = strip.fittingSize.height
+    model.appFilters = [.runtime(.electron)]
+    try await button("Electron").press()
+    try await waitFor("Chip did not remove its filter") { model.appFilters.isEmpty }
+    model.appFilters = Set(AppFacet.groups.flatMap { $0 })
+    _ = try await button(clear)
+    try require(height == 28 && strip.fittingSize.height == height, "Filter strip moved the list")
+    try await button(clear).press()
+    try await waitFor("Overflow clear left filters") { model.appFilters.isEmpty }
+
+    model.appFilters = [.status(.managed)]
+    try expect([managed], "Managed status")
+    model.appFilters = [.runtime(nil)]
+    try expect([unknown], "Unknown runtime")
+    guard let version = offer.remote?.versionSide else { throw Failure("Missing version") }
+    prefs.skipVersion(version, offer.app)
+    model.appFilters = [.status(.skipped)]
+    try expect([offer], "Skipped version")
+    model.appFilters = [.status(.available)]
+    try expect([], "Skipped offer counted as available")
+    model.appSearchText = "example.beta"
+    model.requestedWorkbenchAppID = failed.id
+    bench.openRequestedApp()
+    try require(model.appFilters.isEmpty && model.appSearchText.isEmpty && bench.filterIDs.contains(failed.id),
+                "App request remained filtered out")
+    prefs.setIgnored(true, failed.app)
+    model.appFilters = [.status(.failed)]
+    try expect([], "Ordinary ignore leaked into filter-only results")
+    try require(model.failedCheckResults.isEmpty, "Ignored failure remained a retry target")
+    model.appSearchText = "example.alpha"
+    try expect([failed], "Ordinary ignore lost bundle search")
+    let other = row("Alpine", .error("Offline"), .qt)
+    model.appSearchText = "example.al"
+    model.supplyIgnoreRows(rows + [other])
+    for workbench in [false, true] {
+        prefs.setIgnored(false, failed.app)
+        prefs.setIgnored(true, failed.app)
+        host(FilterControls(model: model, workbench: workbench))
+        try await openPanel()
+        try await checkCounts(2)
+        prefs.ignoreAndHide(failed.app, among: rows + [other])
+        try await checkCounts(1)
+        try expect([other], "Hidden app appeared in search")
+        try require(menu.candidateIDs == [other.id] && bench.candidateIDs == [other.id], "Hidden app inflated counts")
+        try await closePanel()
     }
 }

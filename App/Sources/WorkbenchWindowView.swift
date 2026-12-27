@@ -73,9 +73,7 @@ struct WorkbenchWindowView: View {
     /// Which list rather than whether: a tab's list is kept once built
     /// (`builtTabs`), so the hidden ones are alive beside the one on screen.
     @FocusState private var listFocus: SidebarTab?
-    /// Sidebar filter text, applied to the list the current tab shows. Empty shows
-    /// everything; otherwise rows whose name (or bundle id) contains the query,
-    /// case/diacritic-insensitively.
+    /// CLI and Rollback search independently of the shared Apps query.
     @State private var searchText = ""
     @State private var collapsedRemoteGroups: Set<String> = []
     @State private var addingRemoteHost = false
@@ -212,7 +210,8 @@ struct WorkbenchWindowView: View {
 
     private var searchQuery: String { SearchMatch.trimmed(searchText) }
 
-    private var appGrouping: RowOrder.Grouping { searchQuery.isEmpty ? model.prefs.appGrouping : .none }
+    private var appQuery: String { SearchMatch.trimmed(model.appSearchText) }
+    private var appGrouping: RowOrder.Grouping { appQuery.isEmpty && model.appFilters.isEmpty ? model.prefs.appGrouping : .none }
 
     private func matchesSearch(_ name: String) -> Bool {
         SearchMatch.matches(searchQuery, in: name)
@@ -246,6 +245,7 @@ struct WorkbenchWindowView: View {
         /// search is typed — matching apps, including ordinary ignores. Ignored
         /// apps are managed in Settings, so browsing leaves them out; a search is
         /// a question about a specific app, so it may answer with one.
+        let filterCandidates: [UpdateResult]
         let filteredApps: [UpdateResult]
         /// `filteredApps` in display order, including the Starred section.
         /// `appSections(_:)` applies the window's expansion state.
@@ -273,6 +273,7 @@ struct WorkbenchWindowView: View {
         let homebrewSelfUpdate: HomebrewSelfUpdate?
         let rollbackable: [UpdateResult]
         let bundleIDOnly: Set<String>
+        let rollbackBundleIDOnly: Set<String>
         /// The CLI tab has anything to show: Homebrew, or an install of another tool.
         let hasCLI: Bool
         /// Each tab's count before the search, which the count's slot is sized to so
@@ -293,6 +294,7 @@ struct WorkbenchWindowView: View {
         let cliTools = CLIToolPresentation.holding(
             CLIToolPresentation.updatesFirst(model.cliTools.statuses), to: heldCLIOrder, id: \.toolID.tag)
         let organization = CLIToolPresentation.organization(cliTools, contexts: model.cliTools.managedContexts)
+        let appQuery = self.appQuery
         let query = searchQuery
         let matchingTools = query.isEmpty ? cliTools : cliTools.filter(matchesSearch)
         let visibleTools = CLIToolPresentation.groups(matchingTools).flatMap(\.statuses)
@@ -313,17 +315,19 @@ struct WorkbenchWindowView: View {
             searchableApps = allApps.filter { row in
                 let ignored = model.prefs.isIgnored(row.app)
                 if ignored { ignoredCount += 1 }
-                return !ignored || (!query.isEmpty && !model.prefs.isHidden(row.app))
+                return !ignored || (!appQuery.isEmpty && !model.prefs.isHidden(row.app))
             }
         }
-        let appMatches = SearchMatch.rankedApps(query, in: searchableApps, name: \.app.name, bundleID: \.app.bundleID)
+        let appMatches = SearchMatch.rankedApps(appQuery, in: searchableApps, name: \.app.name, bundleID: \.app.bundleID)
+        let filtered = model.matchingApps(appMatches.apps)
         let rollbackMatches = SearchMatch.rankedApps(query, in: allRollbackable, name: \.app.name, bundleID: \.app.bundleID)
         let standInIDs = Set(model.interruptedStandIns.map(\.id))
-        let pinnedWatchedIDs: Set<String> = query.isEmpty ? model.prefs.watchedAppKeys : []
+        let pinnedWatchedIDs: Set<String> = appQuery.isEmpty && model.appFilters.isEmpty ? model.prefs.watchedAppKeys : []
         return SidebarLists(
-            filteredApps: appMatches.apps,
+            filterCandidates: appMatches.apps,
+            filteredApps: filtered,
             appSections: AppListSection.sections(
-                appMatches.apps, standIns: standInIDs,
+                filtered, standIns: standInIDs,
                 watchedIDs: pinnedWatchedIDs, updatesOnly: false,
                 grouping: appGrouping,
                 group: model.sourceGroup(for:)),
@@ -339,7 +343,8 @@ struct WorkbenchWindowView: View {
             brewLifecycleCasks: query.isEmpty ? lifecycleCasks : lifecycleCasks.filter { SearchMatch.matches(query, in: $0.token) },
             homebrewSelfUpdate: matchesSearch("Homebrew") ? model.homebrewSelfUpdate : nil,
             rollbackable: rollbackMatches.apps,
-            bundleIDOnly: Set(appMatches.bundleIDOnly.map(\.id) + rollbackMatches.bundleIDOnly.map(\.id)),
+            bundleIDOnly: Set(appMatches.bundleIDOnly.map(\.id)),
+            rollbackBundleIDOnly: Set(rollbackMatches.bundleIDOnly.map(\.id)),
             hasCLI: brewTotal > 0 || !cliTools.isEmpty || !model.brewOutdatedFormulae.isEmpty,
             appsTotal: allApps.count,
             cliTotal: brewTotal + cliTools.count,
@@ -527,7 +532,7 @@ struct WorkbenchWindowView: View {
             applyRequestedHomebrewCask()
             // The sidebar exists while the refresh runs. Claim focus now so a
             // refresh that finishes during typing leaves the field's editor alone.
-            if (sidebarTab == .remote ? model.remoteLinux.searchText : searchText).isEmpty {
+            if (sidebarTab == .remote ? model.remoteLinux.searchText : (sidebarTab == .apps ? model.appSearchText : searchText)).isEmpty {
                 listFocus = shownTab(sidebarLists)
             }
             // Every lane decides what an open calls for (`AppListModel.refreshes`):
@@ -555,7 +560,7 @@ struct WorkbenchWindowView: View {
             // view — so ↑/↓ went dead again after any trip away from the window
             // (measured: AXFocusedUIElement back on the search text field).
             // Skipped mid-search, where the caret is where the user wants it.
-            if (sidebarTab == .remote ? model.remoteLinux.searchText : searchText).isEmpty {
+            if (sidebarTab == .remote ? model.remoteLinux.searchText : (sidebarTab == .apps ? model.appSearchText : searchText)).isEmpty {
                 listFocus = shownTab(sidebarLists)
             }
             // The lock and the TestFlight tip offer "Grant…" from a mirror of the
@@ -653,8 +658,8 @@ struct WorkbenchWindowView: View {
         // matching it. Move to the first row still drawn, or the detail pane would
         // keep describing an app the list does not show.
         .onChange(of: shownTab(lists) == .apps ? selectableIDs(.apps, lists) : []) { _, ids in
-            guard selectionTab == .apps, shownTab(lists) == .apps, let current = selection,
-                  !ids.contains(current) else { return }
+            guard selectionTab == .apps, shownTab(lists) == .apps else { return }
+            if let current = selection, ids.contains(current) { return }
             selection = ids.first
         }
         // A "Changelog" deep-link arriving while the window is already open — the
@@ -707,10 +712,13 @@ struct WorkbenchWindowView: View {
         // would then move the selection to the tab's first row and open a different
         // app, or, with the tab unchanged, the detail would show a row the list
         // does not.
-        if !searchQuery.isEmpty,
+        if !appQuery.isEmpty,
            let result = apps.first(where: { $0.id == id }),
-           SearchMatch.rankedApps(searchQuery, in: [result], name: \.app.name, bundleID: \.app.bundleID).apps.isEmpty {
-            searchText = ""
+           SearchMatch.rankedApps(appQuery, in: [result], name: \.app.name, bundleID: \.app.bundleID).apps.isEmpty {
+            model.appSearchText = ""
+        }
+        if let result = apps.first(where: { $0.id == id }), model.matchingApps([result]).isEmpty {
+            model.appFilters.removeAll()
         }
         // Every app row is on the Apps tab, Homebrew-updated ones included. The
         // explicit selection takes precedence over the default for that tab.
@@ -854,13 +862,46 @@ struct WorkbenchWindowView: View {
     }
 
     @ViewBuilder
+    private func searchControls(_ lists: SidebarLists) -> some View {
+        let tab = shownTab(lists)
+        @Bindable var remote = model.remoteLinux
+        HStack(spacing: 8) {
+            AppSearchField(text: tab == .remote ? $remote.searchText : (tab == .apps ? $model.appSearchText : $searchText),
+                           prompt: tab == .remote ? String(localized: "Search remote packages") : String(localized: "Search apps"))
+            if tab == .apps { AppFilterButton(model: model, candidates: lists.filterCandidates) }
+            if tab == .remote, !remote.devices.isEmpty {
+                if remote.devices.count > 1 {
+                    RemoteHostFilter(model: remote, manageHosts: manageRemoteHosts)
+                }
+                let refreshing = remote.devices.contains { remote.isRunning($0) }
+                Button {
+                    Task { await remote.lane.handle(.manual) }
+                } label: {
+                    Label("Check all remote hosts", systemImage: "arrow.clockwise")
+                        .labelStyle(.iconOnly)
+                        .opacity(refreshing ? 0 : 1)
+                        .overlay {
+                            if refreshing { ProgressView().controlSize(.small) }
+                        }
+                }
+                .buttonStyle(.borderless)
+                .help("Check all remote hosts")
+                .disabled(refreshing)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .padding(.bottom, tab == .rollback ? 10 : 4)
+
+        if tab == .apps { AppFilterStrip(model: model, candidates: lists.filterCandidates) }
+    }
+
+    @ViewBuilder
     private func sidebar(
         _ lists: SidebarLists, remotePackages: [RemoteLinuxWorkbenchModel.Package]
     ) -> some View {
         let tab = shownTab(lists)
         @Bindable var remote = model.remoteLinux
-        let showsCategoryBar = tab == .cli || tab == .remote
-            || (tab == .apps && lists.appSections.first?.kind.scrollID != nil)
         VStack(spacing: 0) {
             // The whole row picks one layout: one line per tab while every tab fits,
             // two lines for all of them otherwise. Deciding per tab would stack
@@ -894,32 +935,7 @@ struct WorkbenchWindowView: View {
             .padding(.horizontal, 10)
             .padding(.top, 8)
 
-            HStack(spacing: 8) {
-                AppSearchField(text: tab == .remote ? $remote.searchText : $searchText,
-                               prompt: tab == .remote ? String(localized: "Search remote packages") : String(localized: "Search apps"))
-                if tab == .remote, !remote.devices.isEmpty {
-                    if remote.devices.count > 1 {
-                        RemoteHostFilter(model: remote, manageHosts: manageRemoteHosts)
-                    }
-                    let refreshing = remote.devices.contains { remote.isRunning($0) }
-                    Button {
-                        Task { await remote.lane.handle(.manual) }
-                    } label: {
-                        Label("Check all remote hosts", systemImage: "arrow.clockwise")
-                            .labelStyle(.iconOnly)
-                            .opacity(refreshing ? 0 : 1)
-                            .overlay {
-                                if refreshing { ProgressView().controlSize(.small) }
-                            }
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Check all remote hosts")
-                    .disabled(refreshing)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, showsCategoryBar ? 4 : 10)
+            searchControls(lists)
 
             // Every list built so far, the one on screen above the others
             // (`builtTabs`). Each is its own branch, so showing one leaves the
@@ -1185,7 +1201,7 @@ struct WorkbenchWindowView: View {
     /// would undo.
     private func rollbackListView(_ lists: SidebarLists, isShown: Bool) -> some View {
         WorkbenchRollbackList(
-            apps: lists.rollbackable, bundleIDOnly: lists.bundleIDOnly, searchText: searchText, isShown: isShown,
+            apps: lists.rollbackable, bundleIDOnly: lists.rollbackBundleIDOnly, searchText: searchText, isShown: isShown,
             model: model, selection: $selection, focus: $listFocus)
             .equatable()
     }
@@ -1664,7 +1680,7 @@ struct WorkbenchWindowView: View {
             apps: lists.filteredApps, sections: appSections(lists), bundleIDOnly: lists.bundleIDOnly,
             toggleSection: { kind in inOneFrame { toggleAppSection(kind) } },
             ignoredAppCount: lists.ignoredAppCount,
-            searchText: searchText, isShown: isShown,
+            searchText: model.appSearchText, isShown: isShown,
             model: model, selection: $selection, focus: $listFocus)
             .equatable()
     }
@@ -2089,7 +2105,7 @@ private struct WorkbenchAppsList: View, @MainActor Equatable {
             }
             return entries
         }
-        let isSearching = !SearchMatch.trimmed(searchText).isEmpty
+        let isSearching = !SearchMatch.trimmed(searchText).isEmpty || !model.appFilters.isEmpty
         let showsWatchedMark = isSearching
         SidebarList(selection: $selection,
                     order: sections.filter(\.expanded).flatMap { $0.rows.map(\.id) },
@@ -2115,7 +2131,9 @@ private struct WorkbenchAppsList: View, @MainActor Equatable {
                 VStack(spacing: 6) {
                     // With every app ignored there is no query to "no results"
                     // about; the hint below is the whole explanation.
-                    if searchText.isEmpty {
+                    if !model.appFilters.isEmpty {
+                        ContentUnavailableView("No matching apps", systemImage: "magnifyingglass")
+                    } else if searchText.isEmpty {
                         ContentUnavailableView("No apps yet", systemImage: "square.grid.2x2")
                     } else {
                         ContentUnavailableView.search(text: searchText)
@@ -2502,7 +2520,10 @@ private struct WorkbenchSidebarRow: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         case .status:
-            if case .updateAvailable(let latest) = result.status {
+            if case .error = result.status {
+                Label("Check failed", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange).font(.caption).lineLimit(1)
+            } else if case .updateAvailable(let latest) = result.status {
                 // Same-marketing build bump (JetBrains EAP, Surge): show the builds so it
                 // doesn't read as a no-op "2026.2 → 2026.2".
                 // Names the running version when an older process is still live.

@@ -259,6 +259,7 @@ public enum RecipeProbe {
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let source = VendorProbeSource(session: session)
+        try await CompositorCoreProbe.checkBaiduArchive()
         try await CompositorCoreProbe.checkWeChat(session)
         try await raycastNotes()
         try await winc(session)

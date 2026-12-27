@@ -12,6 +12,12 @@ import Testing
                      buildVersion: build, path: URL(fileURLWithPath: location), isMASApp: false, sparkleFeedURL: nil)
     }
 
+    @Test func interruptedInstallCannotSubstituteForARequestedBackup() {
+        let app = installed("1.2.26.41")
+        #expect(InputMethodHandoff.backupPermitsInstall(.saved, for: app))
+        #expect(!InputMethodHandoff.backupPermitsInstall(.skippedForEarlierInstall(.interrupted), for: app))
+    }
+
     @Test func officialDMGOffersTheNestedPayloadOnlyForAnOlderBuild() async throws {
         let recipe = try #require(com_qianwen_inputmethod_desktopime.set.probes.first)
         let url = "https://umcdn.qianwen.com/download/37317/qwenimemac/pcqwenime@homepage_official/"

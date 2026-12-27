@@ -877,7 +877,8 @@ func checkRows(_ language: Language, store: Bool) {
                     try require(try await InputMethodHandoff.checkVendorFixture(ime.offer()), "Wave or signer gate")
                 }
                 await check("doubao-backup-refusal") {
-                    try await ime.checkBackup(Preferences(defaults: defaults), offer: ime.offer())
+                    try await ime.checkBackup(Preferences(defaults: defaults), offer: ime.offer(),
+                                              interruptedCanProceed: true)
                 }
                 func route(_ scenario: InputMethodHandoff.ProbeCase) async throws {
                     try require(try await InputMethodHandoff.Request.checkRouteFixture(ime.offer(), scenario),
@@ -913,7 +914,8 @@ func checkRows(_ language: Language, store: Bool) {
                 }
                 await check("qianwen-stopped-only") {
                     try qianwen.checkProcesses(AppListModel(prefs: Preferences(defaults: defaults)))
-                    try await ime.checkBackup(Preferences(defaults: defaults), offer: qianwen.offer())
+                    try await ime.checkBackup(Preferences(defaults: defaults), offer: qianwen.offer(),
+                                              interruptedCanProceed: false)
                 }
                 await check("qianwen-complete-backup") {
                     try require(try await InputMethodHandoff.checkQianwenBackup(),
@@ -983,7 +985,8 @@ func checkRows(_ language: Language, store: Bool) {
                     try weType.checkAuthority(AppListModel(prefs: Preferences(defaults: defaults)))
                 }
                 await check("wetype-backup-refusal") {
-                    try await ime.checkBackup(Preferences(defaults: defaults), offer: weType.offer())
+                    try await ime.checkBackup(Preferences(defaults: defaults), offer: weType.offer(),
+                                              interruptedCanProceed: true)
                 }
                 await check("wetype-exchange-processes") { try weType.checkExchange() }
                 await check("wetype-build-and-signer") {
@@ -1015,7 +1018,8 @@ func checkRows(_ language: Language, store: Bool) {
                 await check("doubao-guidance-zh") {
                     let ime = InputMethodProbe()
                     let result = ime.offer()
-                    try await ime.checkBackup(Preferences(defaults: defaults), offer: result, expected: "无法完整备份输入法，更新已停止。")
+                    try await ime.checkBackup(Preferences(defaults: defaults), offer: result, interruptedCanProceed: true,
+                                              expected: "无法完整备份输入法，更新已停止。")
                     for applied in [false, true] {
                         let model = AppListModel(prefs: Preferences(defaults: defaults))
                         guard let (request, outcome) = await InputMethodHandoff.Request.failedRecovery(result, applied: applied)

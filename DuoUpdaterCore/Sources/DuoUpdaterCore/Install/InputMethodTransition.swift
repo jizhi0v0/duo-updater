@@ -121,9 +121,12 @@ extension InputMethodHandoff {
         applied && Method(app) == .weType
     }
 
-    public static func backupPermitsInstall(_ outcome: InstallCoordinator.BackupOutcome) -> Bool {
+    public static func backupPermitsInstall(_ outcome: InstallCoordinator.BackupOutcome, for app: InstalledApp) -> Bool {
         switch outcome {
-        case .saved, .savedWithoutRuntimeState, .skippedForEarlierInstall(.interrupted): true
+        case .saved, .savedWithoutRuntimeState: true
+        // A retry keeps the earlier recovery point. It cannot stand in for
+        // a requested snapshot of the current Qianwen dictionary and settings.
+        case .skippedForEarlierInstall(.interrupted): !requiresCompleteBackup(for: app)
         default: false
         }
     }

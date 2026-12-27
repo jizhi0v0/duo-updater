@@ -445,6 +445,23 @@ extension InputMethodHandoff {
             let settled = await InstallCoordinator.settlePendingBackup(for: app, lock: lock)
             return outcome == expected && settled == settlement
         }
+        func interruptedRetry(_ expected: BackupStore.PendingSettlement) async throws -> Bool {
+            let target = VersionSide(marketing: "1.3.10", build: "1.3.10.76")
+            guard let earlier = await InstallJournal.begin(app: app, route: .vendor, target: target),
+                  earlier.file.deletingLastPathComponent().path == home.appendingPathComponent("journal").path
+            else { return false }
+            defer { try? fm.removeItem(at: earlier.file) }
+            // Simulate the writer disappearing before it took a backup.
+            earlier.update { $0.owner = .init(pid: getpid(), started: 0) }
+            let original = try Data(contentsOf: earlier.file)
+            guard let retry = await InstallJournal.begin(app: app, route: .vendor, target: target) else { return false }
+            let outcome = await InstallCoordinator.backUp(app, route: .vendor)
+            let settled = await InstallCoordinator.settlePendingBackup(for: app, lock: lock)
+            await retry.finish(succeeded: false)
+            return try outcome == .skippedForEarlierInstall(.interrupted) && !backupPermitsInstall(outcome, for: app)
+                && settled == expected && InstallJournal.standing(of: app.path) == .interrupted
+                && Data(contentsOf: earlier.file) == original && !fm.fileExists(atPath: retry.file.path)
+        }
         func reject(_ path: URL, mode: mode_t, empty: Bool = false) async throws -> Bool {
             guard chmod(path.path, mode) == 0 else { throw ProbeOS.Failure() }
             defer { _ = chmod(path.path, 0o700) }
@@ -456,6 +473,8 @@ extension InputMethodHandoff {
         }
 
         try write("next")
+        guard try await interruptedRetry(.none), !fm.fileExists(atPath: previous.path),
+              !fm.fileExists(atPath: pending.path) else { return false }
         guard try await reject(prefs, mode: 0o100, empty: true), !fm.fileExists(atPath: pending.path) else { return false }
         try write("original")
         guard await take(.saved, .kept), await BackupStore.promotePending(forKey: key) else { return false }
@@ -467,6 +486,8 @@ extension InputMethodHandoff {
               waiting.suffix(2).allSatisfy({ $0 == Data("pending".utf8) }) else { return false }
 
         try write("next")
+        guard try await interruptedRetry(.kept), try capture(previous) == saved,
+              try capture(pending) == waiting else { return false }
         let denied: [(URL, mode_t)] = [(prefs, 0o100), (support.deletingLastPathComponent(), 0),
                                         (words.deletingLastPathComponent(), 0), (words, 0)]
         for (path, mode) in denied {

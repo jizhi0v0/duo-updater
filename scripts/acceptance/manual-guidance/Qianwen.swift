@@ -36,6 +36,7 @@ struct QianwenProbe {
         defer { prefs.keepBackups = previous }
         prefs.keepBackups = true
         let failures: [InstallCoordinator.BackupOutcome] = [
+            .skippedForEarlierInstall(.interrupted),
             .failed, .unreadable(path: "unreadable"), .savedWithoutUserData(missing: 1), .insufficientSpace,
         ]
         for outcome in failures {

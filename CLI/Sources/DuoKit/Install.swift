@@ -1231,7 +1231,7 @@ public enum Install {
                 stages.enter(.backingUp)
                 let backup = await InstallCoordinator.backUp(toInstall.app, route: route)
                 incompleteInputMethodBackup = InputMethodHandoff.requiresCompleteBackup(for: toInstall.app)
-                    && !InputMethodHandoff.backupPermitsInstall(backup)
+                    && !InputMethodHandoff.backupPermitsInstall(backup, for: toInstall.app)
                 switch backup {
                 case .saved:
                     if !json { print("   backed up \(toInstall.app.shortVersion ?? "current")") }

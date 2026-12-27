@@ -639,10 +639,11 @@ public extension GitHubReleaseRule {
         return variant.map { "\(base):\($0)" } ?? base
     }
 
-    // Pareto and Git Tree rank the stable releases by version. A later
-    // backport can win /latest even when a newer stable release exists.
+    // A backport can win /latest even when a newer stable release exists.
     fileprivate var ranksStableList: Bool {
-        channel == .stable && (bundleID == niteo_co_Pareto.bundleID || bundleID == com_eslamfaisal_opengittree.bundleID)
+        channel == .stable && (bundleID == niteo_co_Pareto.bundleID
+            || bundleID == com_eslamfaisal_opengittree.bundleID
+            || com_nivorbit_budsy.bundleIDs.contains(bundleID))
     }
 
     internal var startsWithReleaseList: Bool { usePrereleases || ranksStableList }
@@ -1801,8 +1802,7 @@ public struct GitHubReleasesSource: UpdateSource {
         // them, and no scope should be able to offer one.
         releases = rule.ranksStableList ? Self.stableOnly(releases) : releases.filter { !$0.isDraft }
         if [org_deskflow_deskflow.bundleID, sparkle_app.bundleID,
-            www_itdp_cn.bundleID, com_auto_plugin_milkup.bundleID].contains(rule.bundleID)
-            || com_nivorbit_budsy.bundleIDs.contains(rule.bundleID) {
+            www_itdp_cn.bundleID, com_auto_plugin_milkup.bundleID].contains(rule.bundleID) {
             releases = Self.stableOnly(releases)
         }
         if rule.bundleID == niteo_co_Pareto.bundleID, rule.channel == .beta,

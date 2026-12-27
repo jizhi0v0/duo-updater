@@ -29,7 +29,9 @@ struct BudsyReleaseTests {
 
         override func startLoading() {
             let url = request.url!
-            let body = url.lastPathComponent == "latest" ? Self.preview : Self.list
+            // A valid backport may be designated latest while the release list
+            // already contains a newer signed stable build.
+            let body = url.lastPathComponent == "latest" ? Self.release("1.6.1") : Self.list
             let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data(body.utf8))

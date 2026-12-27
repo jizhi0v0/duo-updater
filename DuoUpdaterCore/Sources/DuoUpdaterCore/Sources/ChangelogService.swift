@@ -236,11 +236,9 @@ public enum ChangelogService {
                let rule = GitHubReleaseRegistry.rules.first(where: {
                    $0.bundleID == recipe.bundleID && $0.channel == (recipe.channel ?? .stable)
                }), rule.taggedMacImageNames != nil {
-                let releases = GitHubReleasesSource.releases(from: Data(body.utf8), list: true)
-                let tags = releases.filter { !rule.taggedMacImages(in: $0).isEmpty }.map(\.tag)
                 return StructuredChangelogDecoder.decodeGitHubReleases(
                     body, channel: recipe.channel, maxEntries: recipe.maxEntries, skipSections: recipe.skipSections,
-                    tagPattern: recipe.tagPattern, rankedAssetTags: Set(tags), rewritingBody: rule.releaseNotes)
+                    tagPattern: recipe.tagPattern, rankedAssetRule: rule, rewritingBody: rule.releaseNotes)
             }
             return StructuredChangelogDecoder.decode(
                 body, format: format, channel: recipe.channel, maxEntries: recipe.maxEntries,

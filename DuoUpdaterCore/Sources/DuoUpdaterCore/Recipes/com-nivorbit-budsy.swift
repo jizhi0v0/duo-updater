@@ -31,14 +31,14 @@ enum com_nivorbit_budsy {
         },
         githubRules: [
             GitHubReleaseRule(
-                bundleID: bundleID, owner: "vedatkilic", repo: "budsy",
+                bundleID: bundleID, owner: "vedatkilic", repo: "budsy", listPageSize: 40,
                 versionPattern: stableTag, candidateScope: .highestVersion,
                 installAssetPattern: macImage, installerKind: .dmg),
             GitHubReleaseRule(
-                bundleID: originalID, owner: "vedatkilic", repo: "budsy",
+                bundleID: originalID, owner: "vedatkilic", repo: "budsy", listPageSize: 40,
                 versionPattern: stableTag, candidateScope: .highestVersion, variant: "budsapp"),
             GitHubReleaseRule(
-                bundleID: galaxyID, owner: "vedatkilic", repo: "budsy",
+                bundleID: galaxyID, owner: "vedatkilic", repo: "budsy", listPageSize: 40,
                 versionPattern: stableTag, candidateScope: .highestVersion, variant: "galaxybuds"),
         ])
 }

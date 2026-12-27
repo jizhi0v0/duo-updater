@@ -183,6 +183,11 @@ struct GitHubListPageSizeTests {
         // Starting at 1.10.6, the highest stable DMG (1.9.16) was the
         // twentieth row. Pareto reads the vendor's default 30 on this track.
         "niteo.co.Pareto/stable": 20,
+        // All five Budsy DMGs since the rename were published in version order.
+        // The two earlier IDs follow the same successor for manual migration.
+        "com.nivorbit.budsy/stable": 1,
+        "com.nivorbit.budsapp/stable": 1,
+        "com.nivorbit.galaxybuds/stable": 1,
         // All 28 Git Tree releases carried the tagged universal DMG.
         // The highest stable version was first in every historical window.
         "com.eslamfaisal.opengittree/stable": 1,

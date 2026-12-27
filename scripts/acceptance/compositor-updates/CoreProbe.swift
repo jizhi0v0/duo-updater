@@ -242,6 +242,11 @@ public enum CompositorCoreProbe {
 }
 
 extension CompositorCoreProbe {
+    public static func checkStoreNotes(_ app: InstalledApp) throws {
+        let result = UpdateResult(app: app, remote: nil, status: .unknown)
+        try expect(ChangelogRecipeSelection.recipe(for: result) == nil, "Store copy inherited GitHub notes")
+    }
+
     public static func checkNotes(_ app: InstalledApp, _ offer: RemoteVersion,
                                   body: String, versions: [String], item: String) throws {
         let result = UpdateResult(app: app, remote: offer, status: UpdateChecker.evaluate(installed: app, remote: offer))

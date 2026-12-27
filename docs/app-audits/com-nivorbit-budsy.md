@@ -16,7 +16,7 @@
 
 ## 更新检测与 Changelog
 
-[应用检查器](https://github.com/vedatkilic/budsy/blob/main/Sources/App/UpdateChecker.swift)读取[公开最新版本](https://api.github.com/repos/vedatkilic/budsy/releases/latest)并打开发布页。Duo 对比标签中的数字版本和 `CFBundleShortVersionString`，仅接受同一标签目录下的 `Budsy-<版本>.dmg`。缺少对应磁盘映像时，从发布列表按版本降序选择有效正式版。三组 ID 共用[GitHub 发布说明](https://api.github.com/repos/vedatkilic/budsy/releases?per_page=40)，按同样的磁盘映像条件筛选并解析 Markdown。旧名称下的发行包不进入 Budsy 版本列表。将单独占行的加粗分类转成 Markdown 小标题，去掉重复的安装步骤。1.6.1 保留两类变更，1.6.2 只有一组，面板直接展示两条更新。
+[应用检查器](https://github.com/vedatkilic/budsy/blob/main/Sources/App/UpdateChecker.swift)读取[公开最新版本](https://api.github.com/repos/vedatkilic/budsy/releases/latest)并打开发布页。Duo 对比标签中的数字版本和 `CFBundleShortVersionString`，仅接受同一标签目录下的 `Budsy-<版本>.dmg`。Duo 从最近 40 条发布记录中按版本降序选择带对应磁盘映像的正式版。三组 ID 共用[GitHub 发布说明](https://api.github.com/repos/vedatkilic/budsy/releases?per_page=40)，按同样的磁盘映像条件筛选并解析 Markdown。旧名称下的发行包不进入 Budsy 版本列表。将单独占行的加粗分类转成 Markdown 小标题，去掉重复的安装步骤。1.6.1 保留两类变更，1.6.2 只有一组，面板直接展示两条更新。
 
 ```text
     changelog pane  recipe changelog:com.nivorbit.budsy:-: 5 entries; newest 1.6.2: 2 items, headings []; first items ["**See which Budsy you're running.** The ", "**Update notices.** Budsy checks GitHub "]

@@ -104,6 +104,13 @@ import Testing
         let first = try #require(list.resolve(one.path))
         var budget: Int64 = first.stamp.size - 1
         #expect(throws: MacCLIInventory.Failure.limit) { try first.content(salt: "test", remaining: &budget) }
+        let handle = try FileHandle(forWritingTo: one)
+        try handle.write(contentsOf: Data("other".utf8))
+        try handle.close()
+        let changed = await scan(folders: [], paths: [one.path])
+        #expect(changed.lastScan == .complete && changed.items.count == 1)
+        #expect(changed.items.first?.id == observed.items.first?.id && changed.items.first?.change == .content)
+        #expect(changed.items.first?.confirmed == false && changed.items.first?.version == nil)
         try FileManager.default.removeItem(at: one)
         _ = try sample("fx")
         budget = 1024

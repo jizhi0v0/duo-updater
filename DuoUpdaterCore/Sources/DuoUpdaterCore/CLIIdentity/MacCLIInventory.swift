@@ -202,7 +202,7 @@ struct MacCLIInventory: Equatable, Sendable {
             // A conventional provider path can identify a signed product.
             // It cannot prove a manual choice. A hard link inside a granted
             // folder can still prove the same object, in either sort order.
-            if !file.inScanFolder, matches[file.stamp.object] == nil, tracked.contains(object) {
+            if !file.inScanFolder, matches[file.stamp.object] == nil, context.folderBoundObjects.contains(object) {
                 outsideFolders.insert(object)
                 continue
             }

@@ -74,6 +74,7 @@
     "consecutive-partial-entry-evidence",
     "launcher-added-after-request-limit",
     "partial-replacement-remains-replacement",
+    "automatic-change-and-missing-choice",
     "superseded-inventory-not-presented",
     "bounded-managed-recheck-pages",
     "managed-linked-copies-and-replacement",

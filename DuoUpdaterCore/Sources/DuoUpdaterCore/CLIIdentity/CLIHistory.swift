@@ -69,6 +69,9 @@ struct CLIHistoryContext: Sendable {
     let ticket: CLIHistoryTicket
     let generation: UUID
     let request: LinuxObservationRequest
+    // Active and paused local choices need a folder grant. Other observations
+    // can still use a provider's independent authorization for one file.
+    var folderBoundObjects: Set<String> = []
 }
 
 /// The two scanners only supply observations. Absence is an explicit input and
@@ -222,7 +225,8 @@ struct CLIHistoryGeneration: Codable {
             return .init(token: token, salt: intent.salt)
         }
         if !challenges.isEmpty { request.bindings = .init(objects: challenges) }
-        return CLIHistoryContext(ticket: ticket, generation: id, request: request)
+        let choices = ticket.target == .local ? Set(objects.filter { active[$0]?.intent != nil }) : []
+        return CLIHistoryContext(ticket: ticket, generation: id, request: request, folderBoundObjects: choices)
     }
 
     mutating func apply(_ batch: CLIObservationBatch, request: LinuxObservationRequest,

@@ -393,5 +393,52 @@ public enum HistorySamples {
         try require(later.items.first { $0.confirmed }?.id == known.id
                     && later.items.first { $0.confirmed }?.change == .renamed)
         print("CASE partial-replacement-remains-replacement")
+        try await providerChange(in: home.appending(path: "provider"), release: file.standardOutput)
+    }
+
+    /// A verified product may lose its signature in place. An independently
+    /// chosen file can disappear during that same complete scan.
+    private static func providerChange(in home: URL, release: Data) async throws {
+        let fm = FileManager.default
+        let folder = home.appending(path: "bin", directoryHint: .isDirectory)
+        let roots = [folder.path]
+        let store = LocalIdentityStore(directory: home.appending(path: "state"))
+        let scanner = FxScanner(home: home, readVersion: { _ in fatalError("Unexpected execution") })
+        let provider = scanner.conventionalPath
+        let chosen = folder.appending(path: "private-choice")
+        let script = Data("#!/bin/sh\nexit 99\n".utf8)
+        for (path, bytes) in [(provider, release), (chosen, script)] {
+            try fm.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try bytes.write(to: path)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path.path)
+        }
+        let marker = "0081;00000000;DuoAcceptance;"
+        try require(setxattr(provider.path, "com.apple.quarantine", marker, marker.utf8.count, 0, 0) == 0)
+        func refresh() async -> CLIHistory {
+            _ = await CLIScanFolders.$configuredFolders.withValue(roots) {
+                await FxProvider().observe(scanner: scanner, store: store)
+            }
+            return await store.history(for: .local)
+        }
+        try await CLIScanFolders.$configuredFolders.withValue(roots) {
+            try await store.associate(CLIFileSelection(chosen), with: .codex, scanner: scanner)
+        }
+        let initial = await refresh()
+        guard let automatic = initial.items.first(where: { $0.confirmed && $0.product == .fx }),
+              let manual = initial.items.first(where: { $0.association == .codex && !$0.associationPaused }),
+              let original = LocalCLIFile(provider.path) else { throw Failure.unexpected(#line) }
+        let edit = try FileHandle(forWritingTo: provider)
+        try edit.truncate(atOffset: 0)
+        try edit.write(contentsOf: script)
+        try edit.close()
+        try require(LocalCLIFile(provider.path)?.object == original.object)
+        try fm.removeItem(at: chosen)
+        let changed = await refresh()
+        try require(changed.lastScan == .complete)
+        try require(changed.items.contains { $0.id == automatic.id && $0.change == .content && !$0.confirmed })
+        guard let missing = changed.items.first(where: { $0.id == manual.id }) else { throw Failure.unexpected(#line) }
+        try require(missing.life == .missing && missing.missingSince != nil && missing.associationPaused)
+        try require(try Data(contentsOf: provider) == script && FxScanner.hasQuarantine(provider))
+        print("CASE automatic-change-and-missing-choice")
     }
 }

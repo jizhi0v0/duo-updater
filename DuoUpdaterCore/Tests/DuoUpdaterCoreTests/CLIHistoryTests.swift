@@ -211,6 +211,46 @@ import Testing
         #expect(gone.items.first?.missingSince == date(4))
     }
 
+    @Test func partialEvidenceSurvivesAnAlreadyFullRequest() async throws {
+        var baseline = hit()
+        for i in 1..<4096 {
+            baseline.entities[object]?.entries[CLIIdentityToken.digest("old-\(i)")] = .symlink
+        }
+        let first = try await observe(baseline, at: 0)
+        let original = try #require(first.items.first?.id)
+        let moved = CLIIdentityToken.random()
+        var partial = hit(moved)
+        partial.complete = false
+        _ = try await observe(partial, at: 1)
+
+        // The old entries alone consume the whole next request. A newly
+        // observed launcher must still be targeted after that page clears.
+        let launcher = CLIIdentityToken.random()
+        partial.entities[object]?.entries[launcher] = .symlink
+        let latest = try await observe(partial, at: 2)
+        #expect(latest.items.first?.id == original && latest.items.first?.confirmed == true)
+        #expect(latest.items.first?.entries == 2 && latest.items.first?.launchers == 1)
+        let prior = try await context(3)
+        var present = hit(moved)
+        let old = try #require(baseline.entities[object]?.entries.keys)
+        #expect(prior.request.entries.count == 4096 && Set(prior.request.entries) == Set(old))
+        present.checkedEntries = Set(old)
+        try await store.commit(prior, batch: present, now: date(3))
+
+        let current = try await context(4)
+        #expect(Set(current.request.entries) == [moved, launcher])
+        var missing = absent()
+        missing.checkedEntries = [moved]
+        try await store.commit(current, batch: missing, now: date(4))
+        let incomplete = await store.history(for: target)
+        #expect(incomplete.items.first?.missingSince == nil)
+        missing.checkedEntries.insert(launcher)
+        let reliable = try await observe(missing, at: 80)
+        #expect(reliable.items.first?.life == .missing && reliable.items.first?.missingSince == date(80))
+        let archived = try await observe(missing, at: 152)
+        #expect(archived.items.count == 1 && archived.items.first?.archivedAt == date(152))
+    }
+
     @Test func orderedTicketsAcrossClientsCancellationAndReset() async throws {
         let original = try await observe(hit(), at: 0)
         let old = try await context(1)

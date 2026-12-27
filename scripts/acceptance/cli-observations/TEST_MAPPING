@@ -57,6 +57,7 @@
     "same-entry-replacement-history",
     "revoke-grant-before-publication",
     "consecutive-partial-entry-evidence",
+    "launcher-added-after-request-limit",
     "partial-replacement-remains-replacement",
     "superseded-inventory-not-presented",
     "managed-history-on-legacy-and-failure",

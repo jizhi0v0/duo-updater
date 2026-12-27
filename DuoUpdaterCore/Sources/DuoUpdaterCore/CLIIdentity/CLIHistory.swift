@@ -133,8 +133,9 @@ struct CLIHistoryGeneration: Codable {
 
         mutating func recordEntries(_ latest: [String: LinuxObservation.LinkKind], complete: Bool,
                                     rechecked: Set<String>, replacement: Bool) {
-            // A positive match can occur even when this turn of the bounded
-            // request omitted earlier names. Retire only rechecked entries.
+            // The request limit applies to one recheck. Keep new positive
+            // entries even when earlier names fill that entire request.
+            // Only a complete recheck can retire earlier names.
             var remaining = targets
             if complete { remaining.subtract(rechecked) }
             // A verified replacement establishes a new location immediately.
@@ -227,9 +228,6 @@ struct CLIHistoryGeneration: Codable {
             var change: CLIHistory.Change?
             // An inaccessible file is not positive evidence of a reinstallation.
             if observation.unavailable && old?.missingSince != nil { continue }
-            // Once a single copy exceeds the request budget, keep its last
-            // evidence intact until a full recheck can retire old entries.
-            if !reliable, let old, old.missingSince == nil, !different, old.targets.count > 4096 { continue }
             if var ended = old, ended.missingSince != nil || different {
                 ended.endedAt = now
                 closed.append(ended)

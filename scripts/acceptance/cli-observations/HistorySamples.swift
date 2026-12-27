@@ -316,6 +316,48 @@ public enum HistorySamples {
         try require(cleared.lastScan == .complete && cleared.items.first?.life == .missing)
         print("CASE consecutive-partial-entry-evidence")
 
+        // Each listing has at most 2,050 children, but the two sets of
+        // launchers and their targets span 4,098 distinct entry tokens.
+        try await store.reset(.local)
+        try file.standardOutput.write(to: first)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: first.path)
+        let earlier = (0..<2048).map { folder.appending(path: "early-\($0)") }
+        let newer = (0..<2048).map { folder.appending(path: "new-\($0)") }
+        for url in earlier {
+            try fm.createSymbolicLink(atPath: url.path, withDestinationPath: first.lastPathComponent)
+        }
+        let many = await scan(roots)
+        guard let tracked = many.items.first, tracked.confirmed, tracked.launchers == 2048,
+              many.lastScan == .complete else { throw Failure.unexpected(#line) }
+        try fm.moveItem(at: first, to: moved)
+        for url in earlier.dropFirst() { try fm.removeItem(at: url) }
+        for url in newer {
+            try fm.createSymbolicLink(atPath: url.path, withDestinationPath: moved.lastPathComponent)
+        }
+        let full = await scan(roots)
+        try require(full.lastScan == .partial && full.items.first?.confirmed == true
+                    && full.items.first?.id == tracked.id && full.items.first?.launchers == 2048)
+        for url in newer { try fm.removeItem(at: url) }
+        try fm.createSymbolicLink(atPath: link.path, withDestinationPath: moved.lastPathComponent)
+        _ = await scan(roots)
+        let latest = await reader.history(for: .local)
+        try require(latest.lastScan == .partial && latest.items.first?.confirmed == true
+                    && latest.items.first?.id == tracked.id && latest.items.first?.launchers == 1)
+        try fm.removeItem(at: earlier[0])
+        try fm.moveItem(at: moved, to: copy)
+        let reconciled = await scan(roots)
+        try require(reconciled.items.first?.id == tracked.id && reconciled.items.first?.confirmed == true)
+        try fm.removeItem(at: copy)
+        _ = await scan(roots)
+        let unresolved = await reader.history(for: .local)
+        try require(unresolved.lastScan == .partial && unresolved.items.first?.id == tracked.id
+                    && unresolved.items.first?.missingSince == nil && unresolved.items.first?.confirmed == false)
+        try fm.removeItem(at: link)
+        let removed = await scan(roots)
+        try require(removed.lastScan == .complete && removed.items.first?.id == tracked.id
+                    && removed.items.first?.life == .missing)
+        print("CASE launcher-added-after-request-limit")
+
         // An unrelated dangling launcher makes a genuine replacement partial.
         // Removing only that launcher cannot turn the replacement into a rename.
         try await store.reset(.local)

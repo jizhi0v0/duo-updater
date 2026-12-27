@@ -264,6 +264,9 @@ public struct ElectronManifest: Sendable, Hashable {
         var fields: [String: String] = [:]
         var files: [File] = []
         var anchors: [String: String] = [:]
+        var inFiles = false
+        var itemColumn: Int?
+        var fieldColumn: Int?
         var pendingURL: String?
         var pendingSHA: String?
         var pendingSize: Int64?
@@ -281,35 +284,59 @@ public struct ElectronManifest: Sendable, Hashable {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             let indented = line.hasPrefix(" ") || line.hasPrefix("-")
 
+            guard !trimmed.isEmpty else { continue }
             if indented {
-                // A `- url:` starts a new entry; `sha512:` under it belongs to that
-                // entry. A flow mapping (`- {url: …, sha512: …}`) is one entry. Anything
-                // else indented (blockMapSize, or a block scalar's own line) is ignored.
-                if trimmed.hasPrefix("- {") || trimmed.hasPrefix("- &") || trimmed.hasPrefix("{") {
+                guard inFiles else { continue }
+                // Each dash starts a file, even when the URL is not its first
+                // field. Never carry a digest or size across that boundary.
+                let indent = line.prefix(while: { $0 == " " }).count
+                var entry = trimmed
+                if trimmed == "-" || trimmed.hasPrefix("- ") {
+                    guard itemColumn == nil || itemColumn == indent else { continue }
+                    itemColumn = indent
                     flush()
-                    var entry = trimmed
-                    if entry.hasPrefix("- ") { entry = String(entry.dropFirst(2)) }
+                    entry = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+                    fieldColumn = nil
+                    if entry.isEmpty { continue }
+                    fieldColumn = indent + trimmed.count - entry.count
+                } else {
+                    // A mapping on its own line can also follow a bare dash.
+                    if let itemColumn, indent <= itemColumn { continue }
+                    if fieldColumn == nil { fieldColumn = indent }
+                    guard fieldColumn == indent else { continue }
+                }
+                if entry.hasPrefix("{") || entry.hasPrefix("&") {
                     entry = expandingAnchor(entry, anchors: &anchors)
                     if let file = flowFile(entry, anchors: &anchors) { files.append(file) }
-                } else if trimmed.hasPrefix("- url:") || trimmed.hasPrefix("url:") {
-                    if trimmed.hasPrefix("- url:") { flush() }
-                    pendingURL = scalarValue(expandingAnchor(
-                        rawValue(of: trimmed), anchors: &anchors))
-                } else if trimmed.hasPrefix("sha512:") {
-                    pendingSHA = scalarValue(expandingAnchor(
-                        rawValue(of: trimmed), anchors: &anchors))
-                } else if trimmed.hasPrefix("size:") {
-                    pendingSize = scalarValue(expandingAnchor(
-                        rawValue(of: trimmed), anchors: &anchors)).flatMap(Int64.init)
+                    continue
+                }
+                // Some emitters quote keys as well as values. Match the entire
+                // key so a malformed quote cannot turn an unknown field into a URL.
+                guard let colon = entry.firstIndex(of: ":") else { continue }
+                let key = entry[..<colon].trimmingCharacters(in: .whitespaces)
+                switch key {
+                case "url", #""url""#, "'url'":
+                    pendingURL = scalarValue(expandingAnchor(rawValue(of: entry), anchors: &anchors))
+                case "sha512", #""sha512""#, "'sha512'":
+                    pendingSHA = scalarValue(expandingAnchor(rawValue(of: entry), anchors: &anchors))
+                case "size", #""size""#, "'size'":
+                    pendingSize = scalarValue(expandingAnchor(rawValue(of: entry), anchors: &anchors))
+                        .flatMap(Int64.init)
+                default:
+                    break
                 }
                 continue
             }
             flush()
+            inFiles = false
+            itemColumn = nil
+            fieldColumn = nil
             guard !line.hasPrefix("#"), let colon = line.firstIndex(of: ":") else { continue }
             let key = String(line[line.startIndex..<colon]).trimmingCharacters(in: .whitespaces)
             guard fields[key] == nil else { continue }  // first wins
             let raw = expandingAnchor(rawValue(of: line), anchors: &anchors)
-            if key == "files" {
+            if key == "files" || key == #""files""# || key == "'files'" {
+                inFiles = true
                 files.append(contentsOf: flowFiles(raw, anchors: &anchors))
                 continue
             }

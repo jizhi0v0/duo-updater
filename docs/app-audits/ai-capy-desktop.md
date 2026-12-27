@@ -58,7 +58,14 @@ Pattern A：每个渠道一个 bundle id、一个 manifest 目录（`/stable/`�
   `0.4.3-nightly.<yyyymmdd>.<n>`；把 `.226` 的副本改成 `.20261002.225` 时判为有更新（见历史与实测）
 - `releaseDate` 是完整 ISO8601（`2026-10-03T01:00:04.703Z`）
 - manifest 没有 `minimumSystemVersion` 之类的字段，不按 OS 分轨（包里写的下限是 13.0）
-- 不在 `duo verify` 的扫描范围里（`ElectronManifestSource` 没有表可遍历，见它的类型注释）
+- Electron 安装包由 `duo verify-install` 巡检，stable 的更新日志由 `duo verify` 巡检。
+
+## 夜扫覆盖
+
+`AuditedUpdateFeeds` 分别登记了 stable 的 `install:electron:ai.capy.desktop:stable` 和
+nightly 的 `install:electron:ai.capy.desktop.nightly:nightly`。两条记录都请求各自目录下的
+`latest-mac.yml`。用 `duo verify-install --only ai.capy.desktop --full --max-concurrency 1`
+串行检查两个渠道的安装包，结果见「历史与实测」。
 
 ## 增量更新（delta / binary patch）
 
@@ -120,6 +127,17 @@ duo verify --only capy
 - 跑一次 stable 的端到端 `duo install`（0.4.2 → 最新）。
 
 ## 历史与实测
+
+### 安装包解析（2026-12-27）
+
+[Stable 清单](https://d1lfowv2t69uz0.cloudfront.net/stable/latest-mac.yml) 的 `0.14.1`
+在 `files` 中用双引号包住 `"url"`、`"sha512"`、`"size"` 三个键。旧解析器漏掉整个列表，
+顶层 `path` 又指向 x64 包，Apple Silicon 上只能检测版本。修复后选中 `Capy-0.14.1-arm64.zip`
+及同一项的 SHA-512 和大小。[Nightly 清单](https://d1lfowv2t69uz0.cloudfront.net/nightly/latest-mac.yml)
+的 `0.12.1-nightly.20261214.435` 仍使用不带引号的键。
+
+在 Mac 上运行上述完整安装包巡检，stable 下载 174,915,290 字节，nightly 下载 173,329,071 字节。
+两项均为 `ok`，分别匹配各自已有的 Bundle ID 和 Team ID `9YWUN5FK23`。本次未替换已安装应用。
 
 ### 接入时的实测（2026-10-04）
 

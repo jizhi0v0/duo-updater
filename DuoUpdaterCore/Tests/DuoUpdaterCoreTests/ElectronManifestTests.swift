@@ -25,6 +25,98 @@ import Foundation
     #expect(file.sha512 == "ARM64SHA==")
 }
 
+@Test func quotedFileKeysKeepTheSelectedArtifactsOwnMetadata() throws {
+    // Capy Stable publishes x64 first and repeats it in the top-level fallback.
+    let manifest = try #require(ElectronManifest.parse("""
+        version: 0.14.1
+        files:
+          - "url": Capy-0.14.1-x64.zip
+            "sha512": X64==
+            "size": 181787909
+          - "url": Capy-0.14.1-arm64.zip
+            "sha512": ru1rGjoUVgN5l18wLVMSWKPjtWc11ellrAs88hwR3j146RrRwbV3mtXkIwsVDRdU31v9LJupunynIg46L83ugA==
+            "size": 174915290
+          - "url": Capy-0.14.1-arm64.dmg
+            "sha512": DMG==
+            "size": 176246074
+        path: Capy-0.14.1-x64.zip
+        sha512: X64==
+        """))
+    #expect(manifest.files.count == 3)
+    let native = try #require(manifest.artifact())
+    #expect(native.url == "Capy-0.14.1-arm64.zip")
+    #expect(native.size == 174_915_290)
+    #expect(native.sha512 == "ru1rGjoUVgN5l18wLVMSWKPjtWc11ellrAs88hwR3j146RrRwbV3mtXkIwsVDRdU31v9LJupunynIg46L83ugA==")
+}
+
+@Test func mixedFileKeysDoNotBorrowMetadataFromAdjacentEntries() throws {
+    let manifest = try #require(ElectronManifest.parse("""
+        version: 2.0
+        metadata:
+          - "url": Decoy-arm64.zip
+            "sha512": DECOY==
+        files:
+          - url: Older-x64.zip
+            sha512: OLD==
+          - 'size': 24
+            'url': 'App-arm64.zip'
+          - "url': Malformed-arm64.zip
+            "sha512": OTHER==
+          - url: Later-arm64.zip
+            'sha512': LATER==
+        """))
+    #expect(manifest.files.map(\.url) == ["Older-x64.zip", "App-arm64.zip", "Later-arm64.zip"])
+    #expect(manifest.artifact() == ElectronManifest.File(url: "App-arm64.zip", sha512: nil, size: 24))
+    #expect(manifest.files.last?.sha512 == "LATER==")
+}
+
+@Test func quotedFileListPreservesSiblingBoundaries() throws {
+    let manifest = try #require(ElectronManifest.parse("""
+        version: 2.0
+        "files":
+          -
+            url: App-arm64.zip
+            metadata:
+              "sha512": NESTED==
+          - {url: App-x64.zip, sha512: X64==}
+        """))
+    #expect(manifest.files == [
+        .init(url: "App-arm64.zip", sha512: nil),
+        .init(url: "App-x64.zip", sha512: "X64==")
+    ])
+}
+
+@Test func multilineFlowEntryKeepsItsFileListIndentation() throws {
+    let manifest = try #require(ElectronManifest.parse("""
+        version: 1.2.3
+        files:
+          - url: App-x64.zip
+            sha512: X64==
+          - {url: App-arm64.zip,
+             sha512: ARM==, size: 42}
+        path: App-x64.zip
+        sha512: X64==
+        """))
+    #expect(manifest.artifact() == .init(url: "App-arm64.zip", sha512: "ARM==", size: 42))
+}
+
+@Test func nestedMultilineFlowListCannotSupplyAnInstaller() throws {
+    let manifest = try #require(ElectronManifest.parse("""
+        version: 1.2.3
+        metadata:
+          "files": [
+            {url: Example-arm64.zip, sha512: EXAMPLE==}
+          ]
+        files:
+          - "url": App-x64.zip
+            "sha512": X64==
+        path: App-x64.zip
+        sha512: X64==
+        """))
+    #expect(manifest.files == [.init(url: "App-x64.zip", sha512: "X64==")])
+    #expect(manifest.artifact() == nil)
+}
+
 @Test func fallsBackToTheUniversalArtifactWhenNoArchIsNamed() {
     let manifest = ElectronManifest.parse("""
         version: 1.124.1

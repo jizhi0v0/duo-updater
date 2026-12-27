@@ -8,6 +8,32 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 
+    static func macRelease(_ version: String, budsy: Bool, image: String? = nil, preview: Bool = false) -> String {
+        let repo = budsy ? "vedatkilic/budsy" : "git-tree-app/gittree"
+        let name = budsy ? "Budsy-\(image ?? version).dmg" : "Git-Tree_\(image ?? version)_universal.dmg"
+        let url = "https://github.com/\(repo)/releases/download/v\(version)/\(name)"
+        let first = budsy ? "**New**" : "## New"
+        let second = budsy ? "**Fixed**" : "## Fixed"
+        let footer = budsy ? #"\n**Install / upgrade**\n- Download the DMG."# : ""
+        return #"""
+        {"tag_name":"v\#(version)","prerelease":\#(preview),"draft":false,"body":"\#(first)\n- Update \#(version)\n\n\#(second)\n- Restore selection.\n\#(footer)",
+        "assets":[{"name":"\#(name)","browser_download_url":"\#(url)","digest":"sha256:\#(String(repeating: "d", count: 64))"}]}
+        """#
+    }
+
+    static func macReleases(budsy: Bool) -> String {
+        func release(_ version: String, image: String? = nil, preview: Bool = false) -> String {
+            macRelease(version, budsy: budsy, image: image, preview: preview)
+        }
+        return "[" + [
+            release(budsy ? "1.6.1" : "2.2.8"), release("5.0.0", preview: true),
+            release("6.0.0").replacingOccurrences(of: #""prerelease":false,"#, with: ""),
+            release("4.2.0").replacingOccurrences(of: "/download/v4.2.0/", with: "/download/v4.0.0/"),
+            release("4.1.0", image: "4.0.0"), release("4.1.0", preview: true),
+            release(budsy ? "1.6.2" : "3.2.1"),
+        ].joined(separator: ",") + "]"
+    }
+
     override func startLoading() {
         let url = request.url!
         let body: String
@@ -139,6 +165,10 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
             body = #"{"tag_name":"notepad-v3.9.3","draft":false,"prerelease":false,"assets":[]}"#
         case "https://api.github.com/repos/Auto-Plugin/milkup/releases/latest":
             body = #"{"tag_name":"v1.0.18","draft":false,"prerelease":false,"assets":[]}"#
+        case "https://api.github.com/repos/vedatkilic/budsy/releases?per_page=40":
+            body = Self.macReleases(budsy: true)
+        case "https://api.github.com/repos/git-tree-app/gittree/releases?per_page=40":
+            body = Self.macReleases(budsy: false)
         case "https://api.github.com/repos/deskflow/deskflow/releases/latest",
              "https://api.github.com/repos/deskflow/deskflow/releases?per_page=20":
             func release(_ tag: String, file: String, count: Int = 1, preview: Bool = false) -> String {
@@ -159,6 +189,30 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
             body = #"{"name":"12.9.0-beta.1"}"#
         default:
             body = #"{"name":"12.7.0"}"#
+        }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(
+            url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+// A page of previews triggers the alternate endpoint. Only Git Tree's
+// response there establishes that the release is public.
+private final class MacImageFallback: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        let url = request.url!
+        let budsy = url.path.contains("/budsy/")
+        let body: String
+        if url.lastPathComponent == "latest" {
+            body = budsy
+                ? RecipeResponse.macRelease("1.6.2", budsy: true).replacingOccurrences(of: #""draft":false,"#, with: "")
+                : RecipeResponse.macRelease("3.2.1", budsy: false)
+        } else {
+            body = "[" + RecipeResponse.macRelease("5.0.0", budsy: budsy, preview: true) + "]"
         }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(
             url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
@@ -418,6 +472,75 @@ extension RecipeProbe {
         try check(rolling.map { VendorProbeRecipe.extractVersion(from: "rolling", pattern: $0.versionPattern) == nil } == true,
                   "rolling accepted")
         print("CASE desktop-manual-releases")
+        for (id, installed, latest, archive) in [
+            ("com.nivorbit.budsy", "1.6.1", "1.6.2", "Budsy-1.6.2.dmg"),
+            ("com.nivorbit.budsapp", "1.2.1", "1.6.2", ""),
+            ("com.nivorbit.galaxybuds", "1.4.2", "1.6.2", ""),
+            ("com.eslamfaisal.opengittree", "3.2.0", "3.2.1", "Git-Tree_3.2.1_universal.dmg")
+        ] {
+            let app = copy(id, installed)
+            let budsy = id.hasPrefix("com.nivorbit.")
+            guard let remote = try await github.latestVersion(for: app),
+                  remote.shortVersion == latest,
+                  UpdateChecker.evaluate(installed: app, remote: remote) == .updateAvailable(latest: latest)
+            else { throw Failure.mismatch("wrong stable release for \(id)") }
+            try await CompositorCoreProbe.checkNotes(app, remote, session: session,
+                                                     versions: [latest, budsy ? "1.6.1" : "2.2.8"], item: "Update \(latest)")
+            let row = UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: latest))
+            if archive.isEmpty {
+                guard case .refuse = Install.classify(row, settings: settings, environment: env)
+                else { throw Failure.mismatch("legacy copy became installable") }
+                try check(remote.requiresManualInstaller && remote.vendorInstallerKind == nil &&
+                          remote.downloadURL?.absoluteString == "https://github.com/vedatkilic/budsy/releases",
+                          "automatic migration of unsigned Galaxy Buds copy")
+            } else {
+                guard case .install(.vendor) = Install.classify(row, settings: settings, environment: env),
+                      remote.downloadURL?.lastPathComponent == archive,
+                      remote.expectedSHA256 == String(repeating: "d", count: 64),
+                      remote.vendorInstallerKind == .dmg, remote.requiresExactPackageVersion,
+                      UpdateChecker.evaluate(installed: copy(id, latest), remote: remote) == .upToDate
+                else { throw Failure.mismatch("wrong DMG or repeated update for \(id)") }
+                try CompositorCoreProbe.checkImageVersion(id, remote, previous: installed, latest: latest)
+            }
+        }
+        let store = InstalledApp(
+            name: "Budsy", bundleID: "com.nivorbit.budsy", shortVersion: "1.6.1", buildVersion: "16",
+            path: URL(fileURLWithPath: "/Applications/Store.app"), isMASApp: true, sparkleFeedURL: nil)
+        guard try await github.latestVersion(for: store) == nil else {
+            throw Failure.mismatch("Budsy store copy received a GitHub offer")
+        }
+        try CompositorCoreProbe.checkStoreNotes(store)
+        print("CASE budsy-store-isolation")
+        print("CASE budsy-image-and-manual-migration")
+        print("CASE git-tree-stable-image-and-notes")
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MacImageFallback.self]
+        let alternateSession = URLSession(configuration: config)
+        defer { alternateSession.invalidateAndCancel() }
+        let fallback = GitHubReleasesSource(token: "fixture", session: alternateSession)
+        let invalid = try await fallback.latestVersion(for: copy("com.nivorbit.budsy", "1.6.1"))
+        let valid = try await fallback.latestVersion(for: copy("com.eslamfaisal.opengittree", "3.2.0"))
+        try check(invalid == nil && valid?.shortVersion == "3.2.1" &&
+                  valid?.downloadURL?.lastPathComponent == "Git-Tree_3.2.1_universal.dmg", "alternate release state")
+        print("CASE github-tagged-image-fallback")
+
+        // An old tagged-image cache entry may describe a release whose own
+        // image was invalid. Verify a real disk read before and after reopening.
+        let directory = URL.applicationSupportDirectory.appending(path: "image-cache")
+        let key = ChangelogDiskCache.Key(bundleID: "org.deskflow.deskflow", channel: "stable", version: "1.27.0")
+        let stale = Changelog(entries: [.init(version: "1.27.0", date: nil, items: ["Wrong image"])])
+        await ChangelogDiskCache(directory: directory).set(stale, for: key)
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        guard await ChangelogDiskCache(directory: directory).get(for: key) == stale,
+              files.count == 1, let file = files.first,
+              var stored = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+        else { throw Failure.mismatch("Tagged image cache setup") }
+        stored["parserGeneration"] = 31
+        try JSONSerialization.data(withJSONObject: stored).write(to: file)
+        try check(await ChangelogDiskCache(directory: directory).get(for: key) == nil, "Stale tagged image notes")
+        print("CASE github-tagged-image-cache")
+
         let desk = "org.deskflow.deskflow"
         let old = copy(desk, "1.26.0.0")
         guard let image = try await github.latestVersion(for: old), image.shortVersion == "1.27.0.0",

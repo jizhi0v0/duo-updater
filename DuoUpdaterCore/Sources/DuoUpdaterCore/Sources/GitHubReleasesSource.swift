@@ -1800,7 +1800,12 @@ public struct GitHubReleasesSource: UpdateSource {
         var releases = releases
         // Drafts are never releases, even when an authenticated token can see
         // them, and no scope should be able to offer one.
-        releases = rule.ranksStableList ? Self.stableOnly(releases) : releases.filter { !$0.isDraft }
+        // The notes parser requires an explicit publication state for tagged
+        // images. Apply that rule to the ranked list and any fallback page.
+        let requireState = rule.ranksStableList && rule.taggedMacImageNames != nil
+        releases = rule.ranksStableList
+            ? Self.stableOnly(releases, requiringState: requireState)
+            : releases.filter { !$0.isDraft }
         if [org_deskflow_deskflow.bundleID, sparkle_app.bundleID,
             www_itdp_cn.bundleID, com_auto_plugin_milkup.bundleID].contains(rule.bundleID) {
             releases = Self.stableOnly(releases)
@@ -1954,7 +1959,7 @@ public struct GitHubReleasesSource: UpdateSource {
             // For rules that start from the list, a full page of previews or
             // releases without a Mac DMG must not hide the stable installer.
             if let fallback = try await fetchReleases(rule, list: !rule.ranksStableList) {
-                releases = Self.stableOnly(fallback)
+                releases = Self.stableOnly(fallback, requiringState: requireState)
             }
         }
         // The same single-object problem for a release this host may not be
@@ -1964,7 +1969,7 @@ public struct GitHubReleasesSource: UpdateSource {
            releases.allSatisfy({ !rule.admits($0, on: hostArch) }) {
             Log.source.debug("GitHub \(rule.slug, privacy: .public): latest release is not offered to this host's architecture, falling back to the releases list")
             if let list = try await fetchReleases(rule, list: true) {
-                releases = Self.stableOnly(list)
+                releases = Self.stableOnly(list, requiringState: requireState)
             }
         }
         // Sort after the Stable fallback fetch as well. A backport can appear
@@ -2249,7 +2254,7 @@ public struct GitHubReleasesSource: UpdateSource {
         let isDraft: Bool
         /// Exact-tag discovery must distinguish an explicit `false` from a
         /// response whose schema stopped carrying the two release-state fields.
-        /// List filtering keeps its historic missing-means-stable behavior.
+        /// Most older list rules still treat missing flags as stable.
         let hasExplicitReleaseState: Bool
     }
 
@@ -2257,8 +2262,8 @@ public struct GitHubReleasesSource: UpdateSource {
     /// the call site so the filter is testable without a fetch — the bug it
     /// prevents is invisible until the day a stable release ships without its
     /// macOS asset, which is far too late to find out.
-    static func stableOnly(_ releases: [Release]) -> [Release] {
-        releases.filter { !$0.isPrerelease && !$0.isDraft }
+    static func stableOnly(_ releases: [Release], requiringState: Bool = false) -> [Release] {
+        releases.filter { !$0.isPrerelease && !$0.isDraft && (!requiringState || $0.hasExplicitReleaseState) }
     }
 
     /// The lowercase hex out of an asset's `digest`, or nil unless it is exactly

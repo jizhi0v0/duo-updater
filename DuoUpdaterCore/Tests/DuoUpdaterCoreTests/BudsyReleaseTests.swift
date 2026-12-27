@@ -24,6 +24,7 @@ struct BudsyReleaseTests {
         static let preview = release("1.7.0", prerelease: true)
         static let list = "[" + [
             release("1.6.1"), preview, release("1.8.0-rc.1"),
+            release("1.9.0").replacingOccurrences(of: #""prerelease":false,"#, with: ""),
             release("1.6.3", file: "Budsy-1.6.0.dmg"), release("1.6.2"),
         ].joined(separator: ",") + "]"
 
@@ -37,6 +38,29 @@ struct BudsyReleaseTests {
             client?.urlProtocol(self, didLoad: Data(body.utf8))
             client?.urlProtocolDidFinishLoading(self)
         }
+    }
+
+    private final class IncompleteFallback: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+        override func startLoading() {
+            let url = request.url!
+            let incomplete = Releases.release("1.6.2").replacingOccurrences(of: #""draft":false,"#, with: "")
+            let body = url.lastPathComponent == "latest" ? incomplete : "[\(Releases.preview)]"
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    @Test func aFallbackWithNoDraftFlagIsNotAStableRelease() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [IncompleteFallback.self]
+        let source = GitHubReleasesSource(token: "fixture", session: URLSession(configuration: config))
+        let offer = try await source.latestVersion(for: installed("com.nivorbit.budsy", "1.6.1"))
+        #expect(offer == nil)
     }
 
     private func installed(_ id: String, _ version: String, store: Bool = false) -> InstalledApp {

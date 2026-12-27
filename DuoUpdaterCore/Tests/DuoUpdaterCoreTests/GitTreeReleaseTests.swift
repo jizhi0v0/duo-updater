@@ -16,6 +16,8 @@ struct GitTreeReleaseTests {
            "assets":[{"name":"Git-Tree_4.0.0_universal.dmg","browser_download_url":"https://github.com/git-tree-app/gittree/releases/download/v4.0.0/Git-Tree_4.0.0_universal.dmg"}]},
           {"tag_name":"v4.0.1-beta.1","draft":false,"prerelease":false,"body":"- Unmarked beta",
            "assets":[{"name":"Git-Tree_4.0.1-beta.1_universal.dmg","browser_download_url":"https://github.com/git-tree-app/gittree/releases/download/v4.0.1-beta.1/Git-Tree_4.0.1-beta.1_universal.dmg"}]},
+          {"tag_name":"v3.5.0","draft":false,"body":"- Missing release state","published_at":"2026-12-24T00:00:00Z",
+           "assets":[{"name":"Git-Tree_3.5.0_universal.dmg","browser_download_url":"https://github.com/git-tree-app/gittree/releases/download/v3.5.0/Git-Tree_3.5.0_universal.dmg"}]},
           {"tag_name":"v3.4.0","draft":false,"prerelease":false,"body":"- Alias only",
            "assets":[{"name":"Git-Tree-macOS.dmg","browser_download_url":"https://github.com/git-tree-app/gittree/releases/download/v3.4.0/Git-Tree-macOS.dmg"}]},
           {"tag_name":"v3.3.0","draft":false,"prerelease":true,"body":"- Preview under the same tag",

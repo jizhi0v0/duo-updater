@@ -242,6 +242,25 @@ public enum CompositorCoreProbe {
 }
 
 extension CompositorCoreProbe {
+    public static func checkImageVersion(_ id: String, _ remote: RemoteVersion,
+                                         previous: String, latest: String) throws {
+        let app = URL.applicationSupportDirectory.appending(path: id + ".app")
+        let contents = app.appending(path: "Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        for version in [latest, previous] {
+            let info = ["CFBundleIdentifier": id, "CFBundleShortVersionString": version, "CFBundleVersion": version]
+            let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            try data.write(to: contents.appending(path: "Info.plist"))
+            do {
+                try VendorInstaller.verifyOfferedPackageVersion(app: app, remote: remote, expectedBundleID: id)
+                try expect(version == latest, "Accepted a stale disk image")
+            } catch VendorInstaller.InstallError.packageVersionMismatch(let expected, let downloaded) {
+                try expect(version == previous && expected.marketing == latest && downloaded.marketing == previous,
+                           "Unexpected disk image mismatch")
+            }
+        }
+    }
+
     public static func checkStoreNotes(_ app: InstalledApp) throws {
         let result = UpdateResult(app: app, remote: nil, status: .unknown)
         try expect(ChangelogRecipeSelection.recipe(for: result) == nil, "Store copy inherited GitHub notes")

@@ -56,6 +56,8 @@
     "budsy-image-and-manual-migration",
     "budsy-store-isolation",
     "git-tree-stable-image-and-notes",
+    "github-tagged-image-cache",
+    "github-tagged-image-fallback",
     "deskflow-stable-image",
     "unic-channel-and-archive",
     "unic-build-order",

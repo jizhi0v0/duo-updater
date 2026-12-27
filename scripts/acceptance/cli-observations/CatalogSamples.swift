@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import os
 
@@ -366,8 +367,28 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
         }
         let old = try make(5, revoke: false)
         let next = try make(6, revoke: true)
+        let bundled = try cache.current()
+        try require(try bundled.latest == nil && cache.isCurrent(bundled))
+        try require(!FileManager.default.fileExists(atPath: directory.path))
+        var excluded = false
+        let accepted = try cache.withCurrent(bundled) {
+            // A second opener tries the installer's lock during the final
+            // history write, even on a Mac that had no catalog directory.
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let fd = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard fd >= 0 else { throw Failure.unexpected(#line) }
+            defer { close(fd) }
+            excluded = flock(fd, LOCK_EX | LOCK_NB) == -1 && errno == EWOULDBLOCK
+        }
+        try require(accepted && excluded)
+        try require(try cache.current().latest == nil)
         try cache.install(old)
         let initial = try cache.current()
+        try require(initial.revision == 5 && initial.records == releases)
+        let stale = try cache.withCurrent(bundled) { throw Failure.unexpected(#line) }
+        try require(!stale)
+        print("CASE first-catalog-install-and-history-publication")
         // Use a genuinely newer candidate so the revision check cannot
         // conceal a missing signature, digest or metadata check.
         let candidate = try JSONDecoder().decode(CLICatalogEnvelope.self, from: next)

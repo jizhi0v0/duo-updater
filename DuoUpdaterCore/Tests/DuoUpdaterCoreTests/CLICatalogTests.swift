@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import Testing
 @testable import DuoUpdaterCore
@@ -27,6 +28,38 @@ import Testing
             digest: try wrongDigest ? a : CLICatalogManifest.digest(body), revoked: revoked)
         let receipt = CLICatalogReceipt(manifest: manifest, signature: try signer.signature(for: manifest.signingBytes()))
         return try CLICatalogManifest.encode(CLICatalogEnvelope(receipt: receipt, artifacts: body))
+    }
+
+    @Test func firstInstallAndHistoryPublicationAreSerialized() throws {
+        let bundled = try cache.current()
+        #expect(try cache.isCurrent(bundled))
+        #expect(try cache.revocations().isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+
+        // Compete exactly where a history rename runs. A first installer
+        // can create the directory, but cannot take its exclusive lock yet.
+        let accepted = try cache.withCurrent(bundled) {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let writer = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            try #require(writer >= 0)
+            defer { close(writer) }
+            // Another reader still has access during the history write.
+            try #require(flock(writer, LOCK_SH | LOCK_NB) == 0)
+            try #require(flock(writer, LOCK_UN) == 0)
+            let result = flock(writer, LOCK_EX | LOCK_NB)
+            let failure = errno
+            #expect(result == -1 && failure == EWOULDBLOCK)
+        }
+        #expect(accepted)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+        #expect(try cache.current().latest == nil)
+        try cache.install(signed(5))
+        #expect(try cache.current().revision == 5)
+        let stale = try cache.withCurrent(bundled) {
+            Issue.record("A bundled scan published after the first install")
+        }
+        #expect(!stale)
     }
 
     @Test func verifiedCatalogOrNoChange() throws {

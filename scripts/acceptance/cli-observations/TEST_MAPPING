@@ -109,6 +109,7 @@
     "one-public-request-across-inventories",
     "reject-bad-signature-and-offline-fallback",
     "signed-mac-release-without-provider-authority",
+    "first-catalog-install-and-history-publication",
     "reject-invalid-newer-catalog",
     "reject-signed-single-platform-catalogs",
     "prior-linux-fingerprint-stays-withdrawn",

@@ -74,18 +74,23 @@ struct CLICatalogCache: Sendable {
 
     /// Do not accept an answer to a pre-revocation query after publication.
     func isCurrent(_ view: CLICatalogView) throws -> Bool {
-        try withCurrent(view) {}
+        try access { try matches(view, in: $0) }
     }
 
-    /// Keep the existing catalog's shared lock through the final history
-    /// rename. All scanning, network calls and staging happen outside it.
+    private func matches(_ view: CLICatalogView, in fd: Int32?) throws -> Bool {
+        let state = try fd.flatMap { try self.state($0) }
+        guard state?.latest == view.latest else { return false }
+        // A repair can replace a fallback without advancing the receipt.
+        if let fd, let state, state.latest.manifest.revision != view.revision,
+           resolve(fd, state).revision != view.revision { return false }
+        return true
+    }
+
+    /// Hold the shared catalog lock through the final history rename, even
+    /// before the first install. Scanning and staging happen outside it.
     func withCurrent(_ view: CLICatalogView, _ publish: () throws -> Void) throws -> Bool {
-        try access { fd in
-            let state = try fd.flatMap { try self.state($0) }
-            guard state?.latest == view.latest else { return false }
-            // A repair can replace a fallback without advancing the receipt.
-            if let fd, let state, state.latest.manifest.revision != view.revision,
-               resolve(fd, state).revision != view.revision { return false }
+        try access(.publishHistory) { fd in
+            guard let fd, try matches(view, in: fd) else { return false }
             try publish()
             return true
         }
@@ -102,7 +107,7 @@ struct CLICatalogCache: Sendable {
     func install(_ bytes: Data, cancelled: OSAllocatedUnfairLock<Bool> = .init(initialState: false)) throws -> Set<String> {
         let file = try CLICatalogEnvelope.verified(bytes, key: publicKey)
         let next = file.receipt
-        try access(writing: true) { fd in
+        try access(.install) { fd in
             guard let fd else { throw CLICatalogError.storage }
             let old = try state(fd)
             var previous: CLICatalogReceipt?
@@ -126,20 +131,24 @@ struct CLICatalogCache: Sendable {
         return Set(next.manifest.revoked)
     }
 
-    /// A damaged or future ledger may contain revocations. Never silently
-    /// reset it. Unconfigured clients do not create a directory on reads.
-    private func access<T>(writing: Bool = false, _ body: (Int32?) throws -> T) throws -> T {
-        if writing {
+    private enum Access { case read, publishHistory, install }
+
+    /// Only a read can use the bundled view without a directory. Both writers
+    /// need the same lock target before checking the first signed receipt.
+    private func access<T>(_ mode: Access = .read, _ body: (Int32?) throws -> T) throws -> T {
+        let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+        var fd = open(directory.path, flags)
+        if fd < 0 && errno == ENOENT {
+            if mode == .read { return try body(nil) }
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
+            fd = open(directory.path, flags)
         }
-        let fd = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        if fd < 0 && errno == ENOENT && !writing { return try body(nil) }
         guard fd >= 0 else { throw CLICatalogError.storage }
         defer { close(fd) }
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_uid == getuid(), info.st_mode & 0o077 == 0,
-              flock(fd, writing ? LOCK_EX : LOCK_SH) == 0 else { throw CLICatalogError.storage }
+              flock(fd, mode == .install ? LOCK_EX : LOCK_SH) == 0 else { throw CLICatalogError.storage }
         return try body(fd)
     }
 

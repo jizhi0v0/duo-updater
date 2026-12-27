@@ -71,7 +71,8 @@ public struct RowActionControls: Sendable, Equatable {
                 installCancel: installCancel, retryPausedUntil: retryPausedUntil,
                 keepBackups: keepBackups, helperEnabled: helperEnabled,
                 channelSwitch: result.replacesChannelWithStable,
-                pageURL: result.remote?.pageURL)
+                pageURL: com_sogou_inputmethod_sogou.matches(result.app.bundleID)
+                    ? com_sogou_inputmethod_sogou.downloadPage : result.remote?.pageURL)
         }
     }
 

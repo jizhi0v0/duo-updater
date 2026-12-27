@@ -37,6 +37,7 @@ enum AutomaticUpdateReasonText {
     /// installed-version and major-migration gates in the App tests.
     static let manualUpdateReasons: [String: String] = {
         let resources: [LocalizedStringResource] = [
+            "Use the official Sogou Input for Mac installer. A background service can keep running the old version.",
             "a Memoh build from GitHub, which may run its own local server; download the current build from memoh.ai",
             "this is a Hyper canary build; one-click installs only stable over stable",
             "the Classic update requires a Classic installation",

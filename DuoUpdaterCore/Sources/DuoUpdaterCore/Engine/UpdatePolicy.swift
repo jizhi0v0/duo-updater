@@ -478,6 +478,9 @@ public enum UpdatePolicy {
         _ result: UpdateResult,
         environment: InstallEnvironment
     ) -> Bool {
+        if case .manualOnly = OneClickGateRegistry.manualVersionGate(for: result.app, offering: result.remote)?.requirement {
+            return false
+        }
         if result.remote?.homebrewIncompatibility != nil { return false }
         // Same as `canAutoInstall`: only a staged build that *is* the latest is
         // relaunch-only; one that trails the latest still gets a normal installer.

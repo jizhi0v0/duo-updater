@@ -170,6 +170,7 @@ struct RecipeCodableTests {
                      #"{"kind":"privilegedHelperAbsent","label":"com.example.helper"}"#),
                     (.woxDataOutsideBundle, #"{"kind":"woxDataOutsideBundle"}"#),
                     (.dbxDataOutsideBundle, #"{"kind":"dbxDataOutsideBundle"}"#),
+                    (.manualOnly, #"{"kind":"manualOnly"}"#),
                     (.vendorBundleExecutable(path: "Contents/bin/git"),
                      #"{"kind":"vendorBundleExecutable","path":"Contents\/bin\/git"}"#),
                     (.bundleResource(path: "Contents/Resources/GodotSharp", present: false),

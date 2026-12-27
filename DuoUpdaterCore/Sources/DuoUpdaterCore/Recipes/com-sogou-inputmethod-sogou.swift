@@ -1,6 +1,24 @@
 import Foundation
 
 enum com_sogou_inputmethod_sogou {
+    static let bundleID = "com.sogou.inputmethod.sogou"
+    static let downloadPage = URL(string: "https://shurufa.sogou.com/mac")!
+    static let manualReason = "Use the official Sogou Input for Mac installer. A background service can keep running the old version."
+
+    static func matches(_ id: String?) -> Bool {
+        id?.lowercased() == bundleID
+    }
+
+    static func isCopy(_ bundle: URL) -> Bool {
+        matches(SignatureVerifier.infoPlist(of: bundle)["CFBundleIdentifier"] as? String)
+    }
+
+    struct UnsafeRestore: LocalizedError {
+        var errorDescription: String? {
+            String(localized: "Sogou Input cannot be restored safely. A backup may overwrite other apps’ data. The backup was kept.")
+        }
+    }
+
     static let set = AppRecipeSet(
         family: "com-sogou-inputmethod-sogou",
         probes: [
@@ -104,77 +122,16 @@ enum com_sogou_inputmethod_sogou {
         // release notes exist, and the two agreed when this was written (2026-08-28)
         // and on recheck 2026-09-14 (History has the versions and dates).
         //
-        // ONE-CLICK, added 2026-09-20 — and the reason it took until then is that
-        // the case against it was read off the WEBSITE INSTALLER, which does lay
-        // down `/Library/LaunchAgents` plists, register a QuickLook generator,
-        // migrate the user's directory and `killall -9` its way out. The
-        // SELF-UPDATE package — the one this endpoint hands out, and the one an
-        // ordinary release travels in — does none of that. Measured on
-        // 6.25.1.11973 (History has all three scripts):
-        //
-        //   * `pre.sh` acts only when the bundle is NOT writable, and
-        //     `InPlaceSwap.stageRotation` refuses that same case up front.
-        //   * `post.sh` is wrapped entirely in a test for the 2019 build
-        //     `3.2.0.68597`.
-        //   * `switch.sh` holds the only teeth, and they are argument-gated:
-        //     `switch.sh 1` deletes `~/Library/Application Support/Sogou/InputMethod`
-        //     — the learned dictionary — before moving an older location over it.
-        //     It also ends in `killall -KILL SystemUIServer`.
-        //
-        // None of the three is run. What is run is the half that IS the update:
-        // `Contents` rotation, the same exchange the other two input methods get,
-        // via `ContentsPayload` — because unlike theirs this package carries a
-        // bare `Contents<version>` directory and no `.app` at either level.
-        //
-        // Assembled into a bundle it verifies: `codesign --verify --deep --strict`
-        // valid, `spctl` `Notarized Developer ID`, Team `DFD88F82SU` matching the
-        // installed copy, id `com.sogou.inputmethod.sogou`. Gates 2–6 are untouched.
-        //
-        // `SGQuDao`, the channel code the installed `Info.plist` carries, is NOT in
-        // the payload and no script puts it back — so the vendor's own update drops
-        // it too. Re-injecting it would break a signature that just passed.
-        //
-        // `update_pack_md5` is MD5 and `checksumPattern` is SHA-512/base64, so it
-        // is deliberately NOT wired rather than mis-declared — the same call
-        // WeType's `zip_download_md5` got.
-        //
-        // The install URL comes from THIS response, the one pinned at
-        // `v=0.0.0.1`, and that is deliberate against the audit's first
-        // suggestion of re-asking with the real installed version. Two measured
-        // facts make the pin the safer of the two: the endpoint does not stage
-        // (so the pinned request's payload is the newest one), and `sv` gates by
-        // OS (so a request carrying a macOS 28 host's real version would be
-        // answered with the frozen 2023 build — below every real install). The
-        // version that was compared and the bytes that get installed come out of
-        // one response either way.
-        //
-        // The user's dictionary and settings live in
-        // `~/Library/Application Support/Sogou/` and `~/Library/Preferences/`, none
-        // of it in the bundle. `InputMethodDataBackup.declaredDataNames` is what
-        // reaches them — the general rules find one plist of the seven, because
-        // nothing on disk is called `SogouInput`.
+        // Detection only. In 6.25.4 → 6.25.5 SogouServices survived the
+        // Contents rotation with the old code mapped. The ZIP in the response
+        // is a private updater payload. Send the user to the Mac installer.
         VendorProbeRecipe(
-            bundleID: "com.sogou.inputmethod.sogou",
+            bundleID: bundleID,
             url: URL(string: "https://macime.sogou.com/macversion.txt?v=0.0.0.1&sv=27.0&s=0")!,
             mode: .responseBody,
             versionPattern: #"\npid=0\n(?:[^\[]*?\n)?version=([0-9]+(?:\.[0-9]+)+)[^\[]*?\nupdate_pack_url="#,
-            downloadURL: URL(string: "https://shurufa.sogou.com/mac"),
-            changelogURL: URL(string: "https://pinyin.sogou.com/mac/update_log.php"),
-            install: VendorInstallSpec(
-                // Block-scoped exactly like `versionPattern` above, and for the
-                // same reason: an unscoped `update_pack_url=` takes the FIRST one
-                // in the body, which in a multi-block response need not belong to
-                // the block the version was read from. Nobody has seen this server
-                // send two blocks with payloads — the guard is that the two
-                // patterns cannot disagree about which release is being installed,
-                // which is a property worth having by construction rather than by
-                // the server's habit. `aVersionIsNeverPairedWithAnotherBlocksPayload`
-                // builds the body where the unscoped spelling reads the wrong one.
-                urlSource: .bodyPattern(
-                    #"\npid=0\n(?:[^\[]*?\n)?version=[0-9]+(?:\.[0-9]+)+[^\[]*?\nupdate_pack_url=(https?://[^\s]+\.zip)"#),
-                kind: .zip,
-                contentsArchivePattern: #"^Contents[0-9.]+\.zip$"#)),
-        ],
+            downloadURL: downloadPage,
+            changelogURL: URL(string: "https://pinyin.sogou.com/mac/update_log.php"))],
         changelogs: [
         // History: docs/app-audits/com-sogou-inputmethod-sogou.md#历史与实测
         // The update log the probe's `changelogURL` names. It is served as
@@ -202,12 +159,16 @@ enum com_sogou_inputmethod_sogou {
         // Items are numbered `1、` in newer entries and `1.` in older ones, each
         // after a `<br>` / `<br/>`.
         ChangelogRecipe(
-            bundleID: "com.sogou.inputmethod.sogou",
+            bundleID: bundleID,
             source: URL(string: "https://pinyin.sogou.com/mac/update_log.php")!,
             entryPattern:
                 #"<span class="post_type">搜狗输入法 for Mac (?<version>\d+(?:\.\d+)+)</span>\s*"#
                 + #"<span class="post_time">(?<date>[^<]*)</span>\s*</p>\s*"#
                 + #"<p class="type_mes">(?<body>.*?)(?=</p>|<p class="post_message")"#,
             itemPatterns: [#"<br\s*/?>\s*\d+[、.](?<item>[^<]+)"#]),
+        ],
+        // Also covers offers retained from a version with a ZIP install plan.
+        oneClickGates: [
+            OneClickGate(bundleID: bundleID, requirement: .manualOnly, reason: manualReason)
         ])
 }

@@ -52,17 +52,7 @@ import Testing
         }
     }
 
-    /// SogouInput, whose data is filed under the VENDOR name and not the bundle
-    /// name — the case `declaredDataNames` exists for. The layout here is the one
-    /// measured on a real install (2026-09-20).
-    ///
-    /// Of these seven locations the two general rules find exactly one, the plist
-    /// that happens to be the bundle id. Everything else — the 17 MB learned
-    /// dictionary included — is reachable only through the declared name, and
-    /// through BOTH rules: `Application Support/Sogou` needs it on the support
-    /// rule, `SogouServices.plist` needs it on the preferences rule. Wire it into
-    /// one of the two and this test still fails.
-    @Test func discoveryFindsSogouDataFiledUnderTheVendorName() async throws {
+    @Test func aSharedVendorNameDoesNotIdentifyASogouInputSnapshot() async throws {
         try await withScratchHome { home in
             let library = home.appendingPathComponent("Library")
             let support = library.appendingPathComponent("Application Support")
@@ -90,24 +80,46 @@ import Testing
 
             let found = InputMethodDataBackup.locations(
                 bundleName: "SogouInput", bundleID: "com.sogou.inputmethod.sogou")
-            let leaves = Set(found.map(\.original.lastPathComponent))
-            #expect(leaves == [
-                "Sogou",
-                "com.sogou.inputmethod.sogou.plist",
-                "SogouServices.plist",
-                "com.sogou.SGInputStatPanel.plist",
-                "com.sogou.SogouInstaller.plist",
-                "com.sogou.SogouPreference.plist",
-                "com.sogou.SogouTaskManager.plist",
-            ])
+            #expect(found.isEmpty)
         }
     }
 
-    /// A declared name belongs to the app that declared it. The rejected
-    /// alternative — deriving the vendor token from the bundle id — would have
-    /// made this pass for every app of that vendor, so WeType's snapshot would
-    /// take `Application Support/Tencent` with it.
-    @Test func aDeclaredNameDoesNotLeakToAnotherAppOfTheSameVendor() async throws {
+    @Test func rejectedOwnershipIsNotAnEmptyProfile() async throws {
+        try await withScratchHome { home in
+            try await withScratchBackupRoot { root in
+                let sogou = "com.sogou.inputmethod.sogou"
+                let qianwen = "com.qianwen.inputmethod.desktopime"
+                let prefs = home.appendingPathComponent("Library/Preferences")
+                try makeDirectory(prefs)
+                #expect(await !InputMethodDataBackup.stageCompleteSnapshot(
+                    bundleName: "SogouInput", bundleID: sogou, key: "blocked", in: root))
+                #expect(await InputMethodDataBackup.stageCompleteSnapshot(
+                    bundleName: "QianwenIME", bundleID: qianwen, key: "empty", in: root))
+                // The no-snapshot restore path asks discovery itself to prove
+                // absence. A rejected ID must not become an empty restore.
+                await #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) {
+                    try await InputMethodDataBackup.prepareRestore(from: nil, in: root, method: .qianwen, bundleID: sogou)
+                }
+                let empty = try await InputMethodDataBackup.prepareRestore(
+                    from: nil, in: root, method: .qianwen, bundleID: qianwen)
+                #expect(empty.items.isEmpty)
+
+                let owner = "org.example.Other"
+                let container = home.appendingPathComponent("Library/Containers/" + owner)
+                let pref = prefs.appendingPathComponent(owner + ".plist")
+                try makeDirectory(container)
+                try makeDirectory(home.appendingPathComponent("Library/Application Support/SogouInput"))
+                try Data("other".utf8).write(to: pref)
+                try Data("shared".utf8).write(to: prefs.appendingPathComponent("SogouInputSettings.plist"))
+                try makeDirectory(root.appendingPathComponent("alias"))
+                let captured = await InputMethodDataBackup.save(
+                    bundleName: "SogouInput", bundleID: owner, key: "alias")
+                #expect(Set(captured.map(\.original.path)) == [pref.path, container.path])
+            }
+        }
+    }
+
+    @Test func aBundleIdentifierDoesNotClaimItsVendorsDirectory() async throws {
         try await withScratchHome { home in
             let library = home.appendingPathComponent("Library")
             try makeDirectory(library.appendingPathComponent("Application Support/Tencent"))

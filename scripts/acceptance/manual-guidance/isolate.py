@@ -242,6 +242,49 @@ enum ProtectionCLI {
 }
 """)
 
+# Take the CLI decision itself, with the isolated Settings loader above.
+# No console entry point, inventory scan, approval prompt or install.
+classification = install[install.index("    enum Decision {"):
+                         install.index("    // MARK: - Re-checking before an install actually starts")]
+with (sources / "ProtectionCLI.swift").open("a") as stream:
+    stream.write("""
+extension ProtectionCLI {
+""" + classification + """
+    static func checkSogou(_ row: UpdateResult, domain: String) async throws {
+        var settings = try await loadPreferences(domain)
+        settings.updateSettings.vendorInstallPolicy = .alwaysOverwrite
+        let env = InstallEnvironment(isHelperEnabled: false, runningAppPaths: [], stagedSelfUpdates: [:])
+        guard case .refuse(let reason, nil) = classify(row, settings: settings, environment: env),
+              reason.contains("official Sogou Input for Mac installer") else {
+            throw Failure("CLI did not refuse the cached Sogou offer with manual guidance")
+        }
+    }
+}
+""")
+
+# Capture only the terminal output of backups verify. The private Core
+# binds the history store before calling this check.
+backups = (kit / "Backups.swift").read_text()
+verify = backups[backups.index("        let outcomes = await BackupStore.verify(deep: deep)"):
+                 backups.index("        if json {", backups.index("    static func verify(deep:"))]
+text = backups[backups.index("    static func detail(_ result: BackupStore.VerifyOutcome.Result)"):
+               backups.index("    // MARK: - Probe")]
+with (sources / "ProtectionCLI.swift").open("a") as stream:
+    stream.write("""
+extension ProtectionCLI {
+    static func checkHistory() async -> Bool {
+        let deep = false
+        var lines: [String] = []
+""" + verify + """
+        emitVerifyText(outcomes, bundleOnly: bundleOnly) { lines.append($0) }
+        return outcomes.count == 1 && bundleOnly == [outcomes[0].key]
+            && lines.first?.contains("Renamed") == true && lines.first?.contains("[bundle only]") == true
+            && lines.last?.contains("does not guarantee that a backup can be restored") == true
+    }
+""" + text.replace("bundleOnly: Set<String> = []", "bundleOnly: Set<String>, print: (String) -> Void") + """
+}
+""")
+
 # Only the store child sees a synthetic OS. Keep both gate resolution and
 # install policy intact, and intercept only the final LaunchServices call.
 host = sources.parents[1] / "DuoUpdaterCore/Sources/DuoUpdaterCore/Support/HostOS.swift"

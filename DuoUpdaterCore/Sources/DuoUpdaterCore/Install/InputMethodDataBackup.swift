@@ -122,10 +122,8 @@ public enum InputMethodDataBackup {
     /// apps. Sandbox containers are included for whatever comes next; neither of
     /// these two has one.
     ///
-    /// SogouInput is the app that showed the bundle name is not always the name on
-    /// disk, so a third input is `declaredDataNames` — see there for what it is
-    /// for and why it is declared rather than guessed. Every name in play, the
-    /// bundle's own included, drives BOTH rules.
+    /// Sogou's support directory is shared with unrelated tools. Neither
+    /// its vendor name nor a substring of a preference domain proves ownership.
     public static func locations(bundleName: String, bundleID: String?) -> [Location] {
         discover(bundleName: bundleName, bundleID: bundleID, requireComplete: false) ?? []
     }
@@ -134,6 +132,7 @@ public enum InputMethodDataBackup {
     /// ENOENT proves absence. A preference already seen in the listing must
     /// still be captured, even if it disappears before the next lookup.
     private static func discover(bundleName: String, bundleID: String?, requireComplete: Bool) -> [Location]? {
+        guard permitsOwner(name: bundleName, id: bundleID) else { return nil }
         let fm = FileManager.default
         let library = home.appendingPathComponent("Library", isDirectory: true)
         var found: [Location] = []
@@ -157,7 +156,7 @@ public enum InputMethodDataBackup {
             found.append(Location(original: url, storedName: name))
         }
 
-        let names = [bundleName] + (bundleID.flatMap { declaredDataNames[$0] } ?? [])
+        let names = dataNames(for: bundleName)
         for name in names {
             add(library.appendingPathComponent("Application Support/\(name)", isDirectory: true))
         }
@@ -185,52 +184,33 @@ public enum InputMethodDataBackup {
         discover(bundleName: method.rawValue, bundleID: bundleID, requireComplete: method == .qianwen)?.isEmpty == true
     }
 
-    /// Whether a preferences file named `stem` belongs to this input method:
-    /// the rule `locations` captures by, and `restore` holds a manifest to.
-    private static func preferencesMatch(stem: String, names: [String], bundleID: String?) -> Bool {
-        let matchesID = bundleID.map { stem == $0 || stem.hasPrefix($0 + ".") } ?? false
-        let matchesName = names.contains { stem.localizedCaseInsensitiveContains($0) }
-        return matchesID || matchesName
+    // A different input method can be renamed SogouInput.app. Its own
+    // preference domain and container remain identifiable by bundle ID.
+    private static func permitsOwner(name: String, id: String?) -> Bool {
+        guard !com_sogou_inputmethod_sogou.matches(id) else { return false }
+        guard isSharedName(name) else { return true }
+        guard let id else { return false }
+        return !id.isEmpty && id != "." && id != ".." && !id.contains("/") && !id.contains("\0")
     }
 
-    /// Extra names an input method's user data is filed under, for an app where
-    /// the bundle name is not that name. Keyed by bundle id, and declared here
-    /// rather than derived, for the same reason the vendor rotation names in
-    /// `InPlaceSwap` are: a rule wide enough to *infer* these would take other
-    /// apps' data with it.
-    ///
-    /// SogouInput (measured 2026-09-20, the machine this was written on) is why it
-    /// exists. Its bundle is `SogouInput.app`, but nothing on disk is called that:
-    ///
-    ///     ~/Library/Application Support/Sogou/{InputMethod,PicFaceTool,ResHub,SkinShop}
-    ///     ~/Library/Preferences/SogouServices.plist
-    ///     ~/Library/Preferences/com.sogou.{SGInputStatPanel,SogouInstaller,
-    ///                                      SogouPreference,SogouTaskManager}.plist
-    ///     ~/Library/Preferences/com.sogou.inputmethod.sogou.plist
-    ///
-    /// That is SEVEN locations as this module counts them — a location is what
-    /// gets captured, and the support directory is captured whole, so its four
-    /// children above are one, not four. Of the seven, the rules above found
-    /// exactly ONE: the last plist, by bundle id.
-    /// `Application Support/SogouInput` does not exist, so the support rule
-    /// captured nothing at all, and `com.sogou.SogouPreference` is the settings
-    /// pane: the same shape as WeType's `com.tencent.WeTypeSettings`, which the
-    /// name rule was added for and which the name `SogouInput` cannot reach.
-    /// Declaring `Sogou` reaches all seven, the 17 MB learned dictionary included.
-    ///
-    /// The inference that was rejected: take the vendor token out of the bundle id
-    /// (`com.sogou.…` → `Sogou`). It works here and misfires next door — the same
-    /// rule reads `com.tencent.inputmethod.wetype` as `Tencent` and would snapshot
-    /// `~/Library/Application Support/Tencent`, which WeType shares with every
-    /// other Tencent app on the Mac.
-    ///
-    /// A name here widens BOTH rules, so it must be specific to this app's data.
-    /// `Sogou` over `Preferences` is a substring match, and it is meant to be: the
-    /// helpers that carry the user's state are named for the vendor, not for the
-    /// bundle.
-    static let declaredDataNames: [String: [String]] = [
-        "com.sogou.inputmethod.sogou": ["Sogou"],
-    ]
+    private static func dataNames(for name: String) -> [String] {
+        isSharedName(name) ? [] : [name]
+    }
+
+    private static func isSharedName(_ name: String) -> Bool {
+        ["sogou", "sogouinput"].contains(name.lowercased())
+    }
+
+    private static func preferencesMatch(
+        stem: String, names: [String], bundleID: String?, recoveringPublishedJournal: Bool = false
+    ) -> Bool {
+        let matchesID = bundleID.map { stem == $0 || stem.hasPrefix($0 + ".") } ?? false
+        if matchesID { return true }
+        // A published exchange may already hold displaced data under a
+        // formerly eligible name. Only recovery can use that older rule.
+        guard recoveringPublishedJournal || !stem.localizedCaseInsensitiveContains("Sogou") else { return false }
+        return names.contains { stem.localizedCaseInsensitiveContains($0) }
+    }
 
     /// A flat, filesystem-safe name for one captured location. Keeps the leaf
     /// readable and prefixes the library subdirectory it came from, so
@@ -492,6 +472,26 @@ public enum InputMethodDataBackup {
               (0...(Int.max - manifest.entries.count)).contains(manifest.uncaptured ?? 0)
         else { throw BackupStore.BackupError.noBackup(key) }
 
+        // Old snapshots may include the entire shared Sogou directory and
+        // unrelated preferences. Reject the whole generation before entry one,
+        // including callers that have only the manifest and no bundle identity.
+        if let owner, !permitsOwner(name: owner.name, id: owner.id) {
+            throw com_sogou_inputmethod_sogou.UnsafeRestore()
+        }
+        if manifest.entries.contains(where: { entry in
+            let path = URL(fileURLWithPath: entry.originalPath)
+            let leaf = path.lastPathComponent
+            // A moved home may leave the old absolute path unresolved.
+            func under(_ folder: String) -> Bool {
+                path.deletingLastPathComponent().lastPathComponent == folder || isParent(of: path, named: folder)
+            }
+            if isSharedName(leaf) { return under("Application Support") }
+            if com_sogou_inputmethod_sogou.matches(leaf) { return under("Containers") }
+            guard leaf.hasSuffix(".plist"), leaf.localizedCaseInsensitiveContains("Sogou"),
+                  under("Preferences") else { return false }
+            return !preferencesMatch(stem: String(leaf.dropLast(".plist".count)), names: [], bundleID: owner?.id)
+        }) { throw com_sogou_inputmethod_sogou.UnsafeRestore() }
+
         var restored: [Location] = []
         for entry in manifest.entries {
             guard let target = allowedTarget(for: entry, owner: owner) else {
@@ -519,6 +519,14 @@ public enum InputMethodDataBackup {
                               missing: manifest.entries.count - restored.count + (manifest.uncaptured ?? 0))
     }
 
+    // Use the same resolved parent for the whole-manifest preflight and
+    // each individual write, including manifests with a symlinked parent.
+    private static func isParent(of target: URL, named name: String) -> Bool {
+        target.deletingLastPathComponent().resolvingSymlinksInPath().path
+            == home.appendingPathComponent("Library", isDirectory: true)
+                .appendingPathComponent(name, isDirectory: true).resolvingSymlinksInPath().path
+    }
+
     /// Where `entry` may be restored to, or nil when it names a place `save`
     /// could not have captured it from.
     ///
@@ -530,7 +538,8 @@ public enum InputMethodDataBackup {
     /// Support`, its bundle id under `Containers`, a matching `.plist` under
     /// `Preferences`.
     private static func allowedTarget(
-        for entry: Manifest.Entry, owner: (name: String, id: String?)?
+        for entry: Manifest.Entry, owner: (name: String, id: String?)?,
+        recoveringPublishedJournal: Bool = false
     ) -> URL? {
         let path = entry.originalPath
         guard path.hasPrefix("/"),
@@ -540,22 +549,17 @@ public enum InputMethodDataBackup {
         let target = URL(fileURLWithPath: path)
         guard entry.storedName == storedName(for: target) else { return nil }
         let leaf = target.lastPathComponent
-        let library = home.appendingPathComponent("Library", isDirectory: true)
-        func isParent(_ name: String) -> Bool {
-            target.deletingLastPathComponent().resolvingSymlinksInPath().path
-                == library.appendingPathComponent(name, isDirectory: true)
-                    .resolvingSymlinksInPath().path
-        }
-        let names = owner.map { [$0.name] + ($0.id.flatMap { declaredDataNames[$0] } ?? []) }
-        if isParent("Application Support") {
+        let names = owner.map { dataNames(for: $0.name) }
+        if isParent(of: target, named: "Application Support") {
             guard names?.contains(leaf) ?? true else { return nil }
-        } else if isParent("Containers") {
+        } else if isParent(of: target, named: "Containers") {
             if let owner { guard let id = owner.id, leaf == id else { return nil } }
-        } else if isParent("Preferences") {
+        } else if isParent(of: target, named: "Preferences") {
             guard leaf.hasSuffix(".plist"), leaf != ".plist" else { return nil }
             if let owner, let names {
                 let stem = String(leaf.dropLast(".plist".count))
-                guard preferencesMatch(stem: stem, names: names, bundleID: owner.id) else { return nil }
+                guard preferencesMatch(stem: stem, names: names, bundleID: owner.id,
+                                       recoveringPublishedJournal: recoveringPublishedJournal) else { return nil }
             }
         } else {
             return nil
@@ -791,7 +795,8 @@ public enum InputMethodDataBackup {
               Set(journal.entries.map { $0.stored.lowercased() }).count == journal.entries.count,
               journal.entries.allSatisfy({ entry in
                   let item = Manifest.Entry(originalPath: entry.target, storedName: entry.stored)
-                  return restoreTarget(item, method: method, bundleID: id)?.path == entry.target
+                  return restoreTarget(item, method: method, bundleID: id,
+                                       recoveringPublishedJournal: true)?.path == entry.target
               })
         else { throw UnavailableSnapshot() }
         if contents == journal.before {
@@ -819,9 +824,11 @@ public enum InputMethodDataBackup {
     }
 
     private static func restoreTarget(
-        _ entry: Manifest.Entry, method: InputMethodHandoff.Method, bundleID: String
+        _ entry: Manifest.Entry, method: InputMethodHandoff.Method, bundleID: String,
+        recoveringPublishedJournal: Bool = false
     ) -> URL? {
-        guard let target = allowedTarget(for: entry, owner: (method.rawValue, bundleID)) else { return nil }
+        guard let target = allowedTarget(for: entry, owner: (method.rawValue, bundleID),
+                                         recoveringPublishedJournal: recoveringPublishedJournal) else { return nil }
         let parent = target.deletingLastPathComponent()
         guard ["Preferences", "Containers", "Application Support"].contains(parent.lastPathComponent),
               parent.deletingLastPathComponent().path == home.appendingPathComponent("Library").path,

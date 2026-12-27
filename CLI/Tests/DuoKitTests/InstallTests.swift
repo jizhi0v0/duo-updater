@@ -150,6 +150,24 @@ import DuoUpdaterCore
         #expect(!why.contains("publishes no installable artefact"))
     }
 
+    @Test(arguments: [false, true])
+    func sogouRefusesBothManualAndCachedZIPOffers(cached: Bool) {
+        let app = InstalledApp(name: "SogouInput", bundleID: "com.sogou.inputmethod.sogou",
+                               shortVersion: "6.25.4.12030", buildVersion: "12030",
+                               path: URL(fileURLWithPath: "/Library/Input Methods/SogouInput.app"),
+                               isMASApp: false, sparkleFeedURL: nil)
+        let offer = RemoteVersion(shortVersion: "6.25.5.12049", version: nil,
+            downloadURL: URL(string: cached ? "https://example.invalid/auto.zip" : "https://shurufa.sogou.com/mac"),
+            sourceName: "Vendor", requiresManualInstaller: !cached, vendorInstallerKind: cached ? .zip : nil)
+        let row = UpdateResult(app: app, remote: offer, status: .updateAvailable(latest: "6.25.5.12049"))
+        let decision = Install.classify(row, settings: settings(vendorPolicy: .alwaysOverwrite), environment: environment())
+        guard case .refuse(let reason, _) = decision else {
+            Issue.record("duo install permitted a Sogou update")
+            return
+        }
+        #expect(reason.contains("official Sogou Input for Mac installer"))
+    }
+
     /// CmdPalm, self-signed: no Team ID on the installed copy. Refused with that
     /// reason, running or not — not "publishes no installable artefact", and not
     /// the vendor-policy refusal, whose advice (quit it, or always replace) would

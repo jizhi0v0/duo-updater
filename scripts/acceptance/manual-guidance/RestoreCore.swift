@@ -32,6 +32,31 @@ extension ProbeOS {
 }
 
 extension InputMethodHandoff.Request {
+    // A preference admitted by the old name rule is valid for recovery of
+    // an existing journal, but must not authorize a new exchange.
+    private static func rejectsNewLegacyRestore(snapshot: URL, legacy: URL, live: [URL]) async throws -> Bool {
+        let fm = FileManager.default
+        let scratch = ProbeOS.root.appendingPathComponent("LegacyRestore")
+        try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
+        let copy = scratch.appendingPathComponent("UserData")
+        try fm.copyItem(at: snapshot, to: copy)
+        let file = copy.appendingPathComponent("userdata.json")
+        guard var manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any],
+              var entries = manifest["entries"] as? [[String: String]] else { return false }
+        let stored = "Preferences-" + legacy.lastPathComponent
+        try Data("old".utf8).write(to: copy.appendingPathComponent(stored))
+        entries.append(["originalPath": legacy.path, "storedName": stored])
+        manifest["entries"] = entries
+        try JSONSerialization.data(withJSONObject: manifest).write(to: file)
+        do {
+            _ = try await InputMethodDataBackup.prepareRestore(
+                from: copy, in: scratch, method: .doubao, bundleID: ProbeOS.product.bundleID)
+            return false
+        } catch is InputMethodDataBackup.UnavailableSnapshot {
+            return try (live + [legacy]).allSatisfy { try Data(contentsOf: $0) == Data("new".utf8) }
+        }
+    }
+
     private static func rejectsIncompleteRestore(snapshot: URL, archived: URL, key: String,
                                                   target: URL, current: String, live: [URL]) async throws -> Bool {
         let words = archived.appendingPathComponent("Qime/quick_phrases.json")
@@ -210,6 +235,13 @@ extension InputMethodHandoff.Request {
                     }
                 }
                 if [.beforeRotation, .duringRotation, .afterRotation].contains(scenario) {
+                    let legacy = ProbeOS.preference.deletingLastPathComponent()
+                        .appendingPathComponent("org.example.DoubaoImeSogou.plist")
+                    try Data("new".utf8).write(to: legacy)
+                    if scenario == .beforeRotation {
+                        guard try await rejectsNewLegacyRestore(snapshot: snapshot, legacy: legacy, live: data)
+                        else { return false }
+                    }
                     // Seed an interrupted exchange with the real journal and the
                     // two signed builds. Only the launch sweep may settle it.
                     let work = root.appendingPathComponent("Interrupted")
@@ -220,13 +252,25 @@ extension InputMethodHandoff.Request {
                     let contents = target.appendingPathComponent("Contents")
                     try fm.copyItem(at: backup.bundlePath.appendingPathComponent("Contents"), to: alias)
                     let (journal, directory) = try plan.publish(over: target)
-                    for entry in journal.entries {
+                    // Earlier builds included this name-only match. Extend the
+                    // published journal without relaxing today's capture rules.
+                    typealias Plan = InputMethodDataBackup.PreparedRestore
+                    let parked = directory.appendingPathComponent("Preferences-" + legacy.lastPathComponent)
+                    try Data("old".utf8).write(to: parked)
+                    guard let saved = try Plan.Identity.read(parked) else { return false }
+                    let extra = Plan.Journal.Entry(target: legacy.path, stored: parked.lastPathComponent,
+                                                   original: try Plan.Identity.read(legacy), replacement: saved)
+                    let published = Plan.Journal(appPath: journal.appPath, bundleID: journal.bundleID,
+                                                 before: journal.before, after: journal.after, entries: journal.entries + [extra])
+                    try JSONEncoder().encode(published).write(to: directory.appendingPathComponent("restore.json"), options: .atomic)
+                    for entry in published.entries {
                         guard renamex_np(directory.appendingPathComponent(entry.stored).path, entry.target,
                                          UInt32(RENAME_SWAP)) == 0 else { throw ProbeOS.Failure() }
                         if scenario == .beforeRotation { break }
                     }
                     if scenario == .beforeRotation {
                         try Data("later".utf8).write(to: ProbeOS.preference, options: .atomic)
+                        try Data("later".utf8).write(to: legacy, options: .atomic)
                     } else if scenario == .duringRotation {
                         // Both siblings survive with no Contents. A damaged
                         // original must keep both copies and the pending data.
@@ -250,6 +294,8 @@ extension InputMethodHandoff.Request {
                           InstallCoordinator.processRefusal(for: result, route: .vendor, processes: { [] }) == nil,
                           try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
                             == (scenario == .afterRotation ? old : current) else { return false }
+                    let expected = scenario == .beforeRotation ? "later" : (scenario == .afterRotation ? "old" : "new")
+                    guard try Data(contentsOf: legacy) == Data(expected.utf8) else { return false }
                     for item in data {
                         if scenario == .afterRotation && pending.contains(item) {
                             guard !fm.fileExists(atPath: item.path) else { return false }

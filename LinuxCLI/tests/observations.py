@@ -108,7 +108,12 @@ def verify(run, home, entry, raw, snapshot):
     assert bind("command", "6" * 64)[1]["contentToken"] != proof
     assert "contentToken" not in bind("new", salt)[1]  # Verified product wins.
     assert bind("command", salt, priorRoot="1" * 64)[1] is None
-    assert bind("unknown", salt)[1]["observation"] == "missing"
+    first, result = bind("unknown", salt)
+    assert result is None and first["coverage"]["state"] == "partial"
+    assert "unavailable" in first["coverage"]["reasons"]
+    anchored, result = bind("unknown", salt, priorRoot=head["coverage"]["rootToken"])
+    assert anchored["coverage"]["state"] == "complete"
+    assert result == dict(entryToken=token("userBin", b"unknown"), observation="missing")
     obj = selected["objectToken"]
     checked = dict(objects=[obj], entries=[selected["entryToken"]], priorRoot=head["coverage"]["rootToken"],
                    bindings=dict(objects=[dict(token=obj, salt=salt)]))
@@ -124,7 +129,11 @@ def verify(run, home, entry, raw, snapshot):
     assert [r["contentToken"] for r in report if "contentToken" in r] == [proof] * 3
     assert all(r.get("entryToken") != token("userBin", b"extra-copy") for r in report)
     current.write_bytes(source + b"\n")
-    assert all(r["contentToken"] != proof for r in observe(**checked)[1] if r.get("objectToken") == obj)
+    _, edited = observe(**checked)
+    previous = {r["entryToken"] for r in report if r.get("objectToken") == obj}
+    changed = [r for r in edited if r.get("objectToken") == obj]
+    assert {r["entryToken"] for r in changed} == previous
+    assert all(r["contentToken"] != proof for r in changed)
     launcher.unlink()
     script.unlink()
     current.unlink()

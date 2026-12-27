@@ -5,6 +5,7 @@
   "presubmit": [
     "quoted-stable-archive",
     "plain-nightly-archive",
+    "multiline-flow-archive",
     "missing-file-checksum",
     "intel-only-refusal"
   ]

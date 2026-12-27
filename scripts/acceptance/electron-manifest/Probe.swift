@@ -2,7 +2,7 @@ import DuoUpdaterCore
 import Foundation
 
 enum Failure: Error {
-    case state, missingVersion, stable, nightly, unexpectedInstaller
+    case state, missingVersion, stable, nightly, flow, unexpectedInstaller
 }
 
 // The actual Electron source requests its manifest with a random cache key.
@@ -43,11 +43,25 @@ final class Feed: URLProtocol, @unchecked Sendable {
             path: App-x64.zip
             sha512: X64==
             """,
+        "/flow/latest-mac.yml": """
+            version: 1.2.3
+            files:
+              - url: App-x64.zip
+                sha512: X64==
+              - {url: App-arm64.zip,
+                 sha512: ARM==, size: 42}
+            path: App-x64.zip
+            sha512: X64==
+            """,
         "/intel/latest-mac.yml": """
             version: 1.2.3
-            releaseNotes: |
-              - "url": Example-arm64.zip
-                "sha512": EXAMPLE==
+            metadata:
+              "files": [
+                {url: Nested-arm64.zip, sha512: NESTED==}
+              ]
+              examples:
+                - "url": Example-arm64.zip
+                  "sha512": EXAMPLE==
             files:
               - "url": App-x64.zip
                 "sha512": X64==
@@ -111,6 +125,13 @@ func checkFeeds() async throws {
           nightly.expectedSHA512 == "NIGHTLY==", nightly.downloadSize == 173_329_071,
           nightly.vendorInstallerKind == .zip else { throw Failure.nightly }
     print("CASE plain-nightly-archive")
+
+    let flow = try await resolve("flow", bundle: "test.flow")
+    guard flow.shortVersion == "1.2.3",
+          flow.downloadURL?.absoluteString == "https://feed.invalid/flow/App-arm64.zip",
+          flow.expectedSHA512 == "ARM==", flow.downloadSize == 42,
+          flow.vendorInstallerKind == .zip else { throw Failure.flow }
+    print("CASE multiline-flow-archive")
 
     try await checkDetectionOnly("missing")
     print("CASE missing-file-checksum")

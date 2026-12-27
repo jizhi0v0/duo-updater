@@ -86,6 +86,37 @@ import Foundation
     ])
 }
 
+@Test func multilineFlowEntryKeepsItsFileListIndentation() throws {
+    let manifest = try #require(ElectronManifest.parse("""
+        version: 1.2.3
+        files:
+          - url: App-x64.zip
+            sha512: X64==
+          - {url: App-arm64.zip,
+             sha512: ARM==, size: 42}
+        path: App-x64.zip
+        sha512: X64==
+        """))
+    #expect(manifest.artifact() == .init(url: "App-arm64.zip", sha512: "ARM==", size: 42))
+}
+
+@Test func nestedMultilineFlowListCannotSupplyAnInstaller() throws {
+    let manifest = try #require(ElectronManifest.parse("""
+        version: 1.2.3
+        metadata:
+          "files": [
+            {url: Example-arm64.zip, sha512: EXAMPLE==}
+          ]
+        files:
+          - "url": App-x64.zip
+            "sha512": X64==
+        path: App-x64.zip
+        sha512: X64==
+        """))
+    #expect(manifest.files == [.init(url: "App-x64.zip", sha512: "X64==")])
+    #expect(manifest.artifact() == nil)
+}
+
 @Test func fallsBackToTheUniversalArtifactWhenNoArchIsNamed() {
     let manifest = ElectronManifest.parse("""
         version: 1.124.1

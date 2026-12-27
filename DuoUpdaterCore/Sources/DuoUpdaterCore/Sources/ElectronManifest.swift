@@ -612,7 +612,9 @@ public struct ElectronManifest: Sendable, Hashable {
             // inside the collection cannot unbalance it.
             var depth = flowDepth(stripped)
             if depth > 0 {
-                var joined = stripped.trimmingCharacters(in: .whitespaces)
+                // Keep the first line’s indentation. It distinguishes a sibling
+                // file from a nested mapping and a top-level files list.
+                var joined = stripped
                 var j = i + 1
                 while j < lines.count, depth > 0 {
                     let fragment = strippingComment(lines[j])

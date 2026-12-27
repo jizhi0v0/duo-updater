@@ -213,6 +213,9 @@ struct LinuxCapabilities: Decodable {
     let manualOnly: Bool?
     let fingerprintIndexStdin: Bool?
     let fingerprintObservations: [Int]?
+    let fingerprintBindings: [Int]?
+
+    var supportsBindings: Bool { supportsObservations && fingerprintBindings?.contains(1) == true }
 
     var supportsObservations: Bool {
         indexFlag != nil && fingerprintObservations?.contains(4) == true && sources.contains(where: \.isFingerprintSource)
@@ -237,7 +240,7 @@ struct LinuxCapabilities: Decodable {
     }
 
     private enum CodingKeys: CodingKey {
-        case fingerprintObservations
+        case fingerprintObservations, fingerprintBindings
         case handshakeVersion, platform, backend, version, build, channel, operations, queryCache, manualOnly, directory, fingerprintIndexStdin
     }
 
@@ -254,6 +257,7 @@ struct LinuxCapabilities: Decodable {
         manualOnly = try fields.decodeIfPresent(Bool.self, forKey: .manualOnly)
         fingerprintIndexStdin = try fields.decodeIfPresent(Bool.self, forKey: .fingerprintIndexStdin)
         fingerprintObservations = try? fields.decode([Int].self, forKey: .fingerprintObservations)
+        fingerprintBindings = try? fields.decode([Int].self, forKey: .fingerprintBindings)
         // Only absence means a legacy CLI. A present null directory is corrupt.
         directory = fields.contains(.directory) ? try fields.decode(LinuxSourceDirectory.self, forKey: .directory) : nil
     }

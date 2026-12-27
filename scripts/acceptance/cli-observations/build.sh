@@ -13,6 +13,24 @@ for directory in App CLI DuoUpdaterCore; do
 done
 app="$stage/App"
 python3 "$scenario/capture.py" "$app/LinuxCLI"
+# Build an unknown executable on the build Mac. Transfer only inert bytes
+# with the signed fixture. No compiler is needed in the guest.
+xcrun clang -arch arm64 -mmacosx-version-min=15 -x c -o "$app/LinuxCLI/local-fixture.bin" - <<'C'
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+int main(void) {
+    const char *root = getenv("DUO_STATE_DIR");
+    if (root && chdir(root) == 0) {
+        FILE *file = fopen("unexpected-execution", "w");
+        if (file) fclose(file);
+    }
+    return 91;
+}
+C
+# An ad hoc signature can claim the same identifier as the vendor.
+codesign --force --sign - --identifier com.vercel.fx "$app/LinuxCLI/local-fixture.bin"
+chmod 0644 "$app/LinuxCLI/local-fixture.bin"
 # Embed inert signed vendor bytes so both hosts exercise the default scanner.
 archive="$app/LinuxCLI/fx.tar.gz"
 if [[ -n "${DUO_FX_ACCEPTANCE_ARCHIVE:-}" ]]; then
@@ -27,7 +45,8 @@ sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER: com.duoupdater.app$/PRODUCT_BUNDLE_IDENT
 cp "$scenario/Samples.swift" "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/ObservationSamples.swift"
 core="$stage/DuoUpdaterCore/Sources/DuoUpdaterCore"
 cp "$scenario/LinuxTrace.swift" "$core/LinuxTrace.swift"
-cp "$scenario/HistorySamples.swift" "$scenario/HistoryReplay.swift" "$core/"
+cp "$scenario/HistorySamples.swift" "$scenario/HistoryReplay.swift" "$scenario/AssociationSamples.swift" "$core/"
+cp "$scenario/AssociationReplay.swift" "$core/"
 python3 - "$core/RemoteLinux/RemoteLinuxClient.swift" <<'PY'
 from pathlib import Path
 import sys

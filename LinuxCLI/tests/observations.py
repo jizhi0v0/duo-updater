@@ -29,7 +29,10 @@ def verify(run, home, entry, raw, snapshot):
                                "schemaVersion", "command", "platform", "source", "unmatched"}
         assert set(header["coverage"]) <= {"scope", "state", "reasons", "rootToken"}
         for row in rows:
-            assert set(row) <= {"objectToken", "entryToken", "observation", "linkKind", "artifactID"}
+            fields = {"objectToken", "entryToken", "observation", "linkKind", "artifactID"}
+            if "bindings" in info:
+                fields.add("contentToken")
+            assert set(row) <= fields
             assert entry["sha256"] not in row.values()
             for key in ("objectToken", "entryToken", "artifactID"):
                 if key in row:
@@ -83,6 +86,76 @@ def verify(run, home, entry, raw, snapshot):
     header, rows = observe(**dict(tracked, priorRoot="1" * 64))
     assert header["coverage"]["state"] == "partial" and "rootChanged" in header["coverage"]["reasons"]
     assert not any(r["observation"] == "missing" for r in rows)
+
+    def bind(label, salt, **updates):
+        key = token("userBin", label.encode())
+        args = dict(entries=[key], bindings=dict(selection=dict(token=key, salt=salt), objects=[]))
+        head, items = observe(**args, **updates)
+        return head, next((r for r in items if r.get("entryToken") == key), None)
+
+    # Select one unknown executable. No product, name, unsalted hash or
+    # proof of an unrelated file may be returned. Never run the candidate.
+    salt = "5" * 64
+    script = directory / "command"
+    source = b"#!/bin/sh\n: > executed\n"
+    script.write_bytes(source)
+    script.chmod(0o755)
+    head, selected = bind("command", salt)
+    assert selected["observation"] == "changed" and head["coverage"]["state"] == "complete"
+    digest = hashlib.sha256(source).hexdigest()
+    proof = hashlib.sha256(b"duo-bound-v1\0" + salt.encode() + b"\0" + digest.encode()).hexdigest()
+    assert selected["contentToken"] == proof and digest not in str(selected) and salt not in str(selected)
+    assert bind("command", "6" * 64)[1]["contentToken"] != proof
+    assert "contentToken" not in bind("new", salt)[1]  # Verified product wins.
+    assert bind("command", salt, priorRoot="1" * 64)[1] is None
+    first, result = bind("unknown", salt)
+    assert result is None and first["coverage"]["state"] == "partial"
+    assert "unavailable" in first["coverage"]["reasons"]
+    anchored, result = bind("unknown", salt, priorRoot=head["coverage"]["rootToken"])
+    assert anchored["coverage"]["state"] == "complete"
+    assert result == dict(entryToken=token("userBin", b"unknown"), observation="missing")
+    obj = selected["objectToken"]
+    checked = dict(objects=[obj], entries=[selected["entryToken"]], priorRoot=head["coverage"]["rootToken"],
+                   bindings=dict(objects=[dict(token=obj, salt=salt)]))
+    current = script.rename(directory / "moved-command")
+    os.link(current, script)
+    launcher = directory / "run-command"
+    launcher.symlink_to(current.name)
+    extra = directory / "extra-copy"
+    extra.write_bytes(source)
+    extra.chmod(0o755)
+    _, report = observe(**checked)
+    assert {r["linkKind"] for r in report if r.get("objectToken") == obj} == {"regular", "hardLink", "symlink"}
+    assert [r["contentToken"] for r in report if "contentToken" in r] == [proof] * 3
+    assert all(r.get("entryToken") != token("userBin", b"extra-copy") for r in report)
+    current.write_bytes(source + b"\n")
+    _, edited = observe(**checked)
+    previous = {r["entryToken"] for r in report if r.get("objectToken") == obj}
+    changed = [r for r in edited if r.get("objectToken") == obj]
+    assert {r["entryToken"] for r in changed} == previous
+    assert all(r["contentToken"] != proof for r in changed)
+    launcher.unlink()
+    script.unlink()
+    current.unlink()
+    extra.replace(script)
+    _, replaced = observe(**checked)
+    assert dict(observation="missing", objectToken=obj) in replaced
+    assert not any("contentToken" in r for r in replaced)
+    assert bind("command", salt)[1]["objectToken"] != obj
+    link = directory / "outside"
+    link.symlink_to("/bin/sh")
+    rejected = bind("outside", salt)[1]
+    assert rejected["observation"] == "outOfScope" and "contentToken" not in rejected
+    link.unlink()
+    for bindings in [dict(objects=[dict(token=obj, salt=salt)]),
+                     dict(objects=[], selection=dict(token=obj, salt=salt)),
+                     dict(objects=[], selection=dict(token=selected["entryToken"], salt="short"))]:
+        invalid = dict(request, entries=[selected["entryToken"]], bindings=bindings)
+        run(command, json.dumps(invalid).encode() + b"\n" + raw, reject=True)
+    selection = dict(objects=[], selection=dict(token=selected["entryToken"], salt=salt))
+    for objects, entries in [([obj], [selected["entryToken"]]), ([], [selected["entryToken"], "a" * 64])]:
+        mixed = dict(request, entries=entries, objects=objects, bindings=selection)
+        run(command, json.dumps(mixed).encode() + b"\n" + raw, reject=True)
 
     for destination in ("../bin/new", "/bin/sh", "loop", "gone", "./new/"):
         problem = directory / "loop"

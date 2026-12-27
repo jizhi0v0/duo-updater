@@ -33,6 +33,9 @@ public struct CLIHistory: Sendable {
         public let hardLinks: Int
         public let launchers: Int
         public let confirmed: Bool
+        public let association: CLIProduct?
+        public let associationID: UUID?
+        public let associationPaused: Bool
     }
 
     public let items: [Item]
@@ -41,12 +44,15 @@ public struct CLIHistory: Sendable {
     public let readOnly: Bool
     public let migration: UUID?
     public let pausedCount: Int
+    public let associationCount: Int
 }
 
 struct CLIHistoryTicket: Sendable {
+    enum Purpose: Sendable { case inventory, selection }
     let target: CLIHistoryTarget
     let scanID: String
     var folders: [String]?
+    var purpose: Purpose = .inventory
 }
 
 struct CLIHistoryScope: Codable, Equatable, Sendable {
@@ -63,6 +69,9 @@ struct CLIHistoryContext: Sendable {
     let ticket: CLIHistoryTicket
     let generation: UUID
     let request: LinuxObservationRequest
+    // Active and paused local choices need a folder grant. Other observations
+    // can still use a provider's independent authorization for one file.
+    var folderBoundObjects: Set<String> = []
 }
 
 /// The two scanners only supply observations. Absence is an explicit input and
@@ -73,6 +82,7 @@ struct CLIObservationBatch: Sendable {
         var identity: CLIIdentification?
         var unavailable = false
         var content: String?
+        var proof: String?
     }
 
     var root: String
@@ -99,7 +109,7 @@ struct CLIObservationBatch: Sendable {
             } else if let entry = row.entryToken {
                 let identity = snapshot.identifications[Data(object.utf8)]
                 let unavailable = row.observation != .matched && row.observation != .changed
-                let initial = Entity(entries: [:], identity: identity, unavailable: unavailable)
+                let initial = Entity(entries: [:], identity: identity, unavailable: unavailable, proof: row.contentToken)
                 entities[object, default: initial].entries[entry] = row.linkKind
             }
         }
@@ -123,6 +133,7 @@ struct CLIHistoryGeneration: Codable {
         var missingSince: Date?
         var archivedAt: Date?
         var endedAt: Date?
+        var intent: CLIAssociation?
 
         var targets: Set<String> {
             var result = Set(entries.keys)
@@ -158,7 +169,9 @@ struct CLIHistoryGeneration: Codable {
                          archivedAt: archivedAt, entries: entries.count,
                          hardLinks: entries.values.filter { $0 == .hardLink }.count,
                          launchers: entries.values.filter { $0 == .symlink }.count,
-                         confirmed: life == .observed && scanID == observation && identity?.product != nil && change != .unavailable)
+                         confirmed: life == .observed && scanID == observation && identity?.product != nil
+                            && change != .unavailable && intent == nil,
+                         association: intent?.product, associationID: intent?.id, associationPaused: intent?.paused == true)
         }
     }
 
@@ -173,6 +186,12 @@ struct CLIHistoryGeneration: Codable {
     var cursor: UInt = 0
 
     mutating func context(_ ticket: CLIHistoryTicket) -> CLIHistoryContext {
+        // A selection neither consumes a recheck page nor requests proofs
+        // for any earlier choice.
+        if ticket.purpose == .selection {
+            let request = LinuxObservationRequest(scanID: ticket.scanID, scopeSalt: salt, priorRoot: root)
+            return CLIHistoryContext(ticket: ticket, generation: id, request: request)
+        }
         let keys = active.keys.sorted()
         // A replacement may leave several generations in the 72-hour window.
         // Rotate the bounded request, never infer the absence of omitted records.
@@ -199,9 +218,15 @@ struct CLIHistoryGeneration: Codable {
             entries.formUnion(tokens)
         }
         cursor = UInt(start + objects.count) % rotation
-        let request = LinuxObservationRequest(scanID: ticket.scanID, scopeSalt: salt, priorRoot: root,
+        var request = LinuxObservationRequest(scanID: ticket.scanID, scopeSalt: salt, priorRoot: root,
                                               objects: objects, entries: entries.sorted())
-        return CLIHistoryContext(ticket: ticket, generation: id, request: request)
+        let challenges = objects.compactMap { token -> LinuxObservationRequest.Bindings.Challenge? in
+            guard let intent = active[token]?.intent, !intent.paused else { return nil }
+            return .init(token: token, salt: intent.salt)
+        }
+        if !challenges.isEmpty { request.bindings = .init(objects: challenges) }
+        let choices = ticket.target == .local ? Set(objects.filter { active[$0]?.intent != nil }) : []
+        return CLIHistoryContext(ticket: ticket, generation: id, request: request, folderBoundObjects: choices)
     }
 
     mutating func apply(_ batch: CLIObservationBatch, request: LinuxObservationRequest,
@@ -220,8 +245,28 @@ struct CLIHistoryGeneration: Codable {
             }
         }
         var ids: [String: UUID] = [:]
-        for (token, observation) in batch.entities {
+        for (token, var observation) in batch.entities {
             var old = active[token]
+            if var intent = old?.intent {
+                if observation.identity != nil {
+                    // A fresh trusted result takes precedence, even for a
+                    // product different from the user's original choice.
+                    old?.intent = nil
+                } else if !tracked.contains(token) && !observation.unavailable {
+                    // Another object's old entry can now point at this file.
+                    // The probe returned only that name and had no challenge
+                    // for this object. Its own page will verify all its names.
+                    continue
+                } else if !intent.paused && !observation.unavailable && intent.proof == observation.proof
+                            && old?.missingSince == nil {
+                    observation.identity = .associated(intent.product)
+                } else {
+                    // Restoring the original bytes later is not permission
+                    // to resume an association that already failed a check.
+                    intent.pause()
+                    old?.intent = intent
+                }
+            }
             let product = observation.identity?.product
             let known = old?.identity?.product ?? old?.previous
             let different = product != nil && known != nil && known != product
@@ -279,7 +324,14 @@ struct CLIHistoryGeneration: Codable {
         }
         if reliable {
             for key in batch.missing where tracked.contains(key) && batch.entities[key] == nil {
-                guard var record = active[key], rechecked.isSuperset(of: record.targets) else { continue }
+                guard var record = active[key] else { continue }
+                // The challenged object is gone. Even when a deferred name
+                // prevents a missing event, its proof must not be reused.
+                record.intent?.pause()
+                guard rechecked.isSuperset(of: record.targets) else {
+                    active[key] = record
+                    continue
+                }
                 if let since = record.missingSince {
                     if now.timeIntervalSince(since) >= 72 * 3600 {
                         record.archivedAt = now
@@ -302,7 +354,7 @@ struct CLIHistoryGeneration: Codable {
             return now.timeIntervalSince(origin) >= 90 * 86400
         }
         active = active.filter { _, record in
-            now.timeIntervalSince(record.missingSince ?? record.lastSeen) < 180 * 86400
+            record.intent?.paused == false || now.timeIntervalSince(record.missingSince ?? record.lastSeen) < 180 * 86400
         }
     }
 }

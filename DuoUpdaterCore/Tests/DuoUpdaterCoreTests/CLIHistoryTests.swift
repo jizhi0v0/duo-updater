@@ -462,6 +462,221 @@ import Testing
         #expect(try Data(contentsOf: url) == damaged)
     }
 
+    @Test func bindingProofIsScopedRevocableAndRetiredByNewEvidence() async throws {
+        let selection = try await context()
+        let token = CLIIdentityToken.random()
+        let intent = CLIAssociation(product: .ob, salt: CLIIdentityToken.random(), proof: token)
+        var evidence = CLIObservationBatch.Entity(entries: [entry: .regular], identity: nil, proof: token)
+        try await store.associate(selection, root: root, object: object, evidence: evidence, intent: intent, now: date(0))
+        let tracked = try await context(1)
+        let question = try #require(tracked.request.bindings?.objects.first)
+        #expect(question.token == object && question.salt == intent.salt && question.salt != tracked.request.scopeSalt)
+        let moved = CLIIdentityToken.random()
+        evidence.entries = [moved: .regular]
+        var change = CLIObservationBatch(root: root, complete: true)
+        change.entities[object] = evidence
+        try await store.commit(tracked, batch: change, now: date(1))
+        let known = try #require(await store.history(for: target).items.first)
+        #expect(known.association == .ob && known.change == .renamed && !known.confirmed && known.version == nil)
+        let stale = try await context(2)
+        try await store.removeAssociation(target, id: intent.id)
+        let json = directory.appending(path: device.uuidString + ".json")
+        let bytes = String(decoding: try Data(contentsOf: json), as: UTF8.self)
+        #expect(!bytes.contains(token) && !bytes.contains(intent.salt) && !bytes.contains(object))
+        let attempt = change
+        await #expect(throws: LocalIdentityStore.Failure.self) {
+            try await store.commit(stale, batch: attempt, now: date(3))
+        }
+        try await store.associate(context(4), root: root, object: object, evidence: evidence, intent: intent, now: date(4))
+        change.entities[object]?.proof = CLIIdentityToken.random()
+        let altered = try await observe(change, at: 5)
+        #expect(altered.items.first?.associationPaused == true)
+        let paused = try await context(6)
+        #expect(paused.request.bindings == nil)
+        change.entities[object]?.proof = token
+        let reverted = try await observe(change, at: 7)
+        #expect(reverted.items.first?.associationPaused == true)
+        try await store.associate(context(8), root: root, object: object, evidence: evidence, intent: intent, now: date(8))
+        let actual = try await observe(hit(moved), at: 9)
+        #expect(actual.associationCount == 0 && actual.items.first?.product == .fx)
+        #expect(actual.items.first?.confirmed == true && actual.items.first?.change == .otherProduct)
+        let trusted = try await context(10)
+        #expect(trusted.request.bindings == nil)
+    }
+
+    @Test func aMissingObjectPausesItsChoiceWhileAnEntryIsStillDeferred() async throws {
+        let intent = CLIAssociation(product: .ob, salt: CLIIdentityToken.random(), proof: CLIIdentityToken.random())
+        var file = CLIObservationBatch.Entity(entries: [entry: .regular], proof: intent.proof)
+        try await store.associate(context(), root: root, object: object, evidence: file, intent: intent, now: date(0))
+        for i in 1..<4096 { file.entries[CLIIdentityToken.digest("link-\(i)")] = .hardLink }
+        var group = CLIObservationBatch(root: root, complete: true)
+        group.entities[object] = file
+        _ = try await observe(group, at: 1)
+        let latest = CLIIdentityToken.random()
+        let selected = CLIObservationBatch.Entity(entries: [latest: .regular], proof: intent.proof)
+        try await store.associate(context(2), root: root, object: object, evidence: selected, intent: intent, now: date(2))
+        let page = try await context(3)
+        #expect(page.request.objects == [object] && Set(page.request.entries) == Set(file.entries.keys))
+        #expect(page.request.bindings?.objects.first?.salt == intent.salt)
+        var missing = absent()
+        missing.checkedEntries = Set(page.request.entries)
+        try await store.commit(page, batch: missing, now: date(3))
+        let paused = try #require(await store.history(for: target).items.first)
+        #expect(paused.associationPaused && paused.life == .observed && paused.missingSince == nil)
+        let restored = try await context(4)
+        #expect(restored.request.bindings == nil)
+        group.entities[object] = selected
+        group.checkedEntries = Set(restored.request.entries)
+        try await store.commit(restored, batch: group, now: date(4))
+        #expect(await store.history(for: target).items.first?.associationPaused == true)
+        let next = try await context(5)
+        #expect(next.request.entries == [latest])
+    }
+
+    @Test func anOldEntryCanLeadToAnotherPagesUnchallengedObject() throws {
+        var generation = CLIHistoryGeneration(scope: .linux(peer))
+        generation.root = root
+        let first = String(repeating: "1", count: 64)
+        let next = String(repeating: "2", count: 64)
+        let other = CLIIdentityToken.random()
+        let binding = CLIAssociation(product: .ob, salt: CLIIdentityToken.random(), proof: CLIIdentityToken.random())
+        let links = CLIObservationBatch.Entity(entries: [entry: .regular, other: .hardLink], proof: binding.proof)
+        generation.associate(next, evidence: links, intent: binding, scan: CLIIdentityToken.random(), now: date(1))
+        var old: [String: LinuxObservation.LinkKind] = [entry: .regular]
+        for i in 1..<4096 { old[CLIIdentityToken.digest("alias-\(i)")] = .hardLink }
+        generation.active[first] = .init(entries: old, identity: .signature(.fx, version: "1"),
+                                         lastSeen: date(0), scanID: CLIIdentityToken.random())
+        let page = generation.context(.init(target: target, scanID: CLIIdentityToken.random()))
+        #expect(page.request.objects == [first] && Set(page.request.entries) == Set(old.keys))
+        #expect(page.request.bindings == nil)
+        var report = CLIObservationBatch(root: root, complete: true)
+        report.missing = [first]
+        report.checkedEntries = Set(old.keys)
+        report.entities[next] = .init(entries: [entry: .regular])
+        _ = generation.apply(report, request: page.request, at: date(2))
+        let retained = try #require(generation.active[next])
+        #expect(retained.entries == links.entries && retained.intent?.paused == false && retained.lastSeen == date(1))
+        let following = generation.context(.init(target: target, scanID: CLIIdentityToken.random()))
+        #expect(following.request.objects == [next] && Set(following.request.entries) == [entry, other])
+        #expect(following.request.bindings?.objects.first?.salt == binding.salt)
+        // A schema 4 peer without binding support can observe the object
+        // on its own page but cannot supply the requested proof.
+        report.missing = []
+        report.checkedEntries = [entry, other]
+        report.entities[next] = .init(entries: links.entries)
+        _ = generation.apply(report, request: following.request, at: date(3))
+        #expect(generation.active[next]?.intent?.paused == true)
+    }
+
+    @Test func aProofMismatchPausesTheAssociationEvenWithTooManyUnresolvedEntries() async throws {
+        let intent = CLIAssociation(product: .ob, salt: CLIIdentityToken.random(), proof: CLIIdentityToken.random())
+        var file = CLIObservationBatch.Entity(entries: [entry: .regular], proof: intent.proof)
+        try await store.associate(context(), root: root, object: object, evidence: file, intent: intent, now: date(0))
+        for i in 1..<4096 {
+            file.entries[CLIIdentityToken.digest("alias-\(i)")] = .hardLink
+        }
+        var group = CLIObservationBatch(root: root, complete: true)
+        group.entities[object] = file
+        let first = try await observe(group, at: 1)
+        #expect(first.items.first?.entries == 4096 && first.items.first?.associationPaused == false)
+        let moved = CLIIdentityToken.random()
+        group.complete = false
+        group.entities[object]?.entries = [moved: .regular]
+        let partial = try await observe(group, at: 2)
+        #expect(partial.items.first?.entries == 1 && partial.items.first?.id == first.items.first?.id)
+
+        let challenge = try await context(3)
+        #expect(Set(challenge.request.entries) == Set(file.entries.keys))
+        #expect(challenge.request.bindings?.objects.first?.salt == intent.salt)
+        group.entities[object]?.proof = CLIIdentityToken.random()
+        try await store.commit(challenge, batch: group, now: date(3))
+        let paused = await store.history(for: target)
+        #expect(paused.items.first?.associationPaused == true && paused.items.first?.missingSince == nil)
+        let next = try await context(4)
+        #expect(next.request.bindings == nil)
+        group.complete = true
+        group.checkedEntries = Set(next.request.entries)
+        group.entities[object]?.proof = nil
+        try await store.commit(next, batch: group, now: date(4))
+        let recovered = await store.history(for: target)
+        #expect(recovered.items.first?.associationPaused == true && recovered.items.first?.confirmed == false)
+        #expect(try await context(5).request.entries == [moved])
+    }
+
+    @Test func withdrawalAndConnectionEditsInvalidatePendingAssociationActions() async throws {
+        let roots = [directory.path]
+        let selection = MacCLISelection(folders: roots, files: [])
+        let pending = try await CLIScanFolders.$configuredFolders.withValue(roots) {
+            try await store.prepare(store.begin(.local), scope: selection.scope)
+        }
+        let intent = CLIAssociation(product: .ob, salt: CLIIdentityToken.random(), proof: CLIIdentityToken.random())
+        let file = CLIObservationBatch.Entity(entries: [entry: .regular], proof: intent.proof)
+        await CLIScanFolders.$configuredFolders.withValue([]) {
+            await #expect(throws: LocalIdentityStore.Failure.stale) {
+                try await store.associate(pending, root: root, object: object, evidence: file, intent: intent)
+            }
+        }
+        await store.finish(pending.ticket)
+        #expect(await store.history(for: .local).associationCount == 0)
+
+        try await store.associate(context(), root: root, object: object, evidence: file, intent: intent, now: date(0))
+        let route = UUID()
+        let edited = CLIHistoryTarget.remote(device, route: route)
+        let hidden = await store.history(for: edited)
+        #expect(hidden.items.isEmpty && hidden.associationCount == 0 && hidden.pausedCount == 1)
+        let matching = try #require(await store.beginVerification(device: device, route: route))
+        try await store.verified(.linux(peer), check: matching)
+        await #expect(throws: LocalIdentityStore.Failure.stale) {
+            try await store.removeAssociation(target, id: intent.id)
+        }
+        await #expect(throws: LocalIdentityStore.Failure.stale) {
+            try await store.removeAllAssociations(target)
+        }
+        #expect(await store.history(for: edited).items.first?.associationID == intent.id)
+        try await store.removeAssociation(edited, id: intent.id)
+        #expect(await store.history(for: edited).associationCount == 0)
+    }
+
+    @Test func onlyExplicitSameAccountMigrationCanResumeAnAssociationChallenge() async throws {
+        let intent = CLIAssociation(product: .ob, salt: CLIIdentityToken.random(), proof: CLIIdentityToken.random())
+        let file = CLIObservationBatch.Entity(entries: [entry: .regular], proof: intent.proof)
+        try await store.associate(context(), root: root, object: object, evidence: file, intent: intent, now: date(0))
+        let rotated = LinuxSSHIdentity(hostKey: "fixture-b", account: peer.account)
+        let fresh = try await context(1, peer: rotated)
+        #expect(fresh.request.bindings == nil && fresh.request.objects.isEmpty && fresh.request.entries.isEmpty)
+        await store.finish(fresh.ticket)
+        let grant = try #require(await store.history(for: target).migration)
+        try await store.migrate(device: device, generation: grant, peer: rotated)
+        let migrated = try await context(2, peer: rotated)
+        #expect(migrated.request.bindings?.objects.first?.salt == intent.salt)
+
+        let other = LinuxSSHIdentity(hostKey: rotated.hostKey, account: "other-user")
+        let unrelated = try await context(3, peer: other)
+        #expect(unrelated.request.bindings == nil && unrelated.request.objects.isEmpty && unrelated.request.entries.isEmpty)
+        await store.finish(unrelated.ticket)
+        let hidden = await store.history(for: target)
+        #expect(hidden.migration == nil && hidden.items.isEmpty && hidden.associationCount == 1)
+        try await store.removeAllAssociations(target)
+        let bytes = try String(contentsOf: directory.appending(path: device.uuidString + ".json"), encoding: .utf8)
+        #expect(!bytes.contains(intent.salt) && !bytes.contains(intent.proof) && !bytes.contains(object))
+        #expect(await store.history(for: target).associationCount == 0)
+    }
+
+    @Test func migrateV1WithoutFabricatingAssociationsOrEvents() async throws {
+        let initial = try await observe(hit(), at: 0)
+        let id = try #require(initial.items.first?.id)
+        let file = directory.appending(path: device.uuidString + ".json")
+        var data = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        data["version"] = 1
+        try JSONSerialization.data(withJSONObject: data).write(to: file)
+        let original = await store.history(for: target)
+        #expect(!original.readOnly && original.items.first?.id == id && original.associationCount == 0)
+        let next = try await observe(hit(), at: 1)
+        #expect(next.items.first?.id == id && next.items.first?.life == .observed && next.associationCount == 0)
+        let upgraded = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        #expect(upgraded["version"] as? Int == 2)
+    }
+
     @Test func rootReplacementAndCorruptOrFutureDocuments() async throws {
         _ = try await observe(hit(), at: 0)
         var replaced = absent()
@@ -474,7 +689,7 @@ import Testing
         #expect(!text.contains(peer.account) && !text.contains(peer.hostKey))
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         #expect(attributes[.posixPermissions] as? Int == 0o600)
-        for corrupt in [Data("{".utf8), Data(#"{"version":2,"suspended":[]}"#.utf8)] {
+        for corrupt in [Data("{".utf8), Data(#"{"version":3,"suspended":[]}"#.utf8)] {
             try corrupt.write(to: url)
             let read = await store.history(for: target)
             #expect(read.readOnly)

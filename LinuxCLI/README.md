@@ -245,6 +245,27 @@ wire. The probe saves no state. Standalone queries use a fresh salt.
 See [the integration cases](tests/observations.py) for exact token
 encodings and examples of links, replacements and changes in coverage.
 
+### Explicit file associations in 0.8.0
+
+On supported architectures a schema 4 probe can additionally advertise
+`fingerprintBindings: [1]`. The first request line in 0.8.0 accepts up
+to 2 MiB, including the LF. The public index limit is unchanged.
+
+To select a file the Mac sends one entry token, no object targets and a
+`bindings` object with `selection: {token, salt}` and an empty `objects`
+array. The user types a single direct child’s name on the Mac. Neither
+the name nor the chosen product is sent. Subsequent requests omit
+`selection` and challenge only previously tracked objects, each with its
+own salt. A client can still omit `bindings` for ordinary observations.
+
+Only a selected or challenged unknown executable can return a
+`contentToken`. It is a salted comparison value for this association.
+It stays within the SSH session and the Mac’s local history. Never log it
+or expose it through raw list output. A new file at the same name does
+not inherit the association, even when its bytes are identical. The user
+can withdraw an association on the Mac while the host is offline.
+File associations have no version, execution, update or upload authority.
+
 ## Query a Linux device from macOS
 
 Verify the SSH host key in Terminal first. Supply an SSH config alias, a

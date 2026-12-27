@@ -22,6 +22,31 @@ struct Request {
     root: Option<String>,
     objects: Vec<String>,
     entries: Vec<String>,
+    bindings: Option<Bindings>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Bindings {
+    selection: Option<Challenge>,
+    objects: Vec<Challenge>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Challenge {
+    token: String,
+    salt: String,
+}
+
+impl Challenge {
+    fn valid_for(&self, targets: &[String]) -> bool {
+        valid(&self.salt) && targets.binary_search(&self.token).is_ok()
+    }
+
+    fn proof(&self, digest: &str) -> String {
+        sha256(format!("duo-bound-v1\0{}\0{digest}", self.salt).as_bytes())
+    }
 }
 
 fn valid(s: &str) -> bool {
@@ -33,7 +58,8 @@ fn valid(s: &str) -> bool {
 impl Request {
     fn read(input: &mut impl BufRead) -> Result<Self> {
         let mut bytes = Vec::new();
-        input.take(640 << 10).read_until(b'\n', &mut bytes)?;
+        // Two bounded lists and, at most, one private challenge per object.
+        input.take(2 << 20).read_until(b'\n', &mut bytes)?;
         ensure!(
             bytes.last() == Some(&b'\n') && bytes.first() == Some(&b'{'),
             "invalid observation request"
@@ -56,7 +82,47 @@ impl Request {
                 "invalid observation targets"
             );
         }
+        if let Some(bindings) = &mut request.bindings {
+            bindings
+                .objects
+                .sort_unstable_by(|a, b| a.token.cmp(&b.token));
+            ensure!(
+                match &bindings.selection {
+                    Some(choice) =>
+                        bindings.objects.is_empty()
+                            && request.objects.is_empty()
+                            && request.entries.len() == 1
+                            && choice.valid_for(&request.entries),
+                    None =>
+                        !bindings.objects.is_empty()
+                            && bindings.objects.len() <= LIMIT
+                            && bindings
+                                .objects
+                                .iter()
+                                .all(|c| c.valid_for(&request.objects))
+                            && bindings
+                                .objects
+                                .windows(2)
+                                .all(|p| p[0].token != p[1].token),
+                },
+                "invalid binding targets"
+            );
+        }
         Ok(request)
+    }
+
+    // First selection follows exactly one entry. Subsequent challenges follow
+    // only that object, even if a replacement reuses the original name.
+    fn challenge(&self, object: &str, entry: &str) -> Option<&Challenge> {
+        let bindings = self.bindings.as_ref()?;
+        if let Some(choice) = &bindings.selection {
+            return (choice.token == entry).then_some(choice);
+        }
+        bindings
+            .objects
+            .binary_search_by(|c| c.token.as_str().cmp(object))
+            .ok()
+            .map(|i| &bindings.objects[i])
     }
 
     fn token(&self, domain: &str, value: &[u8]) -> String {
@@ -214,6 +280,9 @@ impl Object<'_> {
         targeted: bool,
     ) -> Observed<Option<Evidence>> {
         let size = self.stamp.size;
+        if targeted && size == 0 {
+            return Err(Issue::Unreadable);
+        }
         if !targeted && !index.entries.iter().any(|e| e.size == size) {
             return Ok(None);
         }
@@ -379,6 +448,11 @@ fn scan(home: &Path, request: &Request, index: &Index, budget: u64) -> Observed<
                 row["artifactID"] = json!(artifact);
                 row["observation"] = json!("matched");
             } else {
+                if let (Some(choice), Ok(Some(evidence))) =
+                    (request.challenge(&object.token, &entry.token), &outcome)
+                {
+                    row["contentToken"] = json!(choice.proof(&evidence.digest));
+                }
                 row["observation"] = match outcome {
                     Err(issue) => json!(issue),
                     Ok(_) => json!("changed"),
@@ -461,6 +535,7 @@ mod tests {
             root: None,
             entries: Vec::new(),
             objects: Vec::new(),
+            bindings: None,
         }
     }
 

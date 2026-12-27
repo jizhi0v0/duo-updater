@@ -76,6 +76,7 @@ def verify(binary, home):
     run(command + ["--index-stdin", "current", digest(conflict)], conflict, reject=True)
     assert before == snapshot(home)
     assert caps["fingerprintObservations"] == [4]
+    assert caps["fingerprintBindings"] == [1]
     observations.verify(run, home, entry, encode(dict(schema=1, revision=4, entries=[entry])), snapshot)
 
 

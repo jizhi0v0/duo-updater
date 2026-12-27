@@ -22,7 +22,7 @@ public struct LocalIdentityStore: Sendable {
     }
 
     private struct Document: Codable {
-        var version = 1
+        var version = 2
         var pending: String?
         var verification: String?
         var pinnedScan: String?
@@ -63,28 +63,31 @@ public struct LocalIdentityStore: Sendable {
         func history(_ target: CLIHistoryTarget, readOnly: Bool = false) -> CLIHistory {
             let paused = suspended.reduce(0) { $0 + $1.active.count + $1.closed.count }
             guard route == target.route else {
-                return .init(items: [], lastScan: nil, lastSuccess: nil, readOnly: readOnly || version != 1,
-                             migration: nil, pausedCount: paused + (current?.active.count ?? 0) + (current?.closed.count ?? 0))
+                return .init(items: [], lastScan: nil, lastSuccess: nil, readOnly: readOnly || !(1...2).contains(version),
+                             migration: nil, pausedCount: paused + (current?.active.count ?? 0) + (current?.closed.count ?? 0),
+                             associationCount: 0)
             }
             let observed = pending == nil && (lastScan == .complete || lastScan == .partial) ? current?.lastScanID : nil
             var items = current?.active.values.map { $0.item(from: observed) } ?? []
             items += current?.closed.map { $0.item(from: nil) } ?? []
             items.sort { $0.lastSeen == $1.lastSeen ? $0.id.uuidString < $1.id.uuidString : $0.lastSeen > $1.lastSeen }
             return .init(items: items, lastScan: lastScan, lastSuccess: current?.lastSuccess,
-                         readOnly: readOnly || version != 1, migration: migration(target),
-                         pausedCount: paused)
+                         readOnly: readOnly || !(1...2).contains(version), migration: migration(target),
+                         pausedCount: paused,
+                         associationCount: suspended.reduce(current?.associationCount ?? 0) { $0 + $1.associationCount })
         }
     }
 
     /// The initiation order wins. A later failure, reset or user decision also
     /// invalidates the earlier scan, even across two independent clients.
-    func begin(_ target: CLIHistoryTarget, folders: [String]? = nil, now: Date = .now) async throws -> CLIHistoryTicket {
+    func begin(_ target: CLIHistoryTarget, folders: [String]? = nil, purpose: CLIHistoryTicket.Purpose = .inventory,
+               now: Date = .now) async throws -> CLIHistoryTicket {
         let grant = target == .local ? folders ?? CLIScanFolders.folders : nil
         return try await access(target, requiring: grant) { doc in
             // Retention is independent of scan success. Hosts that remain
             // offline must not keep expired observations indefinitely.
             doc.prune(at: now)
-            let ticket = CLIHistoryTicket(target: target, scanID: CLIIdentityToken.random(), folders: grant)
+            let ticket = CLIHistoryTicket(target: target, scanID: CLIIdentityToken.random(), folders: grant, purpose: purpose)
             doc.pending = ticket.scanID
             doc.verification = nil
             doc.pinnedScan = nil
@@ -125,7 +128,7 @@ public struct LocalIdentityStore: Sendable {
         try await access(ticket.target) { doc in
             guard doc.pending == ticket.scanID else { throw Failure.stale }
             doc.pending = nil
-            doc.lastScan = status
+            if ticket.purpose == .inventory { doc.lastScan = status }
         }
     }
 
@@ -187,6 +190,63 @@ public struct LocalIdentityStore: Sendable {
 
     public func reset(_ target: CLIHistoryTarget) async throws {
         try await access(target) { doc in doc = Document() }
+    }
+
+    /// Both successful and refused selections must still describe the same
+    /// authorized generation. Neither is an inventory scan.
+    private func finishSelection(_ context: CLIHistoryContext, root: String,
+                                 update: @escaping @Sendable (inout CLIHistoryGeneration) throws -> Void) async throws {
+        try await access(context.ticket.target, requiring: context.ticket.folders) { doc in
+            guard doc.pending == context.ticket.scanID, var generation = doc.current,
+                  generation.id == context.generation, generation.salt == context.request.scopeSalt,
+                  generation.root == nil || generation.root == root else { throw CLIAssociationError.changed }
+            try update(&generation)
+            doc.current = generation
+            doc.pending = nil
+        }
+    }
+
+    /// Only a stable observation of this object can invalidate its previous
+    /// choice. A connection error or a missing name alone cannot do that.
+    func rejectSelection(_ context: CLIHistoryContext, root: String, object: String,
+                         reason: CLIAssociationError) async throws -> Never {
+        try await finishSelection(context, root: root) { generation in
+            generation.active[object]?.intent?.pause()
+        }
+        throw reason
+    }
+
+    func associate(_ context: CLIHistoryContext, root: String, object: String,
+                   evidence: CLIObservationBatch.Entity, intent: CLIAssociation, now: Date = .now) async throws {
+        try await finishSelection(context, root: root) { generation in
+            guard evidence.identity == nil else { throw CLIAssociationError.alreadyIdentified }
+            guard !evidence.unavailable, !evidence.entries.isEmpty, !intent.paused, evidence.proof == intent.proof
+            else { throw CLIAssociationError.unavailable }
+            generation.root = root
+            generation.associate(object, evidence: evidence, intent: intent, scan: context.ticket.scanID, now: now)
+        }
+    }
+
+    /// A single action is bound to an instance and its association revision.
+    public func removeAssociation(_ target: CLIHistoryTarget, id: UUID) async throws {
+        try await removeAssociations(target, id: id)
+    }
+
+    /// An explicit device-wide withdrawal also covers paused generations.
+    public func removeAllAssociations(_ target: CLIHistoryTarget) async throws {
+        try await removeAssociations(target, id: nil)
+    }
+
+    private func removeAssociations(_ target: CLIHistoryTarget, id: UUID?) async throws {
+        try await access(target) { doc in
+            guard doc.route == target.route else { throw Failure.stale }
+            var removed = doc.current?.removeAssociations(id) ?? 0
+            for index in doc.suspended.indices { removed += doc.suspended[index].removeAssociations(id) }
+            guard removed > 0 else { throw Failure.stale }
+            doc.suspended.removeAll { $0.active.isEmpty && $0.closed.isEmpty }
+            doc.pending = nil
+            doc.verification = nil
+        }
     }
 
     public func migrate(device: UUID, route: UUID? = nil, generation: UUID, verified: RemoteLinuxClient.Security) async throws {
@@ -251,7 +311,10 @@ public struct LocalIdentityStore: Sendable {
                     guard errno == ENOENT else { throw Failure.unavailable }
                     doc = Document()
                 }
-                guard !writing || doc.version == 1 else { throw Failure.readOnly }
+                guard !writing || (1...2).contains(doc.version) else { throw Failure.readOnly }
+                // Version 2 adds optional instance intent. Every v1 record
+                // starts unassociated and retains its salts and UUIDs.
+                if writing { doc.version = 2 }
                 let result = try body(&doc)
                 guard writing else { return result }
                 let data = try JSONEncoder().encode(doc)

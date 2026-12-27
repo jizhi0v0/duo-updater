@@ -39,3 +39,19 @@ for permission in ("appManagementStatus", "fullDiskAccessStatus"):
             f"private(set) var {permission} = TCCAuthStatus.unknown")
 replace(model, "let helperClient = PrivilegedHelperClient()",
         "let helperClient = PrivilegedHelperClient(readStatus: { .notRegistered }, probe: { _ in false })")
+
+# This probe cannot operate the system file picker in a different process.
+# Supply only the modal result. Keep the panel configuration, the actual
+# Choose File action, validation, save and withdrawal in the tested path.
+replace("Settings/CLIFileAssociationForm.swift",
+        "guard panel.runModal() == .OK, let url = panel.url else { return }",
+        "guard let url = ObservationSelection.selectedURL(in: panel) else { return }")
+
+# Use the isolated bundle's volatile grant and no personal scan locations.
+# Preserve explicit task-local roots used by the history and provider cases.
+core = "../../DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/"
+replace(core + "CLIScanFolders.swift", 'let appID = "com.duoupdater.app"',
+        'let appID = "local.duoupdater.acceptance.cli-observations"')
+replace(core + "CLIScanFolders.swift", r"return AppScanner.defaultLocations.map(\.path) + custom", "return custom")
+replace(core + "FxInstall.swift", "home: URL = FileManager.default.homeDirectoryForCurrentUser,",
+        "home: URL = DuoStateDirectory.base,")

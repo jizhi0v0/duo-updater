@@ -923,7 +923,7 @@ public struct UpdateChecker: Sendable {
             // namespace — otherwise the tokenizer ranks the bare side above the
             // prefixed one unconditionally (a text run sorts below a number), which
             // would show a perpetual phantom update even right after installing.
-            guard com_dbx_app.isBetaOptIn(installed: installed, remote: remote)
+            guard (installed.releaseChannel == .beta && com_dbx_app.isSameBaseBetaTarget(installed: installed, remote: remote))
                     || VersionComparator.isNewer(Self.normalizedBuild(rv), than: Self.normalizedBuild(iv))
             else { return .upToDate }
 
@@ -1096,7 +1096,7 @@ public struct UpdateChecker: Sendable {
     /// version is unknown. The live feed may have moved to the next release.
     public static func reachedInstallTarget(installed: InstalledApp, remote offer: RemoteVersion?) -> Bool? {
         guard let offer else { return nil }
-        if com_dbx_app.isBetaOptIn(installed: installed, remote: offer) { return false }
+        if com_dbx_app.isSameBaseBetaTarget(installed: installed, remote: offer) { return false }
         let installedBuild = installed.buildVersion(in: offer.buildNamespace)
         let marketingFirst = comparesMarketingBeforeBuild(installed: installed, remote: offer)
         if marketingFirst, let target = offer.shortVersion {

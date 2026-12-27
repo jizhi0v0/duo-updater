@@ -64,12 +64,11 @@ enum com_dbx_app {
             build.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]{8}\.[0-9]+/) != nil
     }
 
-    // DBX lets users who select Beta switch from a native stable release
-    // to a daily build of that base even though SemVer ranks it lower.
-    // A promoted release already carries a daily version, so it cannot
-    // take this shortcut and still compares by the actual shipped build.
-    static func isBetaOptIn(installed: InstalledApp, remote: RemoteVersion) -> Bool {
-        guard installed.bundleID == bundleID, installed.releaseChannel == .beta,
+    // SemVer ranks a native stable release above a daily of the same base.
+    // A promoted release already carries a daily version and compares normally.
+    // Check the channel when offering this switch. After installation use the attempted offer.
+    static func isSameBaseBetaTarget(installed: InstalledApp, remote: RemoteVersion) -> Bool {
+        guard installed.bundleID == bundleID,
               remote.sourceName == VendorProbeSource.sourceName, remote.releaseChannel == .beta,
               remote.buildNamespace == .vendor,
               let current = installed.vendorBuildVersion, let target = remote.version else { return false }

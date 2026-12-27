@@ -625,6 +625,9 @@ extension CompositorCoreProbe {
                    UpdateChecker.evaluate(installed: onStable, remote: stable) == .upToDate &&
                    UpdateChecker.reachedInstallTarget(installed: onStable, remote: native) == true,
                    "DBX misordered a native stable build and a daily of the same base")
+        try expect(UpdateChecker.reachedInstallTarget(installed: onStable, remote: beta) == false &&
+                   UpdateChecker.reachedInstallTarget(installed: returning, remote: beta) == true,
+                   "DBX let a changed channel decide the attempted Beta install")
         print("CASE dbx-same-base-channel-switch")
         for path in ["dbx-beta-link", "dbx-older-build", "dbx-intel"] {
             let recipe = release.with(url: URL(string: "https://fixtures.invalid/stable/" + path)!)
@@ -633,6 +636,11 @@ extension CompositorCoreProbe {
         }
         print("CASE dbx-archive-channel-proof")
         try execute("UPDATE app_state SET value_json=NULL")
+        let unreadable = try scan("0.6.85")
+        try expect(unreadable.releaseChannel == .undetermined &&
+                   UpdateChecker.reachedInstallTarget(installed: unreadable, remote: beta) == false &&
+                   UpdateChecker.reachedInstallTarget(installed: try scan(target), remote: beta) == true,
+                   "DBX lost the attempted Beta target when settings became unreadable")
         try expect(try scan(earlier).releaseChannel == .undetermined, "DBX interpreted SQL NULL as stable")
         try execute("UPDATE app_state SET value_json='{'")
         let broken = try scan(earlier)

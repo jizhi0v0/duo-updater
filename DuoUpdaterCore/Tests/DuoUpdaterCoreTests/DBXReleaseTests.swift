@@ -71,7 +71,13 @@ struct DBXReleaseTests {
         #expect(UpdateChecker.evaluate(installed: copy(daily), remote: beta) == .upToDate)
         #expect(UpdateChecker.reachedInstallTarget(installed: copy(daily), remote: beta) == true)
         #expect(UpdateChecker.evaluate(installed: copy("0.6.86"), remote: beta) == .upToDate)
-        #expect(UpdateChecker.evaluate(installed: copy("0.6.85", channel: .stable), remote: beta) == .upToDate)
+        for channel in [ReleaseChannel.stable, .undetermined] {
+            let unchanged = copy("0.6.85", channel: channel)
+            #expect(UpdateChecker.evaluate(installed: unchanged, remote: beta) == .upToDate)
+            #expect(UpdateChecker.reachedInstallTarget(installed: unchanged, remote: beta) == false)
+            #expect(UpdateChecker.reachedInstallTarget(installed: copy(daily, channel: channel), remote: beta) == true)
+        }
+        #expect(UpdateChecker.reachedInstallTarget(installed: copy("0.6.86"), remote: beta) == true)
         let stable = try #require(com_dbx_app.offer(manifest(), channel: .stable, allowInstall: true))
         #expect(UpdateChecker.evaluate(installed: copy("0.6.85", channel: .stable), remote: stable) == .upToDate)
         #expect(UpdateChecker.reachedInstallTarget(installed: copy("0.6.85", channel: .stable), remote: stable) == true)

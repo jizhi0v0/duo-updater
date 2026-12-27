@@ -2358,7 +2358,7 @@ private struct AppRow: View {
         .contentShape(Rectangle())
         .overlay {
             PopoverAppMenu(anchor: menuAnchor,
-                           makeMenu: { NSHostingMenu(rootView: rowMenu) },
+                           makeMenu: { makeRowMenu() },
                            onTrackingChange: onMenuTrackingChange)
         }
         .accessibilityAction(.showMenu) { menuAnchor.showMenu() }
@@ -2368,6 +2368,12 @@ private struct AppRow: View {
     private var currentResult: UpdateResult? {
         model.results.first { $0.id == result.id }
             ?? model.interruptedStandIns.first { $0.id == result.id }
+    }
+
+    private func makeRowMenu() -> NSMenu {
+        // NSHostingMenu creates a separate SwiftUI root. Without an explicit
+        // locale its literal titles can stay in English beside translated strings.
+        NSHostingMenu(rootView: rowMenu.environment(\.locale, Locale.current))
     }
 
     /// Right-click actions: launch the app, jump to its changelog in the workbench,

@@ -86,8 +86,8 @@ struct CLIFileAssociationForm: View {
                 case .local:
                     guard let pick else { throw CLIAssociationError.unavailable }
                     try await LocalIdentityStore.shared.associate(pick, with: product)
-                case .remote(let id):
-                    guard let remote, remote.device.id == id, let security else { throw CLIAssociationError.changed }
+                case .remote:
+                    guard let remote, remote.device.historyTarget == target, let security else { throw CLIAssociationError.changed }
                     try await remote.model.associate(name, product: product, on: remote.device, verified: security)
                 }
                 name = ""

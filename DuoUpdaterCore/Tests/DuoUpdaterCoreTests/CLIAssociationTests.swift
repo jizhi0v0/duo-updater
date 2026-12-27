@@ -101,6 +101,20 @@ import Testing
         #expect(await check().items.isEmpty)
     }
 
+    @Test func providerLookupDoesNotGrantManualAssociation() async throws {
+        let expected = probe.conventionalPath
+        let parent = expected.deletingLastPathComponent()
+        let tool = try file(expected.lastPathComponent, root: parent)
+        await #expect(throws: CLIAssociationError.unavailable) { try await bind(tool) }
+        #expect(await store.history(for: .local).associationCount == 0)
+        try await CLIScanFolders.$configuredFolders.withValue([parent.path]) {
+            try await store.associate(CLIFileSelection(tool), with: .obg, scanner: probe)
+        }
+        let authorized = await store.history(for: .local)
+        #expect(authorized.associationCount == 1 && authorized.items.first?.association == .obg)
+        try bindAndCheckFile(tool)
+    }
+
     @Test func replacementWithdrawalAndReinstallDoNotCarryIntent() async throws {
         let path = try file("tool")
         try await bind(path)
@@ -123,6 +137,30 @@ import Testing
         #expect(await check().items.isEmpty)
         try await store.removeAllAssociations(.local)
         #expect(await check().associationCount == 0)
+    }
+
+    @Test func reassociationRetainsAnUnresolvedLauncherUntilRechecked() async throws {
+        let previous = try file("first")
+        let launcher = bin.appending(path: "launch")
+        try fm.createSymbolicLink(atPath: launcher.path, withDestinationPath: "first")
+        try await bind(previous)
+        let before = try #require(await check().items.first)
+        #expect(before.launchers == 1)
+
+        let next = bin.appending(path: "second")
+        try fm.moveItem(at: previous, to: next)
+        try await bind(next, product: .codex)
+        let updated = try #require(await store.history(for: .local).items.first)
+        #expect(updated.id == before.id && updated.association == .codex && updated.launchers == 0)
+        try fm.removeItem(at: next)
+        let blocked = await check()
+        #expect(blocked.lastScan == .partial && blocked.items.first?.life == .observed)
+        #expect(blocked.items.first?.missingSince == nil)
+
+        try fm.removeItem(at: launcher)
+        let missing = await check()
+        #expect(missing.lastScan == .complete && missing.items.first?.life == .missing)
+        #expect(missing.items.first?.associationPaused == true)
     }
 
     @Test func withdrawalOnlyAffectsTheChosenAssociation() async throws {

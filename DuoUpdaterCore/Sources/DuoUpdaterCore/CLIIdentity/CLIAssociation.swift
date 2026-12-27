@@ -34,14 +34,18 @@ extension LocalIdentityStore {
     func associate(_ choice: CLIFileSelection, with product: CLIProduct, scanner: FxScanner) async throws {
         let folders = CLIScanFolders.folders
         let grants = MacCLISelection(folders: folders, files: [scanner.conventionalPath.path])
-        let ticket = try await begin(.local)
+        let ticket = try await begin(.local, folders: folders)
         do {
             let context = try await prepare(ticket, scope: grants.scope)
             let salt = CLIIdentityToken.random()
             let (root, object, evidence, proof) = try await offCooperativePool {
                 let inventory = try grants.snapshot()
+                // A provider can inspect a conventional path outside the
+                // user's scan folders. That lookup is not a folder grant.
                 guard let file = inventory.resolve(choice.path), file.path == choice.path,
-                      file.executable, file.stamp == choice.stamp else { throw CLIAssociationError.unavailable }
+                      file.inScanFolder, file.executable, file.stamp == choice.stamp else {
+                    throw CLIAssociationError.unavailable
+                }
                 let url = URL(fileURLWithPath: choice.path)
                 if scanner.checkIdentifier(url) || scanner.checkSignature(url) == .vercel {
                     throw CLIAssociationError.alreadyIdentified
@@ -97,6 +101,9 @@ extension CLIHistoryGeneration {
                 record.change = .rediscovered
             } else {
                 record.id = existing.id
+                // Selecting one name does not recheck the other launchers.
+                let remaining = existing.targets.subtracting(evidence.entries.keys)
+                record.unresolvedEntries = remaining.isEmpty ? nil : remaining
             }
         }
         active[object] = record

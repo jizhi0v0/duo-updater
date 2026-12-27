@@ -46,6 +46,19 @@ public enum AssociationSamples {
             try require(stamps == files.map { LocalCLIFile($0.path) })
             return await store.history(for: .local)
         }
+        let providerPath = scanner.conventionalPath
+        try fm.createDirectory(at: providerPath.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try scriptBytes.write(to: providerPath)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: providerPath.path)
+        do {
+            try await assign(providerPath, .codex)
+            throw Failure.unexpected(#line)
+        } catch CLIAssociationError.unavailable {}
+        try require(await store.history(for: .local).associationCount == 0)
+        try require(try Data(contentsOf: providerPath) == scriptBytes && !fm.fileExists(atPath: sentinel.path))
+        try fm.removeItem(at: providerPath)
+        print("CASE provider-path-needs-folder-grant")
+
         let initial = try await observe()
         try require(initial.items.isEmpty)
         try await assign(binary, .fx)

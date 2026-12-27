@@ -504,6 +504,72 @@ import Testing
         #expect(trusted.request.bindings == nil)
     }
 
+    @Test func aProofMismatchPausesTheAssociationEvenWithTooManyUnresolvedEntries() async throws {
+        let intent = CLIAssociation(product: .ob, salt: CLIIdentityToken.random(), proof: CLIIdentityToken.random())
+        var file = CLIObservationBatch.Entity(entries: [entry: .regular], proof: intent.proof)
+        try await store.associate(context(), root: root, object: object, evidence: file, intent: intent, now: date(0))
+        for i in 1..<4096 {
+            file.entries[CLIIdentityToken.digest("alias-\(i)")] = .hardLink
+        }
+        var group = CLIObservationBatch(root: root, complete: true)
+        group.entities[object] = file
+        let first = try await observe(group, at: 1)
+        #expect(first.items.first?.entries == 4096 && first.items.first?.associationPaused == false)
+        let moved = CLIIdentityToken.random()
+        group.complete = false
+        group.entities[object]?.entries = [moved: .regular]
+        let partial = try await observe(group, at: 2)
+        #expect(partial.items.first?.entries == 1 && partial.items.first?.id == first.items.first?.id)
+
+        let challenge = try await context(3)
+        #expect(Set(challenge.request.entries) == Set(file.entries.keys))
+        #expect(challenge.request.bindings?.objects.first?.salt == intent.salt)
+        group.entities[object]?.proof = CLIIdentityToken.random()
+        try await store.commit(challenge, batch: group, now: date(3))
+        let paused = await store.history(for: target)
+        #expect(paused.items.first?.associationPaused == true && paused.items.first?.missingSince == nil)
+        let next = try await context(4)
+        #expect(next.request.bindings == nil)
+        group.complete = true
+        group.checkedEntries = Set(next.request.entries)
+        group.entities[object]?.proof = nil
+        try await store.commit(next, batch: group, now: date(4))
+        let recovered = await store.history(for: target)
+        #expect(recovered.items.first?.associationPaused == true && recovered.items.first?.confirmed == false)
+        #expect(try await context(5).request.entries == [moved])
+    }
+
+    @Test func withdrawalAndConnectionEditsInvalidatePendingAssociationActions() async throws {
+        let roots = [directory.path]
+        let selection = MacCLISelection(folders: roots, files: [])
+        let pending = try await CLIScanFolders.$configuredFolders.withValue(roots) {
+            try await store.prepare(store.begin(.local), scope: selection.scope)
+        }
+        let intent = CLIAssociation(product: .ob, salt: CLIIdentityToken.random(), proof: CLIIdentityToken.random())
+        let file = CLIObservationBatch.Entity(entries: [entry: .regular], proof: intent.proof)
+        await CLIScanFolders.$configuredFolders.withValue([]) {
+            await #expect(throws: LocalIdentityStore.Failure.stale) {
+                try await store.associate(pending, root: root, object: object, evidence: file, intent: intent)
+            }
+        }
+        await store.finish(pending.ticket)
+        #expect(await store.history(for: .local).associationCount == 0)
+
+        try await store.associate(context(), root: root, object: object, evidence: file, intent: intent, now: date(0))
+        let route = UUID()
+        let edited = CLIHistoryTarget.remote(device, route: route)
+        let hidden = await store.history(for: edited)
+        #expect(hidden.items.isEmpty && hidden.associationCount == 0 && hidden.pausedCount == 1)
+        let matching = try #require(await store.beginVerification(device: device, route: route))
+        try await store.verified(.linux(peer), check: matching)
+        await #expect(throws: LocalIdentityStore.Failure.stale) {
+            try await store.removeAssociation(target, id: intent.id)
+        }
+        #expect(await store.history(for: edited).items.first?.associationID == intent.id)
+        try await store.removeAssociation(edited, id: intent.id)
+        #expect(await store.history(for: edited).associationCount == 0)
+    }
+
     @Test func onlyExplicitSameAccountMigrationCanResumeAnAssociationChallenge() async throws {
         let intent = CLIAssociation(product: .ob, salt: CLIIdentityToken.random(), proof: CLIIdentityToken.random())
         let file = CLIObservationBatch.Entity(entries: [entry: .regular], proof: intent.proof)

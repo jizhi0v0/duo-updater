@@ -369,11 +369,11 @@ public struct RemoteLinuxClient: Sendable {
     /// Explicit selection reuses the authenticated, already installed CLI.
     /// No upload or synchronization fallback. Only this entry receives a
     /// one-time challenge. Neither the product nor the name crosses SSH.
-    public func associate(_ name: String, with product: CLIProduct, device: UUID,
+    public func associate(_ name: String, with product: CLIProduct, device: UUID, route: UUID? = nil,
                           manifest: LinuxCLIManifest, verified: Security) async throws {
         let salt = CLIIdentityToken.random()
         _ = try LinuxObservationRequest().selecting(name, salt: salt)
-        try await withObservationSession(manifest, includePaths: false, inventory: true, device: device) { session, context in
+        try await withObservationSession(manifest, includePaths: false, inventory: true, device: device, route: route) { session, context in
             guard let context, verified.matches(session.peer) else { throw CLIAssociationError.changed }
             let build = try verifiedBuild(on: session)
             let identity = try await identify(build.managedExecutable, expected: build, on: session)

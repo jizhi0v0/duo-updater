@@ -50,6 +50,7 @@ struct MacCLIInventory: Equatable, Sendable {
         let volume: String
         let stamp: LocalCLIFile
         let executable: Bool
+        let inScanFolder: Bool
 
         func token(_ salt: String) -> String {
             let object = stamp.object
@@ -135,7 +136,8 @@ struct MacCLIInventory: Equatable, Sendable {
             switch meta.st_mode & S_IFMT {
             case S_IFREG:
                 let executable = meta.st_mode & 0o111 != 0 && !name.lowercased().hasSuffix(".app")
-                nodes[child] = .file(File(path: child, volume: volume, stamp: .init(metadata: meta), executable: executable))
+                nodes[child] = .file(File(path: child, volume: volume, stamp: .init(metadata: meta),
+                                          executable: executable, inScanFolder: names == nil))
             case S_IFLNK:
                 let destination = try FileManager.default.destinationOfSymbolicLink(atPath: child)
                 nodes[child] = .link(destination)

@@ -34,6 +34,7 @@
     "verify-embedded-elf-builds",
     "packaged-linux-observations",
     "packaged-script-and-elf-associations",
+    "provider-path-needs-folder-grant",
     "intentional-mac-associations",
     "pause-reselect-and-withdraw",
     "production-client-negotiation",

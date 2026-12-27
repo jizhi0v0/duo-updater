@@ -16,6 +16,10 @@ public enum CompositorCoreProbe {
         let app = URL.applicationSupportDirectory.appending(path: "Cape.app")
         let binary = app.appending(path: "Contents/MacOS/cape")
         try FileManager.default.createDirectory(at: binary.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let info = ["CFBundleIdentifier": "so.cape.app", "CFBundleShortVersionString": "0.3.13",
+                    "CFBundleVersion": "0.3.13"]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: app.appending(path: "Contents/Info.plist"))
         let copy = InstalledApp(name: "Cape", bundleID: "so.cape.app", shortVersion: "0.3.11",
                                 buildVersion: "0.3.11", path: app, isMASApp: false, sparkleFeedURL: nil)
         let vendor = VendorProbeSource(session: session, hostOSVersion: "26.0")
@@ -45,6 +49,12 @@ public enum CompositorCoreProbe {
                 try expect(offer.downloadURL?.lastPathComponent == "Cape-0.3.13\(suffix).zip" &&
                            offer.vendorInstallerKind == .zip && offer.requiresExactPackageVersion &&
                            offer.expectedSHA256 == String(repeating: digit, count: 64), "Cape mismatched archive")
+                try VendorInstaller.verifyOfferedPackage(app: app, remote: offer, expectedBundleID: "so.cape.app")
+                try (variant == "universal" ? arm : fat + arm + intel).write(to: binary)
+                do {
+                    try VendorInstaller.verifyOfferedPackage(app: app, remote: offer, expectedBundleID: "so.cape.app")
+                    throw ProbeFailure(description: "Cape accepted a different architecture under the same version")
+                } catch VendorInstaller.InstallError.packageEditionMismatch {}
             }
             let row = UpdateResult(app: copy, remote: offer, status: .updateAvailable(latest: "0.3.13"))
             guard let recipe = ChangelogRecipeSelection.recipe(for: row),
@@ -53,7 +63,17 @@ public enum CompositorCoreProbe {
             else { throw ProbeFailure(description: "Cape duplicated highlights or lost the full list") }
         }
         print("CASE cape-archives-and-notes")
+        print("CASE cape-package-architecture")
         try arm.write(to: binary)
+        guard let armRecipe = so_cape_app.set.probes.first(where: { $0.variant == "arm64" }) else {
+            throw ProbeFailure(description: "Missing Cape arm64 probe")
+        }
+        for path in ["cape-url", "cape-digest"] {
+            let recipe = armRecipe.with(url: URL(string: "https://fixtures.invalid/" + path)!)
+            let broken = await vendor.probeDiagnostic(recipe)
+            try expect(broken.remote == nil, "Cape borrowed a sibling URL or checksum")
+        }
+        print("CASE cape-archive-binding")
         let olderOS = VendorProbeSource(session: session, hostOSVersion: "15.7")
         guard case .outsideVendorOSWindow = await olderOS.probeDiagnostic(for: copy)?.failure
         else { throw ProbeFailure(description: "Cape offered below the minimum OS") }

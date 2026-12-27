@@ -85,7 +85,29 @@ import Testing
         let beta = await source.probeDiagnostic(for: app(at: path, channel: .beta))
         #expect(beta == nil)
 
+        let payload = dir.appending(path: "Staged.app")
+        let contents = payload.appending(path: "Contents")
+        let executable = contents.appending(path: "MacOS/cape")
+        try FileManager.default.createDirectory(at: contents.appending(path: "MacOS"), withIntermediateDirectories: true)
+        let info = ["CFBundleIdentifier": bundleID, "CFBundleShortVersionString": "0.3.13", "CFBundleVersion": "0.3.13"]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: contents.appending(path: "Info.plist"))
+        func verify() throws {
+            try VendorInstaller.verifyOfferedPackage(
+                app: payload, remote: universal, expectedBundleID: bundleID, installedApp: path)
+        }
+        try arm.write(to: executable)
+        do {
+            try verify()
+            Issue.record("Accepted a thin package under a universal URL")
+        } catch VendorInstaller.InstallError.packageEditionMismatch {}
+        try (fat + arm + intel).write(to: executable)
+        try verify()
         try arm.write(to: bin)
+        do {
+            try verify()
+            Issue.record("Accepted an offer for the previous architecture")
+        } catch VendorInstaller.InstallError.packageEditionMismatch {}
         let thin = try #require(try await source.latestVersion(for: old))
         #expect(thin.downloadURL?.lastPathComponent == "Cape-0.3.13-arm64.zip")
         try intel.write(to: bin)

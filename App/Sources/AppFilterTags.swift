@@ -132,7 +132,8 @@ final class AppFilterTagRow: NSView {
         let split = after >= 13 || (left < needed && right >= 13)
         let minimumLeft = needed - (split ? 13 : 0)
         let reverse = left >= minimumLeft && (right < needed || (before >= minimumLeft && after < needed))
-        var room = before - (reverse ? minimumLeft : 0)
+        // A temporary opening must not reveal an unrelated folded tag.
+        var room = min(bounds.width - compactWidth, before - (reverse ? minimumLeft : 0))
         var prefix: CGFloat = 0
         var widths = buttons.indices.map { i -> CGFloat in
             guard i < index else { return 26 }
@@ -141,9 +142,23 @@ final class AppFilterTagRow: NSView {
             prefix += width + 4
             return width
         }
-        // Very narrow pickers may fit only an icon and its tooltip.
-        let leading = reverse ? max(minimumLeft, left - prefix) : 0
-        let trailing: CGFloat = reverse ? (leading < needed ? 13 : 0) : (right >= needed ? needed : 0)
+        // If the preceding label pushed this icon to the right, reclaim
+        // that space inside the new button. Put the close symbol opposite
+        // the title when only one of them fits in the vacated space.
+        var leading = max(0, left - prefix)
+        var trailing: CGFloat = 0
+        if reverse || leading >= needed {
+            leading = max(minimumLeft, leading)
+            if leading < needed { trailing = 13 }
+        } else if right >= needed || (right >= needed - 13 && left >= 13) {
+            if right < needed { leading = max(13, leading) }
+            trailing = needed - (leading >= 13 ? 13 : 0)
+        } else {
+            // Leave an unexpandable icon under the pointer with its
+            // native tooltip. Never freeze a half-drawn transition.
+            return link == nil ? current : resting()
+        }
+        if overflow > 0 { trailing = max(trailing, after) }
         widths[index] += leading + trailing
         var x = left - leading - prefix
         return widths.enumerated().map { i, width in
@@ -226,9 +241,15 @@ final class AppFilterTagRow: NSView {
     private func aim() {
         guard let point = pointer else { return }
         let index = buttons.firstIndex { $0.frame.contains(point) }
+        let remaining = wheelEnd - CACurrentMediaTime()
+        // A selection or width change can clear the last pointer sample
+        // while the trackpad is still delivering events to this row.
+        if remaining > 0 && wheelOrigin == nil {
+            delay(remaining) { $0.aim() }
+            return
+        }
         if let origin = wheelOrigin {
             let moved = hypot(point.x - origin.x, point.y - origin.y) > 2
-            let remaining = wheelEnd - CACurrentMediaTime()
             if remaining > 0 {
                 if moved || pending != nil { delay(remaining) { $0.aim() } }
                 return
@@ -290,6 +311,9 @@ final class AppFilterTagRow: NSView {
             // Movement before the latest wheel travel cannot select an
             // unrelated button that coasts under the resting pointer.
             wheelOrigin = pointer
+            if pointer == nil, event.window === window, window != nil {
+                wheelOrigin = convert(event.locationInWindow, from: nil)
+            }
             if link != nil { from = from.map { $0.translated(dx) } }
             goal = goal.map { $0.translated(dx) }
             if overflow > 0 {
@@ -377,7 +401,7 @@ private final class TagButton: NSButton {
         let space = max(leading, trailing)
         guard space > 4 else { return }
         let reverse = leading > trailing
-        let split = reverse && trailing > 0
+        let split = min(leading, trailing) >= 13
         let required = extra - (split ? 13 : 0)
         let excess = max(0, (space - required) / 2)
         let x = reverse ? icon.frame.minX - 4 - name.size().width - excess : icon.frame.maxX + 4 + excess
@@ -388,7 +412,7 @@ private final class TagButton: NSButton {
         name.draw(at: CGPoint(x: x, y: (bounds.height - name.size().height) / 2))
         context?.restoreGState()
         let opacity = min(1, max(0, (space - required + 4) / 4))
-        Self.close?.draw(in: CGRect(x: reverse && !split ? 6 : bounds.width - 15, y: 6.5, width: 9, height: 9),
+        Self.close?.draw(in: CGRect(x: reverse != split ? 6 : bounds.width - 15, y: 6.5, width: 9, height: 9),
                          from: .zero, operation: .sourceOver, fraction: opacity)
     }
 }

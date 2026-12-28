@@ -2407,6 +2407,13 @@ private enum FilterTagProbe {
 
 @MainActor
 private func checkFilterScroll() async throws {
+    func wheel(_ amount: Int32, on target: NSButton, horizontal: Bool = false) throws {
+        guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                               wheel1: horizontal ? 0 : amount, wheel2: horizontal ? amount : 0, wheel3: 0),
+              let event = NSEvent(cgEvent: cg) else { throw Failure("Could not make scroll event") }
+        target.scrollWheel(with: event)
+    }
+
     let domain = "com.duoupdater.acceptance.filter-scroll." + UUID().uuidString
     guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No scroll defaults") }
     defer { defaults.removePersistentDomain(forName: domain) }
@@ -2441,22 +2448,16 @@ private func checkFilterScroll() async throws {
             let point = row.convert(CGPoint(x: x, y: y), to: nil)
             try require(FilterTagProbe.move(in: window, to: point), "Could not move over tag strip")
         }
-        func wheel(_ amount: Int32, horizontal: Bool = false) throws {
-            guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
-                                   wheel1: horizontal ? 0 : amount, wheel2: horizontal ? amount : 0, wheel3: 0),
-                  let event = NSEvent(cgEvent: cg) else { throw Failure("Could not make scroll event") }
-            last.scrollWheel(with: event)
-        }
         guard let passing = buttons.last(where: { $0.frame.midX < width - 45 }) else {
             throw Failure("Missing a tag to scroll past the pointer")
         }
         let destination = passing.frame.midX
-        try wheel(-1000, horizontal: true)
+        try wheel(-1000, on: last, horizontal: true)
         try require(abs(last.frame.maxX - width) < 1, "Last tag did not scroll into view")
         try await Task.sleep(for: .milliseconds(180))
         let anchor = mark.convert(mark.bounds, to: row).midX
         try move(anchor)
-        try wheel(-1000)
+        try wheel(-1000, on: last)
         var priorWidth = last.frame.width
         for _ in 0..<32 {
             try await Task.sleep(for: .milliseconds(10))
@@ -2479,20 +2480,20 @@ private func checkFilterScroll() async throws {
         // Move the mouse while the last tag is still under it. Let
         // subsequent inertial events carry another label through the point.
         let before = first.frame.minX
-        try wheel(6)
+        try wheel(6, on: last)
         try move(destination)
         let during = first.frame.minX
         try require(last.frame.contains(CGPoint(x: destination, y: 11)), "Pointer missed the moving last tag")
-        try wheel(11)
+        try wheel(11, on: last)
         try require(before < during && during < first.frame.minX && first.frame.minX < 0, "Missing wheel travel")
-        try wheel(1000)
+        try wheel(1000, on: last)
         try require(first.frame.minX == 0 && passing.frame.midX == destination && last.frame.maxX > width,
                     "Vertical wheel did not travel to start")
         try move(destination + 1)
         try await Task.sleep(for: .milliseconds(230))
         try require(first.frame.minX == 0 && last.frame.width == expanded.width && passing.frame.width == 26,
                     "Stationary pointer retargeted passing labels")
-        try wheel(-1000)
+        try wheel(-1000, on: last)
         try require(last.frame == expanded, "Scrolling back changed the hovered tag")
         // Deliberately move while wheel events are still settling. No
         // second movement should be necessary once the scroll has stopped.
@@ -2575,6 +2576,36 @@ private func checkFilterScroll() async throws {
                         "Reduce Motion did not reveal the complete first tag immediately")
         }
     }
+    // Crossing from a short, right-opening tag to a longer one must
+    // preserve the entered mark without lifting the row off its left edge.
+    let ordered = AppFacet.groups.joined().filter(selected.contains)
+    preview.setContentSize(CGSize(width: 315, height: 22))
+    strip.setItems(ordered)
+    try await waitFor("Missing the overflowing preview") { strip.bounds.width == 315 }
+    let overflow = strip.subviews.compactMap { $0 as? NSButton }.sorted { $0.frame.minX < $1.frame.minX }
+    try require(overflow.map(\.title) == ordered.map(\.title), "Missing preview buttons")
+    func enter(_ button: NSButton) throws {
+        let point = strip.convert(CGPoint(x: button.frame.midX, y: 11), to: nil)
+        try require(FilterTagProbe.move(in: preview, to: point), "Pointer missed the preview")
+    }
+    try enter(overflow[1])
+    try require(overflow[1].frame.width > 48 && overflow[2].frame.width == 26, "No short title to cross")
+    let entered = overflow[2].frame.midX
+    try enter(overflow[2])
+    guard let mark = overflow[2].subviews.first(where: { $0.frame.width == 14 }) else { throw Failure("Missing status icon") }
+    try require(overflow[0].frame.minX <= 0 && overflow[0].frame.width == 26 && overflow[1].frame.width == 26 &&
+                overflow[2].frame.width > 48 && mark.convert(mark.bounds, to: strip).midX == entered,
+                "Changing names moved the entered icon or left a gap before the first tag")
+
+    // A fresh selection has no pointer sample. Wheel input can still
+    // arrive first, including with Reduce Motion enabled.
+    strip.setItems(ordered + [.runtime(.native)])
+    strip.setItems(ordered)
+    guard let tail = overflow.last else { throw Failure("Missing the final preview tag") }
+    try wheel(-1000, on: tail)
+    try require(tail.frame.maxX == 315, "Expected a scroll after changing filters")
+    try enter(tail)
+    try require(tail.frame.width == 26, "Entry during an ongoing scroll expanded a passing tag")
 }
 
 @MainActor

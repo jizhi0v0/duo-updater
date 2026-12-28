@@ -410,9 +410,19 @@ extension CompositorCoreProbe {
     }
 
     public static func decodedHeading(_ recipe: ChangelogRecipe, version: String) throws -> String {
-        let body = recipe.bundleID == "notion.id"
-            ? #"{"recordMap":{"block":{"p":{"value":{"value":{"type":"page","content":["h","b"]}}},"h":{"value":{"value":{"type":"header","properties":{"title":[["v\#(version)"]]}}}},"b":{"value":{"value":{"type":"bulleted_list","properties":{"title":[["Desktop fixes"]]}}}}}}}"#
-            : #"<section><h2>MongoDB Compass<!-- --> \#(version)<a class="headerlink"></a></h2><ul><li>Desktop fixes</li></ul></section>"#
+        let body: String
+        switch recipe.bundleID {
+        case "com.macpaw.CleanMyMac5":
+            body = #"<section><h2 class="version">Update \#(version)</h2><span class="date">December 2026</span><ul><li>Desktop fixes</li></ul></section>"#
+        case "com.bytedance.inputmethod.doubaoime":
+            body = #"{"platform":"macOS","version_name":"\#(version)","version_code":1,"change_log":"- Desktop fixes"}"#
+        case "com.anthropic.claudefordesktop":
+            body = "**v\(version)**\n\n2026-12-22\n\n**General**\n\n* Fixed desktop windows."
+        case "notion.id":
+            body = #"{"recordMap":{"block":{"p":{"value":{"value":{"type":"page","content":["h","b"]}}},"h":{"value":{"value":{"type":"header","properties":{"title":[["v\#(version)"]]}}}},"b":{"value":{"value":{"type":"bulleted_list","properties":{"title":[["Desktop fixes"]]}}}}}}}"#
+        default:
+            body = #"<section><h2>MongoDB Compass<!-- --> \#(version)<a class="headerlink"></a></h2><ul><li>Desktop fixes</li></ul></section>"#
+        }
         guard let first = ChangelogService.parse(recipe, body: body)?.entries.first else {
             throw ProbeFailure(description: "Missing changelog heading")
         }

@@ -455,18 +455,41 @@ import Testing
         #expect(legacy.signedFeedPublicKey == nil)
     }
 
+    @Test func nodaAndKuvoKeepTheirDistinctInstallerSources() throws {
+        let ids = Set(InstallVerify.auditedTargets(only: ["app.noda.mac", "run.kuvo.code"]).map(\.recipeID))
+        #expect(ids == [
+            "sparkle:app.noda.mac:stable", "sparkle:run.kuvo.code:stable",
+            "sparkle:run.kuvo.code:beta", "sparkle:run.kuvo.code:beta:beta-feed",
+        ])
+        let noda = try #require(entry("app.noda.mac", trackID: "stable").flatMap(sparkleDetails))
+        #expect(noda.feed.absoluteString == "https://woodui.com/noda/appcast.xml")
+        #expect(noda.publicKey == "y35yAT45nOPHTEkzdXLCeBbDmhIWHQLarFlMRaMUOVA=")
+        for row in AuditedUpdateFeeds.entries where row.bundleID == "run.kuvo.code" {
+            let details = try #require(sparkleDetails(row))
+            let path = row.copyGroup == "beta-feed" ? "kuvo/releases/download/beta" : "kuvo-code/releases/latest/download"
+            #expect(details.feed.absoluteString == "https://github.com/serhatandic/\(path)/appcast.xml")
+            #expect(details.channelNames == (row.channel == .beta ? ["beta"] : []))
+            #expect(details.publicKey == "uG/YbzL4kf+DAYCiTTfK8ztEOBo96hkEAuKk9rw9BE4=")
+        }
+    }
+
     @Test func royalTSXInventoryKeepsTheTwoDeclaredFeedsSeparate() throws {
         let bundleID = "com.lemonmojo.RoyalTSX.App"
         let rows = AuditedUpdateFeeds.entries.filter { $0.bundleID == bundleID }
         #expect(Set(rows.map(\.recipeID)) == [
             "sparkle:com.lemonmojo.RoyalTSX.App:stable",
+            "sparkle:com.lemonmojo.RoyalTSX.App:stable:v26",
             "sparkle:com.lemonmojo.RoyalTSX.App:beta",
         ])
 
-        let stable = try #require(entry(bundleID, trackID: "stable"))
+        let stable = try #require(rows.first { $0.channel == .stable && $0.copyGroup == nil })
         let beta = try #require(entry(bundleID, trackID: "beta"))
         let stableDetails = try #require(sparkleDetails(stable))
         let betaDetails = try #require(sparkleDetails(beta))
+        let current = try #require(rows.first { $0.copyGroup == "v26" })
+        let details = try #require(sparkleDetails(current))
+        #expect(current.channel == .stable && details.channelNames.isEmpty)
+        #expect(details.feed == betaDetails.feed && details.publicKey == betaDetails.publicKey)
         #expect(stableDetails.feed.absoluteString == "https://royaltsx-v6.royalapps.com/updates_stable")
         #expect(stableDetails.channelNames.isEmpty)
         #expect(stableDetails.publicKey == nil)

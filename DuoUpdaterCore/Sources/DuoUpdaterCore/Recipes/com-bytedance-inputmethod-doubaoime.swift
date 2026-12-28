@@ -137,7 +137,9 @@ enum com_bytedance_inputmethod_doubaoime {
             ],
             mode: .json,
             stripTags: false,
-            maxEntries: 20),
+            maxEntries: 20,
+            // The macOS release list returns only 1.1.3. Check any other heading normally.
+            acknowledgedStaleEntry: "1.1.3"),
         ],
         oneClickGates: [
             // 1.2.1 refuses to run from the per-user Input Methods folder.

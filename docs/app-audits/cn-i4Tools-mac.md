@@ -19,3 +19,5 @@
 ## 夜扫覆盖
 
 版本检测由 `duo verify` 自动枚举 `vendor:cn.i4Tools.mac:stable`。本次实跑通过并解析出 `9.12.019`。配方只提供版本检测，因此安装包夜扫不枚举此目标。未签名 PKG 和载荷签名身份的实测见上。
+
+2026-12-28，官方 Apple 芯片短链跳转至 `https://d-updater2.i4.cn/i4tools9/download/macos/arm64/i4Tools_v9.16.003_arm64.dmg`，Range 请求返回 206。VM 的 `duo verify` 读到 9.16.003。保留原来的 `d-updater.i4.cn`，不接受其他镜像名或 Intel 安装包，仍只检测。

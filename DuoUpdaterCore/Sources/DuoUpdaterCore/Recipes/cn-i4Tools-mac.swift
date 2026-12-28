@@ -12,7 +12,7 @@ enum cn_i4Tools_mac {
                 bundleID: "cn.i4Tools.mac",
                 url: URL(string: "https://url.i4.cn/FFRBr2aa")!,
                 mode: .redirectFilename,
-                versionPattern: #"\Ahttps://d-updater\.i4\.cn/i4tools9/download/macos/arm64/i4Tools_v([0-9]+\.[0-9]+\.[0-9]+)_arm64\.dmg\z"#,
+                versionPattern: #"\Ahttps://d-updater2?\.i4\.cn/i4tools9/download/macos/arm64/i4Tools_v([0-9]+\.[0-9]+\.[0-9]+)_arm64\.dmg\z"#,
                 downloadURL: URL(string: "https://www.i4.cn/install"),
                 followRedirects: false),
         ])

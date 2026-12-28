@@ -100,7 +100,7 @@ import Synchronization
 extension InputMethodHandoff {
     public enum ProbeCase: Sendable {
         case running, cancellation, stopped, startedWhileStaged, cli, relaunched, settings, writer
-        case cliLateService, cliPin, cliWrongBuild, cliVendorStage, plannedQuit, secondCopy, unlinkedCopy
+        case plannedQuit
         case damagedBeforeQuit, changedBeforeQuit, damagedAfterQuit, damagedAfterSwap
     }
 }
@@ -237,15 +237,14 @@ enum ProbeOS {
         let name = switch product {
         case .doubao: "Installer"
         case .weType: "WeType"
-        case .qianwen: "QianwenInstaller"
+        case .qianwen: throw Failure() // planned quit must stop before download
         }
-        let ext = product == .qianwen ? "dmg" : "zip"
-        guard url.host == "example.invalid", let archive = Bundle.main.url(forResource: name, withExtension: ext)
+        guard url.host == "example.invalid", let archive = Bundle.main.url(forResource: name, withExtension: "zip")
         else { throw Failure() }
         state.withLock { $0.fetched = true }
         let work = root.appendingPathComponent("Download")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
-        let copy = work.appendingPathComponent("Installer." + ext)
+        let copy = work.appendingPathComponent("Installer.zip")
         try FileManager.default.copyItem(at: archive, to: copy)
         return DownloadedUpdate(archiveURL: copy, bytesDownloaded: 0, workDir: work)
     }
@@ -314,14 +313,14 @@ enum ProbeOS {
         }
         if exchanging {
             let restored = live.restore != nil && (try? Data(contentsOf: words)) == Data("old".utf8)
-            if live.scenario == .cliVendorStage || (live.restore == .qianwenVendorStage && restored) {
+            if live.restore == .qianwenVendorStage && restored {
                 try? FileManager.default.createDirectory(at: vendorStage, withIntermediateDirectories: false)
                 try? Data("vendor".utf8).write(to: vendorStage.appendingPathComponent("payload"), options: .withoutOverwriting)
             }
-            if live.scenario == .secondCopy || (live.restore == .qianwenSecondCopy && restored) {
+            if live.restore == .qianwenSecondCopy && restored {
                 processes.append(process(88, otherCopy.path + "/Contents/" + live.product.settings, regular: true))
             }
-            if live.scenario == .unlinkedCopy || (live.restore == .qianwenUnlinkedCopy && restored) {
+            if live.restore == .qianwenUnlinkedCopy && restored {
                 // The saved exec path outlives the removed copy. During Restore,
                 // expose it only after the saved dictionary is already live.
                 processes.append(.init(pid: 89, parentPID: 1, executablePath: nil,
@@ -341,7 +340,7 @@ enum ProbeOS {
             case .relaunched, .startedWhileStaged: processes.append(process(83, main))
             // Regular settings windows pass the generic nested-app filter.
             // The input method's own final guard must stop this one.
-            case .settings, .cliLateService: processes.append(process(84, settings, regular: true))
+            case .settings: processes.append(process(84, settings, regular: true))
             case .writer: processes.append(process(85, contents + "Resources/UnknownWriter"))
             default: break
             }
@@ -423,34 +422,7 @@ extension InputMethodHandoff.Request {
         try files.moveItem(at: source, to: target)
         guard let old = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target),
               try ProbeOS.team(at: target) == product.team else { return false }
-        if scenario == .cliPin {
-            guard product == .qianwen, InputMethodHandoff.request == nil,
-                  let zip = Bundle.main.url(forResource: product.newZip, withExtension: "zip") else { return false }
-            let work = root.appendingPathComponent("Candidate")
-            try files.createDirectory(at: work, withIntermediateDirectories: false)
-            let app = try await ArchiveExtractor.extractApp(from: zip, workDir: work)
-            guard let hash = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: app), hash != old
-            else { return false }
-            try InputMethodHandoff.checkPayload(ProbeOS.info(of: app), for: result)
-            let wrong = InPlaceSwap.StagedCopyRequirement(text: "never", pinnedCdhash: old)
-            for check in [nil, wrong] {
-                do {
-                    try await VendorInstaller().installApp(app, over: result, stagedCheck: check, refuseElevation: true)
-                    return false
-                } catch InPlaceSwap.SwapError.invalidTarget(let message) {
-                    guard message.contains("input method download"),
-                          try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target) == old,
-                          ProbeOS.info(of: target)[product.buildKey] as? String == product.oldBuild,
-                          ProbeOS.state.withLock({ !$0.whileStaged && $0.events.isEmpty }) else { return false }
-                }
-            }
-            return true
-        }
-        if scenario == .secondCopy {
-            try files.createDirectory(at: ProbeOS.otherCopy.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try files.copyItem(at: target, to: ProbeOS.otherCopy)
-        }
-        let requestless = [.cli, .cliLateService, .cliWrongBuild, .cliVendorStage, .plannedQuit, .secondCopy, .unlinkedCopy].contains(scenario)
+        let requestless = scenario == .cli || scenario == .plannedQuit
         let request = requestless ? nil : Self(for: result, observed: running ? [getpid()] : [], permits: { true })
         guard requestless || request?.mayQuit == running else { return false }
         try await beforeInstall(target)
@@ -491,23 +463,12 @@ extension InputMethodHandoff.Request {
             } catch is CancellationError {
                 return Task.isCancelled && (scenario == .cancellation || scenario == .damagedAfterQuit)
             } catch is AppMustQuitBeforeUpdate {
-                return [.changedBeforeQuit, .relaunched, .startedWhileStaged, .settings, .writer,
-                        .cliLateService, .secondCopy, .unlinkedCopy].contains(scenario)
-            } catch VendorInstaller.InstallError.packageVersionMismatch(let expected, let downloaded) {
-                return scenario == .cliWrongBuild && expected == VersionSide(marketing: "1.3.10", build: "1.3.10.77")
-                    && downloaded == VersionSide(marketing: "1.3.10", build: "1.3.10.76")
-            } catch InPlaceSwap.SwapError.notReplaceable(let message) {
-                return scenario == .cliVendorStage && message.contains("Contents_update")
+                return [.changedBeforeQuit, .relaunched, .startedWhileStaged, .settings, .writer].contains(scenario)
             } catch SignatureVerifier.VerifyError.codeSignatureInvalid {
                 return scenario == .damagedBeforeQuit
             }
         }.value
         let observed = ProbeOS.state.withLock { $0 }
-        if scenario == .cliVendorStage {
-            guard try Data(contentsOf: ProbeOS.vendorStage.appendingPathComponent("payload")) == Data("vendor".utf8)
-            else { return false }
-            try files.removeItem(at: ProbeOS.vendorStage)
-        }
         let disk = try? SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target)
         let build = ProbeOS.info(of: target)[product.buildKey] as? String
         let damagedAtRecovery = scenario == .damagedAfterQuit || scenario == .damagedAfterSwap
@@ -528,17 +489,13 @@ extension InputMethodHandoff.Request {
             return observed.events == ["verify", "quit", "verify", "open-" + product.oldBuild]
         case .plannedQuit:
             return !observed.fetched && !observed.applying && !observed.whileStaged && observed.events.isEmpty
-        case .cliPin: return false // handled before the coordinator
-        case .cliWrongBuild:
-            return observed.fetched && !observed.whileStaged && observed.events.isEmpty
-        case .stopped, .startedWhileStaged, .cli, .cliLateService, .secondCopy, .unlinkedCopy, .cliVendorStage:
+        case .stopped, .startedWhileStaged, .cli:
             return observed.whileStaged && observed.events.isEmpty
         case .changedBeforeQuit, .damagedBeforeQuit:
             return observed.events == ["verify"]
         case .damagedAfterQuit, .damagedAfterSwap:
             return observed.events == ["verify", "quit", "verify"]
         case .relaunched, .settings, .writer:
-            if product == .qianwen { return observed.whileStaged && observed.events.isEmpty }
             return observed.beforeStaging && observed.whileStaged && observed.events == ["verify", "quit", "verify", "open-" + product.oldBuild]
         }
     }

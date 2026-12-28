@@ -80,15 +80,10 @@ fixture WeType 3.0.4 1 "$work/WeType.zip" WeType 702
 fixture DBXBackup 0.6.84 1 "$work/DBXBackup.zip" dbx 0.6.84 com.dbx.app
 fixture DBXCurrent 0.6.85 1 "$work/DBXCurrent.zip" dbx 0.6.85 com.dbx.app
 
-# A signed installer stub containing the actual signed input method ZIP.
-stub="$root/QianwenInstaller.app/Contents/Resources"
-mkdir -p "$stub" "$root/image"
+# The App exercises rollback and refusal before download. Only the
+# input-method installation suite needs the signed installer disk image.
 fixture QianwenOld 1.2.26 1 "$work/QianwenOld.zip" QianwenIME 1.2.26.41
-fixture QianwenIME 1.3.10 1 "$stub/QianwenIME.zip" QianwenIME 1.3.10.76
-cp "$stub/QianwenIME.zip" "$work/QianwenNew.zip"
-fixture QianwenInstaller 1.3.10 1 "$root/Stub.zip" QianwenInstaller 1.3.10.76
-mv "$root/QianwenInstaller.app" "$root/image/"
-hdiutil create -quiet -srcfolder "$root/image" -format UDZO -volname IMEFixture "$work/QianwenInstaller.dmg"
+fixture QianwenIME 1.3.10 1 "$work/QianwenNew.zip" QianwenIME 1.3.10.76
 
 touch "$work/GalleryProduct.txt"
 cat >> "$work/project.yml" <<'YAML'
@@ -111,8 +106,6 @@ cat >> "$work/project.yml" <<'YAML'
       - path: QianwenOld.zip
         buildPhase: resources
       - path: QianwenNew.zip
-        buildPhase: resources
-      - path: QianwenInstaller.dmg
         buildPhase: resources
       - path: DBXBackup.zip
         buildPhase: resources

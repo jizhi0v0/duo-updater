@@ -1,0 +1,23 @@
+{
+  "paths": [
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/ArchiveExtractor.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/DiskImageMount.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InPlaceSwap.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodDataBackup.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodHandoff.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodTransition.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InstallCoordinator.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/NestedAppGuard.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/SignatureVerifier.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/VendorInstaller.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/UpdatePolicy.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-qianwen-inputmethod-desktopime.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift",
+    "CLI/Sources/DuoKit/Install.swift"
+  ],
+  "presubmit": [
+    "qianwen-cli-rejections",
+    "qianwen-cli-pin",
+    "qianwen-nested-dmg"
+  ]
+}

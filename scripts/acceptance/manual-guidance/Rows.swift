@@ -1007,29 +1007,11 @@ func checkRows(_ language: Language, store: Bool) {
                     }
                     try require(passed, "Coordinator consumed the planned quit or started a download")
                 }
-                await check("qianwen-cli-rejections") {
-                    for scenario in [InputMethodHandoff.ProbeCase.cliLateService, .cliVendorStage, .secondCopy, .unlinkedCopy] {
-                        try require(try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), scenario),
-                                    "CLI missed a writer or vendor stage")
-                    }
-                    try require(try await InputMethodHandoff.Request.checkRouteFixture(
-                        qianwen.offer(offered: "1.3.10.77"), .cliWrongBuild), "CLI accepted a different signed build")
-                }
-                await check("qianwen-cli-pin") {
-                    try require(try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), .cliPin),
-                                "Missing or wrong CLI signature pin reached replacement")
-                }
                 await check("qianwen-build-and-signer") {
                     let refused = ["1.3.10.76", "1.3.10.100", "1.2.3", "1.2..4", "1.2.3.4a"].map { qianwen.offer(build: $0) }
                     try require(try InputMethodHandoff.checkQianwenBuild(
                         qianwen.offer(), sameVersion: qianwen.offer(build: "1.3.10.75"), refused: refused),
                         "Unexpected Qianwen signature, release or build")
-                }
-                await check("qianwen-nested-dmg") {
-                    for scenario in [InputMethodHandoff.ProbeCase.stopped, .cli, .startedWhileStaged, .settings, .writer] {
-                        try require(try await InputMethodHandoff.Request.checkRouteFixture(qianwen.offer(), scenario),
-                                    "Unexpected Qianwen exchange for \(scenario)")
-                    }
                 }
                 await check("qianwen-cli-repair") {
                     try await restore(.qianwenSigner)

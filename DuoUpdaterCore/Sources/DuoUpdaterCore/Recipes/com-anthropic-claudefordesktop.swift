@@ -92,7 +92,9 @@ enum com_anthropic_claudefordesktop {
             bundleID: ClaudeDesktopChannel.bundleID,
             source: URL(string: "https://claude.com/docs/cowork/changelog.md")!,
             maxEntries: 20,
-            structuredFormat: .claudeDesktopChangelog),
+            structuredFormat: .claudeDesktopChangelog,
+            // The Desktop Markdown changelog ends at 19.56994.1. Check any other heading normally.
+            acknowledgedStaleEntry: "19.56994.1"),
         ],
         channelProofs: [
             ChannelProofKey(ClaudeDesktopChannel.bundleID, .latest):

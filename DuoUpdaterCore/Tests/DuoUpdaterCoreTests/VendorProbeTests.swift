@@ -2510,6 +2510,12 @@ private let doubaoImeMidSegmentDownloadURLFixture = #"""
 @Test func i4ToolsUsesTheFullVersionFromTheAppleSiliconRedirect() throws {
     let recipe = try #require(cn_i4Tools_mac.set.probes.first)
     let arm = "https://d-updater.i4.cn/i4tools9/download/macos/arm64/i4Tools_v9.12.019_arm64.dmg"
+    let mirror = "https://d-updater2.i4.cn/i4tools9/download/macos/arm64/i4Tools_v9.16.003_arm64.dmg"
+    #expect(VendorProbeRecipe.extractVersion(from: mirror, pattern: recipe.versionPattern) == "9.16.003")
+    for host in ["d-updater3.i4.cn", "d-updater2.i4.cn.invalid"] {
+        let decoy = mirror.replacingOccurrences(of: "d-updater2.i4.cn", with: host)
+        #expect(VendorProbeRecipe.extractVersion(from: decoy, pattern: recipe.versionPattern) == nil)
+    }
     let intel = "https://d-updater.i4.cn/i4tools9/download/macos/x64/i4Tools_v9.12.019_x64.dmg"
     #expect(VendorProbeRecipe.extractVersion(from: arm, pattern: recipe.versionPattern) == "9.12.019")
     #expect(VendorProbeRecipe.extractVersion(from: intel, pattern: recipe.versionPattern) == nil)

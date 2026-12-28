@@ -43,3 +43,9 @@ The new version stayed running for ten seconds. Both installs changed the inode,
 and passed strict code signing and notarization checks. No new installer appeared in the
 inspected cache or application support folders during the running test.
 Each upgrade downloaded 3,860,120 bytes.
+
+## 夜扫覆盖（2026-12-28）
+
+0.2.4 的 arm64 应用新增 `https://woodui.com/noda/appcast.xml`，包内 Ed25519 公钥为 `y35yAT45nOPHTEkzdXLCeBbDmhIWHQLarFlMRaMUOVA=`。VM 核对 GitHub 与 Sparkle 的 DMG 具有相同 SHA-256 `7485ed0862475c8942191b7ec59c2afba351d956afaf6f18f0338672d5d71a3f`。应用严格验签和 Gatekeeper 均通过，标识仍为 `app.noda.mac`，Team 仍为 `T4M23V77V6`。保留旧版的 `install:github:woodti/noda:stable` 及首见信息，新增 `install:sparkle:app.noda.mac:stable`。
+
+同日 VM 用 `verify-install --full` 复核两条 0.2.4 路线均通过，Sparkle 整包签名通过。

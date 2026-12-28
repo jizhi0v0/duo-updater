@@ -20,7 +20,8 @@ import json
 from pathlib import Path
 data = json.loads(Path("verify/identities.json").read_text())
 data["entries"] = {k: v for k, v in data["entries"].items()
-                   if v.get("bundleIdentifier") in {"com.itsytv.app", "com.nickustinov.itsypad", "com.retty.app"}}
+                   if v.get("bundleIdentifier") in {"com.itsytv.app", "com.nickustinov.itsypad", "com.retty.app",
+                                                    "app.noda.mac", "run.kuvo.code"}}
 print('let recipeIdentityJSON = #' + '"' + json.dumps(data) + '"#')
 PYTHON
 cat > "$stage/CLI/Sources/duo/main.swift" <<'SWIFT'

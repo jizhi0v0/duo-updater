@@ -97,3 +97,9 @@ swift run --package-path application-test channel-verify <KuvoCode-0.8.0-beta.1.
 ```
 
 实际开关切换、`duo install` 与 `duo restart` 在独立 VM 执行；宿主机的偏好和安装不用于这些有副作用的验证。
+
+## 夜扫覆盖（2026-12-28）
+
+`install:sparkle:run.kuvo.code:beta` 从原有混合 feed 取得 0.8.0-beta.105。VM 中验证该包只有 arm64，严格验签、Gatekeeper 和旧公钥的归档验证通过，Team 仍为 `C8Y523R7T5`，应用标识仍为 `run.kuvo.code`。新包声明独立的 `https://github.com/serhatandic/kuvo/releases/download/beta/appcast.xml`，公钥仍为 `uG/YbzL4kf+DAYCiTTfK8ztEOBo96hkEAuKk9rw9BE4=`。增加 `install:sparkle:run.kuvo.code:beta:beta-feed`，保留原有 stable 和 beta 目标。两种 beta 来源均允许 beta 标签。
+
+同日 VM 用 `verify-install --full` 复核两条 beta 的 0.8.0-beta.105 及 `install:sparkle:run.kuvo.code:stable` 的 0.7.2，三项整包签名均通过。

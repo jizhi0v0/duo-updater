@@ -66,6 +66,8 @@ enum com_macpaw_CleanMyMac5 {
             itemPatterns: [
                 #"<li[^>]*>(?<item>.*?)</li>"#,
                 #"<p[^>]*>(?<item>.*?)</p>"#,
-            ]),
+            ],
+            // The public What’s New page ends at 5.7.7. Check any other heading normally.
+            acknowledgedStaleEntry: "5.7.7"),
         ])
 }

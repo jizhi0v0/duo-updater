@@ -396,3 +396,7 @@ stack (signature, Team, bundle id, architecture) then runs on the real
   所以比较的仍是 `v` 后那串数字；`_2` 的含义未知（未验证），不参与比较。
 - 修法：两条 pattern 在 `_release` 前加 `(?:_[0-9]+)*`（只收数字段，出现字母段仍会响亮地失败），
   捕获组不变。三种文件名（`v90602_release`、带日期尾巴、`v1000302_2_release`）都解析出正确的码。
+
+## 2026-12-28 日志复核
+
+macOS release 列表只返回 1.1.3，下载接口提供 1.2.1。只对这个经原文确认的日志版本认可滞后，其他版本继续检查。

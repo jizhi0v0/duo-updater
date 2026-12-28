@@ -357,6 +357,17 @@ public enum RecipeProbe {
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let source = VendorProbeSource(session: session)
+        guard let i4 = VendorProbeRegistry.recipes.first(where: { $0.bundleID == "cn.i4Tools.mac" }),
+              case .redirectFilename = i4.mode, !i4.followRedirects, i4.install == nil,
+              i4.url.absoluteString == "https://url.i4.cn/FFRBr2aa" else { throw Failure.mismatch("i4Tools") }
+        for (host, arch, expected) in [
+            ("d-updater2.i4.cn", "arm64", "9.16.003"), ("d-updater.i4.cn", "arm64", "9.16.003"),
+            ("d-updater2.i4.cn", "x64", nil), ("d-updater2.i4.cn.invalid", "arm64", nil)
+        ] {
+            let target = "https://\(host)/i4tools9/download/macos/\(arch)/i4Tools_v9.16.003_\(arch).dmg"
+            try check(VendorProbeRecipe.extractVersion(from: target, pattern: i4.versionPattern) == expected, host)
+        }
+        print("CASE i4tools-detection-only")
         try await CompositorCoreProbe.checkBaiduArchive()
         try await CompositorCoreProbe.checkWeChat(session)
         try await CompositorCoreProbe.checkCape(session)
@@ -432,6 +443,9 @@ public enum RecipeProbe {
         print("CASE orbstack-channel-isolation")
 
         for (id, heading, older, detected) in [
+            ("com.macpaw.CleanMyMac5", "5.7.7", "5.7.6", "5.8.0"),
+            ("com.bytedance.inputmethod.doubaoime", "1.1.3", "1.1.2", "1.2.1"),
+            ("com.anthropic.claudefordesktop", "19.56994.1", "19.28495.0", "20.3155.1"),
             ("notion.id", "7.46.0", "7.45.0", "7.48.0"),
             ("com.mongodb.compass", "1.53.4", "1.53.3", "1.54.1")
         ] {
@@ -443,6 +457,14 @@ public enum RecipeProbe {
             }
         }
         print("CASE exact-changelog-lag")
+        print("CASE verified-notes-headings")
+        guard let typeless = ChangelogRecipeRegistry.recipe(forBundleID: "now.typeless.desktop") else {
+            throw Failure.mismatch("Typeless")
+        }
+        try check(Verify.changelogLagWarning(typeless, entry: "2.12.0", detected: "2.17.0") != nil &&
+                  Verify.changelogLagWarning(typeless, entry: "2.17.0", detected: "2.17.0") == nil,
+                  "Typeless old heading")
+        print("CASE typeless-resumes-lag-checks")
 
         for (id, domain, key) in [
             ("com.itsytv.app", "itsytv.app", "PyW56wd83Q4gEUVYTq1FHfclHB5ecekBPUeoos0TQdc="),
@@ -480,6 +502,29 @@ public enum RecipeProbe {
             }
         }
         print("CASE installer-identity-continuity")
+
+        for (id, url, key, beta) in [
+            ("sparkle:app.noda.mac:stable", "https://woodui.com/noda/appcast.xml", "y35yAT45nOPHTEkzdXLCeBbDmhIWHQLarFlMRaMUOVA=", false),
+            ("sparkle:run.kuvo.code:beta:beta-feed", "https://github.com/serhatandic/kuvo/releases/download/beta/appcast.xml", "uG/YbzL4kf+DAYCiTTfK8ztEOBo96hkEAuKk9rw9BE4=", true),
+            ("sparkle:com.lemonmojo.RoyalTSX.App:stable:v26", "https://royaltsx-v26.royalapps.com/app/updates", "48ZqGC3v4p507RvAi3q5V02dh3GyoLF7VAuFqN1qTdA=", false)
+        ] {
+            guard let app = AuditedUpdateFeeds.entries.first(where: { $0.recipeID == id })?.app else { throw Failure.mismatch(id) }
+            try check(app.sparkleFeedURL?.absoluteString == url && app.sparkleEdPublicKey == key &&
+                      app.releaseChannel == (beta ? .beta : .stable) && app.sparkleChannelNames == (beta ? ["beta"] : []), id)
+        }
+        print("CASE signed-feed-generations")
+        for (id, first, team, key) in [
+            ("github:woodti/noda:stable", "0.1.7", "T4M23V77V6", "y35yAT45nOPHTEkzdXLCeBbDmhIWHQLarFlMRaMUOVA="),
+            ("sparkle:run.kuvo.code:beta", "0.8.0-beta.1", "C8Y523R7T5", "uG/YbzL4kf+DAYCiTTfK8ztEOBo96hkEAuKk9rw9BE4=")
+        ] {
+            guard let record = records.entries[id] else { throw Failure.mismatch(id) }
+            try check(record.firstSeenVersion == first && record.teamIdentifier == team &&
+                      record.architectures == ["arm64"] && record.sparklePublicKey == key, id)
+            var drift = record
+            drift.sparklePublicKey = nil
+            try check(!InstallIdentities.changes(from: record, to: drift).isEmpty, id)
+        }
+        print("CASE noda-kuvo-continuity")
     }
 }
 

@@ -115,7 +115,12 @@ public struct LocalIdentityStore: Sendable {
             guard doc.pending == context.ticket.scanID, doc.current?.id == context.generation,
                   doc.current?.salt == context.request.scopeSalt else { throw Failure.stale }
             doc.pending = nil
-            if let current = doc.current, let root = current.root, root != batch.root {
+            if batch.root == nil {
+                // No directory to pin. A previously empty folder may have been
+                // removed. Keep the next scan free to discover its first file.
+                guard doc.current?.active.isEmpty == true else { throw Failure.stale }
+                doc.current?.root = nil
+            } else if let current = doc.current, let root = current.root, root != batch.root {
                 // The old salt and targeted tokens describe a different directory.
                 // Show positive matches in the live list, start fresh on the next scan.
                 doc.activate(current.scope)

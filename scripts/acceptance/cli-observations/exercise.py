@@ -58,11 +58,19 @@ catalog = sys.stdin.buffer.read()
 Path("duo").write_bytes(binary)
 Path("duo").chmod(0o500)
 root = Path(".local/bin")
-root.mkdir(parents=True)
+unknown = b"#!/bin/sh\ntouch /fixture/executed\n"
+absent_parent = observe(13)
+root.parent.mkdir()
+absent_bin = observe(14)
+root.mkdir()
+root.chmod(0)
+try:
+    inaccessible = observe(15)
+finally:
+    root.chmod(0o700)
 tool = root / "private-tool"
 tool.write_bytes(public)
 tool.chmod(0o500)
-unknown = b"#!/bin/sh\ntouch /fixture/executed\n"
 other = root / "private-unknown"
 other.write_bytes(unknown)
 other.chmod(0o500)
@@ -102,6 +110,8 @@ denied = observe(4, **tracked)
 tool.unlink()
 missing = observe(5, **tracked)
 previous = root.rename(root.with_name("previous"))
+lost = observe(16, **tracked)
+removed_empty = observe(17, priorRoot=tracked["priorRoot"])
 root.mkdir()
 fresh = root / "private-fresh"
 fresh.write_bytes(public)
@@ -151,4 +161,5 @@ compiled = binding(other, binary, "e" * 64, 30)
 print(json.dumps(dict(digest=digest(binary), capabilities=capabilities, legacy=legacy, initial=initial, partial=partial,
                       links=links, copies=copies, replaced=replaced, denied=denied, missing=missing, homeChecks=home_checks,
                       changedRoot=changed_root, unanchored=unanchored, script=script, compiled=compiled,
-                      legacy5=legacy5, revision5=revision5)))
+                      legacy5=legacy5, revision5=revision5, absentParent=absent_parent, absentBin=absent_bin,
+                      inaccessible=inaccessible, lost=lost, removedEmpty=removed_empty)))

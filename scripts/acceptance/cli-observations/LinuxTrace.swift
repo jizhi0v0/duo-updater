@@ -9,6 +9,11 @@ public struct LinuxTrace: Decodable, Sendable {
     let capabilities: String
     let legacy: String
     let initial: String
+    let absentParent: String
+    let absentBin: String
+    let inaccessible: String
+    let lost: String
+    let removedEmpty: String
     let partial: String
     let revision5: String
     let legacy5: String
@@ -153,9 +158,10 @@ public struct LinuxTrace: Decodable, Sendable {
                      standardOutput: data, standardError: Data())
     }
 
-    static func verify(_ manifest: LinuxCLIManifest, index: BundledFingerprintIndex, catalog: Data) async throws -> LinuxPackageSnapshot {
+    static func verify(_ manifest: LinuxCLIManifest, index: BundledFingerprintIndex, catalog: Data) async throws -> (LinuxPackageSnapshot, LinuxPackageSnapshot) {
         let invalid = RemoteLinuxError.invalidResponse
         var apt: LinuxPackageSnapshot?
+        var absent: LinuxPackageSnapshot?
         for abi in ["aarch64", "x86_64"] {
             let resource = manifest.directory.appending(path: "fixture-\(abi).json")
             let trace = try JSONDecoder().decode(Self.self, from: Data(contentsOf: resource))
@@ -202,7 +208,7 @@ public struct LinuxTrace: Decodable, Sendable {
                     if id == "apt" && abi == "aarch64" { apt = result }
                 }
             }
-            let scans = ["capabilities", "legacy", "legacy5"] + ([1, 2, 3, 4, 5, 6, 7, 10, 11, 12] + Array(20...23) + Array(30...33)).map { "scan-\($0)" }
+            let scans = ["capabilities", "legacy", "legacy5"] + ([1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17] + Array(20...23) + Array(30...33)).map { "scan-\($0)" }
             guard Set(scans).isSubset(of: trace.homeChecks) else { throw invalid }
 
             var target = LinuxObservationRequest(scopeSalt: String(repeating: "a", count: 64))
@@ -214,13 +220,53 @@ public struct LinuxTrace: Decodable, Sendable {
                 guard response.wireOutput == bytes else { throw invalid }
                 return response
             }
+            func empty(_ wire: String, _ number: Int) throws -> LinuxPackageSnapshot {
+                let response = try parse(wire, number)
+                guard response.packages.isEmpty, response.fingerprints?.unmatched == 0,
+                      response.observationCoverage?.state == .complete, response.observationCoverage?.rootToken == nil,
+                      response.observationCoverage?.explanation == nil else { throw invalid }
+                return response
+            }
+            func unavailable(_ wire: String, _ number: Int) throws {
+                do {
+                    _ = try parse(wire, number)
+                    throw invalid
+                } catch RemoteLinuxError.observationFailed(let coverage) {
+                    guard coverage.reasons == [.rootUnavailable] else { throw invalid }
+                }
+            }
+            _ = try empty(trace.absentParent, 13)
+            absent = try empty(trace.absentBin, 14)
+            try unavailable(trace.inaccessible, 15)
             let first = try parse(trace.initial, 1)
             let entry = target.entryToken("private-tool")
             guard let initial = first.observations?.rows.first, initial.entryToken == entry,
                   let object = initial.objectToken, let root = first.observationCoverage?.rootToken else { throw invalid }
+            // An empty directory may vanish, then reappear with the first tool.
+            let store = LocalIdentityStore.shared
+            let device = CLIHistoryTarget.remote(UUID())
+            let scope = CLIHistoryScope.linux(.init(hostKey: "fixture", account: "test"))
+            let seed = try await store.prepare(store.begin(device), scope: scope)
+            try await store.commit(seed, batch: .init(root: root, complete: true))
+            for (number, wire) in [(17, trace.removedEmpty), (13, trace.absentParent), (14, trace.absentBin),
+                                   (1, trace.initial)] {
+                let context = try await store.prepare(store.begin(device), scope: scope)
+                guard context.request.priorRoot == (number == 17 ? root : nil),
+                      context.request.objects.isEmpty, context.request.entries.isEmpty else { throw invalid }
+                let echo = String(format: "%064x", number)
+                let bytes = Data(wire.replacingOccurrences(of: echo, with: context.request.scanID).utf8)
+                let result = try LinuxObservations.snapshot(bytes, request: context.request, index: index,
+                    cli: build.identity, peer: .init(hostKey: "fixture", account: "test"), capture: false)
+                try await store.commit(context, batch: CLIObservationBatch(snapshot: result, context: context))
+                let history = await store.history(for: device)
+                guard history.lastScan == .complete, history.lastSuccess != nil, history.pausedCount == 0,
+                      history.items.count == (number == 1 ? 1 : 0) else { throw invalid }
+            }
             target.priorRoot = root
+            _ = try empty(trace.removedEmpty, 17)
             target.entries = [entry]
             target.objects = [object]
+            try unavailable(trace.lost, 16)
             let linked = try parse(trace.links, 2)
             guard linked.packages.count == 2, let rows = linked.observations?.rows,
                   rows.contains(where: { $0.observation == .missing && $0.entryToken == entry }),
@@ -257,8 +303,10 @@ public struct LinuxTrace: Decodable, Sendable {
         print("CASE package-checks-without-inventory")
         print("CASE temporary-home-unchanged")
         print("CASE packaged-script-and-elf-associations")
-        guard let apt else { throw invalid }
-        return apt
+        guard let apt, let absent else { throw invalid }
+        print("CASE packaged-optional-root-and-failures")
+        print("CASE optional-folder-history-recheck")
+        return (apt, absent)
     }
 
     static func verifyDownloaded(_ manifest: LinuxCLIManifest) async throws {

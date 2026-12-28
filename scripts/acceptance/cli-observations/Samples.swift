@@ -5,6 +5,7 @@ import Foundation
 /// responses from the supported Linux targets, then vary hostile wire fields.
 public struct ObservationSamples: Sendable {
     public let source: LinuxPackageSource
+    public let absent: LinuxPackageSnapshot
     public let complete: LinuxPackageSnapshot
     public let partial: LinuxPackageSnapshot
     public let otherRelease: LinuxPackageSnapshot
@@ -35,7 +36,7 @@ public struct ObservationSamples: Sendable {
             try require(bytes.starts(with: [127, 69, 76, 70, width, 1, 1]) && bytes[18] == machine && bytes[19] == 0)
             try require(SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() == build.sha256)
             func contains(_ value: String) -> Bool { bytes.range(of: Data(value.utf8)) != nil }
-            try require(build.version.compare("0.8.0", options: .numeric) != .orderedAscending
+            try require(build.version.compare("0.8.1", options: .numeric) != .orderedAscending
                         && contains(build.build) && contains(build.version) && contains("capabilities"))
             let supported = ["aarch64", "x86_64"].contains(build.abi)
             try require(contains("duo-cli-v1") == supported && contains("duo-artifact-v1") == supported)
@@ -86,7 +87,7 @@ public struct ObservationSamples: Sendable {
                     && prefix["scanID"] as? String == request.scanID)
         try require(request.scopeSalt != LinuxObservationRequest().scopeSalt && request.objects.isEmpty && request.entries.isEmpty)
         print("CASE private-scoped-input")
-        let apt = try await LinuxTrace.verify(manifest, index: index, catalog: catalog)
+        let (apt, absent) = try await LinuxTrace.verify(manifest, index: index, catalog: catalog)
 
         let release = index.releases.values.first { $0.name == "Graff" && $0.architecture == "aarch64" }!
         let marker = "unrecognized-private-field"
@@ -159,6 +160,11 @@ public struct ObservationSamples: Sendable {
             let coverage: [String: Any] = ["scope": scope, "state": "complete", "reasons": [], "rootToken": observed]
             try reject { try parse(gone, context: target, changes: ["coverage": coverage]) }
         }
+        let noRoot: [String: Any] = ["scope": "userBin", "state": "complete", "reasons": []]
+        try reject { try parse([], changes: ["coverage": noRoot]) }
+        try reject { try parse(rows, changes: ["coverage": noRoot, "unmatched": 0]) }
+        try reject { try parse(gone, context: target, changes: ["coverage": noRoot, "unmatched": 0]) }
+        try reject { try parse([], context: target, changes: ["coverage": noRoot, "unmatched": 0]) }
         print("CASE require-matching-absence-scope")
 
         let aliases = Array(rows.prefix(2))
@@ -187,7 +193,7 @@ public struct ObservationSamples: Sendable {
             .min(by: { $0.sha256 < $1.sha256 }) else { throw Failure.mismatch(#line) }
         var otherRow = match(8, 9, "regular")
         otherRow["artifactID"] = other.artifactID
-        return Self(source: source, complete: complete, partial: partial, otherRelease: try parse([otherRow]),
+        return Self(source: source, absent: absent, complete: complete, partial: partial, otherRelease: try parse([otherRow]),
                     aptSource: try current.source("apt"), apt: apt, failure: failure)
     }
 }

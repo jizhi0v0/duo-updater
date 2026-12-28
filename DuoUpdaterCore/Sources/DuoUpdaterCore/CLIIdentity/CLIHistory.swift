@@ -87,7 +87,7 @@ struct CLIObservationBatch: Sendable {
         var proof: String?
     }
 
-    var root: String
+    var root: String?
     var complete: Bool
     var entities: [String: Entity] = [:]
     var missing = Set<String>()
@@ -100,9 +100,10 @@ struct CLIObservationBatch: Sendable {
 
     init(snapshot: LinuxPackageSnapshot, context: CLIHistoryContext) throws {
         guard snapshot.schema == 4, let report = snapshot.observations,
-              report.scanID == context.ticket.scanID, let root = report.coverage.rootToken
+              report.scanID == context.ticket.scanID
         else { throw RemoteLinuxError.invalidResponse }
-        self.init(root: root, complete: report.coverage.state == .complete)
+        root = report.coverage.rootToken
+        complete = report.coverage.state == .complete
         for row in report.rows {
             if let entry = row.entryToken { checkedEntries.insert(entry) }
             guard let object = row.objectToken else { continue }

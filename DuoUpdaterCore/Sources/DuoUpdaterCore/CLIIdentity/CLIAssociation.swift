@@ -57,11 +57,11 @@ extension LocalIdentityStore {
                                                   request: request, folderBoundObjects: [object])
                 let catalog = try self.catalog.current()
                 let observed = inventory.observations(installs: [], context: selection, catalog: catalog, selectedOnly: true)
-                guard var evidence = observed.entities[object],
+                guard let root = observed.root, var evidence = observed.entities[object],
                       try inventory == grants.snapshot(), try self.catalog.isCurrent(catalog)
                 else { throw CLIAssociationError.changed }
                 if signed { evidence.identity = .signature(.fx, version: nil) }
-                return (observed.root, object, evidence)
+                return (root, object, evidence)
             }
             guard folders == CLIScanFolders.folders, LocalCLIFile(choice.path) == choice.stamp
             else { throw CLIAssociationError.changed }

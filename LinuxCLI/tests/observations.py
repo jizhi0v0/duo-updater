@@ -48,6 +48,24 @@ def verify(run, home, entry, raw, snapshot):
     assert all(r["observation"] == "matched" and r["artifactID"] == artifact for r in initial)
     tracked = dict(objects=[original], entries=[r["entryToken"] for r in initial],
                    priorRoot=header["coverage"]["rootToken"])
+    saved = directory.parent.rename(home / "saved")
+    for missing_parent in (True, False):
+        if not missing_parent:
+            directory.parent.mkdir()
+        for args in ({}, dict(priorRoot=tracked["priorRoot"])):
+            absent, rows = observe(**args)
+            assert absent["coverage"] == dict(scope="userBin", state="complete", reasons=[])
+            assert not rows and absent["unmatched"] == 0
+        for args in (tracked, dict(objects=[original]), dict(entries=tracked["entries"])):
+            unavailable, rows = observe(**args)
+            assert unavailable["coverage"] == dict(scope="userBin", state="failed", reasons=["rootUnavailable"])
+            assert not rows
+    directory.symlink_to(saved / "bin")
+    refused, rows = observe()
+    assert refused["coverage"]["state"] == "failed" and not rows
+    directory.unlink()
+    directory.parent.rmdir()
+    saved.rename(directory.parent)
     unanchored = dict(objects=tracked["objects"], entries=tracked["entries"])
     first, present = observe(**unanchored)
     assert first["coverage"]["state"] == "complete" and present == initial

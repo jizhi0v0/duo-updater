@@ -31,12 +31,12 @@ public enum BloodAcceptance {
         try fm.createDirectory(at: shim.deletingLastPathComponent(), withIntermediateDirectories: true)
         try fm.createSymbolicLink(atPath: shim.path, withDestinationPath: "../default/blood")
 
-        func provider(rollout: Int = 100, changed: Bool = false, offline: Bool = false) -> BloodProvider {
+        func provider(rollout: Int = 100, changed: Bool = false, wrongTarget: Bool = false, offline: Bool = false) -> BloodProvider {
             BloodProvider(home: home) { url, purpose, force, _ in
                 if offline { throw URLError(.notConnectedToInternet) }
                 switch url.absoluteString {
                 case "https://anoma.ly/release/blood/cli/stable.json":
-                    let digest = sha(force && changed ? archive : target)
+                    let digest = sha(wrongTarget || (force && changed) ? archive : target)
                     return Data("""
                     {"schema":1,"app":"blood","artifact":"cli","channel":"stable","release":{
                     "version":"0.0.25","rollout_percent":\(rollout),"targets":{"macos-arm64":{"sha256":"\(digest)"}}}}
@@ -110,6 +110,14 @@ public enum BloodAcceptance {
         guard case .failed = await mismatch.update(row, progress: { _ in }) else { fatalError("compiler accepted") }
         precondition(!fm.fileExists(atPath: marker.path) && CLIToolProcesses.realpath(active.path) == old.path)
         print("CASE untrusted-compiler")
+        let cancelled = UUID().uuidString
+        InstallJobs.register(cancelled, cancel: {})
+        precondition(InstallJobs.cancel(cancelled) == .cancelled)
+        let refused = await InstallJobs.$currentID.withValue(cancelled) { await live.update(row) { _ in } }
+        InstallJobs.unregister(cancelled)
+        guard case .failed = refused else { fatalError("cancel ignored") }
+        precondition(!fm.fileExists(atPath: marker.path) && CLIToolProcesses.realpath(active.path) == old.path)
+        print("CASE cancel-before-update")
         let noop = root.appendingPathComponent("no-change")
         try Data().write(to: noop)
         guard case .failed = await live.update(row, progress: { _ in }) else { fatalError("no-op accepted") }
@@ -117,6 +125,23 @@ public enum BloodAcceptance {
         try fm.removeItem(at: noop)
         try fm.removeItem(at: marker)
         print("CASE unchanged-after-exit")
+        // Offer and recheck agree, but the activated release and its published
+        // checksum do not match the manifest. The command has already run.
+        let bad = provider(wrongTarget: true)
+        let offered = await bad.check().statuses[0]
+        let job = UUID().uuidString
+        let failed = await InstallJobs.run(job) {
+            let result = await bad.update(offered) { _ in }
+            precondition(InstallJobs.phase(of: job) == .committing)
+            guard case .tooLate = InstallJobs.cancel(job) else { fatalError("activation lost") }
+            return result
+        }
+        guard case .failed = failed else { fatalError("wrong archive accepted") }
+        precondition(fm.fileExists(atPath: marker.path) && CLIToolProcesses.realpath(active.path) == new.path)
+        print("CASE verify-activated-archive")
+        try fm.removeItem(at: marker)
+        try fm.removeItem(at: active)
+        try fm.createSymbolicLink(atPath: active.path, withDestinationPath: "toolchains/v0.0.24")
         let outcome = await live.update(row) { _ in }
         let checked = await live.check().statuses[0]
         precondition(outcome == .updated(version: "0.0.25") && checked.installedVersion == "0.0.25")

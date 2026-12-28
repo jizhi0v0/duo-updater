@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <limits.h>
 
 int main(int argc, char **argv) {
 #if defined(FIXTURE_nsh)
@@ -17,6 +18,8 @@ int main(int argc, char **argv) {
 #if defined(FIXTURE_old)
     puts("0.0.24");
     const char *root = getenv("BLOOD_HOME");
+    char cwd[PATH_MAX];
+    if (!getcwd(cwd, sizeof cwd) || strcmp(cwd, "/")) return 5;
     if (argc != 2 || strcmp(argv[1], "update") || !root || chdir(root)
         || access("acceptance-only", F_OK)) return 2;
     FILE *marker = fopen("invoked", "w");

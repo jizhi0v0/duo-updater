@@ -31,7 +31,9 @@
     "stale-default",
     "changed-digest",
     "untrusted-compiler",
+    "cancel-before-update",
     "unchanged-after-exit",
+    "verify-activated-archive",
     "update-default"
   ]
 }

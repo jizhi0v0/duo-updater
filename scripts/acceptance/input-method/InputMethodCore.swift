@@ -191,6 +191,10 @@ public enum QianwenAcceptance {
         }
         try await check("qianwen-cli-rejections", [.cliLateService, .cliVendorStage, .secondCopy, .unlinkedCopy, .cliWrongBuild])
         try await check("qianwen-cli-pin", [.cliPin])
-        try await check("qianwen-nested-dmg", [.stopped, .cli, .startedWhileStaged, .settings, .writer])
+        // Keep a real mount without waiting on diskutil's machine-wide
+        // StorageKit sync. InstallChildProcessTests covers both tools.
+        try await DiskImageMount.$toolOverride.withValue(.hdiutil) {
+            try await check("qianwen-nested-dmg", [.stopped, .cli, .startedWhileStaged, .settings, .writer])
+        }
     }
 }

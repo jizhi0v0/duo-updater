@@ -99,6 +99,7 @@
     "verified-notes-headings",
     "signed-feed-generations",
     "noda-kuvo-continuity",
-    "typeless-resumes-lag-checks"
+    "typeless-resumes-lag-checks",
+    "moshi-migration-inventory"
   ]
 }

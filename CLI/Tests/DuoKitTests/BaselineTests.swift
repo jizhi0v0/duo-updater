@@ -454,8 +454,6 @@ import DuoUpdaterCore
             #expect(Verify.changelogLagWarning(recipe, entry: heading, detected: detected) == nil)
             #expect(Verify.changelogLagWarning(recipe, entry: older, detected: detected) != nil)
         }
-        let typeless = try #require(ChangelogRecipeRegistry.recipe(forBundleID: "now.typeless.desktop"))
-        #expect(Verify.changelogLagWarning(typeless, entry: "2.12.0", detected: "2.17.0") != nil)
     }
 
     /// …but a changelog a whole release behind still is.

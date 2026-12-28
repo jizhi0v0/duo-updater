@@ -382,6 +382,10 @@ enum AuditedUpdateFeeds {
         sparkle("Royal TSX v6", "com.lemonmojo.RoyalTSX.App", .stable,
                 feed: "https://royaltsx-v6.royalapps.com/updates_stable",
                 audit: "docs/app-audits/com-lemonmojo-RoyalTSX-App.md"),
+        sparkle("Royal TSX v26", "com.lemonmojo.RoyalTSX.App", .stable,
+                feed: "https://royaltsx-v26.royalapps.com/app/updates",
+                publicKey: "48ZqGC3v4p507RvAi3q5V02dh3GyoLF7VAuFqN1qTdA=", copyGroup: "v26",
+                audit: "docs/app-audits/com-lemonmojo-RoyalTSX-App.md"),
         sparkle("Royal TSX v26 Beta", "com.lemonmojo.RoyalTSX.App", .beta,
                 feed: "https://royaltsx-v26.royalapps.com/app/updates",
                 channelNames: ["beta"], publicKey: "48ZqGC3v4p507RvAi3q5V02dh3GyoLF7VAuFqN1qTdA=",
@@ -836,6 +840,10 @@ enum AuditedUpdateFeeds {
                 feed: "https://github.com/serhatandic/box/releases/latest/download/appcast.xml",
                 publicKey: "uG/YbzL4kf+DAYCiTTfK8ztEOBo96hkEAuKk9rw9BE4=",
                 audit: "docs/app-audits/run-kuvo-app.md"),
+        sparkle("Noda", "app.noda.mac", .stable,
+                feed: "https://woodui.com/noda/appcast.xml",
+                publicKey: "y35yAT45nOPHTEkzdXLCeBbDmhIWHQLarFlMRaMUOVA=",
+                audit: "docs/app-audits/app-noda-mac.md"),
         // Audit: docs/app-audits/run-kuvo-code.md
         sparkle("Kuvo Code", "run.kuvo.code", .stable,
                 feed: "https://github.com/serhatandic/kuvo-code/releases/latest/download/appcast.xml",
@@ -845,6 +853,11 @@ enum AuditedUpdateFeeds {
                 feed: "https://github.com/serhatandic/kuvo-code/releases/latest/download/appcast.xml",
                 channelNames: ["beta"],
                 publicKey: "uG/YbzL4kf+DAYCiTTfK8ztEOBo96hkEAuKk9rw9BE4=",
+                audit: "docs/app-audits/run-kuvo-code.md"),
+        sparkle("Kuvo Code", "run.kuvo.code", .beta,
+                feed: "https://github.com/serhatandic/kuvo/releases/download/beta/appcast.xml",
+                channelNames: ["beta"],
+                publicKey: "uG/YbzL4kf+DAYCiTTfK8ztEOBo96hkEAuKk9rw9BE4=", copyGroup: "beta-feed",
                 audit: "docs/app-audits/run-kuvo-code.md"),
         // Audit: docs/app-audits/com-xx-seedmux.md. Only the arm64 feed is
         // in scope for the supported Apple Silicon runner.

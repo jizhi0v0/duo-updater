@@ -623,6 +623,8 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
+- [x] [**Noda**](app-noda-mac.md) · S · 0.2.4 直装版新增签名 appcast，旧版保留 GitHub · 2026-12-28
+
 - [x] [**Itsypad**](com-nickustinov-itsypad.md) · S · 1.20.0 直装版签名 DMG，旧版仍走 GitHub · 2026-12-21
 - [x] [**Itsytv**](com-itsytv-app.md) · S · 1.11.2 直装版签名 DMG，旧版仍走 GitHub · 2026-12-21
 - [x] [**YesPlayMusic**](com-0xtangerine-yesplaymusic.md) · S C · Sparkle feed, signed updates and structured notes with a manual migration notice for Electron · 2026-12-14
@@ -713,7 +715,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 - [x] [**ONLYOFFICE**](asc-onlyoffice-ONLYOFFICE.md) · `asc.onlyoffice.ONLYOFFICE` — S（官网包内 ARM、Intel 和旧 Intel appcast）+ C（官方版本历史与迁移提示）· 2026-11-28
 
-- [x] [**Royal TSX**](com-lemonmojo-RoyalTSX-App.md) · `com.lemonmojo.RoyalTSX.App` — S（v6 stable、v26 beta 各用包内 feed）· v6 一键 DMG 实测 · Sparkle HTML 日志保留标题和首条 · 2026-11-28
+- [x] [**Royal TSX**](com-lemonmojo-RoyalTSX-App.md) · `com.lemonmojo.RoyalTSX.App` — S（v6 stable、v26 stable/beta 各用包内 feed）· v6 一键 DMG 实测 · Sparkle HTML 日志保留标题和首条 · 2026-11-28
 - [x] [**Ukelele**](org-sil-ukelele.md) · `org.sil.ukelele` — S（补全厂商 feed，隔离 beta 条目）+ C（厂商版本历史）· 2026-11-28
 - [x] [**MagicQuit**](com-MagicQuit.md) · `com.MagicQuit` — S（旧 DMG 补全官方 feed）+ C（发布标签内的 Markdown）· 2026-11-28
 - [x] [**Acorn 8**](com-flyingmeat-Acorn8.md) · `com.flyingmeat.Acorn8` — S+B（stable/beta 官方 feed）· feed 内联结构化日志 · 2026-11-28

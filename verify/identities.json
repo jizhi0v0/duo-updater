@@ -4188,10 +4188,11 @@
       "bundleIdentifier" : "app.noda.mac",
       "firstSeenAt" : "2026-12-14T03:38:22Z",
       "firstSeenVersion" : "0.1.7",
-      "lastSeenAt" : "2026-12-22T00:53:05Z",
-      "lastSeenURLSHA256" : "7c969fdda9f9b519f48b303bb32542133915b956ecfdbdc1b457865f7d871f19",
-      "lastSeenVersion" : "0.2.3",
+      "lastSeenAt" : "2026-12-28T02:05:37Z",
+      "lastSeenURLSHA256" : "269c095db5b8734e832d06c6dc77b9a729b1d87f9f7d2ba58e4481bf3304f45f",
+      "lastSeenVersion" : "0.2.4",
       "signedIdentifier" : "app.noda.mac",
+      "sparklePublicKey" : "y35yAT45nOPHTEkzdXLCeBbDmhIWHQLarFlMRaMUOVA=",
       "teamIdentifier" : "T4M23V77V6"
     },
     "github:wulkano\/kap:stable" : {
@@ -7424,15 +7425,14 @@
     },
     "sparkle:run.kuvo.code:beta" : {
       "architectures" : [
-        "arm64",
-        "x86_64"
+        "arm64"
       ],
       "bundleIdentifier" : "run.kuvo.code",
       "firstSeenAt" : "2026-11-15T13:07:26Z",
       "firstSeenVersion" : "0.8.0-beta.1",
-      "lastSeenAt" : "2026-11-15T13:07:26Z",
-      "lastSeenURLSHA256" : "a02be5b1ea14990d78ef23f9c350f3ea62886cdeface5f016034f5c4d645e2d5",
-      "lastSeenVersion" : "0.8.0-beta.1",
+      "lastSeenAt" : "2026-12-28T02:05:37Z",
+      "lastSeenURLSHA256" : "bd547b283dbe5b287491537b988f745248cdb08f4e635120eb586a200d9283fb",
+      "lastSeenVersion" : "0.8.0-beta.105",
       "signedIdentifier" : "run.kuvo.code",
       "sparklePublicKey" : "uG\/YbzL4kf+DAYCiTTfK8ztEOBo96hkEAuKk9rw9BE4=",
       "teamIdentifier" : "C8Y523R7T5"

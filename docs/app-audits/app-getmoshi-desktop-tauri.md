@@ -114,3 +114,21 @@ swift test --package-path DuoUpdaterCore --filter BundleIDMigrationTests
   - 处理照 WorkBuddy 国内站（#1030）和 PrintCraft→PdfCraft（#1087）的先例：`BundleIDMigration` 登记这次交接，删掉以 Tauri id
     为键的 probe 和 changelog recipe（该表的不变量要求旧 id 不再被任何 recipe 作键），family 文件和 golden 一并删除。
     Moshi Go 的 feed 当天是 0.5.13，比 Tauri feed 新，且带 MyGo 签名，Tauri 副本因此直接拿到最新的 Moshi Go。
+
+## 旧安装包监控退役（2026-12-28）
+
+旧 Tauri feed 仍停在迁移包 0.5.12。生产迁移规则将旧副本交给 Moshi Go，当前监控 `install:vendor:app.getmoshi.desktop:stable` 在 VM 检查 0.5.65 通过。旧 ID 已无独立安装目标或身份记录。将仅因缺少目标而累计的旧记录归档如下，保留现行身份、计数和迁移规则。
+
+```json
+{
+    "install:vendor:app.getmoshi.desktop.tauri:stable" : {
+      "consecutiveActionable" : 101,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "lastCommentedAt" : "2026-12-21T14:29:54Z",
+      "lastSignature" : "inventoryEntryMissing: a previously trac",
+      "previousSignature" : "inventoryEntryMissing: a previously trac",
+      "sweepsSinceComment" : 15
+    }
+}
+```

@@ -357,6 +357,17 @@ public enum RecipeProbe {
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let source = VendorProbeSource(session: session)
+        guard let i4 = VendorProbeRegistry.recipes.first(where: { $0.bundleID == "cn.i4Tools.mac" }),
+              case .redirectFilename = i4.mode, !i4.followRedirects, i4.install == nil,
+              i4.url.absoluteString == "https://url.i4.cn/FFRBr2aa" else { throw Failure.mismatch("i4Tools") }
+        for (host, arch, expected) in [
+            ("d-updater2.i4.cn", "arm64", "9.16.003"), ("d-updater.i4.cn", "arm64", "9.16.003"),
+            ("d-updater2.i4.cn", "x64", nil), ("d-updater2.i4.cn.invalid", "arm64", nil)
+        ] {
+            let target = "https://\(host)/i4tools9/download/macos/\(arch)/i4Tools_v9.16.003_\(arch).dmg"
+            try check(VendorProbeRecipe.extractVersion(from: target, pattern: i4.versionPattern) == expected, host)
+        }
+        print("CASE i4tools-detection-only")
         try await CompositorCoreProbe.checkBaiduArchive()
         try await CompositorCoreProbe.checkWeChat(session)
         try await CompositorCoreProbe.checkCape(session)
@@ -432,6 +443,9 @@ public enum RecipeProbe {
         print("CASE orbstack-channel-isolation")
 
         for (id, heading, older, detected) in [
+            ("com.macpaw.CleanMyMac5", "5.7.7", "5.7.6", "5.8.0"),
+            ("com.bytedance.inputmethod.doubaoime", "1.1.3", "1.1.2", "1.2.1"),
+            ("com.anthropic.claudefordesktop", "19.56994.1", "19.28495.0", "20.3155.1"),
             ("notion.id", "7.46.0", "7.45.0", "7.48.0"),
             ("com.mongodb.compass", "1.53.4", "1.53.3", "1.54.1")
         ] {
@@ -443,6 +457,14 @@ public enum RecipeProbe {
             }
         }
         print("CASE exact-changelog-lag")
+        print("CASE verified-notes-headings")
+        guard let typeless = ChangelogRecipeRegistry.recipe(forBundleID: "now.typeless.desktop") else {
+            throw Failure.mismatch("Typeless")
+        }
+        try check(Verify.changelogLagWarning(typeless, entry: "2.12.0", detected: "2.17.0") != nil &&
+                  Verify.changelogLagWarning(typeless, entry: "2.17.0", detected: "2.17.0") == nil,
+                  "Typeless old heading")
+        print("CASE typeless-resumes-lag-checks")
 
         for (id, domain, key) in [
             ("com.itsytv.app", "itsytv.app", "PyW56wd83Q4gEUVYTq1FHfclHB5ecekBPUeoos0TQdc="),
@@ -480,6 +502,60 @@ public enum RecipeProbe {
             }
         }
         print("CASE installer-identity-continuity")
+
+        let live = InstallVerify.liveRecipeIDs()
+        let go = "vendor:app.getmoshi.desktop:stable"
+        let tauri = "vendor:app.getmoshi.desktop.tauri:stable"
+        let baseline = try decoder.decode(Baseline.self, from: Data(moshiBaselineJSON.utf8))
+        try check(live.contains(go) && !live.contains(tauri) &&
+                  baseline.entries["install:" + go] != nil && baseline.entries["install:" + tauri] == nil &&
+                  records.entries[go]?.teamIdentifier == "FL442366Y7" && records.entries[tauri] == nil,
+                  "Moshi Go migration")
+        try check(InstallVerify.missingInventoryItems(
+            identityIDs: Set(records.entries.keys), baselineIDs: Set(baseline.entries.keys),
+            live: live, only: ["app.getmoshi.desktop"]).isEmpty, "Moshi orphan")
+        print("CASE moshi-migration-inventory")
+
+        let nodaKey = "y35yAT45nOPHTEkzdXLCeBbDmhIWHQLarFlMRaMUOVA="
+        let kuvoKey = "uG/YbzL4kf+DAYCiTTfK8ztEOBo96hkEAuKk9rw9BE4="
+        let royalKey = "48ZqGC3v4p507RvAi3q5V02dh3GyoLF7VAuFqN1qTdA="
+        let mixed = "https://github.com/serhatandic/kuvo-code/releases/latest/download/appcast.xml"
+        let royal = "https://royaltsx-v26.royalapps.com/app/updates"
+        let feeds: [(String, String, String?, Bool)] = [
+            ("sparkle:app.noda.mac:stable", "https://woodui.com/noda/appcast.xml", nodaKey, false),
+            ("sparkle:run.kuvo.code:stable", mixed, kuvoKey, false),
+            ("sparkle:run.kuvo.code:beta", mixed, kuvoKey, true),
+            ("sparkle:run.kuvo.code:beta:beta-feed", "https://github.com/serhatandic/kuvo/releases/download/beta/appcast.xml", kuvoKey, true),
+            ("sparkle:com.lemonmojo.RoyalTSX.App:stable", "https://royaltsx-v6.royalapps.com/updates_stable", nil, false),
+            ("sparkle:com.lemonmojo.RoyalTSX.App:stable:v26", royal, royalKey, false),
+            ("sparkle:com.lemonmojo.RoyalTSX.App:beta", royal, royalKey, true)
+        ]
+        let targets = InstallVerify.auditedTargets(only: ["app.noda.mac", "run.kuvo.code", "com.lemonmojo.RoyalTSX.App"])
+        try check(Set(targets.map(\.recipeID)) == Set(feeds.map { $0.0 }) &&
+                  live.contains("github:woodti/noda:stable") &&
+                  GitHubReleaseRegistry.rules.contains {
+                      $0.recipeID == "github:woodti/noda:stable" && $0.bundleID == "app.noda.mac" && $0.installAssetPattern != nil
+                  }, "installer inventory")
+        for (id, url, key, beta) in feeds {
+            guard let app = AuditedUpdateFeeds.entries.first(where: { $0.recipeID == id })?.app else { throw Failure.mismatch(id) }
+            try check(app.sparkleFeedURL?.absoluteString == url && app.sparkleEdPublicKey == key &&
+                      app.releaseChannel == (beta ? .beta : .stable) && app.sparkleChannelNames == (beta ? ["beta"] : []), id)
+        }
+        print("CASE signed-feed-generations")
+        for (id, bundle, first, date, team, key) in [
+            ("github:woodti/noda:stable", "app.noda.mac", "0.1.7", "2026-12-14T03:38:22Z", "T4M23V77V6", nodaKey),
+            ("sparkle:run.kuvo.code:beta", "run.kuvo.code", "0.8.0-beta.1", "2026-11-15T13:07:26Z", "C8Y523R7T5", kuvoKey)
+        ] {
+            guard let record = records.entries[id] else { throw Failure.mismatch(id) }
+            try check(record.firstSeenVersion == first && record.teamIdentifier == team &&
+                      record.signedIdentifier == bundle && record.bundleIdentifier == bundle &&
+                      ISO8601DateFormatter().string(from: record.firstSeenAt) == date &&
+                      record.architectures == ["arm64"] && record.sparklePublicKey == key, id)
+            var drift = record
+            drift.sparklePublicKey = nil
+            try check(!InstallIdentities.changes(from: record, to: drift).isEmpty, id)
+        }
+        print("CASE noda-kuvo-continuity")
     }
 }
 

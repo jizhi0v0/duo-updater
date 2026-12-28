@@ -122,3 +122,7 @@ duo verify-install --only com.macpaw.CleanMyMac5
 
 - 2026-11-01 抓取 `macpaw.com/cleanmymac/whats-new`：releases 区段 31 个版本块，最新 5.7.2；
   `h2.version` 锚点每块一个；`<li>` 覆盖带列表的版本，`<p>` 兜住只有段落的版本。
+
+## 2026-12-28 日志复核
+
+官网 What’s New 页面首个 Update 标题为 5.7.7，更新源已到 5.8.0。只对这个经原文确认的日志版本认可滞后，其他版本继续检查。

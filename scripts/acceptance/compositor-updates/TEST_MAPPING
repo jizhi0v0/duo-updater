@@ -42,7 +42,12 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/HomebrewCaskSource.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/SparkleAppcastSource.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Models/ReleaseChannel.swift",
-    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-deeix-winc.swift"
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-deeix-winc.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/cn-i4Tools-mac.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-anthropic-claudefordesktop.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-bytedance-inputmethod-doubaoime.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-macpaw-CleanMyMac5.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/now-typeless-desktop.swift"
   ],
   "presubmit": [
     "compositor-changelog-recipe",
@@ -89,6 +94,12 @@
     "wechat-brew-unconfirmed",
     "winc-stable-notes",
     "winc-nightly-isolation",
-    "winc-signed-monitors"
+    "winc-signed-monitors",
+    "i4tools-detection-only",
+    "verified-notes-headings",
+    "signed-feed-generations",
+    "noda-kuvo-continuity",
+    "typeless-resumes-lag-checks",
+    "moshi-migration-inventory"
   ]
 }

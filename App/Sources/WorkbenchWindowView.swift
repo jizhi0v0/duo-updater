@@ -864,11 +864,17 @@ struct WorkbenchWindowView: View {
     @ViewBuilder
     private func searchControls(_ lists: SidebarLists) -> some View {
         let tab = shownTab(lists)
+        let replacesHeader = tab == .apps && model.filtersReplaceSourceHeader
         @Bindable var remote = model.remoteLinux
         HStack(spacing: 8) {
             AppSearchField(text: tab == .remote ? $remote.searchText : (tab == .apps ? $model.appSearchText : $searchText),
                            prompt: tab == .remote ? String(localized: "Search remote packages") : String(localized: "Search apps"))
             if tab == .apps {
+                // A separate shortcut row would disappear with the source
+                // title, shifting the apps by another row on the first click.
+                if replacesHeader {
+                    FailedCheckShortcut(model: model, candidates: lists.filterCandidates, inline: true)
+                }
                 AppFilterButton(model: model, candidates: lists.filterCandidates)
             }
             if tab == .remote, !remote.devices.isEmpty {
@@ -896,7 +902,8 @@ struct WorkbenchWindowView: View {
         .padding(.bottom, tab == .rollback ? 10 : 4)
 
         if tab == .apps {
-            AppFilterStrip(model: model, candidates: lists.filterCandidates)
+            AppFilterStrip(model: model, candidates: lists.filterCandidates, offerShortcut: !replacesHeader,
+                           headerHeight: replacesHeader ? SidebarSectionMetrics.fixedHeaderHeight : nil)
                 .whenNeeded
         }
     }

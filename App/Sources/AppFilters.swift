@@ -37,6 +37,12 @@ enum AppFacet: Hashable {
 }
 
 extension AppListModel {
+    // Searching by text already hides the titles. Interrupted installs
+    // precede the first group without a title of their own.
+    var filtersReplaceSourceHeader: Bool {
+        prefs.appGrouping == .source && SearchMatch.trimmed(appSearchText).isEmpty && interruptedStandIns.isEmpty
+    }
+
     func filterStatus(_ row: UpdateResult) -> AppFacet.Status {
         switch row.status {
         case .error: .failed
@@ -338,44 +344,64 @@ private struct AppFilterChoice: View {
     }
 }
 
-struct AppFilterStrip: View {
+struct FailedCheckShortcut: View {
     let model: AppListModel
     let candidates: [UpdateResult]
-    var offerShortcut = true
+    var inline = false
     @Environment(\.appFilterMenu) private var menu
 
-    private var failures: Int {
-        guard offerShortcut, !model.isRefreshing, model.appFilters.isEmpty else { return 0 }
-        return candidates.count { if case .error = $0.status { true } else { false } }
-    }
-
-    /// The strip has a fixed height. Mount it only for actual controls,
-    /// including while picking or waiting for new check results.
-    var whenNeeded: some View {
-        AppFilterSelection(model: model) { filters in
-            if !filters.isEmpty || failures > 0 { self }
-        }
-    }
-
     var body: some View {
-        let selected = AppFacet.groups.flatMap { $0 }.filter(model.appFilters.contains)
-        let failures = self.failures
-        HStack(spacing: 5) {
-            if failures > 0 {
+        if !model.isRefreshing && model.appFilters.isEmpty {
+            let count = candidates.count { if case .error = $0.status { true } else { false } }
+            if count > 0 {
                 Button {
                     model.appFilters.insert(.status(.failed))
                     menu?.fitSelection()
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                        Text("Check failed")
-                        Text(failures.formatted())
+                        if !inline { Text("Check failed") }
+                        Text(count.formatted())
                     }
                     .padding(.horizontal, 8).frame(height: 22)
                     .foregroundStyle(.orange).background(.orange.opacity(0.12), in: Capsule())
                 }
-                Spacer()
-            } else if !selected.isEmpty {
+                .buttonStyle(.plain).font(.caption)
+                .help("Check failed")
+                .accessibilityLabel("Check failed")
+                .accessibilityValue(Text(count.formatted()))
+                .fixedSize()
+                .frame(maxWidth: inline ? nil : .infinity, alignment: .leading)
+                .padding(.horizontal, inline ? 0 : 12)
+                .padding(.bottom, inline ? 0 : 6)
+            }
+        }
+    }
+}
+
+struct AppFilterStrip: View {
+    let model: AppListModel
+    let candidates: [UpdateResult]
+    var offerShortcut = true
+    var headerHeight: CGFloat?
+    @Environment(\.appFilterMenu) private var menu
+
+    /// The strip has a fixed height. Mount it only for actual controls,
+    /// including while picking or waiting for new check results.
+    var whenNeeded: some View {
+        AppFilterSelection(model: model) { filters in
+            if !filters.isEmpty {
+                self
+            } else if offerShortcut {
+                FailedCheckShortcut(model: model, candidates: candidates)
+            }
+        }
+    }
+
+    var body: some View {
+        let selected = AppFacet.groups.flatMap { $0 }.filter(model.appFilters.contains)
+        HStack(spacing: 5) {
+            if !selected.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 4) {
                         ForEach(selected, id: \.self) { item in
@@ -404,6 +430,7 @@ struct AppFilterStrip: View {
             }
         }
         .buttonStyle(.plain).font(.caption).frame(height: 22)
-        .padding(.horizontal, 12).padding(.bottom, 6)
+        .padding(.horizontal, 12)
+        .frame(height: headerHeight ?? 28, alignment: headerHeight == nil ? .top : .center)
     }
 }

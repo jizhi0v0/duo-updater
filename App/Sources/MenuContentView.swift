@@ -147,6 +147,26 @@ struct MenuContentView: View {
     }
 
     @ViewBuilder
+    private var banners: some View {
+        if model.needsAccessibilitySetup {
+            setupBanner
+            Divider()
+        }
+        if model.gitHubTokenRejected {
+            tokenRejectedBanner
+            Divider()
+        }
+        if showRateLimitBanner {
+            rateLimitBanner
+            Divider()
+        }
+        if showCheckFailureBanner {
+            checkFailureBanner
+            Divider()
+        }
+    }
+
+    @ViewBuilder
     private var searchControls: some View {
         if showsSearchField {
             let candidates = filterMatches.apps
@@ -159,10 +179,15 @@ struct MenuContentView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            // Keep notices above the slot shared by the first title and tags.
+            banners
             AppFilterStrip(model: model, candidates: candidates,
-                           offerShortcut: !showCheckFailureBanner && !showRateLimitBanner)
+                           offerShortcut: !showCheckFailureBanner && !showRateLimitBanner,
+                           headerHeight: model.filtersReplaceSourceHeader ? PopoverSourceGroupHeader.height : nil)
                 .whenNeeded
                 .keptLayer(isShown: !toolsPageOpen)
+        } else {
+            banners
         }
     }
 
@@ -194,22 +219,6 @@ struct MenuContentView: View {
             // so a refresh can add or remove them immediately without moving
             // the open picker's anchor or the choice under the pointer.
             searchControls
-            if model.needsAccessibilitySetup {
-                setupBanner
-                Divider()
-            }
-            if model.gitHubTokenRejected {
-                tokenRejectedBanner
-                Divider()
-            }
-            if showRateLimitBanner {
-                rateLimitBanner
-                Divider()
-            }
-            if showCheckFailureBanner {
-                checkFailureBanner
-                Divider()
-            }
             // The tool groups' page stands in the list's place, at its own
             // height (`setToolsPage`).
             // Both stay in the tree and slide by offset, side by side. With an
@@ -451,6 +460,10 @@ struct MenuContentView: View {
     @ViewBuilder
     private func scrollingRows(_ matches: SearchMatch.AppMatches<UpdateResult>, searching: Bool,
                                proxy: ScrollViewProxy, target: String?) -> some View {
+        // The title scrolls with the rows. Its replacement sits outside
+        // the scroll view, but still counts toward the same height limit.
+        let header = searching && model.filtersReplaceSourceHeader ? PopoverSourceGroupHeader.height : 0
+        let limit = Self.maxListHeight - header
         // Keep the same stack while its menu is tracking. A batch can finish
         // enough other rows to cross the threshold and replace the anchor view.
         if appMenu?.listOverflows ?? listOverflows(matches.apps.count) {
@@ -465,7 +478,7 @@ struct MenuContentView: View {
             scrollingToTarget(ScrollView {
                 LazyVStack(spacing: 0) { rows(matches, searching: searching) }
             }, proxy, target)
-            .frame(height: Self.maxListHeight)
+            .frame(height: limit)
         } else {
             scrollingToTarget(ScrollView {
                 // At most eight apps. Include dividers, headers and multi-line
@@ -474,7 +487,7 @@ struct MenuContentView: View {
             }, proxy, target)
             // Resolve the cap and the scroll view's ideal height in this layout
             // pass. A preference round trip drew new rows in the previous frame.
-            .frame(maxHeight: Self.maxListHeight)
+            .frame(maxHeight: limit)
             .fixedSize(horizontal: false, vertical: true)
         }
     }

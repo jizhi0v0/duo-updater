@@ -1155,6 +1155,7 @@ func checkRows(_ language: Language, store: Bool) {
             }
             await check("app-filters-\(language.rawValue)") { try await checkAppFilters(language) }
             await check("filter-layout-\(language.rawValue)") { try await checkFilterLayout() }
+            await check("filter-source-\(language.rawValue)") { try await checkSourceFilterLayout() }
             await check("native-row-menu-\(language.rawValue)") { try await checkNativeRowMenu(language) }
             await check("ignore-and-hide-\(language.rawValue)") { try await checkIgnoreAndHide(language) }
             for surface in NestedSurface.allCases {
@@ -1749,13 +1750,51 @@ private func filterButton(_ title: String) async throws -> ButtonInfo {
 }
 
 @MainActor
+private func frame(_ element: AXUIElement) throws -> CGRect {
+    var origin = CGPoint.zero, size = CGSize.zero
+    func read(_ name: String) throws -> AXValue {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXValueGetTypeID() else { throw Failure("Missing row geometry") }
+        return value as! AXValue
+    }
+    try require(AXValueGetValue(try read(kAXPositionAttribute), .cgPoint, &origin) &&
+                AXValueGetValue(try read(kAXSizeAttribute), .cgSize, &size), "Invalid row geometry")
+    return CGRect(origin: origin, size: size)
+}
+
+@MainActor
 private func position(_ button: ButtonInfo) throws -> CGPoint {
-    var value: CFTypeRef?
-    var point = CGPoint.zero
-    guard AXUIElementCopyAttributeValue(button.element, kAXPositionAttribute as CFString, &value) == .success,
-          let value, CFGetTypeID(value) == AXValueGetTypeID(),
-          AXValueGetValue(value as! AXValue, .cgPoint, &point) else { throw Failure("Missing filter position") }
-    return point
+    try frame(button.element).origin
+}
+
+@MainActor
+private func filterMenu(_ model: AppListModel) -> (NSWindow, NSView) {
+    // Use a borderless window like the menu bar scene. Only the menu's
+    // sizing view should fit the window to the actual content.
+    let panel = NSHostingView(rootView: MenuContentView(model: model)
+        .modifier(MenuBarWindowHeight()).fixedSize())
+    panel.sizingOptions = []
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 370, height: 400),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = panel
+    window.center()
+    window.makeKeyAndOrderFront(nil)
+    return (window, panel)
+}
+
+@MainActor
+private func filterSidebar(_ model: AppListModel, menu: NSWindow) -> (NSWindow, NSView) {
+    let bench = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 312, height: 370),
+                         styleMask: [.titled], backing: .buffered, defer: false)
+    bench.isReleasedWhenClosed = false
+    bench.title = "Workbench"
+    let sidebar = NSHostingView(rootView: WorkbenchWindowView(model: model))
+    bench.contentView = sidebar
+    bench.setFrameTopLeftPoint(NSPoint(x: menu.frame.minX - 325, y: menu.frame.maxY))
+    bench.orderFront(nil)
+    return (bench, sidebar)
 }
 
 @MainActor
@@ -1794,17 +1833,7 @@ private func checkFilterLayout() async throws {
 
     let unfiltered = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
     model.appFilters = [.status(.managed)]
-    // Use a borderless window like the menu bar scene. Only the menu's
-    // sizing view should fit the window to the actual content.
-    let panel = NSHostingView(rootView: MenuContentView(model: model)
-        .modifier(MenuBarWindowHeight()).fixedSize())
-    panel.sizingOptions = []
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 370, height: 400),
-                          styleMask: [.borderless], backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    window.contentView = panel
-    window.center()
-    window.makeKeyAndOrderFront(nil)
+    let (window, panel) = filterMenu(model)
     defer { window.close() }
     let short = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
     try await waitFor("Menu did not fit the first two rows") { window.frame.height == short }
@@ -2044,14 +2073,7 @@ private func checkFilteredSidebar(_ model: AppListModel, rows: [UpdateResult], m
     model.supplyFilterRows(rows, refreshing: true)
     model.appFilters = [.status(.current)]
     let picker = try await filterButton(String(localized: "Filter apps"))
-    let bench = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 312, height: 370),
-                         styleMask: [.titled], backing: .buffered, defer: false)
-    bench.isReleasedWhenClosed = false
-    bench.title = "Workbench"
-    let sidebar = NSHostingView(rootView: WorkbenchWindowView(model: model))
-    bench.contentView = sidebar
-    bench.setFrameTopLeftPoint(NSPoint(x: menu.frame.minX - 325, y: menu.frame.maxY))
-    bench.orderFront(nil)
+    let (bench, sidebar) = filterSidebar(model, menu: menu)
     defer { bench.close() }
     menu.makeKeyAndOrderFront(nil)
     try await checkFilteredActions(model, rows: rows, picker: picker, sidebar: bench)
@@ -2107,6 +2129,91 @@ private func checkFilteredSidebar(_ model: AppListModel, rows: [UpdateResult], m
     guard actions.count == 2, AXUIElementPerformAction(actions[0], kAXPressAction as CFString) == .success
     else { throw Failure("Refreshed sidebar did not expose two selectable rows") }
     try await waitFor("Workbench selected the old first row") { SidebarProbe.selection == rows[1].id }
+}
+
+// Compare the actual row frames across a source heading -> chips -> heading
+// round trip. The menu fits two rows and caps a scrolling list differently.
+@MainActor
+private func checkSourceFilterLayout() async throws {
+    let domain = "com.duoupdater.acceptance.filter-source." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No source layout defaults") }
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let model = AppListModel(prefs: Preferences(defaults: defaults))
+    model.prefs.appGrouping = .source
+    let rows = (0..<13).map { index in
+        let name = "Fixture\(index)"
+        let app = InstalledApp(name: name, bundleID: "example." + name, shortVersion: "1", buildVersion: "1",
+                               path: DuoStateDirectory.base.appendingPathComponent(name + ".app"),
+                               isMASApp: false, sparkleFeedURL: nil)
+        let remote = RemoteVersion(shortVersion: "2", version: nil, downloadURL: nil, sourceName: "Sparkle")
+        return UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: "2"))
+    }
+    let failure = UpdateResult(app: rows[12].app, remote: nil, status: .error("Offline"))
+    let short = Array(rows.prefix(2))
+    model.supplyFilterRows(short, refreshing: true, answered: true)
+    let (menu, _) = filterMenu(model)
+    defer { menu.close() }
+    let picker = try await filterButton(String(localized: "Filter apps"))
+    let (bench, _) = filterSidebar(model, menu: menu)
+    defer { bench.close() }
+    menu.makeKeyAndOrderFront(nil)
+
+    let hide = String(localized: "Hide apps")
+    let clear = String(localized: "Clear")
+    func frames(filtered: Bool) async throws -> [CGRect] {
+        try await waitFor("Missing source header or filter chips in Workbench") {
+            let sidebar = ButtonInfo.current(in: bench)
+            return sidebar.labels.isSuperset(of: ["Fixture0", "Fixture1"]) &&
+                sidebar.hints.contains(hide) != filtered &&
+                sidebar.buttons.contains { $0.label == clear } == filtered
+        }
+        let buttons = ButtonInfo.current().buttons
+        let menuRows = ["Fixture0", "Fixture1"].compactMap { name in buttons.first { $0.label == name }?.element }
+        let sidebarRows = ButtonInfo.current(in: bench).pressableGroups.prefix(2)
+        try require(menuRows.count == 2 && sidebarRows.count == 2, "Missing leading app rows")
+        return try (menuRows + sidebarRows).map(frame)
+    }
+
+    @discardableResult
+    func check(_ apps: [UpdateResult], refreshing: Bool = true, filteredHeight: CGFloat? = nil) async throws -> CGFloat {
+        model.supplyFilterRows(apps, refreshing: refreshing, answered: true)
+        let height = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
+        if let filteredHeight { try require(height > filteredHeight, "The second source was missing") }
+        try await waitFor("Grouped menu did not fit the new rows") { menu.frame.height == height }
+        try picker.press()
+        let done = try await filterButton(String(localized: "Done"))
+        guard let choice = ButtonInfo.current().buttons.first(where: {
+            $0.help == AppFacet.source(.sparkle).title && CFEqual($0.container, done.container)
+        }) else { throw Failure("Missing Sparkle choice") }
+        let before = try await frames(filtered: false)
+        for filtered in [true, false] {
+            try choice.press()
+            try require(model.appFilters == (filtered ? [.source(.sparkle)] : []), "Sparkle choice did not toggle")
+            let expected = filtered ? filteredHeight ?? height : height
+            try require(menu.frame.height == expected, "Menu did not fit the selected sources immediately")
+            let after = try await frames(filtered: filtered)
+            try require(before == after, "First rows moved when swapping a source heading and tags: \(before) → \(after)")
+        }
+        try await filterButton(String(localized: "Done")).press()
+        try await waitFor("Source picker stayed open") { model.openAppFilterPickers.isEmpty }
+        return height
+    }
+
+    let other = UpdateResult(app: rows[2].app, remote: RemoteVersion(
+        shortVersion: "2", version: nil, downloadURL: nil, sourceName: "GitHub Releases"),
+        status: .updateAvailable(latest: "2"))
+    let shortHeight = try await check(short)
+    try await check(Array(rows.prefix(12)))
+    try await check(short + [other], filteredHeight: shortHeight)
+    try await check(short + [failure], refreshing: false)
+    guard let shortcut = ButtonInfo.current(in: bench).buttons.first(where: {
+        $0.label == String(localized: "Check failed")
+    }) else { throw Failure("Missing grouped failure shortcut") }
+    try shortcut.press()
+    try await waitFor("Grouped failure shortcut did not reveal the error") {
+        model.appFilters == [.status(.failed)] &&
+            ButtonInfo.current(in: bench).labels.filter { $0.hasPrefix("Fixture") } == ["Fixture12"]
+    }
 }
 
 @MainActor

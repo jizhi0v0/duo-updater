@@ -140,9 +140,10 @@ struct AppSourceGroupHeader: View {
 }
 
 /// A section heading, dividing rule and count in the popover's list.
-/// The stronger title and extra space above it distinguish each group.
+/// Its title and the filter chips that replace it share the same row.
 /// Not a control: the popover's sections stay open.
 struct PopoverSourceGroupHeader: View {
+    static let height: CGFloat = 29
     let kind: AppListSection.Kind
     let count: Int
 
@@ -169,8 +170,7 @@ struct PopoverSourceGroupHeader: View {
                 .background(.quaternary, in: Capsule())
         }
         .padding(.horizontal, 12)
-        .padding(.top, 10)
-        .padding(.bottom, 4)
+        .frame(height: Self.height)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }

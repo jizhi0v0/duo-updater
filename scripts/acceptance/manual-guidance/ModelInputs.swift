@@ -310,8 +310,9 @@ extension AppListModel {
 }
 
 extension AppListModel {
-    func supplyFilterRows(_ rows: [UpdateResult], refreshing: Bool) {
+    func supplyFilterRows(_ rows: [UpdateResult], refreshing: Bool, answered: Bool = false) {
         results = rows
+        answeredThisLaunch = answered
         isRefreshing = refreshing
     }
 

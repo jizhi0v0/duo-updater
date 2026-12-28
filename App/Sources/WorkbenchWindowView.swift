@@ -861,8 +861,14 @@ struct WorkbenchWindowView: View {
         model.surfaceWindow(sceneID: SettingsView.windowID)
     }
 
-    @ViewBuilder
     private func searchControls(_ lists: SidebarLists) -> some View {
+        AppFilterControls { presented in
+            searchControls(lists, presented: presented)
+        }
+    }
+
+    @ViewBuilder
+    private func searchControls(_ lists: SidebarLists, presented: Binding<Bool>) -> some View {
         let tab = shownTab(lists)
         let replacesHeader = tab == .apps && model.filtersReplaceSourceHeader
         @Bindable var remote = model.remoteLinux
@@ -875,7 +881,7 @@ struct WorkbenchWindowView: View {
                 if replacesHeader {
                     FailedCheckShortcut(model: model, candidates: lists.filterCandidates, inline: true)
                 }
-                AppFilterButton(model: model, candidates: lists.filterCandidates)
+                AppFilterButton(model: model, candidates: lists.filterCandidates, presented: presented)
             }
             if tab == .remote, !remote.devices.isEmpty {
                 if remote.devices.count > 1 {
@@ -903,7 +909,8 @@ struct WorkbenchWindowView: View {
 
         if tab == .apps {
             AppFilterStrip(model: model, candidates: lists.filterCandidates, offerShortcut: !replacesHeader,
-                           headerHeight: replacesHeader ? SidebarSectionMetrics.fixedHeaderHeight : nil)
+                           headerHeight: replacesHeader ? SidebarSectionMetrics.fixedHeaderHeight : nil,
+                           pickerPresented: presented.wrappedValue)
                 .whenNeeded
         }
     }

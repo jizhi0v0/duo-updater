@@ -118,10 +118,20 @@ struct AppFilterResults<Content: View>: View {
     }
 }
 
+/// Selection is shared, but a picker covers only its own window's tags.
+struct AppFilterControls<Content: View>: View {
+    @State private var presented = false
+    @ViewBuilder let content: (Binding<Bool>) -> Content
+
+    var body: some View { content($presented) }
+}
+
 struct AppFilterButton: View {
+    static let size: CGFloat = 24
+
     let model: AppListModel
     let candidates: [UpdateResult]
-    @State private var presented = false
+    @Binding var presented: Bool
 
     var body: some View {
         Button { presented.toggle() } label: {
@@ -130,7 +140,7 @@ struct AppFilterButton: View {
                       ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                     .font(.system(size: 17))
                     .foregroundStyle(filters.isEmpty ? Color.secondary : Color.accentColor)
-                    .frame(width: 24, height: 24)
+                    .frame(width: Self.size, height: Self.size)
             }
         }
         .buttonStyle(.plain)
@@ -143,6 +153,8 @@ struct AppFilterButton: View {
 }
 
 private struct AppFilterOptions: View {
+    static let width: CGFloat = 380
+
     let model: AppListModel
     let candidates: [UpdateResult]
     @Environment(\.dismiss) private var dismiss
@@ -220,7 +232,7 @@ private struct AppFilterOptions: View {
             .padding(.horizontal, 12).frame(height: 40)
             .background(Color.primary.opacity(0.025))
         }
-        .frame(width: 380)
+        .frame(width: Self.width)
         .onAppear {
             choicesAtOpen = available
             model.openAppFilterPickers.insert(pickerID)
@@ -259,14 +271,9 @@ private struct AppFilterOptions: View {
     }
 }
 
-private struct AppFilterChoice: View {
+private struct AppFilterIcon: View {
     let item: AppFacet
-    let count: Int
-    let maximum: String
     let selected: Bool
-    let model: AppListModel
-    @Environment(\.appFilterMenu) private var menu
-    @State private var hovering = false
 
     private var symbol: String {
         switch item {
@@ -302,6 +309,27 @@ private struct AppFilterChoice: View {
     }
 
     var body: some View {
+        Group {
+            if case .runtime(let runtime?) = item {
+                RuntimeTag(runtime: runtime, interactive: false)
+            } else {
+                Image(systemName: symbol).foregroundStyle(tint)
+            }
+        }
+        .frame(width: 14).accessibilityHidden(true)
+    }
+}
+
+private struct AppFilterChoice: View {
+    let item: AppFacet
+    let count: Int
+    let maximum: String
+    let selected: Bool
+    let model: AppListModel
+    @Environment(\.appFilterMenu) private var menu
+    @State private var hovering = false
+
+    var body: some View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         let title = item.title
         Button {
@@ -310,14 +338,7 @@ private struct AppFilterChoice: View {
             menu?.fitSelection()
         } label: {
             HStack(spacing: 6) {
-                Group {
-                    if case .runtime(let runtime?) = item {
-                        RuntimeTag(runtime: runtime, interactive: false)
-                    } else {
-                        Image(systemName: symbol).foregroundStyle(tint)
-                    }
-                }
-                .frame(width: 14).accessibilityHidden(true)
+                AppFilterIcon(item: item, selected: selected)
                 Text(title)
                     .lineLimit(1).minimumScaleFactor(0.9)
                 // Reserve the widest count before fitting a long localized title.
@@ -379,11 +400,90 @@ struct FailedCheckShortcut: View {
     }
 }
 
+private struct AppFilterTags: View {
+    let items: [AppFacet]
+    let remove: (AppFacet) -> Void
+    @State private var hovered: AppFacet?
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(compact: false).fixedSize()
+            if let first = items.first {
+                // Reserve enough room for one expanded button. The scroll
+                // content itself can be wider than the visible strip.
+                label(first, expanded: true, uniform: true)
+                    .hidden()
+                    .frame(maxWidth: .infinity)
+                    .overlay { scrollingRow(expand: true) }
+            }
+            // Beside the picker a narrow sidebar may fit only an icon.
+            scrollingRow(expand: false)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func scrollingRow(expand: Bool) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                row(compact: true, expand: expand)
+            }
+            .scrollIndicators(.hidden)
+            .onChange(of: hovered) {
+                if let hovered { proxy.scrollTo(hovered) }
+            }
+        }
+    }
+
+    private func row(compact: Bool, expand: Bool = true) -> some View {
+        HStack(spacing: 4) {
+            ForEach(items, id: \.self) { item in
+                Button { remove(item) } label: {
+                    if expand {
+                        label(item, expanded: !compact || hovered == item, uniform: compact)
+                    } else {
+                        label(item, expanded: false, uniform: false).help(item.title)
+                    }
+                }
+                .accessibilityLabel(Text(item.title))
+                .onHover { if $0 { hovered = item } }
+            }
+        }
+        .contentShape(Rectangle())
+        .onHover { if !$0 { hovered = nil } }
+    }
+
+    private func label(_ item: AppFacet, expanded: Bool, uniform: Bool) -> some View {
+        HStack(spacing: 4) {
+            AppFilterIcon(item: item, selected: true)
+                .font(.system(size: 12))
+                .allowsHitTesting(false)
+            if expanded {
+                ZStack {
+                    // A new tag expands into the space the previous one
+                    // vacates, keeping the entered icon within its button.
+                    if uniform {
+                        ForEach(items, id: \.self) { Text($0.title).hidden() }
+                    }
+                    Text(item.title)
+                }
+                Image(systemName: "xmark").font(.system(size: 9, weight: .medium))
+            }
+        }
+        .lineLimit(1).fixedSize()
+        .padding(.horizontal, expanded ? 8 : 6).frame(height: 22)
+        .foregroundStyle(.primary)
+        .background(Color.accentColor.opacity(hovered == item ? 0.24 : 0.14), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.42), lineWidth: 1))
+        .contentShape(Rectangle())
+    }
+}
+
 struct AppFilterStrip: View {
     let model: AppListModel
     let candidates: [UpdateResult]
     var offerShortcut = true
     var headerHeight: CGFloat?
+    var pickerPresented = false
     @Environment(\.appFilterMenu) private var menu
 
     /// The strip has a fixed height. Mount it only for actual controls,
@@ -400,30 +500,18 @@ struct AppFilterStrip: View {
 
     var body: some View {
         let selected = AppFacet.groups.flatMap { $0 }.filter(model.appFilters.contains)
-        HStack(spacing: 5) {
+        // The picker is centered on the trailing filter button. Reserve its
+        // near half for both layouts so even the last icon can scroll into view.
+        let covered = (AppFilterOptions.width + AppFilterButton.size) / 2
+        HStack(spacing: 0) {
             if !selected.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 4) {
-                        ForEach(selected, id: \.self) { item in
-                            Button {
-                                model.appFilters.remove(item)
-                                menu?.fitSelection()
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(item.title)
-                                    Image(systemName: "xmark").font(.system(size: 9, weight: .medium))
-                                }
-                                .padding(.horizontal, 8).frame(height: 22)
-                                .foregroundStyle(.white).background(Color.accentColor, in: Capsule())
-                            }
-                        }
-                    }
-                }
-                .scrollIndicators(.hidden)
+                AppFilterTags(items: selected, remove: remove)
                 Button("Clear") {
                     model.appFilters.removeAll()
                     menu?.fitSelection()
                 }
+                .fixedSize().padding(.leading, 5)
+                .frame(minWidth: pickerPresented ? covered : nil, alignment: .trailing)
                 .foregroundStyle(Color.accentColor)
             } else {
                 Spacer(minLength: 0)
@@ -432,5 +520,10 @@ struct AppFilterStrip: View {
         .buttonStyle(.plain).font(.caption).frame(height: 22)
         .padding(.horizontal, 12)
         .frame(height: headerHeight ?? 28, alignment: headerHeight == nil ? .top : .center)
+    }
+
+    private func remove(_ item: AppFacet) {
+        model.appFilters.remove(item)
+        menu?.fitSelection()
     }
 }

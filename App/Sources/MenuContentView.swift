@@ -177,22 +177,24 @@ struct MenuContentView: View {
     private var searchControls: some View {
         if showsSearchField {
             let candidates = filterMatches.apps
-            HStack(spacing: 6) {
-                AppSearchField(
-                    text: toolsPageOpen ? $toolsSearchText : $model.appSearchText,
-                    prompt: toolsPageOpen ? String(localized: "Search tools") : String(localized: "Search apps"))
-                AppFilterButton(model: model, candidates: candidates)
+            AppFilterControls { presented in
+                HStack(spacing: 6) {
+                    AppSearchField(
+                        text: toolsPageOpen ? $toolsSearchText : $model.appSearchText,
+                        prompt: toolsPageOpen ? String(localized: "Search tools") : String(localized: "Search apps"))
+                    AppFilterButton(model: model, candidates: candidates, presented: presented)
+                        .keptLayer(isShown: !toolsPageOpen)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                let headerHeight = filterHeaderHeight
+                if headerHeight != nil { banners }
+                AppFilterStrip(model: model, candidates: candidates,
+                               offerShortcut: !showCheckFailureBanner && !showRateLimitBanner,
+                               headerHeight: headerHeight, pickerPresented: presented.wrappedValue)
+                    .whenNeeded
                     .keptLayer(isShown: !toolsPageOpen)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            let headerHeight = filterHeaderHeight
-            if headerHeight != nil { banners }
-            AppFilterStrip(model: model, candidates: candidates,
-                           offerShortcut: !showCheckFailureBanner && !showRateLimitBanner,
-                           headerHeight: headerHeight)
-                .whenNeeded
-                .keptLayer(isShown: !toolsPageOpen)
         }
     }
 

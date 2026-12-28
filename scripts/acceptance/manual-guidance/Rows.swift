@@ -1156,6 +1156,7 @@ func checkRows(_ language: Language, store: Bool) {
             await check("app-filters-\(language.rawValue)") { try await checkAppFilters(language) }
             await check("filter-layout-\(language.rawValue)") { try await checkFilterLayout() }
             await check("filter-source-\(language.rawValue)") { try await checkSourceFilterLayout() }
+            await check("filter-tags-\(language.rawValue)") { try await checkFilterTags() }
             await check("native-row-menu-\(language.rawValue)") { try await checkNativeRowMenu(language) }
             await check("ignore-and-hide-\(language.rawValue)") { try await checkIgnoreAndHide(language) }
             for surface in NestedSurface.allCases {
@@ -2219,6 +2220,161 @@ private func checkSourceFilterLayout() async throws {
     try await waitFor("Grouped failure shortcut did not reveal the error") {
         model.appFilters == [.status(.failed)] &&
             ButtonInfo.current(in: bench).labels.filter { $0.hasPrefix("Fixture") } == ["Fixture12"]
+    }
+}
+
+@MainActor
+private func checkFilterTags() async throws {
+    let domain = "com.duoupdater.acceptance.filter-tags." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No tag defaults") }
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let model = AppListModel(prefs: Preferences(defaults: defaults))
+    model.prefs.appGrouping = .source
+    let app = InstalledApp(name: "Fixture", bundleID: "example.fixture", shortVersion: "1", buildVersion: "1",
+                           path: DuoStateDirectory.base.appendingPathComponent("Fixture.app"),
+                           isMASApp: false, sparkleFeedURL: nil, runtime: .electron)
+    let remote = RemoteVersion(shortVersion: "2", version: nil, downloadURL: nil, sourceName: "Sparkle")
+    let rows = [UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: "2"))]
+    model.supplyFilterRows(rows, refreshing: true, answered: true)
+    let pair: [AppFacet] = [.runtime(.electron), .runtime(.chromium)]
+    model.appFilters = Set(pair)
+    let (menu, _) = filterMenu(model)
+    defer { menu.close() }
+    let (bench, _) = filterSidebar(model, menu: menu)
+    defer { bench.close() }
+    menu.makeKeyAndOrderFront(nil)
+
+    func tag(_ item: AppFacet, in window: NSWindow) -> ButtonInfo? {
+        ButtonInfo.current(in: window).buttons.first { $0.label == item.title }
+    }
+    func check(_ items: [AppFacet], in window: NSWindow, compact: Bool) async throws {
+        try await waitFor("Incorrect tag names or widths in \(window.title), compact \(compact)") {
+            let buttons = ButtonInfo.current(in: window).buttons
+            guard let clear = buttons.first(where: { $0.label == String(localized: "Clear") }),
+                  let edge = try? frame(clear.element).minX else { return false }
+            return items.allSatisfy { item in
+                guard let chip = buttons.first(where: { $0.label == item.title }),
+                      let rect = try? frame(chip.element) else { return false }
+                return rect.height == 22 && rect.maxX < edge && (compact ? (20...32).contains(rect.width) : rect.width > 48)
+            }
+        }
+    }
+
+    // Use the previously visible icon's actual center. Crossing from a long
+    // label to a short one must leave that point on the entered button.
+    func hover(_ item: AppFacet, in window: NSWindow) async throws -> (box: CGRect, point: CGPoint) {
+        guard let chip = tag(item, in: window), let screen = NSScreen.screens.first else {
+            throw Failure("Missing tag " + item.title)
+        }
+        let before = try frame(chip.element)
+        let center = CGPoint(x: before.midX, y: before.midY)
+        let local = window.convertPoint(fromScreen: CGPoint(x: center.x, y: screen.frame.maxY - center.y))
+        // The accessibility tree can update before the corresponding
+        // tracking rectangles have been attached to the window.
+        try await waitFor("Missing mounted tag at pointer") { FilterTagProbe.move(in: window, to: local) }
+        var expanded = CGRect.zero
+        try await waitFor("Expanded tag moved out from under pointer: " + item.title) {
+            guard let button = tag(item, in: window), let box = try? frame(button.element) else { return false }
+            expanded = box
+            return box.width > 48 && box.contains(center)
+        }
+        return (expanded, local)
+    }
+
+    for window in [menu, bench] { try await check(pair, in: window, compact: false) }
+    let many = pair + [.runtime(.native), .status(.available), .source(.sparkle)]
+    let height = menu.frame.height
+    guard let picker = ButtonInfo.current(in: menu).buttons.first(where: { $0.label == String(localized: "Filter apps") })
+    else { throw Failure("Missing menu picker") }
+    try picker.press()
+    let done = try await filterButton(String(localized: "Done"))
+    try await check(pair, in: menu, compact: true)
+    try await check(pair, in: bench, compact: false)
+    model.appFilters = Set(many)
+    try await check(many, in: menu, compact: true)
+    let electron = try await hover(.runtime(.electron), in: menu)
+    var close: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(getpid()), Float(electron.box.maxX - 10),
+                                          Float(electron.box.midY), &close) == .success,
+          let close, let expanded = tag(.runtime(.electron), in: menu), CFEqual(close, expanded.element)
+    else { throw Failure("Picker covered the expanded close icon") }
+    FilterTagProbe.move(in: menu, to: nil)
+    model.appFilters = Set(pair)
+    model.supplyFilterRows(rows, refreshing: false, answered: true)
+    try done.press()
+    try await waitFor("Tag picker stayed open") { model.openAppFilterPickers.isEmpty }
+    try await check(pair, in: menu, compact: false)
+    model.appFilters = Set(many)
+    for window in [menu, bench] { try await check(many, in: window, compact: true) }
+    try require(menu.frame.height == height, "Tag compression resized the menu")
+
+    bench.makeKeyAndOrderFront(nil)
+    _ = try await hover(.status(.available), in: bench)
+    _ = try await hover(.source(.sparkle), in: bench)
+    try await check(many, in: menu, compact: true)
+    FilterTagProbe.move(in: bench, to: nil)
+    try await check(many, in: bench, compact: true)
+    let crowded = many + [.status(.failed), .status(.current), .source(.other)]
+    model.appFilters = Set(crowded)
+    try await check(crowded, in: bench, compact: true)
+    let clear = String(localized: "Clear")
+    guard let button = ButtonInfo.current(in: bench).buttons.first(where: { $0.label == clear }) else {
+        throw Failure("Missing clear button")
+    }
+    let boundary = try frame(button.element)
+    let native = try await hover(.runtime(.native), in: bench)
+    try require(try native.box.maxX < boundary.minX && frame(button.element) == boundary,
+                "Trailing label clipped or displaced Clear")
+    let chromium = try await hover(.runtime(.chromium), in: bench)
+    model.supplyFilterRows(rows, refreshing: true, answered: true)
+    // Click the same point during refresh, without locating a replacement
+    // button by title or moving the physical mouse.
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        guard let event = NSEvent.mouseEvent(with: type, location: chromium.point, modifierFlags: [],
+                                             timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: bench.windowNumber, context: nil, eventNumber: 0,
+                                             clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+        else { throw Failure("Could not create tag click") }
+        NSApp.postEvent(event, atStart: false)
+    }
+    try await waitFor("Pressing an icon removed the wrong tag") {
+        model.appFilters == Set(crowded).subtracting([.runtime(.chromium)])
+    }
+}
+
+// The pointer is local to the test window. Route it by the visible rectangles
+// of the mounted SwiftUI controls, independently of the expected tag's name.
+private struct FilterTagProbe: NSViewRepresentable {
+    let perform: (Bool) -> Void
+
+    final class Target: NSView {
+        var hover: ((Bool) -> Void)?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Target { Target() }
+    func updateNSView(_ view: Target, context: Context) { view.hover = perform }
+
+    @discardableResult
+    static func move(in window: NSWindow, to point: CGPoint?) -> Bool {
+        var entered = false
+        func visit(_ view: NSView) {
+            if let target = view as? Target {
+                let visible = target.visibleRect.intersection(target.bounds)
+                let inside = point.map { visible.contains(target.convert($0, from: nil)) } ?? false
+                if inside { entered = true }
+                target.hover?(inside)
+            }
+            for child in view.subviews { visit(child) }
+        }
+        if let root = window.contentView { visit(root) }
+        return entered
+    }
+}
+
+extension View {
+    func onFilterTagHover(perform: @escaping (Bool) -> Void) -> some View {
+        onHover(perform: perform).background(FilterTagProbe(perform: perform))
     }
 }
 

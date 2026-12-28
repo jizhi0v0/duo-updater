@@ -1,0 +1,131 @@
+import Foundation
+import CryptoKit
+
+// This file is compiled inside the exported Core target to exercise its internal provider.
+public enum BloodAcceptance {
+    private static func sha(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    public static func run(home: URL, fixtures: URL) async throws -> CLIToolStatus {
+        let fm = FileManager.default
+        let root = home.appendingPathComponent(".blood")
+        let active = root.appendingPathComponent("default")
+        let old = root.appendingPathComponent("toolchains/v0.0.24")
+        let new = root.appendingPathComponent("toolchains/v0.0.25")
+        let marker = root.appendingPathComponent("invoked")
+        let shim = root.appendingPathComponent("bin/blood")
+        let pin = home.appendingPathComponent("project/package.blood")
+        let archive = try Data(contentsOf: fixtures.appendingPathComponent("old.tgz"))
+        let target = try Data(contentsOf: fixtures.appendingPathComponent("new.tgz"))
+        for (folder, name) in [(old, "old"), (new, "new")] {
+            try fm.createDirectory(at: folder.appendingPathComponent("std-store"), withIntermediateDirectories: true)
+            try Data().write(to: folder.appendingPathComponent("std-store/sysroot.k2"))
+            try await UvVerifier.untar(fixtures.appendingPathComponent(name + ".tgz"), folder)
+        }
+        let original = try Data(contentsOf: old.appendingPathComponent("blood"))
+        try fm.createDirectory(at: pin.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let manifest = #"Package { name: "sample" version: "0.1.0" toolchain: "0.0.24" }"#
+        try Data(manifest.utf8).write(to: pin)
+        try Data().write(to: root.appendingPathComponent("acceptance-only"))
+        try fm.createDirectory(at: shim.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: shim.path, withDestinationPath: "../default/blood")
+
+        func provider(rollout: Int = 100, changed: Bool = false, offline: Bool = false) -> BloodProvider {
+            BloodProvider(home: home) { url, purpose, force, _ in
+                if offline { throw URLError(.notConnectedToInternet) }
+                switch url.absoluteString {
+                case "https://anoma.ly/release/blood/cli/stable.json":
+                    let digest = sha(force && changed ? archive : target)
+                    return Data("""
+                    {"schema":1,"app":"blood","artifact":"cli","channel":"stable","release":{
+                    "version":"0.0.25","rollout_percent":\(rollout),"targets":{"macos-arm64":{"sha256":"\(digest)"}}}}
+                    """.utf8)
+                case "https://api.github.com/repos/anomalyco/blood/releases?per_page=30":
+                    return Data(#"[{"tag_name":"v0.0.25","name":"v0.0.25","body":"- Window fix","published_at":"2026-12-27T06:47:55Z","prerelease":false,"draft":false}]"#.utf8)
+                default:
+                    for (version, bytes) in [("0.0.24", archive), ("0.0.25", target)] {
+                        let base = "https://github.com/anomalyco/blood/releases/download/v" + version + "/"
+                        let name = "blood-\(version)-macos-arm64.tar.gz"
+                        if url.absoluteString == base + name { return bytes }
+                        if url.absoluteString == base + "SHA256SUMS.txt" {
+                            return Data("\(sha(bytes))  \(name)\n".utf8)
+                        }
+                    }
+                    throw URLError(.badURL)
+                }
+            }
+        }
+
+        let live = provider()
+        precondition(CLITools.providers().filter { $0 is BloodProvider }.count == 1)
+        let inactive = await live.scan()
+        precondition(inactive.isEmpty)
+        try fm.createSymbolicLink(atPath: active.path, withDestinationPath: "toolchains/v0.0.24")
+        let scan = await live.scan()
+        precondition(scan.count == 1 && scan[0].path == shim.path && scan[0].version == "0.0.24")
+        print("CASE default-install")
+        let report = await live.check()
+        let row = report.statuses[0]
+        precondition(report.sightings == scan && report.statuses.count == 1 && row.kind == .blood)
+        precondition(row.installedVersion == "0.0.24" && row.latestVersion == "0.0.25")
+        precondition(row.state == .updateAvailable && row.oneClick?.arguments == ["update"])
+        precondition(row.oneClick?.executable == old.appendingPathComponent("blood").path)
+        let notes = try await live.releaseNotes(for: row, force: true)
+        precondition(notes.entries.first?.version == "0.0.25" && notes.entries.first?.items.joined().contains("Window fix") == true)
+        print("CASE release-notes")
+        for percent in [0, 50] {
+            let held = await provider(rollout: percent).check().statuses[0]
+            precondition(held.oneClick == nil && held.withheld == .limitedRollout)
+            precondition(!CLIToolWording.reason(.limitedRollout, of: held).isEmpty)
+        }
+        print("CASE rollout")
+        let disconnected = await provider(offline: true).check().statuses[0]
+        precondition(disconnected.installedVersion == "0.0.24" && disconnected.oneClick == nil &&
+                     disconnected.withheld == .channelUnreadable)
+        print("CASE offline")
+        try fm.removeItem(at: active)
+        try fm.createSymbolicLink(atPath: active.path, withDestinationPath: "toolchains/v0.0.25")
+        let stale = await live.update(row) { _ in }
+        precondition(stale == .notOffered && !fm.fileExists(atPath: marker.path))
+        precondition(CLIToolProcesses.realpath(active.path) == new.path)
+        try fm.removeItem(at: active)
+        try fm.createSymbolicLink(atPath: active.path, withDestinationPath: "toolchains/v0.0.24")
+        print("CASE stale-default")
+        let rebound = await provider(changed: true).update(row) { _ in }
+        precondition(rebound == .notOffered && !fm.fileExists(atPath: marker.path))
+        precondition(CLIToolProcesses.realpath(active.path) == old.path)
+        print("CASE changed-digest")
+
+        // Present the real compiler with the wrong published bytes, without
+        // changing its local file stamp or the release manifest.
+        var mismatch = live
+        mismatch.fetch = { url, purpose, force, limit in
+            if url.lastPathComponent == "SHA256SUMS.txt" {
+                return Data("\(sha(target))  blood-0.0.24-macos-arm64.tar.gz\n".utf8)
+            }
+            if url.lastPathComponent.hasSuffix(".tar.gz") { return target }
+            return try await live.fetch(url, purpose, force, limit)
+        }
+        guard case .failed = await mismatch.update(row, progress: { _ in }) else { fatalError("compiler accepted") }
+        precondition(!fm.fileExists(atPath: marker.path) && CLIToolProcesses.realpath(active.path) == old.path)
+        print("CASE untrusted-compiler")
+        let noop = root.appendingPathComponent("no-change")
+        try Data().write(to: noop)
+        guard case .failed = await live.update(row, progress: { _ in }) else { fatalError("no-op accepted") }
+        precondition(fm.fileExists(atPath: marker.path) && CLIToolProcesses.realpath(active.path) == old.path)
+        try fm.removeItem(at: noop)
+        try fm.removeItem(at: marker)
+        print("CASE unchanged-after-exit")
+        let outcome = await live.update(row) { _ in }
+        let checked = await live.check().statuses[0]
+        precondition(outcome == .updated(version: "0.0.25") && checked.installedVersion == "0.0.25")
+        precondition(checked.state == .upToDate && checked.oneClick == nil && fm.fileExists(atPath: marker.path))
+        precondition(CLIToolProcesses.realpath(shim.path) == new.appendingPathComponent("blood").path)
+        let preserved = try Data(contentsOf: old.appendingPathComponent("blood"))
+        let pinned = try String(contentsOf: pin, encoding: .utf8)
+        precondition(preserved == original && pinned == manifest)
+        print("CASE update-default")
+        return row
+    }
+}

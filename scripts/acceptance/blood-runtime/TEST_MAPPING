@@ -1,0 +1,37 @@
+{
+  "paths": [
+    "App/Resources/Localizable.xcstrings",
+    "App/Sources/CLIRuntimeTag.swift",
+    "App/Sources/CLIToolPresentation.swift",
+    "App/Sources/CLIToolsWorkbench.swift",
+    "App/Sources/RuntimeTag.swift",
+    "App/Sources/WorkbenchWindowView.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/BloodProvider.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/CLIRuntime.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/CLITool.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/CLIToolWording.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/CLITools.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan/AppRuntime.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan/AppScanner.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan/RuntimeComposition.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan/RuntimeVersion.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Support/RuntimeArtwork.swift"
+  ],
+  "presubmit": [
+    "native-ui",
+    "native-neighbors",
+    "badge-artwork",
+    "nsh-mark",
+    "cli-runtime",
+    "default-install",
+    "stable-offer",
+    "release-notes",
+    "rollout",
+    "offline",
+    "stale-default",
+    "changed-digest",
+    "untrusted-compiler",
+    "unchanged-after-exit",
+    "update-default"
+  ]
+}

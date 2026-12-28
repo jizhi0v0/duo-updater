@@ -43,6 +43,9 @@ replace(vendor, "        // Bytes this app's OWN updater has already fetched for
 # A stopped copy must never receive a quit or launch. Record any attempt
 # before the OS call, even if a later error would otherwise mask it.
 transition = "InputMethodTransition.swift"
+for path in ["result.app.path", "app.path"]:
+    replace(transition, f"verifyCodeSignatureCapturingCdhash(appAt: {path})",
+            f"verifyCodeSignatureCapturingCdhash(appAt: QianwenAcceptance.transitionSignatureRead({path}))")
 replace(transition, "original.terminate()", "QianwenAcceptance.refuseProcessAction()")
 replace(transition, "await AppRestarter.launchApp(app.path, activates: false)",
         "QianwenAcceptance.refuseProcessAction()")

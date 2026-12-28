@@ -58,6 +58,13 @@ public enum QianwenAcceptance {
         return DownloadedUpdate(archiveURL: copy, bytesDownloaded: 0, workDir: work)
     }
 
+    // No stopped update should reach the signature reads that prepare
+    // the running copy for termination or recovery.
+    static func transitionSignatureRead(_ url: URL) -> URL {
+        if url.path == target.path { state.withLock { $0.attemptedProcessAction = true } }
+        return url
+    }
+
     static func refuseProcessAction() -> Bool {
         state.withLock { $0.attemptedProcessAction = true }
         return false
@@ -117,6 +124,7 @@ public enum QianwenAcceptance {
                 guard message.contains("input method download"),
                       try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target) == old,
                       info(of: target)["CFBundleVersion"] as? String == oldBuild,
+                      state.withLock({ !$0.whileStaged }),
                       !FileManager.default.fileExists(atPath: target.appending(path: InPlaceSwap.rotationStagedName).path)
                 else { return false }
             }

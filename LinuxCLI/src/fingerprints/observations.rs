@@ -333,7 +333,17 @@ struct Report {
 }
 
 fn scan(home: &Path, request: &Request, index: &Index, budget: u64) -> Observed<Report> {
-    let dir = directory(home)?;
+    let Some(dir) = bin_directory(home).map_err(|_| Issue::RootUnavailable)? else {
+        // No optional bin directory is normal for a fresh account. Without a
+        // pinned root we can neither confirm old targets nor issue a root token.
+        if !request.objects.is_empty() || !request.entries.is_empty() {
+            return Err(Issue::RootUnavailable);
+        }
+        return match bin_directory(home) {
+            Ok(None) => Ok(Report::default()),
+            _ => Err(Issue::Unstable),
+        };
+    };
     let listing = Listing::read(&dir)?;
     let root = request.identity("directory", listing.root.id);
     let same_root = request.root.as_ref().is_none_or(|v| *v == root);
@@ -496,10 +506,10 @@ pub fn from_stream(input: impl Read, mut out: impl Write, digest: &str) -> Resul
         issues: BTreeSet::from([issue]),
         ..Report::default()
     });
-    let state = if report.root.is_none() {
-        "failed"
-    } else if report.issues.is_empty() {
+    let state = if report.issues.is_empty() {
         "complete"
+    } else if report.root.is_none() {
+        "failed"
     } else {
         "partial"
     };

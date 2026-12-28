@@ -210,6 +210,7 @@ struct RuntimeTag: View {
         case .wails:     return .red
         case .gpui:      return .blue
         case .egui:      return .orange
+        case .blood:     return .red
         case .nsh:       return .green
         case .flutter:   return .cyan
         case .qt:        return .green
@@ -234,6 +235,7 @@ struct RuntimeTag: View {
         case .wails:     return "Wails"
         case .gpui:      return "GPUI"
         case .egui:      return "egui"
+        case .blood:     return "Blood"
         case .nsh:       return "NSH"
         case .flutter:   return "Flutter"
         case .qt:        return "Qt"
@@ -262,6 +264,7 @@ struct RuntimeTag: View {
         case .native:    return "applelogo"  // Apple's own frameworks, Apple's own glyph
         case .gpui:      return "bolt.fill"       // see RuntimeArtwork: no mark of its own
         case .egui:      return "e.square.fill"
+        case .blood:     return "drop.fill"
         case .wails:     return "w.square.fill"   // its logo is illegible at 12pt; see RuntimeArtwork
         case .electron, .tauri, .mygo, .nsh, .flutter, .qt, .chromium, .reactNative: return nil
         }
@@ -319,6 +322,7 @@ struct RuntimeTag: View {
         case .wails:     return String(localized: "Built with Wails — a Go app showing its interface in the system WebView.")
         case .gpui:      return String(localized: "Built with GPUI — the Rust framework Zed is built on, drawing every pixel itself on the GPU.")
         case .egui:      return String(localized: "Built with egui — a Rust app drawing its own interface.")
+        case .blood:     return String(localized: "Built with Blood’s native UI library.")
         case .nsh:       return String(localized: "Built with NSH — an interface written in Rust or TSX, run by a Rust engine and drawn with AppKit or GPUI.")
         case .flutter:   return String(localized: "Built with Flutter.")
         case .qt:        return String(localized: "Built with Qt.")
@@ -414,26 +418,26 @@ private struct MyGoMark: View {
 }
 
 /// Official solid NSH logo: https://nsh.dev/brand/nsh-logo-solid-black.svg.
-/// Geometry and 128-unit viewBox preserved; the runtime tint replaces the ink.
+/// Geometry and 64-unit viewBox preserved; the runtime tint replaces the ink.
 /// Jason Lee permitted logo use by email on 2026-11-05; see docs/nsh-logo.md.
 private struct NSHMark: View {
     let size: CGFloat
 
     private static let shape: Path = {
         var arch = Path()
-        arch.move(to: CGPoint(x: 30, y: 100))
-        arch.addLine(to: CGPoint(x: 30, y: 58))
-        arch.addRelativeArc(center: CGPoint(x: 64, y: 58), radius: 34,
+        arch.move(to: CGPoint(x: 10.6, y: 55.7))
+        arch.addLine(to: CGPoint(x: 10.6, y: 29.2))
+        arch.addRelativeArc(center: CGPoint(x: 32, y: 29.2), radius: 21.4,
                             startAngle: .degrees(180), delta: .degrees(180))
-        arch.addLine(to: CGPoint(x: 98, y: 100))
-        var mark = arch.strokedPath(StrokeStyle(lineWidth: 20, lineCap: .round))
-        mark.addEllipse(in: CGRect(x: 53, y: 65, width: 22, height: 22))
+        arch.addLine(to: CGPoint(x: 53.4, y: 55.7))
+        var mark = arch.strokedPath(StrokeStyle(lineWidth: 12.6, lineCap: .round))
+        mark.addEllipse(in: CGRect(x: 25, y: 33.6, width: 14, height: 14))
         return mark
     }()
 
     var body: some View {
         Self.shape
-            .applying(CGAffineTransform(scaleX: size / 128, y: size / 128))
+            .applying(CGAffineTransform(scaleX: size / 64, y: size / 64))
             .fill(.foreground)
             .frame(width: size, height: size)
     }

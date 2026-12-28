@@ -28,6 +28,7 @@ public enum CLIToolKind: String, Sendable, Codable, CaseIterable {
     /// bun at `~/.bun/bin/bun`, and the packages `bun add -g` installed: one
     /// group, a row each.
     case bun
+    case blood
     /// The packages `pnpm add -g` installed (`PnpmPackages`): one group, a row
     /// each. pnpm itself is wherever its installer put it, and not a row.
     case pnpm
@@ -114,6 +115,7 @@ public enum CLIToolKind: String, Sendable, Codable, CaseIterable {
         case .codex: return "Codex"
         case .antigravityCLI: return "Antigravity CLI"
         case .bun: return "Bun"
+        case .blood: return "Blood"
         case .opencode: return "OpenCode"
         case .cursorAgent: return "Cursor CLI"
         case .amp: return "Amp"
@@ -256,6 +258,8 @@ public enum CLIToolWithheld: String, Sendable, Codable {
     /// The tool has already downloaded the update and installs it itself the next
     /// time it starts (Junie's `pending-update.json`).
     case staged
+    /// The vendor has not opened the release to everyone yet.
+    case limitedRollout
     /// The tool manages its own multi-file upgrade. Both `opencode upgrade`
     /// and `kido upgrade` run the installed binary. Show the vendor command
     /// for the user to run from a terminal.
@@ -339,6 +343,7 @@ public struct CLIToolStatus: Sendable, Equatable {
         case antigravityCLI(AntigravityCLIInstall)
         /// bun's own row; its packages' rows carry `.npm`.
         case bun(BunInstall)
+        case blood(BloodInstall, archiveDigest: String?)
         case opencode(OpencodeInstall)
         case cursorAgent(CursorAgentInstall)
         case amp(AmpInstall)
@@ -454,6 +459,7 @@ public struct CLIToolReport: Sendable, Equatable {
         case codex(CodexSettings)
         case antigravityCLI
         case bun
+        case blood
         case opencode(OpencodeSettings)
         case cursorAgent(CursorAgentSettings)
         case amp(AmpSettings)

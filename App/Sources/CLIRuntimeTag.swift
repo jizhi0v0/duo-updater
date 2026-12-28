@@ -137,7 +137,7 @@ struct CLIRuntimeTag: View {
         switch runtime {
         case .go:      .cyan
         case .rust:    .orange
-        case .swift:   .red
+        case .swift, .blood: .red
         case .node:    .green
         case .haskell: .purple
         case .python:  .blue
@@ -158,6 +158,7 @@ struct CLIRuntimeTag: View {
         case .deno:    String(localized: "Built with Deno — a program compiled into one executable with deno compile.")
         case .node:    String(localized: "Runs on Node.js.")
         case .go:      String(localized: "Written in Go.")
+        case .blood:   String(localized: "Written in Blood.")
         case .swift:   String(localized: "Written in Swift.")
         case .haskell: String(localized: "Written in Haskell and compiled with GHC.")
         case .rust:    String(localized: "Written in Rust.")

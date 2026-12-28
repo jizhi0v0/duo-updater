@@ -29,7 +29,7 @@ public enum CLIToolWording {
         case .codex: return "OpenAI"
         case .antigravityCLI: return "Google"
         case .bun: return "Oven"
-        case .opencode: return "Anomaly"
+        case .opencode, .blood: return "Anomaly"
         case .cursorAgent: return "Anysphere"
         case .amp: return "Amp Frontier"
         case .deno: return "Deno Land"
@@ -111,6 +111,8 @@ public enum CLIToolWording {
             }
         case .runtimeTooOld:
             return String(localized: "Needs a newer Node")
+        case .limitedRollout:
+            return String(localized: "This update isn’t available to everyone yet")
         case .staged:
             return String(localized: "\(tool) installs its downloaded update at its next launch")
         case .projectIncomplete:

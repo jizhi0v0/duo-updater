@@ -45,6 +45,9 @@
   "presubmit": [
     "verify-embedded-elf-builds",
     "packaged-linux-observations",
+    "packaged-optional-root-and-failures",
+    "optional-folder-clears-host-warning",
+    "optional-folder-history-recheck",
     "packaged-script-and-elf-associations",
     "provider-path-needs-folder-grant",
     "intentional-mac-associations",

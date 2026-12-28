@@ -232,6 +232,13 @@ coverage without missing rows. Confirming absence requires a matching
 `priorRoot` and a complete response explicitly accounting for the requested
 objects and entries. Schema 3 never supplies such evidence.
 
+Starting with 0.8.1, when neither objects nor entries are requested and
+`$HOME` is accessible but `.local` or `bin` does not exist, the probe returns
+complete coverage with zero rows, zero unmatched files and no root token.
+The Mac leaves the folder unpinned for the next scan. A targeted request,
+an inaccessible path or a symlink in the directory path still fails when
+the folder cannot be opened. No directory is created during the scan.
+
 Rows describe entries, so several rows can name one object. The first
 direct name is marked regular, other direct names are hard links. This
 ordering says nothing about creation time. A launcher follows at most

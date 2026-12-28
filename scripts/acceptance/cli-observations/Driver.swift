@@ -318,6 +318,13 @@ private enum ObservationAcceptance {
                     && model.results[device.id]?.sources[source.id]?.snapshots[.list] == nil)
         try rendered(window, including: [unavailable], excluding: [hard, links, limit, "Graff"])
         print("CASE failed-refresh-clears-inventory")
+
+        try model.accept(.success(samples.absent), source: source, round: 5)
+        try require(model.visiblePackages.isEmpty && model.results[device.id]?.failed == false
+                    && summary.currentReason() == nil)
+        let counts = String(localized: "\(0) matched · \(0) unmatched")
+        try rendered(window, containing: [counts], excluding: [unavailable, warning, attention, "Graff"])
+        print("CASE optional-folder-clears-host-warning")
     }
 
     private static func exerciseSupersession(_ model: RemoteLinuxWorkbenchModel) async throws {

@@ -96,15 +96,20 @@ public struct LinuxScanCoverage: Codable, Sendable {
         return String(localized: "Some files or links could not be checked within the CLI folder.")
     }
 
-    fileprivate func validate(for request: LinuxObservationRequest) throws {
+    fileprivate func validate(for request: LinuxObservationRequest, rowCount: Int, unmatched: Int) throws {
         guard scope == "userBin", Set(reasons).count == reasons.count,
               (state == .complete) == reasons.isEmpty else { throw RemoteLinuxError.invalidResponse }
-        if state == .failed {
-            guard rootToken == nil else { throw RemoteLinuxError.invalidResponse }
-        } else {
-            guard let rootToken, LinuxCLIManifest.isSHA256(rootToken),
+        if let rootToken {
+            guard state != .failed, LinuxCLIManifest.isSHA256(rootToken),
                   (request.priorRoot != nil && request.priorRoot != rootToken) == reasons.contains(.rootChanged),
                   !reasons.contains(.rootUnavailable), !reasons.contains(.entryLimit)
+            else { throw RemoteLinuxError.invalidResponse }
+        } else {
+            // An absent optional folder is an empty inventory, never evidence
+            // about a previous file or a selected entry.
+            guard rowCount == 0, unmatched == 0,
+                  state == .failed || (state == .complete && request.objects.isEmpty && request.entries.isEmpty
+                                       && request.bindings == nil)
             else { throw RemoteLinuxError.invalidResponse }
         }
     }
@@ -157,9 +162,8 @@ struct LinuxObservations: Sendable {
               header.catalogDigest == index.catalogDigest,
               (0...4096).contains(header.unmatched), header.rowCount == lines.count - 1,
               header.rowCount <= 4096 + request.entries.count + request.objects.count else { throw invalid }
-        try header.coverage.validate(for: request)
+        try header.coverage.validate(for: request, rowCount: header.rowCount, unmatched: header.unmatched)
         if header.coverage.state == .failed {
-            guard header.rowCount == 0, header.unmatched == 0 else { throw invalid }
             throw RemoteLinuxError.observationFailed(header.coverage)
         }
         let rows = try lines.dropFirst().map { line -> LinuxObservation in

@@ -186,6 +186,29 @@ import Testing
         #expect(present.observationCoverage?.state == .complete)
     }
 
+    @Test func rootlessCoverageOnlyDescribesAnUntargetedEmptyInventory() throws {
+        let index = try catalog()
+        defer { try? index.input.close() }
+        let empty: [String: Any] = ["coverage": ["scope": "userBin", "state": "complete", "reasons": []]]
+        let result = try response(index, [], edits: empty)
+        #expect(result.packages.isEmpty && result.observationCoverage?.state == .complete)
+        #expect(result.observationCoverage?.rootToken == nil)
+        var prior = request
+        prior.priorRoot = root
+        _ = try response(index, [], context: prior, edits: empty)
+        prior.objects = [object]
+        #expect(throws: RemoteLinuxError.self) { try response(index, [], context: prior, edits: empty) }
+        prior.objects = []
+        prior.entries = [entry]
+        #expect(throws: RemoteLinuxError.self) { try response(index, [], context: prior, edits: empty) }
+        let row = ["objectToken": object, "entryToken": entry, "linkKind": "regular",
+                   "observation": "matched", "artifactID": try #require(index.releases.values.first).artifactID]
+        #expect(throws: RemoteLinuxError.self) { try response(index, [row], edits: empty) }
+        #expect(throws: RemoteLinuxError.self) {
+            try response(index, [], edits: empty.merging(["unmatched": 1]) { _, new in new })
+        }
+    }
+
     @Test func rejectsStaleMislabeledOrTruncatedObservations() throws {
         let index = try catalog()
         defer { try? index.input.close() }

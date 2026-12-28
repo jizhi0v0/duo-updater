@@ -2597,15 +2597,51 @@ private func checkFilterScroll() async throws {
                 overflow[2].frame.width > 48 && mark.convert(mark.bounds, to: strip).midX == entered,
                 "Changing names moved the entered icon or left a gap before the first tag")
 
+    guard let tail = overflow.last else { throw Failure("Missing the final preview tag") }
+    let open = overflow[2].frame
+    try wheel(-1000, on: overflow[2])
+    try require(strip.bounds.contains(tail.frame) && tail.frame.maxX == 315 && overflow[2].frame.width == open.width,
+                "Cannot reach the last icon after crossing from a short name to a long name")
+    try wheel(1000, on: tail)
+    try require(overflow[0].frame.minX == 0 && overflow[2].frame == open &&
+                mark.convert(mark.bounds, to: strip).midX == entered, "Cannot scroll back to the entered icon")
+
     // A fresh selection has no pointer sample. Wheel input can still
     // arrive first, including with Reduce Motion enabled.
     strip.setItems(ordered + [.runtime(.native)])
     strip.setItems(ordered)
-    guard let tail = overflow.last else { throw Failure("Missing the final preview tag") }
     try wheel(-1000, on: tail)
     try require(tail.frame.maxX == 315, "Expected a scroll after changing filters")
     try enter(tail)
     try require(tail.frame.width == 26, "Entry during an ongoing scroll expanded a passing tag")
+
+    // At this width Sparkle can open, but the following GitHub Releases
+    // title cannot fit on either side of its moving icon. Re-enter that
+    // icon while Sparkle folds and click the original point after it settles.
+    let narrow: [AppFacet] = [.source(.sparkle), .source(.gitHub), .runtime(.native)]
+    preview.setContentSize(CGSize(width: 110, height: 22))
+    strip.setItems(narrow)
+    strip.layoutSubtreeIfNeeded()
+    try await waitFor("Missing narrow preview") {
+        strip.bounds.width == 110 && strip.subviews.allSatisfy { $0.frame.width == 26 }
+    }
+    let pair = strip.subviews.compactMap { $0 as? NSButton }.sorted { $0.frame.minX < $1.frame.minX }
+    try require(pair.map(\.title) == narrow.map(\.title), "Missing narrow preview tags")
+    try enter(pair[0])
+    let end = pair[1].frame.midX
+    try require(pair[0].frame.width > 48 && strip.bounds.contains(pair[1].frame), "Missing displaced compact icon")
+    strip.reduceMotion = false
+    FilterTagProbe.move(in: preview, to: nil)
+    try await waitFor("Missed the returning GitHub icon") { pair[1].frame.midX < end && pair[1].frame.midX > 56 }
+    let reentry = CGPoint(x: pair[1].frame.midX, y: 11)
+    try enter(pair[1])
+    try await waitFor("The previous label did not finish folding") { pair[0].frame.width == 26 }
+    let hit = strip.hitTest(strip.convert(reentry, to: strip.superview)) as? NSButton
+    try require(hit === pair[1] && pair[1].frame.midX == reentry.x && pair[1].frame.width == 26 &&
+                pair[1].toolTip == narrow[1].title, "Returning compact tag lost its anchor or tooltip")
+    removed = nil
+    hit?.performClick(nil)
+    try require(removed == narrow[1], "Re-entry click removed another filter")
 }
 
 @MainActor

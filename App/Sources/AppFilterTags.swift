@@ -154,14 +154,18 @@ final class AppFilterTagRow: NSView {
             if right < needed { leading = max(13, leading) }
             trailing = needed - (leading >= 13 ? 13 : 0)
         } else {
-            // Leave an unexpandable icon under the pointer with its
-            // native tooltip. Never freeze a half-drawn transition.
-            return link == nil ? current : resting()
+            // Neither side fits the title. Keep the icon and its tooltip
+            // at the entered point, even if its neighbors are still folding.
+            leading = 0
         }
-        if overflow > 0 { trailing = max(trailing, after) }
+        let anchored = left - leading
+        let spare = overflow > 0 ? max(0, after - trailing) : 0
+        if leading + trailing > 0 { trailing += spare }
         widths[index] += leading + trailing
-        var x = left - leading - prefix
+        var x = min(0, anchored - prefix)
         return widths.enumerated().map { i, width in
+            if i == index { x = anchored }
+            if i == index + 1 && widths[index] == 26 { x += spare }
             defer { x += width + 4 }
             return Slot(left: x, icon: i == index ? center : x + 13, right: x + width)
         }
@@ -262,10 +266,10 @@ final class AppFilterTagRow: NSView {
         }
         if let pending, pending == index { return }
         cancelDwell()
-        // Bridge the 4pt spaces between chips, but release over empty
-        // space between the final button and Clear.
+        // Bridge the normal 4pt gaps, not a vacated label or the
+        // empty space before Clear.
         guard let index else {
-            if let last = buttons.last, point.x >= last.frame.maxX { focus(nil) }
+            if !buttons.contains(where: { $0.frame.insetBy(dx: -2, dy: 0).contains(point) }) { focus(nil) }
             return
         }
         guard index != active else { return }

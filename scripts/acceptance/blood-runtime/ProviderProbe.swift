@@ -142,7 +142,11 @@ public enum BloodAcceptance {
         try fm.removeItem(at: marker)
         try fm.removeItem(at: active)
         try fm.createSymbolicLink(atPath: active.path, withDestinationPath: "toolchains/v0.0.24")
-        let outcome = await live.update(row) { _ in }
+        // Running the compiler can change its ctime. After restoring the
+        // default, use a fresh offer for this independent success case.
+        let fresh = await live.check().statuses[0]
+        precondition(fresh.state == .updateAvailable && fresh.oneClick == row.oneClick)
+        let outcome = await live.update(fresh) { _ in }
         let checked = await live.check().statuses[0]
         precondition(outcome == .updated(version: "0.0.25") && checked.installedVersion == "0.0.25")
         precondition(checked.state == .upToDate && checked.oneClick == nil && fm.fileExists(atPath: marker.path))

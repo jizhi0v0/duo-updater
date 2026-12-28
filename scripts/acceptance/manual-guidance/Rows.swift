@@ -2447,6 +2447,10 @@ private func checkFilterScroll() async throws {
                   let event = NSEvent(cgEvent: cg) else { throw Failure("Could not make scroll event") }
             last.scrollWheel(with: event)
         }
+        guard let passing = buttons.last(where: { $0.frame.midX < width - 45 }) else {
+            throw Failure("Missing a tag to scroll past the pointer")
+        }
+        let destination = passing.frame.midX
         try wheel(-1000, horizontal: true)
         try require(abs(last.frame.maxX - width) < 1, "Last tag did not scroll into view")
         try await Task.sleep(for: .milliseconds(180))
@@ -2472,11 +2476,21 @@ private func checkFilterScroll() async throws {
         try move(stationary)
         try await Task.sleep(for: .milliseconds(180))
         try require(last.frame == expanded, "Near-edge movement collapsed the active tag")
+        // Move the mouse while the last tag is still under it. Let
+        // subsequent inertial events carry another label through the point.
+        let before = first.frame.minX
+        try wheel(6)
+        try move(destination)
+        let during = first.frame.minX
+        try require(last.frame.contains(CGPoint(x: destination, y: 11)), "Pointer missed the moving last tag")
+        try wheel(11)
+        try require(before < during && during < first.frame.minX && first.frame.minX < 0, "Missing wheel travel")
         try wheel(1000)
-        try require(first.frame.minX == 0 && last.frame.maxX > width, "Vertical wheel did not travel to start")
-        try move(stationary + 1)
+        try require(first.frame.minX == 0 && passing.frame.midX == destination && last.frame.maxX > width,
+                    "Vertical wheel did not travel to start")
+        try move(destination + 1)
         try await Task.sleep(for: .milliseconds(230))
-        try require(first.frame.minX == 0 && last.frame.width == expanded.width && previous.frame.width == 26,
+        try require(first.frame.minX == 0 && last.frame.width == expanded.width && passing.frame.width == 26,
                     "Stationary pointer retargeted passing labels")
         try wheel(-1000)
         try require(last.frame == expanded, "Scrolling back changed the hovered tag")
@@ -2488,6 +2502,25 @@ private func checkFilterScroll() async throws {
         try await waitFor("Could not deliberately enter the previous tag") {
             previous.frame.width > 48 && last.frame.width == 26 &&
                 previous.frame.contains(CGPoint(x: next, y: 11))
+        }
+        if !row.reduceMotion {
+            // Move back into the preceding compact tag as it returns home.
+            // A delayed hit on its old index would leave the pointer behind.
+            try move(last.frame.midX)
+            try await waitFor("Last tag did not reopen") { previous.frame.width == 26 && last.frame.width > 60 }
+            guard let precedingMark = previous.subviews.first(where: { $0.frame.width == 14 }) else {
+                throw Failure("Missing the previous tag's icon")
+            }
+            let start = previous.frame.midX
+            FilterTagProbe.move(in: window, to: nil)
+            try await waitFor("Tags did not start returning") { previous.frame.midX != start }
+            let center = previous.frame.midX
+            let point = CGPoint(x: center - 10, y: 11)
+            try move(point.x)
+            try await waitFor("Re-entered tag moved past the pointer") {
+                previous.frame.width > 48 && last.frame.width == 26 &&
+                    precedingMark.convert(precedingMark.bounds, to: row).midX == center && previous.frame.contains(point)
+            }
         }
         FilterTagProbe.move(in: window, to: nil)
         try await waitFor("Leaving the strip did not restore the compact row") {
@@ -2507,6 +2540,8 @@ private func checkFilterScroll() async throws {
     let trio: [AppFacet] = [.runtime(.electron), .runtime(.chromium), .runtime(.native)]
     let strip = AppFilterTagRow(frame: CGRect(x: 0, y: 0, width: 360, height: 22))
     strip.reduceMotion = true
+    var removed: AppFacet?
+    strip.remove = { removed = $0 }
     strip.setItems(trio)
     let preview = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 360, height: 22),
                            styleMask: [.borderless], backing: .buffered, defer: false)
@@ -2529,6 +2564,12 @@ private func checkFilterScroll() async throws {
             strip.bounds.width == width && controls.map(\.frame.width) == expected
         }
         if count == 0 {
+            let middle = controls[1]
+            let narrow = strip.convert(CGPoint(x: middle.frame.midX, y: 11), to: nil)
+            try require(FilterTagProbe.move(in: preview, to: narrow) && middle.frame.width == 26 &&
+                        middle.toolTip == trio[1].title, "Narrow middle tag lost its full tooltip")
+            middle.performClick(nil)
+            try require(removed == trio[1], "Narrow icon removed the wrong filter")
             let point = strip.convert(CGPoint(x: 13, y: 11), to: nil)
             try require(FilterTagProbe.move(in: preview, to: point) && controls[0].frame.width == full[0],
                         "Reduce Motion did not reveal the complete first tag immediately")

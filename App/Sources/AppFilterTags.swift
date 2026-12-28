@@ -208,7 +208,8 @@ final class AppFilterTagRow: NSView {
         dwell?.cancel()
         dwell = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-            if let self { action(self) }
+            guard !Task.isCancelled, let self else { return }
+            action(self)
         }
     }
 
@@ -247,11 +248,19 @@ final class AppFilterTagRow: NSView {
             return
         }
         guard index != active else { return }
-        if active != nil || reduceMotion {
+        // A tag can still be moving during the return animation. Anchor
+        // it now, before a dwell delay can carry it past the pointer.
+        if active != nil || link != nil || reduceMotion {
             focus(index)
         } else {
             pending = index
-            delay(0.045) { $0.focus(index) }
+            delay(0.045) { row in
+                guard let point = row.pointer, row.buttons[index].frame.contains(point) else {
+                    row.cancelDwell()
+                    return
+                }
+                row.focus(index)
+            }
         }
     }
 
@@ -276,9 +285,11 @@ final class AppFilterTagRow: NSView {
         let dx = min(upper, max(lower, travel))
         let now = CACurrentMediaTime()
         guard dx != 0 || (wheelOrigin != nil && now < wheelEnd) else { return }
-        if now >= wheelEnd || wheelOrigin == nil { wheelOrigin = pointer }
         wheelEnd = now + 0.145
         if dx != 0 {
+            // Movement before the latest wheel travel cannot select an
+            // unrelated button that coasts under the resting pointer.
+            wheelOrigin = pointer
             if link != nil { from = from.map { $0.translated(dx) } }
             goal = goal.map { $0.translated(dx) }
             if overflow > 0 {

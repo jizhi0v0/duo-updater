@@ -85,6 +85,55 @@ private func checkSparkleVersion() throws {
     try require(actual == expected, "Expected Sparkle \(expected), loaded \(actual ?? "unknown")")
 }
 
+private func checkBinaryDelta() throws {
+    guard let tool = Bundle.main.url(forAuxiliaryExecutable: "BinaryDelta") else {
+        throw Failure("Missing bundled BinaryDelta")
+    }
+    let files = FileManager.default
+    let root = URL(fileURLWithPath: files.currentDirectoryPath).appendingPathComponent("DeltaFixture")
+    try files.createDirectory(at: root, withIntermediateDirectories: false)
+    let result = Result { () throws -> Void in
+        func run(_ operation: String, _ output: String, _ patch: String) throws -> Int32 {
+            let args = [tool.path, operation, "old", output, patch].enumerated().map { index, value in
+                index < 2 ? value : root.appendingPathComponent(value).path
+            }
+            var argv = args.map { strdup($0) } + [nil]
+            var envp = [strdup("TMPDIR=\(root.path)/"), nil]
+            defer { (argv + envp).forEach { free($0) } }
+            var pid: pid_t = 0
+            guard !argv.dropLast().contains(nil), envp[0] != nil,
+                  posix_spawn(&pid, tool.path, nil, nil, &argv, &envp) == 0 else {
+                throw Failure("Could not start BinaryDelta")
+            }
+            var status: Int32 = 0
+            while waitpid(pid, &status, 0) == -1 {
+                if errno != EINTR { throw Failure("Could not wait for BinaryDelta") }
+            }
+            try require(status & 0xff == 0, "BinaryDelta terminated abnormally")
+            return status >> 8
+        }
+        let old = root.appendingPathComponent("old")
+        let new = root.appendingPathComponent("new")
+        let original = root.appendingPathComponent("original")
+        try files.createDirectory(at: old, withIntermediateDirectories: false)
+        try Data("before".utf8).write(to: old.appendingPathComponent("item"))
+        try files.copyItem(at: old, to: original)
+        try files.createDirectory(at: new, withIntermediateDirectories: false)
+        try Data("after".utf8).write(to: new.appendingPathComponent("item"))
+        try Data("extra".utf8).write(to: new.appendingPathComponent("added"))
+        try require(try run("create", "new", "patch") == 0, "Delta creation failed")
+        try require(try run("apply", "rebuilt", "patch") == 0, "Delta application failed")
+        try require(files.contentsEqual(atPath: new.path, andPath: root.appendingPathComponent("rebuilt").path),
+                    "Incorrect rebuilt directory")
+        let patch = try Data(contentsOf: root.appendingPathComponent("patch"))
+        try patch.prefix(8).write(to: root.appendingPathComponent("truncated"))
+        try require(try run("apply", "rejected", "truncated") != 0, "Accepted truncated delta")
+        try require(files.contentsEqual(atPath: old.path, andPath: original.path), "Delta changed the source")
+    }
+    try files.removeItem(at: root)
+    try result.get()
+}
+
 @main @MainActor
 private enum Acceptance {
     static func main() {
@@ -98,6 +147,8 @@ private enum Acceptance {
             }
             try checkSparkleVersion()
             observe("sparkle-version-linked")
+            try checkBinaryDelta()
+            observe("sparkle-delta-roundtrip")
             for (id, reason) in [
                 ("sparkle.app", "The official Sparkle installer checked for this integration was unsigned."),
                 ("www.itdp.cn", "The official Notepad-- app failed signature verification."),

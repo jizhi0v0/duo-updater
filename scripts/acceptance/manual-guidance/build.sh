@@ -129,6 +129,15 @@ cat >> "$work/project.yml" <<'YAML'
     dependencies:
       - package: DuoUpdaterCore
       - package: Sparkle
+    postBuildScripts:
+      - name: Embed the resolved Sparkle delta tool
+        script: |
+          set -eu
+          dd="${BUILD_DIR%/Build/Products}"
+          tool="$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/BinaryDelta"
+          source="$(find "$dd/SourcePackages/artifacts" -type f -name BinaryDelta -perm +111 | head -1)"
+          lipo -thin arm64 "$source" -output "$tool"
+          codesign --force --options runtime --timestamp=none --sign "$EXPANDED_CODE_SIGN_IDENTITY" "$tool"
     settings:
       base:
         SWIFT_VERSION: "6.0"

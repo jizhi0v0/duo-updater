@@ -1,5 +1,6 @@
 import Foundation
 import DuoUpdaterCore
+import Sparkle
 
 struct Failure: Error, CustomStringConvertible {
     let description: String
@@ -71,6 +72,19 @@ private func checkFallback() throws {
     }
 }
 
+private func checkSparkleVersion() throws {
+    guard let url = Bundle.main.url(forResource: "AppPins", withExtension: "json"),
+          let lock = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any],
+          let pins = lock["pins"] as? [[String: Any]],
+          let state = pins.first(where: { $0["identity"] as? String == "sparkle" })?["state"] as? [String: String],
+          let expected = state["version"] else {
+        throw Failure("Missing Sparkle version in App pins")
+    }
+    let framework = Bundle(for: SPUStandardUpdaterController.self)
+    let actual = framework.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    try require(actual == expected, "Expected Sparkle \(expected), loaded \(actual ?? "unknown")")
+}
+
 @main @MainActor
 private enum Acceptance {
     static func main() {
@@ -82,6 +96,8 @@ private enum Acceptance {
                 try runChild()
                 return
             }
+            try checkSparkleVersion()
+            observe("sparkle-version-linked")
             for (id, reason) in [
                 ("sparkle.app", "The official Sparkle installer checked for this integration was unsigned."),
                 ("www.itdp.cn", "The official Notepad-- app failed signature verification."),

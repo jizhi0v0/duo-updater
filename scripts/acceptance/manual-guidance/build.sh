@@ -85,6 +85,7 @@ fixture DBXCurrent 0.6.85 1 "$work/DBXCurrent.zip" dbx 0.6.85 com.dbx.app
 fixture QianwenOld 1.2.26 1 "$work/QianwenOld.zip" QianwenIME 1.2.26.41
 fixture QianwenIME 1.3.10 1 "$work/QianwenNew.zip" QianwenIME 1.3.10.76
 
+cp App/Package.resolved "$work/AppPins.json"
 touch "$work/GalleryProduct.txt"
 cat >> "$work/project.yml" <<'YAML'
 
@@ -120,6 +121,8 @@ cat >> "$work/project.yml" <<'YAML'
       - path: Original.zip
         buildPhase: resources
       - path: Installer.zip
+        buildPhase: resources
+      - path: AppPins.json
         buildPhase: resources
       - path: GalleryProduct.txt
         buildPhase: resources

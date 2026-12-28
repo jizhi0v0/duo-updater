@@ -43,6 +43,8 @@ public enum AppRuntime: String, Sendable, Hashable, CaseIterable, Codable {
     /// An NSH (Native Shell, nsh.dev) app: a Rust root or TSX modules,
     /// drawn as AppKit views or with GPUI.
     case nsh
+    /// Blood’s native desktop UI library.
+    case blood
     /// Flutter's macOS embedder.
     case flutter
     /// Qt (5 or 6), deployed with its frameworks inside the bundle.
@@ -78,7 +80,7 @@ public enum AppRuntime: String, Sendable, Hashable, CaseIterable, Codable {
     var isBundled: Bool {
         switch self {
         case .electron, .flutter, .qt, .java, .chromium: true
-        case .tauri, .mygo, .wails, .gpui, .egui, .nsh, .native, .catalyst, .iOSApp, .reactNative: false
+        case .tauri, .mygo, .wails, .gpui, .egui, .nsh, .blood, .native, .catalyst, .iOSApp, .reactNative: false
         }
     }
 }
@@ -186,22 +188,33 @@ public enum AppRuntimeDetector {
     /// `cstrings(at:)`. The inventory scan reads just the crate evidence in chunks.
     public typealias CStringReader = (URL) -> Data?
 
-    /// Only these paths are needed to classify the runtime. A crate
+    /// Only these strings are needed to classify the runtime. A crate
     /// marker, including its suffix, can straddle two reads.
-    enum Crate: String, CaseIterable {
+    enum BinaryMarker: String, CaseIterable {
         case gpui, egui
         case nshCore = "nsh-core"
         case nshPlatform = "nsh-platform-macos"
 
+        case bloodWindow = "BloodUiWindowDidFailToEnterFullScreenNotification"
+        case bloodRuntime = "BLOOD_BACKTRACE"
+
         static let overlap = allCases.map { "/\($0.rawValue)/src/".utf8.count }.max()!
 
-        static func found(in bytes: UnsafeRawBufferPointer) -> Set<Crate> {
-            Set(allCases.filter { containsCratePath(bytes, $0.rawValue) })
+        static func found(in bytes: UnsafeRawBufferPointer) -> Set<BinaryMarker> {
+            Set(allCases.filter { marker in
+                switch marker {
+                case .bloodWindow, .bloodRuntime:
+                    let needle = Array((marker.rawValue + "\0").utf8)
+                    guard let base = bytes.baseAddress else { return false }
+                    return memmem(base, bytes.count, needle, needle.count) != nil
+                default: return containsCratePath(bytes, marker.rawValue)
+                }
+            })
         }
 
-        static func read(at url: URL, section: MachOImports.FileRange) -> Set<Crate>? {
+        static func read(at url: URL, section: MachOImports.FileRange) -> Set<BinaryMarker>? {
             guard section.offset > 0, section.size <= cstringLimit else { return nil }
-            var matches: Set<Crate> = []
+            var matches: Set<BinaryMarker> = []
             let complete = ExecutableBytes.readSection(section, of: url, overlap: overlap) { bytes, _ in
                 matches.formUnion(found(in: bytes))
             }
@@ -300,7 +313,7 @@ public enum AppRuntimeDetector {
     ) -> Reading {
         read(bundleAt: bundleURL, isiOSAppOnMac: isiOSAppOnMac, infoPlist: infoPlist,
              linkedLibraries: linkedLibraries, carriesTauriCrate: carriesTauriCrate,
-             goBuildInfo: goBuildInfo, crates: { cstrings($0)?.withUnsafeBytes(Crate.found) },
+             goBuildInfo: goBuildInfo, markers: { cstrings($0)?.withUnsafeBytes(BinaryMarker.found) },
              constants: constants, followingNestedBundle: followingNestedBundle)
     }
 
@@ -311,7 +324,7 @@ public enum AppRuntimeDetector {
         linkedLibraries: LibraryReader,
         carriesTauriCrate: TauriProof = RuntimeVersion.carriesTauriCrate(bundleAt:),
         goBuildInfo: GoBuildInfoReader,
-        crates: (URL) -> Set<Crate>?,
+        markers: (URL) -> Set<BinaryMarker>?,
         constants: ConstantReader = { AppRuntimeDetector.constants(at: $0) },
         followingNestedBundle: Bool = true
     ) -> Reading {
@@ -451,7 +464,7 @@ public enum AppRuntimeDetector {
            let nested = nestedInterface(
             in: contents, linkedLibraries: linkedLibraries,
             carriesTauriCrate: carriesTauriCrate, goBuildInfo: goBuildInfo,
-            crates: crates, constants: constants, fm: fm) {
+            markers: markers, constants: constants, fm: fm) {
             return nested.reading
         }
 
@@ -504,7 +517,7 @@ public enum AppRuntimeDetector {
         // apps had the paths in that section, so the narrower read misses none of
         // them. GPUI before egui: an app is not expected to carry both, and a GPUI
         // app is the one shape here that also embeds a renamed wry for web content.
-        if let executable, let matches = crates(executable) {
+        if let executable, let matches = markers(executable) {
             // NSH, before GPUI because one of its two runners is a GPUI app.
             // `nsh package` copies a prebuilt runner in as the executable and puts
             // the app beside it in `Resources/nsh/`: `app.json` always, and
@@ -530,6 +543,11 @@ public enum AppRuntimeDetector {
             }
             if matches.contains(.gpui) { return reading(.gpui) }
             if matches.contains(.egui) { return reading(.egui) }
+            // Blood 0.0.25 pkg/ui/mac/shell_mac.m and the compiler runtime.
+            // A Blood library alone says nothing about the windowing stack.
+            if frameworks.contains(.appKit), matches.isSuperset(of: [.bloodWindow, .bloodRuntime]) {
+                return reading(.blood)
+            }
         }
 
         // Tauri — the one case decided by reading a binary's *contents*, and the
@@ -760,7 +778,7 @@ public enum AppRuntimeDetector {
             linkedLibraries: { MachOImports.linkedLibraries(at: $0) },
             carriesTauriCrate: RuntimeVersion.carriesTauriCrate(bundleAt:),
             goBuildInfo: { GoBuildInfo.read(at: $0) },
-            crates: { cstrings(at: $0)?.withUnsafeBytes(Crate.found) },
+            markers: { cstrings(at: $0)?.withUnsafeBytes(BinaryMarker.found) },
             constants: { AppRuntimeDetector.constants(at: $0) },
             fm: FileManager.default)
         else { return bundleURL }
@@ -779,7 +797,7 @@ public enum AppRuntimeDetector {
         linkedLibraries: LibraryReader,
         carriesTauriCrate: TauriProof,
         goBuildInfo: GoBuildInfoReader,
-        crates: (URL) -> Set<Crate>?,
+        markers: (URL) -> Set<BinaryMarker>?,
         constants: ConstantReader,
         fm: FileManager
     ) -> (bundle: URL, reading: Reading)? {
@@ -815,7 +833,7 @@ public enum AppRuntimeDetector {
         let reading = read(
             bundleAt: nested, isiOSAppOnMac: false, infoPlist: plist ?? [:],
             linkedLibraries: linkedLibraries, carriesTauriCrate: carriesTauriCrate,
-            goBuildInfo: goBuildInfo, crates: crates, constants: constants, followingNestedBundle: false)
+            goBuildInfo: goBuildInfo, markers: markers, constants: constants, followingNestedBundle: false)
         guard let runtime = reading.runtime, runtime.isBundled else { return nil }
         return (nested, reading)
     }

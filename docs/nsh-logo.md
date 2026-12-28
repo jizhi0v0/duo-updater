@@ -1,9 +1,9 @@
 # NSH runtime logo
 
-Source: https://nsh.dev/brand/nsh-logo-solid-black.svg (downloaded 2026-11-05).
+Source: https://nsh.dev/brand/nsh-logo-solid-black.svg (downloaded 2026-12-28).
 Brand page: https://nsh.dev/brand
 
-`NSHMark` reproduces the official SVG geometry in its original 128×128 viewBox,
+`NSHMark` reproduces the official SVG geometry in its original 64×64 viewBox,
 with the existing runtime foreground tint in place of the SVG ink color.
 The mark identifies NSH in the runtime badges of detected applications.
 

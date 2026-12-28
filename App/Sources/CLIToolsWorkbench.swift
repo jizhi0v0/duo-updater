@@ -130,7 +130,7 @@ struct CLIToolIcon: View {
         case .antigravityCLI: "cli-antigravity"
         case .bub: "cli-bub"
         case .lorca: "cli-lorca"
-        case .terminalMac, .fixStorage, .multica, .nospeaker, .kido, .nui, .graff, .nano, .geminiAPI, .lore, .douyinOpenCLI, .imgCLI: nil
+        case .terminalMac, .fixStorage, .multica, .nospeaker, .kido, .blood, .nui, .graff, .nano, .geminiAPI, .lore, .douyinOpenCLI, .imgCLI: nil
         case .managed: managed?.logo
         }
     }
@@ -140,6 +140,7 @@ struct CLIToolIcon: View {
         // terminal-mac is a whole separate Mac in a terminal, not a terminal
         // emulator itself; the window-in-a-window reads closer than "terminal".
         case .terminalMac, .kido, .nui: "macwindow.on.rectangle"
+        case .blood: "drop.fill"
         case .fixStorage: "externaldrive.fill"
         case .nospeaker: "waveform"
         case .douyinOpenCLI: "music.note"
@@ -155,6 +156,7 @@ struct CLIToolIcon: View {
     private var tint: Color {
         switch kind {
         case .claudeCode: Color(red: 0xD9 / 255, green: 0x77 / 255, blue: 0x57 / 255)
+        case .blood: .red
         case .npm: Color(red: 0xCB / 255, green: 0x38 / 255, blue: 0x37 / 255)
         case .uv: Color(red: 0xDE / 255, green: 0x5F / 255, blue: 0xE9 / 255)
         case .vitePlus: Color(red: 0x91 / 255, green: 0x35 / 255, blue: 0xFF / 255)

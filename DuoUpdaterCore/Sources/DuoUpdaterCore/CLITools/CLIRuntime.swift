@@ -21,6 +21,7 @@ public enum CLIRuntime: String, Sendable, Hashable, CaseIterable, Codable {
     case node
     case go
     case swift
+    case blood
     case haskell
     case rust
     case python
@@ -42,6 +43,7 @@ extension CLIRuntime {
         case .node:    "Node.js"
         case .go:      "Go"
         case .swift:   "Swift"
+        case .blood:   "Blood"
         case .haskell: "Haskell"
         case .rust:    "Rust"
         case .python:  "Python"
@@ -85,6 +87,7 @@ public enum CLIRuntimeEvidence: Sendable, Equatable {
     case swiftEntryPoint
     /// GHC's runtime-system info table in `__TEXT,__cstring`.
     case ghcRuntime
+    case bloodRuntime
     /// cargo-auditable's `.dep-v0` dependency section.
     case cargoAuditable
     /// Rust standard-library source paths (`/rustc/<commit>/`) in `__TEXT,__cstring`.
@@ -104,6 +107,7 @@ public enum CLIRuntimeEvidence: Sendable, Equatable {
         case .nodeSEASegment: "NODE_SEA segment (Node single executable)"
         case .goBuildInfo(let version): version.map { "__go_buildinfo section (\($0))" } ?? "__go_buildinfo section"
         case .swiftEntryPoint: "__swift5_entry section"
+        case .bloodRuntime: "Blood runtime trap and backtrace strings"
         case .ghcRuntime: "GHC runtime system strings"
         case .cargoAuditable: ".dep-v0 section (cargo auditable)"
         case .rustStandardLibrary: "Rust standard library paths"
@@ -325,6 +329,11 @@ public enum CLIRuntimeDetector {
             return readBytes(url, section.range.offset, Int(section.range.size))
         }
         if let strings, contains(strings, ghcRuntimeInfo) { return (.haskell, .ghcRuntime) }
+
+        if let strings, contains(strings, Data("BLOOD_BACKTRACE\0".utf8)),
+           contains(strings, Data("blood trap: %s in %.*s (expr %d)\n\0".utf8)) {
+            return (.blood, .bloodRuntime)
+        }
 
         // 3. Rust.
         if commands.sections.contains(where: { $0.name == ".dep-v0" }) { return (.rust, .cargoAuditable) }

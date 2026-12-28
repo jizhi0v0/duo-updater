@@ -278,8 +278,8 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     bytes.append(0)
     bytes.append(contentsOf: "/gpui-0.1/egui/src/".utf8)
     try bytes.write(to: url)
-    func read(_ end: Int) -> Set<AppRuntimeDetector.Crate>? {
-        AppRuntimeDetector.Crate.read(at: url, section: .init(offset: UInt64(start), size: UInt64(end - start)))
+    func read(_ end: Int) -> Set<AppRuntimeDetector.BinaryMarker>? {
+        AppRuntimeDetector.BinaryMarker.read(at: url, section: .init(offset: UInt64(start), size: UInt64(end - start)))
     }
     #expect(read(bytes.count) == [.gpui, .nshPlatform, .egui])
     #expect(read(bytes.count - 1) == [.gpui, .nshPlatform])
@@ -1179,4 +1179,16 @@ private func binaryName(
     #expect(MachOImports.links(libraries, framework: "AppKit"))
     // Substring, not suffix: "Kit" must not match "AppKit".
     #expect(!MachOImports.links(libraries, framework: "Kit"))
+}
+
+@Test func bloodRequiresItsWindowBackendAndRuntime() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("Checklist")
+    let window = "BloodUiWindowDidFailToEnterFullScreenNotification"
+    let runtime = "BLOOD_BACKTRACE"
+    let both = cstrings(window, runtime, "")
+    #expect(detect(bundle, libraries: reader(appKit), cstrings: both) == .blood)
+    #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(runtime, "")) == .native)
+    #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(window, "")) == .native)
+    #expect(detect(bundle, cstrings: both) != .blood)
 }

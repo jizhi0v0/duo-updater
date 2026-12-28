@@ -85,6 +85,7 @@ fixture DBXCurrent 0.6.85 1 "$work/DBXCurrent.zip" dbx 0.6.85 com.dbx.app
 fixture QianwenOld 1.2.26 1 "$work/QianwenOld.zip" QianwenIME 1.2.26.41
 fixture QianwenIME 1.3.10 1 "$work/QianwenNew.zip" QianwenIME 1.3.10.76
 
+cp App/Package.resolved "$work/AppPins.json"
 touch "$work/GalleryProduct.txt"
 cat >> "$work/project.yml" <<'YAML'
 
@@ -121,11 +122,22 @@ cat >> "$work/project.yml" <<'YAML'
         buildPhase: resources
       - path: Installer.zip
         buildPhase: resources
+      - path: AppPins.json
+        buildPhase: resources
       - path: GalleryProduct.txt
         buildPhase: resources
     dependencies:
       - package: DuoUpdaterCore
       - package: Sparkle
+    postBuildScripts:
+      - name: Embed the resolved Sparkle delta tool
+        script: |
+          set -eu
+          dd="${BUILD_DIR%/Build/Products}"
+          tool="$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/BinaryDelta"
+          source="$(find "$dd/SourcePackages/artifacts" -type f -name BinaryDelta -perm +111 | head -1)"
+          lipo -thin arm64 "$source" -output "$tool"
+          codesign --force --options runtime --timestamp=none --sign "$EXPANDED_CODE_SIGN_IDENTITY" "$tool"
     settings:
       base:
         SWIFT_VERSION: "6.0"

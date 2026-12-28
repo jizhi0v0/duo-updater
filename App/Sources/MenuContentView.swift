@@ -166,6 +166,13 @@ struct MenuContentView: View {
         }
     }
 
+    // Only grouped tags replace a title below the notices. In the
+    // ordinary search layout the strip stays directly under its field.
+    private var filterHeaderHeight: CGFloat? {
+        guard model.filtersReplaceSourceHeader, showsSearchField else { return nil }
+        return PopoverSourceGroupHeader.height
+    }
+
     @ViewBuilder
     private var searchControls: some View {
         if showsSearchField {
@@ -179,15 +186,13 @@ struct MenuContentView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            // Keep notices above the slot shared by the first title and tags.
-            banners
+            let headerHeight = filterHeaderHeight
+            if headerHeight != nil { banners }
             AppFilterStrip(model: model, candidates: candidates,
                            offerShortcut: !showCheckFailureBanner && !showRateLimitBanner,
-                           headerHeight: model.filtersReplaceSourceHeader ? PopoverSourceGroupHeader.height : nil)
+                           headerHeight: headerHeight)
                 .whenNeeded
                 .keptLayer(isShown: !toolsPageOpen)
-        } else {
-            banners
         }
     }
 
@@ -219,6 +224,7 @@ struct MenuContentView: View {
             // so a refresh can add or remove them immediately without moving
             // the open picker's anchor or the choice under the pointer.
             searchControls
+            if filterHeaderHeight == nil { banners }
             // The tool groups' page stands in the list's place, at its own
             // height (`setToolsPage`).
             // Both stay in the tree and slide by offset, side by side. With an
@@ -462,8 +468,7 @@ struct MenuContentView: View {
                                proxy: ScrollViewProxy, target: String?) -> some View {
         // The title scrolls with the rows. Its replacement sits outside
         // the scroll view, but still counts toward the same height limit.
-        let header = searching && model.filtersReplaceSourceHeader ? PopoverSourceGroupHeader.height : 0
-        let limit = Self.maxListHeight - header
+        let limit = Self.maxListHeight - (searching ? filterHeaderHeight ?? 0 : 0)
         // Keep the same stack while its menu is tracking. A batch can finish
         // enough other rows to cross the threshold and replace the anchor view.
         if appMenu?.listOverflows ?? listOverflows(matches.apps.count) {

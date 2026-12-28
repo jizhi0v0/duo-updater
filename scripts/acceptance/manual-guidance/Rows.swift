@@ -2180,12 +2180,13 @@ private func checkSourceFilterLayout() async throws {
         let height = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
         if let filteredHeight { try require(height > filteredHeight, "The second source was missing") }
         try await waitFor("Grouped menu did not fit the new rows") { menu.frame.height == height }
+        let before = try await frames(filtered: false)
         try picker.press()
         let done = try await filterButton(String(localized: "Done"))
         guard let choice = ButtonInfo.current().buttons.first(where: {
             $0.help == AppFacet.source(.sparkle).title && CFEqual($0.container, done.container)
         }) else { throw Failure("Missing Sparkle choice") }
-        let before = try await frames(filtered: false)
+        try require(try await frames(filtered: false) == before, "Opening the picker moved the first rows")
         for filtered in [true, false] {
             try choice.press()
             try require(model.appFilters == (filtered ? [.source(.sparkle)] : []), "Sparkle choice did not toggle")
@@ -2196,6 +2197,7 @@ private func checkSourceFilterLayout() async throws {
         }
         try await filterButton(String(localized: "Done")).press()
         try await waitFor("Source picker stayed open") { model.openAppFilterPickers.isEmpty }
+        try require(try await frames(filtered: false) == before, "Dismissing the picker moved the first rows")
         return height
     }
 
@@ -2206,9 +2208,13 @@ private func checkSourceFilterLayout() async throws {
     try await check(Array(rows.prefix(12)))
     try await check(short + [other], filteredHeight: shortHeight)
     try await check(short + [failure], refreshing: false)
+    let failed = String(localized: "Check failed")
     guard let shortcut = ButtonInfo.current(in: bench).buttons.first(where: {
-        $0.label == String(localized: "Check failed")
-    }) else { throw Failure("Missing grouped failure shortcut") }
+        $0.label == failed && $0.help == failed
+    }) else { throw Failure("Missing grouped failure shortcut or its help") }
+    var count: CFTypeRef?
+    try require(AXUIElementCopyAttributeValue(shortcut.element, kAXValueAttribute as CFString, &count) == .success &&
+                count as? String == 1.formatted(), "Incorrect failed count in grouped search controls")
     try shortcut.press()
     try await waitFor("Grouped failure shortcut did not reveal the error") {
         model.appFilters == [.status(.failed)] &&

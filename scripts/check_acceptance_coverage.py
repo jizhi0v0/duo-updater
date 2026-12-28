@@ -235,6 +235,30 @@ def release_metadata(base, head, changed):
     return True
 
 
+def suite_split(old, new, head, touched, shipped, policy):
+    """A dedicated migration may partition one general suite into two."""
+    for suite, previous in old.items():
+        if suite not in new or not set(previous["paths"]).issubset(new[suite]["paths"]):
+            raise ValueError("PR removes a required suite or path from " + suite)
+    missing = {suite: sorted(set(data["presubmit"]).difference(new[suite]["presubmit"]))
+               for suite, data in old.items()}
+    sources = [suite for suite, cases in missing.items() if cases]
+    if not sources:
+        return None
+    destinations = new.keys() - old.keys()
+    if (len(sources) != 1 or len(destinations) != 1 or shipped or policy
+            or "scan-folders" in sources or "scan-folders" in destinations):
+        raise ValueError("PR removes required scenarios outside a dedicated suite split")
+    source, target = sources[0], next(iter(destinations))
+    marker = ROOT + target + "/SPLIT_FROM"
+    if (touched != {source, target} or marker not in head.blobs
+            or head.git("cat-file", "blob", head.blobs[marker]) != source + "\n"
+            or not set(missing[source]).issubset(new[target]["presubmit"])
+            or not set(old[source]["paths"]).intersection(new[target]["paths"])):
+        raise ValueError("PR removes required scenarios without a matching split from " + source)
+    return dict(source=source, target=target, moved=missing[source])
+
+
 def plan(base, head, changed):
     if release_metadata(base, head, changed):
         print("Validated release versions, builds and localized notes", file=sys.stderr)
@@ -258,9 +282,7 @@ def plan(base, head, changed):
     # still checks its own paths, file modes and required build scripts.
     mappings = {}
     old, new = base.suites(mappings), head.suites(mappings)
-    for suite, previous in old.items():
-        if suite not in new or any(not set(v).issubset(new[suite][k]) for k, v in previous.items()):
-            raise ValueError("PR removes a required suite, path or scenario from " + suite)
+    split = suite_split(old, new, head, touched, shipped, policy)
     # Deletions and renames may register a path for its last use. Once
     # registered, preserve that requirement even after the file is gone.
     introduced = {path for suite, data in new.items() for path in data["paths"]
@@ -281,7 +303,10 @@ def plan(base, head, changed):
             known = old.get(suite, {}).get("presubmit", [])
             added.extend(suite + "/" + case for case in suites[suite] if case not in known)
     # The same head can expose a different diff when a PR changes targets.
-    return dict(base=base.sha, head=head.sha, files=sorted(shipped), policy=policy, suites=suites, added=added)
+    result = dict(base=base.sha, head=head.sha, files=sorted(shipped), policy=policy, suites=suites, added=added)
+    if split:
+        result["split"] = split
+    return result
 
 
 def gh(*args):
@@ -366,9 +391,11 @@ def override_stamp(repo, pr, plan):
 
 
 def review_accepted(record, owner, repo, pr, plan):
+    accepted = {review_stamp(repo, pr, plan), revalidation_stamp(repo, pr, plan)}
+    if not plan.get("split"):
+        accepted.add(override_stamp(repo, pr, plan))
     return bool(owner and record and record["owner"] == owner and record["state"] == "success"
-                and record["description"] in {review_stamp(repo, pr, plan), override_stamp(repo, pr, plan),
-                                              revalidation_stamp(repo, pr, plan)})
+                and record["description"] in accepted)
 
 
 def acceptance_stamp(repo, pr, plan, evidence):

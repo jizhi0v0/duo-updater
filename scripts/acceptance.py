@@ -83,7 +83,7 @@ def review_effort(plan, requested="auto"):
         return requested
     if requested != "auto":
         raise ValueError("Unsupported review effort: " + str(requested))
-    if plan.get("policy") or "scan-folders" in plan.get("suites", {}):
+    if plan.get("split") or plan.get("policy") or "scan-folders" in plan.get("suites", {}):
         return "high"
     for path in plan.get("files", ()):
         if (path in HIGH_RISK_FILES or path.startswith(HIGH_RISK_PREFIXES)
@@ -111,6 +111,10 @@ def review_items(plan):
              for suite, cases in plan["suites"].items() for case in cases}
     for suite in gate.expected(plan):
         items["@release/" + suite] = "Trace the Release or optimized build and the actual probe inputs."
+    if plan.get("split"):
+        items["@split/triggers"] = (
+            "Trace the moved assertions to their production inputs. Reject a missing trigger for "
+            "a covered behavior or a lost assertion. Identify an unrelated path that stays separate.")
     if plan["policy"]:
         items.update({
             "@policy/selection": "Which kinds of changes are affected? Check the nearest unaffected case.",
@@ -293,6 +297,8 @@ def review(plan, text, destination, *, effort="auto", review_round=1, recovery=N
 
 
 def validate_override(plan, verdict_path, reason):
+    if plan.get("split"):
+        raise ValueError("Suite splits require independent trigger approval")
     if not reason or not reason.strip():
         raise ValueError("Owner override requires a non-empty reason")
     verdict = json.loads(Path(verdict_path).read_text(encoding="utf-8"), object_pairs_hook=gate.unique)

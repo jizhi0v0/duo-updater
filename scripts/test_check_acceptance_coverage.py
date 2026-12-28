@@ -799,6 +799,66 @@ class Coverage(unittest.TestCase):
                                           gate.Tree(self.root, scope["head"]))
                     self.assertIn("new" + sample, packet)
 
+    def prepare_split(self):
+        self.register([PICKER, STRINGS])
+        self.base = self.commit()
+        self.register([PICKER, STRINGS], ["pause"])
+        target = "scripts/acceptance/resuming/"
+        self.write(target + "build.sh", "build resume")
+        self.write(target + "TEST_MAPPING", self.mapping([PICKER], ["resume"]))
+        self.write(target + "SPLIT_FROM", "pausing\n")
+        return target
+
+    def test_split_requires_both_suites_then_selects_by_path(self):
+        self.prepare_split()
+        plan = self.plan()
+        self.assertEqual(plan["split"], dict(source="pausing", target="resuming", moved=["resume"]))
+        self.assertEqual(gate.expected(plan), {"pausing": ["pause"], "resuming": ["resume"]})
+        self.assertEqual(local.review_effort(plan), "high")
+        self.assertIn("@split/triggers", local.review_items(plan))
+        self.base = plan["head"]
+        self.write(STRINGS, "translated")
+        self.assertEqual(gate.expected(self.plan()), {"pausing": ["pause"]})
+        self.write(PICKER, "changed")
+        self.assertEqual(gate.expected(self.plan()), gate.expected(plan))
+
+    def test_split_cannot_drop_cases_paths_or_mix_in_product_or_policy_edits(self):
+        target = self.prepare_split()
+        for file, value in [
+                (target + "SPLIT_FROM", "wrong\n"),
+                (target + "TEST_MAPPING", self.mapping([PICKER], ["pause"])),
+                (SUITE + "TEST_MAPPING", self.mapping([PICKER], ["pause"])),
+                (PICKER, "changed picker"),
+                ("scripts/acceptance.py", "different policy")]:
+            path = self.root / file
+            original = path.read_text() if path.exists() else None
+            self.write(file, value)
+            with self.subTest(file=file), self.assertRaisesRegex(ValueError, "removes"):
+                self.plan()
+            if original is None:
+                path.unlink()
+            else:
+                self.write(file, original)
+        (self.root / target / "SPLIT_FROM").unlink()
+        with self.assertRaisesRegex(ValueError, "removes"):
+            self.plan()
+
+    def test_split_needs_a_shared_trigger(self):
+        self.write(NEW, "unrelated")
+        target = self.prepare_split()
+        self.write(target + "TEST_MAPPING", self.mapping([NEW], ["resume"]))
+        with self.assertRaisesRegex(ValueError, "removes"):
+            self.plan()
+
+    def test_scan_pilot_cannot_transfer_a_case_to_a_general_suite(self):
+        self.write(SCAN + "TEST_MAPPING", self.mapping([PICKER], ["add-folder", "pause"]))
+        self.base = self.commit()
+        self.write(SCAN + "TEST_MAPPING", self.mapping([PICKER], ["add-folder"]))
+        self.register([PICKER], ["pause"])
+        self.write(SUITE + "SPLIT_FROM", "scan-folders\n")
+        with self.assertRaisesRegex(ValueError, "removes"):
+            self.plan()
+
     def test_no_loss_of_existing_paths_or_observations(self):
         for paths, cases in (([NEW], ["add-folder"]), ([PICKER], ["pause"])):
             self.write(SCAN + "TEST_MAPPING", self.mapping(paths, cases))

@@ -50,8 +50,15 @@ the behavior, and add the relevant persistence and refresh checks.
 ```
 
 Use lowercase IDs with digits and hyphens, starting with a letter. IDs
-are local to a suite. Keep existing requirements. Removing a path, case
-or suite from the base needs a separately reviewed policy migration.
+are local to a suite. Keep every registered path and suite.
+To move cases, submit a separate PR touching only the two suites. Keep
+the original suite and its paths, register a new general suite, and put
+the original suite name followed by a newline in the new suite’s
+`SPLIT_FROM` file. This marker describes the initial split only.
+Register all moved IDs in the new suite and include the production paths
+they exercise, with at least one path shared with the original mapping.
+The independent reviewer checks the new triggers and assertions. Both
+suites must pass on both machines. Scan folders cannot be split.
 [Scan folders](scan-folders/README.md) keeps its two GUI drivers
 and separate signed receipt protocol in the required `real-machine` job.
 The same coverage review covers those paths. For a mixed PR run both

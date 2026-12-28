@@ -2281,18 +2281,22 @@ private func checkFilterTags() async throws {
         return (expanded, local)
     }
 
+    // Accessibility can expose the tags before the menu has fitted its initial window.
+    let height = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
+    try await waitFor("Menu did not fit the original tags") { menu.frame.height == height }
     for window in [menu, bench] { try await check(pair, in: window, compact: false) }
     let many = pair + [.runtime(.native), .status(.available), .source(.sparkle)]
-    let height = menu.frame.height
     guard let picker = ButtonInfo.current(in: menu).buttons.first(where: { $0.label == String(localized: "Filter apps") })
     else { throw Failure("Missing menu picker") }
     try picker.press()
     let done = try await filterButton(String(localized: "Done"))
     try await check(pair, in: menu, compact: true)
     try await check(pair, in: bench, compact: false)
+    try require(menu.frame.height == height, "Opening the tag picker resized the menu")
     model.appFilters = Set(many)
     try await check(many, in: menu, compact: true)
     let electron = try await hover(.runtime(.electron), in: menu)
+    try require(menu.frame.height == height, "Expanding a tag resized the menu")
     var close: AXUIElement?
     guard AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(getpid()), Float(electron.box.maxX - 10),
                                           Float(electron.box.midY), &close) == .success,
@@ -2304,6 +2308,7 @@ private func checkFilterTags() async throws {
     try done.press()
     try await waitFor("Tag picker stayed open") { model.openAppFilterPickers.isEmpty }
     try await check(pair, in: menu, compact: false)
+    try require(menu.frame.height == height, "Dismissing the tag picker resized the menu")
     model.appFilters = Set(many)
     for window in [menu, bench] { try await check(many, in: window, compact: true) }
     try require(menu.frame.height == height, "Tag compression resized the menu")

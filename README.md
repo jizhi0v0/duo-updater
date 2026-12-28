@@ -647,7 +647,7 @@ Useful overrides:
 
 | Component | Where | Licence |
 | --- | --- | --- |
-| [Sparkle](https://github.com/sparkle-project/Sparkle) 2.11.0 | SPM dependency, used to install other apps' Sparkle updates and to update this app | MIT |
+| [Sparkle](https://github.com/sparkle-project/Sparkle) 2.11.1 | SPM dependency, used to install other apps' Sparkle updates and to update this app | MIT |
 | [swift-subprocess](https://github.com/swiftlang/swift-subprocess) 1.0.3 | SPM dependency of `DuoUpdaterCore`, runs every child process (`ChildProcess`) | Apache 2.0 |
 | [zstd](https://github.com/facebook/zstd) 1.6.0 | SPM dependency of `DuoUpdaterCore` for NSH incremental updates | BSD-3-Clause |
 | [swift-system](https://github.com/apple/swift-system) 1.8.1 | SPM dependency of swift-subprocess, fetched and pinned in `Package.resolved` but compiled only off macOS (Apple platforms use the OS's `System`), so not in the shipped binaries | Apache 2.0 |

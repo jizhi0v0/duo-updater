@@ -391,9 +391,11 @@ def override_stamp(repo, pr, plan):
 
 
 def review_accepted(record, owner, repo, pr, plan):
+    accepted = {review_stamp(repo, pr, plan), revalidation_stamp(repo, pr, plan)}
+    if not plan.get("split"):
+        accepted.add(override_stamp(repo, pr, plan))
     return bool(owner and record and record["owner"] == owner and record["state"] == "success"
-                and record["description"] in {review_stamp(repo, pr, plan), override_stamp(repo, pr, plan),
-                                              revalidation_stamp(repo, pr, plan)})
+                and record["description"] in accepted)
 
 
 def acceptance_stamp(repo, pr, plan, evidence):

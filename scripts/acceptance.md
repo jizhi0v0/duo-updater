@@ -57,8 +57,9 @@ the original suite name followed by a newline in the new suite’s
 `SPLIT_FROM` file. This marker describes the initial split only.
 Register all moved IDs in the new suite and include the production paths
 they exercise, with at least one path shared with the original mapping.
-The independent reviewer checks the new triggers and assertions. Both
-suites must pass on both machines. Scan folders cannot be split.
+The independent reviewer checks the new triggers and assertions. An owner
+override cannot approve a split. Both suites must pass on both machines.
+Scan folders cannot be split.
 [Scan folders](scan-folders/README.md) keeps its two GUI drivers
 and separate signed receipt protocol in the required `real-machine` job.
 The same coverage review covers those paths. For a mixed PR run both

@@ -859,6 +859,36 @@ class Coverage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "removes"):
             self.plan()
 
+    def test_split_rejects_changes_to_a_third_suite(self):
+        other = "scripts/acceptance/other/"
+        self.write(other + "TEST_MAPPING", self.mapping([STRINGS], ["label"]))
+        self.write(other + "build.sh", "build labels")
+        self.prepare_split()
+        self.write(other + "build.sh", "changed labels")
+        with self.assertRaisesRegex(ValueError, "removes"):
+            self.plan()
+
+    def test_split_cannot_target_an_existing_suite(self):
+        target = "scripts/acceptance/resuming/"
+        self.write(target + "TEST_MAPPING", self.mapping([PICKER], ["existing"]))
+        self.write(target + "build.sh", "build resume")
+        self.prepare_split()
+        self.write(target + "TEST_MAPPING", self.mapping([PICKER], ["existing", "resume"]))
+        with self.assertRaisesRegex(ValueError, "removes"):
+            self.plan()
+
+    def test_split_requires_independent_trigger_approval_even_after_rejection(self):
+        self.prepare_split()
+        plan = self.plan()
+        verdict = self.root / "verdict.json"
+        verdict.write_text(json.dumps(dict(head=plan["head"], approved=False, gaps=["Missing trigger"])))
+        with self.assertRaisesRegex(ValueError, "independent trigger"):
+            local.validate_override(plan, verdict, "disputed gap")
+        review = dict(owner=1, state="success", description=gate.override_stamp(REPO, PR, plan))
+        self.assertFalse(gate.review_accepted(review, 1, REPO, PR, plan))
+        review["description"] = gate.review_stamp(REPO, PR, plan)
+        self.assertTrue(gate.review_accepted(review, 1, REPO, PR, plan))
+
     def test_no_loss_of_existing_paths_or_observations(self):
         for paths, cases in (([NEW], ["add-folder"]), ([PICKER], ["pause"])):
             self.write(SCAN + "TEST_MAPPING", self.mapping(paths, cases))

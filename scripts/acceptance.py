@@ -297,6 +297,8 @@ def review(plan, text, destination, *, effort="auto", review_round=1, recovery=N
 
 
 def validate_override(plan, verdict_path, reason):
+    if plan.get("split"):
+        raise ValueError("Suite splits require independent trigger approval")
     if not reason or not reason.strip():
         raise ValueError("Owner override requires a non-empty reason")
     verdict = json.loads(Path(verdict_path).read_text(encoding="utf-8"), object_pairs_hook=gate.unique)

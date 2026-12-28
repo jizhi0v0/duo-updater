@@ -50,6 +50,10 @@ struct ChangelogCacheKey: Hashable {
 final class AppListModel {
     var appSearchText = ""
     var appFilters: Set<AppFacet> = []
+    /// Either picker also changes the visible workbench list. A closing
+    /// popover must only end its own presentation.
+    var openAppFilterPickers: Set<UUID> = []
+
     private(set) var results: [UpdateResult] = [] {
         // Drop (or, for `pathFacts`, re-observe) the derived memos whenever the
         // list itself is replaced. This is the *only* thing that invalidates them,
@@ -1180,14 +1184,15 @@ final class AppListModel {
     /// blind pass indefinitely: the count filters `results`, and a deleted app has
     /// no row there.
     func needsAction(_ result: UpdateResult) -> Bool {
-        UpdatePolicy.needsAction(
+        let id = result.id
+        return UpdatePolicy.needsAction(
             result,
             isIgnored: prefs.isIgnored(result.app),
             isVersionSkipped: { prefs.isVersionSkipped(result.app, version: $0) },
-            isOrphanedStoreCopy: orphanedStoreCopies[result.id] != nil,
-            needsRestart: needsRestart.contains(result.id),
-            hasPendingBatchRestart: pendingBatchRestart[result.id] != nil,
-            staged: pendingSelfUpdate[result.id])
+            isOrphanedStoreCopy: orphanedStoreCopies[id] != nil,
+            needsRestart: needsRestart.contains(id),
+            hasPendingBatchRestart: pendingBatchRestart[id] != nil,
+            staged: pendingSelfUpdate[id])
     }
 
     /// Warm `AppIconCache` for the rows a scan just published, so the first

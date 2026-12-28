@@ -378,8 +378,20 @@ replace(install / "NestedAppGuard.swift", "launchAgents: launchAgents(inBundle: 
         "launchAgents: launchAgents(inBundle: ProbeOS.physical(URL(fileURLWithPath: path)).path)")
 
 # Expose list outputs with initial view state, keeping production filtering intact.
+menu = "MenuContentView.swift"
+source = (sources / menu).read_text()
+# The layout probe mounts the whole popover. Keep its real controls and
+# scroll views, without launching a scan or requesting permissions.
+start = source.index("            NSApp.activate(ignoringOtherApps: true)")
+end = source.index("            model.offerFullDiskAccessIfNeeded()", start)
+replace(menu, source[start:end] + "            model.offerFullDiskAccessIfNeeded()", "")
+replace(menu, "            guard let id = target else { return }", """
+            guard let id = target else { return }
+            FilterScrollProbe.requests.append(id)""")
 with (sources / "MenuContentView.swift").open("a") as stream:
     stream.write("""
+@MainActor enum FilterScrollProbe { static var requests: [String] = [] }
+
 extension MenuContentView {
     var filterControls: some View { searchControls }
     var filterIDs: [String] { visible.apps.map { $0.id } }
@@ -401,8 +413,20 @@ extension MenuContentView {
     }
 }
 """)
+# Mount the window's sidebar with its own selection and focus state, without
+# starting a real refresh or loading release notes in the detail pane.
+replace("WorkbenchWindowView.swift", "    var body: some View {\n        let lists = sidebarLists", """
+    var body: some View {
+        sidebar(sidebarLists, remotePackages: [])
+            .onChange(of: selection) { SidebarProbe.selection = selection }
+    }
+
+    private var fullWindow: some View {
+        let lists = sidebarLists""")
 with (sources / "WorkbenchWindowView.swift").open("a") as stream:
     stream.write("""
+@MainActor enum SidebarProbe { static var selection: String? }
+
 extension WorkbenchWindowView {
     var filterControls: some View { searchControls(sidebarLists) }
     var filterIDs: [String] { selectableIDs(.apps, sidebarLists) }
@@ -444,8 +468,10 @@ replace("WorkbenchWindowView.swift", "        .contextMenu {", "        .observe
 with (sources / "WorkbenchWindowView.swift").open("a") as stream:
     stream.write("""
 private extension View {
+    @ViewBuilder
     func observedMenu<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack { content() }
+        if IgnoreActionProbe.showMenu { VStack { content() } }
+        else { self.contextMenu(menuItems: content) }
     }
 }
 """)

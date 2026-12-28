@@ -156,6 +156,7 @@ private struct Press: Hashable {
 
 struct ButtonInfo {
     let element: AXUIElement
+    let container: AXUIElement
     let label: String
     let help: String
     let enabled: Bool
@@ -167,37 +168,50 @@ struct ButtonInfo {
     }
 
     @MainActor
-    static func current(includeCheckboxes: Bool = false) -> (buttons: [ButtonInfo], labels: Set<String>, hints: Set<String>) {
+    static func current(includeCheckboxes: Bool = false, in host: NSWindow? = nil)
+        -> (buttons: [ButtonInfo], labels: Set<String>, hints: Set<String>, pressableGroups: [AXUIElement]) {
         var hints: Set<String> = []
         var buttons: [ButtonInfo] = []
         var labels: Set<String> = []
+        var groups: [AXUIElement] = []
         func read(_ node: AXUIElement, _ name: String) -> AnyObject? {
             var value: CFTypeRef?
             guard AXUIElementCopyAttributeValue(node, name as CFString, &value) == .success else { return nil }
             return value
         }
-        func collect(_ node: AXUIElement) {
+        func collect(_ node: AXUIElement, in container: AXUIElement) {
             if let hint = read(node, kAXHelpAttribute) as? String { hints.insert(hint) }
-            switch read(node, kAXRoleAttribute) as? String {
+            let role = read(node, kAXRoleAttribute) as? String
+            if host != nil, role == kAXGroupRole {
+                var actions: CFArray?
+                if AXUIElementCopyActionNames(node, &actions) == .success,
+                   (actions as? [String])?.contains(kAXPressAction) == true { groups.append(node) }
+            }
+            switch role {
             case kAXStaticTextRole:
                 if let value = read(node, kAXValueAttribute) as? String { labels.insert(value) }
             case kAXCheckBoxRole where !includeCheckboxes: break
             case kAXButtonRole, kAXCheckBoxRole:
                 let description = read(node, kAXDescriptionAttribute) as? String ?? ""
                 let title = read(node, kAXTitleAttribute) as? String ?? ""
-                buttons.append(ButtonInfo(element: node, label: description.isEmpty ? title : description,
+                buttons.append(ButtonInfo(element: node, container: container,
+                                          label: description.isEmpty ? title : description,
                                           help: read(node, kAXHelpAttribute) as? String ?? "",
                                           enabled: read(node, kAXEnabledAttribute) as? Bool ?? false))
             case kAXApplicationRole, kAXMenuBarRole, kAXMenuRole, kAXPopUpButtonRole:
                 // A picker's menus can point back to the application.
                 return
             default:
-                for child in read(node, kAXChildrenAttribute) as? [AXUIElement] ?? [] { collect(child) }
+                let scope = role == "AXPopover" ? node : container
+                for child in read(node, kAXChildrenAttribute) as? [AXUIElement] ?? [] { collect(child, in: scope) }
             }
         }
         let own = AXUIElementCreateApplication(getpid())
-        for window in read(own, kAXWindowsAttribute) as? [AXUIElement] ?? [] { collect(window) }
-        return (buttons, labels, hints)
+        for window in read(own, kAXWindowsAttribute) as? [AXUIElement] ?? [] {
+            if let host, read(window, kAXTitleAttribute) as? String != host.title { continue }
+            collect(window, in: window)
+        }
+        return (buttons, labels, hints, groups)
     }
 }
 
@@ -1140,6 +1154,7 @@ func checkRows(_ language: Language, store: Bool) {
                 ], language: language, model: model)
             }
             await check("app-filters-\(language.rawValue)") { try await checkAppFilters(language) }
+            await check("filter-layout-\(language.rawValue)") { try await checkFilterLayout() }
             await check("native-row-menu-\(language.rawValue)") { try await checkNativeRowMenu(language) }
             await check("ignore-and-hide-\(language.rawValue)") { try await checkIgnoreAndHide(language) }
             for surface in NestedSurface.allCases {
@@ -1569,6 +1584,8 @@ private func checkIgnoreAndHide(_ language: Language) async throws {
     try require(restored.deservesCheck(target.app) && !restored.isHidden(target.app)
                 && restored.deservesCheck(other.app) && !restored.isHidden(other.app),
                 "Settings did not persist the restore")
+    IgnoreActionProbe.showMenu = true
+    defer { IgnoreActionProbe.showMenu = false }
     window.contentView = NSHostingView(rootView: WorkbenchAppRow(result: target, model: model, matchedBundleID: nil))
     let ordinary = try await button(ignoreTitle)
     try ordinary.press()
@@ -1721,6 +1738,378 @@ private struct FilterControls: View {
 }
 
 @MainActor
+private func filterButton(_ title: String) async throws -> ButtonInfo {
+    var match: ButtonInfo?
+    try await waitFor("Missing filter action " + title) {
+        match = ButtonInfo.current().buttons.first { $0.help == title || $0.label.hasPrefix(title) }
+        return match != nil
+    }
+    guard let match else { throw Failure("Missing filter button") }
+    return match
+}
+
+@MainActor
+private func position(_ button: ButtonInfo) throws -> CGPoint {
+    var value: CFTypeRef?
+    var point = CGPoint.zero
+    guard AXUIElementCopyAttributeValue(button.element, kAXPositionAttribute as CFString, &value) == .success,
+          let value, CFGetTypeID(value) == AXValueGetTypeID(),
+          AXValueGetValue(value as! AXValue, .cgPoint, &point) else { throw Failure("Missing filter position") }
+    return point
+}
+
+@MainActor
+private func checkFilterLayout() async throws {
+    let domain = "com.duoupdater.acceptance.filter-layout." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No layout defaults") }
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let model = AppListModel(prefs: Preferences(defaults: defaults))
+    let rows = (0..<16).map { index in
+        let name = "Fixture\(index)"
+        let app = InstalledApp(name: name, bundleID: "example." + name, shortVersion: "1", buildVersion: "1",
+                               path: DuoStateDirectory.base.appendingPathComponent(name + ".app"),
+                               isMASApp: false, sparkleFeedURL: nil)
+        return UpdateResult(app: app, remote: nil, status: index < 2 ? .appStoreManaged : .upToDate)
+    }
+    model.supplyFilterRows(rows, refreshing: true)
+    let failure = UpdateResult(app: rows[0].app, remote: nil, status: .error("Offline"))
+    for workbench in [false, true] {
+        func height() -> CGFloat {
+            NSHostingView(rootView: FilterControls(model: model, workbench: workbench)
+                .frame(width: 320)).fittingSize.height
+        }
+        let idle = height()
+        model.appFilters = [.status(.managed)]
+        try require(height() == idle + 28, "Empty controls reserved a filter row")
+        model.appFilters.removeAll()
+        model.supplyFilterRows([failure], refreshing: true)
+        try require(height() == idle, "Refreshing left a hidden failure shortcut")
+        if workbench {
+            model.supplyFilterRows([failure], refreshing: false)
+            try require(height() == idle + 28, "Missing failure shortcut after refresh")
+        }
+        model.supplyFilterRows(rows, refreshing: true)
+        try require(height() == idle, "Cleared filters left a gap")
+    }
+
+    let unfiltered = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
+    model.appFilters = [.status(.managed)]
+    // Use a borderless window like the menu bar scene. Only the menu's
+    // sizing view should fit the window to the actual content.
+    let panel = NSHostingView(rootView: MenuContentView(model: model)
+        .modifier(MenuBarWindowHeight()).fixedSize())
+    panel.sizingOptions = []
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 370, height: 400),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = panel
+    window.center()
+    window.makeKeyAndOrderFront(nil)
+    defer { window.close() }
+    let short = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
+    try await waitFor("Menu did not fit the first two rows") { window.frame.height == short }
+    let top = window.frame.maxY
+    func fits(_ height: CGFloat) -> Bool {
+        window.frame.height == height && window.frame.maxY == top
+    }
+    model.appFilters.insert(.status(.current))
+    // Compare a first, independent layout to the live window. The long
+    // viewport is 380 pt, the two rows 44 pt each with one separator.
+    let tall = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
+    try require((290...292).contains(tall - short), "First layout used the wrong list height")
+    try await waitFor("Long results stayed clipped") { fits(tall) }
+    // Eight plain rows just fit. A bundle-only match adds another line
+    // to each of the same rows and must scroll at the normal cap.
+    model.supplyFilterRows(Array(rows.prefix(8)), refreshing: true)
+    let eight = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
+    try require((20...26).contains(tall - eight), "Eight plain rows used a fixed viewport")
+    try await waitFor("Eight rows kept the long viewport") { fits(eight) }
+    model.appSearchText = "example."
+    try await waitFor("Multiline matches exceeded the scroll cap") { fits(tall) }
+    model.appSearchText = ""
+    try await waitFor("Clearing the query left the list too tall") { fits(eight) }
+    for refreshing in [true, false] {
+        model.supplyFilterRows(rows, refreshing: refreshing)
+        model.appFilters.remove(.status(.current))
+        try await waitFor("Two matches kept the old height") { fits(short) }
+        model.appFilters.insert(.status(.current))
+        try await waitFor("Expanded results stayed clipped") { fits(tall) }
+    }
+
+    // Keep a real AX target through the end of a refresh. A failure
+    // banner above the button used to move the entire open picker.
+    model.supplyFilterRows(rows, refreshing: true)
+    try await filterButton(String(localized: "Filter apps")).press()
+    _ = try await filterButton(String(localized: "Done"))
+    let title = AppFacet.Status.current.title
+    var target: ButtonInfo?
+    try await waitFor("Missing current-app choice") {
+        target = ButtonInfo.current().buttons.first { $0.help == title }
+        return target != nil
+    }
+    guard let target else { throw Failure("Missing current-app choice") }
+    try await Task.sleep(for: .milliseconds(250))
+    let original = try position(target)
+    // Do not yield to the next layout pass between these clicks. The window
+    // must already fit each selection when the action returns.
+    for height in [short, tall, short, tall] {
+        try target.press()
+        try require(fits(height), "Successive filter clicks shared a window resize")
+    }
+    try target.press()
+    try await waitFor("Short selection left the menu tall") {
+        model.appFilters == [.status(.managed)] && fits(short)
+    }
+    guard let managed = ButtonInfo.current().buttons.first(where: { $0.help == AppFacet.Status.managed.title })
+    else { throw Failure("Missing managed-app choice") }
+    try managed.press()
+    try await waitFor("Last deselection kept the filter strip until dismissal") {
+        model.appFilters.isEmpty && fits(unfiltered)
+    }
+    try managed.press()
+    try await waitFor("First selection did not fit immediately") {
+        model.appFilters == [.status(.managed)] && fits(short)
+    }
+    // Visit all four combinations. Two different results fill the same
+    // viewport, then removing the last chip also reclaims the strip.
+    try target.press()
+    try require(fits(tall) && model.appFilters.count == 2, "Two choices did not expand the list")
+    try managed.press()
+    try require(fits(tall) && model.appFilters == [.status(.current)], "A full list lost its height")
+    try target.press()
+    try require(fits(unfiltered) && model.appFilters.isEmpty, "Clearing the choices left a gap")
+    try managed.press()
+    try require(fits(short) && model.appFilters == [.status(.managed)], "Returning to two rows kept stale height")
+    try await filterButton(String(localized: "Reset")).press()
+    try require(model.appFilters.isEmpty && fits(unfiltered), "Resetting the group left the old height")
+    try managed.press()
+    try require(fits(short), "Reapplying managed left the old height")
+    // The strip and the picker both have a Clear button. Exercise the one
+    // in the same window or popover as Done, then the strip after dismissal.
+    let done = try await filterButton(String(localized: "Done"))
+    let clears = ButtonInfo.current().buttons.filter { $0.label == String(localized: "Clear") }
+    let pickerClears = clears.filter { CFEqual($0.container, done.container) }
+    guard clears.count == 2, pickerClears.count == 1, let clear = pickerClears.first else {
+        throw Failure("Could not distinguish the picker's Clear button from the strip")
+    }
+    try clear.press()
+    try require(model.appFilters.isEmpty && fits(unfiltered), "Clearing in the picker left the old height")
+    try managed.press()
+    try require(fits(short), "Reapplying managed after Clear left the old height")
+    var updated = rows
+    updated[2] = UpdateResult(app: rows[2].app, remote: nil, status: .error("Offline"))
+    model.supplyFilterRows(updated, refreshing: false)
+    try await waitFor("Failure count did not update") {
+        ButtonInfo.current().buttons.contains {
+            $0.help == AppFacet.Status.failed.title && $0.label.contains("1")
+        }
+    }
+    let withFailure = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
+    let bannerHeight = withFailure - short
+    try require(bannerHeight > 0, "The failure banner had no height")
+    func showsFailureBanner() -> Bool {
+        ButtonInfo.current().buttons.contains { $0.help == String(localized: "Show these apps in the list") }
+    }
+    try await waitFor("Missing failure banner during selection") { fits(withFailure) && showsFailureBanner() }
+    try require(try position(target) == original, "The failure banner moved the picker")
+    func appButtons() -> [String] {
+        ButtonInfo.current().buttons.map(\.label).filter { $0.hasPrefix("Fixture") }
+    }
+    try target.press()
+    try await waitFor("Refresh left stale matches") {
+        guard model.appFilters.contains(.status(.current)), fits(tall + bannerHeight) else { return false }
+        let names = appButtons()
+        return names.contains("Fixture3") && !names.contains("Fixture2") &&
+            names.count { $0 == "Fixture0" } == 1
+    }
+    try target.press()
+    try await waitFor("Hidden apps still exposed actions") {
+        model.appFilters == [.status(.managed)] && fits(withFailure) &&
+            appButtons().sorted() == ["Fixture0", "Fixture1"]
+    }
+    model.supplyFilterRows(updated, refreshing: true)
+    try await waitFor("Starting a refresh reserved the previous failure banner") {
+        fits(short) && !showsFailureBanner()
+    }
+    try require(try position(target) == original, "Restarting a refresh moved the picker")
+    model.supplyFilterRows(updated, refreshing: false)
+    try await waitFor("Missing failure banner after recheck") { fits(withFailure) && showsFailureBanner() }
+    try await filterButton(String(localized: "Done")).press()
+    try await waitFor("Filter dismissal changed the menu height") { fits(withFailure) && showsFailureBanner() }
+    try await filterButton(String(localized: "Show these apps in the list")).press()
+    try await waitFor("Failure banner did not reveal the refreshed row") {
+        model.appFilters == [.status(.failed)] && appButtons() == ["Fixture2"]
+    }
+    let oneFailure = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
+    try await waitFor("Menu did not fit the failed row") { fits(oneFailure) }
+    model.supplyFilterRows(rows, refreshing: true)
+    model.appFilters = [.status(.managed), .status(.current)]
+    try await waitFor("Restoring the full list left the wrong height") { fits(tall) }
+    try await filterButton(AppFacet.Status.current.title).press()
+    try require(fits(short) && model.appFilters == [.status(.managed)], "Removing a chip kept the tall list")
+    try await filterButton(String(localized: "Clear")).press()
+    try require(fits(unfiltered) && model.appFilters.isEmpty, "Clearing the strip kept its height")
+
+    try await checkFilteredScroll(model, rows: rows, panel: panel)
+    try await checkFilteredSidebar(model, rows: rows, menu: window)
+}
+
+@MainActor
+private func scrolls(_ view: NSView) -> [NSScrollView] {
+    if let scroll = view as? NSScrollView { return [scroll] }
+    return view.subviews.flatMap { scrolls($0) }
+}
+
+@MainActor
+private func checkFilteredScroll(_ model: AppListModel, rows: [UpdateResult], panel: NSView) async throws {
+    let failures = rows.dropFirst(2).map { UpdateResult(app: $0.app, remote: nil, status: .error("Offline")) }
+    model.supplyFilterRows(Array(rows.prefix(2)) + failures, refreshing: false)
+    model.appFilters = [.status(.managed)]
+    try await waitFor("Missing the initial managed page") {
+        ButtonInfo.current().buttons.contains { $0.label == "Fixture0" }
+    }
+    try await filterButton(String(localized: "Filter apps")).press()
+    try await waitFor("Picker did not open on the short list") { model.openAppFilterPickers.count == 1 }
+    _ = try await filterButton(String(localized: "Done"))
+    // Keep a second page mounted while the visible one scrolls away from
+    // the first failed app. Only this page may consume the banner request.
+    model.appFilters = [.status(.failed)]
+    func longList() -> NSScrollView? {
+        scrolls(panel).first { $0.frame.height > 300 && ($0.documentView?.frame.height ?? 0) > 500 }
+    }
+    try await waitFor("Missing the long list of failed checks") { longList() != nil }
+    guard let list = longList() else { throw Failure("Missing failed checks") }
+    list.contentView.scroll(to: NSPoint(x: 0, y: 240))
+    list.reflectScrolledClipView(list.contentView)
+    try await waitFor("Failed checks did not scroll") { list.documentVisibleRect.minY > 160 }
+    FilterScrollProbe.requests = []
+    try await filterButton(String(localized: "Show these apps in the list")).press()
+    try await waitFor("Banner did not scroll back to the first failed app") {
+        list.documentVisibleRect.minY < 0.5 && longList() === list &&
+            ButtonInfo.current().buttons.contains { $0.label == "Fixture2" }
+    }
+    try require(model.openAppFilterPickers.count == 1 && FilterScrollProbe.requests == [rows[2].id],
+                "A hidden results page consumed the banner's scroll request")
+    try await filterButton(String(localized: "Done")).press()
+    try await waitFor("Picker stayed open after scrolling") { model.openAppFilterPickers.isEmpty }
+}
+
+@MainActor
+private func checkFilteredActions(_ model: AppListModel, rows: [UpdateResult], picker: ButtonInfo,
+                                  sidebar: NSWindow) async throws {
+    // Replace the offer at the same path while its filter isn't visible.
+    func offer(_ source: String) -> UpdateResult {
+        let remote = RemoteVersion(shortVersion: "2", version: nil, downloadURL: nil, sourceName: source)
+        return UpdateResult(app: rows[2].app, remote: remote, status: .updateAvailable(latest: "2"))
+    }
+    func buttons() -> Set<String> { Set(ButtonInfo.current().buttons.map(\.label)) }
+    func sidebarShows(_ name: String) -> Bool {
+        ButtonInfo.current(in: sidebar).labels.filter { $0.hasPrefix("Fixture") } == [name]
+    }
+    model.appFilters = [.status(.available)]
+    model.supplyFilterRows([rows[0], offer("Toolbox")], refreshing: true)
+    try await waitFor("Missing original update route") { buttons().contains("Toolbox") && sidebarShows("Fixture2") }
+    try picker.press()
+    _ = try await filterButton(String(localized: "Done"))
+    model.appFilters = [.status(.managed)]
+    try await waitFor("The previous offer stayed visible") {
+        let shown = buttons()
+        return shown.contains("Fixture0") && !shown.contains("Toolbox") && sidebarShows("Fixture0")
+    }
+    model.supplyFilterRows([rows[1], offer("TestFlight")], refreshing: false)
+    try await waitFor("Refresh did not reach both lists") { buttons().contains("Fixture1") && sidebarShows("Fixture1") }
+    model.appFilters = [.status(.available)]
+    try await waitFor("The refreshed app retained its old update action") {
+        let shown = buttons()
+        return shown.contains("Fixture2") && shown.contains("TestFlight") && !shown.contains("Toolbox")
+            && sidebarShows("Fixture2")
+    }
+    // The brief success state changes independently of the result. Check
+    // both transitions without supplying the list a second time.
+    let updated = String(localized: "Updated")
+    model.supplyUpdatedMarks([rows[2].id])
+    try await waitFor("Update confirmation left the previous action enabled") {
+        ButtonInfo.current().labels.contains(updated) && !buttons().contains("TestFlight")
+    }
+    model.supplyUpdatedMarks([])
+    try await waitFor("The latest action did not return after confirmation") {
+        !ButtonInfo.current().labels.contains(updated) && buttons().contains("TestFlight")
+    }
+    try await filterButton(String(localized: "Done")).press()
+    try await waitFor("Dismissed picker stayed registered") { model.openAppFilterPickers.isEmpty }
+}
+
+@MainActor
+private func checkFilteredSidebar(_ model: AppListModel, rows: [UpdateResult], menu: NSWindow) async throws {
+    model.supplyFilterRows(rows, refreshing: true)
+    model.appFilters = [.status(.current)]
+    let picker = try await filterButton(String(localized: "Filter apps"))
+    let bench = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 312, height: 370),
+                         styleMask: [.titled], backing: .buffered, defer: false)
+    bench.isReleasedWhenClosed = false
+    bench.title = "Workbench"
+    let sidebar = NSHostingView(rootView: WorkbenchWindowView(model: model))
+    bench.contentView = sidebar
+    bench.setFrameTopLeftPoint(NSPoint(x: menu.frame.minX - 325, y: menu.frame.maxY))
+    bench.orderFront(nil)
+    defer { bench.close() }
+    menu.makeKeyAndOrderFront(nil)
+    try await checkFilteredActions(model, rows: rows, picker: picker, sidebar: bench)
+    model.supplyFilterRows(rows, refreshing: true)
+    model.appFilters = [.status(.current)]
+    func lists() -> [NSScrollView] { scrolls(sidebar).filter { $0.frame.height > 100 } }
+    func names() -> Set<String> { ButtonInfo.current(in: bench).labels.filter { $0.hasPrefix("Fixture") } }
+    try await waitFor("Missing current apps in workbench") {
+        names().contains("Fixture2") && lists().contains { ($0.documentView?.frame.height ?? 0) > 500 }
+    }
+    guard let scroll = lists().first else { throw Failure("Missing workbench list") }
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: 320))
+    scroll.reflectScrolledClipView(scroll.contentView)
+    try await waitFor("Workbench list did not scroll") { scroll.documentVisibleRect.minY > 200 }
+    menu.makeKeyAndOrderFront(nil)
+    try picker.press()
+    _ = try await filterButton(String(localized: "Done"))
+    func choice(_ status: AppFacet.Status) throws -> ButtonInfo {
+        guard let button = ButtonInfo.current().buttons.first(where: { $0.help == status.title })
+        else { throw Failure("Missing status while both windows are open") }
+        return button
+    }
+    let managed = try choice(.managed)
+    let current = try choice(.current)
+    try managed.press()
+    try current.press()
+    try await waitFor("Workbench exposed a hidden selection") {
+        model.openAppFilterPickers.count == 1 && names() == ["Fixture0", "Fixture1"]
+    }
+    var changed = rows
+    changed[0] = UpdateResult(app: rows[0].app, remote: nil, status: .upToDate)
+    changed[2] = UpdateResult(app: rows[2].app, remote: nil, status: .appStoreManaged)
+    model.supplyFilterRows(changed, refreshing: false)
+    try await waitFor("Refresh left stale sidebar actions") { names() == ["Fixture1", "Fixture2"] }
+    try managed.press()
+    try current.press()
+    try await waitFor("Revisited workbench list did not return to the first new match") {
+        let shown = names()
+        return shown.contains("Fixture0") && !shown.contains("Fixture2") &&
+            lists().contains { $0.documentVisibleRect.minY == 0 && ($0.documentView?.frame.height ?? 0) > 500 }
+    }
+    try managed.press()
+    try current.press()
+    try await waitFor("Revisited short list still exposed hidden rows") { names() == ["Fixture1", "Fixture2"] }
+    try await filterButton(String(localized: "Done")).press()
+    try await waitFor("Workbench exposed hidden rows after dismissal") {
+        model.openAppFilterPickers.isEmpty && names() == ["Fixture1", "Fixture2"]
+    }
+    // The first row's accessibility action selects the app at its new position.
+    SidebarProbe.selection = nil
+    bench.makeKeyAndOrderFront(nil)
+    let actions = ButtonInfo.current(in: bench).pressableGroups
+    guard actions.count == 2, AXUIElementPerformAction(actions[0], kAXPressAction as CFString) == .success
+    else { throw Failure("Refreshed sidebar did not expose two selectable rows") }
+    try await waitFor("Workbench selected the old first row") { SidebarProbe.selection == rows[1].id }
+}
+
+@MainActor
 private func checkAppFilters(_ language: Language) async throws {
     let domain = "com.duoupdater.acceptance.filters." + UUID().uuidString
     guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No filter defaults") }
@@ -1757,15 +2146,7 @@ private func checkAppFilters(_ language: Language) async throws {
         window.contentView = NSHostingView(rootView: view)
         window.makeKeyAndOrderFront(nil)
     }
-    func button(_ title: String) async throws -> ButtonInfo {
-        var match: ButtonInfo?
-        try await waitFor("Missing filter action " + title) {
-            match = ButtonInfo.current().buttons.first { $0.help == title || $0.label.hasPrefix(title) }
-            return match != nil
-        }
-        guard let match else { throw Failure("Missing filter button") }
-        return match
-    }
+    let button = filterButton
     let filter = language == .en ? "Filter apps" : "筛选应用"
     let error = language == .en ? "Check failed" : "检查失败"
     let clear = language == .en ? "Clear" : "清除"
@@ -1818,14 +2199,6 @@ private func checkAppFilters(_ language: Language) async throws {
     host(FilterControls(model: model, workbench: false))
     try await openPanel()
     let qt = try await button("Qt")
-    func position(_ button: ButtonInfo) throws -> CGPoint {
-        var value: CFTypeRef?
-        var point = CGPoint.zero
-        guard AXUIElementCopyAttributeValue(button.element, kAXPositionAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXValueGetTypeID(),
-              AXValueGetValue(value as! AXValue, .cgPoint, &point) else { throw Failure("Missing filter position") }
-        return point
-    }
     let original = try position(qt)
     model.supplyIgnoreRows([managed, current, failed, offer])
     try await waitFor("Panel kept stale counts") {

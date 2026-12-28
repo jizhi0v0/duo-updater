@@ -310,6 +310,15 @@ extension AppListModel {
 }
 
 extension AppListModel {
+    func supplyFilterRows(_ rows: [UpdateResult], refreshing: Bool) {
+        results = rows
+        isRefreshing = refreshing
+    }
+
+    func supplyUpdatedMarks(_ ids: Set<String>) {
+        justUpdated = ids
+    }
+
     func supplyIgnoreRows(_ rows: [UpdateResult]) {
         results = rows
         justUpdated = Set(rows.map { $0.id })
@@ -321,6 +330,7 @@ extension AppListModel {
 @MainActor
 enum IgnoreActionProbe {
     static var targets: [String] = []
+    static var showMenu = false
 }
 
 extension AppListModel {

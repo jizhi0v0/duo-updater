@@ -271,7 +271,7 @@ private struct AppFilterOptions: View {
     }
 }
 
-private struct AppFilterIcon: View {
+struct AppFilterIcon: View {
     let item: AppFacet
     let selected: Bool
 
@@ -400,84 +400,6 @@ struct FailedCheckShortcut: View {
     }
 }
 
-private struct AppFilterTags: View {
-    let items: [AppFacet]
-    let remove: (AppFacet) -> Void
-    @State private var hovered: AppFacet?
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            row(compact: false).fixedSize()
-            if let first = items.first {
-                // Reserve enough room for one expanded button. The scroll
-                // content itself can be wider than the visible strip.
-                label(first, expanded: true, uniform: true)
-                    .hidden()
-                    .frame(maxWidth: .infinity)
-                    .overlay { scrollingRow(expand: true) }
-            }
-            // Beside the picker a narrow sidebar may fit only an icon.
-            scrollingRow(expand: false)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func scrollingRow(expand: Bool) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                row(compact: true, expand: expand)
-            }
-            .scrollIndicators(.hidden)
-            .onChange(of: hovered) {
-                if let hovered { proxy.scrollTo(hovered) }
-            }
-        }
-    }
-
-    private func row(compact: Bool, expand: Bool = true) -> some View {
-        HStack(spacing: 4) {
-            ForEach(items, id: \.self) { item in
-                Button { remove(item) } label: {
-                    if expand {
-                        label(item, expanded: !compact || hovered == item, uniform: compact)
-                    } else {
-                        label(item, expanded: false, uniform: false).help(item.title)
-                    }
-                }
-                .accessibilityLabel(Text(item.title))
-                .onHover { if $0 { hovered = item } }
-            }
-        }
-        .contentShape(Rectangle())
-        .onHover { if !$0 { hovered = nil } }
-    }
-
-    private func label(_ item: AppFacet, expanded: Bool, uniform: Bool) -> some View {
-        HStack(spacing: 4) {
-            AppFilterIcon(item: item, selected: true)
-                .font(.system(size: 12))
-                .allowsHitTesting(false)
-            if expanded {
-                ZStack {
-                    // A new tag expands into the space the previous one
-                    // vacates, keeping the entered icon within its button.
-                    if uniform {
-                        ForEach(items, id: \.self) { Text($0.title).hidden() }
-                    }
-                    Text(item.title)
-                }
-                Image(systemName: "xmark").font(.system(size: 9, weight: .medium))
-            }
-        }
-        .lineLimit(1).fixedSize()
-        .padding(.horizontal, expanded ? 8 : 6).frame(height: 22)
-        .foregroundStyle(.primary)
-        .background(Color.accentColor.opacity(hovered == item ? 0.24 : 0.14), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.42), lineWidth: 1))
-        .contentShape(Rectangle())
-    }
-}
-
 struct AppFilterStrip: View {
     let model: AppListModel
     let candidates: [UpdateResult]
@@ -506,6 +428,7 @@ struct AppFilterStrip: View {
         HStack(spacing: 0) {
             if !selected.isEmpty {
                 AppFilterTags(items: selected, remove: remove)
+                    .frame(minWidth: 0, maxWidth: .infinity)
                 Button("Clear") {
                     model.appFilters.removeAll()
                     menu?.fitSelection()

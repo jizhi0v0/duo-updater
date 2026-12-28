@@ -1157,6 +1157,7 @@ func checkRows(_ language: Language, store: Bool) {
             await check("filter-layout-\(language.rawValue)") { try await checkFilterLayout() }
             await check("filter-source-\(language.rawValue)") { try await checkSourceFilterLayout() }
             await check("filter-tags-\(language.rawValue)") { try await checkFilterTags() }
+            await check("filter-scroll-\(language.rawValue)") { try await checkFilterScroll() }
             await check("native-row-menu-\(language.rawValue)") { try await checkNativeRowMenu(language) }
             await check("ignore-and-hide-\(language.rawValue)") { try await checkIgnoreAndHide(language) }
             for surface in NestedSurface.allCases {
@@ -2247,16 +2248,36 @@ private func checkFilterTags() async throws {
     func tag(_ item: AppFacet, in window: NSWindow) -> ButtonInfo? {
         ButtonInfo.current(in: window).buttons.first { $0.label == item.title }
     }
-    func check(_ items: [AppFacet], in window: NSWindow, compact: Bool) async throws {
-        try await waitFor("Incorrect tag names or widths in \(window.title), compact \(compact)") {
+    func check(_ items: [AppFacet], in window: NSWindow, full: Bool? = nil) async throws {
+        try await waitFor("Incorrect tag names, widths or label order in \(window.title)") {
             let buttons = ButtonInfo.current(in: window).buttons
             guard let clear = buttons.first(where: { $0.label == String(localized: "Clear") }),
-                  let edge = try? frame(clear.element).minX else { return false }
-            return items.allSatisfy { item in
-                guard let chip = buttons.first(where: { $0.label == item.title }),
-                      let rect = try? frame(chip.element) else { return false }
-                return rect.height == 22 && rect.maxX < edge && (compact ? (20...32).contains(rect.width) : rect.width > 48)
+                  let edge = try? frame(clear.element).minX, let row = FilterTagProbe.row(in: window),
+                  let screen = NSScreen.screens.first else { return false }
+            let mounted = row.subviews.compactMap { $0 as? NSButton }.sorted { $0.frame.minX < $1.frame.minX }
+            let ordered = AppFacet.groups.joined().filter(items.contains)
+            guard mounted.map(\.title) == ordered.map(\.title) else { return false }
+            var room = row.bounds.width - CGFloat(items.count * 30 - 4)
+            var x: CGFloat = 0
+            var names = 0
+            for control in mounted {
+                // AX includes the native button's focus margin. Check the
+                // actual drawing bounds and its exposed target independently.
+                guard let chip = buttons.first(where: { $0.label == control.title }), chip.enabled,
+                      let target = try? frame(chip.element), target.maxX < edge else { return false }
+                let rect = control.frame
+                let painted = window.convertToScreen(row.convert(rect, to: nil))
+                guard target.contains(CGRect(x: painted.minX, y: screen.frame.maxY - painted.maxY,
+                                             width: painted.width, height: painted.height)) else { return false }
+                let text = (control.title as NSString).size(withAttributes: [.font: NSFont.preferredFont(forTextStyle: .caption1)])
+                let extra = ceil(text.width) + 17
+                room -= extra
+                if room >= 0 { names += 1 }
+                if rect.width != (room >= 0 ? 26 + extra : 26) || rect.height != 22 || rect.minX != x { return false }
+                x = rect.maxX + 4
             }
+            if let full { return full ? names == items.count : names == 0 }
+            return names > 0 && names < items.count
         }
     }
 
@@ -2276,7 +2297,10 @@ private func checkFilterTags() async throws {
         try await waitFor("Expanded tag moved out from under pointer: " + item.title) {
             guard let button = tag(item, in: window), let box = try? frame(button.element) else { return false }
             expanded = box
-            return box.width > 48 && box.contains(center)
+            let name = (item.title as NSString).size(withAttributes: [.font: NSFont.preferredFont(forTextStyle: .caption1)])
+            let control = FilterTagProbe.row(in: window)?.subviews.compactMap { $0 as? NSButton }
+                .first { $0.title == item.title }
+            return (control?.frame.width ?? 0) >= 43 + ceil(name.width) && box.contains(center)
         }
         return (expanded, local)
     }
@@ -2284,17 +2308,17 @@ private func checkFilterTags() async throws {
     // Accessibility can expose the tags before the menu has fitted its initial window.
     let height = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
     try await waitFor("Menu did not fit the original tags") { menu.frame.height == height }
-    for window in [menu, bench] { try await check(pair, in: window, compact: false) }
+    for window in [menu, bench] { try await check(pair, in: window, full: true) }
     let many = pair + [.runtime(.native), .status(.available), .source(.sparkle)]
     guard let picker = ButtonInfo.current(in: menu).buttons.first(where: { $0.label == String(localized: "Filter apps") })
     else { throw Failure("Missing menu picker") }
     try picker.press()
     let done = try await filterButton(String(localized: "Done"))
-    try await check(pair, in: menu, compact: true)
-    try await check(pair, in: bench, compact: false)
+    try await check(pair, in: menu)
+    try await check(pair, in: bench, full: true)
     try require(menu.frame.height == height, "Opening the tag picker resized the menu")
     model.appFilters = Set(many)
-    try await check(many, in: menu, compact: true)
+    try await check(many, in: menu, full: false)
     let electron = try await hover(.runtime(.electron), in: menu)
     try require(menu.frame.height == height, "Expanding a tag resized the menu")
     var close: AXUIElement?
@@ -2307,21 +2331,21 @@ private func checkFilterTags() async throws {
     model.supplyFilterRows(rows, refreshing: false, answered: true)
     try done.press()
     try await waitFor("Tag picker stayed open") { model.openAppFilterPickers.isEmpty }
-    try await check(pair, in: menu, compact: false)
+    try await check(pair, in: menu, full: true)
     try require(menu.frame.height == height, "Dismissing the tag picker resized the menu")
     model.appFilters = Set(many)
-    for window in [menu, bench] { try await check(many, in: window, compact: true) }
+    for window in [menu, bench] { try await check(many, in: window) }
     try require(menu.frame.height == height, "Tag compression resized the menu")
 
     bench.makeKeyAndOrderFront(nil)
     _ = try await hover(.status(.available), in: bench)
     _ = try await hover(.source(.sparkle), in: bench)
-    try await check(many, in: menu, compact: true)
+    try await check(many, in: menu)
     FilterTagProbe.move(in: bench, to: nil)
-    try await check(many, in: bench, compact: true)
+    try await check(many, in: bench)
     let crowded = many + [.status(.failed), .status(.current), .source(.other)]
     model.appFilters = Set(crowded)
-    try await check(crowded, in: bench, compact: true)
+    try await check(crowded, in: bench, full: false)
     let clear = String(localized: "Clear")
     guard let button = ButtonInfo.current(in: bench).buttons.first(where: { $0.label == clear }) else {
         throw Failure("Missing clear button")
@@ -2347,39 +2371,168 @@ private func checkFilterTags() async throws {
     }
 }
 
-// The pointer is local to the test window. Route it by the visible rectangles
-// of the mounted SwiftUI controls, independently of the expected tag's name.
-private struct FilterTagProbe: NSViewRepresentable {
-    let perform: (Bool) -> Void
-
-    final class Target: NSView {
-        var hover: ((Bool) -> Void)?
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+// Exercise the mounted AppKit controls without moving the user's mouse.
+// Locate the strip by its window, then direct events by coordinates alone.
+@MainActor
+private enum FilterTagProbe {
+    static func row(in window: NSWindow) -> AppFilterTagRow? {
+        func find(_ view: NSView) -> AppFilterTagRow? {
+            if let row = view as? AppFilterTagRow, !row.visibleRect.isEmpty { return row }
+            for child in view.subviews {
+                if let row = find(child) { return row }
+            }
+            return nil
+        }
+        return window.contentView.flatMap(find)
     }
-
-    func makeNSView(context: Context) -> Target { Target() }
-    func updateNSView(_ view: Target, context: Context) { view.hover = perform }
 
     @discardableResult
     static func move(in window: NSWindow, to point: CGPoint?) -> Bool {
-        var entered = false
-        func visit(_ view: NSView) {
-            if let target = view as? Target {
-                let visible = target.visibleRect.intersection(target.bounds)
-                let inside = point.map { visible.contains(target.convert($0, from: nil)) } ?? false
-                if inside { entered = true }
-                target.hover?(inside)
-            }
-            for child in view.subviews { visit(child) }
+        guard let row = row(in: window) else { return false }
+        let location = point ?? row.convert(CGPoint(x: -20, y: -20), to: nil)
+        if row.bounds.contains(row.convert(location, from: nil)) {
+            guard let event = NSEvent.mouseEvent(with: .mouseMoved, location: location, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return false }
+            row.mouseMoved(with: event)
+        } else {
+            guard let event = NSEvent.enterExitEvent(with: .mouseExited, location: location, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) else { return false }
+            row.mouseExited(with: event)
         }
-        if let root = window.contentView { visit(root) }
-        return entered
+        return true
     }
 }
 
-extension View {
-    func onFilterTagHover(perform: @escaping (Bool) -> Void) -> some View {
-        onHover(perform: perform).background(FilterTagProbe(perform: perform))
+@MainActor
+private func checkFilterScroll() async throws {
+    let domain = "com.duoupdater.acceptance.filter-scroll." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No scroll defaults") }
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let model = AppListModel(prefs: Preferences(defaults: defaults))
+    model.prefs.appGrouping = .source
+    let selected: Set<AppFacet> = [.status(.available), .status(.current), .status(.managed),
+        .source(.sparkle), .source(.vendor), .source(.homebrew), .source(.appStore),
+        .source(.testFlight), .source(.other), .runtime(.iOSApp), .runtime(.chromium)]
+    model.appFilters = selected
+    let (menu, _) = filterMenu(model)
+    defer { menu.close() }
+    let (bench, _) = filterSidebar(model, menu: menu)
+    defer { bench.close() }
+
+    let fitted = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
+    try await waitFor("Scrollable menu did not fit the initial selection") { menu.frame.height == fitted }
+    for window in [menu, bench] {
+        window.makeKeyAndOrderFront(nil)
+        try await waitFor("Missing scrollable tag strip") {
+            FilterTagProbe.row(in: window)?.subviews.count == selected.count
+        }
+        guard let row = FilterTagProbe.row(in: window) else { throw Failure("Missing strip") }
+        let buttons = row.subviews.compactMap { $0 as? NSButton }.sorted { $0.frame.minX < $1.frame.minX }
+        guard let first = buttons.first, let last = buttons.last, last.title == AppFacet.runtime(.chromium).title,
+              let mark = last.subviews.first(where: { $0.frame.width == 14 }) else { throw Failure("Missing Chromium icon") }
+        let previous = buttons[buttons.count - 2]
+        let height = window.frame.height
+        let width = row.bounds.width
+        try require(first.frame.minX == 0 && last.frame.maxX > width && buttons.allSatisfy { $0.frame.width == 26 },
+                    "Expected icon overflow")
+        func move(_ x: CGFloat, _ y: CGFloat = 11) throws {
+            let point = row.convert(CGPoint(x: x, y: y), to: nil)
+            try require(FilterTagProbe.move(in: window, to: point), "Could not move over tag strip")
+        }
+        func wheel(_ amount: Int32, horizontal: Bool = false) throws {
+            guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                                   wheel1: horizontal ? 0 : amount, wheel2: horizontal ? amount : 0, wheel3: 0),
+                  let event = NSEvent(cgEvent: cg) else { throw Failure("Could not make scroll event") }
+            last.scrollWheel(with: event)
+        }
+        try wheel(-1000, horizontal: true)
+        try require(abs(last.frame.maxX - width) < 1, "Last tag did not scroll into view")
+        try await Task.sleep(for: .milliseconds(180))
+        let anchor = mark.convert(mark.bounds, to: row).midX
+        try move(anchor)
+        try wheel(-1000)
+        var priorWidth = last.frame.width
+        for _ in 0..<32 {
+            try await Task.sleep(for: .milliseconds(10))
+            let center = mark.convert(mark.bounds, to: row).midX
+            try require(center == anchor && abs(last.frame.maxX - width) < 1, "Last icon moved as it opened")
+            try require(last.frame.width >= priorWidth, "Opening the last tag reversed direction")
+            priorWidth = last.frame.width
+        }
+        let title = (last.title as NSString).size(withAttributes: [.font: NSFont.preferredFont(forTextStyle: .caption1)])
+        try require(last.frame.width >= 43 + ceil(title.width) && previous.frame.width == 26,
+                    "Trailing name did not open to the left")
+        let expanded = last.frame
+        let stationary = width - 38
+        try move(stationary)
+        try move(stationary, 24)
+        try await Task.sleep(for: .milliseconds(55))
+        try move(stationary)
+        try await Task.sleep(for: .milliseconds(180))
+        try require(last.frame == expanded, "Near-edge movement collapsed the active tag")
+        try wheel(1000)
+        try require(first.frame.minX == 0 && last.frame.maxX > width, "Vertical wheel did not travel to start")
+        try move(stationary + 1)
+        try await Task.sleep(for: .milliseconds(230))
+        try require(first.frame.minX == 0 && last.frame.width == expanded.width && previous.frame.width == 26,
+                    "Stationary pointer retargeted passing labels")
+        try wheel(-1000)
+        try require(last.frame == expanded, "Scrolling back changed the hovered tag")
+        // Deliberately move while wheel events are still settling. No
+        // second movement should be necessary once the scroll has stopped.
+        let next = previous.frame.midX
+        try move(next)
+        try require(last.frame == expanded, "Retargeted during scrolling")
+        try await waitFor("Could not deliberately enter the previous tag") {
+            previous.frame.width > 48 && last.frame.width == 26 &&
+                previous.frame.contains(CGPoint(x: next, y: 11))
+        }
+        FilterTagProbe.move(in: window, to: nil)
+        try await waitFor("Leaving the strip did not restore the compact row") {
+            buttons.allSatisfy { $0.frame.width == 26 } && abs(last.frame.maxX - width) < 1
+        }
+        try require(window.frame.height == height && model.appFilters == selected, "Scrolling resized or changed filters")
+        // Native keyboard navigation must still reveal a clipped button
+        // even though pointer motion never scrolls a new target into place.
+        if window === bench {
+            try require(window.makeFirstResponder(first) && row.bounds.contains(first.frame),
+                        "Keyboard focus did not reveal the first tag")
+        }
+    }
+
+    // Derive the exact cutoffs from an unconstrained rendering. Sweep in
+    // both directions without asking the layout code for its breakpoints.
+    let trio: [AppFacet] = [.runtime(.electron), .runtime(.chromium), .runtime(.native)]
+    let strip = AppFilterTagRow(frame: CGRect(x: 0, y: 0, width: 360, height: 22))
+    strip.reduceMotion = true
+    strip.setItems(trio)
+    let preview = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 360, height: 22),
+                           styleMask: [.borderless], backing: .buffered, defer: false)
+    preview.isReleasedWhenClosed = false
+    preview.contentView = strip
+    preview.center()
+    preview.orderFront(nil)
+    defer { preview.close() }
+    try await waitFor("Missing full tag preview") {
+        FilterTagProbe.row(in: preview)?.subviews.count == trio.count
+    }
+    let controls = strip.subviews.compactMap { $0 as? NSButton }.sorted { $0.frame.minX < $1.frame.minX }
+    let full = controls.map(\.frame.width)
+    try require(controls.map(\.title) == trio.map(\.title) && full.allSatisfy { $0 > 48 }, "Missing full runtime titles")
+    for count in [2, 1, 0, 1, 2, 3] {
+        let expected = full.enumerated().map { $0.offset < count ? $0.element : 26 }
+        let width = expected.reduce(8, +)
+        preview.setContentSize(CGSize(width: width, height: 22))
+        try await waitFor("Incomplete titles at the \(count)-name cutoff") {
+            strip.bounds.width == width && controls.map(\.frame.width) == expected
+        }
+        if count == 0 {
+            let point = strip.convert(CGPoint(x: 13, y: 11), to: nil)
+            try require(FilterTagProbe.move(in: preview, to: point) && controls[0].frame.width == full[0],
+                        "Reduce Motion did not reveal the complete first tag immediately")
+        }
     }
 }
 

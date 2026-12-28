@@ -413,12 +413,6 @@ extension MenuContentView {
     }
 }
 """)
-# Route pointer transitions to the same callbacks without moving the desktop
-# pointer. The fixture sends a point to one window's mounted tag controls.
-for action in ("if $0 { hovered = item }", "if !$0 { hovered = nil }"):
-    original = ".onHover { " + action + " }"
-    replace("AppFilters.swift", original, original.replace(".onHover", ".onFilterTagHover"))
-
 # Mount the window's sidebar with its own selection and focus state, without
 # starting a real refresh or loading release notes in the detail pane.
 replace("WorkbenchWindowView.swift", "    var body: some View {\n        let lists = sidebarLists", """

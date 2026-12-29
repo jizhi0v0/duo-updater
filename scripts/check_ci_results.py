@@ -10,6 +10,14 @@ def passed(results, nightly=False, bench=False, mini=False, reuse=False):
     if reuse and (not mini or nightly or bench):
         return False
     expected["mini-plan"] = "success" if mini else "skipped"
+    if results.get("mini-plan", {}).get("outputs", {}).get("proxy") == "true":
+        if not mini or nightly or bench or reuse:
+            return False
+        mode = results.get("proxy", {}).get("outputs", {}).get("mode")
+        if mode not in ("remote", "fallback"):
+            return False
+        expected["proxy"] = "success"
+        expected["unsigned-fallback"] = "success" if mode == "fallback" else "skipped"
     if nightly or bench or reuse:
         expected.update({name: "skipped" for name in ("swift", "app", "release")})
     if nightly:

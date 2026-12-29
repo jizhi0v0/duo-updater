@@ -1,6 +1,7 @@
 #!/bin/bash
 # The supervisor supplies an archive and a separate, empty output directory.
 set -euo pipefail
+source scripts/acceptance-xcode.sh
 : "${DUO_TEAM_ID:?Developer ID signing team required}"
 out=${1:?output directory required}
 scenario=scripts/acceptance/remote-counts
@@ -33,7 +34,7 @@ generator=$(HOME="$stage" scripts/pinned-xcodegen.sh)
 pins="$app/DuoUpdater.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
 mkdir -p "$pins"
 cp "$app/Package.resolved" "$pins/"
-xcodebuild -quiet -project "$app/DuoUpdater.xcodeproj" -scheme DuoUpdater \
+acceptance_xcodebuild "$stage" "$stage/dd" -quiet -project "$app/DuoUpdater.xcodeproj" -scheme DuoUpdater \
     -configuration Release -derivedDataPath "$stage/dd" \
     -disableAutomaticPackageResolution -jobs 4 build
 ditto "$stage/dd/Build/Products/Release/DuoUpdater.app" "$out/Acceptance.app"

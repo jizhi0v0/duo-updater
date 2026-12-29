@@ -14,6 +14,7 @@ import secrets
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -200,6 +201,8 @@ def packet(goal, plan, base, head, *, review_round=1, prior_gaps=(), approved_he
                 else:
                     parts.append(stage + " absent")
     sources = set(plan["policy"])
+    if gate.XCODE_SUITES.intersection(plan["suites"]):
+        sources.add(gate.XCODE_DRIVER)
     for suite in plan["suites"]:
         folder = gate.SCAN if suite == "scan-folders" else gate.ROOT + suite + "/"
         sources.update(p for p in head.blobs if p.startswith(folder) and p != folder + "README.md")
@@ -358,7 +361,12 @@ def run_pair(folder, vm, work):
     subprocess.run(["ditto", "-x", "-k", archive, local], check=True)
     if verify_artifact(local) != (artifact, binary):
         raise ValueError("Packaged probe changed")
-    mac = output(local / binary, cwd=local, timeout=600)
+    # Input-method restore fixtures use atomic moves on the system volume.
+    # Keep the verified executable in place even if TMPDIR is also external.
+    runtime = (tempfile.TemporaryDirectory(dir="/tmp") if os.environ.get("DUO_ACCEPTANCE_BUILD_ROOT")
+               else nullcontext(local))
+    with runtime as cwd:
+        mac = output(local / binary, cwd=Path(cwd), timeout=600)
 
     vp = [VMPAL, "--cli"]
     guest = vp + ["exec", vm, "--", "/bin/bash", "-euo", "pipefail", "-c"]
@@ -388,6 +396,19 @@ fi"""
     return dict(artifact=checksum, mac=observations(mac), vm=observations(remote))
 
 
+def build_root():
+    """An explicit scratch volume must already be mounted and private."""
+    value = os.environ.get("DUO_ACCEPTANCE_BUILD_ROOT")
+    if not value:
+        return None
+    root = Path(value)
+    info = root.lstat()
+    if (not root.is_absolute() or not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid() or info.st_mode & 0o077):
+        raise ValueError("DUO_ACCEPTANCE_BUILD_ROOT must be an absolute, private directory owned by this user")
+    return root
+
+
 def exercise(plan, vm, attempt):
     if output("sysctl", "-n", "kern.hv_vmm_present").strip() != "0":
         raise ValueError("Run on the physical Mac")
@@ -396,7 +417,7 @@ def exercise(plan, vm, attempt):
     results = {}
     for suite in gate.expected(plan):
         print("Building", suite, plan["head"], flush=True)
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=build_root()) as directory:
             work = Path(directory)
             root, products = work / "source", work / "products"
             root.mkdir()

@@ -1,5 +1,6 @@
 {
   "paths": [
+    "App/LinuxCLI/fingerprints-r4.json",
     "App/Resources/Localizable.xcstrings",
     "App/Sources/Settings/FoldersSettingsPage.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/CLIIdentity/CLIIdentity.swift",

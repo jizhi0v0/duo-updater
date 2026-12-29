@@ -38,7 +38,10 @@ public enum ObservationCommand {
         else { throw RemoteLinuxError.invalidResponse }
         print("CASE cli-catalog-failure-guidance")
 
-        guard let command = Bundle.main.executableURL?.deletingLastPathComponent().appending(path: "duo-cli")
+        let candidates = ["/Applications/DuoUpdater.app", NSHomeDirectory() + "/Applications/DuoUpdater.app"]
+        guard Doctor.appCandidates == candidates,
+              Doctor.installedAppPath() == candidates.first(where: { FileManager.default.fileExists(atPath: $0) }),
+              let command = Bundle.main.executableURL?.deletingLastPathComponent().appending(path: "duo-cli")
         else { throw RemoteLinuxError.invalidResponse }
         let result = try await ChildProcess.run(command.path, ["--help"],
             deadline: .init(terminateAfter: .seconds(10), killAfter: .seconds(12)), onCancel: .terminateChild)

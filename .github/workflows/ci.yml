@@ -227,15 +227,23 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      actions: read
       id-token: write
     outputs:
-      mode: ${{ steps.build.outputs.mode }}
+      mode: ${{ steps.build.outputs.mode || steps.queue.outputs.route }}
     steps:
       - &unsigned-checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - *mini-toolchain
+      - name: Check whether App is still queued after 60 seconds
+        id: queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_proxy_queue.py proxy
       - id: build
+        if: steps.queue.outputs.route == 'proxy'
         run: bash scripts/ci_namespace_proxy.sh
 
   unsigned-fallback:
@@ -456,6 +464,7 @@ jobs:
       && needs.route.outputs.bench_only != 'true' && needs.route.outputs.nightly_only != 'true' }}
     outputs:
       platform: ${{ steps.platform.outputs.digest }}
+      unsigned: ${{ steps.unsigned.outcome }}
     runs-on: >-
       ${{ fromJSON(needs.route.outputs.mini == 'true'
         && '["self-hosted","macOS","ARM64","duo-mini-app"]' || '"xcode-27"') }}
@@ -559,8 +568,13 @@ jobs:
       # The App tests and localization extraction compile Debug. Core's Release
       # job does not compile the shipping App or CLI schemes, so require both
       # unsigned Release builds here or through the parallel proxy path.
+      - name: Check for a proxy handoff
+        id: queue
+        if: needs.mini-plan.outputs.proxy == 'true'
+        run: python3 scripts/ci_proxy_queue.py app
       - name: App and CLI unsigned Release builds
-        if: needs.mini-plan.outputs.proxy != 'true'
+        id: unsigned
+        if: steps.queue.outputs.route != 'proxy'
         timeout-minutes: 20
         run: make test-release-build
 
@@ -845,7 +859,7 @@ jobs:
   full-mini-record:
     needs: [mini-plan, swift, app, release]
     if: >-
-      success() && needs.mini-plan.outputs.reuse == 'false' && needs.mini-plan.outputs.proxy != 'true' &&
+      success() && needs.mini-plan.outputs.reuse == 'false' && needs.app.outputs.unsigned == 'success' &&
       !needs.swift.outputs.outage_evidence && !needs.release.outputs.outage_evidence &&
       needs.mini-plan.outputs.platform != '' &&
       needs.swift.outputs.platform == needs.mini-plan.outputs.platform &&

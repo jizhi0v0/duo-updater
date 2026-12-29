@@ -2250,6 +2250,18 @@ private func checkSourceFilterLayout() async throws {
     }
 }
 
+// Repeated draws of the App Store HDR icon can differ by one 8-bit RGB step.
+// Compare the same pixel positions and require exact alpha in the RGBA buffer.
+private func sourceIconMatches(_ source: UpdateSourceGroup, actual: Data, expected: Data) -> Bool {
+    guard source == .appStore else { return actual == expected }
+    guard actual.count == expected.count else { return false }
+    for (offset, pair) in zip(actual, expected).enumerated() {
+        let tolerance = offset % 4 == 3 ? 0 : 1
+        if abs(Int(pair.0) - Int(pair.1)) > tolerance { return false }
+    }
+    return true
+}
+
 @MainActor
 private func checkSourceIcons() throws {
     func pixels(_ view: some View, scheme: ColorScheme = .light) throws -> Data {
@@ -2311,7 +2323,8 @@ private func checkSourceIcons() throws {
                 expected = try pixels(Image(systemName: fallback).foregroundStyle(tint).frame(width: 14))
             }
             let actual = try pixels(AppFilterIcon(item: .source(source), selected: selected))
-            try require(actual == expected, "Wrong filter icon or fallback for \(id)")
+            try require(sourceIconMatches(source, actual: actual, expected: expected),
+                        "Wrong filter icon or fallback for \(id)")
         }
     }
 }

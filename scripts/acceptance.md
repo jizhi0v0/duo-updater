@@ -76,6 +76,52 @@ The same archive runs on the Mac and the VM. The runner checks the
 archive digest in the guest, verifies the signatures and launches the
 binary directly, without arguments, from the unpacked directory.
 
+### Repeated builds and external storage
+
+The Blood, Homebrew, DeskPort, manual guidance and remote count suites share
+Xcode compiler entries across fresh exports. Each run still creates a new
+project and DerivedData, links and signs the Release probe and executes the
+same archive on both machines. Keep the signed records outside scratch space.
+
+By default the supervisor uses the system temporary directory and the
+compiler store is `~/Library/Caches/duo-updater/acceptance-cas` (2 GB limit).
+To put the temporary exports, build products, transfer archives and compiler
+store on a trusted local SSD, create a private directory on the mounted
+volume once. For example, after checking the mount:
+
+```sh
+mkdir -m 700 /Volumes/Build/acceptance
+export DUO_ACCEPTANCE_BUILD_ROOT=/Volumes/Build/acceptance
+```
+
+With a build root configured, the Mac runs the verified executable from the
+build volume with a fresh private working directory under `/tmp`. This keeps
+fixture data on the system volume for atomic restores. The supervisor removes
+that directory after the probe exits, including on failure. Leave `TMPDIR`
+unchanged when using a base supervisor that predates build-root support.
+
+Use the same directory for concurrent runs. Each suite gets a unique temporary
+directory. Only `acceptance-cas` persists there, with a 6 GB compiler cache
+limit to accommodate several suites. An explicitly configured directory must
+exist, be absolute, owned by the current user, private and not a symlink.
+If it is unavailable the run fails. Unset the variable to use the default.
+
+Use `DUO_ACCEPTANCE_XCODE_CACHE=0` for uncached comparisons. An existing
+`XCODE_XCCONFIG_FILE`, a missing or unwritable cache that cannot be created,
+a cache symlink, or a path outside the supported character set (ASCII
+letters, digits, slash, dot, underscore and hyphen) disables the shared
+compiler configuration. Do not share DerivedData or reuse a prior receipt.
+
+On Apple Silicon with Xcode, run `(cd scripts && DUO_TEST_XCODE_CACHE=1 python3 -m unittest test_acceptance_runner.BuildStorage)`
+to check compiler replay across two fresh exports and an uncached control.
+
+With the normal Release signing team configured and pinned XcodeGen cached,
+run `(cd scripts && DUO_TEST_SIGNED_CACHE=1 python3 -m unittest test_acceptance_runner.BuildStorage.test_signed_workbench_replay_across_exports)`.
+It exports the current commit three times, builds the registered Homebrew
+probe, verifies the signatures and checks the Workbench Swift compilation
+for a cold miss, a warm hit and no replay in the uncached control.
+The private test cache is discarded. This is separate from the paired run.
+
 Exercise production code with isolated data. After each successful assertion
 print one line such as `CASE pause-hides-tool`. Fail with a nonzero exit on
 errors, unexpected targets, failed assertions or incomplete cleanup. Never

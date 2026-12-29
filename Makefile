@@ -115,6 +115,7 @@ test-scripts: check-python
 	$(PYTHON) scripts/test_check_adversarial_review.py
 	$(PYTHON) scripts/test_check_nightly_data.py
 	$(PYTHON) scripts/test_check_ci_results.py
+	$(PYTHON) scripts/test_ci_namespace_proxy.py
 	$(PYTHON) scripts/test_ci_mini_reuse.py
 	$(PYTHON) scripts/test_ci_vendor_outages.py
 

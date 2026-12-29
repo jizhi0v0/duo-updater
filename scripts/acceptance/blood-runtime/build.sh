@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build the production app sources with a separate, isolated entry point.
 set -euo pipefail
+source scripts/acceptance-xcode.sh
 out=${1:?output directory required}
 : "${DUO_TEAM_ID:?signing team required}"
 testdir=scripts/acceptance/blood-runtime
@@ -71,7 +72,7 @@ project="$stage/Acceptance.xcodeproj"
 pins="$project/project.xcworkspace/xcshareddata/swiftpm"
 mkdir -p "$pins"
 cp App/Package.resolved "$pins/Package.resolved"
-GIT_ALLOW_PROTOCOL=file xcodebuild -quiet -project "$project" -scheme Acceptance \
+GIT_ALLOW_PROTOCOL=file acceptance_xcodebuild "$stage" "$stage/dd" -quiet -project "$project" -scheme Acceptance \
     -configuration Release -derivedDataPath "$stage/dd" -scmProvider system -skipPackageUpdates \
     -disableAutomaticPackageResolution -jobs 2 DEVELOPMENT_TEAM="$DUO_TEAM_ID" \
     COMPILER_INDEX_STORE_ENABLE=NO 'OTHER_SWIFT_FLAGS=$(inherited) -j2 -num-threads 2' build

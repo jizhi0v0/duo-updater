@@ -21,6 +21,14 @@ def end_initializer_at(name, signature, start, replacement):
 
 
 replace("DuoUpdaterApp.swift", "@main\n", "")
+# Let a single preview hold the return animation early enough to re-enter
+# even when a VM delivers the first display tick late. Keep the display link,
+# production interpolation, layout and event handling intact.
+replace("AppFilterTags.swift", "private var start: CFTimeInterval = 0",
+        "var probeElapsedLimit: CFTimeInterval?\n    private var start: CFTimeInterval = 0")
+replace("AppFilterTags.swift", "CACurrentMediaTime() - start",
+        "min(CACurrentMediaTime() - start, probeElapsedLimit ?? .infinity)")
+
 # Allow this target to host the real rows on their own.
 replace("MenuContentView.swift", "private struct AppRow:", "struct AppRow:")
 replace("Settings/AutomaticUpdatesSettingsPage.swift",

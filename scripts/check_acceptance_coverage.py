@@ -18,6 +18,8 @@ MANIFESTS = {"App/Info.plist", "App/project.yml", "App/Package.resolved", "CLI/P
 VERSIONED_MANIFEST = re.compile(r"(?:CLI|DuoUpdaterCore)/Package@swift-[0-9]+(?:\.[0-9]+){0,2}\.swift")
 ROOT = "scripts/acceptance/"
 SCAN = "scripts/scan-folders/"
+XCODE_DRIVER = "scripts/acceptance-xcode.sh"
+XCODE_SUITES = {"blood-runtime", "brew-guidance", "deskport-guidance", "manual-guidance", "remote-counts"}
 POLICY = {
     ".github/workflows/acceptance-coverage.yml", ".github/workflows/real-machine.yml",
     ".github/workflows/adversarial-review.yml", "scripts/check_acceptance_coverage.py",
@@ -54,7 +56,7 @@ class Tree:
         self.repo = repo
         self.sha = self.git("rev-parse", "--verify", ref + "^{commit}").strip()
         self.blobs = {}
-        for row in self.git("ls-tree", "-rz", self.sha, "--", ROOT, SCAN).split("\0"):
+        for row in self.git("ls-tree", "-rz", self.sha, "--", ROOT, SCAN, XCODE_DRIVER).split("\0"):
             if not row:
                 continue
             meta, name = row.split("\t", 1)
@@ -266,6 +268,8 @@ def plan(base, head, changed):
     shipped = {path for path in changed if product(path)}
     touched = set()
     for name in changed:
+        if name == XCODE_DRIVER:
+            touched.update(XCODE_SUITES)
         if name.startswith(SCAN) or name in {"scripts/check_scan_folders.py", "scripts/test_check_scan_folders.py",
                                             ".github/workflows/real-machine.yml"}:
             touched.add("scan-folders")

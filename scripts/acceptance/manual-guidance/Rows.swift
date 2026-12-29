@@ -2908,8 +2908,13 @@ private func checkFilterScroll() async throws {
     let end = pair[1].frame.midX
     try require(pair[0].frame.width > 48 && strip.bounds.contains(pair[1].frame), "Missing displaced compact icon")
     strip.reduceMotion = false
-    FilterTagProbe.move(in: preview, to: nil)
+    // A slow display can skip the entire re-entry interval between samples.
+    // Hold only the return clock. The real display link must still move the
+    // button and the subsequent fold must finish on its own clock.
+    strip.probeElapsedLimit = 0.045
+    try require(FilterTagProbe.move(in: preview, to: nil), "Could not leave the preview")
     try await waitFor("Missed the returning GitHub icon") { pair[1].frame.midX < end && pair[1].frame.midX > 56 }
+    strip.probeElapsedLimit = nil
     let reentry = CGPoint(x: pair[1].frame.midX, y: 11)
     try enter(pair[1])
     try await waitFor("The previous label did not finish folding") { pair[0].frame.width == 26 }

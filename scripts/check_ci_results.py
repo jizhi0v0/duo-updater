@@ -14,7 +14,9 @@ def passed(results, nightly=False, bench=False, mini=False, reuse=False):
         if not mini or nightly or bench or reuse:
             return False
         mode = results.get("proxy", {}).get("outputs", {}).get("mode")
-        if mode not in ("remote", "fallback"):
+        if mode not in ("local", "remote", "fallback"):
+            return False
+        if mode == "local" and results.get("app", {}).get("outputs", {}).get("unsigned") != "success":
             return False
         expected["proxy"] = "success"
         expected["unsigned-fallback"] = "success" if mode == "fallback" else "skipped"

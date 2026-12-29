@@ -2251,7 +2251,36 @@ private func checkSourceFilterLayout() async throws {
 }
 
 @MainActor
+private func checkSourceIcons() throws {
+    func pixels(_ view: some View) throws -> Data {
+        let renderer = ImageRenderer(content: view.environment(\.colorScheme, .light))
+        renderer.scale = 2
+        guard let image = renderer.cgImage, image.width == 28, image.height == 28,
+              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        else { throw Failure("Missing or incorrectly sized filter icon") }
+        return data
+    }
+
+    let marks: [(UpdateSourceGroup, String, Color)] = [
+        (.sparkle, "source-sparkle", .primary), (.gitHub, "brew-github", .primary),
+        (.homebrew, "brew-homebrew", FormulaLogo.homebrew.tint),
+        (.xcodeReleases, "source-xcodereleases", .primary)
+    ]
+    for (source, name, tint) in marks {
+        try require(NSImage(named: name) != nil, "Missing filter asset \(name)")
+        let reference = Image(name).resizable().scaledToFit().frame(width: 14, height: 14)
+            .foregroundStyle(tint)
+        let expected = try pixels(reference)
+        for selected in [false, true] {
+            let actual = try pixels(AppFilterIcon(item: .source(source), selected: selected))
+            try require(actual == expected, "Wrong source mark for \(name), selected: \(selected)")
+        }
+    }
+}
+
+@MainActor
 private func checkFilterTags() async throws {
+    try checkSourceIcons()
     let domain = "com.duoupdater.acceptance.filter-tags." + UUID().uuidString
     guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No tag defaults") }
     defer { defaults.removePersistentDomain(forName: domain) }

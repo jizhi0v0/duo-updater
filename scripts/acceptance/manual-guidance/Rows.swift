@@ -1159,6 +1159,7 @@ func checkRows(_ language: Language, store: Bool) {
                     .oneSwitch("1.35.2", offer: "2.0", .migrate),
                 ], language: language, model: model)
             }
+            await check("filter-setting-\(language.rawValue)") { try await checkFilterSetting(language) }
             await check("app-filters-\(language.rawValue)") { try await checkAppFilters(language) }
             await check("filter-layout-\(language.rawValue)") { try await checkFilterLayout() }
             await check("filter-source-\(language.rawValue)") { try await checkSourceFilterLayout() }
@@ -2902,6 +2903,101 @@ private func checkFilterScroll() async throws {
     removed = nil
     hit?.performClick(nil)
     try require(removed == narrow[1], "Re-entry click removed another filter")
+}
+
+// Evaluate the controls inside body so changes to the shared preference
+// invalidate the failure details as they do in the menu popover.
+private struct FilterSettingFixture: View {
+    let model: AppListModel
+    let workbench: Bool
+
+    var body: some View {
+        VStack {
+            GeneralSettingsPage(prefs: model.prefs, model: model).scheduleCard
+            FilterControls(model: model, workbench: workbench)
+            MenuContentView(model: model).failureDetailsForTest
+        }
+    }
+}
+
+@MainActor
+private func checkFilterSetting(_ language: Language) async throws {
+    let domain = "com.duoupdater.acceptance.filter-setting." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No filter defaults") }
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let prefs = Preferences(defaults: defaults)
+    let model = AppListModel(prefs: prefs)
+    let menu = MenuContentView(model: model)
+    let bench = WorkbenchWindowView(model: model)
+    let title = language == .en ? "Show app filters" : "显示应用筛选器"
+    try require(prefs.showAppFilters && SettingsSearch.settings(matching: title, prefs: prefs).contains {
+        $0.anchor == .appFilters && $0.anchor.section == .general
+    }, "Filters must start enabled and searchable in General")
+    func row(_ name: String, _ status: UpdateStatus) -> UpdateResult {
+        let app = InstalledApp(name: name, bundleID: "example." + name.lowercased(), shortVersion: "1",
+                               buildVersion: "1", path: DuoStateDirectory.base.appendingPathComponent(name + ".app"),
+                               isMASApp: false, sparkleFeedURL: nil)
+        return UpdateResult(app: app, remote: nil, status: status)
+    }
+    let alpha = row("Alpha", .error("Offline"))
+    let beta = row("Beta", .upToDate)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 640),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.center()
+    defer { window.close() }
+    let filter = String(localized: "Filter apps")
+    let failed = String(localized: "Check failed")
+    let reveal = String(localized: "Show these apps in the list")
+    let retry = String(localized: "Retry")
+    func toggle(_ enabled: Bool) async throws {
+        var control: ButtonInfo?
+        try await waitFor("Missing filter setting") {
+            control = ButtonInfo.current(includeCheckboxes: true).buttons.first { $0.label == title }
+            return control != nil
+        }
+        try control?.press()
+        try await waitFor("Filter setting did not change") { prefs.showAppFilters == enabled }
+        try require(Preferences(defaults: defaults).showAppFilters == enabled, "Filter setting did not persist")
+    }
+    for workbench in [false, true] {
+        model.supplyFilterRows([alpha, beta], refreshing: false, answered: true)
+        model.appSearchText = "Beta"
+        model.appFilters = [.status(.failed)]
+        window.contentView = NSHostingView(rootView: FilterSettingFixture(model: model, workbench: workbench))
+        window.makeKeyAndOrderFront(nil)
+        _ = try await filterButton(reveal)
+        try await filterButton(filter).press()
+        _ = try await filterButton(String(localized: "Done"))
+        try require(menu.filterIDs.isEmpty && bench.filterIDs.isEmpty, "Selected status did not narrow search")
+        model.supplyFilterRows([beta, alpha], refreshing: true, answered: true)
+        try await toggle(false)
+        try await waitFor("Disabled picker or active filters survived") {
+            model.openAppFilterPickers.isEmpty && model.appFilters.isEmpty &&
+                FilterTagProbe.row(in: window) == nil
+        }
+        try require(model.appSearchText == "Beta" && menu.filterIDs == [beta.id] && bench.filterIDs == [beta.id],
+                    "Disabling filters during refresh did not preserve Beta-only results")
+        model.supplyFilterRows([alpha, beta], refreshing: false, answered: true)
+        try require(model.appSearchText == "Beta" && menu.filterIDs == [beta.id] && bench.filterIDs == [beta.id],
+                    "Disabling filters lost search or left a hidden restriction")
+        model.appSearchText = ""
+        try await waitFor("Disabled filter entry remained or Retry disappeared") {
+            let buttons = ButtonInfo.current().buttons
+            return buttons.contains { $0.label == retry && $0.enabled } &&
+                !buttons.contains { $0.label == filter || $0.label == reveal || $0.help == failed }
+        }
+        try await toggle(true)
+        try await filterButton(filter).press()
+        _ = try await filterButton(String(localized: "Done"))
+        try require(model.appFilters.isEmpty, "Enabling filters restored an old selection")
+        try await filterButton(AppFacet.Status.current.title).press()
+        try await waitFor("Reopened picker selected the wrong rows") {
+            menu.filterIDs == [beta.id] && bench.filterIDs == [beta.id]
+        }
+        try await filterButton(String(localized: "Done")).press()
+        try await waitFor("Reopened picker did not dismiss") { model.openAppFilterPickers.isEmpty }
+    }
 }
 
 @MainActor

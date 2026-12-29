@@ -1,5 +1,7 @@
 {
   "paths": [
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-trycua-driver.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-workbuddy-workbuddy-ai.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/UpdateChecker.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/VendorProbeSource.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/VendorProbeRecipe.swift",
@@ -50,6 +52,10 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/now-typeless-desktop.swift"
   ],
   "presubmit": [
+    "cua-stable-tags",
+    "workbuddy-intl-zips",
+    "workbuddy-intl-reject-decoys",
+    "sogou-manual-inventory",
     "compositor-changelog-recipe",
     "compositor-changelog-rejects-prerelease",
     "compositor-sparkle-monitors",

@@ -13,8 +13,8 @@ struct WorkBuddyProbeRecipeTests {
 
     /// The two sites and the version each served when the recipes were written.
     /// `body` is the endpoint's response captured verbatim: the China site's on
-    /// 2026-08-27, the international site's on 2026-11-17 (after its digest moved
-    /// from the DMG to the ZIP).
+    /// 2026-08-27, the international site’s on 2026-12-29 (after the download host moved
+    /// to download.workbuddystatic-intl.com).
     private struct Site {
         let bundleID: String
         let host: String
@@ -32,11 +32,11 @@ struct WorkBuddyProbeRecipeTests {
         Site(
             bundleID: "com.workbuddy.workbuddy-ai",
             host: "www.workbuddy.ai",
-            installedShortVersion: "5.11.4",
+            installedShortVersion: "5.13.4",
             installKind: .zip,
             bodies: [
-                "arm64": #"{"version":"5.11.4.44121853","url":"https://download.codebuddy.ai/workbuddy/saas/darwin-arm64/WorkBuddy-darwin-arm64-5.11.4.44121853-0026dff0.zip","productVersion":"5.11.4.44121853","sha256hash":"fe5d9be52791bb10df320ff7f66a24923a279f588dfe55284911f30a64eaeef8","timestamp":1794845053,"hash":"","name":"","supportsFastUpdate":false}"#,
-                "x64": #"{"version":"5.11.4.44121853","url":"https://download.codebuddy.ai/workbuddy/saas/darwin-x64/WorkBuddy-darwin-x64-5.11.4.44121853-0026dff0.zip","productVersion":"5.11.4.44121853","sha256hash":"f17292ee0a9702670d739679b76d3a84a012dbd232f45c6479bf37cc00cf402c","timestamp":1794845053,"hash":"","name":"","supportsFastUpdate":false}"#,
+                "arm64": #"{"version":"5.13.4.47406245","url":"https://download.workbuddystatic-intl.com/workbuddy/saas/darwin-arm64/WorkBuddy-darwin-arm64-5.13.4.47406245-82cc282b.zip","productVersion":"5.13.4.47406245","sha256hash":"6eac503f377bb25eb145b6a6ce878e2181a6b0b4138a15684c3c09d0eb223b99","timestamp":1798129445,"hash":"","name":"","supportsFastUpdate":false}"#,
+                "x64": #"{"version":"5.13.4.47406245","url":"https://download.workbuddystatic-intl.com/workbuddy/saas/darwin-x64/WorkBuddy-darwin-x64-5.13.4.47406245-82cc282b.zip","productVersion":"5.13.4.47406245","sha256hash":"ad6be9f42b79bcf0356175d9e936ebc584f76db2660f48c39941c29302dbe41d","timestamp":1798129445,"hash":"","name":"","supportsFastUpdate":false}"#,
             ]),
         Site(
             bundleID: "com.tencent.workbuddy.mac",

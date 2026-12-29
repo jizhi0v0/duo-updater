@@ -118,29 +118,11 @@ nightly keeps following nightly",安装脚本的错误信息也写着
   hold 住这条线**，其间别的产品线照常发版，最新 nightly 在全仓列表里的位置没有上界——
   12 行页和加深后的 48 行页先后都被它沉过（见「历史与实测」2026-10-03 与 2026-10-09）。
   所以 nightly 不再有页深下限，也不在 `measuredMinimumDepth` 里。
-- `listPageSize`（只剩 stable 用）：50。下限登记在
-  `GitHubListPageSizeTests.measuredMinimumDepth`：stable 27，Python 独立复算
-  （不是从 Swift 规则里重读）。⚠️ **决定下限的不是两条命中之间的间距，而是最新一条命中
-  上面压着的那一段**：这个 monorepo 不断长出新产品线，一条新线两天里就能在列表顶上堆十几条
-  release，把规则挤出页面（#947，见「历史与实测」2026-10-03）。相邻命中的最大间距
-  反而小得多（stable 17–18）。50 大约再留出一次同等规模的突发。stable 线若像 nightly
-  那样长时间停发，同样会沉出页面；那时改法相同（给它也设 `tagRefPrefix`）。
-  **代价是实打实的**：gzip 线上字节 per_page=25 → 75.9 KB、40 → 140.0 KB、50 → 181.4 KB
-  （2026-10-03，和请求账本同一单位）。这是本 registry 里最贵的一条 GitHub 规则。
-  突发若比一页还长，最新那条命中仍会被挤出页面 —— 那条路径的出口是
-  `recordMiss` + 行变 `.unknown`，不是自信地报"已最新"。
-- `probesNewestFirst: false`：全仓 683 条 release 里 stable 驱动 tag 占 88 条（12.9%），
-  nightly job 几乎每天早上发一版，所以第 0 行基本不会是这条规则要的那条。探一页一行
-  （4.7 KB）几乎每轮都会落空再去付整页的钱。
-- ⚠️ **`.newest` 是"第一个命中就赢"，而这个仓库的列表顺序不严格等于 semver 顺序。**
-  把全部 683 条重放一遍：88 条 stable 驱动 tag 里有**两处**逆序，而且都发生在同一天的
-  进位上 —— `v0.9.1`（2026-07-20 12:11Z）排在更新的 `v0.10.0`（20:48Z）**前面**，
-  `v0.2.9` 排在 `v0.2.18` 前面。列表顺序不是 `created_at`、不是 `published_at`、也不是
-  `id` 降序（三者都与它不符），这大概就是厂商自己的安装脚本宁可把命中项按数字排序、
-  也不取第一条的原因。`settle()` 里没有这个排序。
-  后果有界：那两个窗口里（到下一条 stable release 为止，分别约两天和约六天）这条规则会给出**偏低**的版本，
-  即"暂时过时的提示"，不会是"错误的提示"。没有绕过去，是因为 `GitHubCandidateScope`
-  里没有一个既不依赖顺序、又适用于"全部 release 都被标成 prerelease"的选项。
+- stable 也按 tag 查找（2026-12-29）。对当天前 200 条 release 按 12 月 28 日告警时刻
+  过滤发布时间，第一条稳定版 `cua-driver-rs-v0.87.0` 前还有 62 条，旧的 50 行窗口会漏掉它。
+  `git/matching-refs/tags/cua-driver-rs-v` 返回 340 条 ref。按完整稳定版语法过滤、
+  数字排序，再按 tag 取 release，避免列表逆序或其他产品集中发版影响结果。
+  只选 macOS universal 应用归档，排除仅有可执行文件的 `-binary` 包。
 
 ## 增量更新（delta / binary patch）
 
@@ -225,10 +207,7 @@ nightly keeps following nightly",安装脚本的错误信息也写着
 - **我们不跟厂商做降级。** `channel set stable` 之后如果盘上是更高版本的 nightly，
   厂商的 `check-update` 会提示"装最新 stable"（实质是降级），而 duo 走 `isNewer`，
   `0.28.2 < 0.28.3` → 显示"已最新"，不提示。方向是安全的，但和厂商的答案会不一致。
-- **列表顺序偶发逆序**（见「更新检测」）。历史上两次，各约两天，表现为暂时给出偏低的版本。
 - **文档与包对 macOS 下限说法不一致**：文档 14.0，`Info.plist` 13.0。两边都没实测。
-- **这条规则在流量上是本 registry 里最贵的 GitHub 规则**（per_page=50，约 181 KB/轮）。
-  monorepo + 每日 nightly 是根因，换不掉；能换的只有页大小，而页大小的下限是测出来的。
 
 ## 如何复验
 
@@ -237,7 +216,8 @@ nightly keeps following nightly",安装脚本的错误信息也写着
 gh api 'repos/trycua/cua/releases?per_page=100' -q '.[] | "\(.tag_name)\t\(.prerelease)"'
 # /releases/latest 会答成别的产品
 gh api repos/trycua/cua/releases/latest -q .tag_name
-# nightly 规则读的那份 tag 列表（字典序返回，规则自己按数字排序）
+# 两条规则分别读取的 tag 列表（字典序返回，规则自己按数字排序）
+gh api repos/trycua/cua/git/matching-refs/tags/cua-driver-rs-v -q '.[].ref'
 gh api repos/trycua/cua/git/matching-refs/tags/nightly-cua-driver-rs-v -q '.[].ref'
 # nightly 停发时先看厂商是不是 hold 住了（plan 成功、build/publish skipped）
 gh api 'repos/trycua/cua/actions/workflows/nightly-cua-driver.yml/runs?per_page=5' \

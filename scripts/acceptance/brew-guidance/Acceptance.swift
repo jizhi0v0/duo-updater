@@ -68,6 +68,40 @@ private struct BatchProbe {
         return complete && marker && buttons == (help.map { [$0] } ?? [])
     }
 
+    static func checkSearchPrompts() throws {
+        typealias Tab = WorkbenchWindowView.SidebarTab
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 48),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: Tab.apps.searchField(text: .constant("")))
+        window.contentView = host
+        window.orderFrontRegardless()
+        func searchField(in view: NSView) -> NSSearchField? {
+            if let field = view as? NSSearchField { return field }
+            for child in view.subviews {
+                if let field = searchField(in: child) { return field }
+            }
+            return nil
+        }
+        func expect(_ tab: Tab, _ prompt: String) throws {
+            host.rootView = tab.searchField(text: .constant(""))
+            let deadline = Date().addingTimeInterval(3)
+            repeat {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                window.displayIfNeeded()
+                if searchField(in: host)?.placeholderString == prompt { return }
+            } while Date() < deadline
+            throw BatchFailure("Wrong Workbench search prompt for \(tab)")
+        }
+        try expect(.apps, "Search apps")
+        try expect(.cli, "Search tools")
+        try expect(.remote, "Search remote packages")
+        try expect(.cli, "Search tools")
+        try expect(.rollback, "Search apps")
+        try expect(.apps, "Search apps")
+    }
+
     static func test(_ help: String) throws {
         let domain = "com.duoupdater.acceptance.brew-guidance." + UUID().uuidString
         guard let defaults = UserDefaults(suiteName: domain) else { throw BatchFailure("No private suite") }
@@ -155,6 +189,7 @@ private struct BatchProbe {
             if CommandLine.arguments.count == 1 {
                 for language in expected.keys.sorted() {
                     guard try launch(language) else { exit(1) }
+                    if language == "en" { print("CASE workbench-search-prompts") }
                     print("CASE batch-help-" + language.lowercased())
                 }
                 return
@@ -170,6 +205,7 @@ private struct BatchProbe {
             app.setActivationPolicy(.accessory)
             app.finishLaunching()
             try test(help)
+            if language == "en" { try checkSearchPrompts() }
         } catch {
             let message = (error as? BatchFailure)?.message ?? "Fixture I/O failed"
             FileHandle.standardError.write(Data(("FAIL " + message + "\n").utf8))

@@ -836,6 +836,15 @@ struct WorkbenchWindowView: View {
     /// then one per `CLIToolKind` — and a later tool adds a group rather than a tab.
     enum SidebarTab: Hashable {
         case apps, cli, remote, rollback
+
+        func searchField(text: Binding<String>) -> AppSearchField {
+            let prompt = switch self {
+            case .apps, .rollback: String(localized: "Search apps")
+            case .cli: String(localized: "Search tools")
+            case .remote: String(localized: "Search remote packages")
+            }
+            return AppSearchField(text: text, prompt: prompt)
+        }
     }
 
     /// Rows the Homebrew group shows after the search.
@@ -873,8 +882,7 @@ struct WorkbenchWindowView: View {
         let replacesHeader = tab == .apps && model.filtersReplaceSourceHeader
         @Bindable var remote = model.remoteLinux
         HStack(spacing: 8) {
-            AppSearchField(text: tab == .remote ? $remote.searchText : (tab == .apps ? $model.appSearchText : $searchText),
-                           prompt: tab == .remote ? String(localized: "Search remote packages") : String(localized: "Search apps"))
+            tab.searchField(text: tab == .remote ? $remote.searchText : (tab == .apps ? $model.appSearchText : $searchText))
             if tab == .apps {
                 // A separate shortcut row would disappear with the source
                 // title, shifting the apps by another row on the first click.

@@ -221,8 +221,7 @@ rerun `acceptance-coverage` after the scope review. For scan folders follow
 the linked instructions. Include the complete generated record once in the
 dated real-machine results in the PR description. Replace any earlier
 `duo-acceptance` record. Editing the description reruns
-the check. Keep the local transcript private. Never mix attempts or reuse
-results after a push. Changing the title, goal or target invalidates the
+the check. Keep the local transcript private. Never mix attempts or paste an old record after a push. Changing the title, goal or target invalidates the
 review. A completed stage can be reused on its own revision.
 A failed stage may be retried. For an abandoned pending or already successful
 stage use a new commit to start over.
@@ -257,8 +256,36 @@ the reason from a matching patch ID alone.
 This supervised decision does not launch Codex or consume an automatic
 round. The rationale stays local. A distinct Revalidated status binds
 the decision to the current PR and plan. Run all required CI, adversarial
-review and machine checks for that revision. Only the scope assessment
-can be carried forward.
+review and machine checks for that revision. When a fresh follow-up is
+needed, its packet highlights changes since approval in the PR’s product
+files alongside the complete comparison. Check interactions in shared code,
+such as search and filter controls in the same header.
+
+### Equivalent machine inputs
+
+After scope revalidation, before reserving either machine, keep the original
+dated result and receipt in the PR body and try the following for a CI-only
+base change. Confirm the build environment and test requirements still apply.
+
+```sh
+python3 "$runner" run --pr "$PR" --reuse --record "$work/carried"
+```
+
+This creates a new owner attestation for the current comparison. Replace
+the old receipt with the generated one and describe the original execution
+date, head and reason for reuse. The new receipt binds the original head
+and attempt alongside the unchanged archive digests and both observation
+lists. No new execution took place.
+
+The supervisor verifies the original independent review and latest successful
+machine attempt for this PR. It compares all tracked build inputs, including
+modes, across heads. Probe exports exclude the main CI workflow and top-level
+CI Python tools and tests matching the pathspecs in `BUILD_PATHS`. These
+files cannot supply probe inputs. Any other tree change requires a fresh
+run. A policy change, suite split, scan-folder plan, previous run attempt
+on the destination, or missing original evidence also requires the normal
+procedure. A carried result cannot itself supply observations for another
+transfer. If publication is uncertain, reconcile the attempt before retrying.
 
 ## Enforcement and limits
 

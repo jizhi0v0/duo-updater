@@ -74,7 +74,14 @@ private struct BatchProbe {
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let host = NSHostingView(rootView: Tab.apps.searchField(text: .constant("")))
+        @MainActor final class Query {
+            var text = ""
+            var binding: Binding<String> {
+                Binding(get: { self.text }, set: { self.text = $0 })
+            }
+        }
+        let initial = Query()
+        let host = NSHostingView(rootView: Tab.apps.searchField(text: initial.binding))
         window.contentView = host
         window.orderFrontRegardless()
         func searchField(in view: NSView) -> NSSearchField? {
@@ -85,14 +92,26 @@ private struct BatchProbe {
             return nil
         }
         func expect(_ tab: Tab, _ prompt: String) throws {
-            host.rootView = tab.searchField(text: .constant(""))
+            // A fresh binding exposes a coordinator still editing the previous tab.
+            let query = Query()
+            query.text = "loaded-\(tab)"
+            host.rootView = tab.searchField(text: query.binding)
             let deadline = Date().addingTimeInterval(3)
             repeat {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.05))
                 window.displayIfNeeded()
-                if searchField(in: host)?.placeholderString == prompt { return }
+                if let field = searchField(in: host), field.placeholderString == prompt,
+                   field.stringValue == "loaded-\(tab)" {
+                    field.stringValue = "edited-\(tab)"
+                    field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification,
+                                                                     object: field))
+                    guard query.text == "edited-\(tab)" else {
+                        throw BatchFailure("Disconnected Workbench search binding for \(tab)")
+                    }
+                    return
+                }
             } while Date() < deadline
-            throw BatchFailure("Wrong Workbench search prompt for \(tab)")
+            throw BatchFailure("Wrong Workbench search text or prompt for \(tab)")
         }
         try expect(.apps, "Search apps")
         try expect(.cli, "Search tools")

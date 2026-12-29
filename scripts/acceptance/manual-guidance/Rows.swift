@@ -1841,7 +1841,10 @@ private func checkFilterLayout() async throws {
     let unfiltered = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
     model.appFilters = [.status(.managed)]
     let (window, panel) = filterMenu(model)
-    defer { window.close() }
+    defer {
+        FilterScrollProbe.reveal = nil
+        window.close()
+    }
     let short = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
     try await waitFor("Menu did not fit the first two rows") { window.frame.height == short }
     let top = window.frame.maxY
@@ -1984,6 +1987,9 @@ private func checkFilterLayout() async throws {
     try await waitFor("Failure status did not reveal the refreshed row") {
         model.appFilters == [.status(.failed)] && appButtons() == ["Fixture2"]
     }
+    try await waitFor("Failure details did not dismiss") {
+        !ButtonInfo.current().buttons.contains { $0.label == String(localized: "Show these apps in the list") }
+    }
     let oneFailure = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
     try await waitFor("Menu did not fit the failed row") { fits(oneFailure) }
     model.supplyFilterRows(rows, refreshing: true)
@@ -2016,7 +2022,7 @@ private func checkFilteredScroll(_ model: AppListModel, rows: [UpdateResult], pa
     try await waitFor("Picker did not open on the short list") { model.openAppFilterPickers.count == 1 }
     _ = try await filterButton(String(localized: "Done"))
     // Keep a second page mounted while the visible one scrolls away from
-    // the first failed app. Only this page may consume the banner request.
+    // the first failed app. Only this page may consume the scroll request.
     model.appFilters = [.status(.failed)]
     func longList() -> NSScrollView? {
         scrolls(panel).first { $0.frame.height > 300 && ($0.documentView?.frame.height ?? 0) > 500 }
@@ -2027,14 +2033,17 @@ private func checkFilteredScroll(_ model: AppListModel, rows: [UpdateResult], pa
     list.reflectScrolledClipView(list.contentView)
     try await waitFor("Failed checks did not scroll") { list.documentVisibleRect.minY > 160 }
     FilterScrollProbe.requests = []
-    try await filterButton(failureTitle(model)).press()
-    try await filterButton(String(localized: "Show these apps in the list")).press()
-    try await waitFor("Banner did not scroll back to the first failed app") {
+    // The status popover and its button were exercised above. Invoke
+    // the same action here without replacing the open filter popover:
+    // dismissing that picker would unmount the page under test.
+    guard let reveal = FilterScrollProbe.reveal else { throw Failure("Missing menu action") }
+    reveal()
+    try await waitFor("Details did not scroll back to the first failed app") {
         list.documentVisibleRect.minY < 0.5 && longList() === list &&
             ButtonInfo.current().buttons.contains { $0.label == "Fixture2" }
     }
     try require(model.openAppFilterPickers.count == 1 && FilterScrollProbe.requests == [rows[2].id],
-                "A hidden results page consumed the banner's scroll request")
+                "A hidden results page consumed the scroll request")
     try await filterButton(String(localized: "Done")).press()
     try await waitFor("Picker stayed open after scrolling") { model.openAppFilterPickers.isEmpty }
 }

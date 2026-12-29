@@ -384,13 +384,17 @@ source = (sources / menu).read_text()
 # scroll views, without launching a scan or requesting permissions.
 start = source.index("            NSApp.activate(ignoringOtherApps: true)")
 end = source.index("            model.offerFullDiskAccessIfNeeded()", start)
-replace(menu, source[start:end] + "            model.offerFullDiskAccessIfNeeded()", "")
+replace(menu, source[start:end] + "            model.offerFullDiskAccessIfNeeded()",
+        "            FilterScrollProbe.reveal = showFailedRows")
 replace(menu, "            guard let id = target else { return }", """
             guard let id = target else { return }
             FilterScrollProbe.requests.append(id)""")
 with (sources / "MenuContentView.swift").open("a") as stream:
     stream.write("""
-@MainActor enum FilterScrollProbe { static var requests: [String] = [] }
+@MainActor enum FilterScrollProbe {
+    static var requests: [String] = []
+    static var reveal: (() -> Void)?
+}
 
 extension MenuContentView {
     var filterControls: some View { searchControls }

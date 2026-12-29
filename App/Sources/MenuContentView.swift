@@ -748,6 +748,9 @@ struct MenuContentView: View {
             }
             .controlSize(.small)
         }
+        .font(.body)
+        .foregroundStyle(.primary)
+        .lineLimit(nil)
         .padding(12)
         .frame(width: 296)
     }
@@ -1059,7 +1062,7 @@ struct MenuContentView: View {
         let failed = model.failedCheckCount
         // "up to date" is a claim about every app, and it is only true when every
         // app actually answered. With rows still in `.error` the honest line names
-        // them instead — the status control carries the reason and retry.
+        // them instead when the rate-limit banner explains the pause.
         if updates > 0 {
             return String(localized: "\(updates) updates available")
         }

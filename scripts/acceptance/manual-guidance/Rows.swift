@@ -2252,8 +2252,8 @@ private func checkSourceFilterLayout() async throws {
 
 @MainActor
 private func checkSourceIcons() throws {
-    func pixels(_ view: some View) throws -> Data {
-        let renderer = ImageRenderer(content: view.environment(\.colorScheme, .light))
+    func pixels(_ view: some View, scheme: ColorScheme = .light) throws -> Data {
+        let renderer = ImageRenderer(content: view.environment(\.colorScheme, scheme))
         renderer.scale = 2
         guard let image = renderer.cgImage, image.width == 28,
               let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
@@ -2264,22 +2264,23 @@ private func checkSourceIcons() throws {
     let marks: [(UpdateSourceGroup, String, Color)] = [
         (.sparkle, "source-sparkle", .primary), (.gitHub, "brew-github", .primary),
         (.homebrew, "brew-homebrew", FormulaLogo.homebrew.tint),
-        (.xcodeReleases, "source-xcodereleases", .primary)
+        (.setapp, "source-setapp", .primary), (.xcodeReleases, "source-xcode", .primary)
     ]
     for (source, name, tint) in marks {
         try require(NSImage(named: name) != nil, "Missing filter asset \(name)")
         let reference = Image(name).resizable().scaledToFit().frame(width: 14, height: 14)
             .foregroundStyle(tint)
-        let expected = try pixels(reference)
-        for selected in [false, true] {
-            let actual = try pixels(AppFilterIcon(item: .source(source), selected: selected))
-            try require(actual == expected, "Wrong source mark for \(name), selected: \(selected)")
+        for scheme in [ColorScheme.light, .dark] {
+            let expected = try pixels(reference, scheme: scheme)
+            for selected in [false, true] {
+                let actual = try pixels(AppFilterIcon(item: .source(source), selected: selected), scheme: scheme)
+                try require(actual == expected, "Wrong source mark for \(name), \(scheme), selected: \(selected)")
+            }
         }
     }
 
     let apps: [(UpdateSourceGroup, String, String)] = [
         (.appStore, "com.apple.AppStore", "app.badge"),
-        (.setapp, "com.setapp.DesktopClient", "square.stack.3d.up"),
         (.testFlight, "com.apple.TestFlight", "paperplane"),
         (.toolbox, "com.jetbrains.toolbox", "shippingbox")
     ]

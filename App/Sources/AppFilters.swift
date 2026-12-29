@@ -280,13 +280,9 @@ struct AppFilterIcon: View {
     let item: AppFacet
     let selected: Bool
 
-    private static let setapp = installedIcon(SetappAutomation.clientBundleIdentifier)
-    private static let toolbox = installedIcon("com.jetbrains.toolbox")
-
-    private static func installedIcon(_ bundleID: String) -> NSImage? {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
-            .map { AppIconCache.icon(for: $0.path) }
-    }
+    private static let toolbox = NSWorkspace.shared
+        .urlForApplication(withBundleIdentifier: "com.jetbrains.toolbox")
+        .map { AppIconCache.icon(for: $0.path) }
 
     private func symbol(_ name: String) -> some View {
         Image(systemName: name).foregroundStyle(tint)
@@ -315,12 +311,14 @@ struct AppFilterIcon: View {
         case .homebrew:
             logo(Image(FormulaLogo.homebrew.asset)).foregroundStyle(FormulaLogo.homebrew.tint)
         case .appStore: logo(Image(nsImage: AppIconCache.appStore).renderingMode(.original))
-        case .setapp: appIcon(Self.setapp, fallback: "square.stack.3d.up")
+        case .setapp:
+            // https://setapp.com/favicon-96x96.png
+            logo(Image("source-setapp"))
         case .testFlight: appIcon(AppIconCache.testFlight, fallback: "paperplane")
         case .toolbox: appIcon(Self.toolbox, fallback: "shippingbox")
         case .xcodeReleases:
-            // https://xcodereleases.com/favicon-32x32.png
-            logo(Image("source-xcodereleases"))
+            // Light and dark application icons from https://developer.apple.com/xcode/
+            logo(Image("source-xcode"))
         case .other: symbol("square.stack")
         }
     }

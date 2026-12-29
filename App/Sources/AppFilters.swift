@@ -280,26 +280,48 @@ struct AppFilterIcon: View {
     let item: AppFacet
     let selected: Bool
 
-    private var symbol: String {
-        switch item {
-        case .status(.failed): "exclamationmark.triangle"
-        case .status(.available): "arrow.down.circle"
-        case .status(.current): "checkmark.circle"
-        case .status(.skipped): "nosign"
-        case .status(.managed): "arrow.up.right.square"
-        case .status(.unknown): "ellipsis.circle"
-        case .source(.sparkle): "sparkles"
-        case .source(.gitHub): "point.3.connected.trianglepath.dotted"
-        case .source(.appFeed): "dot.radiowaves.up.forward"
-        case .source(.vendor): "globe"
-        case .source(.homebrew): "mug"
-        case .source(.appStore): "app.badge"
-        case .source(.setapp): "square.stack.3d.up"
-        case .source(.testFlight): "paperplane"
-        case .source(.toolbox): "shippingbox"
-        case .source(.xcodeReleases): "hammer"
-        case .source(.other): "square.stack"
-        case .runtime: "questionmark.square"
+    private static let setapp = installedIcon(SetappAutomation.clientBundleIdentifier)
+    private static let toolbox = installedIcon("com.jetbrains.toolbox")
+
+    private static func installedIcon(_ bundleID: String) -> NSImage? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+            .map { AppIconCache.icon(for: $0.path) }
+    }
+
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: name).foregroundStyle(tint)
+    }
+
+    private func logo(_ image: Image) -> some View {
+        image.resizable().scaledToFit().frame(width: 14, height: 14)
+    }
+
+    @ViewBuilder private func appIcon(_ icon: NSImage?, fallback: String) -> some View {
+        if let icon {
+            logo(Image(nsImage: icon).renderingMode(.original))
+        } else {
+            symbol(fallback)
+        }
+    }
+
+    @ViewBuilder private func sourceIcon(_ source: UpdateSourceGroup) -> some View {
+        switch source {
+        case .sparkle:
+            // https://sparkle-project.org/icon-40x40@2x.png
+            logo(Image("source-sparkle"))
+        case .gitHub: logo(Image("brew-github")).foregroundStyle(.primary)
+        case .appFeed: symbol("dot.radiowaves.up.forward")
+        case .vendor: symbol("globe")
+        case .homebrew:
+            logo(Image(FormulaLogo.homebrew.asset)).foregroundStyle(FormulaLogo.homebrew.tint)
+        case .appStore: logo(Image(nsImage: AppIconCache.appStore).renderingMode(.original))
+        case .setapp: appIcon(Self.setapp, fallback: "square.stack.3d.up")
+        case .testFlight: appIcon(AppIconCache.testFlight, fallback: "paperplane")
+        case .toolbox: appIcon(Self.toolbox, fallback: "shippingbox")
+        case .xcodeReleases:
+            // https://xcodereleases.com/favicon-32x32.png
+            logo(Image("source-xcodereleases"))
+        case .other: symbol("square.stack")
         }
     }
 
@@ -315,10 +337,16 @@ struct AppFilterIcon: View {
 
     var body: some View {
         Group {
-            if case .runtime(let runtime?) = item {
-                RuntimeTag(runtime: runtime, interactive: false)
-            } else {
-                Image(systemName: symbol).foregroundStyle(tint)
+            switch item {
+            case .status(.failed): symbol("exclamationmark.triangle")
+            case .status(.available): symbol("arrow.down.circle")
+            case .status(.current): symbol("checkmark.circle")
+            case .status(.skipped): symbol("nosign")
+            case .status(.managed): symbol("arrow.up.right.square")
+            case .status(.unknown): symbol("ellipsis.circle")
+            case .source(let source): sourceIcon(source)
+            case .runtime(let runtime?): RuntimeTag(runtime: runtime, interactive: false)
+            case .runtime(nil): symbol("questionmark.square")
             }
         }
         .frame(width: 14).accessibilityHidden(true)

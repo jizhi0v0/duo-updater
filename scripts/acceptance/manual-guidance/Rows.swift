@@ -2625,6 +2625,25 @@ private func checkFilterTags() async throws {
     try await waitFor("Pressing an icon removed the wrong tag") {
         model.appFilters == Set(crowded).subtracting([.runtime(.chromium)])
     }
+
+    let brewFilters: [AppFacet] = [.status(.available), .status(.current), .status(.skipped),
+                                   .source(.homebrew), .source(.testFlight)]
+    model.appFilters = Set(brewFilters)
+    for window in [menu, bench] {
+        window.makeKeyAndOrderFront(nil)
+        try await waitFor("Missing Homebrew filters") {
+            FilterTagProbe.row(in: window)?.subviews.compactMap { ($0 as? NSButton)?.title } == brewFilters.map(\.title)
+        }
+        let brew = try await hover(.source(.homebrew), in: window)
+        model.supplyFilterRows(rows, refreshing: false, answered: true)
+        guard let row = FilterTagProbe.row(in: window), let parent = row.superview else { throw Failure("Lost the filter row after refresh") }
+        let frames = row.subviews.map(\.frame).sorted { $0.minX < $1.minX }
+        let point = parent.convert(brew.point, from: nil)
+        try require(frames.first?.minX == 0 && zip(frames, frames.dropFirst()).allSatisfy { $1.minX - $0.maxX == 4 }
+                    && (row.hitTest(point) as? NSButton)?.title == AppFacet.source(.homebrew).title,
+                    "Homebrew shifted the first tag or lost the pointer after refresh")
+        FilterTagProbe.move(in: window, to: nil)
+    }
 }
 
 // Exercise the mounted AppKit controls without moving the user's mouse.
@@ -2913,7 +2932,7 @@ private func checkFilterScroll() async throws {
     for _ in 0..<32 {
         try await Task.sleep(for: .milliseconds(10))
         strip.setItems(four)
-        try require(zip(chips, chips.dropFirst()).allSatisfy { $1.frame.minX - $0.frame.maxX == 4 },
+        try require(chips[0].frame.minX == 0 && zip(chips, chips.dropFirst()).allSatisfy { $1.frame.minX - $0.frame.maxX == 4 },
                     "Filter spacing changed during expansion")
         try require(strip.hitTest(target) === skipped, "Expansion moved Skipped past the pointer")
     }
@@ -2922,6 +2941,21 @@ private func checkFilterScroll() async throws {
     (strip.hitTest(target) as? NSButton)?.performClick(nil)
     try require(removed == four[2], "Click removed the wrong filter after expansion")
     strip.reduceMotion = true
+
+    // With a long leading status, Homebrew must not push the entire
+    // five-tag strip to the right when the preceding name folds.
+    let five: [AppFacet] = [.status(.available), .status(.current), .status(.skipped),
+                            .source(.homebrew), .source(.testFlight)]
+    preview.setContentSize(CGSize(width: 272, height: 22))
+    strip.setItems(five)
+    strip.layoutSubtreeIfNeeded()
+    let bar = strip.subviews.compactMap { $0 as? NSButton }.sorted { $0.frame.minX < $1.frame.minX }
+    try require(bar.map(\.title) == five.map(\.title) && bar[3].frame.width == 26, "Missing compact Homebrew")
+    let brewPoint = strip.convert(CGPoint(x: bar[3].frame.midX, y: 11), to: strip.superview)
+    try enter(bar[3])
+    try require(bar[0].frame.minX == 0 && strip.hitTest(brewPoint) === bar[3] && bar[3].frame.width > 48 &&
+                zip(bar, bar.dropFirst()).allSatisfy { $1.frame.minX - $0.frame.maxX == 4 },
+                "Homebrew hover displaced the strip or lost its hit target")
 
     // A tooltip-only neighbor needs no extra room. Leave the complete
     // preceding title visible even when entry is near the edge.
@@ -2962,7 +2996,11 @@ private func checkFilterScroll() async throws {
     strip.probeElapsedLimit = nil
     let reentry = CGPoint(x: pair[1].frame.midX, y: 11)
     try enter(pair[1])
-    try await waitFor("The previous label did not finish folding") { pair[0].frame.width == 26 }
+    try await Task.sleep(for: .milliseconds(250))
+    try await waitFor("The previous label did not make room at the leading edge") {
+        pair[0].frame.minX == 0 && pair[0].frame.maxX + 4 == pair[1].frame.minX &&
+            pair[0].frame.width < end - 17
+    }
     let hit = strip.hitTest(strip.convert(reentry, to: strip.superview)) as? NSButton
     try require(hit === pair[1] && pair[1].frame.midX == reentry.x && pair[1].frame.width == 26 &&
                 pair[1].toolTip == narrow[1].title, "Returning compact tag lost its anchor or tooltip")

@@ -131,20 +131,23 @@ final class AppFilterTagRow: NSView {
         let earliest = max(0, point + inset - width)
         let latest = min(bounds.width - width, point - inset)
 
-        // Retain complete preceding names while they fit. Slide the whole
-        // row only as far as needed to keep the pointer on the same tag.
+        // Keep complete names while they fit. If folding a preceding name
+        // would put another button under the pointer, shorten that name
+        // instead of moving the whole strip away from its leading edge.
         var prefix = CGFloat(index * 30)
         var room = bounds.width - compactWidth - extra
         var widths = Array(repeating: CGFloat(26), count: buttons.count)
         for i in 0..<index {
             let name = buttons[i].extra
-            guard name <= room, prefix + name <= latest else { break }
-            widths[i] += name
-            prefix += name
-            room -= name
+            let kept = name <= room && prefix + name <= latest
+                ? name : min(name, max(0, earliest - prefix))
+            widths[i] += kept
+            prefix += kept
+            room -= kept
+            if kept < name { break }
         }
         widths[index] = width
-        let start = min(latest, max(earliest, prefix))
+        let start = min(latest, prefix)
         let opensLeft = button.iconCenter > start + width / 2
         var x = start - prefix
         return widths.enumerated().map { i, width in
@@ -371,7 +374,7 @@ private final class TagButton: NSButton {
         guard redraw else { return }
         if icon.frame != mark { icon.frame = mark }
         self.hovered = hovered
-        let hint = rect.width == 26 ? title : nil
+        let hint = rect.width < 26 + extra ? title : nil
         if toolTip != hint { toolTip = hint }
         needsDisplay = true
     }
@@ -393,6 +396,15 @@ private final class TagButton: NSButton {
         let x = reverse ? icon.frame.minX - 4 - name.size().width - excess : icon.frame.maxX + 4 + excess
         let context = NSGraphicsContext.current?.cgContext
         context?.saveGState()
+        if !hovered && !reverse && space < required {
+            // A constrained neighbor is still a button with its own title.
+            // Draw only text that fits and expose the complete name on hover.
+            let rect = CGRect(x: x, y: (bounds.height - name.size().height) / 2,
+                              width: max(0, space - 4), height: name.size().height)
+            name.draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            context?.restoreGState()
+            return
+        }
         context?.setAlpha(min(1, space / required))
         context?.clip(to: CGRect(x: reverse ? 6 : icon.frame.maxX + 4, y: 0, width: space - 4, height: 22))
         name.draw(at: CGPoint(x: x, y: (bounds.height - name.size().height) / 2))

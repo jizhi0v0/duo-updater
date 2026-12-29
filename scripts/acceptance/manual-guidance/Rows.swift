@@ -1811,6 +1811,106 @@ private func filterSidebar(_ model: AppListModel, menu: NSWindow) -> (NSWindow, 
 }
 
 @MainActor
+private func filterBitmap(_ content: some View) throws -> NSBitmapImageRep {
+    let renderer = ImageRenderer(content: content.environment(\.colorScheme, .light))
+    renderer.scale = 2
+    guard let image = renderer.cgImage else { throw Failure("No filter image") }
+    return NSBitmapImageRep(cgImage: image)
+}
+
+@MainActor
+private func checkPickerBackground(_ prefs: Preferences, rows: [UpdateResult]) throws {
+    // ImageRenderer runs onAppear without dismissing a real picker. Never
+    // register those offscreen presentations on the interactive test model.
+    let model = AppListModel(prefs: prefs)
+    model.supplyFilterRows(rows, refreshing: false)
+    // Sample the blank leading edge of the footer over a blue version link.
+    let picker = AppFilterButton(model: model, candidates: model.results, presented: .constant(false))
+    func sample(_ background: Color) throws -> CGFloat {
+        let image = try filterBitmap(picker.optionsForTest.background(background))
+        guard let color = image.colorAt(x: 6, y: image.pixelsHigh - 24)?.usingColorSpace(.sRGB) else {
+            throw Failure("Missing picker footer")
+        }
+        return color.blueComponent
+    }
+    let bleed = try sample(.blue) - sample(.black)
+    try require(abs(bleed) < 0.4, "Blue content visible through picker: \(bleed)")
+}
+
+@MainActor
+private func checkFailureHeader(_ model: AppListModel, count: Int) throws {
+    // Compare just the orange ink, independent of the title, dynamic time and other actions.
+    func ink(_ image: NSBitmapImageRep, statusLine: Bool = false) throws -> [Set<Int>] {
+        var columns = [Set<Int>]()
+        // The title and window controls occupy the upper half of the header.
+        let firstRow = statusLine ? image.pixelsHigh / 2 : 0
+        for x in 0..<image.pixelsWide {
+            var ys = Set<Int>()
+            for y in firstRow..<image.pixelsHigh {
+                if let c = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                   c.alphaComponent > 0.35, c.redComponent > 0.8, c.greenComponent > 0.3,
+                   c.greenComponent < 0.8, c.blueComponent < 0.25 { ys.insert(y) }
+            }
+            columns.append(ys)
+        }
+        guard let start = columns.firstIndex(where: { !$0.isEmpty }),
+              let end = columns.lastIndex(where: { !$0.isEmpty }),
+              let top = columns.compactMap({ $0.min() }).min() else { throw Failure("Missing warning ink") }
+        return columns[start...end].map { Set($0.map { $0 - top }) }
+    }
+    let header = try ink(filterBitmap(MenuContentView(model: model).headerForTest.frame(width: 370)), statusLine: true)
+    let expected = try ink(filterBitmap(HStack(spacing: 3) {
+        Image(systemName: "exclamationmark.triangle.fill")
+        Text(count.formatted()).monospacedDigit()
+    }.font(.system(size: 11.5)).foregroundStyle(.orange).padding(4)))
+    try require(abs(header.count - expected.count) <= 2, "Wrong warning width")
+    // Fractional glyph origins can shift the rasterized edge by a pixel.
+    let missed = expected.enumerated().reduce(0) { total, column in
+        total + column.element.filter { y in
+            !(column.offset-1...column.offset+1).contains { x in
+                header.indices.contains(x) && (y-1...y+1).contains { header[x].contains($0) }
+            }
+        }.count
+    }
+    try require(missed < 6, "Incorrect warning or count: \(missed) missing pixels")
+}
+
+@MainActor
+private func checkFailureRetry(_ model: AppListModel, rows: [UpdateResult]) async throws {
+    let failed = [UpdateResult(app: rows[2].app, remote: nil, status: .error("No connection")),
+                  UpdateResult(app: rows[3].app, remote: nil, status: .error("Timeout"))]
+    model.supplyFilterRows(Array(rows.prefix(2)) + failed, refreshing: false)
+    model.appFilters = [.status(.managed)]
+    try checkFailureHeader(model, count: 2)
+    try await filterButton(failureTitle(model)).press()
+    let retry = try await filterButton(String(localized: "Retry"))
+    var details = [String]()
+    func collect(_ node: AXUIElement) {
+        func read(_ key: String) -> AnyObject? {
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(node, key as CFString, &value) == .success ? value : nil
+        }
+        if let text = read(kAXValueAttribute) as? String,
+           ["Fixture2", "Fixture3", "No connection", "Timeout"].contains(text) { details.append(text) }
+        for child in read(kAXChildrenAttribute) as? [AXUIElement] ?? [] { collect(child) }
+    }
+    collect(retry.container)
+    try require(details == ["Fixture2", "No connection", "Fixture3", "Timeout"],
+                "Failure details lost the app/error pairing: \(details)")
+    FilterScrollProbe.retried = []
+    defer { FilterScrollProbe.retried = nil }
+    try retry.press()
+    try await waitFor("Retry did not target just the two failures") {
+        FilterScrollProbe.retried == failed.map(\.id)
+    }
+    try await filterButton(String(localized: "Show these apps in the list")).press()
+    try await waitFor("Failure details stayed open after retry") {
+        model.appFilters == [.status(.failed)] &&
+        !ButtonInfo.current().buttons.contains { $0.label == String(localized: "Show these apps in the list") }
+    }
+}
+
+@MainActor
 private func checkFilterLayout() async throws {
     let domain = "com.duoupdater.acceptance.filter-layout." + UUID().uuidString
     guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No layout defaults") }
@@ -1974,15 +2074,17 @@ private func checkFilterLayout() async throws {
         model.appFilters == [.status(.managed)] && fits(withFailure) &&
             appButtons().sorted() == ["Fixture0", "Fixture1"]
     }
+    let staleSummary = failureTitle(model)
     model.supplyFilterRows(updated, refreshing: true)
     try await waitFor("Starting a refresh reserved the previous failure status") {
-        fits(short) && !showsFailureStatus()
+        fits(short) && !ButtonInfo.current().buttons.contains { $0.label == staleSummary }
     }
     try require(try position(target) == original, "Restarting a refresh moved the picker")
     model.supplyFilterRows(updated, refreshing: false)
     try await waitFor("Missing failure status after recheck") { fits(withFailure) && showsFailureStatus() }
     try await filterButton(String(localized: "Done")).press()
     try await waitFor("Filter dismissal changed the menu height") { fits(withFailure) && showsFailureStatus() }
+    try checkFailureHeader(model, count: 1)
     try await filterButton(failureTitle(model)).press()
     try await waitFor("Missing error details or retry action") {
         let screen = ButtonInfo.current()
@@ -2008,6 +2110,9 @@ private func checkFilterLayout() async throws {
 
     try await checkFilteredScroll(model, rows: rows, panel: panel)
     try await checkFilteredSidebar(model, rows: rows, menu: window)
+    window.makeKeyAndOrderFront(nil)
+    try await checkFailureRetry(model, rows: rows)
+    try checkPickerBackground(model.prefs, rows: rows)
 }
 
 @MainActor
@@ -2295,6 +2400,24 @@ private func checkSourceIcons() throws {
             .foregroundStyle(tint)
         for scheme in [ColorScheme.light, .dark] {
             let expected = try pixels(reference, scheme: scheme)
+            // Independent palette samples of the official artwork composited over white.
+            let palette: [Int]?
+            switch source {
+            case .setapp: palette = [251, 219, 244]
+            case .sparkle: palette = [218, 229, 242]
+            case .xcodeReleases: palette = scheme == .dark ? [81, 85, 90] : [75, 157, 233]
+            default: palette = nil
+            }
+            if let palette {
+                for channel in 0..<3 {
+                    var sum = 0
+                    for i in stride(from: 0, to: expected.count, by: 4) {
+                        sum += Int(expected[i + channel]) + 255 - Int(expected[i + 3])
+                    }
+                    try require(abs(sum / (expected.count / 4) - palette[channel]) < 15,
+                                "Unexpected artwork for \(name), \(scheme): \(channel) = \(sum / (expected.count / 4))")
+                }
+            }
             for selected in [false, true] {
                 let actual = try pixels(AppFilterIcon(item: .source(source), selected: selected), scheme: scheme)
                 try require(actual == expected, "Wrong source mark for \(name), \(scheme), selected: \(selected)")
@@ -2420,7 +2543,26 @@ private func checkFilterTags() async throws {
     // Accessibility can expose the tags before the menu has fitted its initial window.
     let height = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
     try await waitFor("Menu did not fit the original tags") { menu.frame.height == height }
-    for window in [menu, bench] { try await check(pair, in: window, full: true) }
+    for window in [menu, bench] {
+        try await check(pair, in: window, full: true)
+        guard let row = FilterTagProbe.row(in: window),
+              let button = row.subviews.compactMap({ $0 as? NSButton }).first,
+              let bitmap = button.bitmapImageRepForCachingDisplay(in: button.bounds) else {
+            throw Failure("Missing full tag")
+        }
+        button.cacheDisplay(in: button.bounds, to: bitmap)
+        // Look only between the icon and the close button, away from the stroke.
+        let scale = CGFloat(bitmap.pixelsWide) / button.bounds.width
+        var samples = [CGFloat]()
+        for x in Int(27 * scale)..<Int((button.bounds.width - 17) * scale) {
+            for y in bitmap.pixelsHigh / 4 ..< 3 * bitmap.pixelsHigh / 4 {
+                if let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
+                    samples.append(c.redComponent * c.alphaComponent)
+                }
+            }
+        }
+        try require((samples.max() ?? 0) - (samples.min() ?? 0) > 0.3, "Tag title was not painted")
+    }
     let many = pair + [.runtime(.native), .status(.available), .source(.sparkle)]
     guard let picker = ButtonInfo.current(in: menu).buttons.first(where: { $0.label == String(localized: "Filter apps") })
     else { throw Failure("Missing menu picker") }

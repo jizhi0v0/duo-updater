@@ -410,9 +410,26 @@ replace(menu, source[start:end] + "            model.offerFullDiskAccessIfNeeded
 replace(menu, "            guard let id = target else { return }", """
             guard let id = target else { return }
             FilterScrollProbe.requests.append(id)""")
+# Preserve target selection and stop at the network boundary.
+replace(model, """        let updated = await recheckMany(targets)
+        for result in updated { replaceRow(result) }
+        // A no-op, by rule:""", r"""        if FilterScrollProbe.retried != nil {
+            FilterScrollProbe.retried = targets.map(\.id)
+            return
+        }
+        let updated = await recheckMany(targets)
+        for result in updated { replaceRow(result) }
+        // A no-op, by rule:""")
+with (sources / "AppFilters.swift").open("a") as stream:
+    stream.write("""
+extension AppFilterButton {
+    var optionsForTest: some View { AppFilterOptions(model: model, candidates: candidates) }
+}
+""")
 with (sources / "MenuContentView.swift").open("a") as stream:
     stream.write("""
 @MainActor enum FilterScrollProbe {
+    static var retried: [String]?
     static var requests: [String] = []
     static var reveal: (() -> Void)?
 }
@@ -421,6 +438,7 @@ extension MenuContentView {
     var filterControls: some View { searchControls }
     var filterIDs: [String] { visible.apps.map { $0.id } }
     var candidateIDs: [String] { filterMatches.apps.map { $0.id } }
+    var headerForTest: some View { header }
     var failureDetailsForTest: some View { failureDetails }
     var toolControls: some View {
         var view = self

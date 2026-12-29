@@ -204,9 +204,17 @@ final class RemoteLinuxWorkbenchModel {
     private func refreshInventory(_ device: Device) async {
         // A save or an approved install reads only package managers. Let it finish
         // before the explicit inventory, and never redirect that intent to an edited host.
-        while let current = tasks[device.id], current.manual {
-            await current.task.value
-            if current.includesInventory || Task.isCancelled { return }
+        while !Task.isCancelled {
+            if let current = tasks[device.id], current.manual {
+                await current.task.value
+                if current.includesInventory { return }
+            } else if maintaining.contains(device.id) {
+                // Maintenance can recheck one package source. An explicit refresh
+                // still owes the user the other sources and the CLI inventory.
+                await waitForInspection(device)
+            } else {
+                break
+            }
         }
         guard !Task.isCancelled,
               devices.contains(where: { $0.id == device.id && $0.sameConnection(as: device) }) else { return }
@@ -217,6 +225,12 @@ final class RemoteLinuxWorkbenchModel {
     func beginInspection(_ device: Device) -> Bool {
         guard !isRunning(device) else { return false }
         return inspecting.insert(device.id).inserted
+    }
+
+    private func waitForInspection(_ device: Device) async {
+        await withCheckedContinuation { continuation in
+            inspectionWaiters[device.id, default: []].append(continuation)
+        }
     }
 
     func endInspection(_ device: Device) {
@@ -315,7 +329,7 @@ final class RemoteLinuxWorkbenchModel {
 
     func store(_ draft: Device) throws {
         var device = draft
-        guard !uninstalling.contains(device.id), !associating.contains(device.id)
+        guard !maintaining.contains(device.id), !uninstalling.contains(device.id), !associating.contains(device.id)
         else { throw RemoteLinuxError.removalTargetChanged }
         _ = try device.destination()
         let index = devices.firstIndex { $0.id == device.id }
@@ -329,6 +343,8 @@ final class RemoteLinuxWorkbenchModel {
             throw HostError.duplicate
         }
         if reconnect {
+            // A rotated SSH key may reconnect to the same account. Outstanding
+            // IDs remain scoped to the authenticated peer and account.
             tasks.removeValue(forKey: device.id)?.task.cancel()
             results.removeValue(forKey: device.id)
         } else if !device.checksInBackground, let task = tasks[device.id], !task.manual {
@@ -344,6 +360,69 @@ final class RemoteLinuxWorkbenchModel {
     enum HostError: LocalizedError {
         case duplicate
         var errorDescription: String? { String(localized: "This SSH connection is already configured.") }
+    }
+
+    var maintenance: PackageMaintenance?
+    private var maintaining: Set<UUID> = []
+
+    func openMaintenance(_ device: Device, source: String, package: Package? = nil) {
+        guard maintenance == nil, devices.contains(device),
+              let security = results[device.id]?.cli?.security,
+              let state = results[device.id]?.sources[source], !state.unavailable,
+              ["apt", "dnf5"].contains(source), state.source.supports(.check) else { return }
+        maintenance = PackageMaintenance(device: device, source: source, security: security, package: package)
+    }
+
+    func accepts(_ operation: PackageMaintenance) -> Bool {
+        let device = operation.device
+        guard devices.contains(device), !isRunning(device), !inspecting.contains(device.id),
+              !uninstalling.contains(device.id),
+              let cli = results[device.id]?.cli, cli.verifiedBuild != nil, let peer = cli.security,
+              operation.security.fingerprint == peer.fingerprint, operation.security.account == peer.account,
+              let state = results[device.id]?.sources[operation.source],
+              !state.unavailable, state.source.supports(.check) else { return false }
+        return true
+    }
+
+    func perform(_ request: LinuxMaintenanceRequest, for operation: PackageMaintenance,
+                 recheck: Bool) async throws -> LinuxMaintenanceResponse {
+        let device = operation.device
+        guard accepts(operation), request.source == operation.source, beginInspection(device)
+        else { throw LinuxMaintenanceError.changed }
+        maintaining.insert(device.id)
+        defer {
+            maintaining.remove(device.id)
+            endInspection(device)
+        }
+        let client = RemoteLinuxClient(destination: try device.destination())
+        let manifest = try manifest.get()
+        let reply = try await client.maintain(request, verified: operation.security, manifest: manifest) { id in
+            await operation.trackSubmission(id)
+        }
+        if recheck, let record = reply.records?.first, record.result != .pending {
+            operation.rechecking = true
+            defer { operation.rechecking = false }
+            let source = operation.source
+            queryRound += 1
+            let round = queryRound
+            results[device.id]?.sources[source]?.pending = [.list, .check]
+            do {
+                try await client.recheckPackages(source, verified: operation.security, manifest: manifest) {
+                    @MainActor op, outcome in
+                    self.results[device.id]?.sources[source]?.receive(op, round: round, outcome: outcome)
+                    self.rebuildPackages()
+                }
+            } catch {
+                for op in LinuxPackageOperation.allCases {
+                    results[device.id]?.sources[source]?.receive(op, round: round, outcome: .failure(error))
+                }
+            }
+            if let state = results[device.id]?.sources[source] {
+                let warning = RemoteGroupWarnings(model: self, group: state.source.group).incompleteMessage(state)
+                operation.recheck = ([state.errors[.list], state.errors[.check], warning].compactMap { $0 }).joined(separator: "\n")
+            }
+        }
+        return reply
     }
 
     private var uninstalling: Set<UUID> = []
@@ -387,7 +466,7 @@ final class RemoteLinuxWorkbenchModel {
     }
 
     func remove(_ device: Device, keepingHistory: Bool = false) async throws {
-        guard devices.contains(device), !associating.contains(device.id), uninstalling.insert(device.id).inserted else {
+        guard devices.contains(device), !maintaining.contains(device.id), !associating.contains(device.id), uninstalling.insert(device.id).inserted else {
             throw RemoteLinuxError.removalTargetChanged
         }
         defer { uninstalling.remove(device.id) }
@@ -413,6 +492,7 @@ final class RemoteLinuxWorkbenchModel {
     }
 
     private func disconnect(_ device: Device) {
+        PackageMaintenance.removeTracking(for: device.id)
         devices.removeAll { $0.id == device.id }
         results.removeValue(forKey: device.id)
         if devices.count < 2 || hostFilter == device.id {
@@ -457,7 +537,7 @@ final class RemoteLinuxWorkbenchModel {
         _ device: Device, operations: [LinuxPackageOperation], manual: Bool,
         includeFingerprints: Bool = false, approval: LinuxCLISyncRequest? = nil
     ) {
-        guard !uninstalling.contains(device.id), manual || !inspecting.contains(device.id) else { return }
+        guard !maintaining.contains(device.id), !uninstalling.contains(device.id), manual || !inspecting.contains(device.id) else { return }
         let previous = tasks[device.id]
         if let previous {
             guard manual && !previous.manual else { return }
@@ -483,9 +563,7 @@ final class RemoteLinuxWorkbenchModel {
             await previous?.task.value
             // The manual pass owns this read even when a connection test must finish first.
             if inspecting.contains(device.id), !Task.isCancelled {
-                await withCheckedContinuation { continuation in
-                    inspectionWaiters[device.id, default: []].append(continuation)
-                }
+                await waitForInspection(device)
             }
             do {
                 try Task.checkCancellation()
@@ -605,6 +683,9 @@ struct RemoteLinuxSidebar: View {
         .onChange(of: order, initial: true) { _, ids in
             if selection.map(ids.contains) != true { selection = ids.first }
         }
+        .sheet(item: $model.maintenance) { operation in
+            PackageMaintenanceSheet(model: model, operation: operation)
+        }
         .sheet(isPresented: $addingHost) {
             RemoteHostForm(model: model) { _ in
                 model.searchText = ""
@@ -639,6 +720,21 @@ struct RemoteLinuxSidebar: View {
             withTransaction(transaction) { collapsed.formSymmetricDifference([group]) }
         }) {
             RemoteGroupWarnings(model: model, group: group)
+            let sources = model.states(in: group).filter { ["apt", "dnf5"].contains($0.1.source.id) && $0.1.source.supports(.check) }
+            if !sources.isEmpty {
+                Menu {
+                    ForEach(sources, id: \.0.id) { device, state in
+                        Button(device.title + " · " + state.source.id.uppercased()) {
+                            model.openMaintenance(device, source: state.source.id)
+                        }
+                        .disabled(model.results[device.id]?.cli?.verifiedBuild == nil || state.unavailable)
+                    }
+                } label: {
+                    Label("Package maintenance", systemImage: "wrench.and.screwdriver")
+                }
+                .labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
+                .help("Refresh repositories, upgrade packages or check history")
+            }
             if model.states(in: group).contains(where: { $0.1.source.id == "apt" }) { RemoteAPTInfoButton(model: model) }
         }
         .padding(.trailing, 14)
@@ -723,7 +819,7 @@ private struct RemoteGroupWarnings: View {
         .font(.caption)
     }
 
-    private func incompleteMessage(_ state: RemoteLinuxWorkbenchModel.SourceState) -> String? {
+    func incompleteMessage(_ state: RemoteLinuxWorkbenchModel.SourceState) -> String? {
         if state.source.isFingerprintSource {
             return state.snapshots[.list]?.observationCoverage?.explanation
         }
@@ -919,6 +1015,12 @@ struct RemoteLinuxDetail: View {
                     }
                     .textSelection(.enabled)
                     Spacer()
+                    if ["apt", "dnf5"].contains(package.source.id) {
+                        Button("Package maintenance") {
+                            model.openMaintenance(package.device, source: package.source.id, package: package)
+                        }
+                        .disabled(model.results[package.device.id]?.cli?.verifiedBuild == nil)
+                    }
                 }
                 .padding(16)
                 Divider()

@@ -108,6 +108,7 @@ public struct RemoteLinuxClient: Sendable {
     public struct Security: Sendable {
         let peer: LinuxSSHIdentity
         public func matches(_ identity: LinuxSSHIdentity) -> Bool { identity == peer }
+        public var account: String { String(peer.account.dropFirst().dropLast()) }
         public var fingerprint: String { peer.hostKey }
         public let keyExchange: String?
         public let authentication: String?
@@ -398,6 +399,62 @@ public struct RemoteLinuxClient: Sendable {
             guard let catalog = result.catalog else { throw CLIAssociationError.unsupported }
             try await LocalIdentityStore.shared.associate(context, choice: choice, product: product,
                                                          snapshot: result.snapshot, catalog: catalog)
+        }
+    }
+
+    /// Use the very same authenticated master for the peer check and the
+    /// restricted helper. Neither SSH configuration nor CLI sync grants sudo.
+    public func maintain(_ request: LinuxMaintenanceRequest, verified: Security, manifest: LinuxCLIManifest,
+                         willExecute: @Sendable (String) async -> Void = { _ in }) async throws -> LinuxMaintenanceResponse {
+        let command = try request.command
+        return try await withSession(manifest) { session in
+            guard session.peer == verified.peer else { throw LinuxMaintenanceError.changed }
+            let build = try verifiedBuild(on: session)
+            let identity = try await identify(build.managedExecutable, expected: build, on: session)
+            guard let features = identity.capabilities, features.directed,
+                  features.sources.contains(where: { $0.id == request.source && $0.supports(.check) })
+            else { throw LinuxMaintenanceError.unsupported }
+            let data = try JSONEncoder().encode(request)
+            guard data.count <= 128 * 1024, let file = tmpfile() else { throw LinuxMaintenanceError.failed }
+            defer { fclose(file) }
+            let input = FileHandle(fileDescriptor: fileno(file), closeOnDealloc: false)
+            try input.write(contentsOf: data)
+            try input.seek(toOffset: 0)
+            try Task.checkCancellation()
+            // The verified peer, capabilities and input are ready. Persist the request
+            // before handing it to SSH, without recording failed preflights.
+            if request.action == .execute { await willExecute(request.id) }
+            let result = try await session.run(command, stage: "package maintenance",
+                                               timeout: request.action == .execute ? 1800 : 90,
+                                               input: input, stdoutLimit: 2 * 1024 * 1024)
+            // A failed process after submission is not proof of refusal. Keep
+            // the ID for a status check unless a valid helper reply says otherwise.
+            if request.action != .execute, result.terminationStatus == 1, !result.timedOut, !result.uncaughtSignal {
+                throw LinuxMaintenanceError.denied
+            }
+            try session.requireSuccess(result, stage: "package maintenance")
+            return try request.decode(result.standardOutput, account: verified.account)
+        }
+    }
+
+    /// Bypass shared query snapshots after a transaction. Both reads remain
+    /// scoped to the confirmed source, even in the All Hosts view.
+    public func recheckPackages(_ source: String, verified: Security, manifest: LinuxCLIManifest,
+                                receive: @escaping @Sendable (LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>) async -> Void) async throws {
+        try await withSession(manifest, includePaths: source == "apt") { session in
+            guard session.peer == verified.peer else { throw LinuxMaintenanceError.changed }
+            let build = try verifiedBuild(on: session)
+            let identity = try await identify(build.managedExecutable, expected: build, on: session)
+            guard ["apt", "dnf5"].contains(source), let features = identity.capabilities, features.directed,
+                  let target = features.sources.first(where: { $0.id == source }) else { throw RemoteLinuxError.unavailableSource }
+            for op in LinuxPackageOperation.allCases {
+                do {
+                    var snapshot = try await read(op, executable: build.managedExecutable, identity: identity,
+                                                  source: target, manualOnly: true, on: session).snapshot
+                    if op == .list && source == "apt" { snapshot.aptPaths = try session.preflight().paths }
+                    await receive(op, .success(snapshot))
+                } catch { await receive(op, .failure(error)) }
+            }
         }
     }
 

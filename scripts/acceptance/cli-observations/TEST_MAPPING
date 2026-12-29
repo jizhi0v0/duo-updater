@@ -41,7 +41,12 @@
     "LinuxCLI/Cargo.toml",
     "LinuxCLI/src/fingerprints.rs",
     "LinuxCLI/src/fingerprints/observations.rs",
-    "LinuxCLI/src/main.rs"
+    "LinuxCLI/src/main.rs",
+    "App/Sources/PackageMaintenance.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/RemoteLinux/LinuxPackageMaintenance.swift",
+    "LinuxCLI/admin/operate",
+    "LinuxCLI/admin/apt_backend.py",
+    "LinuxCLI/admin/dnf5_backend.py"
   ],
   "presubmit": [
     "verify-embedded-elf-builds",
@@ -139,6 +144,25 @@
     "withdrawal-makes-no-ssh-attempt",
     "mac-association-requires-current-catalog",
     "restored-access-keeps-choice-paused",
-    "linux-promotion-verifies-bound-bytes"
+    "linux-promotion-verifies-bound-bytes",
+    "package-maintenance-preflight",
+    "package-maintenance-queued-inventory",
+    "package-maintenance-cache-bypass",
+    "package-maintenance-credential-edit",
+    "package-maintenance-fresh-profile",
+    "package-maintenance-held-only",
+    "package-maintenance-detail",
+    "package-maintenance-preview",
+    "package-maintenance-unknown-exit",
+    "package-maintenance-all-hosts",
+    "package-maintenance-pending",
+    "package-maintenance-refusal",
+    "package-maintenance-refresh",
+    "package-maintenance-recheck",
+    "package-maintenance-during-refresh",
+    "package-maintenance-single",
+    "package-maintenance-partial",
+    "package-maintenance-batch",
+    "package-maintenance-recovery"
   ]
 }

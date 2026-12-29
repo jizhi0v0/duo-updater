@@ -3,6 +3,8 @@
 `duo` reads local APT data on Debian and Ubuntu and DNF5 data on Fedora.
 Run it as a normal user. It does not refresh repositories or install packages.
 
+For optional Remote operations in the Mac app, see the [separate administrator helper](ADMIN.md). Syncing this CLI never installs that helper.
+
 ## APT
 
 Commands without a source selector use dpkg and APT.

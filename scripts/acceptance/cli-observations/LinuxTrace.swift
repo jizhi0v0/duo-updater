@@ -102,6 +102,9 @@ public struct LinuxTrace: Decodable, Sendable {
         // Count failed and unexpected launches too, even without a replay.
         attempts.withLock { $0 += 1 }
         let invalid = RemoteLinuxError.invalidResponse
+        if let replay = MaintenanceReplay.current, executable == "/usr/bin/ssh" {
+            return try await replay.run(args, input: inputFile, output: onOutputChunk)
+        }
         if let history = HistoryReplay.current ?? HistoryReplay.connection.withLock({ $0 }), executable == "/usr/bin/ssh" {
             return try await history.run(args, input: inputFile, output: onOutputChunk)
         }

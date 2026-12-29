@@ -1,0 +1,186 @@
+#!/usr/bin/python3 -I
+"""Administrator-installed package operations. Never run from the synced CLI directory."""
+import fcntl
+import hashlib
+import json
+import os
+import pwd
+import re
+import sqlite3
+import stat
+import sys
+import time
+import uuid
+
+STATE = "/var/lib/duo-packages"
+LIMIT = 128 * 1024
+ERRORS = {"busy", "unavailable", "conflict", "changed", "partial", "failed", "unsupported", "denied"}
+
+
+def require(condition):
+    if not condition:
+        raise ValueError("invalid request")
+
+
+def encode(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def check_rows(rows, selected):
+    require(type(rows) is list and len(rows) <= (128 if selected else 512))
+    seen = set()
+    for row in rows:
+        require(type(row) is dict and set(row) == {"name", "arch", "current", "target"})
+        require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9+_.-]{0,199}", row["name"]))
+        require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}", row["arch"]))
+        for field in ("current", "target"):
+            require(re.fullmatch(r"[a-zA-Z0-9.:_+~^%-]{0,256}", row[field]))
+            require(not selected or row[field])
+        key = (row["name"], row["arch"])
+        require(row["current"] != row["target"] and key not in seen)
+        seen.add(key)
+
+
+def allowed(account, source, scope):
+    try:
+        with open("/etc/duo-packages.allow", encoding="ascii") as policy:
+            info = os.fstat(policy.fileno())
+            return (info.st_uid == 0 and not info.st_mode & 0o022 and stat.S_ISREG(info.st_mode)
+                    and any(line.split() == [account, source, scope] for line in policy))
+    except OSError:
+        return False
+
+
+def dispatch(db, source, scope, request, account, backend, lock):
+    require(request["schema"] == 1)
+    action = request["action"]
+    subject = (account, source, scope)
+    if action == "history":
+        before = request.get("before", 0)
+        require(type(before) is int and before >= 0)
+        rows = db.execute("""SELECT seq, record FROM journal WHERE account=? AND source=? AND scope=?
+                             AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT 10""", (*subject, before, before))
+        return {"records": [dict(json.loads(record), sequence=seq) for seq, record in rows]}
+    key = request["id"]
+    require(str(uuid.UUID(key)) == key)
+
+    def lookup():
+        row = db.execute("SELECT record FROM journal WHERE id=? AND account=? AND source=? AND scope=?",
+                         (key, *subject)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    if action == "status":
+        return {"records": [record] if (record := lookup()) else []}
+
+    require(action in ("preview", "execute"))
+    execute = action == "execute"
+    targets = request["targets"]
+    check_rows(targets, True)
+    require(bool(targets) == (scope == "upgrade"))
+    issued = request["issued"]
+    require(type(issued) is int)
+    if execute:
+        require(re.fullmatch("[0-9a-f]{64}", request["digest"]))
+        if old := lookup():
+            require(old["plan"]["digest"] == request["digest"])
+            return {"records": [old]}
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return {"error": "busy"}
+    if old := lookup():
+        require(execute and old["plan"]["digest"] == request["digest"])
+        return {"records": [old]}
+
+    plan = None
+    record = None
+
+    def authorize(repositories, changes, state):
+        nonlocal plan, record
+        require(plan is None and type(repositories) is list and 0 < len(repositories) <= 512)
+        require(all(isinstance(r, str) and 0 < len(r) <= 256 and r.isprintable() for r in repositories))
+        check_rows(changes, False)
+        require(all(item in changes for item in targets) and (targets or not changes))
+        now = int(time.time())
+        plan = dict(id=key, source=source, scope=scope, account=account, targets=targets,
+                    repositories=repositories, changes=changes, issued=issued if execute else now)
+        with open("/etc/machine-id", "rb") as identity:
+            machine = identity.read(128).strip().decode("ascii")
+            if not re.fullmatch("[0-9a-f]{32}", machine) or machine == "0" * 32:
+                raise RuntimeError("unsupported")
+        plan["digest"] = hashlib.sha256(encode([1, machine, plan, state])).hexdigest()
+        require(len(encode(plan)) <= LIMIT)
+        if not execute:
+            return False
+        if not 0 <= now - issued <= 300 or plan["digest"] != request["digest"]:
+            raise RuntimeError("changed")
+        # Commit before the package manager can make its first change. A lost
+        # connection or a dead process never turns this ID into a retry.
+        if not allowed(account, source, scope):
+            raise RuntimeError("denied")
+        initial = dict(plan=plan, started=now, result="pending")
+        db.execute("INSERT INTO journal(id, account, source, scope, record) VALUES(?,?,?,?,?)",
+                   (key, *subject, encode(initial)))
+        db.commit()
+        record = initial
+        return True
+
+    try:
+        backend.run(targets, authorize, execute=execute)
+        require(plan is not None)
+        if not execute:
+            return {"plan": plan}
+        result = "success"
+    except Exception as exc:
+        code = str(exc) if isinstance(exc, RuntimeError) else ""
+        result = code if code in ERRORS else "failed"
+        if record is None:
+            return {"error": result}
+        # Once authorized a failed command may have made partial progress.
+        result = "partial"
+    record.update(result=result, finished=int(time.time()))
+    db.execute("UPDATE journal SET record=? WHERE id=?", (encode(record), key))
+    db.commit()
+    return {"records": [record]}
+
+
+def main():
+    require(os.geteuid() == 0)
+    uid = int(os.environ["SUDO_UID"])
+    account = pwd.getpwuid(uid).pw_name
+    require(uid > 0 and account == os.environ["SUDO_USER"])
+    os.environ.clear()
+    os.environ.update(PATH="/usr/sbin:/usr/bin:/sbin:/bin", HOME="/root", LANG="C.UTF-8",
+                      DEBIAN_FRONTEND="noninteractive")
+    os.chdir("/")
+    os.umask(0o077)
+    _, source, scope = sys.argv
+    require(source in ("apt", "dnf5") and scope in ("refresh", "upgrade"))
+    if not allowed(account, source, scope):
+        return {"error": "denied"}
+    data = sys.stdin.buffer.read(LIMIT + 1)
+    require(len(data) <= LIMIT)
+    request = json.loads(data)
+    with open(os.devnull, "r+b") as null:
+        for fd in (0, 1, 2):
+            os.dup2(null.fileno(), fd)
+    sys.path.insert(0, "/usr/local/libexec/duo-packages")
+    backend = None
+    if request["action"] in ("preview", "execute"):
+        backend = __import__(source + "_backend")
+    with open(STATE + "/lock", "a") as lock, sqlite3.connect(STATE + "/requests.db", timeout=3) as db:
+        db.execute("PRAGMA synchronous=FULL")
+        db.execute("""CREATE TABLE IF NOT EXISTS journal(
+            seq INTEGER PRIMARY KEY, id TEXT UNIQUE, account TEXT, source TEXT, scope TEXT, record BLOB)""")
+        return dispatch(db, source, scope, request, account, backend, lock)
+
+
+if __name__ == "__main__":
+    with os.fdopen(os.dup(1), "wb") as output:
+        try:
+            answer = main()
+        except (ImportError, FileNotFoundError):
+            answer = {"error": "unsupported"}
+        except Exception:
+            answer = {"error": "failed"}
+        output.write(encode(dict(answer, schema=1)) + b"\n")

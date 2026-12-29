@@ -61,8 +61,14 @@ public struct LinuxTrace: Decodable, Sendable {
         let cache = CLICatalogCache.shared
         if existing {
             guard let root = ProcessInfo.processInfo.environment["DUO_STATE_DIR"], !root.isEmpty,
-                  cache.directory.path.hasPrefix(root + "/"), !FileManager.default.fileExists(atPath: cache.directory.path)
+                  cache.directory.path.hasPrefix(root + "/"), try cache.current().latest == nil
             else { throw RemoteLinuxError.invalidResponse }
+            // Publishing history can already have created the empty lock directory.
+            let files = FileManager.default
+            if files.fileExists(atPath: cache.directory.path) {
+                guard try files.contentsOfDirectory(atPath: cache.directory.path).isEmpty
+                else { throw RemoteLinuxError.invalidResponse }
+            }
             try cache.install(Data(contentsOf: directory.appending(path: "rehearsal-v5.json")))
             let state = cache.directory.appending(path: "state.json")
             var ledger = try JSONSerialization.jsonObject(with: Data(contentsOf: state)) as! [String: Any]
@@ -73,8 +79,14 @@ public struct LinuxTrace: Decodable, Sendable {
                 throw RemoteLinuxError.invalidResponse
             } catch CLICatalogError.unsupported {}
         }
-        defer { if existing { try? FileManager.default.removeItem(at: cache.directory) } }
-        return await $replay.withValue(fixture) { await run(client, directory.appending(path: "manifest.json")) }
+        let status = await $replay.withValue(fixture) { await run(client, directory.appending(path: "manifest.json")) }
+        if existing {
+            for file in ["state.json", "catalog-5.json"] {
+                try FileManager.default.removeItem(at: cache.directory.appending(path: file))
+            }
+            guard try cache.current().latest == nil else { throw RemoteLinuxError.invalidResponse }
+        }
+        return status
     }
 
     /// Only the SSH launch in the exported test target is replaced. Bind the

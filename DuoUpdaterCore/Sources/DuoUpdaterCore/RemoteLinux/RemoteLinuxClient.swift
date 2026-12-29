@@ -341,7 +341,7 @@ public struct RemoteLinuxClient: Sendable {
     /// nor a value supplied by the remote executable identify a saved host.
     private func withObservationSession(
         _ manifest: LinuxCLIManifest, includePaths: Bool, history: CLIHistoryTicket.Purpose?, device: UUID?, route: UUID? = nil,
-        _ body: (SSHSession, CLIHistoryContext?) async throws -> Void
+        _ body: (SSHSession, Result<CLIHistoryContext?, LocalIdentityStore.Failure>) async throws -> Void
     ) async throws {
         let store = LocalIdentityStore.shared
         var ticket: CLIHistoryTicket?
@@ -352,14 +352,23 @@ public struct RemoteLinuxClient: Sendable {
         }
         do {
             try await withSession(manifest, includePaths: includePaths) { session in
-                let context: CLIHistoryContext?
-                if let ticket {
-                    context = try await store.whenWritable { try await store.prepare(ticket, scope: .linux(session.peer)) }
-                } else {
-                    context = nil
-                    if let check { try await store.verified(session.security, check: check) }
+                let reservation: Result<CLIHistoryContext?, LocalIdentityStore.Failure>
+                do {
+                    if let ticket {
+                        reservation = .success(try await store.whenWritable {
+                            try await store.prepare(ticket, scope: .linux(session.peer))
+                        })
+                    } else {
+                        if let check { try await store.verified(session.security, check: check) }
+                        reservation = .success(nil)
+                    }
+                } catch LocalIdentityStore.Failure.stale {
+                    // A reset invalidates fingerprint evidence only. Keep the
+                    // authenticated session for independent package sources.
+                    reservation = .failure(.stale)
                 }
-                try await body(session, context)
+                try Task.checkCancellation()
+                try await body(session, reservation)
             }
         } catch {
             if let ticket { await store.finish(ticket) }
@@ -377,8 +386,8 @@ public struct RemoteLinuxClient: Sendable {
                           manifest: LinuxCLIManifest, verified: Security) async throws {
         let salt = CLIIdentityToken.random()
         _ = try LinuxObservationRequest().selecting(name, salt: salt)
-        try await withObservationSession(manifest, includePaths: false, history: .selection, device: device, route: route) { session, context in
-            guard let context, verified.matches(session.peer) else { throw CLIAssociationError.changed }
+        try await withObservationSession(manifest, includePaths: false, history: .selection, device: device, route: route) { session, reservation in
+            guard let context = try reservation.get(), verified.matches(session.peer) else { throw CLIAssociationError.changed }
             let build = try verifiedBuild(on: session)
             let identity = try await identify(build.managedExecutable, expected: build, on: session)
             guard let caps = identity.capabilities, caps.supportsBindings else { throw CLIAssociationError.unsupported }
@@ -401,7 +410,7 @@ public struct RemoteLinuxClient: Sendable {
     ) async throws {
         let list = operations.contains(.list)
         try await withObservationSession(manifest, includePaths: list, history: includeFingerprints && list ? .inventory : nil,
-                                         device: identityDeviceID, route: identityRoute) { session, context in
+                                         device: identityDeviceID, route: identityRoute) { session, reservation in
             let build: LinuxCLIManifest.Build
             let identity: Negotiation
             if let approval {
@@ -412,8 +421,9 @@ public struct RemoteLinuxClient: Sendable {
             }
             let sources = identity.capabilities?.sources ?? [.legacy]
             let queries = LinuxSourceQuery.plan(sources, operations: operations, includeFingerprints: includeFingerprints)
-            if let context, !queries.contains(where: { $0.source.isFingerprintSource }) {
-                try await LocalIdentityStore.shared.finishLegacy(context.ticket)
+            if case .success(let context?) = reservation, !queries.contains(where: { $0.source.isFingerprintSource }) {
+                do { try await LocalIdentityStore.shared.finishLegacy(context.ticket) }
+                catch LocalIdentityStore.Failure.stale {} // There is no inventory result to publish.
             }
             await verified(build, session.security, sources)
             let paths = try session.preflight().paths
@@ -422,6 +432,7 @@ public struct RemoteLinuxClient: Sendable {
                 _ query: LinuxSourceQuery, reportChannelRefusal: Bool
             ) async -> Result<LinuxPackageSnapshot, any Error> {
                 do {
+                    let context = query.source.isFingerprintSource ? try reservation.get() : nil
                     let result = try await read(query.operation, executable: build.managedExecutable,
                                                 identity: identity, source: query.source, managed: true,
                                                 catalogDirectories: [manifest.directory], manualOnly: manualOnly,

@@ -7,7 +7,7 @@ public struct HistoryReplay: Sendable {
     public enum State: Sendable, Equatable {
         case found, missing, legacy, offline, rekeyed, removal, choose, bound, edited
         case observationsOnly, unreadableChoice, restored, promoted, anotherKey, migrated, anotherAccount
-        case deferredChoice
+        case deferredChoice, packageChecks
         case inventory(Inventory)
     }
     public enum Inventory: Sendable {
@@ -19,6 +19,7 @@ public struct HistoryReplay: Sendable {
     let build: LinuxCLIManifest.Build
     let catalog: Data
     let release: String
+    let packageChecks: [String: String]
     @TaskLocal static var current: Self?
     struct Traffic: Sendable {
         var inputs = 0
@@ -42,7 +43,10 @@ public struct HistoryReplay: Sendable {
               let item = index.releases.values.filter({ $0.name == "Graff" && $0.architecture == build.abi })
                   .min(by: { $0.sha256 < $1.sha256 }),
               let catalog = try index.input.readToEnd() else { throw RemoteLinuxError.invalidFingerprintIndex }
-        let replay = Self(state: state, reset: reset, build: build, catalog: catalog, release: item.artifactID)
+        let checks = state == .packageChecks ? try JSONDecoder().decode(LinuxTrace.self,
+            from: Data(contentsOf: manifest.directory.appending(path: "fixture-aarch64.json"))).packageChecks : [:]
+        let replay = Self(state: state, reset: reset, build: build, catalog: catalog, release: item.artifactID,
+                          packageChecks: checks)
         if state == .rekeyed || state == .removal || state == .choose { connection.withLock { $0 = replay } }
         defer { connection.withLock { $0 = nil } }
         try await $current.withValue(replay) { try await refresh() }
@@ -80,6 +84,21 @@ public struct HistoryReplay: Sendable {
             let removal = RemoteLinuxClient.removalCommand(build).replacingOccurrences(of: "'", with: "'\\''")
             guard input == nil, command == "/bin/sh -c '\(removal)'" else { throw invalid }
             Self.removals.withLock { $0 += 1 }
+        } else if state == .packageChecks, command.contains("capabilities --json") {
+            data = Data("""
+            {"platform":"linux","handshakeVersion":1,"backend":"apt","version":"\(build.version)",
+             "build":"\(build.build)","channel":"\(build.channel)","operations":{"check":[1]},"manualOnly":true,
+             "fingerprintIndexStdin":true,"fingerprintObservations":[4],"directory":{"version":1,"sources":[
+             {"id":"apt","group":"APT","operations":{"check":[2]}},
+             {"id":"dnf5","group":"DNF","operations":{"check":[2]}},
+             {"id":"fingerprints","group":"CLI","operations":{"list":[3]}}]}}
+            """.utf8)
+        } else if state == .packageChecks {
+            guard input == nil, let output, command.contains("check --source"), command.contains("--manual-only"),
+                  let id = ["apt", "dnf5"].first(where: { command.contains($0) }),
+                  let wire = packageChecks[id] else { throw invalid }
+            data = Data(wire.utf8)
+            output(data)
         } else if command.contains("capabilities --json") {
             let observed = switch state {
             case .legacy, .rekeyed: ""

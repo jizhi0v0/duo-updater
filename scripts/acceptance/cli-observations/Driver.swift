@@ -7,6 +7,16 @@ private extension RemoteLinuxWorkbenchModel {
         await refreshInventory(device)
     }
 
+    func discardResults(_ device: Device) {
+        results[device.id] = nil
+        rebuildPackages()
+    }
+
+    func backgroundCheck(_ device: Device) async {
+        refresh(device, operations: [.check], manual: false)
+        await tasks[device.id]?.task.value
+    }
+
     func waitForSavedCheck(_ device: Device) async {
         await tasks[device.id]?.task.value
     }
@@ -51,6 +61,7 @@ private struct ObservationScreen: View {
     let model: RemoteLinuxWorkbenchModel
     let device: RemoteLinuxWorkbenchModel.Device
     let source: LinuxPackageSource
+    var showCopies = false
 
     var body: some View {
         let state = model.results[device.id]
@@ -60,7 +71,11 @@ private struct ObservationScreen: View {
             RemoteQueryStatus(state: state)
             RemoteGroupWarnings(model: model, group: source.group)
             RemoteHostsSettingsPage(model: model).observationStatus(device)
-            if let linked {
+            if showCopies {
+                ForEach(model.visiblePackages) { package in
+                    RemotePackageSidebarRow(package: package, showsHost: model.multiHostGroups.contains(source.group))
+                }
+            } else if let linked {
                 RemoteLinuxDetail(model: model, package: linked, addHost: {}, manageHosts: {})
             }
             Spacer()
@@ -289,10 +304,30 @@ private enum ObservationAcceptance {
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.title = "CLI observations"
-        window.contentView = NSHostingView(rootView: ObservationScreen(model: model, device: device, source: source))
+        window.contentView = NSHostingView(rootView: ObservationScreen(model: model, device: device, source: source,
+                                                                      showCopies: true))
         window.center()
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
+        let rows = model.visiblePackages.map(\.row)
+        guard rows.count == 2,
+              let linked = rows.first(where: { samples.complete.linkCounts(for: $0)?.hardLinks == 1 }),
+              let copy = rows.first(where: { samples.complete.linkCounts(for: $0)?.hardLinks == 0 }),
+              linked.entryID != copy.entryID, linked.fingerprint != nil, linked.fingerprint == copy.fingerprint
+        else { throw Failure.state(#line) }
+        try rendered(window, including: ["Graff", "aarch64 #1", "aarch64 #2"])
+        // Filter each ordinal independently. The linked object and its plain
+        // copy must keep their own visible labels when the other row goes away.
+        for (label, row, other) in [("#1", linked, "#2"), ("#2", copy, "#1")] {
+            model.searchText = label
+            try require(model.visiblePackages.map(\.row.id) == [row.id])
+            try rendered(window, including: ["Graff", "aarch64 " + label], excluding: ["aarch64 " + other])
+        }
+        model.searchText = ""
+        try rendered(window, including: ["aarch64 #1", "aarch64 #2"])
+        print("CASE workbench-independent-copy-labels")
+
+        window.contentView = NSHostingView(rootView: ObservationScreen(model: model, device: device, source: source))
         let hard = String(localized: "Additional hard links")
         let links = String(localized: "Symbolic links")
         let warning = String(localized: "Check Incomplete")
@@ -348,6 +383,30 @@ private enum ObservationAcceptance {
                         && result?.errors[.list] != nil)
         }
         print("CASE superseded-inventory-not-presented")
+
+        for inventory in [false, true] {
+            defer { model.discardResults(device) }
+            try await HistoryReplay.withHost(.found, manifest: model.manifest.get()) {
+                await model.checkHistory(device)
+            }
+            try require(model.visiblePackages.count == 1)
+            try await HistoryReplay.withHost(.packageChecks, manifest: model.manifest.get(), reset: .connecting(target)) {
+                if inventory { await model.checkHistory(device) }
+                else { await model.backgroundCheck(device) }
+            }
+            let history = await LocalIdentityStore.shared.history(for: target)
+            try require(history.items.isEmpty && history.lastScan == nil)
+            for (id, name) in [("apt", "duo-independent"), ("dnf5", "vim-minimal")] {
+                let packages = model.results[device.id]?.sources[id]
+                try require(packages?.snapshots[.check]?.packages.first?.name == name
+                            && packages?.errors.isEmpty == true)
+            }
+            if inventory {
+                let result = model.results[device.id]?.sources["fingerprints"]
+                try require(result?.snapshots[.list] == nil && result?.errors[.list] != nil)
+            }
+        }
+        print("CASE reset-preserves-package-checks")
     }
 
     private static func exerciseManagedEntries(_ model: RemoteLinuxWorkbenchModel) async throws {

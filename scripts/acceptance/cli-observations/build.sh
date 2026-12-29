@@ -12,6 +12,7 @@ for directory in App CLI DuoUpdaterCore; do
     ditto "$directory" "$stage/$directory"
 done
 app="$stage/App"
+python3 "$scenario/maintenance.py" "$app/LinuxCLI"
 python3 "$scenario/capture.py" "$app/LinuxCLI"
 cp "$scenario/Fixtures/rehearsal-v5.json" "$app/LinuxCLI/"
 # Build an unknown executable on the build Mac. Transfer only inert bytes
@@ -55,7 +56,7 @@ PY
 sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER: com.duoupdater.app$/PRODUCT_BUNDLE_IDENTIFIER: local.duoupdater.acceptance.cli-observations/' "$app/project.yml"
 cp "$scenario/Samples.swift" "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/ObservationSamples.swift"
 core="$stage/DuoUpdaterCore/Sources/DuoUpdaterCore"
-cp "$scenario/LinuxTrace.swift" "$scenario/CatalogSamples.swift" "$core/"
+cp "$scenario/MaintenanceReplay.swift" "$scenario/LinuxTrace.swift" "$scenario/CatalogSamples.swift" "$core/"
 cp "$scenario/HistorySamples.swift" "$scenario/HistoryReplay.swift" "$scenario/AssociationSamples.swift" "$core/"
 cp "$scenario/AssociationReplay.swift" "$core/"
 cat >> "$core/CLIIdentity/CLICatalogDistribution.swift" <<'SWIFT'

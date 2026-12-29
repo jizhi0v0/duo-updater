@@ -17,6 +17,10 @@ private extension RemoteLinuxWorkbenchModel {
         await tasks[device.id]?.task.value
     }
 
+    func startManualCheck(_ device: Device) {
+        refresh(device, operations: [.list, .check], manual: true)
+    }
+
     func waitForSavedCheck(_ device: Device) async {
         await tasks[device.id]?.task.value
     }
@@ -54,6 +58,26 @@ private extension RemoteLinuxWorkbenchModel {
 private extension RemoteGroupWarnings {
     func currentReason() -> String? {
         model.states(in: group).first.flatMap { incompleteMessage($0.1) }
+    }
+}
+
+private struct MaintenanceScreen: View {
+    let model: RemoteLinuxWorkbenchModel
+    let selected: RemoteLinuxWorkbenchModel.Package
+    @State private var collapsed = Set<String>()
+    @State private var selection: String?
+    @FocusState private var focus: WorkbenchWindowView.SidebarTab?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            RemoteLinuxSidebar(model: model, packages: model.visiblePackages, searchText: "", collapsed: $collapsed,
+                               selection: $selection, focus: $focus, addingHost: .constant(false))
+                .frame(width: 310)
+            Divider()
+            RemoteLinuxDetail(model: model, package: model.visiblePackages.first { $0.id == selected.id },
+                              addHost: {}, manageHosts: {})
+        }
+        .frame(width: 1010, height: 610)
     }
 }
 
@@ -155,6 +179,171 @@ private enum ObservationAcceptance {
         try await exerciseEditedHost(model, samples: samples)
         try await exerciseReadOnlyRemoval(model, samples: samples, root: root)
         try await exerciseCatalog(root: root, manifest: model.manifest.get(), samples: samples)
+        UserDefaults.standard.removeObject(forKey: "remoteLinuxDevices")
+        try await maintenance()
+    }
+
+    private static func maintenance() async throws {
+        for source in ["apt", "dnf5"] {
+            let model = RemoteLinuxWorkbenchModel()
+            let replay = try MaintenanceReplay(model.manifest.get(), source: source)
+            try await MaintenanceReplay.withHost(replay) {
+                let host = RemoteLinuxWorkbenchModel.Device(host: "maintenance.invalid", identityPath: nil, backgroundEnabled: false)
+                try model.store(host)
+                await model.waitForSavedCheck(host)
+                let other = RemoteLinuxWorkbenchModel.Device(host: "other.maintenance.invalid", identityPath: nil, backgroundEnabled: false)
+                try model.store(other)
+                await model.waitForSavedCheck(other)
+                let original = await replay.actions
+                let otherConnections = await replay.otherConnections
+                try require(original.isEmpty && model.hostFilter == nil && model.scopedPackages.count == 8 && otherConnections > 0)
+                guard let selected = model.scopedPackages.first(where: { $0.device == host && $0.row.name == "duo-replace" }),
+                      let change = LinuxPackageChange(selected.row) else { throw Failure.state(#line) }
+                let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1010, height: 610),
+                                      styleMask: [.titled], backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                defer { window.close() }
+                window.contentView = NSHostingView(rootView: MaintenanceScreen(model: model, selected: selected))
+                window.center()
+                window.makeKeyAndOrderFront(nil)
+                try await expectUI(["duo-replace"], press: String(localized: "Package maintenance"))
+                try await expectUI([host.host, "SHA256:maintenance", String(localized: "Preview")])
+                guard let operation = model.maintenance else { throw Failure.state(#line) }
+                try require(operation.device == host && operation.source == source && operation.scope == .upgrade &&
+                            operation.selection == [change] && operation.targets(model) == [change])
+                operation.scope = .refresh
+                try await expectUI([host.host, String(localized: "Preview")], press: String(localized: "Preview"),
+                                   untilGone: String(localized: "Preview"))
+                try await expectUI([String(localized: "Confirm and run")])
+                guard let plan = operation.plan, let repo = plan.repositories.first else { throw Failure.state(#line) }
+                try require(plan.targets.isEmpty && plan.changes.isEmpty && plan.account == "observer")
+                try await expectUI([repo, "SHA256:maintenance", String(localized: "Confirm and run")])
+                try await expectUI([repo], press: String(localized: "Back"), untilGone: String(localized: "Confirm and run"))
+                let cancelled = await replay.actions
+                try require(cancelled == ["preview"])
+                for mode in [MaintenanceReplay.Session.rekeyed, .anotherAccount, .legacy] {
+                    await operation.run(.preview, model: model)
+                    let previewed = await replay.actions
+                    try require(operation.plan != nil && previewed.last == "preview")
+                    await replay.simulate(mode)
+                    await operation.run(.confirm, model: model)
+                    let refused = await replay.actions
+                    let failure: LinuxMaintenanceError = mode == .legacy ? .unsupported : .changed
+                    try require(operation.pending == nil && operation.result == nil && refused == previewed &&
+                                operation.error == PackageMaintenance.describe(failure))
+                    await replay.simulate(.verified)
+                }
+                await operation.run(.preview, model: model)
+                let before = model.results[host.id]?.sources[source]?.snapshots[.check]?.receivedAt
+                await replay.failCheck(true)
+                await operation.run(.confirm, model: model)
+                try require(operation.result?.result == .success && operation.recheck?.isEmpty == false)
+                try require(before != nil && model.results[host.id]?.sources[source]?.snapshots[.check]?.receivedAt == before)
+                await replay.failCheck(false)
+                operation.back()
+                await operation.run(.preview, model: model)
+                await operation.run(.confirm, model: model)
+                let reads = await replay.reads
+                try require(reads.suffix(2) == ["list", "check"] && operation.result?.result == .success)
+                try require(operation.recheck?.isEmpty == (source == "dnf5"))
+                operation.back()
+                await operation.run(.preview, model: model)
+                guard let refresh = operation.plan else { throw Failure.state(#line) }
+                await replay.loseResponse()
+                await operation.run(.confirm, model: model)
+                try require(operation.pending == refresh.id && operation.result == nil && operation.error != nil)
+                await operation.run(.verify, model: model)
+                let verified = await replay.actions
+                try require(verified.suffix(2) == ["execute", "status"] && operation.pending == nil &&
+                            operation.result?.plan == refresh && operation.result?.result == .success)
+                let afterRefresh = await replay.otherConnections
+                try require(afterRefresh == otherConnections)
+                operation.scope = .upgrade
+                for (name, outcome) in [("duo-replace", LinuxMaintenanceRecord.Result.success), ("duo-broken", .partial)] {
+                    guard let item = operation.candidates(model).first(where: { $0.name == name })
+                    else { throw Failure.state(#line) }
+                    operation.selection = [item]
+                    await operation.run(.preview, model: model)
+                    guard let single = operation.plan, single.targets == [item] else { throw Failure.state(#line) }
+                    if outcome == .success {
+                        try require(single.changes.contains { $0.name == "duo-obsolete" && $0.target.isEmpty })
+                        try await expectUI(["duo-obsolete:" + item.arch, String(localized: "Remove"),
+                                            String(localized: "Confirm and run")])
+                    }
+                    await operation.run(.confirm, model: model)
+                    try require(operation.pending == nil && operation.result?.plan == single && operation.result?.result == outcome)
+                    if outcome == .partial {
+                        try await expectUI([String(localized: "Operation failed or partially completed")],
+                                           excluding: [String(localized: "Operation completed")])
+                    }
+                    operation.back()
+                }
+                operation.selection = Set(operation.candidates(model))
+                try require(operation.selection.count == 2)
+                await operation.run(.preview, model: model)
+                guard let batch = operation.plan, batch.changes.count == 3 else { throw Failure.state(#line) }
+                try await expectUI(["duo-shared:" + batch.targets[0].arch, String(localized: "Confirm and run")])
+                let count = await replay.actions.count
+                // A manual refresh waits behind connection inspection. Try
+                // the confirmation while the host's query is outstanding.
+                try require(model.beginInspection(host))
+                model.startManualCheck(host)
+                try require(model.isRunning(host))
+                try await expectUI([String(localized: "Wait for the host check or reopen this window.")])
+                await operation.run(.confirm, model: model)
+                model.endInspection(host)
+                await model.waitForSavedCheck(host)
+                let blocked = await replay.actions.count
+                try require(blocked == count && operation.plan == batch && operation.targets(model) == batch.targets)
+                await replay.disconnect()
+                try await expectUI(["duo-shared:" + batch.targets[0].arch], press: String(localized: "Confirm and run"),
+                                   untilGone: String(localized: "Confirm and run"))
+                try await expectUI([batch.id, String(localized: "Pending verification")])
+                try require(operation.pending == batch.id && operation.result == nil)
+                let afterUpgrades = await replay.otherConnections
+                try require(afterUpgrades == otherConnections)
+                try await expectUI([batch.id], press: String(localized: "Close"), untilGone: batch.id)
+                window.orderOut(nil)
+                let reopened = RemoteLinuxWorkbenchModel()
+                guard let saved = reopened.devices.first(where: { $0.id == host.id }) else { throw Failure.state(#line) }
+                await reopened.checkHistory(saved)
+                reopened.openMaintenance(saved, source: source, package: reopened.scopedPackages.first)
+                guard let next = reopened.maintenance else { throw Failure.state(#line) }
+                next.scope = .upgrade
+                try require(next.pending == batch.id)
+                window.contentView = NSHostingView(rootView: PackageMaintenanceSheet(model: reopened, operation: next))
+                window.makeKeyAndOrderFront(nil)
+                let readsBeforePending = await replay.reads
+                try await expectUI([batch.id], press: String(localized: "Verify result"))
+                try await expectUI([batch.id, String(localized: "Pending verification"), String(localized: "Confirmed plan")],
+                                   excluding: [String(localized: "Confirm and run"), String(localized: "Operation completed")])
+                let pendingReads = await replay.reads
+                try require(next.pending == batch.id && next.result?.result == .pending && readsBeforePending == pendingReads)
+                try await expectUI([batch.id], press: String(localized: "Verify result"),
+                                   untilGone: String(localized: "Pending verification"))
+                try await expectUI([String(localized: "Operation completed"), batch.id])
+                let actions = await replay.actions
+                try require(actions.suffix(3) == ["execute", "status", "status"] && next.pending == nil &&
+                            next.result?.plan == batch && reopened.scopedPackages.isEmpty)
+                next.back()
+                await next.run(.history, model: reopened)
+                try require(next.history?.first?.id == batch.id && next.history?.first?.result == .success)
+                UserDefaults.standard.removeObject(forKey: "remoteLinuxDevices")
+            }
+        }
+        print("CASE package-maintenance-detail")
+        print("CASE package-maintenance-preview")
+        print("CASE package-maintenance-unknown-exit")
+        print("CASE package-maintenance-all-hosts")
+        print("CASE package-maintenance-pending")
+        print("CASE package-maintenance-refusal")
+        print("CASE package-maintenance-refresh")
+        print("CASE package-maintenance-recheck")
+        print("CASE package-maintenance-during-refresh")
+        print("CASE package-maintenance-single")
+        print("CASE package-maintenance-partial")
+        print("CASE package-maintenance-batch")
+        print("CASE package-maintenance-recovery")
     }
 
     private static func exerciseCatalog(root: URL, manifest: LinuxCLIManifest, samples: ObservationSamples) async throws {
@@ -875,6 +1064,7 @@ private enum ObservationAcceptance {
                 return
             } else { throw Failure.rendering(line) }
         } while Date() < end
+        print("Missing expected labels: " + expected.filter { key in !values.contains(where: { $0.contains(key) }) }.joined(separator: ", "))
         throw Failure.rendering(line)
     }
 

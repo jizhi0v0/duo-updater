@@ -117858,66 +117858,2498 @@
         }
       }
     },
-    "Remote Linux is in beta. It lists manually installed APT and DNF5 packages and checks for updates over SSH. It never installs or upgrades system packages.\n\nOn supported hosts, a manual refresh also matches files in ~/.local/bin against the release catalog included with Duo Updater. Filenames and unmatched hashes stay on the host.\n\nAfter confirmation, Duo CLI is copied to the SSH account at ~/.local/share/duo/builds/<SHA-256>/duo. To uninstall, choose Remove Host and select the verified CLI, or delete only the corresponding duo file on the host. Use a non-root account when possible.": {
+    "No receipt yet. Check the host before starting a new request.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux ist in der Betaphase. Es listet manuell installierte APT- und DNF5-Pakete per SSH auf, sucht nach Updates und installiert oder aktualisiert keine Systempakete.\n\nAuf unterstützten Hosts gleicht eine manuelle Aktualisierung auch Dateien in ~/.local/bin mit dem in Duo Updater enthaltenen Versionskatalog ab. Dateinamen und nicht erkannte Hashwerte bleiben auf dem Host.\n\nNach Bestätigung wird Duo CLI im SSH-Konto unter ~/.local/share/duo/builds/<SHA-256>/duo gespeichert. Wähle beim Entfernen des Hosts die geprüfte CLI aus oder lösche nur die entsprechende duo-Datei auf dem Host. Nutze möglichst ein Konto ohne Root-Rechte."
+            "value": "Noch keine Bestätigung. Prüfe den Host, bevor du eine neue Anfrage sendest."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux está en beta. Muestra los paquetes APT y DNF5 instalados manualmente y busca actualizaciones por SSH. No instala ni actualiza paquetes del sistema.\n\nEn equipos compatibles, una actualización manual también compara los archivos de ~/.local/bin con el catálogo de versiones incluido en Duo Updater. Los nombres de archivo y los hashes sin coincidencia permanecen en el equipo remoto.\n\nTras confirmar, Duo CLI se copia en ~/.local/share/duo/builds/<SHA-256>/duo en la cuenta SSH. Al eliminar el equipo, selecciona la CLI verificada o borra solo el archivo duo correspondiente del equipo. Si es posible, usa una cuenta sin privilegios de root."
+            "value": "Aún no se ha recibido confirmación. Comprueba el equipo antes de iniciar una nueva solicitud."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux est en bêta. Les paquets APT et DNF5 installés manuellement sont répertoriés et leurs mises à jour sont recherchées via SSH. Aucun paquet système n’est installé ni mis à jour.\n\nSur les hôtes compatibles, une actualisation manuelle compare aussi les fichiers de ~/.local/bin au catalogue des versions inclus dans Duo Updater. Les noms de fichiers et les empreintes sans correspondance restent sur l’hôte.\n\nAprès confirmation, Duo CLI est copié dans ~/.local/share/duo/builds/<SHA-256>/duo sur le compte SSH. Pour le désinstaller, sélectionnez la CLI vérifiée lors du retrait de l’hôte ou supprimez uniquement le fichier duo correspondant sur l’hôte. Évitez si possible le compte root."
+            "value": "Aucune confirmation reçue pour l’instant. Vérifiez l’hôte avant d’envoyer une nouvelle demande."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux è in beta. Elenca i pacchetti APT e DNF5 installati manualmente e verifica gli aggiornamenti tramite SSH, senza installare o aggiornare pacchetti di sistema.\n\nSugli host compatibili, l’aggiornamento manuale confronta anche i file in ~/.local/bin con il catalogo delle versioni incluso in Duo Updater. I nomi dei file e gli hash senza corrispondenza restano sull’host.\n\nDopo la conferma, Duo CLI viene copiato in ~/.local/share/duo/builds/<SHA-256>/duo nell’account SSH. Per disinstallarlo, seleziona la CLI verificata quando rimuovi l’host o elimina solo il relativo file duo sull’host. Se possibile, usa un account non root."
+            "value": "Nessuna conferma ricevuta. Verifica l’host prima di inviare una nuova richiesta."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux はベータ版です。SSH 経由で手動インストールした APT と DNF5 パッケージを一覧表示し、更新を確認します。システムパッケージのインストールや更新は行いません。\n\n対応ホストでは、手動更新時に ~/.local/bin 内のファイルもDuo Updater に同梱されたリリースカタログと照合します。ファイル名と一致しなかったハッシュはホストに残ります。\n\n確認後、SSH アカウントの ~/.local/share/duo/builds/<SHA-256>/duo に Duo CLI をコピーします。ホストを削除する際に検証済み CLI を選択するか、ホスト上の該当する duo ファイルのみを削除してください。可能なら root 以外のアカウントを使用してください。"
+            "value": "まだ応答がありません。新しいリクエストを送信する前にホストを確認してください。"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Remote Linux está em fase beta. Ele lista os pacotes APT e DNF5 instalados manualmente e verifica se há atualizações via SSH, sem instalar ou atualizar pacotes do sistema.\n\nEm hosts compatíveis, a atualização manual também compara os arquivos de ~/.local/bin com o catálogo de versões incluído no Duo Updater. Os nomes dos arquivos e os hashes sem correspondência permanecem no host.\n\nApós a confirmação, a Duo CLI é copiada para ~/.local/share/duo/builds/<SHA-256>/duo na conta SSH. Para desinstalar, selecione a CLI verificada ao remover o host ou exclua apenas o arquivo duo correspondente no host. Se possível, use uma conta sem privilégios de root."
+            "value": "Ainda não há confirmação. Verifique o host antes de enviar uma nova solicitação."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux находится в бета-тестировании. Через SSH запрашивается список установленных вручную пакетов APT и DNF5 и проверяются доступные обновления. Системные пакеты не устанавливаются и не обновляются.\n\nПри ручном обновлении на поддерживаемых хостах файлы из ~/.local/bin также сверяются с каталогом выпусков, входящим в состав Duo Updater. Имена файлов и хеши без совпадений остаются на хосте.\n\nПосле подтверждения Duo CLI копируется в ~/.local/share/duo/builds/<SHA-256>/duo учётной записи SSH. При удалении хоста выберите проверенный CLI или удалите на хосте только соответствующий файл duo. По возможности не используйте root."
+            "value": "Подтверждение ещё не получено. Проверьте хост перед отправкой нового запроса."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remote Linux beta aşamasındadır. SSH üzerinden elle yüklenen APT ve DNF5 paketlerini listeler ve güncellemeleri denetler. Sistem paketlerini yüklemez veya güncellemez.\n\nDesteklenen sunucularda elle yenileme, ~/.local/bin içindeki dosyaları Duo Updater ile birlikte gelen sürüm kataloğuyla da karşılaştırır. Dosya adları ve eşleşmeyen özetler sunucuda kalır.\n\nOnayınızla Duo CLI, SSH hesabında ~/.local/share/duo/builds/<SHA-256>/duo konumuna kopyalanır. Kaldırmak için sunucuyu silerken doğrulanmış CLI’ı seçin veya yalnızca ilgili duo dosyasını sunucudan silin. Mümkünse root olmayan bir hesap kullanın."
+            "value": "Henüz onay alınmadı. Yeni bir istek göndermeden önce sunucuyu kontrol edin."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "远程 Linux 功能目前处于 Beta 阶段。通过 SSH 列出手动安装的 APT 和 DNF5 软件包并检查更新，不会安装或升级系统软件包。\n\n在支持的主机上，手动刷新还会将 ~/.local/bin 中的文件与Duo Updater 内置的发布指纹库比对。文件名和未命中的摘要留在远端。\n\n确认后，Duo CLI 会复制到 SSH 账户的 ~/.local/share/duo/builds/<SHA-256>/duo。卸载时，在「移除主机」中勾选一并删除已验证的 CLI，也可在远端仅删除对应的 duo 文件。建议使用普通账户。"
+            "value": "尚未收到回执。发起新请求前，请先核实主机上的操作结果。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "遠端 Linux 功能目前處於 Beta 階段。透過 SSH 列出手動安裝的 APT 和 DNF5 套件並檢查更新，不會安裝或升級系統套件。\n\n在支援的主機上，手動重新整理也會將 ~/.local/bin 中的檔案與Duo Updater 內建的發佈指紋庫比對。檔名和未比對成功的雜湊值會留在遠端。\n\n確認後，Duo CLI 會複製到 SSH 帳號的 ~/.local/share/duo/builds/<SHA-256>/duo。解除安裝時，在「移除主機」中勾選一併刪除已驗證的 CLI，也可在遠端僅刪除對應的 duo 檔案。建議使用一般帳號。"
+            "value": "尚未收到回覆。送出新要求前，請先確認主機上的操作結果。"
+          }
+        }
+      }
+    },
+    "Could not verify the remote response.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Antwort des Hosts konnte nicht überprüft werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se ha podido verificar la respuesta del equipo remoto."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de vérifier la réponse de l’hôte distant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile verificare la risposta dell’host remoto."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リモートホストの応答を検証できませんでした。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar a resposta do host remoto."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить ответ удалённого хоста."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uzak sunucunun yanıtı doğrulanamadı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法验证远程主机的响应。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法驗證遠端主機的回應。"
+          }
+        }
+      }
+    },
+    "Ask the host administrator to install the package helper and grant this operation.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bitte den Administrator des Hosts, das Hilfsprogramm zur Paketverwaltung zu installieren und diesen Vorgang freizugeben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pide al administrador del equipo que instale la herramienta auxiliar de gestión de paquetes y autorice esta operación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demandez à l’administrateur de l’hôte d’installer l’utilitaire de gestion des paquets et d’autoriser cette opération."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiedi all’amministratore dell’host di installare lo strumento ausiliario per i pacchetti e di autorizzare questa operazione."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パッケージ管理用ヘルパーのインストールとこの操作の許可をホストの管理者に依頼してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peça ao administrador do host para instalar o auxiliar de pacotes e autorizar esta operação."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Попросите администратора хоста установить вспомогательную программу для управления пакетами и разрешить эту операцию."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sunucu yöneticisinden paket yardımcısını yüklemesini ve bu işleme izin vermesini isteyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请联系主机管理员安装软件包管理辅助程序，并授予此操作的权限。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請聯絡主機管理員安裝套件管理輔助程式，並授予此操作的權限。"
+          }
+        }
+      }
+    },
+    "The package manager is busy. Try again later.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Paketverwaltung ist beschäftigt. Versuche es später erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El gestor de paquetes está ocupado. Inténtalo más tarde."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le gestionnaire de paquets est occupé. Réessayez plus tard."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il gestore pacchetti è occupato. Riprova più tardi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パッケージマネージャは使用中です。しばらくしてからやり直してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O gerenciador de pacotes está ocupado. Tente novamente mais tarde."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Менеджер пакетов занят. Повторите попытку позже."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paket yöneticisi meşgul. Daha sonra tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "软件包管理器正忙，请稍后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "套件管理程式忙碌中，請稍後再試。"
+          }
+        }
+      }
+    },
+    "The selection has conflicts or held packages. Check for updates again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Auswahl enthält Konflikte oder zurückgehaltene Pakete. Suche erneut nach Updates."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay conflictos o paquetes retenidos en la selección. Vuelve a buscar actualizaciones."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La sélection contient des conflits ou des paquets bloqués. Recherchez à nouveau les mises à jour."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La selezione contiene conflitti o pacchetti bloccati. Verifica di nuovo la disponibilità di aggiornamenti."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した項目に競合または保留中のパッケージがあります。もう一度更新を確認してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Há conflitos ou pacotes retidos na seleção. Verifique se há atualizações novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В выбранных пакетах есть конфликты или запреты на обновление. Снова проверьте наличие обновлений."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seçimde çakışmalar veya bekletilen paketler var. Güncellemeleri tekrar denetleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选软件包存在冲突或包含已锁定的软件包。请重新检查更新。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所選套件有衝突或包含已鎖定的套件。請重新檢查更新。"
+          }
+        }
+      }
+    },
+    "The host or plan changed. Check for updates and preview again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Host oder der Plan hat sich geändert. Suche erneut nach Updates und prüfe die Vorschau."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El equipo o el plan ha cambiado. Vuelve a buscar actualizaciones y revisa la vista previa."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’hôte ou le plan a changé. Relancez la recherche de mises à jour et consultez le nouvel aperçu."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’host o il piano è cambiato. Verifica gli aggiornamenti e controlla di nuovo l’anteprima."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホストまたは実行内容が変更されました。もう一度更新を確認し、プレビューを表示してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O host ou o plano mudou. Busque atualizações e confira a prévia novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хост или план изменился. Проверьте наличие обновлений и просмотрите план заново."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sunucu veya plan değişti. Güncellemeleri denetleyip planı yeniden önizleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主机或操作计划已变化。请重新检查更新并预览计划。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主機或操作計畫已變更。請重新檢查更新並預覽計畫。"
+          }
+        }
+      }
+    },
+    "Repository unavailable": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paketquelle nicht verfügbar"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repositorio no disponible"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dépôt indisponible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repository non disponibile"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リポジトリを利用できません"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repositório indisponível"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Репозиторий недоступен"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depo kullanılamıyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "软件源不可用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "套件庫無法使用"
+          }
+        }
+      }
+    },
+    "Package maintenance": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paketverwaltung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantenimiento de paquetes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maintenance des paquets"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manutenzione pacchetti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パッケージのメンテナンス"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manutenção de pacotes"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обслуживание пакетов"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paket bakımı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "软件包维护"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "套件維護"
+          }
+        }
+      }
+    },
+    "Operation": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorgang"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opération"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operazione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operação"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Операция"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşlem"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作"
+          }
+        }
+      }
+    },
+    "Refresh repositories": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paketquellen aktualisieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizar repositorios"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualiser les dépôts"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiorna repository"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リポジトリを更新"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar repositórios"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить репозитории"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depoları yenile"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新软件源"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新整理套件庫"
+          }
+        }
+      }
+    },
+    "Upgrade packages": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pakete aktualisieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizar paquetes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettre à jour les paquets"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiorna pacchetti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パッケージをアップグレード"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar pacotes"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить пакеты"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paketleri yükselt"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "升级软件包"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "升級套件"
+          }
+        }
+      }
+    },
+    "No records": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Einträge"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin registros"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun enregistrement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna voce"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "記録はありません"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum registro"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет записей"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kayıt yok"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无记录"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前沒有記錄"
+          }
+        }
+      }
+    },
+    "Older records": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ältere Einträge"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registros anteriores"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrées plus anciennes"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voci precedenti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以前の記録"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registros anteriores"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Более ранние записи"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eski kayıtlar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更早的记录"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "較早的記錄"
+          }
+        }
+      }
+    },
+    "Confirmed plan": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bestätigter Plan"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan confirmado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan confirmé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Piano confermato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認済みの計画"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plano confirmado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подтверждённый план"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onaylanan plan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已确认的计划"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已確認的計畫"
+          }
+        }
+      }
+    },
+    "Package check": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paketprüfung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprobación de paquetes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérification des paquets"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifica pacchetti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パッケージの確認"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificação de pacotes"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка пакетов"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paket denetimi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "软件包复查"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新檢查套件"
+          }
+        }
+      }
+    },
+    "Check complete": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfung abgeschlossen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprobación completada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérification terminée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifica completata"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認が完了しました"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificação concluída"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка завершена"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denetim tamamlandı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复查完成"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢查完成"
+          }
+        }
+      }
+    },
+    "Pending verification": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Überprüfung ausstehend"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pendiente de verificación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente de vérification"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa di verifica"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認待ち"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificação pendente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ожидает проверки"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doğrulama bekleniyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待核实"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待確認"
+          }
+        }
+      }
+    },
+    "Stop tracking…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachverfolgung beenden…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dejar de seguir…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter le suivi…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrompi monitoraggio…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "追跡を停止…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar de acompanhar…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прекратить отслеживание…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Takibi durdur…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止跟踪…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止追蹤…"
+          }
+        }
+      }
+    },
+    "Stop tracking this request on this Mac?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Anfrage auf diesem Mac nicht mehr verfolgen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Dejar de seguir esta solicitud en este Mac?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter le suivi de cette demande sur ce Mac ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrompere il monitoraggio di questa richiesta su questo Mac?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac でこのリクエストの追跡を停止しますか？"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar de acompanhar esta solicitação neste Mac?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прекратить отслеживание этого запроса на этом Mac?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Mac’te bu isteğin takibi durdurulsun mu?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要在这台 Mac 上停止跟踪此请求吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要在這台 Mac 上停止追蹤此要求嗎？"
+          }
+        }
+      }
+    },
+    "Stop tracking": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachverfolgung beenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dejar de seguir"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter le suivi"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrompi monitoraggio"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "追跡を停止"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar de acompanhar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прекратить отслеживание"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Takibi durdur"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止跟踪"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止追蹤"
+          }
+        }
+      }
+    },
+    "The operation may still be running. This does not cancel it or erase the host’s record.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Vorgang läuft möglicherweise noch. Er wird dadurch weder abgebrochen noch wird der Eintrag auf dem Host gelöscht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La operación podría seguir en curso. Dejar de seguirla no la cancela ni borra su registro en el equipo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’opération est peut-être encore en cours. L’arrêt du suivi ne l’annule pas et ne supprime pas son enregistrement sur l’hôte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’operazione potrebbe essere ancora in corso. Interrompere il monitoraggio non la annulla e non elimina la registrazione sull’host."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作はまだ実行中の可能性があります。追跡を停止しても操作はキャンセルされず、ホストの記録も消去されません。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A operação ainda pode estar em andamento. Parar de acompanhá-la não a cancela nem apaga o registro do host."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Операция может ещё выполняться. Прекращение отслеживания не отменит её и не удалит запись на хосте."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşlem hâlâ devam ediyor olabilir. Takibi durdurmak işlemi iptal etmez veya sunucudaki kaydı silmez."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作可能仍在进行。停止跟踪不会取消操作，也不会删除主机上的记录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作可能仍在進行。停止追蹤不會取消操作，也不會刪除主機上的記錄。"
+          }
+        }
+      }
+    },
+    "Wait for the host check or reopen this window.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warte, bis die Hostprüfung abgeschlossen ist, oder öffne dieses Fenster erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espera a que se compruebe el equipo o vuelve a abrir esta ventana."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attendez la fin de la vérification de l’hôte ou rouvrez cette fenêtre."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attendi il completamento della verifica dell’host o riapri questa finestra."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホストの確認が完了するまで待つか、このウインドウを開き直してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguarde a verificação do host ou reabra esta janela."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дождитесь окончания проверки хоста или снова откройте это окно."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sunucu denetimini bekleyin veya bu pencereyi yeniden açın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请等待主机检查完成，或重新打开此窗口。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請等候主機檢查完成，或重新開啟此視窗。"
+          }
+        }
+      }
+    },
+    "Close": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiudi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "閉じる"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉"
+          }
+        }
+      }
+    },
+    "Back": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurück"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atrás"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retour"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indietro"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "戻る"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voltar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Назад"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geri"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回"
+          }
+        }
+      }
+    },
+    "Operation history": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verlauf"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historial de operaciones"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historique des opérations"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cronologia operazioni"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作履歴"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Histórico de operações"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "История операций"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşlem geçmişi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作历史"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作記錄"
+          }
+        }
+      }
+    },
+    "Verify result": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ergebnis prüfen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificar resultado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifier le résultat"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifica risultato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結果を確認"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificar resultado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить результат"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonucu doğrula"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核实结果"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認結果"
+          }
+        }
+      }
+    },
+    "Confirm and run": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bestätigen und ausführen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmar y ejecutar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmer et exécuter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferma ed esegui"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認して実行"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmar e executar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подтвердить и выполнить"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onayla ve çalıştır"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确认并执行"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認並執行"
+          }
+        }
+      }
+    },
+    "Preview": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorschau"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vista previa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aperçu"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anteprima"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プレビュー"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prévia"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Просмотр"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önizle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預覽"
+          }
+        }
+      }
+    },
+    "Select up to 128 updates. Held packages are excluded.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle bis zu 128 Updates aus. Zurückgehaltene Pakete sind ausgeschlossen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecciona hasta 128 actualizaciones. Se excluyen los paquetes retenidos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélectionnez jusqu’à 128 mises à jour. Les paquets bloqués sont exclus."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleziona fino a 128 aggiornamenti. I pacchetti bloccati sono esclusi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新は最大 128 件まで選択できます。保留中のパッケージは除外されます。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecione até 128 atualizações. Pacotes retidos são excluídos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите до 128 обновлений. Удерживаемые пакеты исключены."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En fazla 128 güncelleme seçin. Bekletilen paketler hariç tutulur."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多可选择 128 项更新，已锁定的软件包除外。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多可選取 128 項更新，已鎖定的套件除外。"
+          }
+        }
+      }
+    },
+    "Clear selection": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auswahl aufheben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrar selección"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer la sélection"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deseleziona tutto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択を解除"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar seleção"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Снять выделение"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seçimi temizle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空选择"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除選取項目"
+          }
+        }
+      }
+    },
+    "Fetch metadata for all enabled repositories of this source over the network. No system packages will be installed, upgraded or removed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Metadaten aller aktivierten Paketquellen dieses Paketmanagers werden über das Netzwerk abgerufen. Dabei werden keine Systempakete installiert, aktualisiert oder entfernt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se descargarán por la red los metadatos de todos los repositorios habilitados para este origen. No se instalarán, actualizarán ni eliminarán paquetes del sistema."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les métadonnées de tous les dépôts activés de cette source seront téléchargées via le réseau. Aucun paquet système ne sera installé, mis à jour ou supprimé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verranno scaricati dalla rete i metadati di tutti i repository abilitati per questa sorgente. Nessun pacchetto di sistema verrà installato, aggiornato o rimosso."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このソースで有効になっているすべてのリポジトリのメタデータをネットワーク経由で取得します。システムパッケージのインストール、アップグレード、削除は行いません。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os metadados de todos os repositórios habilitados desta origem serão baixados pela rede. Nenhum pacote do sistema será instalado, atualizado ou removido."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По сети будут загружены метаданные всех включённых репозиториев этого источника. Системные пакеты не будут установлены, обновлены или удалены."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu kaynağın tüm etkin depolarına ait üst veriler ağ üzerinden alınacak. Sistem paketleri yüklenmeyecek, yükseltilmeyecek veya kaldırılmayacak."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将联网获取此来源下所有已启用仓库的元数据。不会安装、升级或移除系统软件包。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將透過網路取得此來源下所有已啟用套件庫的中繼資料。不會安裝、升級或移除系統套件。"
+          }
+        }
+      }
+    },
+    "Review all changes, including dependencies. Services may restart.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe alle Änderungen einschließlich der Abhängigkeiten. Dienste können neu gestartet werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisa todos los cambios, incluidas las dependencias. Es posible que se reinicien servicios."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez toutes les modifications, y compris les dépendances. Certains services peuvent redémarrer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controlla tutte le modifiche, comprese le dipendenze. Alcuni servizi potrebbero riavviarsi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "依存関係を含むすべての変更を確認してください。サービスが再起動する場合があります。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revise todas as alterações, inclusive as dependências. Alguns serviços podem ser reiniciados."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверьте все изменения, включая зависимости. Службы могут перезапуститься."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağımlılıklar dâhil tüm değişiklikleri gözden geçirin. Hizmetler yeniden başlayabilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请核对所有变更，包括依赖项。部分服务可能会重启。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請確認所有變更，包括相依項目。部分服務可能會重新啟動。"
+          }
+        }
+      }
+    },
+    "Enabled repositories": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktivierte Paketquellen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repositorios habilitados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dépôts activés"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repository abilitati"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有効なリポジトリ"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repositórios habilitados"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включённые репозитории"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etkin depolar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已启用的仓库"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已啟用的套件庫"
+          }
+        }
+      }
+    },
+    "Operation completed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorgang abgeschlossen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operación completada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opération terminée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operazione completata"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作が完了しました"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operação concluída"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Операция завершена"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşlem tamamlandı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作已完成"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作已完成"
+          }
+        }
+      }
+    },
+    "Operation failed or partially completed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorgang fehlgeschlagen oder nur teilweise abgeschlossen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La operación ha fallado o se ha completado parcialmente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec ou exécution partielle de l’opération"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operazione non riuscita o completata solo in parte"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作に失敗したか、一部のみ完了しました"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A operação falhou ou foi concluída parcialmente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Операция не удалась или выполнена частично"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşlem başarısız oldu veya kısmen tamamlandı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作失败或仅部分完成"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作失敗或僅完成部分項目"
+          }
+        }
+      }
+    },
+    "Check APT history and dpkg status with the administrator before retrying.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe vor einem erneuten Versuch gemeinsam mit dem Administrator den APT-Verlauf und den dpkg-Status."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de volver a intentarlo, revisa el historial de APT y el estado de dpkg con el administrador."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avant de réessayer, vérifiez l’historique d’APT et l’état de dpkg avec l’administrateur."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prima di riprovare, controlla la cronologia di APT e lo stato di dpkg con l’amministratore."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再試行する前に、管理者と一緒に APT の履歴と dpkg の状態を確認してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de tentar novamente, verifique o histórico do APT e o estado do dpkg com o administrador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перед повторной попыткой проверьте вместе с администратором историю APT и состояние dpkg."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden denemeden önce yöneticiyle birlikte APT geçmişini ve dpkg durumunu kontrol edin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试前，请与管理员一起核对 APT 历史记录和 dpkg 状态。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重試前，請與管理員一起確認 APT 記錄和 dpkg 狀態。"
+          }
+        }
+      }
+    },
+    "Check DNF5 transaction history and installed RPM versions with the administrator before retrying.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe vor einem erneuten Versuch gemeinsam mit dem Administrator den DNF5-Transaktionsverlauf und die installierten RPM-Versionen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de volver a intentarlo, revisa con el administrador el historial de transacciones de DNF5 y las versiones de los paquetes RPM instalados."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avant de réessayer, vérifiez avec l’administrateur l’historique des transactions DNF5 et les versions des paquets RPM installés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prima di riprovare, controlla con l’amministratore la cronologia delle transazioni DNF5 e le versioni dei pacchetti RPM installati."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再試行する前に、管理者と一緒に DNF5 のトランザクション履歴とインストール済み RPM パッケージのバージョンを確認してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de tentar novamente, verifique com o administrador o histórico de transações do DNF5 e as versões dos pacotes RPM instalados."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перед повторной попыткой проверьте вместе с администратором историю транзакций DNF5 и версии установленных RPM-пакетов."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden denemeden önce yöneticiyle birlikte DNF5 işlem geçmişini ve yüklü RPM paketlerinin sürümlerini kontrol edin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试前，请与管理员一起核对 DNF5 事务历史和已安装的 RPM 软件包版本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重試前，請與管理員一起確認 DNF5 交易記錄和已安裝的 RPM 套件版本。"
+          }
+        }
+      }
+    },
+    "Refresh repositories, upgrade packages or check history": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paketquellen aktualisieren, Pakete aktualisieren oder Verlauf anzeigen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizar repositorios, actualizar paquetes o consultar el historial"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualiser les dépôts, mettre à jour les paquets ou consulter l’historique"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiorna i repository e i pacchetti o consulta la cronologia"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リポジトリの更新、パッケージのアップグレード、履歴の確認"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar repositórios, atualizar pacotes ou consultar o histórico"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить репозитории, обновить пакеты или просмотреть историю"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depoları yenile, paketleri yükselt veya geçmişi görüntüle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新软件源、升级软件包或查看历史记录"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新整理套件庫、升級套件或查看記錄"
+          }
+        }
+      }
+    },
+    "Remote Linux is in beta. It lists manually installed APT and DNF5 packages and checks for updates over SSH. Refreshing repositories and upgrading packages require a separate administrator grant and confirmation of the plan.\n\nOn supported hosts, a manual refresh also matches files in ~/.local/bin against the release catalog included with Duo Updater. Filenames and unmatched hashes stay on the host.\n\nAfter confirmation, Duo CLI is copied to the SSH account at ~/.local/share/duo/builds/<SHA-256>/duo. To uninstall, choose Remove Host and select the verified CLI, or delete only the corresponding duo file on the host. Use a non-root account when possible.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Linux ist in der Betaphase. Es listet manuell installierte APT- und DNF5-Pakete per SSH auf und sucht nach Updates. Um Paketquellen oder Pakete zu aktualisieren, benötigst du eine gesonderte Freigabe des Administrators und musst den Plan bestätigen.\n\nAuf unterstützten Hosts gleicht eine manuelle Aktualisierung auch Dateien in ~/.local/bin mit dem in Duo Updater enthaltenen Versionskatalog ab. Dateinamen und nicht erkannte Hashwerte bleiben auf dem Host.\n\nNach Bestätigung wird Duo CLI im SSH-Konto unter ~/.local/share/duo/builds/<SHA-256>/duo gespeichert. Wähle beim Entfernen des Hosts die geprüfte CLI aus oder lösche nur die entsprechende duo-Datei auf dem Host. Nutze möglichst ein Konto ohne Root-Rechte."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Linux está en beta. Muestra los paquetes APT y DNF5 instalados manualmente y busca actualizaciones por SSH. Para actualizar los repositorios o los paquetes, se necesita una autorización específica del administrador y hay que confirmar el plan.\n\nEn equipos compatibles, una actualización manual también compara los archivos de ~/.local/bin con el catálogo de versiones incluido en Duo Updater. Los nombres de archivo y los hashes sin coincidencia permanecen en el equipo remoto.\n\nTras confirmar, Duo CLI se copia en ~/.local/share/duo/builds/<SHA-256>/duo en la cuenta SSH. Al eliminar el equipo, selecciona la CLI verificada o borra solo el archivo duo correspondiente del equipo. Si es posible, usa una cuenta sin privilegios de root."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Linux est en bêta. Les paquets APT et DNF5 installés manuellement sont répertoriés et leurs mises à jour sont recherchées via SSH. L’actualisation des dépôts et la mise à jour des paquets nécessitent une autorisation distincte de l’administrateur et la confirmation du plan.\n\nSur les hôtes compatibles, une actualisation manuelle compare aussi les fichiers de ~/.local/bin au catalogue des versions inclus dans Duo Updater. Les noms de fichiers et les empreintes sans correspondance restent sur l’hôte.\n\nAprès confirmation, Duo CLI est copié dans ~/.local/share/duo/builds/<SHA-256>/duo sur le compte SSH. Pour le désinstaller, sélectionnez la CLI vérifiée lors du retrait de l’hôte ou supprimez uniquement le fichier duo correspondant sur l’hôte. Évitez si possible le compte root."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Linux è in beta. Elenca i pacchetti APT e DNF5 installati manualmente e verifica gli aggiornamenti tramite SSH. Per aggiornare i repository o i pacchetti occorrono un’autorizzazione specifica dell’amministratore e la conferma del piano.\n\nSugli host compatibili, l’aggiornamento manuale confronta anche i file in ~/.local/bin con il catalogo delle versioni incluso in Duo Updater. I nomi dei file e gli hash senza corrispondenza restano sull’host.\n\nDopo la conferma, Duo CLI viene copiato in ~/.local/share/duo/builds/<SHA-256>/duo nell’account SSH. Per disinstallarlo, seleziona la CLI verificata quando rimuovi l’host o elimina solo il relativo file duo sull’host. Se possibile, usa un account non root."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Linux はベータ版です。SSH 経由で手動インストールした APT と DNF5 のパッケージを一覧表示し、更新を確認します。リポジトリの更新やパッケージのアップグレードには、管理者による個別の許可と実行内容の確認が必要です。\n\n対応ホストでは、手動更新時に ~/.local/bin 内のファイルもDuo Updater に同梱されたリリースカタログと照合します。ファイル名と一致しなかったハッシュはホストに残ります。\n\n確認後、SSH アカウントの ~/.local/share/duo/builds/<SHA-256>/duo に Duo CLI をコピーします。ホストを削除する際に検証済み CLI を選択するか、ホスト上の該当する duo ファイルのみを削除してください。可能なら root 以外のアカウントを使用してください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Remote Linux está em fase beta. Ele lista os pacotes APT e DNF5 instalados manualmente e verifica se há atualizações via SSH. Para atualizar repositórios ou pacotes, é preciso obter uma autorização específica do administrador e confirmar o plano.\n\nEm hosts compatíveis, a atualização manual também compara os arquivos de ~/.local/bin com o catálogo de versões incluído no Duo Updater. Os nomes dos arquivos e os hashes sem correspondência permanecem no host.\n\nApós a confirmação, a Duo CLI é copiada para ~/.local/share/duo/builds/<SHA-256>/duo na conta SSH. Para desinstalar, selecione a CLI verificada ao remover o host ou exclua apenas o arquivo duo correspondente no host. Se possível, use uma conta sem privilégios de root."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Linux находится в бета-тестировании. Через SSH запрашивается список установленных вручную пакетов APT и DNF5 и проверяются доступные обновления. Для обновления репозиториев или пакетов требуется отдельное разрешение администратора и подтверждение плана.\n\nПри ручном обновлении на поддерживаемых хостах файлы из ~/.local/bin также сверяются с каталогом выпусков, входящим в состав Duo Updater. Имена файлов и хеши без совпадений остаются на хосте.\n\nПосле подтверждения Duo CLI копируется в ~/.local/share/duo/builds/<SHA-256>/duo учётной записи SSH. При удалении хоста выберите проверенный CLI или удалите на хосте только соответствующий файл duo. По возможности не используйте root."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Linux beta aşamasındadır. SSH üzerinden elle yüklenen APT ve DNF5 paketlerini listeler ve güncellemeleri denetler. Depoları yenilemek veya paketleri yükseltmek için yöneticiden ayrıca izin almanız ve planı onaylamanız gerekir.\n\nDesteklenen sunucularda elle yenileme, ~/.local/bin içindeki dosyaları Duo Updater ile birlikte gelen sürüm kataloğuyla da karşılaştırır. Dosya adları ve eşleşmeyen özetler sunucuda kalır.\n\nOnayınızla Duo CLI, SSH hesabında ~/.local/share/duo/builds/<SHA-256>/duo konumuna kopyalanır. Kaldırmak için sunucuyu silerken doğrulanmış CLI’ı seçin veya yalnızca ilgili duo dosyasını sunucudan silin. Mümkünse root olmayan bir hesap kullanın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程 Linux 功能目前处于 Beta 阶段。通过 SSH 列出手动安装的 APT 和 DNF5 软件包并检查更新。刷新软件源或升级软件包需要管理员单独授权，并由你确认操作计划。\n\n在支持的主机上，手动刷新还会将 ~/.local/bin 中的文件与Duo Updater 内置的发布指纹库比对。文件名和未命中的摘要留在远端。\n\n确认后，Duo CLI 会复制到 SSH 账户的 ~/.local/share/duo/builds/<SHA-256>/duo。卸载时，在「移除主机」中勾选一并删除已验证的 CLI，也可在远端仅删除对应的 duo 文件。建议使用普通账户。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遠端 Linux 功能目前處於 Beta 階段。透過 SSH 列出手動安裝的 APT 和 DNF5 套件並檢查更新。重新整理套件庫或升級套件需要管理員另行授權，並由你確認操作計畫。\n\n在支援的主機上，手動重新整理也會將 ~/.local/bin 中的檔案與Duo Updater 內建的發佈指紋庫比對。檔名和未比對成功的雜湊值會留在遠端。\n\n確認後，Duo CLI 會複製到 SSH 帳號的 ~/.local/share/duo/builds/<SHA-256>/duo。解除安裝時，在「移除主機」中勾選一併刪除已驗證的 CLI，也可在遠端僅刪除對應的 duo 檔案。建議使用一般帳號。"
           }
         }
       }

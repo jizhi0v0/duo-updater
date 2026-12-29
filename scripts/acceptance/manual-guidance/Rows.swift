@@ -2255,10 +2255,15 @@ private func checkSourceIcons() throws {
     func pixels(_ view: some View, scheme: ColorScheme = .light) throws -> Data {
         let renderer = ImageRenderer(content: view.environment(\.colorScheme, scheme))
         renderer.scale = 2
+        // Compare rendered RGBA values, independent of PNG encoder metadata.
         guard let image = renderer.cgImage, image.width == 28,
-              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-        else { throw Failure("Missing or incorrectly sized filter icon") }
-        return data
+              let context = CGContext(data: nil, width: image.width, height: image.height,
+                                      bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let bytes = context.data else { throw Failure("Missing or incorrectly sized filter icon") }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return Data(bytes: bytes, count: context.bytesPerRow * image.height)
     }
 
     let marks: [(UpdateSourceGroup, String, Color)] = [
@@ -2278,6 +2283,14 @@ private func checkSourceIcons() throws {
             }
         }
     }
+
+    // The named reference also follows the catalog, so check the actual variants independently.
+    let xcode = AppFilterIcon(item: .source(.xcodeReleases), selected: false)
+    let setapp = AppFilterIcon(item: .source(.setapp), selected: false)
+    try require(try pixels(xcode, scheme: .light) != pixels(xcode, scheme: .dark),
+                "Xcode must switch artwork with appearance")
+    try require(try pixels(setapp, scheme: .light) == pixels(setapp, scheme: .dark),
+                "Setapp must keep the same brand mark in both appearances")
 
     let apps: [(UpdateSourceGroup, String, String)] = [
         (.appStore, "com.apple.AppStore", "app.badge"),

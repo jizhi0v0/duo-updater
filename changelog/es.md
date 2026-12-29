@@ -2,6 +2,29 @@
 
 Esta es la traducción al español del archivo CHANGELOG.md. La versión en inglés es la autoridad en caso de discrepancias. Los números de versión no incluidos aquí se mostrarán automáticamente en inglés en la ventana de Novedades.
 
+## 0.5.51
+
+### Nuevas funciones
+
+- Filtra las apps por estado, fuente de actualización o tipo en la barra de menús y el espacio de trabajo. Puedes desactivar los filtros en General.
+- Ignora y oculta una copia instalada sin ocultar las demás.
+- Elige si quieres crear una copia temporal de recuperación al actualizar desde el App Store y Homebrew cuando no haya una copia de seguridad normal.
+
+### Cambios
+
+- En macOS 27.4, DuoUpdater sigue buscando actualizaciones del App Store. Abre el App Store para instalarlas.
+
+### Nuevas aplicaciones compatibles
+
+- Busca actualizaciones de Budsy, Git Tree y Cape.
+- Sigue las compilaciones estables y diarias de DBX.
+- Actualiza la cadena de herramientas predeterminada de Blood.
+
+### Correcciones
+
+- Ya no se ofrece repetidamente la misma compilación de WeChat a través de Homebrew.
+- Xcode sigue ignorado aunque DuoUpdater le cambie el nombre.
+
 ## 0.5.50
 
 ### Cambiado

@@ -744,7 +744,8 @@ public actor InstallCoordinator {
                 try Task.checkCancellation()
                 let binding = result.vendorPackageBinding()
                 return try await packages.downloadAndOpen(
-                    url: binding?.url ?? result.remote?.downloadURL,
+                    url: result.remote?.downloadURL,
+                    signedURL: binding?.url,
                     requiredPayload: binding?.identity,
                     preferredPackage: UURemotePackageCache().preferredPackage(
                         for: result.app, remote: result.remote),

@@ -499,6 +499,47 @@ struct PackageInstallerTests {
         try #require(built.succeeded)
     }
 
+    @Test(arguments: [403, 404, 410])
+    func expiredSignedLinkFallsBackOnceAndStillChecksThePublicPayload(status: Int) async throws {
+        let server = try HTTPDownloadLoopbackServer([.init(status: status)])
+        defer { server.stop() }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let package = root.appendingPathComponent("Public.pkg")
+        try await buildPreferredPackage(package, fixture: status == 404 ? .wrongMarketing : .matching)
+        let opened = Recorder()
+        let installer = PackageInstaller(opener: { await opened.record($0) }, packageGate: { _, _ in })
+        do {
+            let result = try await installer.downloadAndOpen(
+                url: package, signedURL: server.url, requiredPayload: Self.preferredIdentity,
+                installedApp: URL(fileURLWithPath: "/Applications/PreferredFixture.app"), onStage: { _ in })
+            defer { PackageInstaller.discardWorkDirectory(containing: result.packageURL) }
+            #expect(status != 404)
+            #expect(await opened.urls == [result.packageURL])
+            #expect(result.stagedFingerprint != nil)
+        } catch PackageInstaller.PackageError.packagePayloadIdentityMismatch {
+            #expect(status == 404)
+            #expect(await opened.urls.isEmpty)
+        }
+        #expect(server.requests.count == 1)
+    }
+
+    @Test func aSecondRefusalEndsTheDownload() async throws {
+        let server = try HTTPDownloadLoopbackServer([.init(status: 403), .init(status: 404)])
+        defer { server.stop() }
+        let installer = PackageInstaller(opener: { _ in Issue.record("Unexpected handoff") })
+        do {
+            try await installer.downloadAndOpen(
+                url: server.url, signedURL: server.url.appendingPathComponent("signed.pkg"),
+                requiredPayload: Self.preferredIdentity,
+                installedApp: URL(fileURLWithPath: "/Applications/PreferredFixture.app"), onStage: { _ in })
+            Issue.record("Expected the second request to fail")
+        } catch Downloader.DownloadError.httpStatus(404) {}
+        #expect(server.requests.count == 2)
+        #expect(server.unexpectedRequests.isEmpty)
+    }
+
     @Test(arguments: [PreferredFixture.matching, .wrongMarketing, .missingBuild, .wrongBundle])
     func publicPackageStillRequiresTheOfferedReleaseAfterCacheMiss(fixture: PreferredFixture) async throws {
         let fm = FileManager.default

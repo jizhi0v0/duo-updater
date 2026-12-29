@@ -17,9 +17,12 @@ struct UURemotePackageCacheTests {
     private func release(_ version: String, app: InstalledApp = UURemotePackageCacheTests.installed()) throws -> RemoteVersion {
         let recipe = try #require(com_netease_uuremote.set.probes.first)
         let link = packageURL.replacingOccurrences(of: "4.48.0", with: version) + "&n=uuyc_\(version).pkg"
-        return VendorProbeSource.makeRemoteVersion(
+        var remote = VendorProbeSource.makeRemoteVersion(
             recipe: recipe, version: version, install: recipe.install,
-            plan: (recipe.url, nil), installed: app, resolvedDownload: URL(string: link))
+            plan: (recipe.url, nil), resolvedDownload: URL(string: link))
+        let parsed = try #require(com_netease_uuremote.packageLink(URL(string: link), version: version))
+        remote.packageOffer = .init(link: parsed, origin: .init(app))
+        return remote
     }
 
     @Test func manualRecheckKeepsTheSignedPackageWhenTheRolloutRegresses() async throws {
@@ -59,24 +62,75 @@ struct UURemotePackageCacheTests {
         #expect(PreInstallGate.decision(offered: row, confirmed: retry) == .answerRegressed)
     }
 
-    @Test func rolloutLinkRequiresConsistentNamesAndExpiresEvenWhenCDNAllowsLonger() throws {
-        let url = try #require(URL(string: packageURL + "&n=uuyc_4.48.0.pkg"))
-        let offer = try #require(com_netease_uuremote.packageOffer(for: Self.installed(), version: "4.48.0", redirect: url, now: now))
-        #expect(offer.expires == now.addingTimeInterval(600))
-        #expect(com_netease_uuremote.packageOffer(
-            for: Self.installed(), version: "4.48.0", redirect: URL(string: packageURL + "&n=uuyc_4.47.0.pkg"), now: now) == nil)
+    @Test func rolloutLinkFollowsItsOwnDeadlineAcrossScanIntervals() throws {
         let app = Self.installed()
+        let expiry = now.addingTimeInterval(7200)
+        let hex = String(Int(expiry.timeIntervalSince1970), radix: 16)
+        let raw = packageURL.replacingOccurrences(of: "7fffffff", with: hex) + "&n=uuyc_4.48.0.pkg"
+        let url = try #require(URL(string: raw))
+        let link = try #require(com_netease_uuremote.packageLink(url, version: "4.48.0", now: now))
+        let mismatch = URL(string: raw.replacingOccurrences(of: "n=uuyc_4.48.0", with: "n=uuyc_4.47.0"))
+        #expect(com_netease_uuremote.packageLink(mismatch, version: "4.48.0", now: now) == nil)
+        #expect(link.expiryKey == "key2")
+        #expect(link.expires == expiry)
+        #expect(com_netease_uuremote.packageLink(url, version: "4.48.0", now: expiry) == nil)
         var remote = try release("4.48.0")
-        remote.packageOffer = offer
+        remote.packageOffer = .init(link: link, origin: .init(app))
         let row = UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: "4.48.0"))
         let fresh = try release("4.47.0")
-        #expect(VendorPackageOffer.select(for: app, offered: row, fresh: fresh, now: offer.expires) == fresh)
-        #expect(row.vendorPackageBinding(now: offer.expires)?.url == nil)
-        #expect(row.vendorPackageBinding(now: offer.expires)?.identity.version.marketing == "4.48.0")
+        let later = now.addingTimeInterval(3600)
+        #expect(VendorPackageOffer.select(for: app, offered: row, fresh: fresh, now: later) == remote)
+        #expect(row.vendorPackageBinding(now: later)?.url == url)
+        #expect(VendorPackageOffer.select(for: app, offered: row, fresh: fresh, now: expiry) == fresh)
+        #expect(row.vendorPackageBinding(now: expiry)?.url == nil)
+        #expect(row.vendorPackageBinding(now: expiry)?.identity.version.marketing == "4.48.0")
         let newer = try release("4.49.0")
         #expect(VendorPackageOffer.select(for: app, offered: row, fresh: newer, now: now) == newer)
         let unbound = Self.vendor(version: "4.47.0")
         #expect(VendorPackageOffer.select(for: app, offered: row, fresh: unbound, now: now) == unbound)
+    }
+
+    @Test(arguments: ["key2=7fffffff", "newKey=7fffffff", "key2=7fffffff&key2=ffffffff",
+                      "key2=not-a-ts", "key2=00000001"])
+    func redirectDriftWarnsWithoutBreakingDetectionOrExposingTheQuery(query: String) async throws {
+        let raw = packageURL.replacingOccurrences(of: "key2=7fffffff", with: query) + "&n=uuyc_4.48.0.pkg"
+        let response = HTTPDownloadLoopbackServer.Response(status: 302, headers: ["Location": raw])
+        let server = try HTTPDownloadLoopbackServer([response, response])
+        defer { server.stop() }
+        let uu = try #require(com_netease_uuremote.set.probes.first)
+        let recipe = VendorProbeRecipe(
+            bundleID: uu.bundleID, url: server.url, mode: uu.mode, versionPattern: uu.versionPattern,
+            install: uu.install, followRedirects: false)
+        let source = VendorProbeSource(recipes: [recipe], resolvesInstallRedirects: false)
+        let diagnostic = await source.probeDiagnostic(recipe)
+        let live = try #require(await source.probeDiagnostic(for: Self.installed()))
+        let valid = query == "key2=7fffffff"
+        #expect(diagnostic.remote?.shortVersion == "4.48.0")
+        #expect(diagnostic.bodySample == nil)
+        #expect(diagnostic.warnings == (valid ? [] : [.packageLinkUnavailable]))
+        #expect(live.remote?.downloadURL == uu.url)
+        #expect(live.remote?.packageOffer?.link.url.absoluteString == (valid ? raw : nil))
+    }
+
+    @Test func linkDriftIsVisibleEvenWhenInstallerHeadIsTransient() async throws {
+        let raw = packageURL.replacingOccurrences(of: "key2=", with: "changed=") + "&n=uuyc_4.48.0.pkg"
+        let server = try HTTPDownloadLoopbackServer([
+            .init(status: 302, headers: ["Location": raw]),
+            .init(status: 503, headers: ["Retry-After": "3000"])
+        ])
+        defer { server.stop() }
+        let uu = try #require(com_netease_uuremote.set.probes.first)
+        let recipe = VendorProbeRecipe(
+            bundleID: uu.bundleID, url: server.url, mode: uu.mode, versionPattern: uu.versionPattern,
+            install: VendorInstallSpec(urlSource: .redirect(server.url), kind: .pkg), followRedirects: false)
+        let outcome = await HTTPRetryAfter.$cooldowns.withValue(HTTPRetryAfter.CooldownStore()) {
+            await VendorProbeSource().probeDiagnostic(recipe)
+        }
+        #expect(outcome.remote?.shortVersion == "4.48.0")
+        #expect(outcome.remote?.vendorInstallerKind == nil)
+        #expect(outcome.warnings.contains(.installURLTransient(status: 503)))
+        #expect(outcome.warnings.contains(.packageLinkUnavailable))
+        #expect(outcome.bodySample == nil)
     }
 
     @Test func cacheOnlySuppliesThePublicProbeRelease() throws {

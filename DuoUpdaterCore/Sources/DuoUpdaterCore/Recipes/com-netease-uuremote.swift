@@ -3,16 +3,30 @@ import Foundation
 enum com_netease_uuremote {
     static let bundleID = "com.netease.uuremote"
 
-    static func packageOffer(
-        for app: InstalledApp, version: String, redirect: URL?, now: Date = Date()
-    ) -> VendorPackageOffer? {
-        guard let redirect,
-              let link = UURemotePackageCache.packageURL(redirect, versionName: version, now: now),
-              let items = URLComponents(url: redirect, resolvingAgainstBaseURL: false)?.queryItems,
-              items.filter({ $0.name == "n" }).map(\.value) == ["uuyc_\(version).pkg"]
+    // Observed on both the public redirect and the client's manual-update link.
+    // key2 encodes an absolute Unix timestamp in hex. Do not infer a lifetime
+    // from the scan interval or reconstruct any part of the signed URL.
+    static let expiryKey = "key2"
+
+    static func packageLink(
+        _ url: URL?, version: String, manual: Bool = false, now: Date = Date()
+    ) -> VendorPackageLink? {
+        guard let url, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme == "https", parts.host == "a56.gdl.netease.com",
+              parts.user == nil, parts.password == nil, parts.port == nil, parts.fragment == nil,
+              parts.percentEncodedPath == "/uuyc_\(version)_nochannel.pkg",
+              let items = parts.queryItems else { return nil }
+        let names = items.filter { $0.name == "n" }.map(\.value)
+        let keys = items.filter { $0.name == "key1" }
+        let expiries = items.filter { $0.name == expiryKey }
+        guard (manual && names.isEmpty) || names == ["uuyc_\(version).pkg"],
+              keys.count == 1, keys[0].value?.isEmpty == false,
+              expiries.count == 1, let hex = expiries[0].value,
+              hex.utf8.count == 8, hex.allSatisfy(\.isHexDigit),
+              let seconds = UInt32(hex, radix: 16), Double(seconds) > now.timeIntervalSince1970
         else { return nil }
-        return VendorPackageOffer(
-            url: link.url, expires: min(link.expiry, now.addingTimeInterval(600)), origin: .init(app))
+        return VendorPackageLink(
+            url: url, expiryKey: expiryKey, expires: Date(timeIntervalSince1970: Double(seconds)))
     }
 
     static let set = AppRecipeSet(

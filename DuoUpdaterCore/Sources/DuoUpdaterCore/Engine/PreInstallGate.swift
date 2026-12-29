@@ -176,6 +176,13 @@ public enum PreInstallGate {
     }
 }
 
+/// Keep the vendor's expiry field and decoded deadline paired with the exact URL.
+struct VendorPackageLink: Sendable, Hashable {
+    let url: URL
+    let expiryKey: String
+    let expires: Date
+}
+
 /// A recipe may bind a package to the same response that supplied the version.
 /// A successful fresh probe is still required before considering an earlier link.
 struct VendorPackageOffer: Sendable, Hashable {
@@ -195,8 +202,7 @@ struct VendorPackageOffer: Sendable, Hashable {
         }
     }
 
-    let url: URL
-    let expires: Date
+    let link: VendorPackageLink
     let origin: Origin
 
     static func select(
@@ -204,11 +210,11 @@ struct VendorPackageOffer: Sendable, Hashable {
     ) -> RemoteVersion {
         guard offered.hasUpdate, offered.homebrewSourceIdentifier == nil,
               offered.app.scannedRecipeOwner == .direct, app.scannedRecipeOwner == .direct,
-              let previous = offered.remote, let link = previous.packageOffer, link.expires > now,
-              let current = fresh.packageOffer, current.expires > now,
+              let previous = offered.remote, let prior = previous.packageOffer, prior.link.expires > now,
+              let current = fresh.packageOffer, current.link.expires > now,
               // A rescan or an earlier rejected recheck may have republished
               // the same remote beside a newer local build.
-              link.origin == Origin(app), current.origin == link.origin,
+              prior.origin == Origin(app), current.origin == prior.origin,
               previous.downloadURL == fresh.downloadURL,
               VersionComparator.isNewer(previous.versionSide, than: fresh.versionSide)
         else { return fresh }
@@ -221,7 +227,7 @@ extension UpdateResult {
         guard let remote, let offer = remote.packageOffer, offer.origin == .init(app),
               let bundleID = app.bundleID, let version = remote.shortVersion else { return nil }
         // A queue can outlive the URL. Even the rolling endpoint must then deliver this release.
-        return (offer.expires > now ? offer.url : nil,
+        return (offer.link.expires > now ? offer.link.url : nil,
                 .init(bundleID: bundleID, marketing: version, build: remote.version))
     }
 }

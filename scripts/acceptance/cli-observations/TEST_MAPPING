@@ -135,6 +135,9 @@
     "exact-match-precedence-and-withdrawal",
     "withdrawn-live-and-delayed-inventory",
     "withdrawal-preserves-unaffected-host-and-apt",
-    "withdrawal-makes-no-ssh-attempt"
+    "withdrawal-makes-no-ssh-attempt",
+    "mac-association-requires-current-catalog",
+    "restored-access-keeps-choice-paused",
+    "linux-promotion-verifies-bound-bytes"
   ]
 }

@@ -20,6 +20,7 @@ public struct LinuxTrace: Decodable, Sendable {
     let restored: String
     let edited: String
     let unknownChoice: String
+    let editedChoice: String
     let knownChoice: String
     let legacy5: String
     let links: String
@@ -225,7 +226,7 @@ public struct LinuxTrace: Decodable, Sendable {
                     if id == "apt" && abi == "aarch64" { apt = result }
                 }
             }
-            let scans = ["capabilities", "legacy", "legacy5"] + ([1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17] + Array(20...23) + Array(30...33) + Array(40...44)).map { "scan-\($0)" }
+            let scans = ["capabilities", "legacy", "legacy5"] + ([1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17] + Array(20...23) + Array(30...33) + Array(40...45)).map { "scan-\($0)" }
             guard Set(scans).isSubset(of: trace.homeChecks) else { throw invalid }
 
             var target = LinuxObservationRequest(scopeSalt: String(repeating: "a", count: 64))

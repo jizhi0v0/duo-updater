@@ -482,6 +482,26 @@ import Testing
         #expect(try Data(contentsOf: url) == damaged)
     }
 
+    @Test(arguments: [false, true])
+    func promotingALinuxChoiceComparesItsProofToTheRelease(edited: Bool) async throws {
+        let artifact = CLICatalogTests().records[1]
+        let salt = CLIIdentityToken.random()
+        let prior = edited ? CLIIdentityToken.random() : artifact.sha256
+        let proof = CLIIdentityToken.digest("duo-bound-v1\0\(salt)\0\(prior)")
+        let intent = CLIAssociation(product: artifact.product, salt: salt, proof: proof)
+        let selected = CLIObservationBatch.Entity(entries: [entry: .regular], proof: proof)
+        try await store.associate(context(), root: root, object: object, evidence: selected, intent: intent, now: date(0))
+        let first = try #require(await store.history(for: target).items.first)
+        #expect(first.association == artifact.product && !first.associationPaused)
+        var matched = CLIObservationBatch(root: root, complete: true)
+        matched.entities[object] = .init(entries: [entry: .regular], identity: .exact(artifact))
+        let promoted = try #require(await observe(matched, at: 1).items.first)
+        #expect(promoted.id == first.id && promoted.association == nil && promoted.confirmed)
+        #expect(promoted.product == artifact.product && promoted.version == artifact.version)
+        #expect(promoted.change == (edited ? .content : nil))
+        #expect(try await context(2).request.bindings == nil)
+    }
+
     @Test func bindingProofIsScopedRevocableAndRetiredByNewEvidence() async throws {
         let selection = try await context()
         let token = CLIIdentityToken.random()

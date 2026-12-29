@@ -38,6 +38,26 @@ import Testing
         return await store.history(for: .local)
     }
 
+    @Test(arguments: [false, true])
+    func restoredReadPermissionKeepsTheChoicePaused(edited: Bool) async throws {
+        let path = try file("script")
+        try await bind(path)
+        let first = try #require(await check().items.first)
+        try fm.setAttributes([.posixPermissions: 0o111], ofItemAtPath: path.path)
+        let unavailable = try #require(await check().items.first)
+        #expect(unavailable.change == .unavailable && unavailable.associationPaused)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path.path)
+        if edited {
+            let output = try FileHandle(forWritingTo: path)
+            try output.seekToEnd()
+            try output.write(contentsOf: Data("# edit\n".utf8))
+            try output.close()
+        }
+        let restored = try #require(await check().items.first)
+        #expect(restored.id == first.id && restored.associationID == first.associationID && restored.associationPaused)
+        #expect(restored.change == (edited ? .content : nil))
+    }
+
     @Test func followsOnlyTheSameObjectAndContents() async throws {
         let initial = try file("private-binding-script")
         try bindAndCheckFile(initial)

@@ -38,7 +38,7 @@ extension LocalIdentityStore {
         do {
             let context = try await prepare(ticket, scope: grants.scope)
             let salt = CLIIdentityToken.random()
-            let (root, object, evidence) = try await offCooperativePool {
+            let (root, object, evidence, catalogView) = try await offCooperativePool {
                 let inventory = try grants.snapshot()
                 // A provider can inspect a conventional path outside the
                 // user's scan folders. That lookup is not a folder grant.
@@ -47,7 +47,6 @@ extension LocalIdentityStore {
                     throw CLIAssociationError.unavailable
                 }
                 let url = URL(fileURLWithPath: choice.path)
-                let signed = scanner.checkSignature(url) == .vercel
                 let object = file.token(context.request.scopeSalt)
                 var request = context.request
                 request.objects = [object]
@@ -57,22 +56,24 @@ extension LocalIdentityStore {
                                                   request: request, folderBoundObjects: [object])
                 let catalog = try self.catalog.current()
                 let observed = inventory.observations(installs: [], context: selection, catalog: catalog, selectedOnly: true)
+                let signed = scanner.checkSignature(url) == .vercel
                 guard let root = observed.root, var evidence = observed.entities[object],
-                      try inventory == grants.snapshot(), try self.catalog.isCurrent(catalog)
+                      try inventory == grants.snapshot()
                 else { throw CLIAssociationError.changed }
                 if signed { evidence.identity = .signature(.fx, version: nil) }
-                return (root, object, evidence)
+                return (root, object, evidence, catalog)
             }
             guard folders == CLIScanFolders.folders, LocalCLIFile(choice.path) == choice.stamp
             else { throw CLIAssociationError.changed }
             guard evidence.identity == nil, let proof = evidence.proof else {
-                try await rejectSelection(context, root: root, object: object,
+                try await rejectSelection(context, root: root, object: object, catalogView: catalogView,
                                           reason: evidence.identity == nil ? .unavailable : .alreadyIdentified)
             }
             try await associate(context, root: root, object: object, evidence: evidence,
-                                intent: .init(product: product, salt: salt, proof: proof))
+                                intent: .init(product: product, salt: salt, proof: proof), catalogView: catalogView)
         } catch {
             await finish(ticket)
+            if case Failure.stale = error { throw CLIAssociationError.changed }
             throw error
         }
     }
@@ -84,6 +85,17 @@ struct CLIAssociation: Codable, Sendable {
     var salt: String
     var proof: String
     var paused: Bool { salt.isEmpty }
+
+    // A paused or unanswered challenge supplies no evidence of a file edit.
+    // Linux omits the binding proof for a match, but its verified public
+    // digest can answer the same challenge before we retire this choice.
+    func provesEdit(_ observation: CLIObservationBatch.Entity) -> Bool {
+        guard !paused else { return false }
+        if case .exact(let release) = observation.identity, release.platform == .linux {
+            return CLIIdentityToken.digest("duo-bound-v1\0\(salt)\0\(release.sha256)") != proof
+        }
+        return observation.proof.map { $0 != proof } ?? false
+    }
 
     mutating func pause() {
         salt = ""

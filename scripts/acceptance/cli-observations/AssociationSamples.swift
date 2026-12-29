@@ -104,6 +104,18 @@ public enum AssociationSamples {
         try require(try await observe().items.first { $0.id == text.id }?.associationPaused == false)
         print("CASE unreadable-choice-needs-confirmation")
 
+        // Unlike reselecting above, this loss of access is discovered
+        // during inventory. Restoring permissions alone leaves bytes intact.
+        try fm.setAttributes([.posixPermissions: 0o111], ofItemAtPath: script.path)
+        guard let unreadable = try await observe().items.first(where: { $0.id == text.id }),
+              unreadable.associationPaused, unreadable.change == .unavailable else { throw Failure.unexpected(#line) }
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        guard let readable = try await observe().items.first(where: { $0.id == text.id }) else { throw Failure.unexpected(#line) }
+        try require(readable.associationID == unreadable.associationID && readable.associationPaused && readable.change == nil)
+        try require(try Data(contentsOf: script) == scriptBytes)
+        try await assign(script, .codex)
+        print("CASE restored-access-keeps-choice-paused")
+
         let moved = folder.appending(path: "private-moved")
         try fm.moveItem(at: binary, to: moved)
         try fm.copyItem(at: moved, to: binary)

@@ -45,6 +45,37 @@ import Testing
         return await store.history(for: .local)
     }
 
+    @Test func localSelectionAndRefusalRequireTheInspectedCatalog() async throws {
+        let file = try make("selected", binary)
+        let stamp = try #require(LocalCLIFile(file.path))
+        let cache = release.cache
+        let incoming = try release.signed(5, [artifact()] + release.records)
+        let outgoing = try release.signed(6)
+        try await CLIScanFolders.$configuredFolders.withValue([folder.path]) {
+            let choice = try CLIFileSelection(file)
+            try await store.associate(choice, with: .obg, scanner: scanner)
+            let first = try #require(await store.history(for: .local).items.first)
+            #expect(first.association == .obg && !first.associationPaused)
+            for (revision, bytes) in [(UInt32(5), incoming), (6, outgoing)] {
+                let switching = FxScanner(home: home, checkSignature: { _ in
+                    do { try cache.install(bytes) } catch { Issue.record(error) }
+                    return .invalid
+                }, readVersion: { _ in Issue.record("Selected file ran"); return nil })
+                await #expect(throws: CLIAssociationError.changed) {
+                    try await store.associate(choice, with: .amp, scanner: switching)
+                }
+                #expect(try cache.current().revision == revision)
+                let saved = try #require(await store.history(for: .local).items.first)
+                #expect(saved.id == first.id && saved.associationID == first.associationID)
+                #expect(saved.association == .obg && !saved.associationPaused)
+            }
+            try await store.associate(choice, with: .amp, scanner: scanner)
+            let fresh = try #require(await store.history(for: .local).items.first)
+            #expect(fresh.id == first.id && fresh.association == .amp && fresh.associationID != first.associationID)
+            #expect(try Data(contentsOf: file) == binary && LocalCLIFile(file.path) == stamp)
+        }
+    }
+
     @Test func standaloneCatalogMatchSurvivesAnotherScanWithoutAFolderGrant() async throws {
         let file = try make("single-file", binary)
         let known = artifact()

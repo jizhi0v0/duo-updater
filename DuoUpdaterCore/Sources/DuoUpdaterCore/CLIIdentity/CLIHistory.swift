@@ -266,7 +266,8 @@ struct CLIHistoryGeneration: Codable {
         var ids: [String: UUID] = [:]
         for (token, var observation) in batch.entities {
             var old = active[token]
-            if var intent = old?.intent {
+            let previousIntent = old?.intent
+            if var intent = previousIntent {
                 if observation.identity != nil {
                     // A fresh trusted result takes precedence, even for a
                     // product different from the user's original choice.
@@ -343,13 +344,19 @@ struct CLIHistoryGeneration: Codable {
                     restored = current.unverifiedFingerprint == true && current.content != nil && sameContent
                         && product == current.previous && product != nil
                 }
+                let identityChanged: Bool
+                if let previousIntent {
+                    identityChanged = previousIntent.provesEdit(observation)
+                } else {
+                    identityChanged = current.identity?.product != product
+                        || (current.content == nil && current.identity != observation.identity)
+                        || current.unverifiedLinuxRelease != nil
+                }
                 if observation.unavailable {
                     current.change = .unavailable
                 } else if let change {
                     current.change = change
-                } else if !conflictOnly && !lostFingerprint && !restored && (!sameContent || current.identity?.product != product
-                            || (current.content == nil && current.identity != observation.identity)
-                            || current.unverifiedLinuxRelease != nil) {
+                } else if !conflictOnly && !lostFingerprint && !restored && (!sameContent || identityChanged) {
                     current.change = .content
                 } else if current.entries != observation.entries && reliable {
                     current.change = current.entries.count == 1 && observation.entries.count == 1 ? .renamed : .links

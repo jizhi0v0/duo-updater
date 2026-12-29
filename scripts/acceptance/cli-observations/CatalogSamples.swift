@@ -137,6 +137,37 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
         return path
     }
 
+    /// Install a different catalog between hashing the file and saving
+    /// the decision. Neither an outdated match nor a miss may alter a choice.
+    private static func localSelection(home: URL, file: URL, publicKey: Data, incoming: Data, outgoing: Data) async throws {
+        let cache = CLICatalogCache(directory: home.appending(path: "choice-catalog"), publicKey: publicKey)
+        let store = LocalIdentityStore(directory: home.appending(path: "choice-history"), catalog: cache)
+        let scanner = FxScanner(home: home, readVersion: { _ in fatalError("Selected file ran") })
+        let choice = try CLIFileSelection(file)
+        try await store.associate(choice, with: .obg, scanner: scanner)
+        guard let first = await store.history(for: .local).items.first, let id = first.associationID
+        else { throw Failure.unexpected(#line) }
+        for (revision, data) in [(UInt32(5), incoming), (6, outgoing)] {
+            let switching = FxScanner(home: home, checkSignature: { url in
+                do { try cache.install(data) } catch { fatalError("Fixture publication failed") }
+                return FxScanner.verifyVercelSignature(url)
+            }, readVersion: { _ in fatalError("Selected file ran") })
+            do {
+                try await store.associate(choice, with: .amp, scanner: switching)
+                throw Failure.unexpected(#line)
+            } catch CLIAssociationError.changed {}
+            try require(try cache.current().revision == revision)
+            let history = await store.history(for: .local)
+            guard let saved = history.items.first, history.items.count == 1 else { throw Failure.unexpected(#line) }
+            try require(saved.id == first.id && saved.associationID == id && !saved.associationPaused && saved.association == .obg)
+        }
+        try await store.associate(choice, with: .amp, scanner: scanner)
+        let fresh = await store.history(for: .local).items.first
+        try require(fresh?.id == first.id && fresh?.association == .amp && fresh?.associationID != id)
+        try require(LocalCLIFile(file.path) == choice.stamp)
+        print("CASE mac-association-requires-current-catalog")
+    }
+
     /// A one-use test issuer contradicts the native signer of a real fx copy.
     /// The other file is the locally compiled fixture with no trusted signer.
     private static func evidence(in home: URL, manifest: LinuxCLIManifest, release: URL, records: [CLIArtifact])
@@ -179,6 +210,8 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
             let other = try record(provider)
             let linux = records.filter { $0.platform == .linux }
             let publication = try signed(key, 5, linux + [exact, other])
+            try await localSelection(home: home, file: chosen, publicKey: cache.publicKey,
+                                     incoming: publication, outgoing: signed(key, 6, linux + [other]))
             // Switch the catalog during a legitimate version read. Never
             // execute the fixture. The second copy must not reach the reader.
             var switching = FxScanner(home: home, readVersion: { url in
@@ -365,8 +398,8 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
             let store = LocalIdentityStore(directory: folder.appending(path: "history"), catalog: cache)
             let peer = LinuxSSHIdentity(hostKey: "fixture", account: "fixture")
             let target = CLIHistoryTarget.remote(UUID()), binding = CLIHistoryTarget.remote(UUID())
-            func start(_ purpose: CLIHistoryTicket.Purpose = .inventory) async throws -> CLIHistoryContext {
-                let ticket = try await store.begin(purpose == .inventory ? target : binding, purpose: purpose)
+            func start(_ profile: CLIHistoryTarget, purpose: CLIHistoryTicket.Purpose = .inventory) async throws -> CLIHistoryContext {
+                let ticket = try await store.begin(profile, purpose: purpose)
                 return try await store.prepare(ticket, scope: .linux(peer))
             }
             func read(_ wire: String, _ number: Int, _ request: LinuxObservationRequest) throws
@@ -375,9 +408,9 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
                 defer { try? index.input.close() }
                 let echo = String(format: "%064x", number)
                 var response = wire.replacingOccurrences(of: echo, with: request.scanID)
-                if let choice = request.bindings?.selection {
+                if request.bindings != nil, let entry = request.entries.first {
                     let source = LinuxObservationRequest(scopeSalt: String(repeating: "a", count: 64))
-                    response = response.replacingOccurrences(of: source.entryToken("private-tool"), with: choice.token)
+                    response = response.replacingOccurrences(of: source.entryToken("private-tool"), with: entry)
                 }
                 let snapshot = try LinuxObservations.snapshot(Data(response.utf8), request: request, index: index,
                                                               cli: build.identity, peer: peer, capture: false)
@@ -387,21 +420,22 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
                 let (snapshot, catalog) = try read(wire, number, context.request)
                 return try CLIObservationBatch(snapshot: snapshot, context: context, catalog: catalog)
             }
-            func scan(_ wire: String, _ number: Int) async throws -> CLIHistory.Item {
-                let context = try await start()
+            func scan(_ target: CLIHistoryTarget, _ wire: String, _ number: Int) async throws -> CLIHistory.Item {
+                let context = try await start(target)
                 try await store.commit(context, batch: batch(wire, number, context))
                 let history = await store.history(for: target)
                 guard history.lastScan == .complete, history.items.count == 1, let item = history.items.first
                 else { throw Failure.unexpected(#line) }
                 return item
             }
-            func select(_ wire: String, _ number: Int, beforeSaving replacement: Data? = nil) async throws {
-                let context = try await start(.selection)
+            func select(_ target: CLIHistoryTarget, _ wire: String, _ number: Int, product: CLIProduct = .fx,
+                        beforeSaving replacement: Data? = nil) async throws {
+                let context = try await start(target, purpose: .selection)
                 let choice = try context.request.selecting("private-tool", salt: String(repeating: "d", count: 64))
                 let (snapshot, catalog) = try read(wire, number, choice)
                 if let replacement { try cache.install(replacement) }
                 do {
-                    try await store.associate(context, choice: choice, product: .fx, snapshot: snapshot, catalog: catalog)
+                    try await store.associate(context, choice: choice, product: product, snapshot: snapshot, catalog: catalog)
                     try require(replacement == nil)
                 } catch LocalIdentityStore.Failure.stale {
                     try require(replacement != nil)
@@ -409,9 +443,9 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
                 }
             }
             try cache.install(signed(key, 5, releases))
-            let first = try await scan(trace.revision5, 10)
+            let first = try await scan(target, trace.revision5, 10)
             try require(first.confirmed && first.product == .graff && first.version == release.version)
-            let pending = try await start()
+            let pending = try await start(target)
             let delayed = try batch(trace.revision5, 10, pending)
             try cache.install(signed(key, 6, releases.filter { $0 != release }))
             do {
@@ -425,22 +459,38 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
             try Data().write(to: cache.directory.appending(path: "catalog-7.json"))
             try require(try cache.current().revision == 6 && cache.revocations().isEmpty)
             for _ in 0..<2 {
-                let missing = try await scan(trace.unlisted, 40)
+                let missing = try await scan(target, trace.unlisted, 40)
                 try require(missing.id == first.id && !missing.confirmed && missing.version == nil)
                 try require(missing.issue == .untrusted && missing.change != .content && missing.life == .observed)
             }
-            try await select(trace.unknownChoice, 41)
+            try await select(binding, trace.unknownChoice, 41)
             guard let choice = await store.history(for: binding).items.first?.associationID else { throw Failure.unexpected(#line) }
+            // Bind the real file once with the release bytes, once with
+            // an in-place edit. The next lookup returns the same release.
+            var selections: [(CLIHistoryTarget, UUID, Bool)] = []
+            for (wire, number, edited) in [(trace.unknownChoice, 41, false), (trace.editedChoice, 45, true)] {
+                let profile = CLIHistoryTarget.remote(UUID())
+                try await select(profile, wire, number, product: .graff)
+                guard let item = await store.history(for: profile).items.first, item.association == .graff,
+                      !item.associationPaused, !item.confirmed else { throw Failure.unexpected(#line) }
+                selections.append((profile, item.id, edited))
+            }
             // Repair the same receipt between inspection and saving a
             // replacement association. Neither this nor a stale rejection
             // after the following revision may alter the original choice.
-            try await select(trace.unknownChoice, 41, beforeSaving: newer)
-            let restored = try await scan(trace.restored, 42)
+            try await select(binding, trace.unknownChoice, 41, beforeSaving: newer)
+            for (profile, id, edited) in selections {
+                let promoted = try await scan(profile, trace.restored, 42)
+                try require(promoted.id == id && promoted.confirmed && promoted.product == .graff)
+                try require(promoted.version == release.version && promoted.change == (edited ? .content : nil))
+                try require(await store.history(for: profile).associationCount == 0)
+            }
+            let restored = try await scan(target, trace.restored, 42)
             try require(restored.id == first.id && restored.confirmed && restored.version == first.version)
             try require(restored.issue == nil && restored.change != .content)
-            let edited = try await scan(trace.edited, 44)
+            let edited = try await scan(target, trace.edited, 44)
             try require(edited.id == first.id && !edited.confirmed && edited.issue == nil && edited.change == .content)
-            try await select(trace.knownChoice, 43, beforeSaving: signed(key, 8, releases))
+            try await select(binding, trace.knownChoice, 43, beforeSaving: signed(key, 8, releases))
             let retained = await store.history(for: binding)
             try require(retained.associationCount == 1 && retained.items.first?.associationID == choice)
             try require(retained.items.first?.association == .fx && retained.items.first?.associationPaused == false)
@@ -448,6 +498,7 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
         print("CASE linux-history-stays-on-reviewed-catalog")
         print("CASE linux-catalog-fallback-and-real-edit")
         print("CASE linux-selection-requires-current-catalog")
+        print("CASE linux-promotion-verifies-bound-bytes")
     }
 
     private static func recovery(_ directory: URL, manifest: LinuxCLIManifest, releases: [CLIArtifact],

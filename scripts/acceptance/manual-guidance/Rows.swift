@@ -2819,9 +2819,11 @@ private func checkFilterScroll() async throws {
         }
         if count == 0 {
             let middle = controls[1]
-            let narrow = strip.convert(CGPoint(x: middle.frame.midX, y: 11), to: nil)
+            let compact = controls.map(\.frame)
+            let narrow = strip.convert(CGPoint(x: middle.frame.maxX - 3, y: 11), to: nil)
             try require(FilterTagProbe.move(in: preview, to: narrow) && middle.frame.width == 26 &&
-                        middle.toolTip == trio[1].title, "Narrow middle tag lost its full tooltip")
+                        middle.toolTip == trio[1].title && controls.map(\.frame) == compact,
+                        "Narrow middle tag moved the row or lost its full tooltip")
             middle.performClick(nil)
             try require(removed == trio[1], "Narrow icon removed the wrong filter")
             let point = strip.convert(CGPoint(x: 13, y: 11), to: nil)

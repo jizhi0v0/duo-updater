@@ -7,7 +7,10 @@ public final class UUFixture: URLProtocol, @unchecked Sendable {
     private struct State: Sendable {
         var version = "4.52.1"
         var key = "key2"
+        var offset = 0
         var refusal: Int?
+        var publicRefusal: Int?
+        var probeFailure = false
         var payload = "4.52.1"
         var requests: [URL] = []
         var opened: [URL] = []
@@ -15,8 +18,8 @@ public final class UUFixture: URLProtocol, @unchecked Sendable {
     private static let state = Mutex(State())
     private static let entry = com_netease_uuremote.set.probes[0].url
     private static let deadline = Int(Date().timeIntervalSince1970) + 7200
-    private static func link(_ version: String, key: String = "key2") -> String {
-        "https://a56.gdl.netease.com/uuyc_\(version)_nochannel.pkg?key1=fixture&\(key)=\(String(deadline, radix: 16))&n=uuyc_\(version).pkg"
+    private static func link(_ version: String, key: String = "key2", offset: Int = 0) -> String {
+        "https://a56.gdl.netease.com/uuyc_\(version)_nochannel.pkg?key1=fixture&\(key)=\(String(deadline + offset, radix: 16))&n=uuyc_\(version).pkg"
     }
 
     static var downloadConfig: URLSessionConfiguration {
@@ -38,9 +41,15 @@ public final class UUFixture: URLProtocol, @unchecked Sendable {
         var code = 400
         var data = Data()
         if url == Self.entry, request.value(forHTTPHeaderField: "User-Agent") != Downloader.userAgent {
+            if plan.probeFailure {
+                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+                return
+            }
             code = 302
-            headers["Location"] = Self.link(plan.version, key: plan.key)
+            headers["Location"] = Self.link(plan.version, key: plan.key, offset: plan.offset)
         } else if url.host == "a56.gdl.netease.com", let refusal = plan.refusal {
+            code = refusal
+        } else if url == Self.entry, let refusal = plan.publicRefusal {
             code = refusal
         } else if url == Self.entry || url.host == "a56.gdl.netease.com",
                   let file = Bundle.main.url(forResource: "UU-" + plan.payload, withExtension: "pkg"),
@@ -79,6 +88,7 @@ public final class UUFixture: URLProtocol, @unchecked Sendable {
     public static func checkSelection() async throws {
         let original = await UpdateChecker(sources: [source("4.52.1")]).check(app())
         let checker = UpdateChecker(sources: [source("4.52.0")])
+        state.withLock { $0.offset = 3600 }
         let ordinary = await checker.check(app())
         let manual = await checker.checkingInstall(of: original).check(app())
         let automatic = await AutomaticInstall.$active.withValue(true) {
@@ -92,8 +102,13 @@ public final class UUFixture: URLProtocol, @unchecked Sendable {
         }
         guard let fresh = ordinary.remote, let previous = original.remote else { throw Failure(description: "probe") }
         let end = Date(timeIntervalSince1970: Double(deadline))
+        guard let expired = original.vendorPackageBinding(now: end) else {
+            throw Failure(description: "expired link lost payload gate")
+        }
         try check(original.vendorPackageBinding(now: end.addingTimeInterval(-1))?.url != nil
-                  && original.vendorPackageBinding(now: end)?.url == nil
+                  && expired.url == nil && expired.identity == .init(bundleID: "com.netease.uuremote",
+                                                                    marketing: "4.52.1", build: previous.version)
+                  && ordinary.vendorPackageBinding(now: end)?.url != nil
                   && VendorPackageOffer.select(for: app(), offered: original, fresh: fresh, now: end) == fresh,
                   "expiry boundary")
         let changed = app(build: "645")
@@ -103,6 +118,16 @@ public final class UUFixture: URLProtocol, @unchecked Sendable {
         var brew = original
         brew.homebrewSourceIdentifier = "uuremote"
         try check(VendorPackageOffer.select(for: app(), offered: brew, fresh: fresh) == fresh, "managed owner")
+        state.withLock { $0.key = "changed" }
+        let unbound = await checker.checkingInstall(of: original).check(app())
+        try check(unbound.remote?.shortVersion == "4.52.0" && unbound.vendorPackageBinding() == nil
+                  && PreInstallGate.decision(offered: original, confirmed: unbound) == .answerRegressed,
+                  "unbound recheck authorized old link")
+        state.withLock { $0.probeFailure = true }
+        let failed = await checker.checkingInstall(of: original).check(app())
+        try check(!failed.hasUpdate && failed.remote == nil
+                  && PreInstallGate.decision(offered: original, confirmed: failed) != .proceed,
+                  "failed probe authorized old link")
         let newer = await UpdateChecker(sources: [source("4.53.0")]).checkingInstall(of: original).check(app())
         try check(newer.remote?.shortVersion == "4.53.0", "newer release displaced")
     }
@@ -126,9 +151,8 @@ public final class UUFixture: URLProtocol, @unchecked Sendable {
 
     static var cache: URL { DuoStateDirectory.base.appendingPathComponent("ManualPackage") }
 
-    // The manual URL lacks n and promises a different build of the same release.
-    // A blind marketing-only match would open it and skip the second request.
-    private static func writeCache(_ url: String) throws {
+    // The manual URL lacks n. Its exact build must match the downloaded payload.
+    private static func writeCache(_ url: String, build: Int) throws {
         func field(_ data: Data) -> Data {
             var n = data.count
             var prefix = Data()
@@ -142,7 +166,7 @@ public final class UUFixture: URLProtocol, @unchecked Sendable {
         func number(_ value: UInt32) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
         let record = Data("""
         {"source":"manualUpdate","response":{"code":0,"data":{"version_name":"4.52.1",
-        "version_code":647,"update_type":"UpdateManual","url":"\(url)"}}}
+        "version_code":\(build),"update_type":"UpdateManual","url":"\(url)"}}}
         """.utf8)
         let bytes = Data([0]) + field(Data("downloaded_package_manualUpdate".utf8)) + field(field(record))
         try (number(UInt32(bytes.count)) + bytes).write(to: cache)
@@ -152,12 +176,22 @@ public final class UUFixture: URLProtocol, @unchecked Sendable {
     public static func checkPackages() async throws {
         let row = await UpdateChecker(sources: [source("4.52.1")]).check(app())
         let signed = URL(string: link("4.52.1"))!
-        for (refusal, payload) in [(nil as Int?, "4.52.1"), (403, "4.52.1"), (404, "4.52.0"), (nil, "4.52.0")] {
+        guard var remote = row.remote, let offer = remote.packageOffer else { throw Failure(description: "missing link") }
+        let old = URL(string: link("4.52.1", offset: -10800))!
+        guard let linkAtSelection = com_netease_uuremote.packageLink(old, version: "4.52.1",
+                now: Date(timeIntervalSince1970: Double(deadline - 10801))) else { throw Failure(description: "old link") }
+        remote.packageOffer = VendorPackageOffer(link: linkAtSelection, origin: offer.origin)
+        let queued = row.carriedForward(onto: row.app, remote: remote, status: row.status, proven: nil)
+        for (candidate, refusal, payload, expected) in [
+            (row, nil as Int?, "4.52.1", [signed]), (row, 403, "4.52.1", [signed, entry]),
+            (row, 404, "4.52.0", [signed, entry]), (row, nil, "4.52.0", [signed]),
+            (queued, nil, "4.52.1", [entry]), (queued, nil, "4.52.0", [entry]),
+            (queued, nil, "wrong-bundle", [entry]), (queued, nil, "no-build", [entry])
+        ] {
             state.withLock { $0 = State(refusal: refusal, payload: payload) }
-            let expected = refusal == nil ? [signed] : [signed, entry]
             do {
                 let result = try await InstallCoordinator(runningProcesses: { [] }).perform(
-                    row, route: .installer, installedPopulation: [row.app],
+                    candidate, route: .installer, installedPopulation: [row.app],
                     digestOnlyAllowed: false, progress: { _ in })
                 guard let file = result.stagedPackageURL else { throw Failure(description: "missing package") }
                 let fingerprint = try PackageInstaller.contentFingerprint(of: file)
@@ -166,20 +200,29 @@ public final class UUFixture: URLProtocol, @unchecked Sendable {
                           && result.stagedPackageFingerprint == fingerprint && state.withLock { $0.opened == [file] },
                           "wrong package handoff")
             } catch PackageInstaller.PackageError.packagePayloadIdentityMismatch {
-                try check(payload == "4.52.0" && state.withLock { $0.opened.isEmpty }, "unexpected payload refusal")
+                try check(payload != "4.52.1" && state.withLock { $0.opened.isEmpty }, "unexpected payload refusal")
             }
             try check(state.withLock { $0.requests == expected }, "unexpected acquisition sequence")
         }
+        state.withLock { $0 = State(refusal: 410, publicRefusal: 404) }
+        do {
+            _ = try await InstallCoordinator(runningProcesses: { [] }).perform(
+                row, route: .installer, installedPopulation: [row.app], digestOnlyAllowed: false, progress: { _ in })
+            throw Failure(description: "second refusal ignored")
+        } catch Downloader.DownloadError.httpStatus(404) {}
+        try check(state.withLock { $0.requests == [signed, entry] && $0.opened.isEmpty }, "retry after refusal")
         let manual = String(link("4.52.1").prefix { $0 != "&" }) + "&key2=" + String(deadline, radix: 16)
-        try writeCache(manual)
-        state.withLock { $0 = State() }
-        let result = try await InstallCoordinator(runningProcesses: { [] }).perform(
-            row, route: .installer, installedPopulation: [row.app], digestOnlyAllowed: false, progress: { _ in })
-        guard let staged = result.stagedPackageURL else { throw Failure(description: "missing fallback") }
-        try check(PackageInstaller.discardWorkDirectory(containing: staged), "fallback cleanup")
-        try check(state.withLock { $0.requests == [URL(string: manual)!, signed] && $0.opened == [staged] },
-                  "cached build mismatch escaped validation")
-        try FileManager.default.removeItem(at: cache)
-        try FileManager.default.removeItem(at: cache.appendingPathExtension("crc"))
+        let cached = URL(string: manual)!
+        for (build, expected) in [(647, [cached, signed]), (646, [cached])] {
+            try writeCache(manual, build: build)
+            state.withLock { $0 = State() }
+            let result = try await InstallCoordinator(runningProcesses: { [] }).perform(
+                row, route: .installer, installedPopulation: [row.app], digestOnlyAllowed: false, progress: { _ in })
+            guard let staged = result.stagedPackageURL else { throw Failure(description: "missing package") }
+            try check(PackageInstaller.discardWorkDirectory(containing: staged), "fallback cleanup")
+            try check(state.withLock { $0.requests == expected && $0.opened == [staged] }, "cached build selection")
+            try FileManager.default.removeItem(at: cache)
+            try FileManager.default.removeItem(at: cache.appendingPathExtension("crc"))
+        }
     }
 }

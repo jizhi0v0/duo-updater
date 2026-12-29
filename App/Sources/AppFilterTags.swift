@@ -142,30 +142,31 @@ final class AppFilterTagRow: NSView {
             prefix += width + 4
             return width
         }
-        // If the preceding label pushed this icon to the right, reclaim
-        // that space inside the new button. Put the close symbol opposite
-        // the title when only one of them fits in the vacated space.
-        var leading = max(0, left - prefix)
-        var trailing: CGFloat = 0
-        if reverse || leading >= needed {
-            leading = max(minimumLeft, leading)
-            if leading < needed { trailing = 13 }
+        // Keep the entered icon fixed, but reserve only the title and
+        // close mark inside its button. A folding neighbor can leave
+        // more space than either needs.
+        let available = left - prefix
+        let leading: CGFloat
+        let trailing: CGFloat
+        if reverse || available >= needed {
+            leading = available >= needed || !split ? needed : needed - 13
+            trailing = needed - leading
         } else if right >= needed || (right >= needed - 13 && left >= 13) {
-            if right < needed { leading = max(13, leading) }
-            trailing = needed - (leading >= 13 ? 13 : 0)
+            leading = available >= 13 || right < needed ? 13 : 0
+            trailing = needed - leading
         } else {
             // Neither side fits the title. Keep the icon and its tooltip
             // at the entered point, even if its neighbors are still folding.
             leading = 0
+            trailing = 0
         }
         let anchored = left - leading
         let spare = overflow > 0 ? max(0, after - trailing) : 0
-        if leading + trailing > 0 { trailing += spare }
         widths[index] += leading + trailing
         var x = min(0, anchored - prefix)
         return widths.enumerated().map { i, width in
             if i == index { x = anchored }
-            if i == index + 1 && widths[index] == 26 { x += spare }
+            if i == index + 1 { x += spare }
             defer { x += width + 4 }
             return Slot(left: x, icon: i == index ? center : x + 13, right: x + width)
         }

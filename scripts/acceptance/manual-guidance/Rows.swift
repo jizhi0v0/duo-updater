@@ -2871,6 +2871,32 @@ private func checkFilterScroll() async throws {
     try enter(tail)
     try require(tail.frame.width == 26, "Entry during an ongoing scroll expanded a passing tag")
 
+    // Compare with the same fully visible label, before and after
+    // the preceding two labels fold away on hover.
+    let statuses: [AppFacet] = [.status(.failed), .status(.current), .status(.managed)]
+    preview.setContentSize(CGSize(width: 480, height: 22))
+    strip.setItems(statuses)
+    strip.layoutSubtreeIfNeeded()
+    let tags = strip.subviews.compactMap { $0 as? NSButton }.sorted { $0.frame.minX < $1.frame.minX }
+    guard tags.map(\.title) == statuses.map(\.title),
+          let symbol = tags[2].subviews.first(where: { $0.frame.width == 14 }) else {
+        throw Failure("Missing status tag preview")
+    }
+    let natural = tags[2].frame.width
+    try require(natural > 48, "Expected the full managed title")
+    preview.setContentSize(CGSize(width: tags[1].frame.maxX + 30, height: 22))
+    strip.layoutSubtreeIfNeeded()
+    try require(tags[2].frame.width == 26, "Expected a folded managed tag")
+    let anchor = tags[2].frame.midX
+    try enter(tags[2])
+    strip.setItems(statuses)
+    try require(tags[2].frame.width == natural && symbol.convert(symbol.bounds, to: strip).midX == anchor,
+                "Managed tag absorbed a folded neighbor or moved its icon")
+    removed = nil
+    let click = strip.convert(CGPoint(x: anchor, y: 11), to: strip.superview)
+    (strip.hitTest(click) as? NSButton)?.performClick(nil)
+    try require(removed == statuses[2], "The anchored icon removed another filter")
+
     // At this width Sparkle can open, but the following GitHub Releases
     // title cannot fit on either side of its moving icon. Re-enter that
     // icon while Sparkle folds and click the original point after it settles.

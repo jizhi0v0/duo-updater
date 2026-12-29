@@ -18,6 +18,9 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
+import uuid
+import zipfile
 
 import check_acceptance_coverage as gate
 
@@ -219,6 +222,8 @@ def packet(goal, plan, base, head, *, review_round=1, prior_gaps=(), approved_he
         folder = gate.SCAN if suite == "scan-folders" else gate.ROOT + suite + "/"
         sources.update(p for p in head.blobs if p.startswith(folder) and p != folder + "README.md")
     checks = {
+        "scripts/acceptance_flow.py": "acceptance_coverage",
+        "scripts/test_acceptance_flow.py": "acceptance_coverage",
         "scripts/acceptance.py": "acceptance_coverage",
         "scripts/test_acceptance_runner.py": "acceptance_coverage",
         "scripts/verify-signature.sh": "acceptance_coverage",
@@ -238,7 +243,8 @@ def packet(goal, plan, base, head, *, review_round=1, prior_gaps=(), approved_he
         # can affect the same receipt and the intent that the review binds.
         if name in {"acceptance_coverage", "real_machine_record"}:
             related.update(["acceptance_coverage", "real_machine_record"])
-            sources.update(["scripts/acceptance.py", "scripts/test_acceptance_runner.py", "scripts/self_changelog.py"])
+            sources.update(["scripts/acceptance.py", "scripts/test_acceptance_runner.py", "scripts/self_changelog.py",
+                            "scripts/acceptance_flow.py", "scripts/test_acceptance_flow.py"])
         for check in related:
             sources.update(["scripts/check_" + check + ".py", "scripts/test_check_" + check + ".py"])
         # Triggers and checkout steps can be far from the changed command,
@@ -360,15 +366,26 @@ def verify_artifact(directory):
     return artifact.name, str(binary.relative_to(directory))
 
 
-def run_pair(folder, vm, work):
-    artifact, binary = verify_artifact(folder)
-    archive = work / "probe.zip"
-    subprocess.run(["ditto", "-c", "-k", "--norsrc", folder, archive], check=True)
+def archive_digest(archive):
     payload = hashlib.sha256()
     with archive.open("rb") as file:
         for block in iter(lambda: file.read(1024 * 1024), b""):
             payload.update(block)
-    checksum = payload.hexdigest()
+    return payload.hexdigest()
+
+
+def package(folder, work):
+    artifact, binary = verify_artifact(folder)
+    archive = work / "probe.zip"
+    subprocess.run(["ditto", "-c", "-k", "--norsrc", folder, archive], check=True)
+    checksum = archive_digest(archive)
+    return archive, checksum, artifact, binary
+
+
+def host_probe(bundle, work, *, isolated=False, before_launch=None):
+    archive, checksum, artifact, binary = bundle
+    if archive_digest(archive) != checksum:
+        raise ValueError("Archive changed before host launch")
     local = work / "mac"
     subprocess.run(["ditto", "-x", "-k", archive, local], check=True)
     if verify_artifact(local) != (artifact, binary):
@@ -378,24 +395,43 @@ def run_pair(folder, vm, work):
     runtime = (tempfile.TemporaryDirectory(dir="/tmp") if os.environ.get("DUO_ACCEPTANCE_BUILD_ROOT")
                else nullcontext(local))
     with runtime as cwd:
-        mac = output(local / binary, cwd=Path(cwd), timeout=600)
+        if before_launch:
+            before_launch()
+        if isolated:
+            with tempfile.TemporaryDirectory(dir="/tmp") as scratch:
+                return output("/usr/bin/env", f"TMPDIR={scratch}", "/usr/bin/caffeinate", "-di",
+                              local / binary, cwd=Path(cwd), timeout=600)
+        return output(local / binary, cwd=Path(cwd), timeout=600)
 
+
+class TransferInterrupted(RuntimeError):
+    """Only a failed copy before guest execution can resume within this attempt."""
+
+
+def guest_probe(bundle, vm, *, isolated=False):
+    archive, checksum, artifact, binary = bundle
     vp = [VMPAL, "--cli"]
     guest = vp + ["exec", vm, "--", "/bin/bash", "-euo", "pipefail", "-c"]
     # Choose the path before creation. Never derive a cleanup command from guest output.
     temp = "/private/tmp/DuoProbe." + secrets.token_hex(16)
     marker = temp + "/.owner-" + secrets.token_hex(16)
+    launch = 'mkdir -m 700 ../tmp && export TMPDIR="$PWD/../tmp" && exec /usr/bin/caffeinate -di' if isolated else 'exec'
     try:
         output(*guest, f"""test "$(sysctl -n kern.hv_vmm_present)" = 1
 mkdir -m 700 {temp} || exit 1
 touch {marker} || {{ rmdir {temp}; exit 1; }}""", timeout=60)
-        subprocess.run(vp + ["cp", archive, f"{vm}:{temp}/probe.zip"], check=True, timeout=180)
+        try:
+            subprocess.run(vp + ["cp", archive, f"{vm}:{temp}/probe.zip"], check=True, timeout=180)
+        except subprocess.SubprocessError as error:
+            if isolated:
+                raise TransferInterrupted("VM transfer failed before launch") from error
+            raise
         remote = output(*guest, f"""cd {temp}
 printf '%s  probe.zip\\n' '{checksum}' | shasum -a 256 -c - >/dev/null
 ditto -x -k probe.zip probe
 cd probe
 codesign --verify --deep --strict {artifact}
-exec ./{shlex.quote(binary)}""", timeout=600)
+{launch} ./{shlex.quote(binary)}""", timeout=600)
     finally:
         # The create command can succeed even if its reply is lost. A collision
         # must never give us permission to remove somebody else's directory.
@@ -405,6 +441,14 @@ elif [[ -e {temp} || -L {temp} ]]; then
   exit 1
 fi"""
         subprocess.run(guest + [cleanup], check=True, timeout=60)
+    return remote
+
+
+def run_pair(folder, vm, work):
+    bundle = package(folder, work)
+    mac = host_probe(bundle, work)
+    remote = guest_probe(bundle, vm)
+    checksum = bundle[1]
     return dict(artifact=checksum, mac=observations(mac), vm=observations(remote))
 
 
@@ -433,34 +477,169 @@ def same_inputs(head, previous):
                         previous, head.sha, "--", *BUILD_PATHS)
 
 
-def exercise(plan, vm, attempt):
+def build_suite(plan, suite, work):
+    root, products = work / "source", work / "products"
+    root.mkdir()
+    products.mkdir()
+    snapshot = work / "source.tar"
+    subprocess.run([*GIT, "archive", "-o", snapshot, plan["head"], "--", *BUILD_PATHS], check=True)
+    subprocess.run(["tar", "-xf", snapshot, "-C", root], check=True)
+    # Compare against the commit even in a sparse or partially staged checkout.
+    index = dict(os.environ, GIT_INDEX_FILE=str(work / "index"))
+    subprocess.run([*GIT, "read-tree", "--no-sparse-checkout", plan["head"]], env=index, check=True)
+    # Git attributes can omit files or substitute text in an archive.
+    if subprocess.check_output([*GIT, "--work-tree", root, "diff", "--no-ext-diff",
+                                "--no-textconv", "--name-only", "-z", plan["head"], "--", *BUILD_PATHS], env=index):
+        raise ValueError("The exported sources differ from the reviewed commit")
+    script = root / gate.ROOT / suite / "build.sh"
+    run_timed(["/bin/bash", script, products], cwd=root, timeout=BUILD_TIMEOUT)
+    return products
+
+
+def check_host():
     if output("sysctl", "-n", "kern.hv_vmm_present").strip() != "0":
         raise ValueError("Run on the physical Mac")
     if not os.environ.get("DUO_TEAM_ID"):
         raise ValueError("Set DUO_TEAM_ID to the normal Release signing team")
+
+
+def exercise(plan, vm, attempt):
+    check_host()
     results = {}
     for suite in gate.expected(plan):
         print("Building", suite, plan["head"], flush=True)
         with tempfile.TemporaryDirectory(dir=build_root()) as directory:
             work = Path(directory)
-            root, products = work / "source", work / "products"
-            root.mkdir()
-            products.mkdir()
-            snapshot = work / "source.tar"
-            subprocess.run([*GIT, "archive", "-o", snapshot, plan["head"], "--", *BUILD_PATHS], check=True)
-            subprocess.run(["tar", "-xf", snapshot, "-C", root], check=True)
-            # Compare against the commit even in a sparse or partially staged checkout.
-            index = dict(os.environ, GIT_INDEX_FILE=str(work / "index"))
-            subprocess.run([*GIT, "read-tree", "--no-sparse-checkout", plan["head"]], env=index, check=True)
-            # Git attributes can omit files or substitute text in an archive.
-            if subprocess.check_output([*GIT, "--work-tree", root, "diff", "--no-ext-diff",
-                                        "--no-textconv", "--name-only", "-z", plan["head"], "--", *BUILD_PATHS], env=index):
-                raise ValueError("The exported sources differ from the reviewed commit")
-            script = root / gate.ROOT / suite / "build.sh"
-            run_timed(["/bin/bash", script, products], cwd=root, timeout=BUILD_TIMEOUT)
+            products = build_suite(plan, suite, work)
             results[suite] = run_pair(products, vm, work)
             print(suite, gate.json_text(results[suite]), flush=True)
     evidence = dict(head=plan["head"], attempt=attempt, results=results)
+    gate.validate(plan, evidence)
+    return evidence
+
+
+# Read only readiness signals. Keep console names and machine IDs out of logs.
+PREFLIGHT = r"""
+test "$(sysctl -n kern.hv_vmm_present)" = "$1" || exit 11
+test -x /usr/bin/caffeinate || exit 12
+test "$(stat -f %u /dev/console)" = "$(id -u)" || exit 13
+console=$(ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers xml1 -o - -- -)
+field() { printf '%s' "$console" | plutil -extract "$1" raw -o - -- - 2>/dev/null; }
+index=0
+while uid=$(field "$index.kCGSSessionUserIDKey"); do
+    if [[ "$uid" == "$(id -u)" && $(field "$index.kCGSSessionOnConsoleKey") == true ]]; then
+        test "$(field "$index.kCGSessionLoginDoneKey")" = true || exit 14
+        locked=$(field "$index.CGSSessionScreenIsLocked" || true)
+        [[ -z "$locked" || "$locked" == false ]] || exit 15
+        test -w "$2" && test -x "$2" || exit 16
+        free=$(df -Pk "$2" | awk 'END {print $4}')
+        test "$free" -ge "$3" || exit 17
+        echo ready
+        exit 0
+    fi
+    index=$((index+1))
+done
+exit 18
+"""
+
+
+def preflight(vm, scratch, required_kib):
+    prefix = [VMPAL, "--cli", "exec", vm, "--"] if vm else []
+    script = ["/bin/bash", "-euo", "pipefail", "-c", PREFLIGHT, "check",
+              "1" if vm else "0", "/private/tmp" if vm else str(scratch), str(required_kib)]
+    return output(*prefix, *script, timeout=60).strip() == "ready"
+
+
+def handoff(lane, check_current, event, suite=None):
+    event("waiting", lane=lane, suite=suite)
+    if input(f"Confirm {lane} resources and session ready by typing {lane}: ").strip() != lane:
+        raise ValueError("Resource handoff cancelled")
+    check_current()
+
+
+def lease_ready(resource):
+    session = (os.getenv("CLAUDE_CODE_SESSION_ID") or os.getenv("CODEX_SESSION_ID")
+               or os.getenv("CODEX_THREAD_ID"))
+    if not session:
+        raise ValueError("Cannot identify the lease session")
+    status = json.loads(output("agent-lease", "status", resource, "--json", timeout=15))
+    holder = status.get(resource, {}).get("holder") or {}
+    # Allow for preflight, launch timeout, guest transfer and cleanup.
+    return holder.get("session_id") == session and holder.get("expires_at", 0) > time.time() + 1020
+
+
+def staged(plan, vm, number, check_current, event, *, leases=False):
+    check_host()
+    suites = gate.expected(plan)
+    results = {}
+    with tempfile.TemporaryDirectory(dir=build_root()) as directory:
+        root = Path(directory)
+        bundles = {}
+        for suite in suites:
+            event("building", suite=suite)
+            work = root / suite
+            work.mkdir()
+            with tempfile.TemporaryDirectory(dir=build_root()) as source:
+                products = build_suite(plan, suite, Path(source))
+                bundles[suite] = package(products, work)
+            results[suite] = dict(artifact=bundles[suite][1])
+
+        for lane in gate.LANES:
+            handoff(lane, check_current, event)
+            for suite, cases in suites.items():
+                bundle = bundles[suite]
+                work = root / suite
+                with zipfile.ZipFile(bundle[0]) as archive:
+                    size = sum(item.file_size for item in archive.infolist())
+                if lane == "vm":
+                    size += bundle[0].stat().st_size
+                required = (size + 1023) // 1024
+                resource = "screen" if lane == "mac" else "vm:" + vm
+
+                def ensure_ready(space_kib):
+                    while True:
+                        if leases and not lease_ready(resource):
+                            event("lease-blocked", lane=lane, suite=suite)
+                            print("Acquire or renew the lane lease (more than 17 minutes required).", flush=True)
+                        else:
+                            try:
+                                if preflight(vm if lane == "vm" else None, work, space_kib):
+                                    return
+                            except (subprocess.SubprocessError, OSError):
+                                pass
+                            event("environment-blocked", lane=lane, suite=suite)
+                            print("Check console, lock, guest access, disk and permissions.", flush=True)
+                        handoff(lane, check_current, event, suite)
+
+                def before_host_launch():
+                    # Extraction already consumed the archive's unpacked size.
+                    # Recheck the console even if a lease had to be reacquired.
+                    ensure_ready(1)
+                    event("probing", lane=lane, suite=suite)
+
+                ensure_ready(required)
+                if lane == "mac":
+                    event("unpacking", lane=lane, suite=suite)
+                    transcript = host_probe(bundle, work, isolated=True, before_launch=before_host_launch)
+                else:
+                    while True:
+                        if archive_digest(bundle[0]) != bundle[1]:
+                            raise ValueError("Archive changed before VM transfer")
+                        event("probing", lane=lane, suite=suite)
+                        try:
+                            transcript = guest_probe(bundle, vm, isolated=True)
+                            break
+                        except TransferInterrupted:
+                            event("transfer-blocked", lane=lane, suite=suite)
+                            handoff(lane, check_current, event, suite)
+                            ensure_ready(required)
+                observed = observations(transcript)
+                if sorted(cases) != observed:
+                    raise ValueError(f"Incorrect observations on {lane} for {suite}")
+                results[suite][lane] = observed
+                event("passed", lane=lane, suite=suite)
+            print(f"Finished {lane}. Release its resources after cleanup.", flush=True)
+    evidence = dict(head=plan["head"], attempt=number, results=results)
     gate.validate(plan, evidence)
     return evidence
 
@@ -589,15 +768,45 @@ def invalid_answer(plan, answer):
     return False
 
 
+def pilot_entry(pr):
+    path = REVIEW_STATE.parent / "flow" / "pilot.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(), object_pairs_hook=gate.unique).get(str(pr))
+
+
+def check_turn(pr, plan):
+    row = pilot_entry(pr)
+    if row and (row["status"] != "active" or any(row["revisions"][-1][k] != plan[k]
+                                                for k in ("head", "base", "target", "intent"))):
+        raise ValueError("Claim the current comparison before machine acceptance")
+
+
+def shared_round(pr, plan):
+    """A local code review can advance the budget, never grant scope approval."""
+    row = pilot_entry(pr)
+    if not row:
+        return 1
+    floor = 1
+    for event in row["events"]:
+        if "round" in event:
+            same = all(event.get(k) == plan[k] for k in ("head", "base", "target", "intent"))
+            floor = max(floor, event["round"] + int(not same))
+    return floor
+
+
 def independent_round(directory, current, args, plan, text, number):
     path = directory / f"round-{current}.json"
     work = Path(tempfile.mkdtemp(dir=directory, prefix=f"attempt-{number}-"))
     record = dict(round=current, head=plan["head"], base=plan["base"], attempt=number,
+                  intent=plan["intent"], target=plan["target"],
                   effort=review_effort(plan, args.effort))
+    if args.owner_follow_up:
+        record["owner_follow_up"] = args.reason
     save_round(path, dict(record, pending=True, recovery=work.name))
     try:
         verdict = review(plan, text, args.packet.with_name(f"{args.packet.name}.{number}.review.json"),
-                         effort=args.effort, review_round=current, recovery=work)
+                         effort=args.effort, review_round=min(current, MAX_REVIEW_ROUNDS), recovery=work)
         if not rejected(plan, verdict):
             assess(plan, verdict)
     except BaseException as error:
@@ -673,6 +882,8 @@ def main():
     parser.add_argument("--packet", type=Path, help="Local review input, generated by plan and inspected before review")
     parser.add_argument("--round", dest="review_round", type=int, default=1,
                         help=f"Review round (1-{MAX_REVIEW_ROUNDS}); follow-up rounds narrow scope to prior gaps")
+    parser.add_argument("--owner-follow-up", action="store_true",
+                        help="One manually confirmed, narrowly scoped independent review after the cap")
     parser.add_argument("--previous-verdict", type=Path,
                         help="Prior failed review verdict JSON for follow-up rounds (2 or 3)")
     parser.add_argument("--effort", choices=("auto", *REVIEW_EFFORTS), default="auto",
@@ -684,9 +895,25 @@ def main():
     parser.add_argument("--reuse", action="store_true", help="Carry verified observations from the PR body after scope revalidation")
     parser.add_argument("--vm", help="Running macOS VMPal guest")
     parser.add_argument("--record", type=Path, help="New local file for the PR record")
+    parser.add_argument("--staged", type=Path, metavar="JOURNAL",
+                        help="Build all suites first, then confirm Mac and VM separately (interactive run)")
+    parser.add_argument("--leases", action="store_true",
+                        help="Check screen and vm:UUID lease ownership before each staged probe")
+    parser.add_argument("--snapshot", type=Path, help="Save a private PR planning snapshot with plan")
     args = parser.parse_args()
-    if args.reuse and (args.command != "run" or args.vm):
+    if args.owner_follow_up and (args.command not in {"plan", "review"} or args.revalidate or not args.packet
+                                 or args.review_round != 1 or args.previous_verdict or not (args.reason or "").strip()):
+        parser.error("--owner-follow-up requires plan or review, --packet and --reason only")
+    if args.reuse and (args.command != "run" or args.vm or args.staged):
         parser.error("--reuse requires run without --vm")
+    if args.snapshot and args.command != "plan":
+        parser.error("--snapshot requires plan")
+    if args.leases:
+        if not args.staged or not args.vm:
+            parser.error("--leases needs --staged and --vm UUID")
+        args.vm = str(uuid.UUID(args.vm))
+    if args.staged and args.command != "run":
+        parser.error("--staged requires run")
     if args.revalidate and (args.command not in {"plan", "review"} or args.review_round != 1
                             or args.previous_verdict or not args.packet):
         parser.error("--revalidate requires plan or review with --packet and no follow-up options")
@@ -699,6 +926,19 @@ def main():
     if plan:
         plan.update(gate.revision(data))
     print(gate.json_text(plan), flush=True)
+    if args.snapshot:
+        history = gate.statuses(REPO, head.sha)
+        owner = data["base"]["repo"]["owner"]["id"]
+        reviewed = gate.latest(history, args.pr, "review")
+        latest = gate.latest(history, args.pr, "run")
+        # An advisory snapshot never feeds the verifier or supplies observations.
+        with reserve(args.snapshot) as write:
+            write(gate.json_text(dict(pr=args.pr, head=head.sha, base=base.sha,
+                                      behind=base.sha != head.git("merge-base", base.sha, head.sha).strip(),
+                                      plan=gate.digest(plan), suites=list(gate.expected(plan)) if plan else [],
+                                      scope_approved=bool(plan and gate.review_accepted(
+                                          reviewed, owner, REPO, args.pr, plan)),
+                                      latest_run=latest and latest["state"], time=time.time())) + "\n")
     if not plan:
         return
     prior_gaps = ()
@@ -715,8 +955,11 @@ def main():
             raise ValueError(f"Follow-up round {args.review_round} requires --previous-verdict")
 
     def render_packet(last):
-        current = max(args.review_round, last["round"] + 1 if last else 1)
-        if current > MAX_REVIEW_ROUNDS:
+        current = max(args.review_round, last["round"] + 1 if last else 1, shared_round(args.pr, plan))
+        if args.owner_follow_up:
+            if current != MAX_REVIEW_ROUNDS + 1 or not last or last["round"] != MAX_REVIEW_ROUNDS:
+                raise ValueError("Require exactly three recorded scope rounds for owner follow-up")
+        elif current > MAX_REVIEW_ROUNDS:
             raise ValueError("Automatic review is limited to 3 rounds; stop and escalate to the owner")
         gaps = prior_gaps
         if last and not last["approved"]:
@@ -724,13 +967,17 @@ def main():
             if gaps and gaps != recorded:
                 raise ValueError("Use the latest blocking gaps from this PR")
             gaps = recorded
-        if current > 1 and not gaps:
-            # An approved scope can need another independent assessment after
-            # a material change. Anchor the follow-up to that change.
-            return current, packet(gate.intent(data), plan, base, head,
-                                   review_round=current, approved_head=last["head"])
-        return current, packet(gate.intent(data), plan, base, head,
-                               review_round=current, prior_gaps=gaps)
+        # The first actual scope assessment still sees the full checklist,
+        # even if another reviewer already spent part of the shared budget.
+        mode = min(current, MAX_REVIEW_ROUNDS) if last or gaps else 1
+        if mode > 1 and not gaps:
+            text = packet(gate.intent(data), plan, base, head, review_round=mode, approved_head=last["head"])
+        else:
+            text = packet(gate.intent(data), plan, base, head, review_round=mode, prior_gaps=gaps)
+        if args.owner_follow_up:
+            text = ("Manual owner follow-up after three rounds. Apply final-round limits. "
+                    "Scope supplied as data: " + gate.json_text(args.reason) + "\n" + text)
+        return current, text
 
     if args.command == "plan":
         if args.packet:
@@ -763,11 +1010,16 @@ def main():
                     if s["context"].casefold() == gate.context(args.pr, "review")
                     and s["owner"] == owner and s["state"] == "failure"
                 )
-                if failed_reviews >= MAX_REVIEW_ROUNDS:
+                if failed_reviews >= MAX_REVIEW_ROUNDS and not args.owner_follow_up:
                     raise ValueError("Automatic review is limited to 3 rounds; stop and escalate to the owner")
                 current, text = render_packet(last)
             if not args.packet or args.packet.read_bytes() != text.encode("utf-8"):
                 raise ValueError("Inspect the exact packet produced by plan first")
+
+            if args.owner_follow_up:
+                confirmation = f"review {args.pr} {head.sha} {gate.digest(text)[:12]}"
+                if not sys.stdin.isatty() or input(f"Owner only. Type {confirmation} to continue: ") != confirmation:
+                    raise ValueError("Owner confirmation required for a single independent follow-up")
 
             def inspect(number):
                 if args.revalidate:
@@ -775,7 +1027,7 @@ def main():
                         write(gate.json_text(dict(source=previous["head"], plan=plan, reason=args.reason)))
                     return gate.revalidation_stamp(REPO, args.pr, plan)
 
-                if current > (last["round"] if last else 0) + 1:
+                if prior_gaps and current > (last["round"] if last else 0) + 1:
                     # An explicit handoff already accounts for earlier rounds,
                     # even when this model invocation returns no answer.
                     save_round(directory / f"round-{current - 1}.json",
@@ -817,6 +1069,7 @@ def main():
     reviewed = gate.latest(history, args.pr, "review")
     if not gate.review_accepted(reviewed, owner, REPO, args.pr, plan):
         raise ValueError("Require a successful independent scope review before building")
+    check_turn(args.pr, plan)
     if args.reuse:
         if not args.record:
             parser.error("run --reuse requires --record")
@@ -850,13 +1103,50 @@ def main():
         return
     if not args.vm or not args.record:
         parser.error("run requires --vm and --record")
-    with reserve(args.record) as write:
-        def run(number):
-            evidence = exercise(plan, args.vm, number)
-            write(gate.PREFIX + gate.json_text(evidence) + " -->\n")
-            return gate.acceptance_stamp(REPO, args.pr, plan, evidence)
 
-        attempt(args.pr, plan, "run", gate.latest(history, args.pr, "run"), run)
+    def check_current():
+        check_turn(args.pr, plan)
+        current = json.loads(gate.gh(f"repos/{REPO}/pulls/{args.pr}"))
+        if current["state"] != "open" or gate.revision(current) != gate.revision(data):
+            raise ValueError("The PR comparison changed")
+        latest = gate.statuses(REPO, head.sha)
+        if gate.latest(latest, args.pr, "review") != reviewed:
+            raise ValueError("The scope review changed")
+        active = gate.latest(latest, args.pr, "run")
+        if not active or active["id"] != number_started or active["state"] != "pending":
+            raise ValueError("The active attempt changed")
+
+    number_started = None
+    with (args.staged.open("x") if args.staged else nullcontext()) as log:
+        def event(phase, **fields):
+            if log:
+                entry = dict(time=time.time(), phase=phase, pr=args.pr, head=head.sha,
+                             base=base.sha, plan=gate.digest(plan), attempt=number_started, **fields)
+                log.write(gate.json_text(entry) + "\n")
+                log.flush()
+
+        try:
+            with reserve(args.record) as write:
+                def run(number):
+                    nonlocal number_started
+                    number_started = number
+                    if log:
+                        event("reviewed", review=reviewed["id"], suites=list(gate.expected(plan)))
+                        evidence = staged(plan, args.vm, number, check_current, event, leases=args.leases)
+                    else:
+                        evidence = exercise(plan, args.vm, number)
+                    write(gate.PREFIX + gate.json_text(evidence) + " -->\n")
+                    return gate.acceptance_stamp(REPO, args.pr, plan, evidence)
+
+                attempt(args.pr, plan, "run", gate.latest(history, args.pr, "run"), run,
+                        before_publish=check_current if args.staged else None)
+        except BaseException as error:
+            with suppress(OSError):
+                event("stopped", error=type(error).__name__)
+            raise
+        # A journal failure after publication must never erase the only record.
+        with suppress(OSError):
+            event("published")
     print("Include this record once in the dated real-machine results. Replace any earlier record.")
 
 

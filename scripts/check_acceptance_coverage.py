@@ -21,6 +21,7 @@ SCAN = "scripts/scan-folders/"
 XCODE_DRIVER = "scripts/acceptance-xcode.sh"
 XCODE_SUITES = {"blood-runtime", "brew-guidance", "deskport-guidance", "manual-guidance", "remote-counts"}
 POLICY = {
+    "scripts/acceptance_flow.py", "scripts/test_acceptance_flow.py",
     ".github/workflows/acceptance-coverage.yml", ".github/workflows/real-machine.yml",
     ".github/workflows/adversarial-review.yml", "scripts/check_acceptance_coverage.py",
     "scripts/test_check_acceptance_coverage.py", "scripts/acceptance.py", "scripts/test_acceptance_runner.py",

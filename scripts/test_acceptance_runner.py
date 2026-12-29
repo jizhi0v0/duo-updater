@@ -638,6 +638,49 @@ class Commands(unittest.TestCase):
         self.assertEqual([c["prior_gaps"] for c in calls], [[], ["error path"], ["error path"]])
         self.assertFalse(self.status)
 
+    def test_only_the_owner_can_request_one_extra_independent_decision(self):
+        with local.review_history(self.pr) as (directory, _):
+            for i in range(1, 4):
+                local.save_round(directory / f"round-{i}.json",
+                                 dict(round=i, head="c"*40, approved=False, gaps=["missing path"]))
+        packet = self.work / "manual"
+        opts = ("--owner-follow-up", "--reason", "Verify missing path", "--packet", str(packet))
+        self.command("plan", *opts)
+        with patch("sys.stdin.isatty", return_value=False), patch.object(local, "review") as review, \
+                self.assertRaisesRegex(ValueError, "Owner confirmation"):
+            self.command("review", *opts)
+        review.assert_not_called()
+        self.assertFalse(self.status)
+        self.authenticated = "2"
+        with self.assertRaisesRegex(ValueError, "owner"):
+            self.command("review", *opts)
+        self.authenticated = "1"
+        answer = f"review {self.pr} {self.head} {gate.digest(packet.read_text())[:12]}"
+        verdict = dict(head=self.head, approved=False, analysis="Still missing", gaps=["missing path"],
+                       coverage=[], notes=[])
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
+                patch.object(local, "review", return_value=verdict) as review, \
+                self.assertRaisesRegex(ValueError, "did not approve"):
+            self.command("review", *opts)
+        review.assert_called_once()
+        self.assertEqual(self.status[0]["state"], "failure")
+        self.assertEqual(json.loads((directory / "round-4.json").read_text())["owner_follow_up"],
+                         "Verify missing path")
+        packet.unlink()
+        with self.assertRaisesRegex(ValueError, "exactly three"):
+            self.command("plan", *opts)
+
+    def test_code_round_cannot_approve_scope_or_reset_after_changes(self):
+        file = local.REVIEW_STATE.parent / "flow" / "pilot.json"
+        file.parent.mkdir()
+        event = dict(gate.revision(self.data), kind="code", round=3, result="approved")
+        file.write_text(json.dumps({str(self.pr): dict(events=[event])}))
+        self.command("plan", "--packet", str(self.work / "same"))
+        self.assertFalse(self.status)
+        for changed in (dict(title="New goal"), dict(head=dict(sha="2"*40))):
+            with patch.dict(self.data, changed), self.assertRaisesRegex(ValueError, "limited to 3"):
+                self.command("plan", "--packet", str(self.work / "later"))
+
     def test_interrupted_round_and_failed_decision_storage(self):
         packet = self.work / "packet"
         self.command("plan", "--packet", str(packet))
@@ -931,6 +974,212 @@ class Commands(unittest.TestCase):
                                               DATED + record_path.read_text()))
 
 
+    def test_snapshot_is_advisory_and_never_replaces_a_review(self):
+        path = self.work / "snapshot"
+        self.command("plan", "--snapshot", str(path))
+        snap = json.loads(path.read_text())
+        self.assertFalse(snap["scope_approved"])
+        self.assertEqual(snap["suites"], ["folders"])
+        self.assertEqual(snap["head"], self.head)
+        with self.assertRaises(FileExistsError):
+            self.command("plan", "--snapshot", str(path))
+        with self.assertRaisesRegex(ValueError, "scope review"):
+            self.command("run", "--vm", "guest", "--record", str(self.work / "record"),
+                         "--staged", str(path))
+        self.assertFalse(self.status)
+
+    def test_staged_handoff_stops_on_changed_head_and_preserves_private_progress(self):
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        journal = self.work / "journal"
+        record = self.work / "record"
+
+        def changed(plan, vm, number, check, event, **kwargs):
+            self.data = dict(self.data, head={"sha": "d" * 40})
+            check()
+
+        with patch.object(local, "staged", side_effect=changed), self.assertRaisesRegex(ValueError, "comparison"):
+            self.command("run", "--vm", "private-guest", "--record", str(record), "--staged", str(journal))
+        self.assertFalse(record.exists())
+        self.assertEqual(self.status[0]["state"], "failure")
+        self.assertNotIn("private-guest", journal.read_text())
+        events = [json.loads(line) for line in journal.read_text().splitlines()]
+        self.assertEqual([e["phase"] for e in events], ["reviewed", "stopped"])
+        self.assertEqual(events[-1]["attempt"], 2)
+
+    def test_journal_interruption_after_success_preserves_record(self):
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        record = self.work / "record"
+        result = dict(head=self.head, attempt=2, results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
+        encode = gate.json_text
+
+        def interrupted(value):
+            if isinstance(value, dict) and value.get("phase") == "published":
+                raise KeyboardInterrupt()
+            return encode(value)
+
+        with patch.object(local, "staged", return_value=result), patch.object(gate, "json_text", interrupted), \
+                self.assertRaises(KeyboardInterrupt):
+            self.command("run", "--vm", "guest", "--record", str(record), "--staged", str(self.work / "journal"))
+        self.assertIn("verified", gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED + record.read_text()))
+
+    def test_uncertain_publication_survives_interruption_writing_stopped(self):
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        record = self.work / "record"
+        result = dict(head=self.head, attempt=2, results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
+        encode = gate.json_text
+        self.raises = True
+
+        def interrupted(value):
+            if isinstance(value, dict) and value.get("phase") == "stopped":
+                raise KeyboardInterrupt()
+            return encode(value)
+
+        with patch.object(local, "staged", return_value=result), patch.object(gate, "json_text", interrupted), \
+                self.assertRaises(KeyboardInterrupt):
+            self.command("run", "--vm", "guest", "--record", str(record), "--staged", str(self.work / "journal"))
+        self.assertEqual(self.status[0]["state"], "pending")
+        self.assertEqual(record.read_text(), gate.PREFIX + encode(result) + " -->\n")
+
+    def test_staged_result_publishes_only_after_both_lanes(self):
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        journal = self.work / "journal"
+        record = self.work / "record"
+
+        def complete(plan, vm, number, check, event, **kwargs):
+            check()
+            return dict(head=self.head, attempt=number,
+                        results={"folders": dict(artifact="1" * 64, mac=["add"], vm=["add"])})
+
+        with patch.object(local, "staged", side_effect=complete):
+            self.command("run", "--vm", "guest", "--record", str(record), "--staged", str(journal))
+        self.assertEqual(json.loads(journal.read_text().splitlines()[-1])["phase"], "published")
+        self.assertIn("verified", gate.verify(self.scope, local.REPO, self.pr, 1, self.status, DATED + record.read_text()))
+
+
+class Staging(unittest.TestCase):
+    def exercise(self, *, guest="CASE case\n", answers=("mac", "vm", "vm", "vm")):
+        self.events = []
+        plan = dict(head="a" * 40, suites={"one": ["case"], "two": ["case"]})
+
+        def package(products, work):
+            archive = work / "probe.zip"
+            with zipfile.ZipFile(archive, "w") as output:
+                output.writestr("Acceptance", "probe")
+            return archive, local.archive_digest(archive), "Acceptance", "Acceptance"
+
+        def event(phase, **detail):
+            self.events.append((phase, detail.get("lane"), detail.get("suite")))
+
+        with patch.object(local, "check_host"), patch.object(local, "build_suite") as build, \
+                patch.object(local, "package", side_effect=package), patch("builtins.input", side_effect=answers), \
+                patch.object(local, "lease_ready", side_effect=[True, True, False, True, True, True]) as leases, \
+                patch.object(local, "preflight", side_effect=[True, True, True, False, True]) as ready, \
+                patch.object(local, "host_probe", return_value="CASE case\n") as host, \
+                patch.object(local, "guest_probe", return_value=guest) as remote, patch("builtins.print"):
+            check = Mock()
+            evidence = local.staged(plan, "guest", 3, check, event, leases=True)
+            self.assertEqual([x.args[0] for x in leases.call_args_list], ["screen"] * 2 + ["vm:guest"] * 4)
+            self.assertEqual([x.args[0] for x in ready.call_args_list], [None, None, "guest", "guest", "guest"])
+            self.assertEqual(check.call_count, 4)
+            self.assertEqual((build.call_count, host.call_count, remote.call_count), (2, 2, 2))
+            for call in host.call_args_list + remote.call_args_list:
+                self.assertTrue(call.kwargs["isolated"])
+                self.assertFalse(call.args[0][0].exists())
+            gate.validate(plan, evidence)
+
+    def test_renewal_after_unpack_rechecks_the_console_before_launch(self):
+        plan = dict(head="a" * 40, suites={"one": ["case"]})
+        events = []
+
+        def package(products, work):
+            archive = work / "probe.zip"
+            with zipfile.ZipFile(archive, "w") as output:
+                output.writestr("Acceptance", "probe")
+            return archive, local.archive_digest(archive), "Acceptance", "Acceptance"
+
+        def host(bundle, work, *, isolated, before_launch):
+            before_launch()
+            events.append("launched")
+            return "CASE case\n"
+
+        with patch.object(local, "check_host"), patch.object(local, "build_suite"), \
+                patch.object(local, "package", side_effect=package), patch("builtins.print"), \
+                patch("builtins.input", side_effect=["mac", "mac", "mac", "vm"]), \
+                patch.object(local, "lease_ready", side_effect=[True, False, True, True, True]), \
+                patch.object(local, "preflight", side_effect=[True, False, True, True]), \
+                patch.object(local, "host_probe", side_effect=host), \
+                patch.object(local, "guest_probe", return_value="CASE case\n"):
+            local.staged(plan, "guest", 3, Mock(), lambda phase, **kw: events.append(phase), leases=True)
+        self.assertLess(events.index("lease-blocked"), events.index("environment-blocked"))
+        self.assertLess(events.index("environment-blocked"), events.index("launched"))
+        self.assertEqual(events[events.index("launched") - 1], "probing")
+
+    def test_resource_and_environment_recovery_do_not_repeat_passed_suites(self):
+        self.exercise()
+        self.assertEqual([e[0] for e in self.events[:3]], ["building", "building", "waiting"])
+        self.assertIn(("lease-blocked", "vm", "one"), self.events)
+        self.assertIn(("environment-blocked", "vm", "two"), self.events)
+        self.assertEqual([e[1:] for e in self.events if e[0] == "passed"],
+                         [("mac", "one"), ("mac", "two"), ("vm", "one"), ("vm", "two")])
+
+    def test_interrupted_vm_copy_rechecks_before_retrying_only_that_suite(self):
+        plan = dict(head="a"*40, suites={"one": ["case"]})
+        def package(products, work):
+            archive = work / "probe.zip"
+            with zipfile.ZipFile(archive, "w") as output:
+                output.writestr("Acceptance", "probe")
+            return archive, local.archive_digest(archive), "Acceptance", "Acceptance"
+        check = Mock()
+        with patch.object(local, "check_host"), patch.object(local, "build_suite") as build, \
+                patch.object(local, "package", side_effect=package), patch("builtins.print"), \
+                patch("builtins.input", side_effect=["mac", "vm", "vm"]), \
+                patch.object(local, "preflight", return_value=True) as ready, \
+                patch.object(local, "host_probe", return_value="CASE case\n") as host, \
+                patch.object(local, "guest_probe", side_effect=[local.TransferInterrupted(), "CASE case\n"]) as vm:
+            gate.validate(plan, local.staged(plan, "guest", 1, check, Mock()))
+        self.assertEqual((check.call_count, ready.call_count, build.call_count, host.call_count, vm.call_count),
+                         (3, 3, 1, 1, 2))
+        self.assertEqual(vm.call_args_list[0], vm.call_args_list[1])
+
+    def test_assertion_failure_and_cancel_never_resume(self):
+        with self.assertRaisesRegex(ValueError, "Incorrect observations"):
+            self.exercise(guest="CASE other\n")
+        self.assertEqual(self.events[-1], ("probing", "vm", "one"))
+        with self.assertRaisesRegex(ValueError, "cancelled"):
+            self.exercise(answers=["vm"])
+        self.assertNotIn("probing", [e[0] for e in self.events])
+
+    @unittest.skipUnless(os.uname().sysname == "Darwin", "macOS plist tools")
+    def test_console_lock_user_and_disk_preflight(self):
+        prefix = """sysctl() { echo 1; }
+stat() { echo 4711; }
+id() { echo 4711; }
+ioreg() { cat "$INPUT"; }
+df() { echo "block 0 0 $FREE"; }
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "console.plist"
+            for lock, uid, free, code in [(True, 4711, 300, 15), (False, 4711, 300, 0),
+                                          (None, 4711, 300, 0), (None, 4712, 300, 18),
+                                          (False, 4711, 1, 17)]:
+                row = dict(kCGSSessionUserIDKey=uid, kCGSSessionOnConsoleKey=True, kCGSessionLoginDoneKey=True)
+                if lock is not None:
+                    row["CGSSessionScreenIsLocked"] = lock
+                path.write_bytes(plistlib.dumps(dict(IOConsoleUsers=[row])))
+                result = subprocess.run(["/bin/bash", "-euo", "pipefail", "-c", prefix + local.PREFLIGHT,
+                                         "check", "1", tmp, "200"], capture_output=True, text=True,
+                                        env=dict(os.environ, INPUT=str(path), FREE=str(free)))
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stdout.strip(), "ready" if not code else "")
+
+    def test_expired_or_foreign_lease_is_not_ready(self):
+        with patch.dict(os.environ, CODEX_THREAD_ID="me", clear=True), patch.object(local, "output") as status, \
+                patch.object(local.time, "time", return_value=500):
+            for who, expires, expected in [("other", 5000, False), ("me", 510, False), ("me", 5000, True)]:
+                status.return_value = json.dumps({"screen": {"holder": dict(session_id=who, expires_at=expires)}})
+                self.assertEqual(local.lease_ready("screen"), expected)
+
+
 class PairedProbes(unittest.TestCase):
     """Substitute just the platform commands, including their failure exits."""
 
@@ -1052,6 +1301,22 @@ class PairedProbes(unittest.TestCase):
         with patch("secrets.token_hex", return_value="a" * 32), \
                 patch.object(subprocess, "run", side_effect=self.platform), patch.object(local, "output", self.execute):
             return local.run_pair(self.folder, "guest", self.work)
+
+    def test_host_checks_ownership_after_unpacking_before_launch(self):
+        def lost():
+            self.assertEqual(self.calls, ["signature", "team", "signature", "team"])
+            raise ValueError("Lease lost")
+
+        with patch.object(subprocess, "run", side_effect=self.platform), patch.object(local, "output") as launch:
+            bundle = local.package(self.folder, self.work)
+            with self.assertRaisesRegex(ValueError, "Lease lost"):
+                local.host_probe(bundle, self.work, isolated=True, before_launch=lost)
+            launch.assert_not_called()
+            with bundle[0].open("ab") as archive:
+                archive.write(b"changed")
+            with self.assertRaisesRegex(ValueError, "Archive changed"):
+                local.host_probe(bundle, self.work)
+            launch.assert_not_called()
 
     def test_two_verified_copies_and_distinct_observations(self):
         self.assertEqual(self.pair(), dict(artifact=self.archive, mac=["host"], vm=["guest"]))

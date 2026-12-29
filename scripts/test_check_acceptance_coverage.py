@@ -2179,6 +2179,14 @@ class FollowUpReviewRounds(unittest.TestCase):
         self.git("archive", "-o", str(archive), ci.sha, "--", *local.BUILD_PATHS)
         with tarfile.open(archive) as exported:
             self.assertEqual({f.name for f in exported if f.isfile()}, gate.Tree(self.root, self.base).files())
+        driver = "scripts/acceptance/demo/build.sh"
+        (self.root / driver).chmod(0o755)
+        self.git("update-index", "--chmod=+x", driver)
+        self.git("commit", "-qm", "Make probe driver executable")
+        executable = gate.Tree(self.root, "HEAD")
+        self.assertEqual(ci.blobs[driver], executable.blobs[driver])
+        self.assertFalse(local.same_inputs(executable, ci.sha))
+        ci = executable
         for name in ("App/Sources/Other.swift", "scripts/acceptance/demo/build.sh",
                      "scripts/acceptance/demo/ci_fixture.py", "scripts/pinned-xcodegen.sh", ".gitattributes"):
             self.write(name, "changed")

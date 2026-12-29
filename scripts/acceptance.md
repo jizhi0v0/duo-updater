@@ -277,7 +277,10 @@ Start the independent reviews together on the frozen comparison. Record
 one consolidated code verdict for the pair of reviewers and a separate
 preflight if used. Record the actual round and unresolved items, including
 prior work from another host or replacement PR. Never use a new PR to
-reset the budget. Where scope history is missing, also pass the applicable
+reset the budget. To bring in prior completed rounds before the next decision, use e.g.
+`python3 "$flow" log --pr "$PR" carry --round 2 --note "Previous PR and outstanding gaps"`.
+This reserves two spent rounds without inventing a verdict on this head.
+Where scope history is missing, also pass the applicable
 previous verdict to the trusted supervisor as described above.
 
 ```sh
@@ -321,8 +324,9 @@ python3 "$flow" report
 ```
 
 Import each completed or stopped staged journal once before changing the
-candidate. It supplies timings only. Lane times include checks and handoffs
-after confirmation, with final publication overhead in the last interval.
+candidate. It supplies timings only. Each lane and its waits contribute one total per attempt. Waiting runs
+from each prompt until confirmation. Lane times include checks after
+confirmation, with final publication overhead in the last interval.
 Log each CI outcome once from the run, using ci-success, ci-failure or
 ci-cancelled. Record missing-mapping if local checks found a gap before
 enrollment. Record reuse, revalidate and tool-retry when they occur.

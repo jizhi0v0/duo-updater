@@ -19,7 +19,7 @@ REPO = "jizhi0v0/duo-updater"
 STATE = Path.home() / ".local/state/duo-updater"
 FIELDS = ("entry", "positive", "negative", "preserve", "mac", "vm")
 UI = ("during_refresh", "after_refresh", "restart")
-KINDS = ("code", "preflight")
+KINDS = ("code", "preflight", "carry")
 EVENTS = ("build", "mac", "vm", "ci-success", "ci-cancelled", "ci-failure",
           "tool-retry", "revalidate", "reuse", "missing-mapping", "pause")
 
@@ -59,10 +59,20 @@ def check(base, head, observations=None, ui=False):
 
 
 @contextmanager
-def ledger():
+def ledger(review_key=None):
     directory = STATE / "flow"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     file = directory / "pilot.json"
+    # Keep the per-PR lock until after the atomic replace. The supervisor
+    # reads the committed ledger while holding that same lock.
+    if review_key:
+        review_dir = STATE / "scope-reviews" / REPO / review_key
+        review_dir.mkdir(parents=True, exist_ok=True)
+        with (review_dir / "lock").open("a") as review_lock:
+            fcntl.flock(review_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with ledger() as data:
+                yield data
+        return
     with (directory / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         data = json.loads(file.read_text(), object_pairs_hook=gate.unique) if file.exists() else {}
@@ -149,9 +159,11 @@ def report(rows):
         result["prs"][key] = info["status"]
         result["third_round"] += info["used"] >= 3
         result["missing_mapping"] += any(e["kind"] == "missing-mapping" for e in info["events"])
-        result["first_rejected"] += any(r["round"] == 1 and r.get("approved") is False
-                                           and r.get("head") for r in info["scope"])
-        result["after_approval"] += any(r.get("approved") for r in info["scope"][:-1])
+        decisions = [(r["round"], r["approved"]) for r in info["scope"]
+                     if "approved" in r and r.get("head")]
+        decisions += [(e["round"], e["result"] == "approved") for e in info["events"] if e["kind"] in ("code", "preflight")]
+        result["first_rejected"] += (1, False) in decisions
+        result["after_approval"] += any(approved and number < info["used"] for number, approved in decisions)
         if row["status"] == "merged":
             result["merged"] += 1
             samples.setdefault("cycle", []).append(row["finished"]-row["created"])
@@ -183,6 +195,7 @@ def timings(key, row, journal):
         raise ValueError("Missing or duplicate attempt")
     start = previous = entries[0]["time"]
     kind = "build"
+    durations = {}
     for item in entries:
         now = item["time"]
         if (not math.isfinite(now) or now < previous or item["attempt"] != attempt or str(item["pr"]) != key
@@ -192,16 +205,17 @@ def timings(key, row, journal):
         phase = item["phase"]
         if phase == "waiting":
             next_kind = "wait-" + item["lane"]
-        elif phase in ("probing", "unpacking", "lease-blocked", "environment-blocked"):
+        elif phase in ("confirmed", "probing", "unpacking", "lease-blocked", "environment-blocked"):
             next_kind = item["lane"]
         elif phase in ("stopped", "published"):
             next_kind = None
         else:
             continue
         if next_kind != kind:
-            row["events"].append(dict(time=now, seconds=now-start, attempt=attempt,
-                                      head=rev["head"], kind=kind))
+            durations[kind] = durations.get(kind, 0) + now - start
             kind, start = next_kind, now
+    for label, seconds in durations.items():
+        row["events"].append(dict(time=previous, seconds=seconds, attempt=attempt, head=rev["head"], kind=label))
     row["events"].append(dict(kind="attempt-" + phase, time=previous, attempt=attempt, head=rev["head"]))
 
 
@@ -210,6 +224,12 @@ def record(key, row, args, now):
     if row["status"] == "merged":
         raise ValueError("Closed trial")
     event = dict(kind=args.kind, time=now, head=rev["head"], base=rev["base"])
+    if args.kind == "carry":
+        if (not args.round or not summary(key, row)["used"] < args.round <= 3
+                or not args.note.strip() or args.result or args.seconds is not None):
+            raise ValueError("Carry only a higher completed round and its handoff note")
+        row["events"].append(dict(kind="carry", time=now, round=args.round, note=args.note))
+        return
     if args.kind in KINDS:
         if gate.Tree(Path.cwd(), "HEAD").sha != rev["head"]:
             raise ValueError("Log the exact reviewed revision")
@@ -220,7 +240,7 @@ def record(key, row, args, now):
         if args.round < info["used"] or args.round > min(info["used"] + 1, 3):
             raise ValueError("Follow the existing round history; stop after round three")
         if any(e.get("round") == args.round and
-               (e["kind"] == args.kind or any(e[k] != rev[k] for k in ("head", "base", "intent", "target")))
+               (e["kind"] in ("carry", args.kind) or any(e[k] != rev[k] for k in ("head", "base", "intent", "target")))
                for e in row["events"]):
             raise ValueError("Only distinct same-comparison reviews share a round")
         if any(r["round"] == args.round and (r.get("head") != rev["head"] or
@@ -284,7 +304,7 @@ def main():
         snapshot = candidate(args.pr, parents)
     if action == "finish":
         merged = current(args.pr)
-    with ledger() as rows:
+    with ledger(key if action == "log" else None) as rows:
         now = time.time()
         if action == "queue":
             enqueue(rows, key, snapshot, now)
@@ -304,12 +324,7 @@ def main():
         elif action == "timings":
             timings(key, row, args.journal)
         elif action == "log":
-            # Serialize review entries with the supervisor across worktrees.
-            directory = STATE / "scope-reviews" / REPO / key
-            directory.mkdir(parents=True, exist_ok=True)
-            with (directory / "lock").open("a") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                record(key, row, args, now)
+            record(key, row, args, now)
         return dict(**summary(key, row), order_and_overlaps=list(queue(rows, key).items()))
 
 

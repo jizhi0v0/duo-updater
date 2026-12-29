@@ -554,6 +554,7 @@ def handoff(lane, check_current, event, suite=None):
     event("waiting", lane=lane, suite=suite)
     if input(f"Confirm {lane} resources and session ready by typing {lane}: ").strip() != lane:
         raise ValueError("Resource handoff cancelled")
+    event("confirmed", lane=lane, suite=suite)
     check_current()
 
 
@@ -695,6 +696,8 @@ def attempt(pr, plan, stage, prior, perform, *, before_publish=None, source_body
         data = json.loads(gate.gh(f"repos/{REPO}/pulls/{pr}"))
         if data["state"] != "open" or any(plan[k] != v for k, v in gate.revision(data).items()):
             raise ValueError("The PR comparison changed")
+        if stage == "run":
+            check_turn(pr, plan)
         if before_publish:
             if not active():
                 raise ValueError("The active attempt changed")
@@ -957,7 +960,15 @@ def main():
     def render_packet(last):
         current = max(args.review_round, last["round"] + 1 if last else 1, shared_round(args.pr, plan))
         if args.owner_follow_up:
-            if current != MAX_REVIEW_ROUNDS + 1 or not last or last["round"] != MAX_REVIEW_ROUNDS:
+            directory = REVIEW_STATE / REPO / str(args.pr)
+            def decided(n):
+                path = directory / f"round-{n}.json"
+                if not path.exists():
+                    return False
+                decision = json.loads(path.read_text(), object_pairs_hook=gate.unique)
+                return (decision.get("round") == n and decision.get("head") and decision.get("attempt")
+                        and type(decision.get("approved")) is bool and not decision.get("pending"))
+            if current != MAX_REVIEW_ROUNDS + 1 or not all(decided(i) for i in range(1, current)):
                 raise ValueError("Require exactly three recorded scope rounds for owner follow-up")
         elif current > MAX_REVIEW_ROUNDS:
             raise ValueError("Automatic review is limited to 3 rounds; stop and escalate to the owner")

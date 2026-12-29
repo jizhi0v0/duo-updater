@@ -642,15 +642,24 @@ class Commands(unittest.TestCase):
         with local.review_history(self.pr) as (directory, _):
             for i in range(1, 4):
                 local.save_round(directory / f"round-{i}.json",
-                                 dict(round=i, head="c"*40, approved=False, gaps=["missing path"]))
+                                 dict(round=i, head="c"*40, attempt=i, approved=False, gaps=["missing path"]))
         packet = self.work / "manual"
         opts = ("--owner-follow-up", "--reason", "Verify missing path", "--packet", str(packet))
+        first = directory / "round-1.json"
+        record = first.read_bytes()
+        first.unlink()
+        with self.assertRaisesRegex(ValueError, "exactly three"):
+            self.command("plan", *opts)
+        first.write_bytes(record)
         self.command("plan", *opts)
         with patch("sys.stdin.isatty", return_value=False), patch.object(local, "review") as review, \
                 self.assertRaisesRegex(ValueError, "Owner confirmation"):
             self.command("review", *opts)
         review.assert_not_called()
         self.assertFalse(self.status)
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value="yes"), \
+                self.assertRaisesRegex(ValueError, "Owner confirmation"):
+            self.command("review", *opts)
         self.authenticated = "2"
         with self.assertRaisesRegex(ValueError, "owner"):
             self.command("review", *opts)
@@ -669,6 +678,51 @@ class Commands(unittest.TestCase):
         packet.unlink()
         with self.assertRaisesRegex(ValueError, "exactly three"):
             self.command("plan", *opts)
+
+    def test_inactive_or_stale_turn_refuses_before_build(self):
+        file = local.REVIEW_STATE.parent / "flow" / "pilot.json"
+        file.parent.mkdir()
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        for state in ("paused", "queued", "active"):
+            rev = gate.revision(self.data)
+            if state == "active":
+                rev["intent"] = "changed"
+            file.write_text(json.dumps({str(self.pr): dict(status=state, revisions=[rev])}))
+            with patch.object(local, "exercise") as build, self.assertRaisesRegex(ValueError, "Claim"):
+                self.command("run", "--vm", "guest", "--record", str(self.work / "record"))
+            build.assert_not_called()
+
+    def test_superseded_review_and_attempt_stop_staged_handoff(self):
+        for stage in ("review", "run"):
+            self.status = []
+            self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+            def supersede(*args):
+                self.post(self.pr, self.head, stage, "pending", "superseded")
+                return "mac"
+            with patch.object(local, "check_host"), patch.object(local, "build_suite"), \
+                    patch.object(local, "package", return_value=(None, "a"*64)), \
+                    patch("builtins.input", side_effect=supersede), patch.object(local, "host_probe") as probe, \
+                    self.assertRaisesRegex(ValueError, "changed"):
+                self.command("run", "--vm", "guest", "--record", str(self.work / "record"),
+                             "--staged", str(self.work / stage))
+            probe.assert_not_called()
+            self.assertNotEqual(gate.latest(self.status, self.pr, "run")["state"], "success")
+
+    def test_pausing_during_unstaged_execution_refuses_publication(self):
+        path = self.work / "record"
+        file = local.REVIEW_STATE.parent / "flow" / "pilot.json"
+        file.parent.mkdir()
+        row = dict(status="active", revisions=[gate.revision(self.data)])
+        file.write_text(json.dumps({str(self.pr): row}))
+        self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
+        def pause(plan, vm, number):
+            file.write_text(json.dumps({str(self.pr): dict(row, status="paused")}))
+            return dict(head=self.head, attempt=number, results={"folders": dict(
+                artifact="1"*64, mac=["add"], vm=["add"])})
+        with patch.object(local, "exercise", side_effect=pause), self.assertRaisesRegex(ValueError, "Claim"):
+            self.command("run", "--vm", "guest", "--record", str(path))
+        self.assertEqual(self.status[0]["state"], "failure")
+        self.assertFalse(path.exists())
 
     def test_code_round_cannot_approve_scope_or_reset_after_changes(self):
         file = local.REVIEW_STATE.parent / "flow" / "pilot.json"
@@ -1275,7 +1329,7 @@ class PairedProbes(unittest.TestCase):
             return self.real_output(*command, **kwargs)
         self.assertEqual(command[2:4], ("exec", "guest"))
         script = command[-1]
-        if "mkdir" in script:
+        if "mkdir -m 700 " + self.guest in script:
             self.assertGreater(kwargs["timeout"], 0)
             self.assertLessEqual(kwargs["timeout"], 60)
             self.guest_step(script)
@@ -1291,6 +1345,7 @@ class PairedProbes(unittest.TestCase):
         prelude = ('cd() { if [[ "$1" == "$REMOTE" ]]; then builtin cd "$ROOT"; else builtin cd "$1"; fi; }\n'
                    'ditto() { unzip -qq "$3" -d "$4"; }\n'
                    'codesign() { test "$VALID" = yes && test -x "$4" && touch .verified; }\n')
+        script = script.replace("/usr/bin/caffeinate -di ", "")
         shell = command[command.index("--") + 1:-1]
         self.assertGreater(kwargs["timeout"], 0)
         with patch.dict(os.environ, REMOTE=self.guest, ROOT=str(self.transfer), OBSERVED=str(self.observed),
@@ -1301,6 +1356,24 @@ class PairedProbes(unittest.TestCase):
         with patch("secrets.token_hex", return_value="a" * 32), \
                 patch.object(subprocess, "run", side_effect=self.platform), patch.object(local, "output", self.execute):
             return local.run_pair(self.folder, "guest", self.work)
+
+    def test_isolated_copy_retry_only_after_cleanup_and_before_launch(self):
+        with patch("secrets.token_hex", return_value="a" * 32), \
+                patch.object(subprocess, "run", side_effect=self.platform), patch.object(local, "output", self.execute):
+            bundle = local.package(self.folder, self.work)
+            self.fail = "copy"
+            with self.assertRaises(local.TransferInterrupted):
+                local.guest_probe(bundle, "guest", isolated=True)
+            self.assertEqual(self.calls[-2:], ["copy", "cleanup"])
+            self.assertFalse(self.transfer.exists())
+            self.assertFalse(self.observed.exists())
+            self.fail = ""
+            self.assertEqual(local.observations(local.guest_probe(bundle, "guest", isolated=True)), ["guest"])
+            for fail in ("checksum", "launch", "cleanup"):
+                self.fail = fail
+                with self.subTest(fail=fail), self.assertRaises(subprocess.CalledProcessError):
+                    local.guest_probe(bundle, "guest", isolated=True)
+                self.assertEqual(self.calls[-1], "cleanup")
 
     def test_host_checks_ownership_after_unpacking_before_launch(self):
         def lost():

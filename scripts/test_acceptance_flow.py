@@ -52,6 +52,65 @@ class Offline(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
                 flow.check(self.base, head, dict(observations, **{key: values}))
 
+    def test_admission_and_turn_release_from_cli(self):
+        self.file.write_text("updated")
+        head = self.commit()
+        data = dict(base=dict(ref="main", sha=self.base.sha), head=dict(sha=head.sha),
+                    draft=False, title="Example", body="## Intent\nDo the thing")
+        changed = ["App/Sources/Example.swift"]
+        def invoke(action, pr=1):
+            with patch("sys.argv", ["flow", action, "--pr", str(pr)] +
+                       (["--after", "9"] if action == "queue" else [])):
+                return flow.main()
+        with patch.object(flow, "STATE", self.root / ".git/pilot"), patch.object(Path, "cwd", return_value=self.root), \
+                patch.object(flow.gate, "request", return_value=(data, changed)), \
+                patch.object(flow, "current", return_value={"merged": False}) as live:
+            with self.assertRaisesRegex(ValueError, "predecessor"):
+                invoke("queue")
+            live.return_value = dict(merged=True, head=data["head"])
+            with patch.dict(data, draft=True), self.assertRaisesRegex(ValueError, "Draft"):
+                invoke("queue")
+            with patch.dict(data, base=dict(ref="main", sha=self.commit_extra())), \
+                    patch.object(flow.gate, "Tree", side_effect=[head, self.extra]), \
+                    self.assertRaisesRegex(ValueError, "Integrate"):
+                invoke("queue")
+            self.git("checkout", "-q", "--detach", head.sha)
+            changed.append("other")
+            with self.assertRaisesRegex(ValueError, "differ"):
+                invoke("queue")
+            changed.pop()
+            self.assertEqual(invoke("queue")["status"], "queued")
+            self.assertEqual(invoke("claim")["status"], "active")
+            invoke("queue", 2)
+            invoke("pause")
+            self.assertEqual(invoke("claim", 2)["status"], "active")
+            invoke("queue")
+            self.assertEqual(invoke("finish", 2)["status"], "merged")
+            self.assertEqual(invoke("claim")["status"], "active")
+
+    def commit_extra(self):
+        (self.root / "other").write_text("new base")
+        self.extra = self.commit()
+        return self.extra.sha
+
+    def test_flow_policy_selection_and_complete_review_context(self):
+        import acceptance
+        files = ["scripts/acceptance_flow.py", "scripts/test_acceptance_flow.py"]
+        for name in files:
+            (self.root / name).write_text("original " + name)
+        base = self.commit()
+        for name in files:
+            (self.root / name).write_text("changed " + name)
+            head = self.commit()
+            plan = flow.check(base, head)["plan"]
+            self.assertEqual(plan["policy"], [name])
+            with self.assertRaisesRegex(ValueError, "review"):
+                flow.gate.verify(plan, flow.REPO, 1, 1, [], "")
+            packet = acceptance.packet("test", plan, base, head)
+            for source in files:
+                self.assertIn((self.root / source).read_text(), packet)
+            base = head
+
     def test_unrelated_change_needs_no_machine_plan(self):
         (self.root / "README.md").write_text("example")
         self.assertIsNone(flow.check(self.base, self.commit())["plan"])
@@ -85,8 +144,9 @@ class Scheduling(unittest.TestCase):
     def test_journal_measures_completed_attempt_only_once(self):
         path = flow.STATE / "progress"
         row = self.rows["1"]
-        events = [("reviewed", None), ("building", None), ("waiting", "mac"), ("unpacking", "mac"),
-                  ("passed", "mac"), ("waiting", "vm"), ("probing", "vm"), ("published", None)]
+        events = [("reviewed", None), ("building", None), ("waiting", "mac"), ("confirmed", "mac"), ("unpacking", "mac"),
+                  ("passed", "mac"), ("waiting", "vm"), ("confirmed", "vm"), ("lease-blocked", "vm"),
+                  ("waiting", "vm"), ("confirmed", "vm"), ("probing", "vm"), ("published", None)]
         path.write_text("\n".join(json.dumps(dict(self.rev, time=i, phase=phase, lane=lane, attempt=42, pr=1))
                                   for i, (phase, lane) in enumerate(events)))
         flow.timings("1", row, path)
@@ -95,8 +155,9 @@ class Scheduling(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stale"):
             flow.timings("2", self.rows["2"], path)
         summary = flow.report(self.rows)
-        self.assertEqual(summary["seconds"]["mac"]["median"], 2)
-        self.assertEqual(summary["seconds"]["wait-vm"]["median"], 1)
+        self.assertEqual(summary["seconds"]["mac"]["median"], 3)
+        self.assertEqual(summary["seconds"]["wait-vm"], dict(n=1, median=2, p90=2))
+        self.assertEqual(summary["seconds"]["vm"], dict(n=1, median=4, p90=4))
         self.assertIsNone(summary["percent"]["ci_cancelled"])
         self.assertEqual(flow.scope("1"), [])
 
@@ -109,6 +170,43 @@ class Scheduling(unittest.TestCase):
         self.assertEqual(report["prs"]["1"], "paused")
         self.assertNotIn("4", report["prs"])
         self.assertNotIn("22", report["prs"])
+
+    def test_hold_supervisor_lock_through_publication(self):
+        import acceptance
+        replace = Path.replace
+        def publish(path, target):
+            with self.assertRaisesRegex(ValueError, "active"):
+                with acceptance.review_history(1):
+                    self.fail("Supervisor read the old budget")
+            return replace(path, target)
+        with patch.object(acceptance, "REVIEW_STATE", flow.STATE / "scope-reviews"), \
+                patch.object(Path, "replace", publish), flow.ledger("1") as rows:
+            rows.update(self.rows)
+        with flow.ledger() as rows:
+            self.assertEqual(rows, self.rows)
+
+    def test_report_counts_code_and_scope_by_round(self):
+        self.rows["1"]["events"] = [dict(kind="code", round=1, result="blocked"),
+                                    dict(kind="preflight", round=1, result="approved")]
+        self.assertEqual(flow.report(self.rows)["first_rejected"], 1)
+        self.assertEqual(flow.report(self.rows)["after_approval"], 0)
+        self.rows["1"]["events"].append(dict(kind="code", round=2, result="approved"))
+        self.assertEqual(flow.report(self.rows)["after_approval"], 1)
+
+    def test_carry_prior_budget_without_granting_review_credit(self):
+        import acceptance
+        row = self.rows["1"]
+        args = argparse.Namespace(kind="carry", result=None, round=2, seconds=None, note="Prior PR gaps")
+        with flow.ledger("1") as rows:
+            flow.record("1", row, args, 15)
+            rows.update(self.rows)
+        with patch.object(acceptance, "REVIEW_STATE", flow.STATE / "scope-reviews"):
+            self.assertEqual(acceptance.shared_round(1, self.rev), 3)
+        with self.assertRaises(ValueError):
+            flow.record("1", row, args, 16)
+        self.assertEqual(flow.summary("1", row)["remaining"], 1)
+        self.assertEqual(flow.scope("1"), [])
+        self.assertEqual(flow.report(self.rows)["after_approval"], 0)
 
     def test_atomic_rollback_and_persistence(self):
         with flow.ledger() as rows:

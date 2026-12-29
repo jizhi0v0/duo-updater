@@ -361,7 +361,12 @@ def run_pair(folder, vm, work):
     subprocess.run(["ditto", "-x", "-k", archive, local], check=True)
     if verify_artifact(local) != (artifact, binary):
         raise ValueError("Packaged probe changed")
-    mac = output(local / binary, cwd=local, timeout=600)
+    # Input-method restore fixtures use atomic moves on the system volume.
+    # Keep the verified executable in place even if TMPDIR is also external.
+    runtime = (tempfile.TemporaryDirectory(dir="/tmp") if os.environ.get("DUO_ACCEPTANCE_BUILD_ROOT")
+               else nullcontext(local))
+    with runtime as cwd:
+        mac = output(local / binary, cwd=Path(cwd), timeout=600)
 
     vp = [VMPAL, "--cli"]
     guest = vp + ["exec", vm, "--", "/bin/bash", "-euo", "pipefail", "-c"]

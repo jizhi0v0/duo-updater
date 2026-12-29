@@ -889,6 +889,9 @@ class PairedProbes(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.work = Path(temp.name)
+        env = patch.dict(os.environ, DUO_ACCEPTANCE_BUILD_ROOT="")
+        env.start()
+        self.addCleanup(env.stop)
         self.folder = self.work / "products"
         self.folder.mkdir()
         self.binary = self.folder / "Acceptance"
@@ -959,7 +962,14 @@ class PairedProbes(unittest.TestCase):
 
     def execute(self, *command, **kwargs):
         if len(command) == 1:
-            self.assertEqual(kwargs["cwd"], self.work / "mac")
+            self.runtime = kwargs["cwd"]
+            if os.environ.get("DUO_ACCEPTANCE_BUILD_ROOT"):
+                self.assertEqual(self.runtime.resolve().parent, Path("/tmp").resolve())
+                self.assertFalse(self.runtime.is_relative_to(self.work))
+                self.assertEqual(self.runtime.stat().st_mode & 0o077, 0)
+                (self.runtime / "GuidanceHome").mkdir()
+            else:
+                self.assertEqual(self.runtime, self.work / "mac")
             self.assertEqual(command[0], self.work / "mac" / self.binary.relative_to(self.folder))
             self.assertEqual(command[0].read_bytes(), self.binary.read_bytes())
             self.step("mac")
@@ -999,6 +1009,17 @@ class PairedProbes(unittest.TestCase):
         self.assertTrue(self.observed.exists())
         self.assertFalse(self.transfer.exists())
         self.assertEqual(self.calls, ["signature", "team", "signature", "team", "mac", "copy", "vm", "cleanup"])
+
+    def test_external_build_keeps_host_state_on_system_volume_and_cleans_it(self):
+        with patch.dict(os.environ, DUO_ACCEPTANCE_BUILD_ROOT=str(self.work), TMPDIR=str(self.work)), \
+                patch.object(tempfile, "tempdir", str(self.work)):
+            self.assertEqual(self.pair()["mac"], ["host"])
+            self.assertFalse(self.runtime.exists())
+            self.fail = "mac"
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.pair()
+            self.assertFalse(self.runtime.exists())
+            self.assertTrue(self.binary.exists())
 
     def test_only_matching_observations_on_both_machines_fulfil_a_plan(self):
         plan = dict(head="a" * 40, suites={"example": ["visible", "hidden"]})

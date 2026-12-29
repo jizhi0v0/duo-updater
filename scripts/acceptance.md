@@ -94,6 +94,12 @@ mkdir -m 700 /Volumes/Build/acceptance
 export DUO_ACCEPTANCE_BUILD_ROOT=/Volumes/Build/acceptance
 ```
 
+With a build root configured, the Mac runs the verified executable from the
+build volume with a fresh private working directory under `/tmp`. This keeps
+fixture data on the system volume for atomic restores. The supervisor removes
+that directory after the probe exits, including on failure. Leave `TMPDIR`
+unchanged when using a base supervisor that predates build-root support.
+
 Use the same directory for concurrent runs. Each suite gets a unique temporary
 directory. Only `acceptance-cas` persists there, with a 6 GB compiler cache
 limit to accommodate several suites. An explicitly configured directory must

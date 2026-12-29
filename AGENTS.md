@@ -76,7 +76,9 @@ CI and the real-machine and local adversarial-review records remain required.
   on one head). Track code review and preflight rounds alongside them.
   For a rebase, check [scope revalidation](scripts/acceptance.md#scope-revalidation)
   before spending another full review. Inspect the baseline changes and
-  retain all current-head requirements. Leave remaining gaps or disputed findings for the
+  retain all current-head requirements. For CI-only drift check
+  [equivalent machine inputs](scripts/acceptance.md#equivalent-machine-inputs)
+  before queuing for machines. Leave remaining gaps or disputed findings for the
   repository owner to decide; see [REVIEW.md](REVIEW.md#follow-up-reviews)
   and [scripts/acceptance.md](scripts/acceptance.md). All required checks
   still apply to the latest head.

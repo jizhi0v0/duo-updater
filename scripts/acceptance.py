@@ -159,6 +159,18 @@ def packet(goal, plan, base, head, *, review_round=1, prior_gaps=(), approved_he
         "outcome, pre-existing issues, style or refactor suggestions, and optional mutation tests.",
     ]
     if approved_head:
+        # Show overlap with the previous approval without widening the
+        # review to unrelated changes merged from the target branch.
+        if plan["files"]:
+            # A fresh clone may lack the old commit or its trees. The full
+            # current comparison above remains mandatory in that case.
+            delta = subprocess.run(
+                ["git", "-C", head.repo, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv",
+                 "--no-renames", approved_head, head.sha, "--", *plan["files"]],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            if delta.returncode == 0:
+                parts.append("Product changes since approval in current PR files:\n"
+                             + delta.stdout.decode(errors="backslashreplace"))
         parts.append(
             f"Follow-up round {review_round} of 3 after approval of {approved_head}. "
             "Check the current diff and assertions for changed coverage or regressions. "
@@ -409,6 +421,18 @@ def build_root():
     return root
 
 
+# CI scheduling and aggregation are outside the signed probes. Use the same
+# projection for the actual build, export integrity check and rebase comparison.
+BUILD_PATHS = (".", ":(exclude,top).github/workflows/ci.yml",
+               ":(exclude,top,glob)scripts/ci_*.py", ":(exclude,top,glob)scripts/test_ci_*.py",
+               ":(exclude,top,glob)scripts/check_ci_*.py", ":(exclude,top,glob)scripts/test_check_ci_*.py")
+
+
+def same_inputs(head, previous):
+    return not head.raw("diff-tree", "-r", "--no-renames", "--ignore-submodules=none", "--raw", "-z",
+                        previous, head.sha, "--", *BUILD_PATHS)
+
+
 def exercise(plan, vm, attempt):
     if output("sysctl", "-n", "kern.hv_vmm_present").strip() != "0":
         raise ValueError("Run on the physical Mac")
@@ -423,14 +447,14 @@ def exercise(plan, vm, attempt):
             root.mkdir()
             products.mkdir()
             snapshot = work / "source.tar"
-            subprocess.run([*GIT, "archive", "-o", snapshot, plan["head"]], check=True)
+            subprocess.run([*GIT, "archive", "-o", snapshot, plan["head"], "--", *BUILD_PATHS], check=True)
             subprocess.run(["tar", "-xf", snapshot, "-C", root], check=True)
             # Compare against the commit even in a sparse or partially staged checkout.
             index = dict(os.environ, GIT_INDEX_FILE=str(work / "index"))
             subprocess.run([*GIT, "read-tree", "--no-sparse-checkout", plan["head"]], env=index, check=True)
             # Git attributes can omit files or substitute text in an archive.
             if subprocess.check_output([*GIT, "--work-tree", root, "diff", "--no-ext-diff",
-                                        "--no-textconv", "--name-only", "-z", plan["head"], "--"], env=index):
+                                        "--no-textconv", "--name-only", "-z", plan["head"], "--", *BUILD_PATHS], env=index):
                 raise ValueError("The exported sources differ from the reviewed commit")
             script = root / gate.ROOT / suite / "build.sh"
             run_timed(["/bin/bash", script, products], cwd=root, timeout=BUILD_TIMEOUT)
@@ -477,7 +501,7 @@ def reserve(path):
         raise
 
 
-def attempt(pr, plan, stage, prior, perform, *, before_publish=None):
+def attempt(pr, plan, stage, prior, perform, *, before_publish=None, source_body=None):
     head = plan["head"]
     if prior and prior["state"] in {"success", "pending"}:
         raise ValueError("Attempt already active or complete on this head. Use a new revision to start over.")
@@ -496,6 +520,11 @@ def attempt(pr, plan, stage, prior, perform, *, before_publish=None):
             if not active():
                 raise ValueError("The active attempt changed")
             before_publish()
+        if source_body is not None:
+            final = json.loads(gate.gh(f"repos/{REPO}/pulls/{pr}"))
+            if (final["state"] != "open" or final["body"] != source_body
+                    or any(plan[k] != v for k, v in gate.revision(final).items())):
+                raise ValueError("The PR or source receipt changed")
     except BaseException:
         if active():
             publish(pr, head, stage, "failure", "Incomplete " + stage)
@@ -625,6 +654,18 @@ def revalidation(pr, owner, last, plan, base, head, goal, effort):
     return previous, "\n".join(lines)
 
 
+def reusable(pr, owner, plan, base, head, data, reviewed, last):
+    gate.require_reusable_plan(plan, reviewed, REPO, pr)
+    previous, _ = revalidation(pr, owner, last, plan, base, head, gate.intent(data), "auto")
+    if not same_inputs(head, previous["head"]):
+        raise ValueError("Build inputs changed. Run both machines")
+    source = gate.verified_evidence(previous, REPO, pr, owner,
+                                    gate.statuses(REPO, previous["head"]), data["body"])
+    if "source" in source:
+        raise ValueError("Require original machine observations")
+    return source
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["plan", "review", "approve-override", "run"])
@@ -640,9 +681,12 @@ def main():
                         help="Inspect an unchanged scope after rebase with plan, then confirm with review --reason")
     parser.add_argument("--verdict", type=Path, help="Completed review verdict JSON for this head (approve-override)")
     parser.add_argument("--reason", help="Owner rationale for approve-override or revalidation")
+    parser.add_argument("--reuse", action="store_true", help="Carry verified observations from the PR body after scope revalidation")
     parser.add_argument("--vm", help="Running macOS VMPal guest")
     parser.add_argument("--record", type=Path, help="New local file for the PR record")
     args = parser.parse_args()
+    if args.reuse and (args.command != "run" or args.vm):
+        parser.error("--reuse requires run without --vm")
     if args.revalidate and (args.command not in {"plan", "review"} or args.review_round != 1
                             or args.previous_verdict or not args.packet):
         parser.error("--revalidate requires plan or review with --packet and no follow-up options")
@@ -773,6 +817,37 @@ def main():
     reviewed = gate.latest(history, args.pr, "review")
     if not gate.review_accepted(reviewed, owner, REPO, args.pr, plan):
         raise ValueError("Require a successful independent scope review before building")
+    if args.reuse:
+        if not args.record:
+            parser.error("run --reuse requires --record")
+        if gate.latest(history, args.pr, "run"):
+            raise ValueError("Cannot replace an attempted run with prior observations")
+        with review_history(args.pr) as (_, last), reserve(args.record) as write:
+            def original():
+                return reusable(args.pr, owner, plan, base, head, data, reviewed, last)
+
+            source = original()
+
+            def carry(number):
+                evidence = dict(head=head.sha, attempt=number, results=source["results"],
+                                source=dict(head=source["head"], attempt=source["attempt"]))
+                gate.validate(plan, evidence)
+                write(gate.PREFIX + gate.json_text(evidence) + " -->\n")
+                return gate.acceptance_stamp(REPO, args.pr, plan, evidence)
+
+            def confirm_source():
+                if original() != source:
+                    raise ValueError("Acceptance source changed")
+                latest = gate.statuses(REPO, head.sha)
+                if sum(row["context"].casefold() == gate.context(args.pr, "run") for row in latest) != 1:
+                    raise ValueError("Cannot replace an attempted run with prior observations")
+                if gate.latest(latest, args.pr, "review") != reviewed:
+                    raise ValueError("Acceptance source or review changed")
+
+            if gate.latest(gate.statuses(REPO, head.sha), args.pr, "run"):
+                raise ValueError("The destination run changed during preparation")
+            attempt(args.pr, plan, "run", None, carry, before_publish=confirm_source, source_body=data["body"])
+        return
     if not args.vm or not args.record:
         parser.error("run requires --vm and --record")
     with reserve(args.record) as write:

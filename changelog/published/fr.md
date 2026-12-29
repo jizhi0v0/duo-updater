@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.5.51] - 2026-12-29
+
+### Nouvelles fonctionnalités
+
+- Filtrez les apps par état, source de mise à jour ou type dans la barre des menus et l’espace de travail. Vous pouvez désactiver les filtres dans Général.
+- Ignorez et masquez une copie installée sans masquer les autres.
+- En l’absence de sauvegarde classique, choisissez de créer ou non une copie temporaire de secours pour les mises à jour via l’App Store et Homebrew.
+
+### Modifications
+
+- Sous macOS 27.4, DuoUpdater continue de rechercher les mises à jour de l’App Store. Ouvrez l’App Store pour les installer.
+
+### Nouvelles applications prises en charge
+
+- Recherchez les mises à jour de Budsy, Git Tree et Cape.
+- Suivez les versions stables et quotidiennes de DBX.
+- Mettez à jour la chaîne d’outils par défaut de Blood.
+
+### Corrections
+
+- La même version de WeChat n’est plus proposée à répétition via Homebrew.
+- Xcode reste ignoré même après avoir été renommé par DuoUpdater.
+
 ## [0.5.50] - 2026-12-20
 
 ### Modifié

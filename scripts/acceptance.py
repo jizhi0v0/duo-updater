@@ -685,6 +685,7 @@ def attempt(pr, plan, stage, prior, perform, *, before_publish=None, source_body
     head = plan["head"]
     if prior and prior["state"] in {"success", "pending"}:
         raise ValueError("Attempt already active or complete on this head. Use a new revision to start over.")
+    turn = check_turn(pr, plan) if stage == "run" else None
     number = publish(pr, head, stage, "pending", "Checking " + stage)
 
     def active():
@@ -696,8 +697,6 @@ def attempt(pr, plan, stage, prior, perform, *, before_publish=None, source_body
         data = json.loads(gate.gh(f"repos/{REPO}/pulls/{pr}"))
         if data["state"] != "open" or any(plan[k] != v for k, v in gate.revision(data).items()):
             raise ValueError("The PR comparison changed")
-        if stage == "run":
-            check_turn(pr, plan)
         if before_publish:
             if not active():
                 raise ValueError("The active attempt changed")
@@ -713,6 +712,21 @@ def attempt(pr, plan, stage, prior, perform, *, before_publish=None, source_body
         raise
     if not active():
         raise ValueError("The active attempt changed")
+    # The last remote read can overlap a pause and a new claim. Serialize
+    # the final local check and success write with queue transitions.
+    with publication_lock(turn):
+        if stage == "run":
+            try:
+                if check_turn(pr, plan) != turn:
+                    raise ValueError("The acceptance turn changed")
+            except BaseException:
+                if active():
+                    publish(pr, head, stage, "failure", "Incomplete " + stage)
+                raise
+        confirm_success(pr, head, stage, message, number, data)
+
+
+def confirm_success(pr, head, stage, message, number, data):
     try:
         publish(pr, head, stage, "success", message)
     except BaseException as error:
@@ -778,11 +792,23 @@ def pilot_entry(pr):
     return json.loads(path.read_text(), object_pairs_hook=gate.unique).get(str(pr))
 
 
+@contextmanager
+def publication_lock(turn):
+    if turn is None:
+        yield
+        return
+    with (REVIEW_STATE.parent / "flow" / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        yield
+
+
 def check_turn(pr, plan):
     row = pilot_entry(pr)
     if row and (row["status"] != "active" or any(row["revisions"][-1][k] != plan[k]
                                                 for k in ("head", "base", "target", "intent"))):
         raise ValueError("Claim the current comparison before machine acceptance")
+    if row:
+        return sum(event["kind"] == "queue" for event in row.get("events", ()))
 
 
 def shared_round(pr, plan):

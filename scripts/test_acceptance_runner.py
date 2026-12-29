@@ -708,6 +708,42 @@ class Commands(unittest.TestCase):
             probe.assert_not_called()
             self.assertNotEqual(gate.latest(self.status, self.pr, "run")["state"], "success")
 
+    def test_last_status_read_cannot_lose_and_reacquire_turn_or_publish_past_pause(self):
+        import fcntl
+        file = local.REVIEW_STATE.parent / "flow" / "pilot.json"
+        file.parent.mkdir()
+        for action in ("keep", "pause", "reclaim"):
+            row = dict(status="active", revisions=[gate.revision(self.data)], events=[dict(kind="queue")])
+            file.write_text(json.dumps({str(self.pr): row}))
+            self.status = []
+            def history(*args):
+                if action != "keep":
+                    row["status"] = "paused"
+                    if action == "reclaim":
+                        row["events"].append(dict(kind="queue"))
+                        row["status"] = "active"
+                    file.write_text(json.dumps({str(self.pr): row}))
+                return self.status
+            def publish(pr, head, stage, state, message):
+                if state == "success":
+                    with (file.parent / "lock").open("a") as lock, self.assertRaises(BlockingIOError):
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return self.post(pr, head, stage, state, message)
+            def run():
+                local.attempt(self.pr, self.scope, "run", None, lambda number: "complete")
+            with patch.object(local, "publish", side_effect=publish), \
+                    patch.object(gate, "gh", return_value=json.dumps(self.data)), \
+                    patch.object(gate, "statuses", side_effect=history):
+                if action == "keep":
+                    run()
+                    self.assertEqual(self.status[0]["state"], "success")
+                else:
+                    with self.assertRaisesRegex(ValueError, "Claim|turn changed"):
+                        run()
+                    self.assertEqual(self.status[0]["state"], "failure")
+            with (file.parent / "lock").open("a") as released:
+                fcntl.flock(released, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
     def test_pausing_during_unstaged_execution_refuses_publication(self):
         path = self.work / "record"
         file = local.REVIEW_STATE.parent / "flow" / "pilot.json"

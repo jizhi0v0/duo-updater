@@ -70,11 +70,6 @@ class Offline(unittest.TestCase):
             live.return_value = dict(merged=True, head=data["head"])
             with patch.dict(data, draft=True), self.assertRaisesRegex(ValueError, "Draft"):
                 invoke("queue")
-            with patch.dict(data, base=dict(ref="main", sha=self.commit_extra())), \
-                    patch.object(flow.gate, "Tree", side_effect=[head, self.extra]), \
-                    self.assertRaisesRegex(ValueError, "Integrate"):
-                invoke("queue")
-            self.git("checkout", "-q", "--detach", head.sha)
             changed.append("other")
             with self.assertRaisesRegex(ValueError, "differ"):
                 invoke("queue")
@@ -87,6 +82,11 @@ class Offline(unittest.TestCase):
             invoke("queue")
             self.assertEqual(invoke("finish", 2)["status"], "merged")
             self.assertEqual(invoke("claim")["status"], "active")
+
+            with patch.dict(data, base=dict(ref="main", sha=self.commit_extra())), \
+                    patch.object(flow.gate, "Tree", side_effect=[head, self.extra]), \
+                    self.assertRaisesRegex(ValueError, "Integrate"):
+                invoke("queue")
 
     def commit_extra(self):
         (self.root / "other").write_text("new base")

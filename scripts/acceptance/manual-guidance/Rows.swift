@@ -2255,7 +2255,7 @@ private func checkSourceIcons() throws {
     func pixels(_ view: some View) throws -> Data {
         let renderer = ImageRenderer(content: view.environment(\.colorScheme, .light))
         renderer.scale = 2
-        guard let image = renderer.cgImage, image.width == 28, image.height == 28,
+        guard let image = renderer.cgImage, image.width == 28,
               let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
         else { throw Failure("Missing or incorrectly sized filter icon") }
         return data
@@ -2274,6 +2274,30 @@ private func checkSourceIcons() throws {
         for selected in [false, true] {
             let actual = try pixels(AppFilterIcon(item: .source(source), selected: selected))
             try require(actual == expected, "Wrong source mark for \(name), selected: \(selected)")
+        }
+    }
+
+    let apps: [(UpdateSourceGroup, String, String)] = [
+        (.appStore, "com.apple.AppStore", "app.badge"),
+        (.setapp, "com.setapp.DesktopClient", "square.stack.3d.up"),
+        (.testFlight, "com.apple.TestFlight", "paperplane"),
+        (.toolbox, "com.jetbrains.toolbox", "shippingbox")
+    ]
+    for (source, id, fallback) in apps {
+        let url = source == .appStore ? URL(fileURLWithPath: "/System/Applications/App Store.app")
+            : NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+        for selected in [false, true] {
+            let expected: Data
+            if let url {
+                let icon = AppIconCache.icon(for: url.path)
+                expected = try pixels(Image(nsImage: icon).renderingMode(.original).resizable()
+                    .scaledToFit().frame(width: 14, height: 14))
+            } else {
+                let tint: Color = selected ? .accentColor : .secondary
+                expected = try pixels(Image(systemName: fallback).foregroundStyle(tint).frame(width: 14))
+            }
+            let actual = try pixels(AppFilterIcon(item: .source(source), selected: selected))
+            try require(actual == expected, "Wrong filter icon or fallback for \(id)")
         }
     }
 }

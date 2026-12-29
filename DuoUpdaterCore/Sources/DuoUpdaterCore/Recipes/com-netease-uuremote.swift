@@ -32,6 +32,7 @@ enum com_netease_uuremote {
     static let set = AppRecipeSet(
         family: "com-netease-uuremote",
         probes: [
+        // History: docs/app-audits/com-netease-uuremote.md#历史与实测
         // The public macOS page can lag the release selected by this redirect.
         // Its n= filename gives the marketing version. Only retain a signed
         // download when the CDN path independently agrees with that version.

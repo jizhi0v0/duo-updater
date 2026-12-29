@@ -249,7 +249,7 @@ classification = install[install.index("    enum Decision {"):
 with (sources / "ProtectionCLI.swift").open("a") as stream:
     stream.write("""
 extension ProtectionCLI {
-""" + classification + """
+""" + classification + install[install.index("    static func recheckOne("):install.index("    /// The machine state `classify`")] + """
     static func checkSogou(_ row: UpdateResult, domain: String) async throws {
         var settings = try await loadPreferences(domain)
         settings.updateSettings.vendorInstallPolicy = .alwaysOverwrite
@@ -310,7 +310,7 @@ replace(model, """        let toolbox = await Task.detached(priority: .userIniti
         """        let toolbox = ToolboxInventory(managedPaths: [])
         let resolved = GitHubTokenForRecheck(token: nil, generation: 0)""")
 replace(model, "        let sources = await makeSources(token: githubToken)",
-        "        let sources: [any UpdateSource] = [NestedFeed()]")
+        "        let sources: [any UpdateSource] = Self.uuSource.map { [$0] } ?? [NestedFeed()]")
 
 # Keep perform, swap, preExchangeCheck, Request.quit/restore and the actual
 # signature verifier. Feed only OS observations, a local zip and a private
@@ -354,8 +354,29 @@ replace(install / "AutomaticInstall.swift", "NestedAppGuard.liveProcesses(includ
         "ProbeOS.snapshot()")
 replace(install / "InstallCoordinator.swift", "NestedAppGuard.liveProcesses(includeUninspectable: handoff || stoppedOnly)",
         "(result.app.path.path == ProbeOS.logicalPath ? ProbeOS.snapshot() : NestedAppGuard.liveProcesses(includeUninspectable: handoff || stoppedOnly))")
-replace(model, "let confirmed = await recheck(result)", """let confirmed: UpdateResult?
-        if let input = Self.qianwenRecheck { confirmed = input } else { confirmed = await recheck(result) }""")
+live_check = "await recheckMany([result], installOffer: result).first"
+replace(model, "let confirmed = " + live_check, """let confirmed: UpdateResult?
+        if let input = Self.qianwenRecheck { confirmed = input } else { confirmed = """ + live_check + " }")
+# Observe the production decision and published row before querying a helper.
+anchor = "        if requiresInstaller(result), result.remote?.vendorInstallerApp == nil {"
+replace(model, anchor, """        if Self.uuSource != nil {
+            NestedProbe.handoffs.append(result)
+            installing[id] = nil
+            return .notInstalled
+        }
+""" + anchor)
+
+# Supply HTTP responses and an inert installer only in this exported target.
+# Keep the release parser, fallback loop, payload gates and fingerprint checks.
+replace(install.parent / "Sources/VendorProbeSource.swift",
+        "return URLSession(configuration: config, delegate: RedirectBlocker(), delegateQueue: nil)",
+        "config.protocolClasses = [UUFixture.self]\n        return URLSession(configuration: config, delegate: RedirectBlocker(), delegateQueue: nil)")
+replace(install / "PackageInstaller.swift", "let downloader = Downloader(destinationDir: workDir) { fraction in",
+        "let downloader = Downloader(destinationDir: workDir, configuration: UUFixture.downloadConfig) { fraction in")
+replace(install / "InstallCoordinator.swift", "UURemotePackageCache().preferredPackage(",
+        "UURemotePackageCache(cache: UUFixture.cache).preferredPackage(")
+replace(install / "InstallCoordinator.swift", "private let packages = PackageInstaller()",
+        "private let packages = UUFixture.installer()")
 replace(model, """            && NetworkMonitor.shared.hasObservedPath
             && NetworkMonitor.shared.path.allowsDiscretionaryTraffic && !Task.isCancelled""",
         """            && !Task.isCancelled""")

@@ -177,14 +177,17 @@ def check():
     # Trigger a real refresh with a new local index and an unreachable second
     # repository. The successful first source must not hide the partial result.
     SOURCES.write_text(SOURCE + "deb [trusted=yes] http://127.0.0.1:9/invalid ./\n")
+    changed = snapshot()
     operation([one], single, "changed")
     operation([], refresh, "changed")
+    assert snapshot() == changed, "stale APT plans changed package or repository state"
     incomplete = operation([])
     assert incomplete[0] == ["APT #1", "APT #2"]
     with (REPO / "Packages").open("a") as index:
         index.write(build("duo-added", "1"))
     operation([], incomplete, "partial")
     assert "duo-added" in command("apt-cache", "show", "duo-added")
+    assert snapshot()[str(STATUS)] == before[str(STATUS)]
     SOURCES.write_text(SOURCE)
     operation([], operation([]))
     assert snapshot()[str(STATUS)] == before[str(STATUS)]
@@ -211,6 +214,7 @@ def check():
     more = [two, change("replace")]
     operation(more, operation(more))
     assert command("dpkg-query", "-W", "duo-replace", "duo-second") == "duo-replace\t2\nduo-second\t2\n"
+    assert command("dpkg-query", "-W", "duo-held") == "duo-held\t1\n"
     assert "duo-obsolete" not in command("dpkg-query", "-W")
     broken = [change("broken")]
     operation(broken, operation(broken), "partial")

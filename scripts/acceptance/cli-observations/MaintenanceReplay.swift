@@ -15,11 +15,24 @@ public actor MaintenanceReplay {
     private var activeTrace: LinuxMaintenanceRecord?
     public private(set) var actions: [String] = []
     public private(set) var reads: [String] = []
+    public private(set) var cachedReads: [Bool] = []
+    private var holdPreview = false
+    private var previewGate: CheckedContinuation<Void, Never>?
+    private var heldOnly = false
+    public var previewPaused: Bool { previewGate != nil }
+    public func holdNextPreview() { holdPreview = true }
+    public func resumePreview() {
+        holdPreview = false
+        previewGate?.resume()
+        previewGate = nil
+    }
+
+    public func withHeldPackages() { heldOnly = true }
     public private(set) var otherConnections = 0
     private var disconnected = false
     private var lostResponse = false
     private var waitingForReceipt = false
-    public enum Session: Sendable { case verified, rekeyed, anotherAccount, legacy }
+    public enum Session: Sendable { case verified, rekeyed, anotherAccount, legacy, offline }
     private var session = Session.verified
     private var failedCheck = false
 
@@ -55,12 +68,13 @@ public actor MaintenanceReplay {
         try await body()
     }
 
-    func run(_ args: [String], input: FileHandle?, output: (@Sendable (Data) -> Void)?) throws -> ChildProcess.Outcome {
+    func run(_ args: [String], input: FileHandle?, output: (@Sendable (Data) -> Void)?) async throws -> ChildProcess.Outcome {
         let invalid = RemoteLinuxError.invalidResponse
         guard let command = args.last else { throw invalid }
         var data = Data()
         if args.contains("-vvvG") || args.contains("-G") || args.contains("-O") {
         } else if let index = args.firstIndex(of: "-E") {
+            if session == .offline { throw RemoteLinuxError.timedOut(stage: "preflight") }
             let other = args.contains("other.maintenance.invalid")
             guard other || args.contains("maintenance.invalid"), command.contains(build.sha256) else { throw invalid }
             if other { otherConnections += 1 }
@@ -81,7 +95,7 @@ public actor MaintenanceReplay {
             data = Data("""
             {"platform":"linux","handshakeVersion":1,"backend":"\(source)","version":"\(build.version)",
             "build":"\(build.build)","channel":"\(build.channel)","operations":{},"manualOnly":true,
-            "directory":{"version":1,"sources":[{"id":"\(source)","group":"\(group)","operations":{"list":[2],"check":[2]}}]}}
+            "queryCache":\(source == "apt"),"directory":{"version":1,"sources":[{"id":"\(source)","group":"\(group)","operations":{"list":[2],"check":[2]}}]}}
             """.utf8)
         } else if command.contains("sudo") {
             guard let raw = try input?.readToEnd(),
@@ -92,9 +106,10 @@ public actor MaintenanceReplay {
                       command == "/bin/sh -c 'exec /usr/bin/sudo -n -k -- /usr/local/libexec/duo-packages/operate \(source) \($0.rawValue)'"
                   }) else { throw invalid }
             actions.append(action)
+            let targets = try JSONDecoder().decode([LinuxPackageChange].self,
+                from: JSONSerialization.data(withJSONObject: request["targets"] as Any))
             if action == "preview" {
-                let targets = try JSONDecoder().decode([LinuxPackageChange].self,
-                    from: JSONSerialization.data(withJSONObject: request["targets"] as Any))
+                if holdPreview { await withCheckedContinuation { previewGate = $0 } }
                 guard let recorded = traces.values.compactMap({ $0.records?.first }).first(where: {
                     $0.plan.scope == scope && $0.plan.targets == targets
                 }) else { throw invalid }
@@ -107,7 +122,8 @@ public actor MaintenanceReplay {
                 guard let plan = active, let recorded = activeTrace, scope == plan.scope,
                       action == "history" || plan.id == id else { throw invalid }
                 if action == "execute" {
-                    guard request["digest"] as? String == plan.digest, request["issued"] as? Int == plan.issued else { throw invalid }
+                    guard targets == plan.targets, request["digest"] as? String == plan.digest,
+                          request["issued"] as? Int == plan.issued else { throw invalid }
                     if lostResponse {
                         lostResponse = false
                         return .init(terminationStatus: 1, uncaughtSignal: false, timedOut: false,
@@ -133,20 +149,21 @@ public actor MaintenanceReplay {
             }
         } else {
             guard let output, command.contains(build.sha256), command.contains("--manual-only"),
-                  command.contains(source), !command.contains("--cache"), input == nil else { throw invalid }
+                  command.contains(source), input == nil else { throw invalid }
             let check = command.contains(" check --source")
             guard check || command.contains(" list --source") else { throw invalid }
             let op = check ? "check" : "list"
             reads.append(op)
+            cachedReads.append(command.contains("--cache"))
             if failedCheck && check { throw invalid }
             var lines = [String]()
             for name in ["batch", "single", "partial"] {
                 guard let targets = traces[name]?.records?.first?.plan.targets else { throw invalid }
-                for item in targets where !completed.contains(item.name) {
+                for item in targets where heldOnly || !completed.contains(item.name) {
                     var row = ["name": item.name, "architecture": item.arch, "installedVersion": item.current]
                     if source == "dnf5" { row["entryID"] = "\(item.name)|\(item.arch)|\(item.current)" }
                     var fields: [String: Any] = row
-                    if source == "apt" { fields["held"] = false }
+                    if source == "apt" { fields["held"] = heldOnly }
                     if check {
                         fields["candidateVersion"] = item.target
                         if source == "apt" { fields["candidateSources"] = ["fixture"] }
@@ -156,8 +173,15 @@ public actor MaintenanceReplay {
             }
             lines.insert(#"{"command":"\#(op)","platform":"linux","rowCount":\#(lines.count),"schemaVersion":2,"source":"\#(source)"}"#, at: 0)
             if check {
-                let extra = source == "apt" ? #","indexCoverage":"none","unresolvedPackages":[],"repositories":[]"# : ""
-                lines.append(#"{"checkedAt":"2026-12-13T11:52:26Z","complete":\#(source != "apt"),"type":"summary"\#(extra)}"#)
+                let extra: String
+                if source != "apt" {
+                    extra = ""
+                } else if heldOnly {
+                    extra = #","indexCoverage":"complete","unresolvedPackages":[],"repositories":[{"source":"fixture","expired":false,"indexes":[{"description":"Packages","file":"Packages"}]}]"#
+                } else {
+                    extra = #","indexCoverage":"none","unresolvedPackages":[],"repositories":[]"#
+                }
+                lines.append(#"{"checkedAt":"2026-12-13T11:52:26Z","complete":\#(source != "apt" || heldOnly),"type":"summary"\#(extra)}"#)
             }
             data = Data((lines.joined(separator: "\n") + "\n").utf8)
             output(data)

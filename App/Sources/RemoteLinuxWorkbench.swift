@@ -204,9 +204,17 @@ final class RemoteLinuxWorkbenchModel {
     private func refreshInventory(_ device: Device) async {
         // A save or an approved install reads only package managers. Let it finish
         // before the explicit inventory, and never redirect that intent to an edited host.
-        while let current = tasks[device.id], current.manual {
-            await current.task.value
-            if current.includesInventory || Task.isCancelled { return }
+        while !Task.isCancelled {
+            if let current = tasks[device.id], current.manual {
+                await current.task.value
+                if current.includesInventory { return }
+            } else if maintaining.contains(device.id) {
+                // Maintenance can recheck one package source. An explicit refresh
+                // still owes the user the other sources and the CLI inventory.
+                await waitForInspection(device)
+            } else {
+                break
+            }
         }
         guard !Task.isCancelled,
               devices.contains(where: { $0.id == device.id && $0.sameConnection(as: device) }) else { return }
@@ -217,6 +225,12 @@ final class RemoteLinuxWorkbenchModel {
     func beginInspection(_ device: Device) -> Bool {
         guard !isRunning(device) else { return false }
         return inspecting.insert(device.id).inserted
+    }
+
+    private func waitForInspection(_ device: Device) async {
+        await withCheckedContinuation { continuation in
+            inspectionWaiters[device.id, default: []].append(continuation)
+        }
     }
 
     func endInspection(_ device: Device) {
@@ -329,7 +343,8 @@ final class RemoteLinuxWorkbenchModel {
             throw HostError.duplicate
         }
         if reconnect {
-            PackageMaintenance.removeTracking(for: device.id)
+            // A rotated SSH key may reconnect to the same account. Outstanding
+            // IDs remain scoped to the authenticated peer and account.
             tasks.removeValue(forKey: device.id)?.task.cancel()
             results.removeValue(forKey: device.id)
         } else if !device.checksInBackground, let task = tasks[device.id], !task.manual {
@@ -381,7 +396,9 @@ final class RemoteLinuxWorkbenchModel {
         }
         let client = RemoteLinuxClient(destination: try device.destination())
         let manifest = try manifest.get()
-        let reply = try await client.maintain(request, verified: operation.security, manifest: manifest)
+        let reply = try await client.maintain(request, verified: operation.security, manifest: manifest) { id in
+            await operation.trackSubmission(id)
+        }
         if recheck, let record = reply.records?.first, record.result != .pending {
             operation.rechecking = true
             defer { operation.rechecking = false }
@@ -546,9 +563,7 @@ final class RemoteLinuxWorkbenchModel {
             await previous?.task.value
             // The manual pass owns this read even when a connection test must finish first.
             if inspecting.contains(device.id), !Task.isCancelled {
-                await withCheckedContinuation { continuation in
-                    inspectionWaiters[device.id, default: []].append(continuation)
-                }
+                await waitForInspection(device)
             }
             do {
                 try Task.checkCancellation()

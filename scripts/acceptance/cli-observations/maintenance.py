@@ -46,6 +46,17 @@ def call(*args, **kwargs):
     return subprocess.check_output(args, text=True, timeout=120, **kwargs)
 
 
+def sudoers(shell, *grants):
+    rules = "".join(f"{account} ALL=(root) NOPASSWD: {HELPER} {source} {scope}\n"
+                    for account, source, scope in grants)
+    shell("cat >/etc/sudoers.d/duo; chmod 0440 /etc/sudoers.d/duo", rules)
+
+
+def policy(shell, *grants):
+    rules = "".join(f"{account} {source} {scope}\n" for account, source, scope in grants)
+    shell("cat >/etc/duo-packages.allow; chmod 0600 /etc/duo-packages.allow", rules)
+
+
 @contextmanager
 def host(source):
     platform, image = IMAGES[source]
@@ -65,10 +76,9 @@ def host(source):
             echo {uuid.uuid4().hex} > /etc/machine-id
             id {LOGIN} >/dev/null 2>&1 || useradd -m -s /bin/bash {LOGIN}
             usermod -p "*" {LOGIN}
-            echo '{LOGIN} ALL=(root) NOPASSWD: {HELPER} {source} refresh, {HELPER} {source} upgrade' >/etc/sudoers.d/duo
-            chmod 0440 /etc/sudoers.d/duo
             ssh-keygen -q -t ed25519 -N '' -f /run/host
         """)
+        sudoers(shell, (LOGIN, source, "refresh"), (LOGIN, source, "upgrade"))
         for name in ("operate", source + "_backend.py"):
             call(*docker, "cp", str(ROOT / "LinuxCLI/admin" / name), f"{container}:{ADMIN}/{name}")
         shell(f"chown -R root:root {ADMIN}; chmod 0755 {HELPER}")
@@ -93,6 +103,10 @@ def host(source):
         subprocess.run([*docker, "rm", "-f", container], check=True, stdout=subprocess.DEVNULL)
 
 
+def confirmation(plan):
+    return {k: plan[k] for k in ("id", "issued", "digest", "targets")}
+
+
 def disconnect_refresh(source, shell, ssh, preview, send):
     repo = "/var/tmp/duo-apt-repo" if source == "apt" else "/var/tmp/duo-dnf-repo"
     shell("cat >/run/repository.py", REPOSITORY)
@@ -105,15 +119,17 @@ def disconnect_refresh(source, shell, ssh, preview, send):
     url = f"http://127.0.0.1:{int(port)}/"
     if source == "apt":
         config = "/etc/apt/sources.list.d/duo-refresh.list"
+        indexes = "/var/lib/apt/lists/127.0.0.1*Packages*"
         shell(f"cat >{config}", f"deb [trusted=yes] {url} ./\n")
     else:
         config = "/etc/yum.repos.d/duo-refresh.repo"
+        indexes = "/var/cache/libdnf5/duo-refresh-*/repodata/*"
         shell(f"cat >{config}", f"[duo-refresh]\nname=Extra\nbaseurl={url}\nenabled=1\ngpgcheck=1\n")
     plan = preview([])["plan"]
     assert len(plan["repositories"]) == 2 and not plan["changes"]
     shell("test ! -e /run/metadata-requests")
     assert send("refresh", "status", id=plan["id"])["records"] == []
-    request = {k: plan[k] for k in ("id", "issued", "digest", "targets")}
+    request = confirmation(plan)
     command = f"exec /usr/bin/sudo -n -k -- {HELPER} {source} refresh"
     with subprocess.Popen([*ssh, command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as client:
         try:
@@ -140,25 +156,147 @@ with open("/var/lib/duo-packages/lock") as lock:
     history = send("refresh", "history")["records"]
     assert len(history) == 2 and [r["plan"] for r in history].count(plan) == 1
     assert len(shell("cat /run/metadata-requests").splitlines()) == 1
+    # The original repository has the same packages. Open the new indexes
+    # directly so a readable old copy cannot hide a private download.
+    call(*ssh, f"cat {indexes} >/dev/null")
     shell(f"rm {config}")
 
 
-def exercise(source, shell, ssh):
-    def send(scope, action, **values):
+def client(source, ssh):
+    def send(scope, action, *, expect_sudo_refusal=False, **values):
         body = json.dumps(dict(schema=1, action=action, **values))
-        return json.loads(call(*ssh, f"exec /usr/bin/sudo -n -k -- {HELPER} {source} {scope}", input=body))
+        command = f"exec /usr/bin/sudo -n -k -- {HELPER} {source} {scope}"
+        response = subprocess.run([*ssh, command], input=body, capture_output=True, text=True, timeout=120)
+        if expect_sudo_refusal:
+            assert response.returncode == 1 and not response.stdout and "sudo:" in response.stderr
+            return
+        assert response.returncode == 0, (source, scope, action, response.returncode)
+        return json.loads(response.stdout)
+    return send
+
+
+def recover_with_new_key(source, shell, ssh):
+    # Only the second key is accepted. This client starts without a plan or ID.
+    with tempfile.TemporaryDirectory() as tmp:
+        key = Path(tmp) / "peer"
+        call("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "peer", "-f", key)
+        peer = ssh.copy()
+        index = peer.index("-i") + 1
+        original = Path(peer[index]).with_suffix(".pub").read_text()
+        peer[index] = str(key)
+        shell("cat >/etc/fixture.pub", key.with_suffix(".pub").read_text())
+        try:
+            send = client(source, peer)
+            entry, = send("upgrade", "history")["records"]
+            entry.pop("sequence")
+            status = send("upgrade", "status", id=entry["plan"]["id"])
+            assert status["records"] == [entry]
+            return status
+        finally:
+            shell("cat >/etc/fixture.pub", original)
+
+
+def check_access(source, shell, ssh, record):
+    send = client(source, ssh)
+    plan = record["records"][0]["plan"]
+    refresh = (LOGIN, source, "refresh")
+    upgrade = (LOGIN, source, "upgrade")
+    other_account = ("observer2", source, "upgrade")
+    other_source = (LOGIN, "dnf5" if source == "apt" else "apt", "upgrade")
+    shell("useradd -m -p '*' -s /bin/bash observer2")
+    peer = client(source, [*ssh[:-1], "observer2@fixture.invalid"])
+    reads = (("history", {}), ("status", {"id": plan["id"]}))
+    replay = confirmation(plan)
+
+    # Revoke each layer independently, including access to an existing receipt.
+    sudoers(shell, refresh, upgrade, other_account)
+    policy(shell, other_account)
+    for action, values in (*reads, ("execute", replay)):
+        assert send("upgrade", action, **values) == {"schema": 1, "error": "denied"}
+    for action, values in reads:
+        assert peer("upgrade", action, **values)["records"] == []
+    policy(shell, refresh, upgrade)
+    sudoers(shell, refresh)
+    for action, values in (*reads, ("execute", replay)):
+        send("upgrade", action, expect_sudo_refusal=True, **values)
+    assert send("refresh", "history")["records"]
+
+    # Both grants match. The helper must still filter by source and scope.
+    sudoers(shell, refresh, upgrade, other_source)
+    policy(shell, refresh, upgrade, other_source)
+    alternate = client(other_source[1], ssh)
+    for action, values in reads:
+        assert alternate("upgrade", action, **values)["records"] == []
+    assert send("refresh", "status", id=plan["id"])["records"] == []
+    history = send("refresh", "history")["records"]
+    assert len(history) == 2 and all(r["plan"]["scope"] == "refresh" for r in history)
+    sudoers(shell, refresh, upgrade)
+    policy(shell, refresh, upgrade)
+    assert recover_with_new_key(source, shell, ssh) == record
+    print(source, "SSH grants, revocations, account/source/scope isolation and second-key recovery verified")
+
+
+def check_pagination(send, preview, execute):
+    expected = [row["plan"]["id"] for row in send("refresh", "history")["records"]]
+    for _ in range(9):
+        plan = preview([])["plan"]
+        receipt, = execute(plan)["records"]
+        assert receipt["plan"] == plan and receipt["result"] == "success"
+        expected.insert(0, plan["id"])
+    first = send("refresh", "history")["records"]
+    assert len(first) == 10
+    second = send("refresh", "history", before=first[-1]["sequence"])["records"]
+    assert len(second) == 1
+    rows = first + second
+    assert [row["plan"]["id"] for row in rows] == expected
+    assert all(a["sequence"] > b["sequence"] for a, b in zip(rows, rows[1:]))
+    assert send("refresh", "history", before=second[-1]["sequence"])["records"] == []
+
+
+def exercise(source, shell, ssh):
+    send = client(source, ssh)
+
+    if source == "apt":
+        shell("cat >/etc/apt/apt.conf.d/99duo-test", """
+APT::Update::Post-Invoke { "echo refresh > /run/duo-refresh-marker"; };
+DPkg::Pre-Invoke { "echo upgrade > /run/duo-upgrade-marker"; };
+""")
+        packages = "dpkg-query -W"
+        metadata = """
+test -r /var/lib/apt/extended_states
+apt-cache -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= show duo-held=2 | grep -qx 'Version: 2'
+"""
+    else:
+        packages = r"rpm -qa --qf '%{name}\t%{evr}\n'"
+        metadata = """
+for file in /usr/lib/sysimage/libdnf5/*.toml; do test -r "$file"; done
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+dnf5 --no-plugins -C -q --setopt="cachedir=$tmp" --setopt="logdir=$tmp" --setopt='*.skip_if_unavailable=False' \
+    --setopt=build_cache=False repoquery --available --queryformat '%{name}=%{evr}' duo-dependent | grep -qx 'duo-dependent=2-1'
+"""
 
     def preview(targets):
         return send("upgrade" if targets else "refresh", "preview", targets=targets, id=str(uuid.uuid4()), issued=0)
 
     def execute(plan):
-        return send(plan["scope"], "execute", **{k: plan[k] for k in ("id", "issued", "digest", "targets")})
+        return send(plan["scope"], "execute", **confirmation(plan))
 
-    def policy(*scopes):
-        shell("cat >/etc/duo-packages.allow", "".join(f"{LOGIN} {source} {s}\n" for s in scopes))
-
-    def inventory():
-        return shell("dpkg-query -W" if source == "apt" else "rpm -qa --qf '%{name}\\t%{evr}\\n' | sort")
+    def inventory(after=None):
+        # Open system indexes afresh as the SSH user. The selected repository
+        # versions are never installed, so the package database cannot mask a
+        # metadata permission failure.
+        checks = f'test "$(id -un)" = {LOGIN}\n'
+        if after:
+            journal = "/var/lib/duo-packages/requests.db"
+            assert shell(f"stat -c '%u:%a' {journal}").strip() == "0:600"
+            checks += f"test ! -r {journal}\n"
+            if source == "apt":
+                checks += f'test "$(cat /run/duo-{after}-marker)" = {after}\n'
+        observed = call(*ssh, "sh -eu", input=checks + metadata + packages)
+        rows = sorted(observed.splitlines())
+        assert rows and rows == sorted(shell(packages).splitlines())
+        return rows
 
     arch, current, target = ("all", "1", "2") if source == "apt" else ("noarch", "1-1", "2-1")
 
@@ -167,15 +305,20 @@ def exercise(source, shell, ssh):
 
     before = inventory()
     assert preview([])["error"] == "denied"
-    policy("refresh")
+    refresh_grant, upgrade_grant = (LOGIN, source, "refresh"), (LOGIN, source, "upgrade")
+    policy(shell, refresh_grant)
     assert preview([change("first")])["error"] == "denied"
     refresh = preview([])["plan"]
     assert refresh["repositories"] and not refresh["changes"]
-    policy("upgrade")
+    policy(shell, upgrade_grant)
     assert execute(refresh)["error"] == "denied" and before == inventory()
-    policy("refresh", "upgrade")
+    policy(shell, refresh_grant, upgrade_grant)
+    sudoers(shell, upgrade_grant)
+    send("refresh", "execute", expect_sudo_refusal=True, **confirmation(refresh))
+    sudoers(shell, refresh_grant, upgrade_grant)
+    assert send("refresh", "status", id=refresh["id"])["records"] == []
     refreshed = execute(refresh)
-    assert refreshed["records"][0]["result"] == "success" and inventory() == before
+    assert refreshed["records"][0]["result"] == "success" and inventory("refresh") == before
     assert execute(refresh) == refreshed
     disconnect_refresh(source, shell, ssh, preview, send)
     assert inventory() == before
@@ -196,13 +339,18 @@ def exercise(source, shell, ssh):
     assert execute(batch) == record
     history = send("upgrade", "history")["records"]
     assert len(history) == 1 and history[0]["plan"] == batch
-    assert send("refresh", "status", id=batch["id"])["records"] == []
+    check_access(source, shell, ssh, record)
+    after_batch = inventory("upgrade")
+    print(source, "ordinary SSH account can read installed packages and indexes, journal remains private")
+    check_pagination(send, preview, execute)
+    assert inventory() == after_batch
+    print(source, "SSH refresh history verified across pages of 10, 1 and 0, packages unchanged")
     for name in ("first", "second", "shared"):
-        assert f"duo-{name}\t{target}" in inventory().splitlines()
+        assert f"duo-{name}\t{target}" in after_batch
     single = preview([change("replace")])["plan"]
     assert any(row["name"] == "duo-obsolete" and not row["target"] for row in single["changes"])
     assert execute(single)["records"][0]["result"] == "success"
-    assert not any(line.startswith("duo-obsolete\t") for line in inventory().splitlines())
+    assert not any(line.startswith("duo-obsolete\t") for line in inventory())
     broken = preview([change("broken")])["plan"]
     partial = execute(broken)
     assert partial["records"][0]["result"] == "partial" and execute(broken) == partial

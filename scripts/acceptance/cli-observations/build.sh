@@ -7,6 +7,24 @@ scenario=scripts/acceptance/cli-observations
 stage=$(mktemp -d "$PWD/.cli-observations.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
+# Run both backend checks offline. Stream only fixture code with neutral
+# ownership and keep Docker's per-user proxy settings out of the containers.
+endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+[[ "$endpoint" == unix:///* ]] || { echo "A local Docker socket is required" >&2; exit 1; }
+mkdir "$stage/docker-config"
+check_backend() {
+    local platform=$1 image=$2 flag=$3 test=$4
+    shift 4
+    COPYFILE_DISABLE=1 tar -c --format ustar --uid 0 --gid 0 --uname root --gname root \
+        -C LinuxCLI "tests/$test" "$@" |
+        docker --config "$stage/docker-config" --host "$endpoint" run --rm -i --pull=never \
+            --platform "$platform" --network none --hostname localhost \
+            -e "$flag=1" -e DEBIAN_FRONTEND=noninteractive "$image" \
+            /bin/sh -ec 'tar -xf - -C /; exec /usr/bin/python3 -I "/tests/$1" check' sh "$test"
+}
+check_backend linux/amd64 duo-e-ssh-fixture:local DUO_APT_FIXTURE apt_admin_integration.py admin/apt_backend.py
+check_backend linux/arm64 duo-dnf-build:45 DUO_DNF_FIXTURE dnf_admin_integration.py admin/dnf5_backend.py admin/operate
+
 # Keep the exported product sources untouched for other scenarios in this run.
 for directory in App CLI DuoUpdaterCore; do
     ditto "$directory" "$stage/$directory"

@@ -16,6 +16,7 @@ import uuid
 ADMIN = Path("/usr/local/libexec/duo-packages")
 REPO = Path("/var/tmp/duo-dnf-repo")
 SOURCE = Path("/etc/yum.repos.d/duo.repo")
+CACHE = Path("/var/cache/libdnf5")
 ACCOUNT = "duotest"
 SUDO = ["sudo", "-n", "-k", str(ADMIN / "operate"), "dnf5"]
 
@@ -135,9 +136,8 @@ def execute(plan, result="success"):
     assert request(plan["scope"], action="status", id=plan["id"]) == reply
 
 
-def snapshot():
-    paths = [Path("/usr/lib/sysimage/rpm"), Path("/usr/lib/sysimage/libdnf5"),
-             Path("/var/cache/libdnf5"), Path("/var/lib/dnf")]
+def snapshot(paths=(Path("/usr/lib/sysimage/rpm"), Path("/usr/lib/sysimage/libdnf5"),
+                    CACHE, Path("/var/lib/dnf"))):
     return {p: (p.stat().st_mtime_ns, sha256(p.read_bytes()).digest())
             for directory in paths for p in directory.rglob("*") if p.is_file()}
 
@@ -189,18 +189,25 @@ def check():
             fcntl.lockf(lock, fcntl.LOCK_EX)
             execute(refresh, "busy")
             execute(single, "busy")
+    assert before == installed(), "busy manager changed installed RPMs"
     original = SOURCE.read_text()
     # Keep the metadata unexpired so a matching repo ID cannot hide the
     # configuration change behind a generic stale-cache error.
     stamp = SOURCE.stat().st_mtime_ns
     SOURCE.write_text(original.replace("name=Duo fixture", "name=Changed"))
     os.utime(SOURCE, ns=(stamp, stamp))
+    # Opening the live RPM database can update SQLite's shared memory file.
+    # Check package versions and the full repository cache independently.
+    cached = snapshot([CACHE])
     execute(refresh, "changed")
     execute(single, "changed")
+    assert cached and cached == snapshot([CACHE]), "stale plans changed the repository cache"
+    assert before == installed(), "stale plans changed installed RPMs"
     SOURCE.write_text(original + "\n[unreachable]\nname=Absent\nbaseurl=file:///unavailable\nenabled=1\n")
     failed = preview([])
     assert failed["repositories"] == ["duo", "unreachable"]
     execute(failed, "partial")
+    assert before == installed(), "partial refresh changed installed RPMs"
     SOURCE.write_text(original)
     execute(preview([]))
     assert before == installed(), "refresh changed installed RPMs"
@@ -209,6 +216,7 @@ def check():
     current = installed()
     assert "duo-replace|noarch|2-1" in current and "duo-obsolete|noarch|1-1" not in current
     execute(batch, "changed")
+    assert current == installed(), "stale batch changed installed RPMs"
     execute(preview([first, second]))
     current = installed()
     assert all(f"duo-{name}|noarch|2-1" in current for name in ("first", "second", "shared"))

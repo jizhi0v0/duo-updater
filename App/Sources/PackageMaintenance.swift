@@ -77,7 +77,10 @@ final class PackageMaintenance: Identifiable {
     func run(_ step: Step, model: RemoteLinuxWorkbenchModel) async {
         guard model.maintenance === self, !busy, model.accepts(self) else { return }
         busy = true
-        defer { busy = false }
+        defer {
+            if step == .confirm { plan = nil }
+            busy = false
+        }
         error = nil
         recheck = nil
         let request: LinuxMaintenanceRequest
@@ -88,14 +91,10 @@ final class PackageMaintenance: Identifiable {
         case .confirm:
             guard pending == nil, let plan, plan.scope == scope, plan.source == source,
                   plan.targets == targets(model) else {
-                self.plan = nil
                 error = Self.describe(.changed)
                 return
             }
             request = .execute(plan)
-            pending = plan.id
-            UserDefaults.standard.set(plan.id, forKey: key)
-            self.plan = nil
         case .history, .older:
             request = .history(source, scope: scope, before: step == .older ? history?.last?.sequence : nil)
         case .verify:
@@ -122,6 +121,11 @@ final class PackageMaintenance: Identifiable {
         } catch {
             self.error = String(localized: "Could not verify the remote response.")
         }
+    }
+
+    func trackSubmission(_ id: String) {
+        pending = id
+        UserDefaults.standard.set(id, forKey: key)
     }
 
     func forgetPending() {
@@ -254,9 +258,10 @@ struct PackageMaintenanceSheet: View {
             Text("Select up to 128 updates. Held packages are excluded.")
             if candidates.isEmpty {
                 if let state = model.results[operation.device.id]?.sources[operation.source],
-                   state.errors.isEmpty, state.snapshots[.check]?.summary?.complete == true,
-                   state.snapshots[.check]?.packages.isEmpty == true {
-                    Text("No updates found")
+                   state.errors.isEmpty, let snapshot = state.snapshots[.check],
+                   operation.security.matches(snapshot.peer), snapshot.summary?.complete == true {
+                    if snapshot.packages.isEmpty { Text("No updates found") }
+                    else { Text("No eligible updates") }
                 } else { Text("Update results unavailable") }
             }
             ForEach(candidates, id: \.self) { change in

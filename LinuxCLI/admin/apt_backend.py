@@ -1,13 +1,25 @@
 """APT operations for the separately installed administrator helper."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 
 import apt
 import apt_pkg
+
+
+@contextmanager
+def _package_permissions():
+    # APT hooks should create files with the usual system permissions.
+    # Restore the helper's private mask before updating the request journal.
+    previous = os.umask(0o022)
+    try:
+        yield
+    finally:
+        os.umask(previous)
 
 
 def _repositories(sources):
@@ -143,8 +155,9 @@ def _upgrade(targets, authorize, execute):
         try:
             # Keep the frontend lock and commit the exact dependency cache we
             # previewed. No second solver and no package-spec interpretation.
-            if not cache.commit(install_progress=ConfirmedInstall(), allow_unauthenticated=False):
-                raise RuntimeError("partial")
+            with _package_permissions():
+                if not cache.commit(install_progress=ConfirmedInstall(), allow_unauthenticated=False):
+                    raise RuntimeError("partial")
             if _installed() != expected:
                 raise RuntimeError("partial")
         except apt.cache.LockFailedException as exc:
@@ -168,8 +181,9 @@ def _refresh(authorize, execute):
     # The default permits old cached lists to hide a failed repository.
     apt_pkg.config.set("APT::Update::Error-Mode", "any")
     try:
-        if not apt_pkg.Cache(None).update(apt.progress.base.AcquireProgress(), sources):
-            raise RuntimeError("partial")
+        with _package_permissions():
+            if not apt_pkg.Cache(None).update(apt.progress.base.AcquireProgress(), sources):
+                raise RuntimeError("partial")
     except apt_pkg.Error as exc:
         raise RuntimeError("partial") from exc
     if before != hashlib.sha256(status.read_bytes()).digest():

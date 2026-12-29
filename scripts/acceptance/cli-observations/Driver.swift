@@ -195,6 +195,8 @@ private enum ObservationAcceptance {
                 try model.store(other)
                 await model.waitForSavedCheck(other)
                 let original = await replay.actions
+                let managedReads = await replay.cachedReads
+                try require(managedReads.count == 4 && managedReads.allSatisfy { $0 == (source == "apt") })
                 let otherConnections = await replay.otherConnections
                 try require(original.isEmpty && model.hostFilter == nil && model.scopedPackages.count == 8 && otherConnections > 0)
                 guard let selected = model.scopedPackages.first(where: { $0.device == host && $0.row.name == "duo-replace" }),
@@ -233,20 +235,7 @@ private enum ObservationAcceptance {
                                 operation.error == PackageMaintenance.describe(failure))
                     await replay.simulate(.verified)
                 }
-                await operation.run(.preview, model: model)
-                let before = model.results[host.id]?.sources[source]?.snapshots[.check]?.receivedAt
-                await replay.failCheck(true)
-                await operation.run(.confirm, model: model)
-                try require(operation.result?.result == .success && operation.recheck?.isEmpty == false)
-                try require(before != nil && model.results[host.id]?.sources[source]?.snapshots[.check]?.receivedAt == before)
-                await replay.failCheck(false)
-                operation.back()
-                await operation.run(.preview, model: model)
-                await operation.run(.confirm, model: model)
-                let reads = await replay.reads
-                try require(reads.suffix(2) == ["list", "check"] && operation.result?.result == .success)
-                try require(operation.recheck?.isEmpty == (source == "dnf5"))
-                operation.back()
+                try await verifyRefresh(model, operation, replay)
                 await operation.run(.preview, model: model)
                 guard let refresh = operation.plan else { throw Failure.state(#line) }
                 await replay.loseResponse()
@@ -306,8 +295,15 @@ private enum ObservationAcceptance {
                 window.orderOut(nil)
                 let reopened = RemoteLinuxWorkbenchModel()
                 guard let saved = reopened.devices.first(where: { $0.id == host.id }) else { throw Failure.state(#line) }
-                await reopened.checkHistory(saved)
-                reopened.openMaintenance(saved, source: source, package: reopened.scopedPackages.first)
+                // Reconnect with a different identity file, but the same
+                // authenticated host and account. Keep the pending reference.
+                let edited = RemoteLinuxWorkbenchModel.Device(id: saved.id, host: saved.host,
+                                                              identityPath: "/fixture/replacement", backgroundEnabled: false)
+                try reopened.store(edited)
+                await reopened.waitForSavedCheck(edited)
+                guard let rotated = reopened.devices.first(where: { $0.id == host.id }),
+                      rotated.historyRoute != saved.historyRoute else { throw Failure.state(#line) }
+                reopened.openMaintenance(rotated, source: source, package: reopened.scopedPackages.first)
                 guard let next = reopened.maintenance else { throw Failure.state(#line) }
                 next.scope = .upgrade
                 try require(next.pending == batch.id)
@@ -328,9 +324,15 @@ private enum ObservationAcceptance {
                 next.back()
                 await next.run(.history, model: reopened)
                 try require(next.history?.first?.id == batch.id && next.history?.first?.result == .success)
-                UserDefaults.standard.removeObject(forKey: "remoteLinuxDevices")
+                try await verifyFreshProfile(source, replay, batch, window)
             }
         }
+        print("CASE package-maintenance-preflight")
+        print("CASE package-maintenance-queued-inventory")
+        print("CASE package-maintenance-cache-bypass")
+        print("CASE package-maintenance-credential-edit")
+        print("CASE package-maintenance-fresh-profile")
+        print("CASE package-maintenance-held-only")
         print("CASE package-maintenance-detail")
         print("CASE package-maintenance-preview")
         print("CASE package-maintenance-unknown-exit")
@@ -344,6 +346,104 @@ private enum ObservationAcceptance {
         print("CASE package-maintenance-partial")
         print("CASE package-maintenance-batch")
         print("CASE package-maintenance-recovery")
+    }
+
+    private static func verifyRefresh(_ model: RemoteLinuxWorkbenchModel, _ operation: PackageMaintenance,
+                                      _ replay: MaintenanceReplay) async throws {
+        let host = operation.device
+        let source = operation.source
+        await operation.run(.preview, model: model)
+        guard let unsubmitted = operation.plan else { throw Failure.state(#line) }
+        let actionsBeforeFailure = await replay.actions
+        await replay.simulate(.offline)
+        await operation.run(.confirm, model: model)
+        await replay.simulate(.verified)
+        let actionsAfterFailure = await replay.actions
+        try require(operation.pending == nil && operation.plan == nil && operation.error != nil &&
+                    actionsBeforeFailure == actionsAfterFailure)
+        operation.back()
+        try require(operation.pending == nil)
+        try await expectUI([String(localized: "Preview")], excluding: [unsubmitted.id])
+
+        // Hold the actual SSH preview while requesting a full inventory.
+        // The request must run when inspection ends, even if the source did
+        // not require a follow-up query of its own.
+        let firstReads = await replay.reads
+        await replay.holdNextPreview()
+        let preview = Task { await operation.run(.preview, model: model) }
+        let deadline = Date().addingTimeInterval(10)
+        while !(await replay.previewPaused) && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let paused = await replay.previewPaused
+        guard paused && operation.busy else {
+            await replay.resumePreview()
+            throw Failure.state(#line)
+        }
+        let release = Task { @MainActor in await replay.resumePreview() }
+        await model.checkHistory(host)
+        await release.value
+        await preview.value
+        let reads = await replay.reads
+        let cached = await replay.cachedReads
+        try require(reads.count == firstReads.count + 2 && Set(reads.suffix(2)) == ["list", "check"] &&
+                    cached.suffix(2).allSatisfy { $0 == (source == "apt") } && operation.plan != nil)
+
+        guard let before = model.results[host.id]?.sources[source]?.snapshots[.check] else { throw Failure.state(#line) }
+        let candidates = before.packages.compactMap(LinuxPackageChange.init)
+        try require(candidates.count == 4)
+        await replay.failCheck(true)
+        await operation.run(.confirm, model: model)
+        let failure = RemoteLinuxError.invalidResponse.localizedDescription
+        guard let after = model.results[host.id]?.sources[source]?.snapshots[.check] else { throw Failure.state(#line) }
+        try require(operation.result?.result == .success && operation.recheck == failure)
+        try require(after.receivedAt == before.receivedAt && after.packages.compactMap(LinuxPackageChange.init) == candidates)
+        try await expectUI([String(localized: "Operation completed"), String(localized: "Package check"), failure],
+                           excluding: [String(localized: "Check complete")])
+        await replay.failCheck(false)
+        operation.back()
+        await operation.run(.preview, model: model)
+        await operation.run(.confirm, model: model)
+        let rechecks = await replay.reads
+        let cacheFlags = await replay.cachedReads
+        try require(rechecks.suffix(4) == ["list", "check", "list", "check"] && !cacheFlags.suffix(4).contains(true))
+        try require(operation.result?.result == .success && operation.recheck?.isEmpty == (source == "dnf5"))
+        let expected = source == "apt" ? String(localized: "No package indexes available") : String(localized: "Check complete")
+        try await expectUI([String(localized: "Operation completed"), String(localized: "Package check"), expected],
+                           excluding: [failure])
+        operation.back()
+    }
+
+    private static func verifyFreshProfile(_ source: String, _ replay: MaintenanceReplay,
+                                           _ batch: LinuxMaintenancePlan, _ window: NSWindow) async throws {
+        // Start with no configured devices or pending references. Only the
+        // host can supply the original ID to the new profile.
+        UserDefaults.standard.removeObject(forKey: "remoteLinuxDevices")
+        defer { UserDefaults.standard.removeObject(forKey: "remoteLinuxDevices") }
+        let fresh = RemoteLinuxWorkbenchModel()
+        try require(fresh.devices.isEmpty)
+        let device = RemoteLinuxWorkbenchModel.Device(host: "maintenance.invalid", identityPath: nil, backgroundEnabled: false)
+        try fresh.store(device)
+        await fresh.waitForSavedCheck(device)
+        fresh.openMaintenance(device, source: source)
+        guard let query = fresh.maintenance else { throw Failure.state(#line) }
+        query.scope = .upgrade
+        try require(query.pending == nil && query.plan == nil && query.history == nil)
+        window.contentView = NSHostingView(rootView: PackageMaintenanceSheet(model: fresh, operation: query))
+        let actions = await replay.actions
+        try await expectUI([String(localized: "Operation history")], press: String(localized: "Operation history"))
+        try await expectUI([String(localized: "Operation completed"), String(localized: "Back")])
+        let requests = await replay.actions
+        try require(requests == actions + ["history"] && query.history?.first?.plan == batch)
+        if source == "apt" {
+            query.back()
+            await replay.withHeldPackages()
+            await fresh.checkHistory(device)
+            try require(!fresh.scopedPackages.isEmpty && fresh.scopedPackages.allSatisfy(\.held))
+            try require(query.candidates(fresh).isEmpty && query.targets(fresh) == nil)
+            try await expectUI([String(localized: "No eligible updates")],
+                               excluding: [String(localized: "Update results unavailable")])
+        }
     }
 
     private static func exerciseCatalog(root: URL, manifest: LinuxCLIManifest, samples: ObservationSamples) async throws {

@@ -404,8 +404,8 @@ public struct RemoteLinuxClient: Sendable {
 
     /// Use the very same authenticated master for the peer check and the
     /// restricted helper. Neither SSH configuration nor CLI sync grants sudo.
-    public func maintain(_ request: LinuxMaintenanceRequest, verified: Security,
-                         manifest: LinuxCLIManifest) async throws -> LinuxMaintenanceResponse {
+    public func maintain(_ request: LinuxMaintenanceRequest, verified: Security, manifest: LinuxCLIManifest,
+                         willExecute: @Sendable (String) async -> Void = { _ in }) async throws -> LinuxMaintenanceResponse {
         let command = try request.command
         return try await withSession(manifest) { session in
             guard session.peer == verified.peer else { throw LinuxMaintenanceError.changed }
@@ -421,6 +421,9 @@ public struct RemoteLinuxClient: Sendable {
             try input.write(contentsOf: data)
             try input.seek(toOffset: 0)
             try Task.checkCancellation()
+            // The verified peer, capabilities and input are ready. Persist the request
+            // before handing it to SSH, without recording failed preflights.
+            if request.action == .execute { await willExecute(request.id) }
             let result = try await session.run(command, stage: "package maintenance",
                                                timeout: request.action == .execute ? 1800 : 90,
                                                input: input, stdoutLimit: 2 * 1024 * 1024)

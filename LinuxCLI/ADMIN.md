@@ -187,10 +187,12 @@ fixture before reuse if its one-day signing key has expired.
 )
 ```
 
-Run the backend tests against the **unseeded** images, then the SSH tests
-against the Ubuntu and seeded Fedora fixtures. The SSH harness creates a
-temporary account, fresh SSH keys and scoped sudo grants. It connects
-through the local Docker socket without publishing an SSH port.
+The registered `cli-observations` build needs all three local images. It runs
+the backend checks against the **unseeded** images and the SSH checks against
+Ubuntu and seeded Fedora. The SSH harness creates temporary accounts, fresh
+keys and scoped sudo grants. It connects through the local Docker socket
+without publishing an SSH port. To run just these checks, use the same images
+and commands below.
 
 ```sh
 python3 LinuxCLI/tests/apt_admin_integration.py --platform linux/amd64 --image duo-e-ssh-fixture:local
@@ -204,5 +206,9 @@ directory. Expect success for refresh, single and batch operations, plus a
 partial result for the deliberately broken package. Each fixture also pauses
 a real repository fetch, disconnects the requesting SSH client and checks
 the same ID over a new connection. It requires one fetch, one terminal
-receipt and unchanged installed versions. Signed app and VM acceptance
-remain separate.
+receipt and unchanged installed versions. The checks also cover package
+locks, changed plans, unavailable repositories, revoked grants and history
+access by a second key. The ordinary SSH user must be able to read refreshed
+indexes and installed versions while the request journal remains private.
+These standalone commands leave the signed app and VM checks for the full
+acceptance run.

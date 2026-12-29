@@ -61,7 +61,9 @@ public actor EchoedFieldStore {
     }
 
     /// Actor isolation alone does not span a network suspension or another
-    /// process. Keep waiting cancellable and bounded by one request timeout.
+    /// process. Each holder has its own URLSession timeout. Several healthy
+    /// requests ahead of us may take longer than a single request, so wait
+    /// cancellably without charging their time to the next probe.
     func withAssignment<T: Sendable>(_ operation: @Sendable () async -> T) async throws -> T {
         try Task.checkCancellation()
         let directory = fileURL.deletingLastPathComponent()
@@ -72,10 +74,8 @@ public actor EchoedFieldStore {
         // prevent version checks.
         guard fd >= 0 else { return await operation() }
         defer { close(fd) }
-        let deadline = ContinuousClock.now + .seconds(15)
         while flock(fd, LOCK_EX | LOCK_NB) != 0 {
             guard errno == EWOULDBLOCK else { return await operation() }
-            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
             try await Task.sleep(for: .milliseconds(25))
         }
         try Task.checkCancellation()

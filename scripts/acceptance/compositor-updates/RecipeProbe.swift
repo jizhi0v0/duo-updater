@@ -284,7 +284,12 @@ private final class MacImageFallback: URLProtocol, @unchecked Sendable {
 // so two independent clients have a chance to race on the same state file.
 private final class GeminiResponse: URLProtocol, @unchecked Sendable {
     private static let requests = Mutex<[String]>([])
-    static func sent() -> [String] { requests.withLock { $0 } }
+    static func takeRequests() -> [String] {
+        requests.withLock { sent in
+            defer { sent.removeAll() }
+            return sent
+        }
+    }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
@@ -414,25 +419,29 @@ public enum RecipeProbe {
     private static func gemini() async throws {
         guard let recipe = VendorProbeRegistry.recipes.first(where: { $0.bundleID == "com.google.GeminiMacOS" })
         else { throw Failure.mismatch("Gemini recipe") }
-        let file = URL.applicationSupportDirectory.appending(path: "cohorts.json")
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [GeminiResponse.self]
-        let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
-        func source() -> VendorProbeSource {
-            VendorProbeSource(session: session, echoedFields: EchoedFieldStore(fileURL: file))
+        for initial in ["", "1:stale:"] {
+            let file = URL.applicationSupportDirectory.appending(path: UUID().uuidString)
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [GeminiResponse.self]
+            let session = URLSession(configuration: config)
+            defer { session.invalidateAndCancel() }
+            func source() -> VendorProbeSource {
+                VendorProbeSource(session: session, echoedFields: EchoedFieldStore(fileURL: file))
+            }
+            let app = source(), cli = source()
+            if !initial.isEmpty {
+                await app.echoedFields?.record(initial, for: recipe.recipeID)
+            }
+            async let first = app.probeDiagnostic(recipe)
+            async let second = cli.probeDiagnostic(recipe)
+            let pair = await [first, second]
+            let recheck = await source().probeDiagnostic(recipe)
+            for outcome in pair + [recheck] {
+                try check(outcome.remote?.shortVersion == "1.135.1.1291" &&
+                          outcome.remote?.downloadURL?.lastPathComponent == "Gemini-1.135.1.1291.dmg", "Gemini offer")
+            }
+            try check(GeminiResponse.takeRequests() == [initial, "1:rollout:", "1:rollout:"], "Gemini reassignment")
         }
-        let app = source(), cli = source()
-        await app.echoedFields?.record("1:stale:", for: recipe.recipeID)
-        async let first = app.probeDiagnostic(recipe)
-        async let second = cli.probeDiagnostic(recipe)
-        let pair = await [first, second]
-        let recheck = await source().probeDiagnostic(recipe)
-        for outcome in pair + [recheck] {
-            try check(outcome.remote?.shortVersion == "1.135.1.1291" &&
-                      outcome.remote?.downloadURL?.lastPathComponent == "Gemini-1.135.1.1291.dmg", "Gemini offer")
-        }
-        try check(GeminiResponse.sent() == ["1:stale:", "1:rollout:", "1:rollout:"], "Gemini reassignment")
         print("CASE gemini-overlapping-checks")
     }
 

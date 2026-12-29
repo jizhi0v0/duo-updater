@@ -458,10 +458,11 @@ private let antigravityIDEUpdateFixture = #"""
                                     echoedFields: EchoedFieldStore(fileURL: url))
         async let first = Self.version(app, recipe)
         async let second = Self.version(cli, recipe)
-        let results = await [first, second]
-        #expect(results == ["1.135.1.1291", "1.135.1.1291"])
+        async let anotherCopy = Self.version(app, recipe)
+        let results = await [first, second, anotherCopy]
+        #expect(results == ["1.135.1.1291", "1.135.1.1291", "1.135.1.1291"])
         #expect(await Self.version(app, recipe) == "1.135.1.1291")
-        #expect(RolloutOmaha.sent() == [initial, Self.rolloutCohort, Self.rolloutCohort])
+        #expect(RolloutOmaha.sent() == [initial, Self.rolloutCohort, Self.rolloutCohort, Self.rolloutCohort])
     }
 
     /// A reply naming something that is not a cohort — here one that would

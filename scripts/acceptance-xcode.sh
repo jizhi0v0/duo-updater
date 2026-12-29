@@ -4,10 +4,22 @@ acceptance_xcodebuild() {
     local staging="$1" dd="$2"
     shift 2
     local cache="$HOME/Library/Caches/duo-updater/acceptance-cas"
-    local limit=2G
+    local limit=2G parents=-p
     if [[ -n "${DUO_ACCEPTANCE_BUILD_ROOT:-}" ]]; then
+        # Older base supervisors also run this script from the proposed head.
+        # Validate before any fallback or creation, including cache-off runs.
+        python3 - "$DUO_ACCEPTANCE_BUILD_ROOT" <<'PYTHON' || return 1
+import os, stat, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+info = root.lstat()
+if (not root.is_absolute() or not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.getuid() or info.st_mode & 0o077):
+    sys.exit("Expected an absolute, private build directory owned by this user")
+PYTHON
         cache="${DUO_ACCEPTANCE_BUILD_ROOT%/}/acceptance-cas"
         limit=6G
+        parents=""
     fi
     local maps="" dir physical config dest physical_export
     local safe_path='^(/[A-Za-z0-9_.-]+)+$'
@@ -15,7 +27,8 @@ acceptance_xcodebuild() {
     if [[ "${DUO_ACCEPTANCE_XCODE_CACHE:-1}" != 1 || -n "${XCODE_XCCONFIG_FILE:-}" ||
           ! "$cache" =~ $safe_path || ! "$staging" =~ $safe_path ||
           ! "$dd" =~ $safe_path || ! "$physical_export" =~ $safe_path || -L "$cache" ]] ||
-       ! (umask 077 && mkdir -p "$cache") || [[ ! -w "$cache" || ! -O "$cache" ]]; then
+       ! (umask 077 && mkdir $parents "$cache" 2>/dev/null || [[ -d "$cache" && ! -L "$cache" ]]) ||
+       [[ ! -w "$cache" || ! -O "$cache" ]]; then
         xcodebuild "$@"
         return
     fi

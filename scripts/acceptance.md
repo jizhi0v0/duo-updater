@@ -106,6 +106,9 @@ a cache symlink, or a path outside the supported character set (ASCII
 letters, digits, slash, dot, underscore and hyphen) disables the shared
 compiler configuration. Do not share DerivedData or reuse a prior receipt.
 
+On Apple Silicon with Xcode, run `(cd scripts && DUO_TEST_XCODE_CACHE=1 python3 -m unittest test_acceptance_runner.BuildStorage)`
+to check compiler replay across two fresh exports and an uncached control.
+
 Exercise production code with isolated data. After each successful assertion
 print one line such as `CASE pause-hides-tool`. Fail with a nonzero exit on
 errors, unexpected targets, failed assertions or incomplete cleanup. Never

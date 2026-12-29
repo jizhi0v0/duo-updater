@@ -29,6 +29,12 @@ class BuildStorage(unittest.TestCase):
                 local.build_root()
             root.mkdir(mode=0o700)
             self.assertEqual(local.build_root(), root)
+            with patch.object(local.os, "getuid", return_value=root.stat().st_uid + 1):
+                with self.assertRaises(ValueError):
+                    local.build_root()
+            os.environ["DUO_ACCEPTANCE_BUILD_ROOT"] = os.path.relpath(root)
+            with self.assertRaises(ValueError):
+                local.build_root()
             alias = Path(folder) / "alias"
             alias.symlink_to(root)
             os.environ["DUO_ACCEPTANCE_BUILD_ROOT"] = str(alias)
@@ -62,13 +68,77 @@ acceptance_xcodebuild "$PWD" "$PWD/dd" -configuration Release -derivedDataPath "
             plain = ["-configuration", "Release", "-derivedDataPath", str(root / "dd")]
             self.assertEqual(invoke(DUO_ACCEPTANCE_XCODE_CACHE="0"), plain)
             self.assertEqual(invoke(XCODE_XCCONFIG_FILE="custom"), plain)
+            missing = root / "missing"
+            for enabled in ("0", "1"):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    invoke(DUO_ACCEPTANCE_BUILD_ROOT=str(missing), DUO_ACCEPTANCE_XCODE_CACHE=enabled)
+                self.assertFalse(missing.exists())
+            (root / "two words").mkdir(mode=0o700)
             self.assertEqual(invoke(DUO_ACCEPTANCE_BUILD_ROOT=str(root / "two words")), plain)
             cached = invoke()
             self.assertIn(f"COMPILATION_CACHE_CAS_PATH = {root}/acceptance-cas", cached)
             self.assertEqual(cached[-4:], plain)
             (root / "acceptance-cas").rmdir()
-            (root / "acceptance-cas").symlink_to(root)
+            cache = root / "acceptance-cas"
+            cache.write_text("occupied")
             self.assertEqual(invoke(), plain)
+            self.assertEqual(cache.read_text(), "occupied")
+            cache.unlink()
+            cache.symlink_to(root)
+            self.assertEqual(invoke(), plain)
+
+    def test_distinct_exports_map_to_one_compiler_cache(self):
+        driver = Path(__file__).with_name("acceptance-xcode.sh").resolve()
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+            root = Path(tmp).resolve()
+            for name in ("first", "second"):
+                export = root / name
+                stage = export / (".stage-" + name)
+                stage.mkdir(parents=True)
+                dd = stage / "dd"
+                env = dict(HOME=str(root), PATH=os.defpath, DUO_ACCEPTANCE_BUILD_ROOT=str(root))
+                config = subprocess.check_output(["/bin/bash", "-eu", "-c", r'''source "$1"
+xcodebuild() { test "$1" = -xcconfig && cat "$2"; }
+acceptance_xcodebuild "$2" "$3" -derivedDataPath "$3" -configuration Release
+''', "test", driver, stage, dd], cwd=export, env=env, text=True).splitlines()
+                self.assertIn("COMPILATION_CACHE_ENABLE_CACHING = YES", config)
+                self.assertIn(f"COMPILATION_CACHE_CAS_PATH = {root}/acceptance-cas", config)
+                for language in ("SWIFT", "CLANG"):
+                    for setting in ("ENABLE_PREFIX_MAPPING", "ENABLE_PROJECT_PREFIX_MAPPING"):
+                        self.assertIn(f"{language}_{setting} = YES", config)
+                    key = language + "_OTHER_PREFIX_MAPPINGS ="
+                    maps = next(line[len(key):].split() for line in config if line.startswith(key))
+                    physical = [m for m in maps if m.startswith(str(export))]
+                    self.assertEqual(physical, [f"{dd}/SourcePackages=/^duo-packages",
+                                                f"{stage}=/^duo-stage", f"{export}=/^duo-export"])
+
+    @unittest.skipUnless(os.environ.get("DUO_TEST_XCODE_CACHE") == "1", "requires local Xcode")
+    def test_xcode_replays_compilation_across_clean_exports(self):
+        driver = Path(__file__).with_name("acceptance-xcode.sh").resolve()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for name in ("cold", "warm", "off"):
+                export = root / name
+                stage = export / (".stage-" + name)
+                (stage / "Sources").mkdir(parents=True)
+                (stage / "Package.swift").write_text("""// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(name: "CacheProbe", targets: [.executableTarget(name: "CacheProbe", path: "Sources")])
+""")
+                (stage / "Sources/main.swift").write_text('print("probe")')
+                env = dict(os.environ, DUO_ACCEPTANCE_BUILD_ROOT=str(root),
+                           DUO_ACCEPTANCE_XCODE_CACHE="0" if name == "off" else "1")
+                env.pop("XCODE_XCCONFIG_FILE", None)
+                log = subprocess.check_output(["/bin/bash", "-eu", "-c", r'''source "$1"
+stage=$2
+xcodebuild() { (cd "$stage"; command xcodebuild "$@"); }
+acceptance_xcodebuild "$stage" "$stage/dd" -scheme CacheProbe -configuration Release \
+    -destination platform=macOS,arch=arm64 -derivedDataPath "$stage/dd" \
+    COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES CODE_SIGNING_ALLOWED=NO build
+''', "test", driver, stage], cwd=export, env=env, text=True)
+                self.assertEqual("replay cache hit" in log, name == "warm", name)
+                binary = stage / "dd/Build/Products/Release/CacheProbe"
+                self.assertEqual(subprocess.check_output([binary], text=True), "probe\n")
 
 
 class Commands(unittest.TestCase):

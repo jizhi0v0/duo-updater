@@ -328,14 +328,13 @@ function run([image]) {
         if len(labels) != 1 or not self.read_badge(labels[0], count):
             return []
 
-        # Use the current query and rows, not a frame from before recognition.
-        # Reject a moved tab or a conflicting full-screen count.
-        current = self.sidebar()
-        fresh, readings = tab(current)
-        if (len(fresh) != 1 or any(abs(fresh[0][k] - labels[0][k]) > 2 for k in ("x", "y"))
-                or (readings and readings != [count])):
-            return []
-        return current
+        # A search can change while Vision reads the cropped badge. Keep
+        # the count only if both snapshots show the same query and rows
+        # at the same positions. A changed frame gets a fresh attempt.
+        def frame(items):
+            return sorted((w["text"], w["x"], w["y"]) for w in items)
+
+        return words if frame(self.sidebar()) == frame(words) else []
 
     def result(self, query, folder, custom=None, *, behind_settings=False):
         def correct():
@@ -368,11 +367,13 @@ function run([image]) {
 
             if empty or not any(w["text"] == "Leaf" for w in words) or not row(folder):
                 return False
-            if custom is None:
-                return True
             if custom:
                 return row(self.custom_name)
-            return not any(self.custom_name + "/" in w["text"] for w in words)
+            # A second visible copy contradicts a single-result badge,
+            # even if the other row's path was truncated.
+            other = self.custom_name if folder == "Control" else "Control"
+            return (sum(w["text"] == "Leaf" for w in words) == 1
+                    and not any(other + "/" in w["text"] for w in words))
         wait_for("Workbench " + query, correct, 60)
         if behind_settings:
             self.require_settings()

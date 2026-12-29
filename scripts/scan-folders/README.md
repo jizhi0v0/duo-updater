@@ -53,8 +53,9 @@ the filename or omits the version, the runner uses macOS Vision on a
 temporary crop of that row. It requires the exact path suffix and version
 and discards the image locally. If the number above the CLI tab is missing
 from full-screen OCR, it reads the title and number together from an
-unobstructed native crop. It then checks the tab position, query and rows
-again. Conflicting counts fail the observation. If OCR, focus, layout or
+unobstructed native crop. The sidebar text and positions must match before
+and after that read. A changed query or row requires a fresh observation.
+A single-copy result cannot show both copies. If OCR, focus, layout or
 fixture selection is ambiguous, fix the environment and rerun.
 
 Both drivers read the test process's CLI refresh events from the local

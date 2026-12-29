@@ -396,7 +396,7 @@ extension MenuContentView {
     var filterControls: some View { searchControls }
     var filterIDs: [String] { visible.apps.map { $0.id } }
     var candidateIDs: [String] { filterMatches.apps.map { $0.id } }
-    var failureBanner: some View { checkFailureBanner }
+    var failureDetailsForTest: some View { failureDetails }
     var toolControls: some View {
         var view = self
         view._toolsPageOpen = State(initialValue: true)

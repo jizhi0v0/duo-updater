@@ -1936,19 +1936,21 @@ private func checkFilterLayout() async throws {
         }
     }
     let withFailure = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
-    let bannerHeight = withFailure - short
-    try require(bannerHeight > 0, "The failure banner had no height")
-    func showsFailureBanner() -> Bool {
-        ButtonInfo.current().buttons.contains { $0.help == String(localized: "Show these apps in the list") }
+    try require(abs(withFailure - short) < 0.5, "The failure status moved the app list")
+    func failureTitle() -> String {
+        String(localized: "\(model.failedCheckCount) apps could not be checked")
     }
-    try await waitFor("Missing failure banner during selection") { fits(withFailure) && showsFailureBanner() }
-    try require(try position(target) == original, "The failure banner moved the picker")
+    func showsFailureStatus() -> Bool {
+        ButtonInfo.current().buttons.contains { $0.help == failureTitle() }
+    }
+    try await waitFor("Missing failure status during selection") { fits(withFailure) && showsFailureStatus() }
+    try require(try position(target) == original, "The failure status moved the picker")
     func appButtons() -> [String] {
         ButtonInfo.current().buttons.map(\.label).filter { $0.hasPrefix("Fixture") }
     }
     try target.press()
     try await waitFor("Refresh left stale matches") {
-        guard model.appFilters.contains(.status(.current)), fits(tall + bannerHeight) else { return false }
+        guard model.appFilters.contains(.status(.current)), fits(tall) else { return false }
         let names = appButtons()
         return names.contains("Fixture3") && !names.contains("Fixture2") &&
             names.count { $0 == "Fixture0" } == 1
@@ -1959,16 +1961,17 @@ private func checkFilterLayout() async throws {
             appButtons().sorted() == ["Fixture0", "Fixture1"]
     }
     model.supplyFilterRows(updated, refreshing: true)
-    try await waitFor("Starting a refresh reserved the previous failure banner") {
-        fits(short) && !showsFailureBanner()
+    try await waitFor("Starting a refresh reserved the previous failure status") {
+        fits(short) && !showsFailureStatus()
     }
     try require(try position(target) == original, "Restarting a refresh moved the picker")
     model.supplyFilterRows(updated, refreshing: false)
-    try await waitFor("Missing failure banner after recheck") { fits(withFailure) && showsFailureBanner() }
+    try await waitFor("Missing failure status after recheck") { fits(withFailure) && showsFailureStatus() }
     try await filterButton(String(localized: "Done")).press()
-    try await waitFor("Filter dismissal changed the menu height") { fits(withFailure) && showsFailureBanner() }
+    try await waitFor("Filter dismissal changed the menu height") { fits(withFailure) && showsFailureStatus() }
+    try await filterButton(failureTitle()).press()
     try await filterButton(String(localized: "Show these apps in the list")).press()
-    try await waitFor("Failure banner did not reveal the refreshed row") {
+    try await waitFor("Failure status did not reveal the refreshed row") {
         model.appFilters == [.status(.failed)] && appButtons() == ["Fixture2"]
     }
     let oneFailure = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
@@ -2014,6 +2017,7 @@ private func checkFilteredScroll(_ model: AppListModel, rows: [UpdateResult], pa
     list.reflectScrolledClipView(list.contentView)
     try await waitFor("Failed checks did not scroll") { list.documentVisibleRect.minY > 160 }
     FilterScrollProbe.requests = []
+    try await filterButton(failureTitle()).press()
     try await filterButton(String(localized: "Show these apps in the list")).press()
     try await waitFor("Banner did not scroll back to the first failed app") {
         list.documentVisibleRect.minY < 0.5 && longList() === list &&
@@ -2721,9 +2725,9 @@ private func checkAppFilters(_ language: Language) async throws {
     model.appSearchText = "Beta"
     model.appFilters = [.runtime(.qt)]
     try expect([], "Search did not intersect type")
-    host(menu.failureBanner)
+    host(menu.failureDetailsForTest)
     try await button(String(localized: "Show these apps in the list")).press()
-    try await waitFor("Failure banner retained stale criteria") {
+    try await waitFor("Failure status retained stale criteria") {
         model.appSearchText.isEmpty && model.appFilters == [.status(.failed)]
     }
     try expect([failed], "Banner opened the wrong rows")

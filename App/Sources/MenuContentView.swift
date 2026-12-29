@@ -26,10 +26,11 @@ struct MenuContentView: View {
     @ScaledMetric(relativeTo: .body) private var hintSize: CGFloat = 14
 
     @Bindable var model: AppListModel
+    @State private var showingFailures = false
     @State private var showAll = false
     @State private var appMenu: AppMenuTracking?
     /// A row the list should scroll to once it is drawn — the failed-check
-    /// banner's click (`showFailedRows`). Cleared when the scroll is done.
+    /// detail action (`showFailedRows`). Cleared when the scroll is done.
     @State private var scrollTarget: String?
     /// Popover filter text. When non-empty it overrides the pending/Show-all split
     /// and searches across visible apps, so an up-to-date app is still findable.
@@ -160,10 +161,6 @@ struct MenuContentView: View {
             rateLimitBanner
             Divider()
         }
-        if showCheckFailureBanner {
-            checkFailureBanner
-            Divider()
-        }
     }
 
     // Only grouped tags replace a title below the notices. In the
@@ -190,7 +187,7 @@ struct MenuContentView: View {
                 let headerHeight = filterHeaderHeight
                 if headerHeight != nil { banners }
                 AppFilterStrip(model: model, candidates: candidates,
-                               offerShortcut: !showCheckFailureBanner && !showRateLimitBanner,
+                               offerShortcut: !showFailureStatus && !showRateLimitBanner,
                                headerHeight: headerHeight, pickerPresented: presented.wrappedValue)
                     .whenNeeded
                     .keptLayer(isShown: !toolsPageOpen)
@@ -375,8 +372,7 @@ struct MenuContentView: View {
             // Same rule as `statusLine`: with unanswered rows this is not a
             // "clean run" screen, and the seal is the strongest success signal
             // in the whole popover.
-            placeholder(String(localized: "No updates found"), systemImage: "questionmark.circle",
-                        description: Text("Some apps could not be checked — see above."))
+            placeholder(String(localized: "No updates found"), systemImage: "questionmark.circle")
         case .upToDate:
             placeholder(String(localized: "Everything is up to date"), systemImage: "checkmark.seal.fill",
                         description: Text("Toggle “Show all” to see every app."))
@@ -665,115 +661,96 @@ struct MenuContentView: View {
     /// anonymous budget counts here too: with a token in use it is still the
     /// one a redirected request spends, and its closure stops those rows
     /// without touching the token's. When that other budget is the closed one,
-    /// the generic banner is shown as well — its Retry can work.
+    /// the failure status is shown as well — its Retry can work.
     private var showRateLimitBanner: Bool {
         if rateLimitSpent != .none, rateLimitedCount >= 1 { return true }
         return !model.gitHubTokenRejected && !model.hasGitHubToken && rateLimitedCount >= 2
     }
 
-    /// Show the "couldn't be checked" banner whenever any row errored — except when
-    /// the rate-limit banner above is already accounting for every one of them. That
-    /// banner is the more specific answer (add a token), so stacking a generic
-    /// "retry" underneath it in this compact popover would only cost room.
-    ///
-    /// Suppressed for the whole round, via `isRefreshing` rather than
-    /// `isScanning`/`isChecking`: rows carry the previous cycle's `.error` until the
-    /// new answer replaces them, and those two flags leave a gap between them (the
-    /// TestFlight read, up to 2s) where both are false and the stale errors are still
-    /// on screen — the banner flashed in and out on every refresh, which is exactly
-    /// what this was meant to prevent.
-    private var showCheckFailureBanner: Bool {
-        guard model.failedCheckCount > 0, !model.isRefreshing else { return false }
-        // Never stack with the rate-limit banner while that one names the budget
-        // the rows themselves spend. It is the more specific answer to the same
-        // rows (add a token) and wears the same orange triangle and tint; two of
-        // them would state one problem twice, with two different numbers, and the
-        // generic subtitle would just echo the rate-limit message
-        // (`failedCheckSummary` reports the modal error, which is that one whenever
-        // rate-limits dominate). Deliberately not the `==` it used to be: a cluster of
-        // rate-limits plus one unrelated DNS failure is the common case, not the
-        // exception, and it is the one where they doubled up.
-        //
-        // The exception is the other budget: anonymous spent while a token is in
-        // use. A Retry then works — it sends the token — and the rate-limit banner
-        // has no button of its own, so hiding this one would tell the reader to
-        // wait with quota in hand (the state a token was just added to).
+    // Keep stale errors hidden throughout refresh. A limit on the active
+    // credential already explains why retrying cannot help. A limit on
+    // anonymous requests alone still allows a retry with a valid token.
+    private var showFailureStatus: Bool {
+        guard !model.isRefreshing, model.failedCheckCount > 0 else { return false }
         if showRateLimitBanner, model.gitHubPausedUntil != nil { return false }
         return true
     }
 
-    /// The one thing a failed check has to do: not look like a successful one.
-    ///
-    /// `.error` rows are hidden unless "Show all" is on and the header counts only
-    /// actionable updates, so a round where every source failed used to render as
-    /// "127 apps · up to date" — see `AppListModel.failedCheckResults`. This says how
-    /// many rows we have no answer for, names the error most of them share, and
-    /// re-checks just those rows rather than everything.
-    ///
-    /// It also names them (#1622: a count alone left the reader to find the app
-    /// by scrolling). Clicking the text opens the failed-check filter.
-    private var checkFailureBanner: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Button(action: showFailedRows) {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("\(model.failedCheckCount) apps could not be checked")
-                            .font(.caption).fontWeight(.medium)
-                            .lineLimit(2)
-                            .truncationMode(.tail)
-                        // The chevron the popover's other clickable banners
-                        // carry, here rather than at the edge, where Retry is.
-                        HStack(spacing: 3) {
-                            Text(verbatim: failedAppNames)
-                                .lineLimit(1).truncationMode(.tail)
-                            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                        }
-                        .font(.caption2)
-                        Text(model.failedCheckSummary ?? String(localized: "Every update source failed"))
-                            .font(.caption2).foregroundStyle(.secondary)
-                            .lineLimit(1).truncationMode(.middle)
-                    }
+    @ViewBuilder
+    private var checkStatus: some View {
+        if showFailureStatus {
+            let failures = model.failedCheckResults
+            let summary = String(localized: "\(failures.count) apps could not be checked")
+            HStack(spacing: 4) {
+                if model.actionCount > 0 {
+                    Text(statusBaseLine)
+                    Text("·")
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Show these apps in the list")
-            .layoutPriority(1)
-            Spacer()
-            if model.isRetryingFailedChecks {
-                ProgressView().controlSize(.small)
-            } else {
-                Button {
-                    Task { await model.retryFailedChecks() }
-                } label: {
+                Button { showingFailures.toggle() } label: {
                     HStack(spacing: 3) {
-                        Text("Retry")
-                        Text("\(model.failedCheckCount)").monospacedDigit()
+                        Image(systemName: "exclamationmark.triangle.fill")
+                        if failures.count == 1, let first = failures.first {
+                            Text(verbatim: first.app.name)
+                            Text("Check failed").layoutPriority(1)
+                        } else {
+                            Text(summary)
+                        }
+                    }
+                    .foregroundStyle(.orange)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(Text(summary))
+                .popover(isPresented: $showingFailures, arrowEdge: .bottom) {
+                    failureDetails
+                }
+                .onDisappear { showingFailures = false }
+            }
+        } else {
+            Text(statusLine).help(Text(statusLine))
+        }
+    }
+
+    private var failureDetails: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(model.failedCheckResults) { result in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: result.app.name).fontWeight(.medium)
+                            if case .error(let message) = result.status {
+                                Text(verbatim: message).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .fixedSize(horizontal: true, vertical: false)
-                .help("Check these apps again — the settled rows are left alone")
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 210)
+            .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            HStack {
+                Button("Show these apps in the list") {
+                    showingFailures = false
+                    showFailedRows()
+                }
+                .buttonStyle(.link)
+                Spacer()
+                if model.isRetryingFailedChecks {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("Retry") { Task { await model.retryFailedChecks() } }
+                        .help("Check these apps again — the settled rows are left alone")
+                }
+            }
+            .controlSize(.small)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color.orange.opacity(0.08))
+        .padding(12)
+        .frame(width: 296)
     }
 
-    /// "Zed, VLC, and 3 more", in list order (`CheckFailureRules.bannerNames`).
-    private var failedAppNames: String {
-        let (named, more) = CheckFailureRules.bannerNames(model.failedCheckResults.map(\.app.name))
-        let items = more > 0 ? named + [String(localized: "\(more) more")] : named
-        return ListFormatter.localizedString(byJoining: items)
-    }
-
-    /// The banner's click: everything that would keep the failed rows off the
-    /// list goes (the tool groups' page, a search, other filters), then the
-    /// list scrolls to the first of them (`rowList`).
     private func showFailedRows() {
         if toolsPageOpen { setToolsPage(false) }
         model.appSearchText = ""
@@ -980,13 +957,12 @@ struct MenuContentView: View {
                 // counts, and the four-digit case ends in an ellipsis inside the
                 // popover instead of over its edge. The tooltip carries the whole
                 // line either way.
-                Text(statusLine)
+                checkStatus
                     .font(.system(size: 11.5, weight: .regular))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(Text(statusLine))
                 // One view for the slot, so the guard sees Update All and Cancel
                 // All take turns: the second click of a double-click on Update
                 // All was Cancel All on the batch it had just started.
@@ -1082,7 +1058,7 @@ struct MenuContentView: View {
         let failed = model.failedCheckCount
         // "up to date" is a claim about every app, and it is only true when every
         // app actually answered. With rows still in `.error` the honest line names
-        // them instead — the banner above carries the reason and the retry.
+        // them instead — the status control carries the reason and retry.
         if updates > 0 {
             return String(localized: "\(updates) updates available")
         }

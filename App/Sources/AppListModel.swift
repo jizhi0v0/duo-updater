@@ -5904,7 +5904,7 @@ final class AppListModel {
         // legitimately finds the app current, and after the next line the older
         // value is gone. See `PreInstallDecision.answerRegressed`.
         let offered = result
-        let confirmed = await recheck(result)
+        let confirmed = await recheckMany([result], installOffer: result).first
         // Where a cancel stops this install, for its outcome: re-checking until
         // the backup starts, then whatever `perform` last reported.
         let stages = InstallStageTracker(.checking)
@@ -12428,7 +12428,9 @@ final class AppListModel {
     ///
     /// Rows that no longer scan (uninstalled between the failure and the retry)
     /// simply come back missing, which is why callers keep their own copy.
-    private func recheckMany(_ targets: [UpdateResult], scanned readback: [InstalledApp]? = nil) async -> [UpdateResult] {
+    private func recheckMany(
+        _ targets: [UpdateResult], scanned readback: [InstalledApp]? = nil, installOffer: UpdateResult? = nil
+    ) async -> [UpdateResult] {
         let ids = Set(targets.map(\.id))
         guard !ids.isEmpty else { return [] }
         let toolbox = await Task.detached(priority: .userInitiated) { Self.toolboxInventory() }.value
@@ -12499,7 +12501,7 @@ final class AppListModel {
                     announcements: announcements,
                     appStoreSignedIn: signedIn,
                     channelStore: ResolvedChannelStore.shared)
-                return await checker.check(apps, freshening: true)
+                return await checker.checkingInstall(of: installOffer).check(apps, freshening: true)
             }) }
         // Said out loud, because nothing else will: the caller logs a kept row's
         // status next as if it were an answer, and on screen a kept row looks

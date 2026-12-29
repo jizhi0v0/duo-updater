@@ -8,6 +8,77 @@ struct UURemotePackageCacheTests {
     private let packageURL =
         "https://a56.gdl.netease.com/uuyc_4.48.0_nochannel.pkg?key1=fixture&key2=7fffffff"
 
+    private struct Probe: UpdateSource {
+        let name = VendorProbeSource.sourceName
+        let remote: RemoteVersion
+        func latestVersion(for app: InstalledApp) async throws -> RemoteVersion? { remote }
+    }
+
+    private func release(_ version: String, app: InstalledApp = UURemotePackageCacheTests.installed()) throws -> RemoteVersion {
+        let recipe = try #require(com_netease_uuremote.set.probes.first)
+        let link = packageURL.replacingOccurrences(of: "4.48.0", with: version) + "&n=uuyc_\(version).pkg"
+        return VendorProbeSource.makeRemoteVersion(
+            recipe: recipe, version: version, install: recipe.install,
+            plan: (recipe.url, nil), installed: app, resolvedDownload: URL(string: link))
+    }
+
+    @Test func manualRecheckKeepsTheSignedPackageWhenTheRolloutRegresses() async throws {
+        let app = Self.installed()
+        let original = try release("4.48.0")
+        let offered = await UpdateChecker(sources: [Probe(remote: original)]).check(app)
+        let checker = UpdateChecker(sources: [Probe(remote: try release("4.47.0"))])
+        let ordinary = await checker.check(app)
+        #expect(PreInstallGate.decision(offered: offered, confirmed: ordinary) == .answerRegressed)
+        let recheck = await checker.checkingInstall(of: offered).check([app], freshening: true)
+        let confirmed = try #require(recheck.first)
+        #expect(PreInstallGate.decision(offered: offered, confirmed: confirmed) == .proceed)
+        #expect(confirmed.remote?.shortVersion == "4.48.0")
+        #expect(confirmed.remote?.downloadURL == Self.vendor().downloadURL)
+        let binding = try #require(confirmed.vendorPackageBinding())
+        #expect(binding.url?.absoluteString == packageURL + "&n=uuyc_4.48.0.pkg")
+        #expect(binding.identity.version == VersionSide(marketing: "4.48.0", build: nil))
+        let automatic = await AutomaticInstall.$active.withValue(true) {
+            await checker.checkingInstall(of: offered).check(app)
+        }
+        #expect(PreInstallGate.decision(offered: offered, confirmed: automatic) == .answerRegressed)
+    }
+
+    @Test func republishingAnOfferDoesNotRebindItToANewInstalledBuild() async throws {
+        let original = try release("4.48.0")
+        let offered = await UpdateChecker(sources: [Probe(remote: original)]).check(Self.installed())
+        let changed = Self.installed(build: "632")
+        let checker = UpdateChecker(sources: [Probe(remote: try release("4.47.0", app: changed))])
+        let first = await checker.checkingInstall(of: offered).check(changed)
+        #expect(PreInstallGate.decision(offered: offered, confirmed: first) == .answerRegressed)
+        let row = first.carriedForward(
+            onto: changed, remote: original, status: UpdateChecker.evaluate(installed: changed, remote: original),
+            proven: nil)
+        #expect(row.hasUpdate)
+        #expect(row.vendorPackageBinding() == nil)
+        let retry = await checker.checkingInstall(of: row).check(changed)
+        #expect(PreInstallGate.decision(offered: row, confirmed: retry) == .answerRegressed)
+    }
+
+    @Test func rolloutLinkRequiresConsistentNamesAndExpiresEvenWhenCDNAllowsLonger() throws {
+        let url = try #require(URL(string: packageURL + "&n=uuyc_4.48.0.pkg"))
+        let offer = try #require(com_netease_uuremote.packageOffer(for: Self.installed(), version: "4.48.0", redirect: url, now: now))
+        #expect(offer.expires == now.addingTimeInterval(600))
+        #expect(com_netease_uuremote.packageOffer(
+            for: Self.installed(), version: "4.48.0", redirect: URL(string: packageURL + "&n=uuyc_4.47.0.pkg"), now: now) == nil)
+        let app = Self.installed()
+        var remote = try release("4.48.0")
+        remote.packageOffer = offer
+        let row = UpdateResult(app: app, remote: remote, status: .updateAvailable(latest: "4.48.0"))
+        let fresh = try release("4.47.0")
+        #expect(VendorPackageOffer.select(for: app, offered: row, fresh: fresh, now: offer.expires) == fresh)
+        #expect(row.vendorPackageBinding(now: offer.expires)?.url == nil)
+        #expect(row.vendorPackageBinding(now: offer.expires)?.identity.version.marketing == "4.48.0")
+        let newer = try release("4.49.0")
+        #expect(VendorPackageOffer.select(for: app, offered: row, fresh: newer, now: now) == newer)
+        let unbound = Self.vendor(version: "4.47.0")
+        #expect(VendorPackageOffer.select(for: app, offered: row, fresh: unbound, now: now) == unbound)
+    }
+
     @Test func cacheOnlySuppliesThePublicProbeRelease() throws {
         let snapshot = cache([("downloaded_package_forceUpdate", response(code: 1151)), (key, response())])
         let candidate = try #require(try preferred(snapshot))

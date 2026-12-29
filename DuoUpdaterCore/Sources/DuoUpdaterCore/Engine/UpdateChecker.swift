@@ -6,6 +6,15 @@ import Foundation
 /// sockets at once.
 public struct UpdateChecker: Sendable {
 
+    private var installOffer: UpdateResult?
+
+    /// Scope the clicked offer to one recheck, including its structured child tasks.
+    public func checkingInstall(of offer: UpdateResult?) -> Self {
+        var checker = self
+        checker.installOffer = AutomaticInstall.active ? nil : offer
+        return checker
+    }
+
     public let sources: [any UpdateSource]
     public let maxConcurrency: Int
     public let brewFallback: BrewFallbackPolicy
@@ -506,6 +515,9 @@ public struct UpdateChecker: Sendable {
                 guard var remote = try await source.latestVersion(for: sourceApp) else {
                     Log.check.debug("\(label, privacy: .public): \(source.name, privacy: .public) miss")
                     continue  // source doesn't apply; try the next one
+                }
+                if brewAnswer == nil, let installOffer {
+                    remote = VendorPackageOffer.select(for: app, offered: installOffer, fresh: remote)
                 }
                 // Brew said "up to date" against its own record of this copy; a
                 // source asked after it reads the same bundle, and has to compare

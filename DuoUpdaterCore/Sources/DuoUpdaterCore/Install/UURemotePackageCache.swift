@@ -30,7 +30,8 @@ struct UURemotePackageCache {
               cached.source == "manualUpdate", cached.response.code == 0,
               let offer = cached.response.data, offer.updateType == "UpdateManual",
               offer.versionName == version, offer.versionCode > installedBuild,
-              let url = offer.packageURL(now: now)
+              let raw = URL(string: offer.url),
+              let url = Self.packageURL(raw, versionName: version, now: now)?.url
         else { return nil }
         return (url, .init(bundleID: bundleID, marketing: version, build: String(offer.versionCode)))
     }
@@ -66,24 +67,24 @@ struct UURemotePackageCache {
             case versionCode = "version_code"
             case updateType = "update_type"
         }
+    }
 
-        func packageURL(now: Date) -> URL? {
-            guard let parts = URLComponents(string: url), parts.scheme == "https",
-                  parts.host == "a56.gdl.netease.com", parts.user == nil, parts.password == nil,
-                  parts.port == nil, parts.fragment == nil,
-                  parts.percentEncodedPath == "/uuyc_\(versionName)_nochannel.pkg"
-            else { return nil }
+    static func packageURL(_ url: URL, versionName: String, now: Date) -> (url: URL, expiry: Date)? {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.scheme == "https",
+              parts.host == "a56.gdl.netease.com", parts.user == nil, parts.password == nil,
+              parts.port == nil, parts.fragment == nil,
+              parts.percentEncodedPath == "/uuyc_\(versionName)_nochannel.pkg"
+        else { return nil }
 
-            // In observed UU responses, key2 is the hex epoch 12 h after the
-            // check. Drop expired links locally without a CDN request per refresh.
-            let keys = (parts.queryItems ?? []).filter { $0.name == "key1" }
-            let expiries = (parts.queryItems ?? []).filter { $0.name == "key2" }
-            guard keys.count == 1, keys[0].value?.isEmpty == false,
-                  expiries.count == 1, let hex = expiries[0].value, hex.utf8.count == 8,
-                  let expiry = UInt32(hex, radix: 16), Double(expiry) > now.timeIntervalSince1970
-            else { return nil }
-            return parts.url
-        }
+        // In observed UU responses, key2 is the hex epoch 12 h after the
+        // check. Drop expired links locally without a CDN request per refresh.
+        let keys = (parts.queryItems ?? []).filter { $0.name == "key1" }
+        let expiries = (parts.queryItems ?? []).filter { $0.name == "key2" }
+        guard keys.count == 1, keys[0].value?.isEmpty == false,
+              expiries.count == 1, let hex = expiries[0].value, hex.utf8.count == 8,
+              let expiry = UInt32(hex, radix: 16), Double(expiry) > now.timeIntervalSince1970
+        else { return nil }
+        return (url, Date(timeIntervalSince1970: Double(expiry)))
     }
 
     /// A fixed little-endian length prefixes the MMKV map. The first varint is

@@ -273,6 +273,9 @@ public struct RemoteVersion: Sendable, Hashable {
     /// link for the user to click: opening it in a browser starts a download
     /// instead of showing a page. Use ``pageURL`` for that.
     public let downloadURL: URL?
+
+    // Ephemeral signed URL. Keep it out of downloadURL (CLI output and persisted rows).
+    var packageOffer: VendorPackageOffer?
     /// A human-facing web page for this app: the vendor's official download page,
     /// a GitHub release page, an App Store product page. This — not
     /// ``downloadURL`` — is what an "Open page" affordance opens. Nil for sources

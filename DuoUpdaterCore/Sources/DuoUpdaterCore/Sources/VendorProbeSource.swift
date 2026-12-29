@@ -1168,7 +1168,7 @@ public struct VendorProbeSource: UpdateSource {
                             publicKey: spec.myGoPublicKey)
                 }
                 remote = Self.makeRemoteVersion(
-                    recipe: recipe, version: version, install: spec, plan: plan,
+                    recipe: recipe, version: version, install: spec, plan: plan, installed: app,
                     resolvedDownload: body.resolvedDownload, display: display,
                     publishedAt: publishedFields.publishedAt, vendorDay: publishedFields.vendorDay,
                     deltas: deltas, myGoSignature: myGoSignature,
@@ -1800,6 +1800,7 @@ public struct VendorProbeSource: UpdateSource {
         version: String,
         install spec: VendorInstallSpec?,
         plan: (url: URL, checksum: String?)?,
+        installed: InstalledApp? = nil,
         resolvedDownload: URL?,
         display: String? = nil,
         publishedAt: Date? = nil,
@@ -1880,7 +1881,7 @@ public struct VendorProbeSource: UpdateSource {
         if let spec, let plan,
            spec.installerApp == nil || plan.checksum != nil,
            spec.checksumFormat != .sha512Hex || sha512 != nil {
-            return RemoteVersion(
+            var remote = RemoteVersion(
                 shortVersion: shortVersion,
                 version: buildVersion,
                 buildNamespace: namespace,
@@ -1912,6 +1913,11 @@ public struct VendorProbeSource: UpdateSource {
                 // would be ordered by `VersionComparator` — see `BuildLineage`.
                 buildLineage: lineage
             )
+            if recipe.bundleID == com_netease_uuremote.bundleID, spec.kind == .pkg, let installed {
+                remote.packageOffer = com_netease_uuremote.packageOffer(
+                    for: installed, version: version, redirect: resolvedDownload)
+            }
+            return remote
         }
 
         return RemoteVersion(

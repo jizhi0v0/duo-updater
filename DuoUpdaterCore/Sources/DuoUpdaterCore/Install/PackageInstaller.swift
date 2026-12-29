@@ -176,7 +176,7 @@ public actor PackageInstaller {
         let bundleID: String
         let version: VersionSide
 
-        init(bundleID: String, marketing: String, build: String) {
+        init(bundleID: String, marketing: String, build: String?) {
             self.bundleID = bundleID
             self.version = VersionSide(marketing: marketing, build: build)
         }
@@ -186,9 +186,10 @@ public actor PackageInstaller {
                 .propertyList(from: plist, format: nil) as? [String: Any],
                   fields["CFBundleIdentifier"] as? String == bundleID
             else { return false }
-            return VersionSide(
-                marketing: VersionSide.plistVersionField(fields["CFBundleShortVersionString"]),
-                build: VersionSide.plistVersionField(fields["CFBundleVersion"])) == version
+            guard VersionSide.plistVersionField(fields["CFBundleShortVersionString"]) == version.marketing,
+                  let build = VersionSide.plistVersionField(fields["CFBundleVersion"]) else { return false }
+            // A public redirect names only the marketing version. MMKV also binds the exact build.
+            return version.build.map { $0 == build } ?? true
         }
     }
 
@@ -233,6 +234,7 @@ public actor PackageInstaller {
     @discardableResult
     public func downloadAndOpen(
         url: URL?,
+        requiredPayload: PayloadIdentity? = nil,
         preferredPackage: (url: URL, identity: PayloadIdentity)? = nil,
         installedApp: URL,
         headers: [String: String] = [:],
@@ -249,6 +251,7 @@ public actor PackageInstaller {
         // ones old enough that no Installer window could still be using them.
         Self.sweepStaleWorkDirectories()
 
+        let primary = preferredPackage?.url == url ? preferredPackage?.identity : requiredPayload
         var preferred = preferredPackage.flatMap { $0.url == url ? nil : $0 }
         var bytesDownloaded: Int64 = 0
         while true {
@@ -272,7 +275,7 @@ public actor PackageInstaller {
             do {
                 (package, fingerprint) = try await prepare(
                     preferred?.url ?? url, installedApp: installedApp, workDir: workDir,
-                    downloader: downloader, headers: headers, expectedPayload: preferred?.identity,
+                    downloader: downloader, headers: headers, expectedPayload: preferred?.identity ?? primary,
                     verifyDownload: verifyDownload, onStage: onStage)
             } catch where preferred != nil {
                 try Task.checkCancellation()
@@ -291,14 +294,14 @@ public actor PackageInstaller {
             // Installer session may already be retired or the helper may have run.
             let applied = try await handOver(
                 package, installedApp: installedApp, pinnedFingerprint: fingerprint,
-                expectedPayload: preferred?.identity,
+                expectedPayload: preferred?.identity ?? primary,
                 beforeOpen: beforeOpen, executor: executor, onStage: onStage)
             keepWorkDirectory = !applied
             onStage(.done)
             return OpenedPackage(
                 bytesDownloaded: bytesDownloaded + downloader.bytesDownloaded,
                 packageURL: package, finalHost: downloader.finalHost, applied: applied,
-                stagedFingerprint: preferred != nil && !applied ? fingerprint : nil)
+                stagedFingerprint: (preferred != nil || primary != nil) && !applied ? fingerprint : nil)
         }
     }
 

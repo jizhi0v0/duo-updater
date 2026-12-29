@@ -742,8 +742,10 @@ public actor InstallCoordinator {
                 // A cancel while queued throws out of the wait itself; this
                 // catches one that landed as the permit was handed over.
                 try Task.checkCancellation()
+                let binding = result.vendorPackageBinding()
                 return try await packages.downloadAndOpen(
-                    url: result.remote?.downloadURL,
+                    url: binding?.url ?? result.remote?.downloadURL,
+                    requiredPayload: binding?.identity,
                     preferredPackage: UURemotePackageCache().preferredPackage(
                         for: result.app, remote: result.remote),
                     installedApp: result.app.path,

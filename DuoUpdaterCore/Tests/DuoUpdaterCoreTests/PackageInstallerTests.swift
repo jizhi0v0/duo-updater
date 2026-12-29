@@ -499,6 +499,32 @@ struct PackageInstallerTests {
         try #require(built.succeeded)
     }
 
+    @Test(arguments: [PreferredFixture.matching, .wrongMarketing, .missingBuild, .wrongBundle])
+    func publicPackageStillRequiresTheOfferedReleaseAfterCacheMiss(fixture: PreferredFixture) async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let package = root.appendingPathComponent("Public.pkg")
+        try await buildPreferredPackage(package, fixture: fixture)
+        let opened = Recorder()
+        let installer = PackageInstaller(opener: { await opened.record($0) }, packageGate: { _, _ in })
+        do {
+            let result = try await installer.downloadAndOpen(
+                url: package,
+                requiredPayload: .init(bundleID: "com.example.preferred", marketing: "4.48.0", build: nil),
+                preferredPackage: (root.appendingPathComponent("Missing.pkg"), Self.preferredIdentity),
+                installedApp: URL(fileURLWithPath: "/Applications/PreferredFixture.app"), onStage: { _ in })
+            defer { PackageInstaller.discardWorkDirectory(containing: result.packageURL) }
+            #expect(fixture == .matching)
+            #expect(result.stagedFingerprint != nil)
+            #expect(await opened.urls == [result.packageURL])
+        } catch PackageInstaller.PackageError.packagePayloadIdentityMismatch {
+            #expect(fixture != .matching)
+            #expect(await opened.urls.isEmpty)
+        }
+    }
+
     @Test(arguments: PreferredFixture.allCases)
     func preferredPackageMustContainTheExactAppRelease(fixture: PreferredFixture) async throws {
         let fm = FileManager.default

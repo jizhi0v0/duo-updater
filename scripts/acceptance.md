@@ -150,9 +150,10 @@ as Actions, even if this PR introduces a new protocol. For a PR targeting
 ```sh
 git fetch origin main
 work=$(mktemp -d)
-git archive origin/main scripts/acceptance.py scripts/check_acceptance_coverage.py \
+git archive origin/main scripts/acceptance.py scripts/acceptance_flow.py scripts/check_acceptance_coverage.py \
     scripts/check_real_machine_record.py scripts/self_changelog.py scripts/verify-signature.sh | tar -xf - -C "$work"
 runner="$work/scripts/acceptance.py"
+flow="$work/scripts/acceptance_flow.py"
 python3 "$runner" plan --pr "$PR" --packet "$work/input"
 ```
 
@@ -187,7 +188,7 @@ automatically. To carry an earlier decision into a new environment, pass
 `--round 2` (or `--round 3`) and `--previous-verdict` to both
 `plan` and `review` so the follow-up focuses on the prior blocking gaps and
 regressions without widening scope (`scripts/acceptance.py` rejects `--round`
-above 3 and a fourth failed owner attempt on one head). The supervisor
+above 3 and a fourth automatic attempt after three failures on one head). The supervisor
 also counts completed independent scope decisions across heads and worktrees
 in `~/.local/state/duo-updater/scope-reviews/<repo>/<pr>/`. One local review
 can run per PR at a time. A higher explicit round advances the count.
@@ -227,6 +228,181 @@ A failed stage may be retried. For an abandoned pending or already successful
 stage use a new commit to start over.
 If GitHub cannot confirm publication, keep the local file and check the latest
 status for the same attempt. A file alone cannot authorize a merge.
+
+## Local pilot for concurrent PRs
+
+Use a trusted copy of `scripts/acceptance_flow.py` and the verifier from the
+target branch. Run from the candidate checkout. Keep all notes, timings,
+and review material outside the repository. The pilot is local to one Mac
+and coordinates participating worktrees only. Existing CI and owner checks
+still apply. The queue neither pushes code nor merges PRs.
+
+### Before pushing
+
+Commit the candidate in a clean worktree. Fetch the target once. For a
+product change run the first command to list every affected suite and its
+case names, then fill the observation template in a private JSON file.
+Use the second command to check the references before sending for review.
+
+```sh
+python3 "$flow" check --base origin/main
+python3 "$flow" check --base origin/main --observations "$work/observations.json"
+```
+
+Map entry, positive, negative and preserve to lists of registered
+`suite/case` IDs. For App/Sources changes and other UI work (use `--ui`),
+also identify the checks during refresh, after refresh and on restart.
+List the complete expected cases separately for mac and vm. Use the
+dedicated scan-folder driver where indicated. An absent map leaves
+observations unchecked. Matching IDs cannot prove the assertions work.
+Trace the real entry, inspect each visible or persisted result, and test
+which assertion fails on the old behavior. CLI output cannot establish
+GUI behavior. Finish focused tests and bundle fixes before pushing.
+
+### Coordinate the final comparison
+
+Keep development parallel. For overlapping changes, finish predecessor
+PRs first. Integrate the latest target once before joining the final queue.
+Use `--after NUMBER` for each required merged predecessor. Only enqueue
+a ready PR at the exact local head with its target present. Queued and
+active PRs on that target appear in order with overlapping paths.
+
+```sh
+python3 "$flow" queue --pr "$PR"
+python3 "$flow" status --pr "$PR"
+python3 "$flow" claim --pr "$PR"
+```
+
+Start the independent reviews together on the frozen comparison. Record
+one consolidated code verdict for the pair of reviewers and a separate
+preflight if used. Record the actual round and unresolved items, including
+prior work from another host or replacement PR. Never use a new PR to
+reset the budget. To bring in prior completed rounds before the next decision, use e.g.
+`python3 "$flow" log --pr "$PR" carry --round 2 --note "Previous PR and outstanding gaps"`.
+This reserves two spent rounds without inventing a verdict on this head.
+Where scope history is missing, also pass the applicable
+previous verdict to the trusted supervisor as described above.
+
+```sh
+python3 "$flow" log --pr "$PR" code --round 1 --result blocked --note "Refresh loses the selected row"
+python3 "$flow" pause --pr "$PR"
+```
+
+Pause when changing the comparison, blocked, closed without merge, or
+yielding to urgent work. This frees the target. Requeue after updating,
+then claim again. Claim compares the live PR with the queued revision.
+A queued pilot PR must hold its turn for machine acceptance. Inspect the
+current base before taking a device. Use scope revalidation and eligible
+CI-only reuse before scheduling a new build. Coordinate any out-of-band
+merge with the active participant. A changed comparison still stops a run.
+
+The local ledger at `~/.local/state/duo-updater/flow/pilot.json` combines
+logged rounds with the supervisor's per-PR decisions at read time. Log
+code and model preflight verdicts before changing revisions. The same
+head, base, target and intent may share a round across review types.
+Tool failures with no verdict, pure test retries and revalidation do not
+spend a round. A logged verdict can raise the supervisor's minimum
+round but cannot approve scope. Review the whole change on the first
+scope assessment, even when another reviewer has spent a round.
+
+After three rounds stop. Only when the owner explicitly authorizes one
+additional independent assessment for a specific unresolved item after
+three recorded scope rounds, the owner may run both plan and review with
+`--owner-follow-up --reason "$SCOPE"` and the same new `--packet` path.
+Use a sanitized scope because it enters the reviewer packet. The owner
+must inspect the packet and type the displayed confirmation personally.
+Agents must never supply the confirmation. The extra decision is retained
+as round 4. It cannot grant another extension or skip any evidence.
+
+### Measure the first twenty dual-machine PRs
+
+```sh
+python3 "$flow" timings --pr "$PR" "$work/progress.jsonl"
+python3 "$flow" log --pr "$PR" ci-success --seconds 360
+python3 "$flow" finish --pr "$PR"
+python3 "$flow" report
+```
+
+Import each completed or stopped staged journal once before changing the
+candidate. It supplies timings only. Each lane and its waits contribute one total per attempt. Waiting runs
+from each prompt until confirmation. Lane times include checks after
+confirmation, with final publication overhead in the last interval.
+Log each CI outcome once from the run, using ci-success, ci-failure or
+ci-cancelled. Record missing-mapping if local checks found a gap before
+enrollment. Record reuse, revalidate and tool-retry when they occur.
+Finish verifies a merged head and releases the turn. Report includes paused
+PRs and shows local queue-to-finish time for merged PRs, sample sizes,
+medians and nearest-rank P90. Missing events are unmeasured. Compare like
+workloads and check first-round rejection, repeat review after approval,
+third-round use, CI cancellations and regressions before changing capacity.
+Stop the affected optimization on missed coverage or stale evidence.
+
+## Schedule a supervised run
+
+Keep one private directory per PR and revision outside the checkout. Run
+`plan --pr "$PR" --snapshot "$work/plan.json" --packet "$work/input"`
+from the trusted supervisor. The optional snapshot records the comparison,
+plan digest, general suites, whether the head contains the base, current
+scope approval and latest run status on that head. Read the live gates
+again before acting. A snapshot is only a handoff note.
+
+1. Check whether the branch actually requires an update before syncing.
+   Fetch once when preparing the candidate. Inspect overlapping changes
+   and resolve conflicts before starting expensive checks. A newer base
+   alone is no reason to repeatedly rewrite a branch. If an update is
+   required, batch it before review and check scope revalidation below.
+   A changed comparison invalidates an in-flight run even for data changes.
+2. Start both independent code reviews and the inspected scope review
+   alongside CI and local tests. Keep their round, revision, findings and
+   disposition together in the private PR directory. Use one `gh event listen`
+   subscription per PR for check suite and head changes. Prepare downloads
+   and warm dependency caches while waiting. Resolve blockers before
+   reserving devices. Reproduce a device-only question separately when needed.
+3. Once reviewed, use a persistent interactive terminal for the following
+   command. The supervisor starts one pending attempt and builds each
+   signed archive once before asking for devices. It keeps the archives
+   only for this process. Use a fresh journal and record path each time.
+
+```sh
+python3 "$runner" run --pr "$PR" --vm "$VM" --record "$work/record" \
+    --staged "$work/progress.jsonl" --leases
+```
+
+On a host with VM-aware `agent-lease`, set `VM` to the original guest UUID
+or a selected interchangeable guest's UUID. At the `mac` prompt acquire
+`screen`, plus `duo-app` only if using the installed host app. Confirm
+with `mac`. At the `vm` prompt release finished host resources, acquire
+`vm:$VM`, check guest control, save the session and verify snapshots
+before any baseline switch. Confirm with `vm`. Restore and verify the
+guest before releasing it, including after failure. Foreground window
+changes additionally need `screen`. Keep guest-only work in the background.
+For each queued request use one background `wait` with the same targets,
+collect its completion and confirm ownership. Use silent waits when
+available. Reserve `--resume` for an idle session and ignore duplicate
+or stale notices after checking ownership. On cancellation leave the queue.
+
+The supervisor never acquires or releases leases. With `--leases` it checks
+the current session's screen or VM lease before each suite and pauses if
+less than or equal to 17 minutes remain. Renew for the remaining work and
+cleanup. On machines without this CLI integration omit `--leases` and
+confirm all required reservations manually under local rules. Keep any
+existing shared locks until the corresponding work is done.
+
+Before each suite the staged runner checks host/guest identity, the console
+user and reported lock state, writable scratch space and room for unpacking.
+These checks cannot guarantee app-specific permissions or detect every
+screen transition. The probe gets a private TMPDIR and a temporary
+`caffeinate` assertion. Within each probe create separate fixture roots per
+case, inject fake install locations for permission tests and clean up on
+every exit. Exercise actual permission denials separately.
+
+Read the journal for the last phase, lane and suite. A blocked preflight
+can be retried at the prompt after correcting the environment, without
+rebuilding or repeating completed groups. Each confirmation rechecks
+the comparison, approval and active attempt. A failed VM copy before launch can resume after successful cleanup, a new handoff and archive verification. A failed launch, assertion,
+cleanup, cancellation or exited process ends this run. Never import the
+journal as evidence. Reconcile pending or uncertain publication with
+GitHub before retrying. The same record and merge rules apply in both modes.
 
 ## Scope revalidation
 

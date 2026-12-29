@@ -140,8 +140,7 @@ struct CLICatalogCache: Sendable {
         var fd = open(directory.path, flags)
         if fd < 0 && errno == ENOENT {
             if mode == .read { return try body(nil) }
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
+            try DuoStateDirectory.createCLIDirectory(directory)
             fd = open(directory.path, flags)
         }
         guard fd >= 0 else { throw CLICatalogError.storage }

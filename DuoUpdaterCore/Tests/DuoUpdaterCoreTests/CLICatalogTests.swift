@@ -30,6 +30,27 @@ import Testing
         return try CLICatalogManifest.encode(CLICatalogEnvelope(receipt: receipt, artifacts: body))
     }
 
+    @Test func simultaneousFirstHistoryWritersSeePrivatePermissions() async throws {
+        for _ in 0..<12 {
+            let fresh = CLICatalogCache(directory: root.appending(path: UUID().uuidString), publicKey: cache.publicKey)
+            try await withThrowingTaskGroup(of: Bool.self) { group in
+                for _ in 0..<12 {
+                    group.addTask { try fresh.withCurrent(.bundled) {} }
+                }
+                for try await published in group { #expect(published) }
+            }
+        }
+        // Never "fix" a pre-existing shared directory to make it pass.
+        let shared = root.appending(path: "shared")
+        try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: shared.path)
+        let insecure = CLICatalogCache(directory: shared, publicKey: cache.publicKey)
+        #expect(throws: CLICatalogError.storage) {
+            try insecure.withCurrent(.bundled) { Issue.record("Published into a shared directory") }
+        }
+        #expect(try FileManager.default.attributesOfItem(atPath: shared.path)[.posixPermissions] as? Int == 0o755)
+    }
+
     @Test func firstInstallAndHistoryPublicationAreSerialized() throws {
         let bundled = try cache.current()
         #expect(try cache.isCurrent(bundled))

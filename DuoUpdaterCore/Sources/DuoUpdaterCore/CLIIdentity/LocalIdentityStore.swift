@@ -2,6 +2,22 @@ import Darwin
 import Foundation
 import os
 
+extension DuoStateDirectory {
+    /// The CLI and app can open the same directory on first use. Create the
+    /// lock target with its final permissions in one operation. Applying
+    /// attributes after creation briefly exposes a directory other readers
+    /// must reject. Callers still validate the opened descriptor.
+    static func createCLIDirectory(_ directory: URL) throws {
+        if mkdir(directory.path, 0o700) == 0 || errno == EEXIST { return }
+        guard errno == ENOENT else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        try FileManager.default.createDirectory(at: directory.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        guard mkdir(directory.path, 0o700) == 0 || errno == EEXIST else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+    }
+}
+
 /// One private document per saved device. The lock also serializes the app and
 /// the Mac CLI. Atomic replacement publishes the scan status and history together.
 public struct LocalIdentityStore: Sendable {
@@ -318,8 +334,7 @@ public struct LocalIdentityStore: Sendable {
             try Task.checkCancellation()
             let result = try await offCooperativePool {
                 let url = self.file(target)
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                                        attributes: [.posixPermissions: 0o700])
+                try DuoStateDirectory.createCLIDirectory(directory)
                 let lock = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
                 guard lock >= 0 else { throw Failure.unavailable }
                 defer { close(lock) }

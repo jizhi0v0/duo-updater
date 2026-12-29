@@ -57,6 +57,22 @@ private final class CatalogFile: URLProtocol, @unchecked Sendable {
     ) async throws -> (withdrawal: CLICatalogUpdates, conflict: CLIHistory.Item, untrusted: CLIHistory.Item) {
         let cache = CLICatalogCache.shared
         try require(cache.directory.path.hasPrefix(root.path + "/"))
+        let fresh = CLICatalogCache(directory: root.appending(path: "new-catalog"), publicKey: cache.publicKey)
+        try await withThrowingTaskGroup(of: Bool.self) { group in
+            for _ in 0..<16 {
+                group.addTask { try fresh.withCurrent(.bundled) {} }
+            }
+            for try await accepted in group { try require(accepted) }
+        }
+        let directory = fresh.directory.path
+        let attributes = try FileManager.default.attributesOfItem(atPath: directory)
+        try require(attributes[.posixPermissions] as? Int == 0o700)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory)
+        do {
+            _ = try fresh.withCurrent(.bundled) { throw Failure.unexpected(#line) }
+            throw Failure.unexpected(#line)
+        } catch CLICatalogError.storage {}
+        print("CASE concurrent-first-history-publication")
         try require(updates.refreshIfDue(enabled: false) == nil && transfers == 2)
         let first = try cache.current()
         try require(first.revision == 5 && first.records.count == 232)

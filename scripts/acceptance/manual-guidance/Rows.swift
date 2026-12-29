@@ -1972,6 +1972,11 @@ private func checkFilterLayout() async throws {
     try await filterButton(String(localized: "Done")).press()
     try await waitFor("Filter dismissal changed the menu height") { fits(withFailure) && showsFailureStatus() }
     try await filterButton(failureTitle(model)).press()
+    try await waitFor("Missing error details or retry action") {
+        let screen = ButtonInfo.current()
+        return screen.labels.contains("Offline") && screen.buttons.contains { $0.label == String(localized: "Retry") }
+    }
+    try require(model.appFilters == [.status(.managed)] && fits(withFailure), "Opening details changed the selection or menu height")
     try await filterButton(String(localized: "Show these apps in the list")).press()
     try await waitFor("Failure status did not reveal the refreshed row") {
         model.appFilters == [.status(.failed)] && appButtons() == ["Fixture2"]

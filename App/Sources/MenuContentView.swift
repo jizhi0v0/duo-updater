@@ -421,7 +421,7 @@ struct MenuContentView: View {
         // Each filter mode owns its scroll position and lazy row layout. Reusing
         // them after a scrolled Show-all list shrinks can leave every pending
         // row outside the realized viewport, even after scrolling back to the top.
-        // scrollTarget stays above this boundary so the failure banner can still
+        // scrollTarget stays above this boundary so the failure details can still
         // open Show all and scroll to the first failed app.
         .id(showAll)
     }
@@ -657,7 +657,7 @@ struct MenuContentView: View {
     /// And whenever a GitHub budget is closed with a row it stopped, token or
     /// not: then nothing on that budget is asked until it reopens
     /// (`GitHubRateLimitGate`), and the banner says which one and when — where
-    /// the generic banner below would offer a Retry that cannot be sent. The
+    /// the failure status would offer a Retry that cannot be sent. The
     /// anonymous budget counts here too: with a token in use it is still the
     /// one a redirected request spends, and its closure stops those rows
     /// without touching the token's. When that other budget is the closed one,
@@ -683,7 +683,7 @@ struct MenuContentView: View {
             let summary = String(localized: "\(failures.count) apps could not be checked")
             HStack(spacing: 4) {
                 if model.actionCount > 0 {
-                    Text(statusBaseLine)
+                    Text(statusBaseLine).help(Text(statusLine))
                     Text("·")
                 }
                 Button { showingFailures.toggle() } label: {
@@ -700,7 +700,7 @@ struct MenuContentView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(Text(summary))
+                .help(Text(model.lastCheck.map { "\(summary) · \(Self.checkedAgo($0))" } ?? summary))
                 .popover(isPresented: $showingFailures, arrowEdge: .bottom) {
                     failureDetails
                 }
@@ -736,7 +736,8 @@ struct MenuContentView: View {
                     showingFailures = false
                     showFailedRows()
                 }
-                .buttonStyle(.link)
+                .buttonStyle(.plain)
+                .foregroundStyle(.tint)
                 Spacer()
                 if model.isRetryingFailedChecks {
                     ProgressView().controlSize(.small)

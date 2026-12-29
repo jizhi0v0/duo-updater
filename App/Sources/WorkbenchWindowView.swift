@@ -79,13 +79,14 @@ struct WorkbenchWindowView: View {
     @State private var addingRemoteHost = false
     /// Which list the sidebar shows. Not persisted: the window always opens on Apps.
     @State private var sidebarTab: SidebarTab = .apps
-    /// The tabs whose list has been on screen this visit. The Apps and Rollback
+    /// The tabs whose list has been on screen this visit. The Apps, CLI and Rollback
     /// lists are kept, hidden, once the reader moves on, rather than torn down:
     /// with 229 apps, rebuilding the Apps list held the main thread for 175–208 ms
     /// on every switch back to it (SwiftUI-template hitches, 2026-10-10), the old
     /// `List` alike. Built on the first visit, not up front, so opening the window
-    /// costs what it did. The CLI list is not kept; see `sidebar`.
+    /// costs what it did.
     @State private var builtTabs: Set<SidebarTab> = []
+    @State private var cliViewportRevision = 0
     /// Lets the selected tab's highlight slide between tabs instead of blinking.
     @Namespace private var tabHighlight
     /// The tab under the pointer while the highlight is being dragged along the
@@ -948,11 +949,13 @@ struct WorkbenchWindowView: View {
                         appsListView(lists, isShown: tab == .apps)
                             .keptLayer(isShown: tab == .apps)
                     }
-                    // Not kept: its list is drawn in this body, so a hidden copy was rebuilt
-                    // with every pass of it and made each switch between the other two
-                    // 25–30 ms slower (Time Profiler, 2026-10-10).
-                    if lists.hasCLI, tab == .cli {
-                        cliListView(lists)
+                    if lists.hasCLI, tab == .cli || builtTabs.contains(.cli) {
+                        WorkbenchCLIList(isShown: tab == .cli) {
+                            cliListView(lists, isShown: tab == .cli)
+                        }
+                        .equatable()
+                        .id(cliViewportRevision)
+                        .keptLayer(isShown: tab == .cli)
                     }
                     if tab == .remote {
                         RemoteLinuxSidebar(model: model.remoteLinux, packages: remotePackages,
@@ -975,7 +978,7 @@ struct WorkbenchWindowView: View {
                 }
             }
             .onChange(of: tab, initial: true) { _, shown in
-                if shown != .cli, shown != .remote, !builtTabs.contains(shown) { builtTabs.insert(shown) }
+                if shown != .remote, !builtTabs.contains(shown) { builtTabs.insert(shown) }
             }
         }
     }
@@ -1160,6 +1163,9 @@ struct WorkbenchWindowView: View {
             }
             selection = outgoing
         }
+        // Without a restorable row the old scroll offset could hide the
+        // fallback selection. Start at the top, as on the first visit.
+        if visibleTab == .cli, builtTabs.contains(.cli) { cliViewportRevision += 1 }
         let ids = selectableIDs(visibleTab, lists)
         if let current = selection, ids.contains(current) { return }
         selection = ids.first
@@ -1910,13 +1916,13 @@ struct WorkbenchWindowView: View {
         }
     }
 
-    private func cliListView(_ lists: SidebarLists) -> some View {
+    private func cliListView(_ lists: SidebarLists, isShown: Bool) -> some View {
         let entries = cliEntries(lists)
         let fixedHeaders = cliFixedHeaders(entries, lists: lists)
         return ScrollViewReader { proxy in
             SidebarList(selection: $selection, order: entries.compactMap(\.selectionID),
                         label: String(localized: "CLI"), focus: $listFocus, focusValue: .cli,
-                        isSearching: !searchQuery.isEmpty, fixedHeaders: fixedHeaders) {
+                        isShown: isShown, isSearching: !searchQuery.isEmpty, fixedHeaders: fixedHeaders) {
                 ForEach(entries) { entry in
                     // Give the lazy stack one layout child for each scroll target.
                     VStack(alignment: .leading, spacing: 0) {
@@ -1924,10 +1930,10 @@ struct WorkbenchWindowView: View {
                     }
                 }
             }
-            // Restore the row as the list appears. A live scrollPosition
+            // Center the selection once on return. A live scrollPosition
             // binding would keep adjusting the viewport on inventory changes.
             .onChange(of: cliRevealRequest, initial: true) { _, request in
-                guard request != cliRevealHandled, cliRevealAnchor == nil else { return }
+                guard isShown, request != cliRevealHandled, cliRevealAnchor == nil else { return }
                 proxy.scrollTo(cliRevealTarget, anchor: .center)
                 cliRevealHandled = request
             }
@@ -1938,8 +1944,8 @@ struct WorkbenchWindowView: View {
             }
             // Runs on a new request, and also when this list is created by the tab
             // switch that request caused (on another tab there was no list to scroll).
-            .task(id: uncheckedRevealRequest) {
-                guard uncheckedRevealRequest != uncheckedRevealHandled else { return }
+            .task(id: isShown ? uncheckedRevealRequest : nil) {
+                guard isShown, uncheckedRevealRequest != uncheckedRevealHandled else { return }
                 // Let a list that tab switch just created lay out its rows before
                 // scrolling it. Not measured whether the wait is strictly needed.
                 try? await Task.sleep(for: .milliseconds(150))
@@ -1967,16 +1973,16 @@ struct WorkbenchWindowView: View {
             // handled only by a task that was not cancelled, for the reason above.
             // A row a popover name asked for: to the middle, twice, for the
             // reason the level headers are scrolled twice above.
-            .task(id: appRevealRequest) {
-                guard appRevealRequest != appRevealHandled, let target = appRevealTarget else { return }
+            .task(id: isShown ? appRevealRequest : nil) {
+                guard isShown, appRevealRequest != appRevealHandled, let target = appRevealTarget else { return }
                 proxy.scrollTo(target, anchor: .center)
                 try? await Task.sleep(for: .milliseconds(16))
                 guard !Task.isCancelled else { return }
                 appRevealHandled = appRevealRequest
                 proxy.scrollTo(target, anchor: .center)
             }
-            .task(id: cliRevealRequest) {
-                guard cliRevealRequest != cliRevealHandled, let anchor = cliRevealAnchor else { return }
+            .task(id: isShown ? cliRevealRequest : nil) {
+                guard isShown, cliRevealRequest != cliRevealHandled, let anchor = cliRevealAnchor else { return }
                 proxy.scrollTo(cliRevealTarget, anchor: anchor)
                 try? await Task.sleep(for: .milliseconds(16))
                 guard !Task.isCancelled else { return }
@@ -2035,6 +2041,19 @@ extension View {
 }
 
 // MARK: - Sidebar lists
+
+/// Keep the CLI viewport alive so returning to a deep selection never starts
+/// at the top. Defer rebuilding its entries during switches between other tabs.
+private struct WorkbenchCLIList<Content: View>: View, Equatable {
+    let isShown: Bool
+    let content: () -> Content
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        !lhs.isShown && !rhs.isShown
+    }
+
+    var body: some View { content() }
+}
 
 /// The Apps tab's list, its own view compared on what it shows.
 ///

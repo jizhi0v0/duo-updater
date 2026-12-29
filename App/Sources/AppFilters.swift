@@ -318,7 +318,7 @@ struct AppFilterIcon: View {
         case .toolbox: appIcon(Self.toolbox, fallback: "shippingbox")
         case .xcodeReleases:
             // Light and dark application icons from https://developer.apple.com/xcode/
-            logo(Image("source-xcode"))
+            logo(Image("source-xcodereleases"))
         case .other: symbol("square.stack")
         }
     }

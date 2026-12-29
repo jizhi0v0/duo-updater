@@ -2264,7 +2264,7 @@ private func checkSourceIcons() throws {
     let marks: [(UpdateSourceGroup, String, Color)] = [
         (.sparkle, "source-sparkle", .primary), (.gitHub, "brew-github", .primary),
         (.homebrew, "brew-homebrew", FormulaLogo.homebrew.tint),
-        (.setapp, "source-setapp", .primary), (.xcodeReleases, "source-xcode", .primary)
+        (.setapp, "source-setapp", .primary), (.xcodeReleases, "source-xcodereleases", .primary)
     ]
     for (source, name, tint) in marks {
         try require(NSImage(named: name) != nil, "Missing filter asset \(name)")

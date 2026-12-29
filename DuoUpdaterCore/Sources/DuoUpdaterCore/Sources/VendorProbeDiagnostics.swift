@@ -242,6 +242,9 @@ public enum ProbeWarning: Sendable, Equatable {
     /// The recipe carries an install spec but the installer URL didn't resolve —
     /// one-click is dead even though detection still works.
     case installURLUnresolved
+
+    /// Detection still works, but the recipe cannot retain the signed package.
+    case packageLinkUnavailable
     /// The installer URL could not be resolved because the vendor answered with
     /// a 5xx/429 or the request failed outright — after retrying.
     ///
@@ -429,6 +432,7 @@ public enum ProbeWarning: Sendable, Equatable {
     public var kind: String {
         switch self {
         case .installURLUnresolved: return "installURLUnresolved"
+        case .packageLinkUnavailable: return "packageLinkUnavailable"
         case .installURLTransient: return "installURLTransient"
         case .installURLAuthorizationFailed: return "installURLAuthorizationFailed"
         case .installURLNotFound: return "installURLNotFound"

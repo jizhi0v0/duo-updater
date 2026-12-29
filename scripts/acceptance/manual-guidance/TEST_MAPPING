@@ -57,7 +57,14 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/SparkleInstaller.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Models/UpdateResult.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/RecipeCodableConformances.swift",
-    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift"
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/PreInstallGate.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/UpdateChecker.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/PackageInstaller.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/UURemotePackageCache.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-netease-uuremote.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/VendorProbeDiagnostics.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/VendorProbeSource.swift"
   ],
   "presubmit": [
     "dbx-rollback-protection",
@@ -157,6 +164,10 @@
     "nested-retry-workbench-en",
     "nested-retry-workbench-zh",
     "install-protection-en",
-    "install-protection-zh"
+    "install-protection-zh",
+    "uu-manual-app-cli",
+    "uu-deadline-and-ownership",
+    "uu-diagnostic-drift",
+    "uu-pkg-handoff"
   ]
 }

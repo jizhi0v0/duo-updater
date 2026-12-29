@@ -371,3 +371,46 @@ extension AppListModel {
         try require(stopped.survivors.isEmpty && !stopped.needsRestart, "Exited DBX process was retained")
     }
 }
+
+extension AppListModel {
+    @TaskLocal static var uuSource: VendorProbeSource?
+
+    func checkUUInstall() async throws {
+        let path = DuoStateDirectory.base.appendingPathComponent("UUAcceptance.app", isDirectory: true)
+        let plist = path.appendingPathComponent("Contents/Info.plist")
+        try FileManager.default.createDirectory(at: plist.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let info = ["CFBundleIdentifier": "com.netease.uuremote", "CFBundleName": "UUAcceptance",
+                    "CFBundleShortVersionString": "4.52.0", "CFBundleVersion": "644"]
+        let original = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try original.write(to: plist)
+        let toolbox = ToolboxInventory(managedPaths: [])
+        let store = TestFlightInventory(macRows: [], accessible: false)
+        guard let app = AppScanner(toolbox: toolbox, testflight: store).scan(bundlesAt: [path]).first
+        else { throw Failure("Missing UU fixture") }
+        let offered = await UpdateChecker(sources: [UUFixture.source("4.52.1")]).check(app)
+        try require(UUFixture.selected(offered), "Initial UU offer")
+        let fresh = UUFixture.source("4.52.0")
+        let checker = UpdateChecker(sources: [fresh])
+        guard let cli = await ProtectionCLI.recheckOne(offered, testflight: store, toolbox: toolbox, checker: checker)
+        else { throw Failure("CLI lost UU copy") }
+        try require(UUFixture.selected(cli) && PreInstallGate.decision(offered: offered, confirmed: cli) == .proceed,
+                    "CLI recheck lost the selected package")
+        supplyGuidanceResult(offered, digest: false)
+        while let refresh = pathFactsRefresh { await refresh.value }
+        NestedProbe.handoffs = []
+        defer { NestedProbe.handoffs = [] }
+        let claim = InstallClaim(rowRuns.claim(offered.id), result: offered)
+        await rowRuns.enter(offered.id, claim.run)
+        defer { rowRuns.leave(offered.id, claim.run) }
+        var applied = false
+        var diagnostic: String?
+        _ = await Self.$uuSource.withValue(fresh) {
+            await performInstall(offered, notify: false, deferBookkeeping: true, claim: claim, journal: nil,
+                                 applied: &applied, failureDiagnostic: &diagnostic)
+        }
+        try require(!applied && NestedProbe.handoffs.count == 1 && UUFixture.selected(NestedProbe.handoffs[0])
+                    && results.first(where: { $0.id == offered.id }).map(UUFixture.selected) == true,
+                    "App row or install handoff lost the selected package")
+        try require(try Data(contentsOf: plist) == original, "Recheck changed installed copy")
+    }
+}

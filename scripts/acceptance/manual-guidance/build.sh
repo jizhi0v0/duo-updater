@@ -25,6 +25,7 @@ ditto DuoUpdaterCore "$root/DuoUpdaterCore"
 ditto CLI "$root/CLI"
 ditto "$suite" "$root/$suite"
 python3 "$suite/isolate.py" "$work/Sources"
+cp "$suite/UUFixture.swift" "$root/DuoUpdaterCore/Sources/DuoUpdaterCore/UUFixture.swift"
 cat "$suite/ModelInputs.swift" >> "$work/Sources/AppListModel.swift"
 # Exercise internal handoff checks and seed the post-quit state without
 # terminating an input method or touching the user's real application.
@@ -85,6 +86,27 @@ fixture DBXCurrent 0.6.85 1 "$work/DBXCurrent.zip" dbx 0.6.85 com.dbx.app
 fixture QianwenOld 1.2.26 1 "$work/QianwenOld.zip" QianwenIME 1.2.26.41
 fixture QianwenIME 1.3.10 1 "$work/QianwenNew.zip" QianwenIME 1.3.10.76
 
+# Data-only packages. Nothing in these payloads can be executed.
+contents="$root/uu/Applications/UUAcceptance.app/Contents"
+mkdir -p "$contents"
+for fixture in 4.52.0 4.52.1 wrong-bundle no-build; do
+    version=4.52.1
+    if [[ "$fixture" == 4.52.0 ]]; then version=4.52.0; fi
+    cat > "$contents/Info.plist" <<PLIST
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.netease.uuremote</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>646</string>
+</dict></plist>
+PLIST
+    case "$fixture" in
+        wrong-bundle) plutil -replace CFBundleIdentifier -string com.example.other "$contents/Info.plist" ;;
+        no-build) plutil -remove CFBundleVersion "$contents/Info.plist" ;;
+    esac
+    pkgbuild --root "$root/uu" --identifier com.duoupdater.acceptance.uu --version "$version" \
+        --install-location / "$work/UU-$fixture.pkg"
+done
+
 cp App/Package.resolved "$work/AppPins.json"
 touch "$work/GalleryProduct.txt"
 cat >> "$work/project.yml" <<'YAML'
@@ -106,6 +128,14 @@ cat >> "$work/project.yml" <<'YAML'
       - path: Resources/Localizable.xcstrings
         buildPhase: resources
       - ../scripts/acceptance/manual-guidance/Qianwen.swift
+      - path: UU-no-build.pkg
+        buildPhase: resources
+      - path: UU-wrong-bundle.pkg
+        buildPhase: resources
+      - path: UU-4.52.0.pkg
+        buildPhase: resources
+      - path: UU-4.52.1.pkg
+        buildPhase: resources
       - path: QianwenOld.zip
         buildPhase: resources
       - path: QianwenNew.zip

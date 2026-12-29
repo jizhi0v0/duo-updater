@@ -2,20 +2,11 @@ import SwiftUI
 import AppKit
 import DuoUpdaterCore
 
-/// Carries the measured height of the popover's update list up to the frame, so it
-/// can hug its content instead of guessing a per-row height.
 /// The tool groups' page's own height: its header's and its rows', summed.
 struct ToolsPageHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value += nextValue()
-    }
-}
-
-private struct ListHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
     }
 }
 
@@ -33,20 +24,20 @@ struct MenuContentView: View {
     private static let placeholderHeight: CGFloat = 150
     @Environment(\.colorSchemeContrast) private var contrast
     @ScaledMetric(relativeTo: .body) private var hintSize: CGFloat = 14
-    @State private var statusHeight: CGFloat = MenuContentView.placeholderHeight
 
     @Bindable var model: AppListModel
+    @State private var showingFailures = false
     @State private var showAll = false
     @State private var appMenu: AppMenuTracking?
     /// A row the list should scroll to once it is drawn — the failed-check
-    /// banner's click (`showFailedRows`). Cleared when the scroll is done.
+    /// detail action (`showFailedRows`). Cleared when the scroll is done.
     @State private var scrollTarget: String?
     /// Popover filter text. When non-empty it overrides the pending/Show-all split
     /// and searches across visible apps, so an up-to-date app is still findable.
     private var searchText: String { model.appSearchText }
-    /// Measured height of the visible update list, so the popover hugs its content
-    /// exactly (capped at 380) instead of overshooting with a per-row estimate.
-    @State private var listContentHeight: CGFloat = 0
+    /// Fallback for opening the tools page before it has measured its own rows.
+    /// Never feed a previous result's height back into the app list.
+    @State private var appPageHeight: CGFloat = MenuContentView.placeholderHeight
     /// The tool groups' page (`ToolsPage`) stands in the app list's place.
     /// Not remembered: the popover's view tree outlives its window, so it is
     /// reset each time the popover closes (`onDisappear`).
@@ -82,7 +73,7 @@ struct MenuContentView: View {
             // blank space (owner, 2026-10-24: "the stable height looks like a
             // bug"); squeezed to a shorter one's, it showed half a row. The
             // list's height stands in until the page has measured itself.
-            let own = toolsPageContentHeight > 0 ? toolsPageContentHeight : toolsPageHeight
+            let own = toolsPageContentHeight > 0 ? toolsPageContentHeight : appPageHeight
             toolsPageOpenHeight = min(Self.maxListHeight, own)
             toolsPageHeld = ToolsPage.entries(model.cliTools).map(\.id)
         }
@@ -97,7 +88,11 @@ struct MenuContentView: View {
     /// Whether the user is actively filtering — drives the search-across-all
     /// behavior and the "no matches" empty state.
     private var isSearching: Bool {
-        !SearchMatch.trimmed(searchText).isEmpty || !model.appFilters.isEmpty
+        isSearching(with: model.appFilters)
+    }
+
+    private func isSearching(with filters: Set<AppFacet>) -> Bool {
+        !filters.isEmpty || !SearchMatch.trimmed(searchText).isEmpty
     }
 
     private var filterMatches: SearchMatch.AppMatches<UpdateResult> {
@@ -109,29 +104,34 @@ struct MenuContentView: View {
     }
 
     private var visible: SearchMatch.AppMatches<UpdateResult> {
+        return visible(with: model.appFilters)
+    }
+
+    private func visible(with filters: Set<AppFacet>) -> SearchMatch.AppMatches<UpdateResult> {
         // The apps an interrupted install left gone first: they have no scanned
         // row, and the way back is the most urgent thing the list offers.
         // While searching, look across every app (not just pending ones): typing a
         // name should find an up-to-date app too, not come back empty.
-        if isSearching {
+        if isSearching(with: filters) {
             let matches = filterMatches
-            return .init(apps: model.matchingApps(matches.apps),
-                         bundleIDOnly: model.matchingApps(matches.bundleIDOnly))
+            return .init(apps: model.matchingApps(matches.apps, using: filters),
+                         bundleIDOnly: model.matchingApps(matches.bundleIDOnly, using: filters))
         }
         let standIns = model.interruptedStandIns
         let apps = model.prefs.visibleApps(model.results)
         return .init(apps: standIns + (showAll ? apps
-            : apps.filter {
+            : apps.filter { result in
+                let id = result.id
                 // The same predicate the menu-bar badge counts, so what the list
                 // shows and what the badge says can't drift apart — everything below
                 // it is a transient state that belongs on screen but not in a count.
-                model.needsAction($0)
+                return model.needsAction(result)
                     // Hold a just-completed row for its brief "Updated ✓" beat, even
                     // though it's no longer an actionable update, before it drops out.
-                    || model.justUpdated.contains($0.id)
+                    || model.justUpdated.contains(id)
                     // Keep the menu's row in the list if its Updated beat ends
                     // while the user is still choosing a menu item.
-                    || appMenu?.rowID == $0.id
+                    || appMenu?.rowID == id
                     // Work still in flight on this row. Without these it drops out the
                     // instant `recheck` publishes the new, now up-to-date version —
                     // which lands *before* `computeRestartInfo`'s lsappinfo sweep has
@@ -139,29 +139,79 @@ struct MenuContentView: View {
                     // empties the list, so the "Everything is up to date" placeholder
                     // and its fixed-height frame flash in for the length of that sweep
                     // before the row jumps back as "Relaunching…".
-                    || model.installDisplay.rows[$0.id] != nil
-                    || model.relaunching.contains($0.id)
+                    || model.installDisplay.rows[id] != nil
+                    || model.relaunching.contains(id)
                     // Cut off by an earlier update: it offers Restore whatever
                     // its check says (`RowActionState.interruptedInstall`).
-                    || model.interruptedInstall(for: $0) != nil
+                    || model.interruptedInstall(for: result) != nil
             }))
+    }
+
+    @ViewBuilder
+    private var banners: some View {
+        if model.needsAccessibilitySetup {
+            setupBanner
+            Divider()
+        }
+        if model.gitHubTokenRejected {
+            tokenRejectedBanner
+            Divider()
+        }
+        if showRateLimitBanner {
+            rateLimitBanner
+            Divider()
+        }
+    }
+
+    // Only grouped tags replace a title below the notices. In the
+    // ordinary search layout the strip stays directly under its field.
+    private var filterHeaderHeight: CGFloat? {
+        guard model.filtersReplaceSourceHeader, showsSearchField else { return nil }
+        return PopoverSourceGroupHeader.height
     }
 
     @ViewBuilder
     private var searchControls: some View {
         if showsSearchField {
             let candidates = filterMatches.apps
-            HStack(spacing: 6) {
-                AppSearchField(
-                    text: toolsPageOpen ? $toolsSearchText : $model.appSearchText,
-                    prompt: toolsPageOpen ? String(localized: "Search tools") : String(localized: "Search apps"))
-                AppFilterButton(model: model, candidates: candidates)
+            AppFilterControls { presented in
+                HStack(spacing: 6) {
+                    AppSearchField(
+                        text: toolsPageOpen ? $toolsSearchText : $model.appSearchText,
+                        prompt: toolsPageOpen ? String(localized: "Search tools") : String(localized: "Search apps"))
+                    AppFilterButton(model: model, candidates: candidates, presented: presented)
+                        .keptLayer(isShown: !toolsPageOpen)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                let headerHeight = filterHeaderHeight
+                if headerHeight != nil { banners }
+                AppFilterStrip(model: model, candidates: candidates,
+                               offerShortcut: !showFailureStatus && !showRateLimitBanner,
+                               headerHeight: headerHeight, pickerPresented: presented.wrappedValue)
+                    .whenNeeded
                     .keptLayer(isShown: !toolsPageOpen)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            AppFilterStrip(model: model, candidates: candidates, offerShortcut: !showCheckFailureBanner && !showRateLimitBanner)
-                .keptLayer(isShown: !toolsPageOpen)
+        }
+    }
+
+    /// Each retained page observes its own rows. Toggling filters does
+    /// not change a previous page's query, but a check can change its apps.
+    private struct ResultPage: View {
+        let menu: MenuContentView
+        let filters: Set<AppFacet>
+        let target: String?
+
+        var body: some View {
+            menu.content(menu.visible(with: filters), searching: menu.isSearching(with: filters), target: target)
+        }
+    }
+
+    private var appsPage: some View {
+        AppFilterSelection(model: model) { selection in
+            AppFilterResults(filters: selection, presented: !model.openAppFilterPickers.isEmpty) { filters, active in
+                ResultPage(menu: self, filters: filters, target: active ? scrollTarget : nil)
+            }
         }
     }
 
@@ -169,26 +219,11 @@ struct MenuContentView: View {
         VStack(spacing: 0) {
             header
             Divider()
-            if model.needsAccessibilitySetup {
-                setupBanner
-                Divider()
-            }
-            if model.gitHubTokenRejected {
-                tokenRejectedBanner
-                Divider()
-            }
-            if showRateLimitBanner {
-                rateLimitBanner
-                Divider()
-            }
-            if showCheckFailureBanner {
-                checkFailureBanner
-                Divider()
-            }
-            // One field for both: it keeps its place when the page opens, so
-            // nothing below it moves (2026-10-24: hidden on the page, every row
-            // shifted by its height).
+            // Both pages share this field. Keep it above transient banners
+            // so a refresh can add or remove them immediately without moving
+            // the open picker's anchor or the choice under the pointer.
             searchControls
+            if filterHeaderHeight == nil { banners }
             // The tool groups' page stands in the list's place, at its own
             // height (`setToolsPage`).
             // Both stay in the tree and slide by offset, side by side. With an
@@ -198,8 +233,9 @@ struct MenuContentView: View {
             // 2026-10-24 — and the placeholder showed through the page.
             // One strip of the two, moved as one: offset apart, the
             // placeholder kept still while the page slid over it.
-            content(visible)
+            appsPage
                 .frame(width: MenuLayoutMetrics.width)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { appPageHeight = $0 }
                 .allowsHitTesting(!toolsPageOpen)
                 .accessibilityHidden(toolsPageOpen)
                 .frame(height: toolsPageOpen ? toolsPageOpenHeight : nil, alignment: .top)
@@ -309,7 +345,7 @@ struct MenuContentView: View {
     }
 
     @ViewBuilder
-    private func content(_ matches: SearchMatch.AppMatches<UpdateResult>) -> some View {
+    private func content(_ matches: SearchMatch.AppMatches<UpdateResult>, searching: Bool, target: String?) -> some View {
         // `isRoundInFlight`, not `isScanning`: a user-present refresh clears the
         // saved release notes BEFORE it raises `isScanning`, and that await lets
         // a cold launch paint here with no rows yet — which read "No apps yet"
@@ -317,7 +353,7 @@ struct MenuContentView: View {
         switch PopoverListContent.decide(
             hasRows: !model.results.isEmpty,
             visibleIsEmpty: matches.apps.isEmpty,
-            isSearching: isSearching,
+            isSearching: searching,
             isRoundInFlight: model.listActivity.isRoundInFlight,
             answeredThisLaunch: model.answeredThisLaunch,
             failedCheckCount: model.failedCheckCount
@@ -336,13 +372,12 @@ struct MenuContentView: View {
             // Same rule as `statusLine`: with unanswered rows this is not a
             // "clean run" screen, and the seal is the strongest success signal
             // in the whole popover.
-            placeholder(String(localized: "No updates found"), systemImage: "questionmark.circle",
-                        description: Text("Some apps could not be checked — see above."))
+            placeholder(String(localized: "No updates found"), systemImage: "questionmark.circle")
         case .upToDate:
             placeholder(String(localized: "Everything is up to date"), systemImage: "checkmark.seal.fill",
                         description: Text("Toggle “Show all” to see every app."))
         case .rows:
-            rowList(matches)
+            rowList(matches, searching: searching, target: target)
         }
     }
 
@@ -373,31 +408,52 @@ struct MenuContentView: View {
         .padding(.vertical, 8)
         .fixedSize(horizontal: false, vertical: true)
         .frame(minHeight: Self.placeholderHeight)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { statusHeight = $0 }
     }
 
-    private func rowList(_ matches: SearchMatch.AppMatches<UpdateResult>) -> some View {
+    private func rowList(_ matches: SearchMatch.AppMatches<UpdateResult>, searching: Bool, target: String?) -> some View {
         ScrollViewReader { proxy in
-            scrollingRows(matches, proxy: proxy)
+            scrollingRows(matches, searching: searching, proxy: proxy, target: target)
         }
-        // Search results normally start at the top when their order changes.
-        // Keep the anchor alive while a menu is tracking.
-        .id(appMenu?.searchResultIDs ?? (isSearching ? matches.apps.map(\.id) : nil))
+        // Keep the current target alive while its context menu is tracking.
+        .modifier(ResultScrollIdentity(
+            order: appMenu?.searchResultIDs ?? (searching ? matches.apps.map(\.id) : nil),
+            textSearch: !SearchMatch.trimmed(searchText).isEmpty))
         // Each filter mode owns its scroll position and lazy row layout. Reusing
         // them after a scrolled Show-all list shrinks can leave every pending
         // row outside the realized viewport, even after scrolling back to the top.
-        // scrollTarget stays above this boundary so the failure banner can still
+        // scrollTarget stays above this boundary so the failure details can still
         // open Show all and scroll to the first failed app.
         .id(showAll)
+    }
+
+    /// A result reordered by a refresh should start at the top. There is no
+    /// scroll position to reset in a filter page that has never moved. In
+    /// particular, a change far below the viewport can keep the realized rows.
+    private struct ResultScrollIdentity: ViewModifier {
+        let order: [String]?
+        let textSearch: Bool
+        @State private var firstScrolledOrder: [String]?
+
+        func body(content: Content) -> some View {
+            // Taking the first scroll's order must not itself reset the scroll.
+            let reset = textSearch || (firstScrolledOrder != nil && firstScrolledOrder != order)
+            content
+                .id(reset ? order : nil)
+                .onScrollGeometryChange(for: Bool.self) {
+                    $0.contentOffset.y + $0.contentInsets.top > 0.5
+                } action: { _, moved in
+                    if moved, let order, firstScrolledOrder == nil { firstScrolledOrder = order }
+                }
+        }
     }
 
     /// Scrolls to `scrollTarget` once this scroll view is drawn. On each of the
     /// two below, not around both: turning "Show all" on usually swaps the short
     /// list for the long one, and the task goes with the one that leaves, so the
     /// scroll lands in the one that is drawn.
-    private func scrollingToTarget(_ list: some View, _ proxy: ScrollViewProxy) -> some View {
-        list.task(id: scrollTarget) {
-            guard let id = scrollTarget else { return }
+    private func scrollingToTarget(_ list: some View, _ proxy: ScrollViewProxy, _ target: String?) -> some View {
+        list.task(id: target) {
+            guard let id = target else { return }
             try? await Task.sleep(for: .milliseconds(50))
             guard !Task.isCancelled else { return }
             withAnimation { proxy.scrollTo(id, anchor: .top) }
@@ -406,12 +462,15 @@ struct MenuContentView: View {
     }
 
     @ViewBuilder
-    private func scrollingRows(_ matches: SearchMatch.AppMatches<UpdateResult>, proxy: ScrollViewProxy) -> some View {
+    private func scrollingRows(_ matches: SearchMatch.AppMatches<UpdateResult>, searching: Bool,
+                               proxy: ScrollViewProxy, target: String?) -> some View {
+        // The title scrolls with the rows. Its replacement sits outside
+        // the scroll view, but still counts toward the same height limit.
+        let limit = Self.maxListHeight - (searching ? filterHeaderHeight ?? 0 : 0)
         // Keep the same stack while its menu is tracking. A batch can finish
         // enough other rows to cross the threshold and replace the anchor view.
         if appMenu?.listOverflows ?? listOverflows(matches.apps.count) {
-            // Long enough that it scrolls no matter how the rows measure, so there
-            // is nothing left for the measurement below to decide: pin the frame and
+            // Long enough that it scrolls no matter how the rows measure: pin the frame and
             // let a LazyVStack realize only the rows actually on screen.
             //
             // This is the "Show all" list, and sizing all of it through the non-lazy
@@ -420,43 +479,29 @@ struct MenuContentView: View {
             // asking every row for its size (sample, 2026-08-23) — on every toggle,
             // not just the first.
             scrollingToTarget(ScrollView {
-                LazyVStack(spacing: 0) { rows(matches) }
-            }, proxy)
-            .frame(height: Self.maxListHeight)
+                LazyVStack(spacing: 0) { rows(matches, searching: searching) }
+            }, proxy, target)
+            .frame(height: limit)
         } else {
             scrollingToTarget(ScrollView {
-                // Plain VStack (not lazy) so the background GeometryReader measures
-                // the *full* content height — a LazyVStack only reports realized rows,
-                // which would feed back a too-short frame. Only reached for lists too
-                // short to fill the cap, so sizing every row is cheap here.
-                VStack(spacing: 0) { rows(matches) }
-                    .background(GeometryReader { geo in
-                        Color.clear.preference(key: ListHeightKey.self, value: geo.size.height)
-                    })
-            }, proxy)
-            // Hug the measured content exactly, capped at 380 (then it scrolls). Using
-            // the true height — not a per-row estimate — means no dead space at the
-            // bottom for short lists. 54 is just the pre-measurement placeholder.
-            .frame(height: min(Self.maxListHeight, listContentHeight == 0 ? 54 : listContentHeight))
-            .onPreferenceChange(ListHeightKey.self) { listContentHeight = $0 }
+                // At most eight apps. Include dividers, headers and multi-line
+                // notes in the ideal height, even if it needs to scroll.
+                VStack(spacing: 0) { rows(matches, searching: searching) }
+            }, proxy, target)
+            // Resolve the cap and the scroll view's ideal height in this layout
+            // pass. A preference round trip drew new rows in the previous frame.
+            .frame(maxHeight: limit)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     /// Tallest the list gets before it scrolls.
     private static let maxListHeight: CGFloat = 380
 
-    /// The app list's height as it stands — the placeholder height, or the
-    /// rows' measured height up to the cap: the page's until it has measured
-    /// its own.
-    private var toolsPageHeight: CGFloat {
-        let count = visible.apps.count
-        if count == 0 { return statusHeight }
-        if listOverflows(count) { return Self.maxListHeight }
-        return min(Self.maxListHeight, listContentHeight == 0 ? 54 : listContentHeight)
-    }
-
     /// Filters also reach rows outside the pending list, even on small installations.
-    private var showsSearchField: Bool { !model.results.isEmpty || isSearching || toolsPageOpen }
+    private var showsSearchField: Bool {
+        !model.results.isEmpty || isSearching || toolsPageOpen || !model.openAppFilterPickers.isEmpty
+    }
 
     /// Shortest a row can possibly be: the 30pt icon plus its 7pt vertical padding.
     /// A row with an install error or a note is taller, which only makes the list
@@ -496,9 +541,9 @@ struct MenuContentView: View {
         let sourceGroup: UpdateSourceGroup
     }
 
-    private func rows(_ matches: SearchMatch.AppMatches<UpdateResult>) -> some View {
-        let grouping = isSearching ? .none : model.prefs.appGrouping
-        let watchedIDs = isSearching ? [] : model.prefs.watchedAppKeys
+    private func rows(_ matches: SearchMatch.AppMatches<UpdateResult>, searching: Bool) -> some View {
+        let grouping = searching ? .none : model.prefs.appGrouping
+        let watchedIDs = searching ? [] : model.prefs.watchedAppKeys
         let standIns = (grouping == .source || !watchedIDs.isEmpty) ? Set(model.interruptedStandIns.map(\.id)) : []
         // An up-to-date app can change rank or source section after Updated.
         // Keep the visible order and the menu's section until tracking ends.
@@ -536,22 +581,27 @@ struct MenuContentView: View {
                     if showsDivider { Divider() }
                     AppRow(result: result, model: model,
                            matchedBundleID: bundleIDOnly.contains(result.id) ? result.app.bundleID : nil,
-                           showsWatchedMark: isSearching,
-                           onMenuTrackingChange: { tracking in
-                               if tracking {
-                                   let ids = matches.apps.map(\.id)
-                                   appMenu = AppMenuTracking(
-                                       rowID: result.id,
-                                       listOverflows: listOverflows(matches.apps.count),
-                                       searchResultIDs: isSearching ? ids : nil,
-                                       rowOrder: Dictionary(zip(ids, ids.indices), uniquingKeysWith: { first, _ in first }),
-                                       sourceGroup: model.sourceGroup(for: result))
-                               } else if appMenu?.rowID == result.id {
-                                   appMenu = nil
-                               }
-                           })
+                           showsWatchedMark: searching,
+                           onMenuTrackingChange: { trackMenu($0, for: result) })
+                        .equatable()
                 }
             }
+        }
+    }
+
+    // A row can survive a change to its siblings. Take the current order
+    // when tracking starts, so a reused row never freezes an earlier search.
+    private func trackMenu(_ tracking: Bool, for result: UpdateResult) {
+        if tracking {
+            let ids = visible.apps.map(\.id)
+            appMenu = AppMenuTracking(
+                rowID: result.id,
+                listOverflows: listOverflows(ids.count),
+                searchResultIDs: isSearching ? ids : nil,
+                rowOrder: Dictionary(zip(ids, ids.indices), uniquingKeysWith: { first, _ in first }),
+                sourceGroup: model.sourceGroup(for: result))
+        } else if appMenu?.rowID == result.id {
+            appMenu = nil
         }
     }
 
@@ -607,119 +657,102 @@ struct MenuContentView: View {
     /// And whenever a GitHub budget is closed with a row it stopped, token or
     /// not: then nothing on that budget is asked until it reopens
     /// (`GitHubRateLimitGate`), and the banner says which one and when — where
-    /// the generic banner below would offer a Retry that cannot be sent. The
+    /// the failure status would offer a Retry that cannot be sent. The
     /// anonymous budget counts here too: with a token in use it is still the
     /// one a redirected request spends, and its closure stops those rows
     /// without touching the token's. When that other budget is the closed one,
-    /// the generic banner is shown as well — its Retry can work.
+    /// the failure status is shown as well — its Retry can work.
     private var showRateLimitBanner: Bool {
         if rateLimitSpent != .none, rateLimitedCount >= 1 { return true }
         return !model.gitHubTokenRejected && !model.hasGitHubToken && rateLimitedCount >= 2
     }
 
-    /// Show the "couldn't be checked" banner whenever any row errored — except when
-    /// the rate-limit banner above is already accounting for every one of them. That
-    /// banner is the more specific answer (add a token), so stacking a generic
-    /// "retry" underneath it in this compact popover would only cost room.
-    ///
-    /// Suppressed for the whole round, via `isRefreshing` rather than
-    /// `isScanning`/`isChecking`: rows carry the previous cycle's `.error` until the
-    /// new answer replaces them, and those two flags leave a gap between them (the
-    /// TestFlight read, up to 2s) where both are false and the stale errors are still
-    /// on screen — the banner flashed in and out on every refresh, which is exactly
-    /// what this was meant to prevent.
-    private var showCheckFailureBanner: Bool {
-        guard model.failedCheckCount > 0, !model.isRefreshing else { return false }
-        // Never stack with the rate-limit banner while that one names the budget
-        // the rows themselves spend. It is the more specific answer to the same
-        // rows (add a token) and wears the same orange triangle and tint; two of
-        // them would state one problem twice, with two different numbers, and the
-        // generic subtitle would just echo the rate-limit message
-        // (`failedCheckSummary` reports the modal error, which is that one whenever
-        // rate-limits dominate). Deliberately not the `==` it used to be: a cluster of
-        // rate-limits plus one unrelated DNS failure is the common case, not the
-        // exception, and it is the one where they doubled up.
-        //
-        // The exception is the other budget: anonymous spent while a token is in
-        // use. A Retry then works — it sends the token — and the rate-limit banner
-        // has no button of its own, so hiding this one would tell the reader to
-        // wait with quota in hand (the state a token was just added to).
+    // Keep stale errors hidden throughout refresh. A limit on the active
+    // credential already explains why retrying cannot help. A limit on
+    // anonymous requests alone still allows a retry with a valid token.
+    private var showFailureStatus: Bool {
+        guard !model.isRefreshing, model.failedCheckCount > 0 else { return false }
         if showRateLimitBanner, model.gitHubPausedUntil != nil { return false }
         return true
     }
 
-    /// The one thing a failed check has to do: not look like a successful one.
-    ///
-    /// `.error` rows are hidden unless "Show all" is on and the header counts only
-    /// actionable updates, so a round where every source failed used to render as
-    /// "127 apps · up to date" — see `AppListModel.failedCheckResults`. This says how
-    /// many rows we have no answer for, names the error most of them share, and
-    /// re-checks just those rows rather than everything.
-    ///
-    /// It also names them (#1622: a count alone left the reader to find the app
-    /// by scrolling). Clicking the text opens the failed-check filter.
-    private var checkFailureBanner: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Button(action: showFailedRows) {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("\(model.failedCheckCount) apps could not be checked")
-                            .font(.caption).fontWeight(.medium)
-                            .lineLimit(2)
-                            .truncationMode(.tail)
-                        // The chevron the popover's other clickable banners
-                        // carry, here rather than at the edge, where Retry is.
-                        HStack(spacing: 3) {
-                            Text(verbatim: failedAppNames)
-                                .lineLimit(1).truncationMode(.tail)
-                            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                        }
-                        .font(.caption2)
-                        Text(model.failedCheckSummary ?? String(localized: "Every update source failed"))
-                            .font(.caption2).foregroundStyle(.secondary)
-                            .lineLimit(1).truncationMode(.middle)
-                    }
+    @ViewBuilder
+    private var checkStatus: some View {
+        if showFailureStatus {
+            let failures = model.failedCheckResults
+            let summary = String(localized: "\(failures.count) apps could not be checked")
+            let hint = failures.count == 1 ? "\(summary) · \(failures[0].app.name)" : summary
+            HStack(spacing: 4) {
+                if model.actionCount > 0 {
+                    Text(statusBaseLine).help(Text(statusLine))
+                    Text("·")
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Show these apps in the list")
-            .layoutPriority(1)
-            Spacer()
-            if model.isRetryingFailedChecks {
-                ProgressView().controlSize(.small)
-            } else {
-                Button {
-                    Task { await model.retryFailedChecks() }
-                } label: {
+                Button { showingFailures.toggle() } label: {
                     HStack(spacing: 3) {
-                        Text("Retry")
-                        Text("\(model.failedCheckCount)").monospacedDigit()
+                        Image(systemName: "exclamationmark.triangle.fill")
+                        Text(failures.count.formatted()).monospacedDigit()
+                    }
+                    .foregroundStyle(.orange)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .fixedSize(horizontal: true, vertical: false)
+                .accessibilityLabel(Text(summary))
+                .help(Text(model.lastCheck.map { "\(hint) · \(Self.checkedAgo($0))" } ?? hint))
+                .popover(isPresented: $showingFailures, arrowEdge: .bottom) {
+                    failureDetails
+                }
+                .onDisappear { showingFailures = false }
+            }
+        } else {
+            Text(statusLine).help(Text(statusLine))
+        }
+    }
+
+    private var failureDetails: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(model.failedCheckResults) { result in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: result.app.name).fontWeight(.medium)
+                            if case .error(let message) = result.status {
+                                Text(verbatim: message).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .fixedSize(horizontal: true, vertical: false)
-                .help("Check these apps again — the settled rows are left alone")
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 210)
+            .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            HStack {
+                Button("Show these apps in the list") {
+                    showingFailures = false
+                    showFailedRows()
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tint)
+                Spacer()
+                if model.isRetryingFailedChecks {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("Retry") { Task { await model.retryFailedChecks() } }
+                        .help("Check these apps again — the settled rows are left alone")
+                }
+            }
+            .controlSize(.small)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color.orange.opacity(0.08))
+        .font(.body)
+        .foregroundStyle(.primary)
+        .lineLimit(nil)
+        .padding(12)
+        .frame(width: 296)
     }
 
-    /// "Zed, VLC, and 3 more", in list order (`CheckFailureRules.bannerNames`).
-    private var failedAppNames: String {
-        let (named, more) = CheckFailureRules.bannerNames(model.failedCheckResults.map(\.app.name))
-        let items = more > 0 ? named + [String(localized: "\(more) more")] : named
-        return ListFormatter.localizedString(byJoining: items)
-    }
-
-    /// The banner's click: everything that would keep the failed rows off the
-    /// list goes (the tool groups' page, a search, other filters), then the
-    /// list scrolls to the first of them (`rowList`).
     private func showFailedRows() {
         if toolsPageOpen { setToolsPage(false) }
         model.appSearchText = ""
@@ -921,18 +954,14 @@ struct MenuContentView: View {
                 // updates with the button's own width sitting unused beside them.
                 // A `fixedSize` button plus `maxWidth: .infinity` here serves the
                 // button its ideal first and hands the line exactly the rest,
-                // where `lineLimit` truncates instead of overflowing. Verified in
-                // all eleven shipped languages: nothing truncates at realistic
-                // counts, and the four-digit case ends in an ellipsis inside the
-                // popover instead of over its edge. The tooltip carries the whole
-                // line either way.
-                Text(statusLine)
+                // where only the update text can truncate. Keep the failure
+                // icon and count together even in a narrow translated header.
+                checkStatus
                     .font(.system(size: 11.5, weight: .regular))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(Text(statusLine))
                 // One view for the slot, so the guard sees Update All and Cancel
                 // All take turns: the second click of a double-click on Update
                 // All was Cancel All on the batch it had just started.
@@ -1028,7 +1057,7 @@ struct MenuContentView: View {
         let failed = model.failedCheckCount
         // "up to date" is a claim about every app, and it is only true when every
         // app actually answered. With rows still in `.error` the honest line names
-        // them instead — the banner above carries the reason and the retry.
+        // them instead when the rate-limit banner explains the pause.
         if updates > 0 {
             return String(localized: "\(updates) updates available")
         }
@@ -1072,10 +1101,13 @@ struct MenuContentView: View {
 
     private var footer: some View {
         HStack {
-            Toggle("Show all", isOn: isSearching ? .constant(true) : $showAll)
-                .disabled(isSearching)
-                .toggleStyle(PopoverCheckboxStyle())
-                .font(.caption)
+            AppFilterSelection(model: model) { filters in
+                let searching = isSearching(with: filters)
+                Toggle("Show all", isOn: searching ? .constant(true) : $showAll)
+                    .disabled(searching)
+                    .toggleStyle(PopoverCheckboxStyle())
+                    .font(.caption)
+            }
             // Same choice as the workbench's toolbar, persisted there and here.
             AppSortMenu(prefs: model.prefs, compact: true)
             Spacer()
@@ -1960,13 +1992,21 @@ struct IgnoreAndHideButton: View {
     }
 }
 
-private struct AppRow: View {
+private struct AppRow: View, @MainActor Equatable {
     let result: UpdateResult
     @Bindable var model: AppListModel
     let matchedBundleID: String?
     /// Search results mark starred apps inline while section headers are hidden.
     var showsWatchedMark: Bool = false
     let onMenuTrackingChange: (Bool) -> Void
+
+    // The callback reads the menu's live order. Each row observes changes
+    // to its own progress, notes and actions directly on the model.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.model === rhs.model && lhs.result == rhs.result
+            && lhs.matchedBundleID == rhs.matchedBundleID && lhs.showsWatchedMark == rhs.showsWatchedMark
+    }
+
     @State private var menuAnchor = PopoverAppMenu.Anchor()
     @Environment(\.openWindow) private var openWindow
 
@@ -2173,6 +2213,72 @@ private struct AppRow: View {
         return showsStageLabel(stage) ? 64 : 24
     }
 
+    /// A refresh invalidates the routes of all available updates, including
+    /// rows on a retained page. Read the new state here so unchanged actions
+    /// can keep their controls without rebuilding the icon and both text lines.
+    private struct LiveAction: View {
+        let row: AppRow
+
+        var body: some View {
+            ActionControl(row: row, state: row.model.rowState(for: row.result)).equatable()
+        }
+    }
+
+    private struct ActionControl: View, @MainActor Equatable {
+        let row: AppRow
+        let state: RowActionState
+
+        var body: some View { row.actionControl(state) }
+    }
+
+    private func actionControl(_ state: RowActionState) -> some View {
+        PopoverRowAction(
+            state: state,
+            result: result,
+            actions: RowActions.live(
+                install: { Task { await model.install(result) } },
+                nestedRetry: model.nestedInstallRetryAction(for: result),
+                installBackingUpOnce: { Task { await model.install(result, backUpOnce: true) } },
+                openStagedPackage: { Task { await model.openStagedPackage(result) } },
+                retry: { Task { await model.retry(result) } },
+                restart: { Task { await model.restart(result) } },
+                relaunchStaged: { Task { await model.relaunchStagedUpdate(result) } },
+                confirmQuit: { model.confirmQuit(result.id, proceed: true) },
+                openSelfUpdater: { model.openSelfUpdater(result) },
+                openToolbox: { model.openToolbox() },
+                openTestFlight: { model.openTestFlight(for: result) },
+                openHomebrewSuite: { cask in
+                    model.requestedWorkbenchHomebrewCask = cask
+                    openWindow(id: WorkbenchWindowView.windowID)
+                    model.surfaceWindow(sceneID: WorkbenchWindowView.windowID)
+                },
+                grantFullDiskAccess: { model.presentFullDiskAccessPermissionFlow() },
+                openTestFlightSetting: {
+                    model.requestedSettingsSection = .general
+                    model.requestedSettingsAnchor = .testFlightDetection
+                    openWindow(id: SettingsView.windowID)
+                    model.surfaceWindow(sceneID: SettingsView.windowID)
+                },
+                openBackupSetting: {
+                    model.requestedSettingsAnchor = .keepBackups
+                    openWindow(id: SettingsView.windowID)
+                    model.surfaceWindow(sceneID: SettingsView.windowID)
+                },
+                signInToAppleDeveloper: { model.signInToAppleDeveloper() },
+                cancelInstall: { model.cancelInstall(result) },
+                restoreInterrupted: { Task { await model.restoreInterrupted(result) } },
+                retryPausedUntil: model.gitHubPausedUntil),
+            runningVersion: model.restartFromVersion(result.id),
+            helperEnabled: model.helperEnabled,
+            keepBackups: model.prefs.keepBackups,
+            downloadReadout: { downloadReadout },
+            showsStageLabel: showsStageLabel,
+            testFlightUnboundedReason: model.testFlightUnboundedReason,
+            installCancel: model.installDisplay.rows[result.id]?.cancel,
+            installCancelPending: model.installDisplay.rows[result.id]?.cancelPending == true)
+            .frame(minWidth: trailingSlot, alignment: .trailing)
+    }
+
     var body: some View {
         // Bound here, not read from `secondaryNote` at each of its two use sites —
         // see that property. Only reached when there is no install error, which
@@ -2204,51 +2310,7 @@ private struct AppRow: View {
                 // the ring saves, and the name would wrap anyway. 24pt still keeps
                 // the name off the control, and trailing alignment means the ring
                 // ends on the same edge every other control does.
-                PopoverRowAction(
-                    state: model.rowState(for: result),
-                    result: result,
-                    actions: RowActions.live(
-                        install: { Task { await model.install(result) } },
-                        nestedRetry: model.nestedInstallRetryAction(for: result),
-                        installBackingUpOnce: { Task { await model.install(result, backUpOnce: true) } },
-                        openStagedPackage: { Task { await model.openStagedPackage(result) } },
-                        retry: { Task { await model.retry(result) } },
-                        restart: { Task { await model.restart(result) } },
-                        relaunchStaged: { Task { await model.relaunchStagedUpdate(result) } },
-                        confirmQuit: { model.confirmQuit(result.id, proceed: true) },
-                        openSelfUpdater: { model.openSelfUpdater(result) },
-                        openToolbox: { model.openToolbox() },
-                        openTestFlight: { model.openTestFlight(for: result) },
-                        openHomebrewSuite: { cask in
-                            model.requestedWorkbenchHomebrewCask = cask
-                            openWindow(id: WorkbenchWindowView.windowID)
-                            model.surfaceWindow(sceneID: WorkbenchWindowView.windowID)
-                        },
-                        grantFullDiskAccess: { model.presentFullDiskAccessPermissionFlow() },
-                        openTestFlightSetting: {
-                            model.requestedSettingsSection = .general
-                            model.requestedSettingsAnchor = .testFlightDetection
-                            openWindow(id: SettingsView.windowID)
-                            model.surfaceWindow(sceneID: SettingsView.windowID)
-                        },
-                        openBackupSetting: {
-                            model.requestedSettingsAnchor = .keepBackups
-                            openWindow(id: SettingsView.windowID)
-                            model.surfaceWindow(sceneID: SettingsView.windowID)
-                        },
-                        signInToAppleDeveloper: { model.signInToAppleDeveloper() },
-                        cancelInstall: { model.cancelInstall(result) },
-                        restoreInterrupted: { Task { await model.restoreInterrupted(result) } },
-                        retryPausedUntil: model.gitHubPausedUntil),
-                    runningVersion: model.restartFromVersion(result.id),
-                    helperEnabled: model.helperEnabled,
-                    keepBackups: model.prefs.keepBackups,
-                    downloadReadout: { downloadReadout },
-                    showsStageLabel: showsStageLabel,
-                    testFlightUnboundedReason: model.testFlightUnboundedReason,
-                    installCancel: model.installDisplay.rows[result.id]?.cancel,
-                    installCancelPending: model.installDisplay.rows[result.id]?.cancelPending == true)
-                    .frame(minWidth: trailingSlot, alignment: .trailing)
+                LiveAction(row: self)
             }
             if let installError {
                 VStack(alignment: .leading, spacing: 3) {

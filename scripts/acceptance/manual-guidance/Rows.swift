@@ -1947,7 +1947,7 @@ private func checkFilterLayout() async throws {
     try require(abs(withFailure - short) < 0.5, "The failure status moved the app list")
     func showsFailureStatus() -> Bool {
         ButtonInfo.current().buttons.contains {
-            $0.label == failureTitle(model) && $0.help.contains("Fixture2")
+            $0.label == failureTitle(model) && $0.help.contains(failureTitle(model)) && $0.help.contains("Fixture2")
         }
     }
     try await waitFor("Missing failure status during selection") { fits(withFailure) && showsFailureStatus() }
@@ -2028,6 +2028,9 @@ private func checkFilteredScroll(_ model: AppListModel, rows: [UpdateResult], pa
         scrolls(panel).first { $0.frame.height > 300 && ($0.documentView?.frame.height ?? 0) > 500 }
     }
     try await waitFor("Missing the long list of failed checks") { longList() != nil }
+    let summary = failureTitle(model)
+    let status = try await filterButton(summary)
+    try require(status.label == summary && status.help.contains(summary), "Missing multiple-failure count or hint")
     guard let list = longList() else { throw Failure("Missing failed checks") }
     list.contentView.scroll(to: NSPoint(x: 0, y: 240))
     list.reflectScrolledClipView(list.contentView)

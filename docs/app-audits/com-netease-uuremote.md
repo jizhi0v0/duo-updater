@@ -30,12 +30,32 @@ path that does not exist — an SPA catch-all serving the homepage, not a
 changelog. The download page is a distinct page but contains no
 更新日志/更新说明/新增/修复 markers at all. (Checked 2026-08-22.)
 
+## 公开下载链接（#2703）
+
+2026-12-29，使用探针的 User-Agent 连续请求官网入口，8 次分别拿到
+4.52.1、4.53.0、4.53.1 三种版本。首次拿到 4.53.1 后，即使后续请求
+返回 4.53.0，首次链接仍能下载签名匹配的 4.53.1（646）PKG。
+
+探针从重定向的 n 参数读取版本。签名链接的 CDN、路径、文件名及有效期
+通过检查后，Duo 将原始 URL、过期参数名 `key2` 和解码出的截止时间
+一起保留在内存中。该参数是 8 位十六进制 Unix 秒，检测间隔不影响有效期。
+参数缺失、重复、格式变化或已经过期时，仍可按原规则检测版本和使用官网入口。
+nightly 以 `packageLinkUnavailable` 提示复用失效，不附带签名查询串。
+
+App 和 CLI 手动安装
+仍复查本机和官网。直装副本未变、复查也获得有效链接且官网版本回退时，
+可继续使用先前的报价。自动更新只认复查结果。官网接口不提供构建号，
+所以对绑定的公开包核对签名、目标位置、Bundle ID、短版本及构建号是否存在。
+排队期间链接过期则走官网入口。如果公开签名链接提前返回 HTTP 403、404 或 410
+且没有有效的 Retry-After，Duo 允许再从官网入口下载一次。两种情况下都必须
+匹配所选版本，包校验失败或官网入口再次失败时停止。
+
 ## 本机手动更新缓存
 
 - 直装稳定版，Apple Silicon，Bundle ID `com.netease.uuremote`。实测路径为 `/Applications/UURemote.app`。同一应用的 Homebrew 管理副本仍优先走 Homebrew 的现有来源顺序。
 - 4.47.0（631）清空缓存后重开只写入 4.47.0/build 0。点击客户端「检查更新」后，MMKV 的 `downloaded_package_manualUpdate` 写入同一份 4.48.0（632）版本、说明和 CDN PKG 地址。重启保留手动记录。缓存是追加写入，文件修改时间可能不变。
 - Duo 继续用官网重定向检测版本。安装时读取手动记录和配套 CRC。缓存记录与远端同版、构建号比已装更新且链接仍有效时，优先使用缓存中的 CDN 地址。两次实测链接的 `key2` 都是检查时间加 12 小时的十六进制 Unix 秒。更新记录由 UU 客户端刷新。
-- Duo 复用 PKG 的签名、目标位置和 helper 检查，并在交接前从首选包的目标应用 `Info.plist` 核对 Bundle ID、短版本和构建号。缓存缺失、不同版、失效，或首选 PKG 下载和初检失败时，Duo 走原来的官网安装地址。
+- Duo 复用 PKG 的签名、目标位置和 helper 检查，并在交接前从首选包的目标应用 `Info.plist` 核对 Bundle ID、短版本和构建号。缓存缺失、不同版、失效，或首选 PKG 下载和初检失败时，Duo 使用所选版本的公开下载链接，无有效链接时走官网入口。
 - 若首选包已交给 macOS Installer，Duo 记住已验证包的 SHA-256。再次打开已下载的包时会复查指纹和常规 PKG 校验。
 - 缓存地址下载的 4.48.0 PKG 实测匹配回包 MD5，Developer ID Installer 团队为 `PU9BNSBJW7`，Apple 公证可信，目标为 `/Applications/UURemote.app`，`RestartAction` 为 `None`。
 

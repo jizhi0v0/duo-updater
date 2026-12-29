@@ -999,7 +999,7 @@ public enum Install {
         // `freshening: true`, matching `recheckMany`: a recheck is the user (or
         // `--yes`) insisting on a live answer, and must not be satisfied out of a
         // source's own memo — see `UpdateChecker.check`'s doc comment.
-        let checked = await checker.check([app], freshening: true)
+        let checked = await checker.checkingInstall(of: result).check([app], freshening: true)
         return checked.first ?? UpdateResult(app: app, remote: nil, status: .unknown)
     }
 

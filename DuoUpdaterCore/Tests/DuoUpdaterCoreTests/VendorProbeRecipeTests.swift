@@ -330,10 +330,8 @@ private func signalRecipe(_ bundleID: String) -> VendorProbeRecipe {
     }
 }
 
-@Test func whatsAppAndUURemoteInstallFromTheirLatestRedirect() {
-    // The install must re-resolve the redirect at download time rather than pin the
-    // version that was current when the recipe was written — these endpoints always
-    // point at the newest package.
+@Test func whatsAppAndUURemoteKeepTheirPublicRedirectEntry() {
+    // The public plan stays stable even when UU has an ephemeral package for this offer.
     for id in ["net.whatsapp.WhatsApp", "com.netease.uuremote"] {
         let recipe = try! #require(VendorProbeRegistry.recipes.first { $0.bundleID == id })
         let spec = try! #require(recipe.install)

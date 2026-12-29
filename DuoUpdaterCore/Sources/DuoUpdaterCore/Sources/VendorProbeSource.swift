@@ -796,7 +796,9 @@ public struct VendorProbeSource: UpdateSource {
         // pre-#76 whole-body semantics for exactly the recipes this fix changed
         // (`Triage.swift` validates a proposed pattern with
         // `VendorProbeRecipe.extractVersion(from: finding.bodySample, ...)`).
-        let sample = ProbeOutcome.sample(scope.isEmpty ? body.text : scope)
+        // UU's redirect includes a signed query. Never publish it in a nightly finding.
+        let sample = recipe.bundleID == com_netease_uuremote.bundleID
+            ? nil : ProbeOutcome.sample(scope.isEmpty ? body.text : scope)
 
         // Default to the first match (the app's own field, which structured
         // bodies list first); only ascending-order feeds opt into highest-wins.
@@ -1128,6 +1130,13 @@ public struct VendorProbeSource: UpdateSource {
         // just falls back to detection-only; it never blocks the version.
         if allowInstall, !artifactUnreachable, let spec = recipe.install,
            spec.installerApp == nil || !scoped.fellBack {
+            // The version GET already supplied the signed redirect. Nightly's
+            // separate installer HEAD can fail independently of its format.
+            var packageLink: VendorPackageLink?
+            if recipe.bundleID == com_netease_uuremote.bundleID, spec.kind == .pkg {
+                packageLink = com_netease_uuremote.packageLink(body.resolvedDownload, version: version)
+                if packageLink == nil { warnings.append(.packageLinkUnavailable) }
+            }
             var resolved: (url: URL, checksum: String?)?
             var transient: TransientInstallURL?
             if let publishedPlan {
@@ -1173,6 +1182,9 @@ public struct VendorProbeSource: UpdateSource {
                     publishedAt: publishedFields.publishedAt, vendorDay: publishedFields.vendorDay,
                     deltas: deltas, myGoSignature: myGoSignature,
                     bundle: bundleVersion, lineage: lineage)
+                if let app, let packageLink {
+                    remote.packageOffer = .init(link: packageLink, origin: .init(app))
+                }
                 // Flag a missing digest even when the recipe can still install.
                 if spec.checksumPattern != nil, plan.checksum == nil {
                     warnings.append(.checksumPatternNoMatch)
@@ -1379,7 +1391,10 @@ public struct VendorProbeSource: UpdateSource {
                     return .failure(.redirectMissingLocation)
                 }
                 guard let finalURL = URL(string: location, relativeTo: endpoint)?.absoluteURL
-                else { return .failure(.malformedResolvedURL(location)) }
+                else {
+                    let detail = recipe.bundleID == com_netease_uuremote.bundleID ? "redacted redirect" : location
+                    return .failure(.malformedResolvedURL(detail))
+                }
                 return .success(FetchedBody(
                     text: finalURL.absoluteString, resolvedDownload: finalURL,
                     status: http.statusCode))

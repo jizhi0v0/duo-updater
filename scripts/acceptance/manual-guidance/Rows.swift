@@ -843,6 +843,12 @@ func checkRows(_ language: Language, store: Bool) {
                 await check("changelog-cli-deadline") {
                     try require(await ChangelogService.checkDeadline(), "Changelog deadline or retry failed")
                 }
+                await check("uu-manual-app-cli") {
+                    try await AppListModel(prefs: model.prefs).checkUUInstall()
+                }
+                await check("uu-deadline-and-ownership") { try await UUFixture.checkSelection() }
+                await check("uu-diagnostic-drift") { try await UUFixture.checkDiagnostic() }
+                await check("uu-pkg-handoff") { try await UUFixture.checkPackages() }
                 await check("source-section-refresh") { try await model.checkSourceSections() }
                 @MainActor func restore(_ scenario: InputMethodHandoff.RestoreCase) async throws {
                     let previous = model.prefs.autoRestartAfterUpdate

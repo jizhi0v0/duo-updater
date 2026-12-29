@@ -176,7 +176,7 @@ public actor PackageInstaller {
         let bundleID: String
         let version: VersionSide
 
-        init(bundleID: String, marketing: String, build: String) {
+        init(bundleID: String, marketing: String, build: String?) {
             self.bundleID = bundleID
             self.version = VersionSide(marketing: marketing, build: build)
         }
@@ -186,9 +186,10 @@ public actor PackageInstaller {
                 .propertyList(from: plist, format: nil) as? [String: Any],
                   fields["CFBundleIdentifier"] as? String == bundleID
             else { return false }
-            return VersionSide(
-                marketing: VersionSide.plistVersionField(fields["CFBundleShortVersionString"]),
-                build: VersionSide.plistVersionField(fields["CFBundleVersion"])) == version
+            guard VersionSide.plistVersionField(fields["CFBundleShortVersionString"]) == version.marketing,
+                  let build = VersionSide.plistVersionField(fields["CFBundleVersion"]) else { return false }
+            // A public redirect names only the marketing version. MMKV also binds the exact build.
+            return version.build.map { $0 == build } ?? true
         }
     }
 
@@ -224,6 +225,8 @@ public actor PackageInstaller {
     /// Download `url` and open the resulting installer (or the disk image that
     /// contains it). An executor is awaited to completion. Without one, returns
     /// once macOS Installer launches and leaves completion under user control.
+    /// - Parameter signedURL: release-specific link. A refused or missing link
+    ///   can fall back once to the public URL under the same payload gate.
     /// - Parameter preferredPackage: an alternate URL and its required payload.
     ///   If it can't be downloaded or approved, try the original URL before any hand-off.
     /// - Parameter beforeOpen: runs after a preliminary package gate and immediately
@@ -233,6 +236,8 @@ public actor PackageInstaller {
     @discardableResult
     public func downloadAndOpen(
         url: URL?,
+        signedURL: URL? = nil,
+        requiredPayload: PayloadIdentity? = nil,
         preferredPackage: (url: URL, identity: PayloadIdentity)? = nil,
         installedApp: URL,
         headers: [String: String] = [:],
@@ -249,7 +254,9 @@ public actor PackageInstaller {
         // ones old enough that no Installer window could still be using them.
         Self.sweepStaleWorkDirectories()
 
-        var preferred = preferredPackage.flatMap { $0.url == url ? nil : $0 }
+        var signed = signedURL.flatMap { $0 != url && requiredPayload != nil ? $0 : nil }
+        let primary = preferredPackage?.url == (signed ?? url) ? preferredPackage?.identity : requiredPayload
+        var preferred = preferredPackage.flatMap { $0.url == (signed ?? url) ? nil : $0 }
         var bytesDownloaded: Int64 = 0
         while true {
             // Every attempt gets its own directory. A failed preferred download
@@ -271,17 +278,23 @@ public actor PackageInstaller {
             let fingerprint: Data
             do {
                 (package, fingerprint) = try await prepare(
-                    preferred?.url ?? url, installedApp: installedApp, workDir: workDir,
-                    downloader: downloader, headers: headers, expectedPayload: preferred?.identity,
+                    preferred?.url ?? signed ?? url, installedApp: installedApp, workDir: workDir,
+                    downloader: downloader, headers: headers, expectedPayload: preferred?.identity ?? primary,
                     verifyDownload: verifyDownload, onStage: onStage)
-            } catch where preferred != nil {
+            } catch {
                 try Task.checkCancellation()
                 if error is CancellationError || error is AutomaticInstall.Deferred { throw error }
+                if preferred != nil {
+                    preferred = nil
+                } else if signed != nil, case Downloader.DownloadError.httpStatus(let code) = error,
+                          [403, 404, 410].contains(code) {
+                    // Never retry a failed verification, an explicit Retry-After or a handoff.
+                    signed = nil
+                } else {
+                    throw error
+                }
                 bytesDownloaded += downloader.bytesDownloaded
-                preferred = nil
-                // Don't log transient URLs or error strings that may contain an
-                // expiring download credential from the cache.
-                Log.install.notice("Cached package unavailable or refused; downloading the vendor package")
+                Log.install.notice("Package link unavailable; trying the next download source")
                 AutomaticUpdateFailurePolicy.attempt?.beginAllowedFallbackAcquisition()
                 onStage(.downloading(fraction: 0))
                 continue
@@ -291,14 +304,14 @@ public actor PackageInstaller {
             // Installer session may already be retired or the helper may have run.
             let applied = try await handOver(
                 package, installedApp: installedApp, pinnedFingerprint: fingerprint,
-                expectedPayload: preferred?.identity,
+                expectedPayload: preferred?.identity ?? primary,
                 beforeOpen: beforeOpen, executor: executor, onStage: onStage)
             keepWorkDirectory = !applied
             onStage(.done)
             return OpenedPackage(
                 bytesDownloaded: bytesDownloaded + downloader.bytesDownloaded,
                 packageURL: package, finalHost: downloader.finalHost, applied: applied,
-                stagedFingerprint: preferred != nil && !applied ? fingerprint : nil)
+                stagedFingerprint: (preferred != nil || primary != nil) && !applied ? fingerprint : nil)
         }
     }
 

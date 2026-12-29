@@ -1096,7 +1096,7 @@ final class Preferences {
     // MARK: - Ignore
 
     func isIgnored(_ app: InstalledApp) -> Bool {
-        VisibilityRules.isIgnored(app, ignoredKeys: ignoredKeys)
+        !ignoredKeys.isEmpty && VisibilityRules.isIgnored(app, ignoredKeys: ignoredKeys)
     }
 
     /// Whether a refresh should spend a request on this app. See

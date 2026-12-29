@@ -124,6 +124,8 @@ cat >> "$work/project.yml" <<'YAML'
       - ../scripts/acceptance/manual-guidance/NestedRetry.swift
       - ../scripts/acceptance/manual-guidance/InputMethod.swift
       - ../scripts/acceptance/manual-guidance/WeType.swift
+      - path: Resources/Assets.xcassets
+        buildPhase: resources
       - path: Resources/Localizable.xcstrings
         buildPhase: resources
       - ../scripts/acceptance/manual-guidance/Qianwen.swift

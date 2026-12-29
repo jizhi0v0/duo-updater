@@ -94,8 +94,7 @@ final class AppFilterTagRow: NSView {
     }
 
     // The icon has 6pt on either side of its 14pt drawing in both states.
-    // Animate the two edges independently so even a reversal in mid-flight
-    // leaves the icon on the exact pixel the pointer entered.
+    // Interpolate adjacent edges together to preserve the gap during motion.
     private struct Slot: Equatable {
         var left: CGFloat
         var icon: CGFloat
@@ -122,53 +121,36 @@ final class AppFilterTagRow: NSView {
     }
 
     private func expanded(_ index: Int) -> [Slot] {
-        let center = buttons[index].iconCenter
-        let needed = buttons[index].extra
-        let left = center - 13, right = bounds.width - center - 13
-        let before = left - CGFloat(index * 30)
-        let after = right - CGFloat((buttons.count - index - 1) * 30)
-        // Toward the trailing edge, open to the left. The close mark
-        // can stay on the right if that preserves another complete name.
-        let split = after >= 13 || (left < needed && right >= 13)
-        let minimumLeft = needed - (split ? 13 : 0)
-        let reverse = left >= minimumLeft && (right < needed || (before >= minimumLeft && after < needed))
-        // A temporary opening must not reveal an unrelated folded tag.
-        var room = min(bounds.width - compactWidth, before - (reverse ? minimumLeft : 0))
-        var prefix: CGFloat = 0
-        var widths = buttons.indices.map { i -> CGFloat in
-            guard i < index else { return 26 }
-            room -= buttons[i].extra
-            let width = 26 + (room >= 0 ? buttons[i].extra : 0)
-            prefix += width + 4
-            return width
+        let button = buttons[index]
+        let extra = button.extra + 26 <= bounds.width ? button.extra : 0
+        let width = 26 + extra
+        // Keep the original hit point inside the button, not necessarily
+        // over the icon. Leave room for a little pointer movement at the edge.
+        let point = pointer?.x ?? button.iconCenter
+        let inset = min(13, point, bounds.width - point)
+        let earliest = max(0, point + inset - width)
+        let latest = min(bounds.width - width, point - inset)
+
+        // Retain complete preceding names while they fit. Slide the whole
+        // row only as far as needed to keep the pointer on the same tag.
+        var prefix = CGFloat(index * 30)
+        var room = bounds.width - compactWidth - extra
+        var widths = Array(repeating: CGFloat(26), count: buttons.count)
+        for i in 0..<index {
+            let name = buttons[i].extra
+            guard extra > 0, name <= room, prefix + name <= latest else { break }
+            widths[i] += name
+            prefix += name
+            room -= name
         }
-        // Keep the entered icon fixed, but reserve only the title and
-        // close mark inside its button. A folding neighbor can leave
-        // more space than either needs.
-        let available = left - prefix
-        let leading: CGFloat
-        let trailing: CGFloat
-        if reverse || available >= needed {
-            leading = available >= needed || !split ? needed : needed - 13
-            trailing = needed - leading
-        } else if right >= needed || (right >= needed - 13 && left >= 13) {
-            leading = available >= 13 || right < needed ? 13 : 0
-            trailing = needed - leading
-        } else {
-            // Neither side fits the title. Keep the icon and its tooltip
-            // at the entered point, even if its neighbors are still folding.
-            leading = 0
-            trailing = 0
-        }
-        let anchored = left - leading
-        let spare = overflow > 0 ? max(0, after - trailing) : 0
-        widths[index] += leading + trailing
-        var x = min(0, anchored - prefix)
+        widths[index] = width
+        let start = min(latest, max(earliest, prefix))
+        let opensLeft = button.iconCenter > start + width / 2
+        var x = start - prefix
         return widths.enumerated().map { i, width in
-            if i == index { x = anchored }
-            if i == index + 1 { x += spare }
             defer { x += width + 4 }
-            return Slot(left: x, icon: i == index ? center : x + 13, right: x + width)
+            let icon = i == index && opensLeft ? x + width - 13 : x + 13
+            return Slot(left: x, icon: icon, right: x + width)
         }
     }
 
@@ -178,7 +160,7 @@ final class AppFilterTagRow: NSView {
         active = index
         from = current
         goal = resting()
-        if let i = index, goal[i].right == goal[i].left + 26 || goal[i].icon != from[i].icon {
+        if let i = index, goal[i] != from[i] || goal[i].right == goal[i].left + 26 {
             goal = expanded(i)
         }
         link?.invalidate()
@@ -274,8 +256,7 @@ final class AppFilterTagRow: NSView {
             return
         }
         guard index != active else { return }
-        // A tag can still be moving during the return animation. Anchor
-        // it now, before a dwell delay can carry it past the pointer.
+        // Retarget a moving button before a dwell delay can carry it past the pointer.
         if active != nil || link != nil || reduceMotion {
             focus(index)
         } else {

@@ -2765,9 +2765,6 @@ private func checkFilterScroll() async throws {
             // A delayed hit on its old index would leave the pointer behind.
             try move(last.frame.midX)
             try await waitFor("Last tag did not reopen") { previous.frame.width == 26 && last.frame.width > 60 }
-            guard let precedingMark = previous.subviews.first(where: { $0.frame.width == 14 }) else {
-                throw Failure("Missing the previous tag's icon")
-            }
             let start = previous.frame.midX
             FilterTagProbe.move(in: window, to: nil)
             try await waitFor("Tags did not start returning") { previous.frame.midX != start }
@@ -2776,7 +2773,7 @@ private func checkFilterScroll() async throws {
             try move(point.x)
             try await waitFor("Re-entered tag moved past the pointer") {
                 previous.frame.width > 48 && last.frame.width == 26 &&
-                    precedingMark.convert(precedingMark.bounds, to: row).midX == center && previous.frame.contains(point)
+                    previous.frame.contains(point) && last.frame.minX - previous.frame.maxX == 4
             }
         }
         FilterTagProbe.move(in: window, to: nil)
@@ -2833,7 +2830,7 @@ private func checkFilterScroll() async throws {
         }
     }
     // Crossing from a short, right-opening tag to a longer one must
-    // preserve the entered mark without lifting the row off its left edge.
+    // keep the entered point clickable without lifting the row off its left edge.
     let ordered = AppFacet.groups.joined().filter(selected.contains)
     preview.setContentSize(CGSize(width: 315, height: 22))
     strip.setItems(ordered)
@@ -2848,10 +2845,10 @@ private func checkFilterScroll() async throws {
     try require(overflow[1].frame.width > 48 && overflow[2].frame.width == 26, "No short title to cross")
     let entered = overflow[2].frame.midX
     try enter(overflow[2])
-    guard let mark = overflow[2].subviews.first(where: { $0.frame.width == 14 }) else { throw Failure("Missing status icon") }
+    let enteredPoint = CGPoint(x: entered, y: 11)
     try require(overflow[0].frame.minX <= 0 && overflow[0].frame.width == 26 && overflow[1].frame.width == 26 &&
-                overflow[2].frame.width > 48 && mark.convert(mark.bounds, to: strip).midX == entered,
-                "Changing names moved the entered icon or left a gap before the first tag")
+                overflow[2].frame.width > 48 && overflow[2].frame.contains(enteredPoint),
+                "Changing names lost the pointer or left a gap before the first tag")
 
     guard let tail = overflow.last else { throw Failure("Missing the final preview tag") }
     let open = overflow[2].frame
@@ -2860,7 +2857,7 @@ private func checkFilterScroll() async throws {
                 "Cannot reach the last icon after crossing from a short name to a long name")
     try wheel(1000, on: tail)
     try require(overflow[0].frame.minX == 0 && overflow[2].frame == open &&
-                mark.convert(mark.bounds, to: strip).midX == entered, "Cannot scroll back to the entered icon")
+                overflow[2].frame.contains(enteredPoint), "Cannot scroll back to the entered point")
 
     // A fresh selection has no pointer sample. Wheel input can still
     // arrive first, including with Reduce Motion enabled.
@@ -2872,16 +2869,13 @@ private func checkFilterScroll() async throws {
     try require(tail.frame.width == 26, "Entry during an ongoing scroll expanded a passing tag")
 
     // Compare with the same fully visible label, before and after
-    // the preceding two labels fold away on hover.
+    // preceding labels make room on hover.
     let statuses: [AppFacet] = [.status(.failed), .status(.current), .status(.managed)]
     preview.setContentSize(CGSize(width: 480, height: 22))
     strip.setItems(statuses)
     strip.layoutSubtreeIfNeeded()
     let tags = strip.subviews.compactMap { $0 as? NSButton }.sorted { $0.frame.minX < $1.frame.minX }
-    guard tags.map(\.title) == statuses.map(\.title),
-          let symbol = tags[2].subviews.first(where: { $0.frame.width == 14 }) else {
-        throw Failure("Missing status tag preview")
-    }
+    try require(tags.map(\.title) == statuses.map(\.title), "Missing status tag preview")
     let natural = tags[2].frame.width
     try require(natural > 48, "Expected the full managed title")
     preview.setContentSize(CGSize(width: tags[1].frame.maxX + 30, height: 22))
@@ -2890,12 +2884,42 @@ private func checkFilterScroll() async throws {
     let anchor = tags[2].frame.midX
     try enter(tags[2])
     strip.setItems(statuses)
-    try require(tags[2].frame.width == natural && symbol.convert(symbol.bounds, to: strip).midX == anchor,
-                "Managed tag absorbed a folded neighbor or moved its icon")
+    try require(tags[2].frame.width == natural && tags[2].frame.contains(CGPoint(x: anchor, y: 11)) &&
+                tags[2].frame.minX - tags[1].frame.maxX == 4,
+                "Managed tag absorbed a folded neighbor or lost the pointer")
     removed = nil
     let click = strip.convert(CGPoint(x: anchor, y: 11), to: strip.superview)
     (strip.hitTest(click) as? NSButton)?.performClick(nil)
     try require(removed == statuses[2], "The anchored icon removed another filter")
+
+    // A short label following a long one used to absorb the released
+    // width, then leave a hole between buttons when it opened to the left.
+    let four: [AppFacet] = [.status(.failed), .status(.available), .status(.skipped), .source(.homebrew)]
+    preview.setContentSize(CGSize(width: 520, height: 22))
+    strip.setItems(four)
+    strip.layoutSubtreeIfNeeded()
+    let chips = strip.subviews.compactMap { $0 as? NSButton }.sorted { $0.frame.minX < $1.frame.minX }
+    try require(chips.map(\.title) == four.map(\.title), "Missing four-filter preview")
+    let skipped = chips[2]
+    let fullWidth = skipped.frame.width
+    preview.setContentSize(CGSize(width: chips[1].frame.maxX + 60, height: 22))
+    strip.layoutSubtreeIfNeeded()
+    try require(skipped.frame.width == 26 && fullWidth > 48, "Skipped did not fold")
+    let target = strip.convert(CGPoint(x: skipped.frame.midX, y: 11), to: strip.superview)
+    strip.reduceMotion = false
+    try enter(skipped)
+    for _ in 0..<32 {
+        try await Task.sleep(for: .milliseconds(10))
+        strip.setItems(four)
+        try require(zip(chips, chips.dropFirst()).allSatisfy { $1.frame.minX - $0.frame.maxX == 4 },
+                    "Filter spacing changed during expansion")
+        try require(strip.hitTest(target) === skipped, "Expansion moved Skipped past the pointer")
+    }
+    try require(skipped.frame.width == fullWidth, "Skipped did not return to its natural width")
+    removed = nil
+    (strip.hitTest(target) as? NSButton)?.performClick(nil)
+    try require(removed == four[2], "Click removed the wrong filter after expansion")
+    strip.reduceMotion = true
 
     // At this width Sparkle can open, but the following GitHub Releases
     // title cannot fit on either side of its moving icon. Re-enter that

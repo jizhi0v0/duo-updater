@@ -4,6 +4,8 @@
     "App/Sources/WorkbenchWindowView.swift"
   ],
   "presubmit": [
+    "cli-return-viewport",
+    "cli-missing-selection",
     "batch-help-en",
     "batch-help-de",
     "batch-help-es",

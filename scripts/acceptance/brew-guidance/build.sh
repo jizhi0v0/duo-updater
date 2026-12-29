@@ -18,6 +18,7 @@ ditto App/Sources "$stage/Sources"
 ditto App/Shared "$stage/Shared"
 python3 "$testdir/isolate.py" "$stage/Sources"
 cat "$testdir/Acceptance.swift" >> "$stage/Sources/AppListModel.swift"
+cat "$testdir/WorkbenchTabs.swift" >> "$stage/Sources/WorkbenchWindowView.swift"
 
 cat > "$stage/project.yml" <<'YAML'
 name: Acceptance

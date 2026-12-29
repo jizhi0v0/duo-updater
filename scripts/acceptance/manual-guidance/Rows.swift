@@ -1946,12 +1946,12 @@ private func checkFilterLayout() async throws {
     let withFailure = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
     try require(abs(withFailure - short) < 0.5, "The failure status moved the app list")
     func showsFailureStatus() -> Bool {
-        ButtonInfo.current().buttons.contains { $0.help == failureTitle(model) }
+        ButtonInfo.current().buttons.contains {
+            $0.label == failureTitle(model) && $0.help.contains("Fixture2")
+        }
     }
     try await waitFor("Missing failure status during selection") { fits(withFailure) && showsFailureStatus() }
     try require(try position(target) == original, "The failure status moved the picker")
-    // The status button also starts with the failing app’s name.
-    // Only the row actions carry the exact app name.
     let appNames = Set(rows.map(\.app.name))
     func appButtons() -> [String] {
         ButtonInfo.current().buttons.map(\.label).filter(appNames.contains)

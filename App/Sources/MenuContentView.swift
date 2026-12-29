@@ -681,6 +681,7 @@ struct MenuContentView: View {
         if showFailureStatus {
             let failures = model.failedCheckResults
             let summary = String(localized: "\(failures.count) apps could not be checked")
+            let hint = failures.count == 1 ? "\(summary) · \(failures[0].app.name)" : summary
             HStack(spacing: 4) {
                 if model.actionCount > 0 {
                     Text(statusBaseLine).help(Text(statusLine))
@@ -689,18 +690,15 @@ struct MenuContentView: View {
                 Button { showingFailures.toggle() } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                        if failures.count == 1, let first = failures.first {
-                            Text(verbatim: first.app.name)
-                            Text("Check failed").layoutPriority(1)
-                        } else {
-                            Text(summary)
-                        }
+                        Text(failures.count.formatted()).monospacedDigit()
                     }
                     .foregroundStyle(.orange)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(Text(model.lastCheck.map { "\(summary) · \(Self.checkedAgo($0))" } ?? summary))
+                .fixedSize(horizontal: true, vertical: false)
+                .accessibilityLabel(Text(summary))
+                .help(Text(model.lastCheck.map { "\(hint) · \(Self.checkedAgo($0))" } ?? hint))
                 .popover(isPresented: $showingFailures, arrowEdge: .bottom) {
                     failureDetails
                 }
@@ -956,11 +954,8 @@ struct MenuContentView: View {
                 // updates with the button's own width sitting unused beside them.
                 // A `fixedSize` button plus `maxWidth: .infinity` here serves the
                 // button its ideal first and hands the line exactly the rest,
-                // where `lineLimit` truncates instead of overflowing. Verified in
-                // all eleven shipped languages: nothing truncates at realistic
-                // counts, and the four-digit case ends in an ellipsis inside the
-                // popover instead of over its edge. The tooltip carries the whole
-                // line either way.
+                // where only the update text can truncate. Keep the failure
+                // icon and count together even in a narrow translated header.
                 checkStatus
                     .font(.system(size: 11.5, weight: .regular))
                     .foregroundStyle(.secondary)

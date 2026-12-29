@@ -15,6 +15,7 @@ Stable 和 Latest 共用 bundle ID 和纯数字版本。用户在 Claude 的 Set
   检测到 Desktop 自己的本地管理偏好时使用 Stable。用户修改偏好后，下次扫描或 Claude 启停时重新读取。
 - **Latest 版本源** 使用 Squirrel API 的 Latest 渠道 UUID、Claude 写入的 `ant-did` 和本机 macOS 版本。
   只接受 `releases-latest` 下与 `currentRelease` 一致的 ZIP。设备 ID 缺失时该 recipe 跳过。
+- **Squirrel 多版本响应** 两条渠道都按 `currentRelease` 选取唯一对应的发布项，核对其 `updateTo.version` 和 ZIP 的渠道目录、版本目录。只读取该项的发布时间和 SHA-256。Stable 灰度响应无法匹配时，仍可使用独立的公开 GA 结果。
 - **Homebrew** 的 `claude` cask 跟随公开版本。选择 Latest 后，自更新 cask 副本优先走 Latest
   版本源，同时保留 cask 来源。用户选择 `Homebrew Only` 时仍按 cask 检查。
 - **一键更新与变更日志** 两条渠道都有 VendorInstaller ZIP 路径和签名校验，Squirrel 响应提供的

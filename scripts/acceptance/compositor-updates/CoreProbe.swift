@@ -13,6 +13,78 @@ public enum CompositorCoreProbe {
         }
     }
 
+    private final class ClaudeServer: URLProtocol, @unchecked Sendable {
+        static let body = Mutex(Data())
+
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+        override func startLoading() {
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Self.body.withLock { $0 })
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    public static func checkClaudeRollout() async throws {
+        // The harness isolates Application Support. Only the in-memory protocol sees this fixture identity.
+        let identity = URL.applicationSupportDirectory.appending(path: "Claude/ant-did")
+        try FileManager.default.createDirectory(at: identity.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(UUID().uuidString.lowercased().utf8).base64EncodedData().write(to: identity, options: .withoutOverwriting)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ClaudeServer.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let source = VendorProbeSource(session: session)
+        for channel in [ReleaseChannel.stable, .latest] {
+            guard let recipe = VendorProbeRegistry.recipes.first(where: {
+                $0.bundleID == ClaudeDesktopChannel.bundleID && $0.channel == channel && $0.variant != "ga"
+            }) else { throw ProbeFailure(description: "Missing Claude Squirrel recipe") }
+            let directory = channel == .stable ? "releases" : "releases-latest"
+            let other = channel == .stable ? "releases-latest" : "releases"
+            let root = "https://downloads.claude.ai/\(directory)/darwin/universal/"
+            let url = root + "20.0.2/Claude-bbb.zip"
+            let digest = String(repeating: "b", count: 64)
+            let old = #"""
+            {"version":"20.0.1","updateTo":{"version":"20.0.1","url":"\#(root)20.0.1/Claude-aaa.zip",
+            "sha256":"\#(String(repeating: "a", count: 64))","pub_date":"2026-12-01T00:00:00"}}
+            """#
+            let current = #"""
+            {"version":"20.0.2","updateTo":{"version":"20.0.2","url":"\#(url)",
+            "sha256":"\#(digest)","pub_date":"2026-12-02T00:00:00"}}
+            """#
+            func probe(_ releases: String) async -> ProbeOutcome {
+                let body = #"{"currentRelease":"20.0.2","releases":[\#(releases)]}"#
+                ClaudeServer.body.withLock { $0 = Data(body.utf8) }
+                return await source.probeOutcome(recipe)
+            }
+            let valid = await probe(old + "," + current)
+            guard let offer = valid.remote, offer.shortVersion == "20.0.2", offer.vendorInstallerKind == .zip,
+                  offer.downloadURL?.absoluteString == url, offer.expectedSHA256 == digest,
+                  offer.publishedAt == Date(timeIntervalSince1970: 1_796_169_600)
+            else { throw ProbeFailure(description: "Claude mixed releases on \(channel)") }
+
+            let bare = #"{"version":"20.0.2","updateTo":{"version":"20.0.2","url":"\#(url)"}}"#
+            let legacy = await probe(old + "," + bare)
+            try expect(legacy.remote?.downloadURL?.absoluteString == url && legacy.remote?.expectedSHA256 == nil
+                       && legacy.remote?.publishedAt == nil, "Claude borrowed metadata on \(channel)")
+            for broken in [
+                old, current + "," + current,
+                current.replacingOccurrences(of: "/20.0.2/", with: "/20.0.1/"),
+                current.replacingOccurrences(of: "/\(directory)/", with: "/\(other)/"),
+                current.replacingOccurrences(of: #""updateTo":{"version":"20.0.2""#, with: #""updateTo":{"version":"20.0.1""#),
+            ] {
+                let failed = await probe(broken)
+                try expect(failed.remote == nil && failed.failure?.kind == "versionPatternNoMatch",
+                           "Claude accepted a mismatched or ambiguous release on \(channel)")
+            }
+        }
+        print("CASE claude-rollout-binding")
+        print("CASE claude-rollout-rejections")
+    }
+
     public static func checkCape(_ session: URLSession) async throws {
         let app = URL.applicationSupportDirectory.appending(path: "Cape.app")
         let binary = app.appending(path: "Contents/MacOS/cape")

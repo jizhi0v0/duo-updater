@@ -1,3 +1,4 @@
+import Synchronization
 import Foundation
 import DuoUpdaterCore
 
@@ -279,6 +280,51 @@ private final class MacImageFallback: URLProtocol, @unchecked Sendable {
     }
 }
 
+// Omaha assigns a new group to each unrecognized request. Delay delivery
+// so two independent clients have a chance to race on the same state file.
+private final class GeminiResponse: URLProtocol, @unchecked Sendable {
+    private static let requests = Mutex<[String]>([])
+    static func sent() -> [String] { requests.withLock { $0 } }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        var data = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                data.append(buffer, count: count)
+            }
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let envelope = json["request"] as? [String: Any],
+              let app = (envelope["app"] as? [[String: Any]])?.first,
+              let cohort = app["cohort"] as? String else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let assigned = Self.requests.withLock { sent in
+            sent.append(cohort)
+            return cohort == "1:rollout:" || sent.count == 1 ? "1:rollout:" : "1:prod:"
+        }
+        let version = assigned == "1:rollout:" ? "1.135.1.1291" : "1.131.4.1198"
+        let body = #"""
+        {"response":{"app":[{"cohort":"\#(assigned)","updatecheck":{"urls":{"url":[{"codebase":"https://dl.google.com/release2/gemini/"}]},"manifest":{"version":"\#(version)","packages":{"package":[{"name":"Gemini-\#(version).dmg","hash_sha256":"\#(String(repeating: "a", count: 64))"}]}}}}]}}
+        """#
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(150)) { [self] in
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+}
+
 public enum RecipeProbe {
     private enum Failure: Error { case mismatch(String) }
     private static func check(_ ok: Bool, _ name: String) throws {
@@ -365,6 +411,31 @@ public enum RecipeProbe {
         print("CASE winc-signed-monitors")
     }
 
+    private static func gemini() async throws {
+        guard let recipe = VendorProbeRegistry.recipes.first(where: { $0.bundleID == "com.google.GeminiMacOS" })
+        else { throw Failure.mismatch("Gemini recipe") }
+        let file = URL.applicationSupportDirectory.appending(path: "cohorts.json")
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [GeminiResponse.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        func source() -> VendorProbeSource {
+            VendorProbeSource(session: session, echoedFields: EchoedFieldStore(fileURL: file))
+        }
+        let app = source(), cli = source()
+        await app.echoedFields?.record("1:stale:", for: recipe.recipeID)
+        async let first = app.probeDiagnostic(recipe)
+        async let second = cli.probeDiagnostic(recipe)
+        let pair = await [first, second]
+        let recheck = await source().probeDiagnostic(recipe)
+        for outcome in pair + [recheck] {
+            try check(outcome.remote?.shortVersion == "1.135.1.1291" &&
+                      outcome.remote?.downloadURL?.lastPathComponent == "Gemini-1.135.1.1291.dmg", "Gemini offer")
+        }
+        try check(GeminiResponse.sent() == ["1:stale:", "1:rollout:", "1:rollout:"], "Gemini reassignment")
+        print("CASE gemini-overlapping-checks")
+    }
+
     public static func run() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RecipeResponse.self]
@@ -382,6 +453,8 @@ public enum RecipeProbe {
             try check(VendorProbeRecipe.extractVersion(from: target, pattern: i4.versionPattern) == expected, host)
         }
         print("CASE i4tools-detection-only")
+        try await gemini()
+        try await CompositorCoreProbe.checkClaudeRollout()
         try await CompositorCoreProbe.checkBaiduArchive()
         try await CompositorCoreProbe.checkWeChat(session)
         try await CompositorCoreProbe.checkCape(session)

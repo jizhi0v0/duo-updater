@@ -115,6 +115,13 @@ compiler configuration. Do not share DerivedData or reuse a prior receipt.
 On Apple Silicon with Xcode, run `(cd scripts && DUO_TEST_XCODE_CACHE=1 python3 -m unittest test_acceptance_runner.BuildStorage)`
 to check compiler replay across two fresh exports and an uncached control.
 
+With the normal Release signing team configured and pinned XcodeGen cached,
+run `(cd scripts && DUO_TEST_SIGNED_CACHE=1 python3 -m unittest test_acceptance_runner.BuildStorage.test_signed_workbench_replay_across_exports)`.
+It exports the current commit three times, builds the registered Homebrew
+probe, verifies the signatures and checks the Workbench Swift compilation
+for a cold miss, a warm hit and no replay in the uncached control.
+The private test cache is discarded. This is separate from the paired run.
+
 Exercise production code with isolated data. After each successful assertion
 print one line such as `CASE pause-hides-tool`. Fail with a nonzero exit on
 errors, unexpected targets, failed assertions or incomplete cleanup. Never

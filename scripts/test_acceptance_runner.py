@@ -140,6 +140,55 @@ acceptance_xcodebuild "$stage" "$stage/dd" -scheme CacheProbe -configuration Rel
                 binary = stage / "dd/Build/Products/Release/CacheProbe"
                 self.assertEqual(subprocess.check_output([binary], text=True), "probe\n")
 
+    @unittest.skipUnless(os.environ.get("DUO_TEST_SIGNED_CACHE") == "1", "requires Release signing")
+    def test_signed_workbench_replay_across_exports(self):
+        repo = Path(__file__).resolve().parents[1]
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+        with tempfile.TemporaryDirectory(dir=local.build_root()) as folder:
+            root = Path(folder).resolve()
+            # Preserve the registered build and signing commands. Request the
+            # compiler remarks and expose them even though probes use -quiet.
+            wrapper = root / "xcodebuild"
+            wrapper.write_text("""#!/bin/bash
+set -eu
+args=()
+for arg in "$@"; do
+    [[ "$arg" == -quiet ]] || args+=("$arg")
+done
+exec /usr/bin/xcodebuild "${args[@]}" COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES
+""")
+            wrapper.chmod(0o700)
+            snapshot = root / "source.tar"
+            subprocess.run(["git", "archive", "-o", snapshot, revision], cwd=repo, check=True)
+            target = "(in target 'Acceptance' from project 'Acceptance')"
+            for mode in ("cold", "warm", "off"):
+                with self.subTest(mode=mode), tempfile.TemporaryDirectory(dir=root) as export:
+                    source = Path(export)
+                    out = source / "products"
+                    out.mkdir()
+                    subprocess.run(["tar", "-xf", snapshot, "-C", source], check=True)
+                    env = dict(os.environ, DUO_ACCEPTANCE_BUILD_ROOT=str(root),
+                               PATH=str(root) + os.pathsep + os.environ["PATH"],
+                               DUO_ACCEPTANCE_XCODE_CACHE="0" if mode == "off" else "1")
+                    env.pop("XCODE_XCCONFIG_FILE", None)
+                    log = subprocess.check_output(
+                        ["/bin/bash", "scripts/acceptance/brew-guidance/build.sh", out],
+                        cwd=source, env=env, text=True)
+                    subprocess.run(["codesign", "--verify", "--deep", "--strict", out / "Acceptance.app"],
+                                   check=True)
+                    # A hit in a package or a precompiled module is insufficient.
+                    lines = log.splitlines()
+                    builds = [i for i, line in enumerate(lines) if line.startswith("SwiftCompile ")
+                              and "WorkbenchWindowView.swift" in line and line.endswith(target)]
+                    self.assertEqual(len(builds), 1)
+                    section = lines[builds[0] + 1:]
+                    end = next((i for i, line in enumerate(section) if line.startswith("SwiftCompile ")),
+                               len(section))
+                    remarks = [line for line in section[:end]
+                               if line.startswith("note: Replay cache ") and line.endswith(target)]
+                    expected = {"cold": ["miss"], "warm": ["hit"], "off": []}
+                    self.assertEqual(remarks, [f"note: Replay cache {state} {target}" for state in expected[mode]])
+
 
 class Commands(unittest.TestCase):
     def setUp(self):

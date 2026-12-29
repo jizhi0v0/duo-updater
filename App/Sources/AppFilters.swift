@@ -157,6 +157,8 @@ private struct AppFilterOptions: View {
 
     let model: AppListModel
     let candidates: [UpdateResult]
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appFilterMenu) private var menu
 
@@ -233,6 +235,9 @@ private struct AppFilterOptions: View {
             .background(Color.primary.opacity(0.025))
         }
         .frame(width: Self.width)
+        // Keep blue version links behind the popover from looking like selected filters.
+        .background(Color(nsColor: .windowBackgroundColor)
+            .opacity(reduceTransparency || contrast == .increased ? 1 : 0.72))
         .onAppear {
             choicesAtOpen = available
             model.openAppFilterPickers.insert(pickerID)

@@ -111,7 +111,8 @@ public struct LocalIdentityStore: Sendable {
     @discardableResult
     func commit(_ context: CLIHistoryContext, batch: CLIObservationBatch, now: Date = .now,
                 catalogView: CLICatalogView? = nil) async throws -> [String: UUID] {
-        try await access(context.ticket.target, requiring: context.ticket.folders, catalogView: catalogView) { doc in
+        try await access(context.ticket.target, requiring: context.ticket.folders,
+                         catalogView: batch.linuxCatalog?.view ?? catalogView) { doc in
             guard doc.pending == context.ticket.scanID, doc.current?.id == context.generation,
                   doc.current?.salt == context.request.scopeSalt else { throw Failure.stale }
             doc.pending = nil
@@ -128,7 +129,8 @@ public struct LocalIdentityStore: Sendable {
                 return [:]
             }
             doc.lastScan = batch.complete ? .complete : .partial
-            let revoked: Set<String>? = context.ticket.target == .local ? [] : try? self.catalog.revocations()
+            let revoked: Set<String>? = context.ticket.target == .local ? []
+                : batch.linuxCatalog?.view.revoked ?? (try? self.catalog.revocations())
             return doc.current?.apply(batch, request: context.request, at: now, revoked: revoked) ?? [:]
         }
     }
@@ -201,11 +203,28 @@ public struct LocalIdentityStore: Sendable {
         try await access(target) { doc in doc = Document() }
     }
 
+    /// Use the catalog that was sent with the selection, including when
+    /// a later result would pause an association the user already saved.
+    func associate(_ context: CLIHistoryContext, choice: LinuxObservationRequest, product: CLIProduct,
+                   snapshot: LinuxPackageSnapshot, catalog: BundledFingerprintIndex.Catalog) async throws {
+        guard let challenge = choice.bindings?.selection, let report = snapshot.observations,
+              let root = report.coverage.rootToken,
+              let row = report.rows.first(where: { $0.entryToken == challenge.token }),
+              let object = row.objectToken else { throw CLIAssociationError.unavailable }
+        guard row.observation == .changed, let proof = row.contentToken, let kind = row.linkKind else {
+            try await rejectSelection(context, root: root, object: object, catalogView: catalog.view,
+                                      reason: row.observation == .matched ? .alreadyIdentified : .unavailable)
+        }
+        let selection = CLIObservationBatch.Entity(entries: [challenge.token: kind], identity: nil, proof: proof)
+        try await associate(context, root: root, object: object, evidence: selection,
+                            intent: .init(product: product, salt: challenge.salt, proof: proof), catalogView: catalog.view)
+    }
+
     /// Both successful and refused selections must still describe the same
     /// authorized generation. Neither is an inventory scan.
-    private func finishSelection(_ context: CLIHistoryContext, root: String,
+    private func finishSelection(_ context: CLIHistoryContext, root: String, catalogView: CLICatalogView?,
                                  update: @escaping @Sendable (inout CLIHistoryGeneration) throws -> Void) async throws {
-        try await access(context.ticket.target, requiring: context.ticket.folders) { doc in
+        try await access(context.ticket.target, requiring: context.ticket.folders, catalogView: catalogView) { doc in
             guard doc.pending == context.ticket.scanID, var generation = doc.current,
                   generation.id == context.generation, generation.salt == context.request.scopeSalt,
                   generation.root == nil || generation.root == root else { throw CLIAssociationError.changed }
@@ -218,16 +237,17 @@ public struct LocalIdentityStore: Sendable {
     /// Only a stable observation of this object can invalidate its previous
     /// choice. A connection error or a missing name alone cannot do that.
     func rejectSelection(_ context: CLIHistoryContext, root: String, object: String,
-                         reason: CLIAssociationError) async throws -> Never {
-        try await finishSelection(context, root: root) { generation in
+                         catalogView: CLICatalogView? = nil, reason: CLIAssociationError) async throws -> Never {
+        try await finishSelection(context, root: root, catalogView: catalogView) { generation in
             generation.active[object]?.intent?.pause()
         }
         throw reason
     }
 
     func associate(_ context: CLIHistoryContext, root: String, object: String,
-                   evidence: CLIObservationBatch.Entity, intent: CLIAssociation, now: Date = .now) async throws {
-        try await finishSelection(context, root: root) { generation in
+                   evidence: CLIObservationBatch.Entity, intent: CLIAssociation, now: Date = .now,
+                   catalogView: CLICatalogView? = nil) async throws {
+        try await finishSelection(context, root: root, catalogView: catalogView) { generation in
             guard evidence.identity == nil else { throw CLIAssociationError.alreadyIdentified }
             guard !evidence.unavailable, !evidence.entries.isEmpty, !intent.paused, evidence.proof == intent.proof
             else { throw CLIAssociationError.unavailable }

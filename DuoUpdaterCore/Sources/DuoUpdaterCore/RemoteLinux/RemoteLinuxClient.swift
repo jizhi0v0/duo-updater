@@ -267,7 +267,7 @@ public struct RemoteLinuxClient: Sendable {
             guard sourceID == nil || sourceID == source.id else { throw RemoteLinuxError.unavailableSource }
             return try await read(operation, executable: executable, identity: identity, source: source,
                                   managed: expected != nil, catalogDirectories: manifest.map { [$0.directory] } ?? catalogDirectories,
-                                  captureWireOutput: captureWireOutput, on: session)
+                                  captureWireOutput: captureWireOutput, on: session).snapshot
         }
     }
 
@@ -276,7 +276,7 @@ public struct RemoteLinuxClient: Sendable {
         source target: LinuxPackageSource = .legacy, managed: Bool = false, catalogDirectories: [URL] = [],
         manualOnly: Bool = false, captureWireOutput: Bool = false, reportChannelRefusal: Bool = false,
         observationRequest: LinuxObservationRequest? = nil, on session: SSHSession
-    ) async throws -> LinuxPackageSnapshot {
+    ) async throws -> (snapshot: LinuxPackageSnapshot, catalog: BundledFingerprintIndex.Catalog?) {
         let directed = identity.capabilities?.directed == true
         let original = try target.schema(for: operation, directed: directed)
         var observations = target.isFingerprintSource && identity.capabilities?.supportsObservations == true
@@ -311,8 +311,9 @@ public struct RemoteLinuxClient: Sendable {
                                                output: .capture, stdoutLimit: LinuxObservations.maximumBytes)
             if reportChannelRefusal, SSHSession.ChannelRefused.matches(result) { throw SSHSession.ChannelRefused() }
             try session.requireSuccess(result, stage: operation.rawValue)
-            return try LinuxObservations.snapshot(result.standardOutput, request: observations, index: index,
-                                                  cli: identity.cli, peer: session.peer, capture: captureWireOutput)
+            let snapshot = try LinuxObservations.snapshot(result.standardOutput, request: observations, index: index,
+                                                          cli: identity.cli, peer: session.peer, capture: captureWireOutput)
+            return (snapshot, index.catalog)
         }
         let result = try await session.run(
             command, stage: operation.rawValue, input: index?.input, output: captureWireOutput ? .capture : .discard,
@@ -322,7 +323,7 @@ public struct RemoteLinuxClient: Sendable {
         }
         try session.requireSuccess(result, stage: operation.rawValue)
         let snapshot = try response.finish(cli: identity.cli, peer: session.peer, wireOutput: captureWireOutput ? result.standardOutput : nil)
-        return try index?.identified(snapshot) ?? snapshot
+        return (try index?.identified(snapshot) ?? snapshot, nil)
     }
 
     /// Publishes remote bytes after the user has selected Sync for this host and build.
@@ -385,16 +386,9 @@ public struct RemoteLinuxClient: Sendable {
             let result = try await read(.list, executable: build.managedExecutable, identity: identity,
                                         source: caps.source("fingerprints"), managed: true,
                                         catalogDirectories: [manifest.directory], observationRequest: choice, on: session)
-            guard let report = result.observations, let root = report.coverage.rootToken,
-                  let row = report.rows.first(where: { $0.entryToken == choice.entries.first }),
-                  let object = row.objectToken else { throw CLIAssociationError.unavailable }
-            guard row.observation == .changed, let proof = row.contentToken, let kind = row.linkKind else {
-                try await LocalIdentityStore.shared.rejectSelection(context, root: root, object: object,
-                                                                    reason: row.observation == .matched ? .alreadyIdentified : .unavailable)
-            }
-            let selection = CLIObservationBatch.Entity(entries: [choice.entries[0]: kind], identity: nil, proof: proof)
-            try await LocalIdentityStore.shared.associate(context, root: root, object: object, evidence: selection,
-                                                         intent: .init(product: product, salt: salt, proof: proof))
+            guard let catalog = result.catalog else { throw CLIAssociationError.unsupported }
+            try await LocalIdentityStore.shared.associate(context, choice: choice, product: product,
+                                                         snapshot: result.snapshot, catalog: catalog)
         }
     }
 
@@ -428,18 +422,20 @@ public struct RemoteLinuxClient: Sendable {
                 _ query: LinuxSourceQuery, reportChannelRefusal: Bool
             ) async -> Result<LinuxPackageSnapshot, any Error> {
                 do {
-                    var snapshot = try await read(query.operation, executable: build.managedExecutable,
-                                                  identity: identity, source: query.source, managed: true,
-                                                  catalogDirectories: [manifest.directory], manualOnly: manualOnly,
-                                                  reportChannelRefusal: reportChannelRefusal,
-                                                  observationRequest: context?.request, on: session)
+                    let result = try await read(query.operation, executable: build.managedExecutable,
+                                                identity: identity, source: query.source, managed: true,
+                                                catalogDirectories: [manifest.directory], manualOnly: manualOnly,
+                                                reportChannelRefusal: reportChannelRefusal,
+                                                observationRequest: context?.request, on: session)
+                    var snapshot = result.snapshot
                     if query.source.isFingerprintSource, let context {
                         try Task.checkCancellation()
                         let store = LocalIdentityStore.shared
                         if snapshot.schema == 3 {
                             try await store.finishLegacy(context.ticket)
                         } else {
-                            let batch = try CLIObservationBatch(snapshot: snapshot, context: context)
+                            guard let catalog = result.catalog else { throw RemoteLinuxError.invalidResponse }
+                            let batch = try CLIObservationBatch(snapshot: snapshot, context: context, catalog: catalog)
                             _ = try await store.whenWritable { try await store.commit(context, batch: batch) }
                         }
                     }

@@ -20,7 +20,7 @@ import Testing
                           terminate: Bool = true) throws -> LinuxPackageSnapshot {
         let input = context ?? request
         var header: [String: Any] = ["schemaVersion": 4, "command": "list", "source": "fingerprints",
-            "platform": "linux", "catalogDigest": BundledFingerprintIndex.digest, "catalogRevision": 4,
+            "platform": "linux", "catalogDigest": index.catalogDigest, "catalogRevision": index.catalogRevision,
             "scanID": input.scanID, "rowCount": rows.count, "unmatched": 0,
             "coverage": ["scope": "userBin", "state": "complete", "reasons": [], "rootToken": root]]
         header.merge(edits) { $1 }
@@ -32,6 +32,76 @@ import Testing
         return try LinuxObservations.snapshot(data, request: input, index: index,
             cli: .init(version: "0.7.0", build: nil, channel: nil),
             peer: .init(hostKey: "test", account: "test"), capture: true)
+    }
+
+    @Test func signedCatalogChangesBeforeLinuxHistoryPublication() async throws {
+        let releases = CLICatalogTests()
+        let store = LocalIdentityStore(directory: releases.root.appending(path: "history"), catalog: releases.cache)
+        let target = CLIHistoryTarget.remote(UUID())
+        let scope = CLIHistoryScope.linux(.init(hostKey: "test", account: "test"))
+        try releases.cache.install(releases.signed(5))
+        let context = try await store.prepare(store.begin(target), scope: scope)
+        let index = try BundledFingerprintIndex.load(from: [], request: context.request, cache: releases.cache)
+        defer { try? index.input.close() }
+        let artifact = releases.records[1]
+        let row = ["objectToken": object, "entryToken": entry, "linkKind": "regular",
+                   "observation": "matched", "artifactID": artifact.linuxRelease.artifactID]
+        let result = try response(index, [row], context: context.request)
+        let batch = try CLIObservationBatch(snapshot: result, context: context, catalog: index.catalog)
+        try releases.cache.install(releases.signed(6, releases.records.filter { $0 != artifact }, revoked: [artifact.sha256]))
+        do {
+            try await store.commit(context, batch: batch)
+            Issue.record("The old Linux response was written after the catalog changed")
+        } catch LocalIdentityStore.Failure.stale {}
+        await store.finish(context.ticket)
+        let failed = await store.history(for: target)
+        #expect(failed.items.isEmpty && failed.lastScan == .failed && failed.lastSuccess == nil)
+    }
+
+    @Test func aLinuxFileIsOnlyChangedIfThePriorFingerprintWasChecked() async throws {
+        let releases = CLICatalogTests()
+        let store = LocalIdentityStore(directory: releases.root.appending(path: "history"), catalog: releases.cache)
+        let target = CLIHistoryTarget.remote(UUID())
+        let scope = CLIHistoryScope.linux(.init(hostKey: "test", account: "test"))
+        let artifact = releases.records[1]
+        func scan(matched: Bool) async throws -> CLIHistory.Item {
+            let context = try await store.prepare(store.begin(target), scope: scope)
+            let index = try BundledFingerprintIndex.load(from: [], request: context.request, cache: releases.cache)
+            defer { try? index.input.close() }
+            var row = ["objectToken": object, "entryToken": entry, "linkKind": "regular",
+                       "observation": matched ? "matched" : "changed"]
+            if matched { row["artifactID"] = artifact.linuxRelease.artifactID }
+            let result = try response(index, [row], context: context.request, edits: ["unmatched": matched ? 0 : 1])
+            let batch = try CLIObservationBatch(snapshot: result, context: context, catalog: index.catalog)
+            try await store.commit(context, batch: batch)
+            return try #require(await store.history(for: target).items.first)
+        }
+        // A damaged r6 recovers r5. That older catalog has no record
+        // of this release, and the signed ledger did not withdraw it.
+        try releases.cache.install(releases.signed(5, releases.records.filter { $0 != artifact }))
+        let latest = try releases.signed(6)
+        try releases.cache.install(latest)
+        let original = try await scan(matched: true)
+        #expect(original.confirmed && original.version == artifact.version)
+        try Data().write(to: releases.root.appending(path: "catalog-6.json"))
+        #expect(try releases.cache.current().revision == 5)
+        for _ in 0..<2 {
+            let hidden = try await scan(matched: false)
+            #expect(hidden.id == original.id && !hidden.confirmed && hidden.version == nil)
+            #expect(hidden.issue == .untrusted && hidden.change != .content)
+        }
+        try releases.cache.install(latest)
+        let restored = try await scan(matched: true)
+        #expect(restored.id == original.id && restored.confirmed && restored.version == original.version)
+        #expect(restored.issue == nil && restored.change != .content)
+        // If the bytes changed during fallback, the very first check
+        // with the repaired catalog can already establish the edit.
+        try Data().write(to: releases.root.appending(path: "catalog-6.json"))
+        let hidden = try await scan(matched: false)
+        #expect(hidden.issue == .untrusted && hidden.change != .content)
+        try releases.cache.install(latest)
+        let edited = try await scan(matched: false)
+        #expect(edited.id == original.id && !edited.confirmed && edited.change == .content && edited.issue == nil)
     }
 
     @Test func scopedInputAndPublicArtifacts() throws {

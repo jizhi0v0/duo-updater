@@ -16,6 +16,14 @@ struct BundledFingerprintIndex {
     private let cache: CLICatalogCache?
     private let view: CLICatalogView
 
+    /// Only retained until the history transaction finishes. In particular,
+    /// the workbench never keeps a full catalog per displayed host.
+    struct Catalog: Sendable {
+        let view: CLICatalogView
+        let store: FingerprintStore
+    }
+    var catalog: Catalog { .init(view: view, store: store) }
+
     init(input: FileHandle, releases: [String: LinuxReleaseFingerprint], view: CLICatalogView = .bundled,
          digest: String = Self.digest, cache: CLICatalogCache? = nil) {
         self.input = input

@@ -16,6 +16,11 @@ public struct LinuxTrace: Decodable, Sendable {
     let removedEmpty: String
     let partial: String
     let revision5: String
+    let unlisted: String
+    let restored: String
+    let edited: String
+    let unknownChoice: String
+    let knownChoice: String
     let legacy5: String
     let links: String
     let copies: String
@@ -208,7 +213,7 @@ public struct LinuxTrace: Decodable, Sendable {
                     if id == "apt" && abi == "aarch64" { apt = result }
                 }
             }
-            let scans = ["capabilities", "legacy", "legacy5"] + ([1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17] + Array(20...23) + Array(30...33)).map { "scan-\($0)" }
+            let scans = ["capabilities", "legacy", "legacy5"] + ([1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17] + Array(20...23) + Array(30...33) + Array(40...44)).map { "scan-\($0)" }
             guard Set(scans).isSubset(of: trace.homeChecks) else { throw invalid }
 
             var target = LinuxObservationRequest(scopeSalt: String(repeating: "a", count: 64))
@@ -257,7 +262,7 @@ public struct LinuxTrace: Decodable, Sendable {
                 let bytes = Data(wire.replacingOccurrences(of: echo, with: context.request.scanID).utf8)
                 let result = try LinuxObservations.snapshot(bytes, request: context.request, index: index,
                     cli: build.identity, peer: .init(hostKey: "fixture", account: "test"), capture: false)
-                try await store.commit(context, batch: CLIObservationBatch(snapshot: result, context: context))
+                try await store.commit(context, batch: CLIObservationBatch(snapshot: result, context: context, catalog: index.catalog))
                 let history = await store.history(for: device)
                 guard history.lastScan == .complete, history.lastSuccess != nil, history.pausedCount == 0,
                       history.items.count == (number == 1 ? 1 : 0) else { throw invalid }

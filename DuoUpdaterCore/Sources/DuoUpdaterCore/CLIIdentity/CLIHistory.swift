@@ -92,16 +92,18 @@ struct CLIObservationBatch: Sendable {
     var entities: [String: Entity] = [:]
     var missing = Set<String>()
     var checkedEntries = Set<String>()
+    var linuxCatalog: BundledFingerprintIndex.Catalog?
 
     init(root: String, complete: Bool) {
         self.root = root
         self.complete = complete
     }
 
-    init(snapshot: LinuxPackageSnapshot, context: CLIHistoryContext) throws {
+    init(snapshot: LinuxPackageSnapshot, context: CLIHistoryContext, catalog: BundledFingerprintIndex.Catalog) throws {
         guard snapshot.schema == 4, let report = snapshot.observations,
               report.scanID == context.ticket.scanID
         else { throw RemoteLinuxError.invalidResponse }
+        linuxCatalog = catalog
         root = report.coverage.rootToken
         complete = report.coverage.state == .complete
         for row in report.rows {
@@ -133,6 +135,9 @@ struct CLIHistoryGeneration: Codable {
         // The release stopped matching without evidence of a file edit.
         // Older documents omit this flag. Never retain a confirmed version.
         var unverifiedFingerprint: Bool?
+        // A fallback may omit a previously verified Linux release. Preserve
+        // its public reference separately from any current identification.
+        var unverifiedLinuxRelease: CLIArtifact?
         var change: CLIHistory.Change?
         var lastSeen: Date
         var scanID: String
@@ -312,22 +317,39 @@ struct CLIHistoryGeneration: Codable {
                 // without changing a single byte of the observed Mac file.
                 let conflictOnly = current.content != nil && sameContent
                     && (current.identity == .conflict || observation.identity == .conflict)
+                let priorLinux: CLIArtifact?
+                if case .exact(let artifact) = current.identity, artifact.platform == .linux {
+                    priorLinux = artifact
+                } else {
+                    priorLinux = current.unverifiedLinuxRelease
+                }
                 let lostFingerprint: Bool
                 if observation.identity != nil || !sameContent {
                     lostFingerprint = false
+                } else if let priorLinux, let catalog = batch.linuxCatalog {
+                    // The probe can report an unmatched file even when its
+                    // bytes did not change. Check the index it actually read.
+                    lostFingerprint = catalog.store.match(sha256: priorLinux.sha256, platform: .linux,
+                                                          architecture: priorLinux.architecture, size: priorLinux.size) == nil
                 } else if case .exact(let artifact) = current.identity {
                     lostFingerprint = current.content != nil || revoked?.contains(artifact.sha256) != false
                 } else {
                     lostFingerprint = current.unverifiedFingerprint == true
                 }
-                let restored = current.unverifiedFingerprint == true && current.content != nil && sameContent
-                    && product == current.previous && product != nil
+                let restored: Bool
+                if let priorLinux, case .exact(let observed) = observation.identity {
+                    restored = priorLinux.sha256 == observed.sha256
+                } else {
+                    restored = current.unverifiedFingerprint == true && current.content != nil && sameContent
+                        && product == current.previous && product != nil
+                }
                 if observation.unavailable {
                     current.change = .unavailable
                 } else if let change {
                     current.change = change
                 } else if !conflictOnly && !lostFingerprint && !restored && (!sameContent || current.identity?.product != product
-                            || (current.content == nil && current.identity != observation.identity)) {
+                            || (current.content == nil && current.identity != observation.identity)
+                            || current.unverifiedLinuxRelease != nil) {
                     current.change = .content
                 } else if current.entries != observation.entries && reliable {
                     current.change = current.entries.count == 1 && observation.entries.count == 1 ? .renamed : .links
@@ -336,6 +358,7 @@ struct CLIHistoryGeneration: Codable {
                 }
                 if !observation.unavailable {
                     current.unverifiedFingerprint = lostFingerprint ? true : nil
+                    current.unverifiedLinuxRelease = lostFingerprint ? priorLinux : nil
                     current.content = observation.content
                     current.lastSeen = now
                     current.scanID = request.scanID

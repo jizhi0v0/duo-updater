@@ -91,6 +91,27 @@ catalog = bundled
 header, installed = map(json.loads, initial.splitlines())
 tracked = dict(priorRoot=header["coverage"]["rootToken"], objects=[installed["objectToken"]],
                entries=[installed["entryToken"]])
+# Exercise the same physical file against a catalog which has no
+# reference for it, then restore the reference and edit the file in place.
+original = json.loads(bundled)
+sample_digest = digest(public)
+omitted = [e for e in original["entries"] if e["sha256"] != sample_digest]
+catalog = json.dumps(dict(original, revision=6, entries=omitted), sort_keys=True, separators=(",", ":")).encode() + b"\n"
+unlisted = observe(40, **tracked)
+choice = dict(selection=dict(token=installed["entryToken"], salt="d" * 64), objects=[])
+choice_args = dict(priorRoot=tracked["priorRoot"], entries=tracked["entries"], bindings=choice)
+unknown_choice = observe(41, **choice_args)
+catalog = json.dumps(dict(original, revision=7), sort_keys=True, separators=(",", ":")).encode() + b"\n"
+restored = observe(42, **tracked)
+known_choice = observe(43, **choice_args)
+tool.chmod(0o700)
+with tool.open("r+b") as stream:
+    stream.seek(-1, 2)
+    stream.write(bytes([public[-1] ^ 1]))
+edited = observe(44, **tracked)
+tool.write_bytes(public)
+tool.chmod(0o500)
+catalog = bundled
 moved = tool.rename(root / "private-moved")
 hard = root / "private-hard"
 os.link(moved, hard)
@@ -162,4 +183,6 @@ print(json.dumps(dict(digest=digest(binary), capabilities=capabilities, legacy=l
                       links=links, copies=copies, replaced=replaced, denied=denied, missing=missing, homeChecks=home_checks,
                       changedRoot=changed_root, unanchored=unanchored, script=script, compiled=compiled,
                       legacy5=legacy5, revision5=revision5, absentParent=absent_parent, absentBin=absent_bin,
-                      inaccessible=inaccessible, lost=lost, removedEmpty=removed_empty)))
+                      inaccessible=inaccessible, lost=lost, removedEmpty=removed_empty,
+                      unlisted=unlisted, restored=restored, edited=edited,
+                      unknownChoice=unknown_choice, knownChoice=known_choice)))

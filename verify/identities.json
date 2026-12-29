@@ -9652,20 +9652,6 @@
       "signedIdentifier" : "com.soda.music",
       "teamIdentifier" : "JH23ZR9LF5"
     },
-    "vendor:com.sogou.inputmethod.sogou:stable" : {
-      "architectures" : [
-        "arm64",
-        "x86_64"
-      ],
-      "bundleIdentifier" : "com.sogou.inputmethod.sogou",
-      "firstSeenAt" : "2026-10-09T05:20:43Z",
-      "firstSeenVersion" : "6.25.1.11973",
-      "lastSeenAt" : "2026-12-27T04:00:12Z",
-      "lastSeenURLSHA256" : "5c4b32527960ef9e8034d9ce4ec65a00522969563c48792a9a44bc2b5dc97378",
-      "lastSeenVersion" : "6.25.5.12049",
-      "signedIdentifier" : "com.sogou.inputmethod.sogou",
-      "teamIdentifier" : "DFD88F82SU"
-    },
     "vendor:com.spotify.client:stable" : {
       "architectures" : [
         "arm64"

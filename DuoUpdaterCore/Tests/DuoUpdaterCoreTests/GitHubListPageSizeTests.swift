@@ -85,19 +85,6 @@ struct GitHubListPageSizeTests {
         // …20261008.2800), so 6. The worst gap between two nightlies in that
         // window is 4 (2026-09-14 found 4 as well; 2026-09-04 found 2).
         "com.t3tools.t3code/nightly": 6,
-        // Cua Driver: the one row here whose floor comes from the LEADING run —
-        // the rows ahead of the newest match — rather than from a gap between
-        // two matches. Newest 300 releases on 2026-10-03: the first
-        // `cua-driver-rs-v` tag sat at index 26, under two days of a brand-new
-        // `cua-spaces`/`cua-spacesd` burst plus a release of nearly every other
-        // product in the monorepo, so 27. The worst gap between two matches in
-        // that window is 17 (v0.20.0 → v0.19.3; 18 over the full history on
-        // 2026-09-16). The deepest floor here by a wide margin, and the rule pays
-        // for it in bytes; the audit carries the wire cost.
-        "com.trycua.driver/stable": 27,
-        // Cua Driver nightly is absent on purpose: it finds its releases by tag
-        // (`tagRefPrefix`), because a held nightly train sinks down this list
-        // without bound — see `depthCheckedListRules`.
         "uk.whatcable.whatcable/beta": 1,     // gap 0 (all 100 tags match), +1
         // CotEditor: gap 0 — its beta rule accepts plain tags as well as `-beta`
         // ones (a cyclical train whose copies must be able to take the release

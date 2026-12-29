@@ -4302,14 +4302,6 @@
       "consecutiveInstallTransient" : 0,
       "sweepsSinceComment" : 0
     },
-    "install:vendor:com.sogou.inputmethod.sogou:stable" : {
-      "consecutiveActionable" : 4,
-      "consecutiveInfra" : 0,
-      "consecutiveInstallTransient" : 0,
-      "lastSignature" : "inventoryEntryMissing: a previously trac",
-      "previousSignature" : "inventoryEntryMissing: a previously trac",
-      "sweepsSinceComment" : 4
-    },
     "install:vendor:com.spotify.client:stable" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,

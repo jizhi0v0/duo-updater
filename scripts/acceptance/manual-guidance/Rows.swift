@@ -2319,6 +2319,10 @@ private func checkSourceFilterLayout() async throws {
         let height = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
         if let filteredHeight { try require(height > filteredHeight, "The second source was missing") }
         try await waitFor("Grouped menu did not fit the new rows") { menu.frame.height == height }
+        func toolsHeight() -> CGFloat {
+            NSHostingView(rootView: VStack { MenuContentView(model: model).toolControls }).fittingSize.height
+        }
+        let unfilteredTools = toolsHeight()
         let before = try await frames(filtered: false)
         try picker.press()
         let done = try await filterButton(String(localized: "Done"))
@@ -2329,6 +2333,7 @@ private func checkSourceFilterLayout() async throws {
         for filtered in [true, false] {
             try choice.press()
             try require(model.appFilters == (filtered ? [.source(.sparkle)] : []), "Sparkle choice did not toggle")
+            try require(toolsHeight() == unfilteredTools, "Tools retained the source filter header")
             let expected = filtered ? filteredHeight ?? height : height
             try require(menu.frame.height == expected, "Menu did not fit the selected sources immediately")
             let after = try await frames(filtered: filtered)
@@ -2963,8 +2968,10 @@ private func checkAppFilters(_ language: Language) async throws {
         }
     }
     let appsHeight = NSHostingView(rootView: VStack { menu.filterControls }).fittingSize.height
-    let toolsHeight = NSHostingView(rootView: VStack { menu.toolControls }).fittingSize.height
-    try require(appsHeight == toolsHeight && appsHeight > 28, "Tools moved the search controls")
+    func toolsHeight() -> CGFloat {
+        NSHostingView(rootView: VStack { menu.toolControls }).fittingSize.height
+    }
+    try require(appsHeight == toolsHeight() && appsHeight > 28, "Tools moved the search controls")
 
     host(FilterControls(model: model, workbench: true))
     try await button(error).press()
@@ -2999,6 +3006,7 @@ private func checkAppFilters(_ language: Language) async throws {
     try qt.press()
     try await waitFor("Lost original Qt target") { model.appFilters == [.runtime(.qt)] }
     try expect([managed, offer], "Qt selected the wrong rows")
+    try require(toolsHeight() == appsHeight, "Tools reserved space for the selected app filter")
     try await closePanel()
     try await openPanel()
     _ = try await button("Electron")

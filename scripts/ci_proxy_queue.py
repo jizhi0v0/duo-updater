@@ -31,10 +31,14 @@ def decide(read=app_queue, now=time.time, wait=time.sleep):
         remaining = created + 60 - now()
         if remaining > 0:
             wait(min(remaining, 60))
-            latest = read()
-            if not latest or latest["id"] != job["id"] or latest["status"] != "queued":
-                return "local"
-        return "proxy" if now() >= created + 60 else "local"
+        # The first response could have crossed the deadline in transit.
+        # Authorize only from a request started after the full wait.
+        if now() < created + 60:
+            return "local"
+        latest = read()
+        if latest and latest["id"] == job["id"] and latest["status"] == "queued":
+            return "proxy"
+        return "local"
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         print("::warning::Cannot confirm App queue time, keeping the build on mini.")
         return "fallback" if os.environ["GITHUB_RUN_ATTEMPT"] != "1" else "local"

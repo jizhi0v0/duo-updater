@@ -23,6 +23,7 @@ class Proxy(unittest.TestCase):
                                           Mock(side_effect=[5, 60]), wait), expected)
             wait.assert_called_once_with(55)
         self.assertEqual(queue.decide(lambda: queued, lambda: 60), "proxy")
+        self.assertEqual(queue.decide(Mock(side_effect=[queued, running]), lambda: 60.1), "local")
         self.assertEqual(queue.decide(Mock(side_effect=OSError)), "local")
         with patch.dict(os.environ, GITHUB_RUN_ATTEMPT="2"):
             self.assertEqual(queue.decide(lambda: None), "fallback")

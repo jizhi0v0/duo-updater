@@ -161,7 +161,7 @@ exec {self.executable} -AppleLanguages '(en)' -ApplePersistenceIgnoreState YES \
         self.workbench()
         self.active()
         self.act(self.cli_button, 0.4)
-        self.search_box = self.find(r".*Search apps.*", self.workbench_id)
+        self.search_box = self.find(r".*Search tools.*", self.workbench_id)
         self.search("Trial/Control", "Control")
 
     def stop(self):

@@ -2905,6 +2905,21 @@ private func checkFilterScroll() async throws {
     try require(removed == narrow[1], "Re-entry click removed another filter")
 }
 
+// Evaluate the controls inside body so changes to the shared preference
+// invalidate the failure details as they do in the menu popover.
+private struct FilterSettingFixture: View {
+    let model: AppListModel
+    let workbench: Bool
+
+    var body: some View {
+        VStack {
+            GeneralSettingsPage(prefs: model.prefs, model: model).scheduleCard
+            FilterControls(model: model, workbench: workbench)
+            MenuContentView(model: model).failureDetailsForTest
+        }
+    }
+}
+
 @MainActor
 private func checkFilterSetting(_ language: Language) async throws {
     let domain = "com.duoupdater.acceptance.filter-setting." + UUID().uuidString
@@ -2949,11 +2964,7 @@ private func checkFilterSetting(_ language: Language) async throws {
         model.supplyFilterRows([alpha, beta], refreshing: false, answered: true)
         model.appSearchText = "Beta"
         model.appFilters = [.status(.failed)]
-        window.contentView = NSHostingView(rootView: VStack {
-            GeneralSettingsPage(prefs: prefs, model: model).scheduleCard
-            FilterControls(model: model, workbench: workbench)
-            menu.failureDetailsForTest
-        })
+        window.contentView = NSHostingView(rootView: FilterSettingFixture(model: model, workbench: workbench))
         window.makeKeyAndOrderFront(nil)
         _ = try await filterButton(reveal)
         try await filterButton(filter).press()
@@ -2965,6 +2976,8 @@ private func checkFilterSetting(_ language: Language) async throws {
             model.openAppFilterPickers.isEmpty && model.appFilters.isEmpty &&
                 FilterTagProbe.row(in: window) == nil
         }
+        try require(model.appSearchText == "Beta" && menu.filterIDs == [beta.id] && bench.filterIDs == [beta.id],
+                    "Disabling filters during refresh did not preserve Beta-only results")
         model.supplyFilterRows([alpha, beta], refreshing: false, answered: true)
         try require(model.appSearchText == "Beta" && menu.filterIDs == [beta.id] && bench.filterIDs == [beta.id],
                     "Disabling filters lost search or left a hidden restriction")
@@ -2976,9 +2989,11 @@ private func checkFilterSetting(_ language: Language) async throws {
         }
         try await toggle(true)
         try await filterButton(filter).press()
-        try await filterButton(failed).press()
+        _ = try await filterButton(String(localized: "Done"))
+        try require(model.appFilters.isEmpty, "Enabling filters restored an old selection")
+        try await filterButton(AppFacet.Status.current.title).press()
         try await waitFor("Reopened picker selected the wrong rows") {
-            menu.filterIDs == [alpha.id] && bench.filterIDs == [alpha.id]
+            menu.filterIDs == [beta.id] && bench.filterIDs == [beta.id]
         }
         try await filterButton(String(localized: "Done")).press()
         try await waitFor("Reopened picker did not dismiss") { model.openAppFilterPickers.isEmpty }

@@ -1,0 +1,54 @@
+name: Mini to Namespace execution probe
+on:
+  push:
+    branches: [experiment/mini-ns-proxy-1229]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  proxy:
+    if: github.repository == 'jizhi0v0/duo-updater' && github.actor == github.repository_owner
+    runs-on: [self-hosted, macOS, ARM64, duo-mini-core]
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Forward Swift compilation to a temporary Mac
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          src="$PWD/DuoUpdaterCore/Sources/DuoUpdaterCore/Version"
+          cd "$(mktemp -d "$RUNNER_TEMP/proxy.XXXXXXXX")"
+          export HOME="$PWD" XDG_CONFIG_HOME="$PWD/config" NS_DO_NOT_UPDATE=true
+          echo "Proxy CPU: $(sysctl -n machdep.cpu.brand_string)"
+          curl -fsSL --retry 2 https://get.namespace.so/packages/nsc/v0.0.614/nsc_0.0.614_darwin_arm64.tar.gz -o cli.tgz
+          echo '5903aef530647fada890688474478ff43c66790c4f83ee73d894e3feeef08a50  cli.tgz' | shasum -a 256 -c -
+          tar -xzf cli.tgz nsc
+          ns() { ./nsc "$@" 2>>private.log; }
+          echo "Federating with GitHub OIDC"
+          ns auth exchange-github-token >>private.log
+          echo "Creating one temporary 6 vCPU Mac"
+          cleanup() {
+            if [[ -s instance ]]; then
+              ns destroy "$(cat instance)" --force >>private.log || { echo "Cleanup failed, check instance deadline"; exit 1; }
+              echo "Instance destroyed"
+            fi
+          }
+          trap cleanup EXIT
+          ns create --machine_type macos/arm64:6x14 --selectors macos.version=27.x --duration 8m --wait_timeout 3m --cidfile instance >>private.log
+          id=$(cat instance)
+          test -n "$id"
+          echo "Forwarding source"
+          tar -C "$src" -cf - VersionComparator.swift VersionSide.swift | ns ssh -T "$id" 'mkdir -p /tmp/probe && cd /tmp/probe && tar -xf -'
+          echo "Compiling remotely"
+          ns ssh -T "$id" 'set -e; cd /tmp/probe; sysctl machdep.cpu.brand_string hw.ncpu; xcodebuild -version; swiftc -O -whole-module-optimization -parse-as-library -emit-object VersionComparator.swift VersionSide.swift -o Version.o; shasum -a 256 Version.o' | tee remote.log
+          echo "Returning object to mini"
+          ns ssh -T "$id" 'cat /tmp/probe/Version.o' > Version.o
+          grep -E '^[0-9a-f]{64}  Version\.o$' remote.log | shasum -a 256 -c -
+          file Version.o | grep 'Mach-O 64-bit object arm64'
+          rc=0
+          ns ssh -T "$id" 'exit 23' || rc=$?
+          echo "Remote failure returned $rc"
+          test "$rc" = 23

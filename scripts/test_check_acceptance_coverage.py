@@ -1043,6 +1043,27 @@ echo completed
             pair.assert_not_called()
             self.git("update-index", "--no-assume-unchanged", name)
 
+    def test_shared_xcode_driver_change_runs_both_consumers(self):
+        self.register([STRINGS])
+        for suite in ("deskport-guidance", "manual-guidance"):
+            self.write(f"scripts/acceptance/{suite}/build.sh", "build")
+            self.write(f"scripts/acceptance/{suite}/TEST_MAPPING", self.mapping([STRINGS], [suite]))
+        self.base = self.commit()
+        self.write("scripts/acceptance-xcode.sh", "new cache configuration")
+        self.assertEqual(self.plan()["suites"], {
+            "deskport-guidance": ["deskport-guidance"], "manual-guidance": ["manual-guidance"]})
+
+        self.base = self.git("rev-parse", "HEAD")
+        self.write("scripts/acceptance/manual-guidance/Probe.swift", "new observation")
+        plan = self.plan()
+        packet = local.packet("probe", plan, gate.Tree(self.root, self.base), gate.Tree(self.root, "HEAD"))
+        self.assertIn("new cache configuration", packet)
+
+    def test_shared_xcode_driver_must_be_a_regular_file(self):
+        (self.root / "scripts/acceptance-xcode.sh").symlink_to("elsewhere.sh")
+        with self.assertRaisesRegex(ValueError, "regular files"):
+            self.plan()
+
     def test_multiple_suites_owning_a_shared_path_all_run(self):
         self.register([STRINGS])
         other = "scripts/acceptance/copy/"

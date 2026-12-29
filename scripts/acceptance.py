@@ -200,6 +200,8 @@ def packet(goal, plan, base, head, *, review_round=1, prior_gaps=(), approved_he
                 else:
                     parts.append(stage + " absent")
     sources = set(plan["policy"])
+    if gate.XCODE_SUITES.intersection(plan["suites"]):
+        sources.add(gate.XCODE_DRIVER)
     for suite in plan["suites"]:
         folder = gate.SCAN if suite == "scan-folders" else gate.ROOT + suite + "/"
         sources.update(p for p in head.blobs if p.startswith(folder) and p != folder + "README.md")

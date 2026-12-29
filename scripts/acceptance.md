@@ -76,6 +76,13 @@ The same archive runs on the Mac and the VM. The runner checks the
 archive digest in the guest, verifies the signatures and launches the
 binary directly, without arguments, from the unpacked directory.
 
+The DeskPort and manual guidance builds use Xcode compilation caching.
+Only the compiler store survives under `~/Library/Caches/duo-updater/acceptance-cas`
+(2 GB limit). Each build still starts with a new project and DerivedData,
+links and signs the Release probe, and runs all checks on both machines.
+Use `DUO_ACCEPTANCE_XCODE_CACHE=0` for an uncached comparison. An existing
+`XCODE_XCCONFIG_FILE` or an unsupported path disables this configuration.
+
 Exercise production code with isolated data. After each successful assertion
 print one line such as `CASE pause-hides-tool`. Fail with a nonzero exit on
 errors, unexpected targets, failed assertions or incomplete cleanup. Never

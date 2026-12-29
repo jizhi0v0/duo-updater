@@ -5,6 +5,8 @@ public enum RemoteLinuxError: LocalizedError {
     case invalidDestination
     case invalidExecutablePath
     case invalidManifest
+    case invalidFingerprintIndex
+    case observationFailed(LinuxScanCoverage)
     case unsupportedABI
     case syncRequired(LinuxCLISyncRequest)
     case syncVerificationFailed
@@ -27,6 +29,8 @@ public enum RemoteLinuxError: LocalizedError {
         case .invalidDestination: String(localized: "Enter an SSH alias or a destination such as user@host.")
         case .invalidExecutablePath: String(localized: "Enter the absolute path to the Linux CLI.")
         case .invalidManifest: String(localized: "The Linux CLI manifest is invalid.")
+        case .invalidFingerprintIndex: String(localized: "Fingerprint index unavailable")
+        case .observationFailed(let coverage): coverage.explanation
         case .unsupportedABI: String(localized: "This client has no Linux CLI for the device’s user-space ABI.")
         case .syncRequired(let request):
             request.damaged ? String(localized: "The remote Linux CLI failed verification.")
@@ -102,7 +106,7 @@ public struct RemoteLinuxClient: Sendable {
     }
 
     public struct Security: Sendable {
-        fileprivate let peer: LinuxSSHIdentity
+        let peer: LinuxSSHIdentity
         public func matches(_ identity: LinuxSSHIdentity) -> Bool { identity == peer }
         public var fingerprint: String { peer.hostKey }
         public let keyExchange: String?
@@ -237,7 +241,8 @@ public struct RemoteLinuxClient: Sendable {
     }
 
     public func query(
-        _ operation: LinuxPackageOperation, using selection: Selection, sourceID: String? = nil, captureWireOutput: Bool = false
+        _ operation: LinuxPackageOperation, using selection: Selection, sourceID: String? = nil,
+        captureWireOutput: Bool = false, catalogDirectories: [URL] = []
     ) async throws -> LinuxPackageSnapshot {
         if case .existing(let path) = selection,
            !path.hasPrefix("/") || !path.utf8.allSatisfy({ $0 >= 32 && $0 != 127 }) {
@@ -258,40 +263,66 @@ public struct RemoteLinuxClient: Sendable {
                 expected = build
             }
             let identity = try await identify(executable, expected: expected, on: session)
-            let sources = identity.capabilities?.sources ?? [.legacy]
-            let selected = sourceID ?? identity.capabilities?.backend ?? "apt"
-            guard let source = sources.first(where: { $0.id == selected }) else {
-                throw RemoteLinuxError.unavailableSource
-            }
+            let source = try identity.capabilities?.source(sourceID) ?? LinuxPackageSource.legacy
+            guard sourceID == nil || sourceID == source.id else { throw RemoteLinuxError.unavailableSource }
             return try await read(operation, executable: executable, identity: identity, source: source,
-                                  managed: expected != nil, captureWireOutput: captureWireOutput, on: session)
+                                  managed: expected != nil, catalogDirectories: manifest.map { [$0.directory] } ?? catalogDirectories,
+                                  captureWireOutput: captureWireOutput, on: session)
         }
     }
 
     private func read(
         _ operation: LinuxPackageOperation, executable: String, identity: Negotiation,
-        source target: LinuxPackageSource = .legacy, managed: Bool = false, manualOnly: Bool = false, captureWireOutput: Bool = false, reportChannelRefusal: Bool = false,
-        on session: SSHSession
+        source target: LinuxPackageSource = .legacy, managed: Bool = false, catalogDirectories: [URL] = [],
+        manualOnly: Bool = false, captureWireOutput: Bool = false, reportChannelRefusal: Bool = false,
+        observationRequest: LinuxObservationRequest? = nil, on session: SSHSession
     ) async throws -> LinuxPackageSnapshot {
         let directed = identity.capabilities?.directed == true
-        let schema = try target.schema(for: operation, directed: directed)
+        let original = try target.schema(for: operation, directed: directed)
+        var observations = target.isFingerprintSource && identity.capabilities?.supportsObservations == true
+            ? (observationRequest ?? LinuxObservationRequest()) : nil
+        if identity.capabilities?.supportsBindings != true { observations?.bindings = nil }
+        let schema = observations == nil ? original : 4
         let sourceFlag = directed ? " --source " + SSHSession.quote(target.id) : ""
-        if manualOnly && identity.capabilities?.manualOnly != true {
+        // Release matches report files only. There is no package installation mark to filter.
+        let filterPackages = manualOnly && !target.isFingerprintSource
+        if filterPackages && identity.capabilities?.manualOnly != true {
             throw RemoteLinuxError.incompatibleHandshake
         }
-        let scope = manualOnly ? " --manual-only" : ""
+        let scope = filterPackages ? " --manual-only" : ""
         let response = LinuxPackageResponse(operation, schema: schema, sourceID: target.id)
         let selector = identity.capabilities == nil ? "" : " --schema \(schema)"
         let cache = managed && target.id == "apt" && identity.capabilities?.queryCache == true ? " --cache" : ""
+        var command = "exec \(executable) \(operation.rawValue)\(sourceFlag) --json\(selector)\(cache)\(scope)"
+        var index: BundledFingerprintIndex?
+        defer { try? index?.input.close() }
+        if target.isFingerprintSource {
+            guard let flag = identity.capabilities?.indexFlag else {
+                throw RemoteLinuxError.unavailableSource
+            }
+            let selected = try await offCooperativePool { [observations] in
+                try BundledFingerprintIndex.load(from: catalogDirectories, request: observations)
+            }
+            index = selected
+            command += " \(flag) current \(selected.catalogDigest)"
+        }
+        if let observations, let index {
+            let result = try await session.run(command, stage: operation.rawValue, input: index.input,
+                                               output: .capture, stdoutLimit: LinuxObservations.maximumBytes)
+            if reportChannelRefusal, SSHSession.ChannelRefused.matches(result) { throw SSHSession.ChannelRefused() }
+            try session.requireSuccess(result, stage: operation.rawValue)
+            return try LinuxObservations.snapshot(result.standardOutput, request: observations, index: index,
+                                                  cli: identity.cli, peer: session.peer, capture: captureWireOutput)
+        }
         let result = try await session.run(
-            "exec \(executable) \(operation.rawValue)\(sourceFlag) --json\(selector)\(cache)\(scope)",
-            stage: operation.rawValue, output: captureWireOutput ? .capture : .discard,
+            command, stage: operation.rawValue, input: index?.input, output: captureWireOutput ? .capture : .discard,
             stdoutLimit: LinuxPackageResponse.maximumBytes, onOutput: { response.receive($0) })
         if reportChannelRefusal, SSHSession.ChannelRefused.matches(result) {
             throw SSHSession.ChannelRefused()
         }
         try session.requireSuccess(result, stage: operation.rawValue)
-        return try response.finish(cli: identity.cli, peer: session.peer, wireOutput: captureWireOutput ? result.standardOutput : nil)
+        let snapshot = try response.finish(cli: identity.cli, peer: session.peer, wireOutput: captureWireOutput ? result.standardOutput : nil)
+        return try index?.identified(snapshot) ?? snapshot
     }
 
     /// Publishes remote bytes after the user has selected Sync for this host and build.
@@ -305,13 +336,78 @@ public struct RemoteLinuxClient: Sendable {
         }
     }
 
+    /// Reserve the scan before the first suspension on SSH. Neither aliases
+    /// nor a value supplied by the remote executable identify a saved host.
+    private func withObservationSession(
+        _ manifest: LinuxCLIManifest, includePaths: Bool, history: CLIHistoryTicket.Purpose?, device: UUID?, route: UUID? = nil,
+        _ body: (SSHSession, CLIHistoryContext?) async throws -> Void
+    ) async throws {
+        let store = LocalIdentityStore.shared
+        var ticket: CLIHistoryTicket?
+        var check: LocalIdentityStore.Verification?
+        if let device {
+            if let history { ticket = try? await store.begin(.remote(device, route: route), purpose: history) }
+            else { check = await store.beginVerification(device: device, route: route) }
+        }
+        do {
+            try await withSession(manifest, includePaths: includePaths) { session in
+                let context: CLIHistoryContext?
+                if let ticket {
+                    context = try await store.whenWritable { try await store.prepare(ticket, scope: .linux(session.peer)) }
+                } else {
+                    context = nil
+                    if let check { try await store.verified(session.security, check: check) }
+                }
+                try await body(session, context)
+            }
+        } catch {
+            if let ticket { await store.finish(ticket) }
+            throw error
+        }
+        // A failed inventory source may coexist with successful package
+        // sources. Only an outstanding ticket can still be marked failed.
+        if let ticket { await store.finish(ticket) }
+    }
+
+    /// Explicit selection reuses the authenticated, already installed CLI.
+    /// No upload or synchronization fallback. Only this entry receives a
+    /// one-time challenge. Neither the product nor the name crosses SSH.
+    public func associate(_ name: String, with product: CLIProduct, device: UUID, route: UUID? = nil,
+                          manifest: LinuxCLIManifest, verified: Security) async throws {
+        let salt = CLIIdentityToken.random()
+        _ = try LinuxObservationRequest().selecting(name, salt: salt)
+        try await withObservationSession(manifest, includePaths: false, history: .selection, device: device, route: route) { session, context in
+            guard let context, verified.matches(session.peer) else { throw CLIAssociationError.changed }
+            let build = try verifiedBuild(on: session)
+            let identity = try await identify(build.managedExecutable, expected: build, on: session)
+            guard let caps = identity.capabilities, caps.supportsBindings else { throw CLIAssociationError.unsupported }
+            let choice = try context.request.selecting(name, salt: salt)
+            let result = try await read(.list, executable: build.managedExecutable, identity: identity,
+                                        source: caps.source("fingerprints"), managed: true,
+                                        catalogDirectories: [manifest.directory], observationRequest: choice, on: session)
+            guard let report = result.observations, let root = report.coverage.rootToken,
+                  let row = report.rows.first(where: { $0.entryToken == choice.entries.first }),
+                  let object = row.objectToken else { throw CLIAssociationError.unavailable }
+            guard row.observation == .changed, let proof = row.contentToken, let kind = row.linkKind else {
+                try await LocalIdentityStore.shared.rejectSelection(context, root: root, object: object,
+                                                                    reason: row.observation == .matched ? .alreadyIdentified : .unavailable)
+            }
+            let selection = CLIObservationBatch.Entity(entries: [choice.entries[0]: kind], identity: nil, proof: proof)
+            try await LocalIdentityStore.shared.associate(context, root: root, object: object, evidence: selection,
+                                                         intent: .init(product: product, salt: salt, proof: proof))
+        }
+    }
+
     public func queryManaged(
         _ operations: [LinuxPackageOperation], manifest: LinuxCLIManifest, approval: LinuxCLISyncRequest?,
-        manualOnly: Bool = false,
+        manualOnly: Bool = false, includeFingerprints: Bool = false, identityDeviceID: UUID? = nil,
+        identityRoute: UUID? = nil,
         verified: @escaping @Sendable (LinuxCLIManifest.Build, Security, [LinuxPackageSource]) async -> Void,
         receive: @escaping @Sendable (String, LinuxPackageOperation, Result<LinuxPackageSnapshot, any Error>) async -> Void
     ) async throws {
-        try await withSession(manifest, includePaths: operations.contains(.list)) { session in
+        let list = operations.contains(.list)
+        try await withObservationSession(manifest, includePaths: list, history: includeFingerprints && list ? .inventory : nil,
+                                         device: identityDeviceID, route: identityRoute) { session, context in
             let build: LinuxCLIManifest.Build
             let identity: Negotiation
             if let approval {
@@ -321,7 +417,10 @@ public struct RemoteLinuxClient: Sendable {
                 identity = try await identify(build.managedExecutable, expected: build, on: session)
             }
             let sources = identity.capabilities?.sources ?? [.legacy]
-            let queries = LinuxSourceQuery.plan(sources, operations: operations)
+            let queries = LinuxSourceQuery.plan(sources, operations: operations, includeFingerprints: includeFingerprints)
+            if let context, !queries.contains(where: { $0.source.isFingerprintSource }) {
+                try await LocalIdentityStore.shared.finishLegacy(context.ticket)
+            }
             await verified(build, session.security, sources)
             let paths = try session.preflight().paths
             try Task.checkCancellation()
@@ -330,8 +429,20 @@ public struct RemoteLinuxClient: Sendable {
             ) async -> Result<LinuxPackageSnapshot, any Error> {
                 do {
                     var snapshot = try await read(query.operation, executable: build.managedExecutable,
-                                                  identity: identity, source: query.source, managed: true, manualOnly: manualOnly,
-                                                  reportChannelRefusal: reportChannelRefusal, on: session)
+                                                  identity: identity, source: query.source, managed: true,
+                                                  catalogDirectories: [manifest.directory], manualOnly: manualOnly,
+                                                  reportChannelRefusal: reportChannelRefusal,
+                                                  observationRequest: context?.request, on: session)
+                    if query.source.isFingerprintSource, let context {
+                        try Task.checkCancellation()
+                        let store = LocalIdentityStore.shared
+                        if snapshot.schema == 3 {
+                            try await store.finishLegacy(context.ticket)
+                        } else {
+                            let batch = try CLIObservationBatch(snapshot: snapshot, context: context)
+                            _ = try await store.whenWritable { try await store.commit(context, batch: batch) }
+                        }
+                    }
                     if query.operation == .list && query.source.id == "apt" { snapshot.aptPaths = paths }
                     return .success(snapshot)
                 } catch {

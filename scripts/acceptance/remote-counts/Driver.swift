@@ -4,7 +4,7 @@ import AppKit
 
 private extension RemoteLinuxWorkbenchModel {
     func beginRefresh(_ device: Device) {
-        results[device.id]?.prepare([.legacy], operations: [.list, .check])
+        results[device.id]?.prepare([.legacy], operations: [.list, .check], includeFingerprints: false)
     }
 
     func loadSample(_ device: Device, round: Int, installed: Int, candidates: Int,
@@ -13,7 +13,7 @@ private extension RemoteLinuxWorkbenchModel {
         var state = results[device.id] ?? DeviceState()
         guard let build = try manifest.get().builds.first else { throw CountFailure("No bundled CLI") }
         state.cli = RemoteCLIRecord(status: .verified(build))
-        state.prepare([.legacy], operations: [.list, .check])
+        state.prepare([.legacy], operations: [.list, .check], includeFingerprints: false)
         for operation in [LinuxPackageOperation.list, .check] {
             let snapshot = LinuxPackageSnapshot.countSample(
                 operation: operation, count: operation == .list ? installed : candidates,

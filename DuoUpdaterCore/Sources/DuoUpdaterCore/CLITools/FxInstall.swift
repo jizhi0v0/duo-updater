@@ -28,6 +28,8 @@ public struct FxInstall: Sendable, Equatable, Codable {
         case conventional
         /// Added by hand.
         case userAdded
+        /// Discovered by product signature alone. No execution or update rights.
+        case identified
     }
 
     /// Whether the executable is Vercel's, checked against the code seal — not
@@ -44,6 +46,8 @@ public struct FxInstall: Sendable, Equatable, Codable {
     public enum Problem: String, Sendable, Codable {
         /// The path is a symlink to nothing, or to an empty file.
         case executableMissing
+        case identityConflict
+        case identityUnavailable
     }
 
     public let path: String
@@ -57,6 +61,12 @@ public struct FxInstall: Sendable, Equatable, Codable {
     public let problem: Problem?
     /// The file carries `com.apple.quarantine`, so it was not run (`FxScanner`).
     public let quarantined: Bool
+
+    public var identification: CLIIdentification? {
+        if problem == .identityConflict { return .conflict }
+        if problem == .identityUnavailable { return nil }
+        return signature == .vercel ? .signature(.fx, version: version) : nil
+    }
 
     public init(
         path: String, origin: Origin = .conventional, executable: String? = nil, version: String?,
@@ -175,6 +185,8 @@ public struct FxScanner: Sendable {
     let checkSignature: SignatureCheck
     let readVersion: VersionReader
     let isQuarantined: QuarantineCheck
+    var checkIdentifier: @Sendable (URL) -> Bool = FxScanner.hasFxIdentifier
+    var catalog: CLICatalogCache = .shared
 
     public init(
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
@@ -192,14 +204,20 @@ public struct FxScanner: Sendable {
 
     /// Every install found, the conventional one first, each path at most once.
     /// The file-system and Security work runs off the cooperative pool; each
-    /// verified copy is then run once for its version.
+    /// verified provider path is then run once for its version. Additional
+    /// signature matches never go through the version reader.
     public func scan(userPaths: [String] = []) async -> [FxInstall] {
-        let found = await offCooperativePool { self.locate(userPaths: userPaths) }
-        var installs: [FxInstall] = []
-        for install in found {
-            installs.append(await withVersion(install))
+        await checkedScan(userPaths: userPaths).installs
+    }
+
+    func checkedScan(userPaths: [String]) async -> FxScan {
+        let folders = CLIScanFolders.folders
+        let scan = await offCooperativePool {
+            CLIScanFolders.$configuredFolders.withValue(folders) {
+                self.locate(userPaths: userPaths, identifiedIn: folders)
+            }
         }
-        return installs
+        return await readVersions(scan)
     }
 
     /// The install at the same path, read again from disk with the same rules —
@@ -207,14 +225,15 @@ public struct FxScanner: Sendable {
     /// path so a user-added install is found too; a conventional one is found
     /// first and the duplicate dropped.
     public func reread(_ install: FxInstall) async -> FxInstall? {
+        guard install.origin != .identified else { return nil }
         let path = install.path
-        let located = await offCooperativePool { self.locate(userPaths: [path]).first { $0.path == path } }
-        guard let located else { return nil }
-        return await withVersion(located)
+        let scan = await offCooperativePool { self.locate(userPaths: [path]) }
+        let result = await readVersions(scan, only: path)
+        return result.installs.first { $0.path == path && $0.problem == nil }
     }
 
     /// Everything but the version: blocking.
-    func locate(userPaths: [String]) -> [FxInstall] {
+    func locate(userPaths: [String], identifiedIn folders: [String] = []) -> FxScan {
         var found: [FxInstall] = []
         if let conventional = conventionalInstall() { found.append(conventional) }
         var seen = Set(found.map(\.path))
@@ -227,19 +246,27 @@ public struct FxScanner: Sendable {
         // would break the bundle's seal. Neither checked nor updated, even when
         // the user adds it by hand. `owningApp` looks at the path as given and
         // once resolved, which covers a link into a bundle.
-        return found.filter { ClaudeCodeScanner.owningApp(of: $0.path) == nil }
+        let known = found.filter { ClaudeCodeScanner.owningApp(of: $0.path) == nil }
+        let passive = identifiedCopies(in: folders, excluding: known)
+        return FxScan(known + passive, catalog: catalog)
     }
 
-    /// The signature is the gate: `--version` runs only for a Vercel-signed file
-    /// with no quarantine flag.
-    func withVersion(_ install: FxInstall) async -> FxInstall {
-        guard install.signature == .vercel, !install.quarantined, let executable = install.executable else {
-            return install
+    /// A publication during a version read can also affect the *next* path.
+    /// Reconcile the entire scan before running another copy or returning it.
+    private func readVersions(_ input: FxScan, only path: String? = nil) async -> FxScan {
+        var scan = input
+        for index in scan.installs.indices {
+            let install = scan.installs[index]
+            guard path == nil || path == install.path, install.origin != .identified,
+                  install.signature == .vercel, install.problem == nil,
+                  !install.quarantined, let executable = install.executable else { continue }
+            let version = await readVersion(URL(fileURLWithPath: executable))
+            scan.installs[index] = FxInstall(
+                path: install.path, origin: install.origin, executable: executable, version: version,
+                signature: install.signature, quarantined: install.quarantined)
+            scan = await scan.revalidated()
         }
-        let version = await readVersion(URL(fileURLWithPath: executable))
-        return FxInstall(
-            path: install.path, origin: install.origin, executable: executable, version: version,
-            signature: install.signature, problem: install.problem, quarantined: install.quarantined)
+        return scan
     }
 
     /// `~/.local/bin/fx`, whatever is there: a copy that is not Vercel's is still

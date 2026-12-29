@@ -29,7 +29,14 @@ public enum RemoteLinuxCommand {
                 return 2
             }
             let operation: LinuxPackageOperation = action == .list ? .list : .check
-            let snapshot = try await client.query(operation, using: selection, sourceID: source, captureWireOutput: json)
+            var catalogDirectories: [URL] = []
+            if existing != nil && source == "fingerprints" {
+                catalogDirectories = Doctor.appCandidates.map {
+                    URL(fileURLWithPath: $0).appending(path: "Contents/Resources/LinuxCLI")
+                }
+            }
+            let snapshot = try await client.query(operation, using: selection, sourceID: source,
+                                                  captureWireOutput: json, catalogDirectories: catalogDirectories)
             try Task.checkCancellation()
             if let wire = snapshot.wireOutput {
                 do {
@@ -39,11 +46,22 @@ public enum RemoteLinuxCommand {
                 }
             } else {
                 for package in snapshot.packages {
+                    if let release = package.fingerprint {
+                        print(fingerprintLine(package, release: release, schema: snapshot.schema))
+                        continue
+                    }
                     let candidate = package.candidateVersion.map { " → " + $0 } ?? ""
                     print("\(terminalText(package.name)):\(terminalText(package.architecture))  "
                           + terminalText(package.installedVersion + candidate) + (package.held ? "  [held]" : ""))
                 }
-                if let summary = snapshot.summary {
+                if let inventory = snapshot.fingerprints {
+                    let revision = inventory.indexRevision.map { " r\($0)" } ?? ""
+                    print("\(snapshot.packages.count) matched, \(inventory.unmatched) unmatched."
+                          + " Fingerprint index: \(inventory.indexState.rawValue)\(revision).")
+                    if let coverage = snapshot.observationCoverage {
+                        for line in coverageLines(coverage) { print(line) }
+                    }
+                } else if let summary = snapshot.summary {
                     let evidence = snapshot.sourceID == "apt" ? " Index coverage: \(summary.indexCoverage.rawValue)." : ""
                     print("\(snapshot.packages.count) newer candidate(s)." + evidence)
                     if !summary.complete { print("The check is incomplete.") }
@@ -59,6 +77,9 @@ public enum RemoteLinuxCommand {
             let reason = request.damaged ? "failed verification" : "is missing"
             report("Linux CLI \(terminalText(build.version)) \(reason). Run `duo remote sync` to deploy the selected build.")
             return 1
+        } catch RemoteLinuxError.invalidFingerprintIndex {
+            report("The local fingerprint catalog is unavailable or changed during the query. Retry the query.")
+            return 1
         } catch let error as RemoteLinuxError {
             report(error.localizedDescription)
             return 1
@@ -66,6 +87,19 @@ public enum RemoteLinuxCommand {
             report("Could not read the Linux CLI manifest or launch the local command.")
             return 1
         }
+    }
+
+    private static func fingerprintLine(_ row: LinuxPackageRow, release: LinuxReleaseFingerprint, schema: Int) -> String {
+        let copy = row.fingerprintCopyLabel.map { "  " + $0 } ?? ""
+        let digest = schema == 3 ? "  SHA-256: \(release.sha256)" : ""
+        return terminalText("\(row.name):\(row.architecture)  \(row.installedVersion)\(copy)"
+                            + "  release: \(release.publisher)  installed by: unknown" + digest)
+    }
+
+    private static func coverageLines(_ coverage: LinuxScanCoverage) -> [String] {
+        var lines = ["Scan coverage: \(coverage.state.rawValue)."]
+        if let message = coverage.explanation { lines.append(terminalText(message)) }
+        return lines
     }
 
     private static func terminalText(_ text: String) -> String {

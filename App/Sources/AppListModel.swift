@@ -3671,6 +3671,9 @@ final class AppListModel {
     }
 
     private func performRefresh(intent: RefreshIntent) async {
+        // Start one common, optional catalog check independently of the
+        // installed applications, SSH hosts and command-line inventory.
+        prefs.catalogUpdates.refreshIfDue(enabled: prefs.automaticCLICatalog)
         // Without Full Disk Access no read of TestFlight's store can succeed, and on
         // macOS 27 each attempt costs the user a "Data Access Blocked" notice — so
         // none is attempted: not the store, not the sync that exists to feed it, not

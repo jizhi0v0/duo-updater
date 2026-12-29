@@ -1,0 +1,54 @@
+name: Runner benchmark
+on:
+  push:
+    branches: [perf/namespace-mini-1229]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'jizhi0v0/duo-updater' && github.actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: mini
+            labels: '["self-hosted","macOS","ARM64","duo-mini-core"]'
+          - target: namespace
+            labels: '["namespace-profile-duo-macos"]'
+    name: ${{ matrix.target }}
+    runs-on: ${{ fromJSON(matrix.labels) }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Select Xcode 27.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers
+          sysctl machdep.cpu.brand_string hw.ncpu hw.memsize
+          for app in /Applications/Xcode*.app; do
+            export DEVELOPER_DIR="$app/Contents/Developer"
+            if grep -qx 'Build version 27B52' <<< "$(xcodebuild -version)"; then
+              xcodebuild -version
+              echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+              echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+              exit 0
+            fi
+          done
+          exit 1
+      - name: Prepare tools and empty build directories
+        run: |
+          echo "APP_TESTS_DD=$RUNNER_TEMP/bench-app" >> "$GITHUB_ENV"
+          tool=$(scripts/pinned-xcodegen.sh)
+          dirname "$tool" >> "$GITHUB_PATH"
+          swift package --package-path DuoUpdaterCore --scratch-path "$RUNNER_TEMP/bench-core" --force-resolved-versions resolve
+      - name: Core cold
+        run: &core swift test --package-path DuoUpdaterCore --scratch-path "$RUNNER_TEMP/bench-core" --force-resolved-versions --filter ArchitectureGateTests
+      - name: Core warm
+        run: *core
+      - name: App cold
+        run: scripts/app-tests.sh
+      - name: App warm
+        run: scripts/app-tests.sh

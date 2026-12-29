@@ -1,6 +1,7 @@
 {
   "paths": [
     "App/Resources/Localizable.xcstrings",
+    "App/Sources/WorkbenchSearchField.swift",
     "App/Sources/WorkbenchWindowView.swift"
   ],
   "presubmit": [

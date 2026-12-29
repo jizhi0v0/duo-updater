@@ -1741,6 +1741,11 @@ private struct FilterControls: View {
 }
 
 @MainActor
+private func failureTitle(_ model: AppListModel) -> String {
+    String(localized: "\(model.failedCheckCount) apps could not be checked")
+}
+
+@MainActor
 private func filterButton(_ title: String) async throws -> ButtonInfo {
     var match: ButtonInfo?
     try await waitFor("Missing filter action " + title) {
@@ -1937,11 +1942,8 @@ private func checkFilterLayout() async throws {
     }
     let withFailure = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
     try require(abs(withFailure - short) < 0.5, "The failure status moved the app list")
-    func failureTitle() -> String {
-        String(localized: "\(model.failedCheckCount) apps could not be checked")
-    }
     func showsFailureStatus() -> Bool {
-        ButtonInfo.current().buttons.contains { $0.help == failureTitle() }
+        ButtonInfo.current().buttons.contains { $0.help == failureTitle(model) }
     }
     try await waitFor("Missing failure status during selection") { fits(withFailure) && showsFailureStatus() }
     try require(try position(target) == original, "The failure status moved the picker")
@@ -1969,7 +1971,7 @@ private func checkFilterLayout() async throws {
     try await waitFor("Missing failure status after recheck") { fits(withFailure) && showsFailureStatus() }
     try await filterButton(String(localized: "Done")).press()
     try await waitFor("Filter dismissal changed the menu height") { fits(withFailure) && showsFailureStatus() }
-    try await filterButton(failureTitle()).press()
+    try await filterButton(failureTitle(model)).press()
     try await filterButton(String(localized: "Show these apps in the list")).press()
     try await waitFor("Failure status did not reveal the refreshed row") {
         model.appFilters == [.status(.failed)] && appButtons() == ["Fixture2"]
@@ -2017,7 +2019,7 @@ private func checkFilteredScroll(_ model: AppListModel, rows: [UpdateResult], pa
     list.reflectScrolledClipView(list.contentView)
     try await waitFor("Failed checks did not scroll") { list.documentVisibleRect.minY > 160 }
     FilterScrollProbe.requests = []
-    try await filterButton(failureTitle()).press()
+    try await filterButton(failureTitle(model)).press()
     try await filterButton(String(localized: "Show these apps in the list")).press()
     try await waitFor("Banner did not scroll back to the first failed app") {
         list.documentVisibleRect.minY < 0.5 && longList() === list &&

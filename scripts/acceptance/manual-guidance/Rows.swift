@@ -1947,8 +1947,11 @@ private func checkFilterLayout() async throws {
     }
     try await waitFor("Missing failure status during selection") { fits(withFailure) && showsFailureStatus() }
     try require(try position(target) == original, "The failure status moved the picker")
+    // The status button also starts with the failing app’s name.
+    // Only the row actions carry the exact app name.
+    let appNames = Set(rows.map(\.app.name))
     func appButtons() -> [String] {
-        ButtonInfo.current().buttons.map(\.label).filter { $0.hasPrefix("Fixture") }
+        ButtonInfo.current().buttons.map(\.label).filter(appNames.contains)
     }
     try target.press()
     try await waitFor("Refresh left stale matches") {

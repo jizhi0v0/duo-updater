@@ -76,3 +76,4 @@ what to do when the number has already drifted once.
 - [`app-list-model.md`](app-list-model.md) — `App/Sources/AppListModel.swift`, migrated in slices: §1 the install path (`install` / `runInstall` / `GateHandle` / `performInstall`), §2 running-app detection (`armRunningAppsMonitor` / `refreshRunningApps` / `retry`), §3 channel-switch recheck (`recheckChannelSwitches` / `runChannelSwitchRecheck`), §4 the check round (`refresh` / `performRefresh`, the TestFlight sync helpers, the `elevationRequiredPaths` / `runtimeKeys` memos, `refreshLocal` / `performLocalRescan` / `refreshRow`)
 
 - [`electron-blockmap.md`](electron-blockmap.md) — ZIP reconstruction, trust, bounded baselines, transport and VM evidence.
+- [`signed-dmg-redirects.md`](signed-dmg-redirects.md) — Public gateway checks and downloaded releases for Comet, Foxmail and WhatsApp.

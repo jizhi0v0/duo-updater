@@ -2923,6 +2923,20 @@ private func checkFilterScroll() async throws {
     try require(removed == four[2], "Click removed the wrong filter after expansion")
     strip.reduceMotion = true
 
+    // A tooltip-only neighbor needs no extra room. Leave the complete
+    // preceding title visible even when entry is near the edge.
+    let two: [AppFacet] = [.source(.sparkle), .source(.gitHub)]
+    preview.setContentSize(CGSize(width: 110, height: 22))
+    strip.setItems(two)
+    strip.layoutSubtreeIfNeeded()
+    let duo = strip.subviews.compactMap { $0 as? NSButton }.sorted { $0.frame.minX < $1.frame.minX }
+    try require(duo.map(\.title) == two.map(\.title) && duo[0].frame.width > 48 && duo[1].frame.width == 26,
+                "Missing the full Sparkle and compact GitHub pair")
+    let frames = duo.map(\.frame)
+    let edge = strip.convert(CGPoint(x: duo[1].frame.minX + 3, y: 11), to: nil)
+    try require(FilterTagProbe.move(in: preview, to: edge) && duo.map(\.frame) == frames &&
+                duo[1].toolTip == two[1].title, "Tooltip-only entry displaced a visible name")
+
     // At this width Sparkle can open, but the following GitHub Releases
     // title cannot fit on either side of its moving icon. Re-enter that
     // icon while Sparkle folds and click the original point after it settles.

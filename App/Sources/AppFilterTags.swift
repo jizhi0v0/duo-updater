@@ -126,7 +126,7 @@ final class AppFilterTagRow: NSView {
         let width = 26 + extra
         // Keep the original hit point inside the button, not necessarily
         // over the icon. Leave room for a little pointer movement at the edge.
-        let point = extra == 0 ? button.iconCenter : (pointer?.x ?? button.iconCenter)
+        let point = button.frame.width == 26 ? button.iconCenter : (pointer?.x ?? button.iconCenter)
         let inset = min(13, point, bounds.width - point)
         let earliest = max(0, point + inset - width)
         let latest = min(bounds.width - width, point - inset)
@@ -138,7 +138,7 @@ final class AppFilterTagRow: NSView {
         var widths = Array(repeating: CGFloat(26), count: buttons.count)
         for i in 0..<index {
             let name = buttons[i].extra
-            guard extra > 0, name <= room, prefix + name <= latest else { break }
+            guard name <= room, prefix + name <= latest else { break }
             widths[i] += name
             prefix += name
             room -= name

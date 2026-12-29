@@ -19,6 +19,177 @@ import check_acceptance_coverage as gate
 DATED = "## Real-machine result (2026-12-19)\n- Both probes passed.\n"
 
 
+class BuildStorage(unittest.TestCase):
+    def test_custom_volume_must_already_exist_and_be_private(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, DUO_ACCEPTANCE_BUILD_ROOT=""):
+            self.assertIsNone(local.build_root())
+            root = Path(folder) / "build"
+            os.environ["DUO_ACCEPTANCE_BUILD_ROOT"] = str(root)
+            with self.assertRaises(FileNotFoundError):
+                local.build_root()
+            root.mkdir(mode=0o700)
+            self.assertEqual(local.build_root(), root)
+            with patch.object(local.os, "getuid", return_value=root.stat().st_uid + 1):
+                with self.assertRaises(ValueError):
+                    local.build_root()
+            os.environ["DUO_ACCEPTANCE_BUILD_ROOT"] = os.path.relpath(root)
+            with self.assertRaises(ValueError):
+                local.build_root()
+            alias = Path(folder) / "alias"
+            alias.symlink_to(root)
+            os.environ["DUO_ACCEPTANCE_BUILD_ROOT"] = str(alias)
+            with self.assertRaises(ValueError):
+                local.build_root()
+            os.environ["DUO_ACCEPTANCE_BUILD_ROOT"] = str(root)
+            root.chmod(0o755)
+            with self.assertRaises(ValueError):
+                local.build_root()
+
+    def test_cache_storage_and_fallback_preserve_release_arguments(self):
+        driver = Path(__file__).with_name("acceptance-xcode.sh").resolve()
+        command = r'''source "$1"
+xcodebuild() {
+    if [[ "$1" == -xcconfig ]]; then
+        grep '^COMPILATION_CACHE_' "$2"
+        shift 2
+    fi
+    printf '%s\n' "$@"
+}
+acceptance_xcodebuild "$PWD" "$PWD/dd" -configuration Release -derivedDataPath "$PWD/dd"
+'''
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+            root = Path(tmp).resolve()
+            def invoke(**options):
+                env = dict(HOME=str(root), PATH=os.defpath, DUO_ACCEPTANCE_BUILD_ROOT=str(root))
+                env.update(options)
+                return subprocess.check_output(["/bin/bash", "-eu", "-c", command, "test", driver],
+                                               cwd=root, env=env, text=True).splitlines()
+
+            plain = ["-configuration", "Release", "-derivedDataPath", str(root / "dd")]
+            self.assertEqual(invoke(DUO_ACCEPTANCE_XCODE_CACHE="0"), plain)
+            self.assertEqual(invoke(XCODE_XCCONFIG_FILE="custom"), plain)
+            missing = root / "missing"
+            for enabled in ("0", "1"):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    invoke(DUO_ACCEPTANCE_BUILD_ROOT=str(missing), DUO_ACCEPTANCE_XCODE_CACHE=enabled)
+                self.assertFalse(missing.exists())
+            (root / "two words").mkdir(mode=0o700)
+            self.assertEqual(invoke(DUO_ACCEPTANCE_BUILD_ROOT=str(root / "two words")), plain)
+            cached = invoke()
+            self.assertIn(f"COMPILATION_CACHE_CAS_PATH = {root}/acceptance-cas", cached)
+            self.assertEqual(cached[-4:], plain)
+            (root / "acceptance-cas").rmdir()
+            cache = root / "acceptance-cas"
+            cache.write_text("occupied")
+            self.assertEqual(invoke(), plain)
+            self.assertEqual(cache.read_text(), "occupied")
+            cache.unlink()
+            cache.symlink_to(root)
+            self.assertEqual(invoke(), plain)
+
+    def test_distinct_exports_map_to_one_compiler_cache(self):
+        driver = Path(__file__).with_name("acceptance-xcode.sh").resolve()
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+            root = Path(tmp).resolve()
+            for name in ("first", "second"):
+                export = root / name
+                stage = export / (".stage-" + name)
+                stage.mkdir(parents=True)
+                dd = stage / "dd"
+                env = dict(HOME=str(root), PATH=os.defpath, DUO_ACCEPTANCE_BUILD_ROOT=str(root))
+                config = subprocess.check_output(["/bin/bash", "-eu", "-c", r'''source "$1"
+xcodebuild() { test "$1" = -xcconfig && cat "$2"; }
+acceptance_xcodebuild "$2" "$3" -derivedDataPath "$3" -configuration Release
+''', "test", driver, stage, dd], cwd=export, env=env, text=True).splitlines()
+                self.assertIn("COMPILATION_CACHE_ENABLE_CACHING = YES", config)
+                self.assertIn(f"COMPILATION_CACHE_CAS_PATH = {root}/acceptance-cas", config)
+                for language in ("SWIFT", "CLANG"):
+                    for setting in ("ENABLE_PREFIX_MAPPING", "ENABLE_PROJECT_PREFIX_MAPPING"):
+                        self.assertIn(f"{language}_{setting} = YES", config)
+                    key = language + "_OTHER_PREFIX_MAPPINGS ="
+                    maps = next(line[len(key):].split() for line in config if line.startswith(key))
+                    physical = [m for m in maps if m.startswith(str(export))]
+                    self.assertEqual(physical, [f"{dd}/SourcePackages=/^duo-packages",
+                                                f"{stage}=/^duo-stage", f"{export}=/^duo-export"])
+
+    @unittest.skipUnless(os.environ.get("DUO_TEST_XCODE_CACHE") == "1", "requires local Xcode")
+    def test_xcode_replays_compilation_across_clean_exports(self):
+        driver = Path(__file__).with_name("acceptance-xcode.sh").resolve()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for name in ("cold", "warm", "off"):
+                export = root / name
+                stage = export / (".stage-" + name)
+                (stage / "Sources").mkdir(parents=True)
+                (stage / "Package.swift").write_text("""// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(name: "CacheProbe", targets: [.executableTarget(name: "CacheProbe", path: "Sources")])
+""")
+                (stage / "Sources/main.swift").write_text('print("probe")')
+                env = dict(os.environ, DUO_ACCEPTANCE_BUILD_ROOT=str(root),
+                           DUO_ACCEPTANCE_XCODE_CACHE="0" if name == "off" else "1")
+                env.pop("XCODE_XCCONFIG_FILE", None)
+                log = subprocess.check_output(["/bin/bash", "-eu", "-c", r'''source "$1"
+stage=$2
+xcodebuild() { (cd "$stage"; command xcodebuild "$@"); }
+acceptance_xcodebuild "$stage" "$stage/dd" -scheme CacheProbe -configuration Release \
+    -destination platform=macOS,arch=arm64 -derivedDataPath "$stage/dd" \
+    COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES CODE_SIGNING_ALLOWED=NO build
+''', "test", driver, stage], cwd=export, env=env, text=True)
+                self.assertEqual("replay cache hit" in log, name == "warm", name)
+                binary = stage / "dd/Build/Products/Release/CacheProbe"
+                self.assertEqual(subprocess.check_output([binary], text=True), "probe\n")
+
+    @unittest.skipUnless(os.environ.get("DUO_TEST_SIGNED_CACHE") == "1", "requires Release signing")
+    def test_signed_workbench_replay_across_exports(self):
+        repo = Path(__file__).resolve().parents[1]
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+        with tempfile.TemporaryDirectory(dir=local.build_root()) as folder:
+            root = Path(folder).resolve()
+            # Preserve the registered build and signing commands. Request the
+            # compiler remarks and expose them even though probes use -quiet.
+            wrapper = root / "xcodebuild"
+            wrapper.write_text("""#!/bin/bash
+set -eu
+args=()
+for arg in "$@"; do
+    [[ "$arg" == -quiet ]] || args+=("$arg")
+done
+exec /usr/bin/xcodebuild "${args[@]}" COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES
+""")
+            wrapper.chmod(0o700)
+            snapshot = root / "source.tar"
+            subprocess.run(["git", "archive", "-o", snapshot, revision], cwd=repo, check=True)
+            target = "(in target 'Acceptance' from project 'Acceptance')"
+            for mode in ("cold", "warm", "off"):
+                with self.subTest(mode=mode), tempfile.TemporaryDirectory(dir=root) as export:
+                    source = Path(export)
+                    out = source / "products"
+                    out.mkdir()
+                    subprocess.run(["tar", "-xf", snapshot, "-C", source], check=True)
+                    env = dict(os.environ, DUO_ACCEPTANCE_BUILD_ROOT=str(root),
+                               PATH=str(root) + os.pathsep + os.environ["PATH"],
+                               DUO_ACCEPTANCE_XCODE_CACHE="0" if mode == "off" else "1")
+                    env.pop("XCODE_XCCONFIG_FILE", None)
+                    log = subprocess.check_output(
+                        ["/bin/bash", "scripts/acceptance/brew-guidance/build.sh", out],
+                        cwd=source, env=env, text=True)
+                    subprocess.run(["codesign", "--verify", "--deep", "--strict", out / "Acceptance.app"],
+                                   check=True)
+                    # A hit in a package or a precompiled module is insufficient.
+                    lines = log.splitlines()
+                    builds = [i for i, line in enumerate(lines) if line.startswith("SwiftCompile ")
+                              and "WorkbenchWindowView.swift" in line and line.endswith(target)]
+                    self.assertEqual(len(builds), 1)
+                    section = lines[builds[0] + 1:]
+                    end = next((i for i, line in enumerate(section) if line.startswith("SwiftCompile ")),
+                               len(section))
+                    remarks = [line for line in section[:end]
+                               if line.startswith("note: Replay cache ") and line.endswith(target)]
+                    expected = {"cold": ["miss"], "warm": ["hit"], "off": []}
+                    self.assertEqual(remarks, [f"note: Replay cache {state} {target}" for state in expected[mode]])
+
+
 class Commands(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -767,6 +938,9 @@ class PairedProbes(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.work = Path(temp.name)
+        env = patch.dict(os.environ, DUO_ACCEPTANCE_BUILD_ROOT="")
+        env.start()
+        self.addCleanup(env.stop)
         self.folder = self.work / "products"
         self.folder.mkdir()
         self.binary = self.folder / "Acceptance"
@@ -837,7 +1011,14 @@ class PairedProbes(unittest.TestCase):
 
     def execute(self, *command, **kwargs):
         if len(command) == 1:
-            self.assertEqual(kwargs["cwd"], self.work / "mac")
+            self.runtime = kwargs["cwd"]
+            if os.environ.get("DUO_ACCEPTANCE_BUILD_ROOT"):
+                self.assertEqual(self.runtime.resolve().parent, Path("/tmp").resolve())
+                self.assertFalse(self.runtime.is_relative_to(self.work))
+                self.assertEqual(self.runtime.stat().st_mode & 0o077, 0)
+                (self.runtime / "GuidanceHome").mkdir()
+            else:
+                self.assertEqual(self.runtime, self.work / "mac")
             self.assertEqual(command[0], self.work / "mac" / self.binary.relative_to(self.folder))
             self.assertEqual(command[0].read_bytes(), self.binary.read_bytes())
             self.step("mac")
@@ -877,6 +1058,17 @@ class PairedProbes(unittest.TestCase):
         self.assertTrue(self.observed.exists())
         self.assertFalse(self.transfer.exists())
         self.assertEqual(self.calls, ["signature", "team", "signature", "team", "mac", "copy", "vm", "cleanup"])
+
+    def test_external_build_keeps_host_state_on_system_volume_and_cleans_it(self):
+        with patch.dict(os.environ, DUO_ACCEPTANCE_BUILD_ROOT=str(self.work), TMPDIR=str(self.work)), \
+                patch.object(tempfile, "tempdir", str(self.work)):
+            self.assertEqual(self.pair()["mac"], ["host"])
+            self.assertFalse(self.runtime.exists())
+            self.fail = "mac"
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.pair()
+            self.assertFalse(self.runtime.exists())
+            self.assertTrue(self.binary.exists())
 
     def test_only_matching_observations_on_both_machines_fulfil_a_plan(self):
         plan = dict(head="a" * 40, suites={"example": ["visible", "hidden"]})

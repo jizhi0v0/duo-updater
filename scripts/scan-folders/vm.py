@@ -217,6 +217,14 @@ exit 1
     def sidebar(self):
         return [w for w in self.visible(self.workbench_id) if w["x"] <= self.sidebar_right]
 
+    def recognize(self, region, reader, *args):
+        with tempfile.TemporaryDirectory() as scratch:
+            image = scratch + "/region.png"
+            subprocess.run(self.ui + ["screenshot", "-o", image, "--region", region, "--png"],
+                           check=True, stdout=subprocess.DEVNULL, timeout=15, start_new_session=True)
+            return subprocess.check_output(["osascript", "-l", "JavaScript", "-e", reader, image, *args],
+                                           text=True, timeout=60, start_new_session=True).strip()
+
     def read_row(self, path, directory):
         # VMPal can misread the filename or omit the small version label.
         # Read both from one native-resolution crop and discard it immediately.
@@ -224,11 +232,7 @@ exit 1
         x, y = path["x"], path["y"]
         left = max(0, x - path["width"] // 2 - 12)
         region = f"{left},{y - 14},{self.sidebar_right},{y + 22}"
-        with tempfile.TemporaryDirectory() as scratch:
-            image = scratch + "/row.png"
-            subprocess.run(self.ui + ["screenshot", "-o", image, "--region", region, "--png"],
-                           check=True, stdout=subprocess.DEVNULL, timeout=15, start_new_session=True)
-            result = subprocess.check_output(["osascript", "-l", "JavaScript", "-e", """
+        result = self.recognize(region, """
 ObjC.import("Vision")
 function run([image, suffix, version]) {
     const reader = $.VNRecognizeTextRequest.alloc.init
@@ -243,16 +247,102 @@ function run([image, suffix, version]) {
     }
     return rows.some(p => p.text.endsWith(suffix) && rows.some(v => v.text === version && v.y < p.y))
 }
-""", image, directory + "/leaf", self.version], text=True, timeout=60, start_new_session=True)
-        return result.strip() == "true" and any(
+""", directory + "/leaf", self.version)
+        return result == "true" and any(
             w["text"] == path["text"] and abs(w["x"] - x) <= 2 and abs(w["y"] - y) <= 5
             for w in self.sidebar())
+
+    def read_badge(self, label, count):
+        # On a stacked tab the small "1" above CLI often disappears from
+        # full-screen OCR. Read the label and badge in a single native crop.
+        # The neighbouring tabs and their counts must stay outside it.
+        active, width, windows = self.windows()
+        if not active:
+            return False
+        scale = 1280 / width
+        x, y = label["x"], label["y"]
+        rect = [round(edge) for edge in (x - 28 * scale, y - 26 * scale, x + 28 * scale, y + 10 * scale)]
+        left, top, right, bottom = (edge / scale for edge in rect)
+        for window in windows:
+            box = window["box"]
+            x1, y1 = box["X"], box["Y"]
+            x2, y2 = x1 + box["Width"], y1 + box["Height"]
+            if x1 >= right or y1 >= bottom or x2 <= left or y2 <= top:
+                continue
+            if (not window["owned"] or window["id"] != self.workbench_id
+                    or not (x1 <= left and y1 <= top and x2 >= right and y2 >= bottom)):
+                return False
+            break
+        else:
+            return False
+        result = self.recognize(",".join(map(str, rect)), """
+ObjC.import("Vision")
+ObjC.import("CoreGraphics")
+function run([image]) {
+    const input = $.NSURL.fileURLWithPath($(image))
+    const handler = $.VNImageRequestHandler.alloc.initWithURLOptions(input, $({}))
+    function read(badge) {
+        const reader = $.VNRecognizeTextRequest.alloc.init
+        reader.usesLanguageCorrection = false
+        if (badge) {
+            // Fast recognition picks up isolated digits. Read above the
+            // title, including the entire count slot beside the icon.
+            reader.recognitionLevel = $.VNRequestTextRecognitionLevelFast
+            reader.regionOfInterest = $.CGRectMake(0.38, 0.44, 0.61, 0.55)
+        }
+        if (!handler.performRequestsError($([reader]), Ref())) throw Error("Could not read VM tab")
+        const rows = []
+        for (let i = 0; i < reader.results.count; i++) {
+            const item = reader.results.objectAtIndex(i)
+            const box = item.boundingBox
+            rows.push({text: ObjC.unwrap(item.topCandidates(1).firstObject.string),
+                       x: box.origin.x + box.size.width / 2, y: box.origin.y + box.size.height / 2})
+        }
+        return rows
+    }
+    const rows = read(false)
+    const labels = rows.filter(row => row.y < 0.44)
+    const badges = read(true)
+    if (labels.length !== 1 || labels[0].text !== 'CLI' || Math.abs(labels[0].x - 0.5) > 0.15 ||
+        badges.length !== 1) return ''
+    const numbers = rows.filter(row => row.y >= 0.44).map(row => row.text).join(' ').match(/[0-9]+/g)
+    if (numbers && (numbers.length !== 1 || numbers[0] !== badges[0].text)) return ''
+    return badges[0].text
+}
+""")
+        return result == count
+
+    def counted_sidebar(self, count):
+        def tab(words):
+            nearby = [w for w in words if abs(w["x"] - self.cli_button[0]) < 30
+                      and abs(w["y"] - self.cli_button[1]) < 23]
+            labels = [w for w in nearby if w["text"] == "CLI"]
+            readings = [w["text"].removeprefix("CLI ") for w in nearby
+                        if re.fullmatch(r"(?:CLI )?\d+", w["text"])]
+            return labels, readings
+
+        words = self.sidebar()
+        labels, readings = tab(words)
+        if readings:
+            return words if readings == [count] and len(labels) <= 1 else []
+        if len(labels) != 1 or not self.read_badge(labels[0], count):
+            return []
+
+        # Use the current query and rows, not a frame from before recognition.
+        # Reject a moved tab or a conflicting full-screen count.
+        current = self.sidebar()
+        fresh, readings = tab(current)
+        if (len(fresh) != 1 or any(abs(fresh[0][k] - labels[0][k]) > 2 for k in ("x", "y"))
+                or (readings and readings != [count])):
+            return []
+        return current
 
     def result(self, query, folder, custom=None, *, behind_settings=False):
         def correct():
             if behind_settings:
                 self.require_settings()
-            words = self.sidebar()
+            # Check the number of copies even when OCR misses a path.
+            words = self.counted_sidebar("2" if custom else "1") if folder else self.sidebar()
             # OCR may join the magnifying glass to the query as "Q ".
             # A narrower search can hide a stale row during live removal.
             if not any(w["text"] in (query, "Q " + query)
@@ -277,13 +367,6 @@ function run([image, suffix, version]) {
                 return self.read_row(path, directory)
 
             if empty or not any(w["text"] == "Leaf" for w in words) or not row(folder):
-                return False
-            # Single-copy searches must not match a duplicate. A missing
-            # OCR path must not make a stale row look like removal either.
-            count = "2" if custom else "1"
-            if not any(w["text"] in (count, "CLI " + count)
-                       and abs(w["x"] - self.cli_button[0]) < 30
-                       and abs(w["y"] - self.cli_button[1]) < 23 for w in words):
                 return False
             if custom is None:
                 return True

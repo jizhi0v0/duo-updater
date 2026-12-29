@@ -52,9 +52,13 @@ replace(workbench, "cliEntryView(entry, lists: lists)",
                             .overlay {
                                 if isShown {
                                     Color.clear.allowsHitTesting(false)
-                                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).midY } action: { y in
-                                            TabSample.shared.observe(entry.id, first: entries.first?.id, y: y)
+                                        .onGeometryChange(for: TabRowFrame.self) { proxy in
+                                            TabRowFrame(row: proxy.frame(in: .scrollView),
+                                                        height: proxy.bounds(of: .scrollView)?.height ?? 0)
+                                        } action: { frame in
+                                            TabSample.shared.observe(entry.id, first: entries.first?.id, frame: frame)
                                         }
+                                        .onDisappear { TabSample.shared.positions[entry.id] = nil }
                                 }
                             }""")
 replace("CLIToolsModel.swift", "private(set) var statuses: [CLIToolStatus] = []",

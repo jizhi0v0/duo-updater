@@ -1,16 +1,27 @@
 
 // Appended only to the isolated acceptance build.
+private struct TabRowFrame: Equatable {
+    let row: CGRect
+    let height: CGFloat
+
+    var fullyVisible: Bool {
+        row.height > 0 && row.minY >= SidebarSectionMetrics.fixedHeaderHeight && row.maxY <= height
+    }
+}
+
 @MainActor
 private final class TabSample {
     static let shared = TabSample()
-    var positions: [String: CGFloat] = [:]
+    var positions: [String: TabRowFrame] = [:]
     var returning = false
     var flashedTop = false
     var finished = false
 
-    func observe(_ id: String, first: String?, y: CGFloat) {
-        positions[id] = y
-        if returning && id == first && (0..<80).contains(y) { flashedTop = true }
+    func observe(_ id: String, first: String?, frame: TabRowFrame) {
+        positions[id] = frame
+        if returning && id == first && frame.row.maxY > 0 && frame.row.minY < frame.height {
+            flashedTop = true
+        }
     }
 }
 
@@ -24,7 +35,7 @@ extension WorkbenchWindowView {
         model.requestedWorkbenchCLITool = deep
         applyRequestedCLITool()
         try? await Task.sleep(for: .milliseconds(700))
-        guard let original = sample.positions[deep], (150...400).contains(original),
+        guard let original = sample.positions[deep], original.fullyVisible,
               selection == deep, detailSelection == deep else { fatalError("Deep reveal failed") }
         switchTab(to: .apps, using: sidebarLists)
         try? await Task.sleep(for: .milliseconds(400))
@@ -35,7 +46,7 @@ extension WorkbenchWindowView {
         try? await Task.sleep(for: .milliseconds(500))
         guard selectionTab == .cli, selection == deep, detailSelection == deep,
               !sample.flashedTop, let restored = sample.positions[deep],
-              abs(restored - original) < 2 else { fatalError("CLI flashed or lost the selected row") }
+              restored.fullyVisible, abs(restored.row.midY - original.row.midY) < 2 else { fatalError("CLI flashed or lost the selected row") }
         sample.returning = false
         print("CASE cli-return-viewport")
 
@@ -47,7 +58,7 @@ extension WorkbenchWindowView {
         switchTab(to: .cli, using: sidebarLists)
         try? await Task.sleep(for: .milliseconds(500))
         guard selectionTab == .cli, selection == first, detailSelection == first,
-              let y = sample.positions[first], (0...200).contains(y)
+              sample.positions[first]?.fullyVisible == true
         else { fatalError("Missing selection left the first row offscreen") }
         print("CASE cli-missing-selection")
         sample.finished = true

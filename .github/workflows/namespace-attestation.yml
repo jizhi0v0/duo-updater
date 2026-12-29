@@ -1,0 +1,47 @@
+name: Namespace unsigned Release provenance experiment
+on:
+  push:
+    branches: [experiment/namespace-attestation-1229]
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+jobs:
+  build:
+    if: github.repository == 'jizhi0v0/duo-updater' && github.actor == github.repository_owner
+    runs-on: namespace-profile-duo-macos
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build unsigned arm64 Release products
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Runner class: $RUNNER_ENVIRONMENT"
+          sw_vers
+          xcodebuild -version
+          export UNSIGNED_RELEASE_DD="$RUNNER_TEMP/unsigned-experiment"
+          if ! make test-release-build >"$RUNNER_TEMP/build.log" 2>&1; then
+            grep -E 'error:|BUILD FAILED' "$RUNNER_TEMP/build.log" | tail -15 || true
+            exit 1
+          fi
+          tail -1 "$RUNNER_TEMP/build.log"
+          products="$UNSIGNED_RELEASE_DD/Build/Products/Release"
+          mkdir "$RUNNER_TEMP/unsigned"
+          ditto "$products/DuoUpdater.app" "$RUNNER_TEMP/unsigned/DuoUpdater.app"
+          ditto "$products/duo-cli" "$RUNNER_TEMP/unsigned/duo-cli"
+          ditto -c -k --norsrc --keepParent "$RUNNER_TEMP/unsigned" DuoUpdater-UNSIGNED-experiment.zip
+          shasum -a 256 DuoUpdater-UNSIGNED-experiment.zip
+      - name: Attest the experimental ZIP
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: DuoUpdater-UNSIGNED-experiment.zip
+      - name: Save unsigned ZIP for one day for independent verification
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: unsigned-experiment
+          path: DuoUpdater-UNSIGNED-experiment.zip
+          if-no-files-found: error
+          retention-days: 1

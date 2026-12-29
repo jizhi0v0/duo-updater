@@ -2553,11 +2553,12 @@ private func checkFilterTags() async throws {
         button.cacheDisplay(in: button.bounds, to: bitmap)
         // Look only between the icon and the close button, away from the stroke.
         let scale = CGFloat(bitmap.pixelsWide) / button.bounds.width
+        // Label ink increases opacity over the translucent chip in either appearance.
         var samples = [CGFloat]()
         for x in Int(27 * scale)..<Int((button.bounds.width - 17) * scale) {
             for y in bitmap.pixelsHigh / 4 ..< 3 * bitmap.pixelsHigh / 4 {
                 if let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
-                    samples.append(c.redComponent * c.alphaComponent)
+                    samples.append(c.alphaComponent)
                 }
             }
         }

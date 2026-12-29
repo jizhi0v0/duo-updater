@@ -19,6 +19,58 @@ import check_acceptance_coverage as gate
 DATED = "## Real-machine result (2026-12-19)\n- Both probes passed.\n"
 
 
+class BuildStorage(unittest.TestCase):
+    def test_custom_volume_must_already_exist_and_be_private(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, DUO_ACCEPTANCE_BUILD_ROOT=""):
+            self.assertIsNone(local.build_root())
+            root = Path(folder) / "build"
+            os.environ["DUO_ACCEPTANCE_BUILD_ROOT"] = str(root)
+            with self.assertRaises(FileNotFoundError):
+                local.build_root()
+            root.mkdir(mode=0o700)
+            self.assertEqual(local.build_root(), root)
+            alias = Path(folder) / "alias"
+            alias.symlink_to(root)
+            os.environ["DUO_ACCEPTANCE_BUILD_ROOT"] = str(alias)
+            with self.assertRaises(ValueError):
+                local.build_root()
+            os.environ["DUO_ACCEPTANCE_BUILD_ROOT"] = str(root)
+            root.chmod(0o755)
+            with self.assertRaises(ValueError):
+                local.build_root()
+
+    def test_cache_storage_and_fallback_preserve_release_arguments(self):
+        driver = Path(__file__).with_name("acceptance-xcode.sh").resolve()
+        command = r'''source "$1"
+xcodebuild() {
+    if [[ "$1" == -xcconfig ]]; then
+        grep '^COMPILATION_CACHE_' "$2"
+        shift 2
+    fi
+    printf '%s\n' "$@"
+}
+acceptance_xcodebuild "$PWD" "$PWD/dd" -configuration Release -derivedDataPath "$PWD/dd"
+'''
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+            root = Path(tmp).resolve()
+            def invoke(**options):
+                env = dict(HOME=str(root), PATH=os.defpath, DUO_ACCEPTANCE_BUILD_ROOT=str(root))
+                env.update(options)
+                return subprocess.check_output(["/bin/bash", "-eu", "-c", command, "test", driver],
+                                               cwd=root, env=env, text=True).splitlines()
+
+            plain = ["-configuration", "Release", "-derivedDataPath", str(root / "dd")]
+            self.assertEqual(invoke(DUO_ACCEPTANCE_XCODE_CACHE="0"), plain)
+            self.assertEqual(invoke(XCODE_XCCONFIG_FILE="custom"), plain)
+            self.assertEqual(invoke(DUO_ACCEPTANCE_BUILD_ROOT=str(root / "two words")), plain)
+            cached = invoke()
+            self.assertIn(f"COMPILATION_CACHE_CAS_PATH = {root}/acceptance-cas", cached)
+            self.assertEqual(cached[-4:], plain)
+            (root / "acceptance-cas").rmdir()
+            (root / "acceptance-cas").symlink_to(root)
+            self.assertEqual(invoke(), plain)
+
+
 class Commands(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

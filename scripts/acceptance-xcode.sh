@@ -4,6 +4,11 @@ acceptance_xcodebuild() {
     local staging="$1" dd="$2"
     shift 2
     local cache="$HOME/Library/Caches/duo-updater/acceptance-cas"
+    local limit=2G
+    if [[ -n "${DUO_ACCEPTANCE_BUILD_ROOT:-}" ]]; then
+        cache="${DUO_ACCEPTANCE_BUILD_ROOT%/}/acceptance-cas"
+        limit=6G
+    fi
     local maps="" dir physical config dest physical_export
     local safe_path='^(/[A-Za-z0-9_.-]+)+$'
     physical_export=$(pwd -P)
@@ -33,7 +38,7 @@ acceptance_xcodebuild() {
     cat > "$config" <<CONFIG
 COMPILATION_CACHE_ENABLE_CACHING = YES
 COMPILATION_CACHE_CAS_PATH = $cache
-COMPILATION_CACHE_LIMIT_SIZE = 2G
+COMPILATION_CACHE_LIMIT_SIZE = $limit
 SWIFT_ENABLE_PREFIX_MAPPING = YES
 SWIFT_ENABLE_PROJECT_PREFIX_MAPPING = YES
 SWIFT_OTHER_PREFIX_MAPPINGS =$maps

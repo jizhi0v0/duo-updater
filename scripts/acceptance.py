@@ -14,6 +14,7 @@ import secrets
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -390,6 +391,19 @@ fi"""
     return dict(artifact=checksum, mac=observations(mac), vm=observations(remote))
 
 
+def build_root():
+    """An explicit scratch volume must already be mounted and private."""
+    value = os.environ.get("DUO_ACCEPTANCE_BUILD_ROOT")
+    if not value:
+        return None
+    root = Path(value)
+    info = root.lstat()
+    if (not root.is_absolute() or not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid() or info.st_mode & 0o077):
+        raise ValueError("DUO_ACCEPTANCE_BUILD_ROOT must be an absolute, private directory owned by this user")
+    return root
+
+
 def exercise(plan, vm, attempt):
     if output("sysctl", "-n", "kern.hv_vmm_present").strip() != "0":
         raise ValueError("Run on the physical Mac")
@@ -398,7 +412,7 @@ def exercise(plan, vm, attempt):
     results = {}
     for suite in gate.expected(plan):
         print("Building", suite, plan["head"], flush=True)
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=build_root()) as directory:
             work = Path(directory)
             root, products = work / "source", work / "products"
             root.mkdir()

@@ -19,7 +19,7 @@ VERSIONED_MANIFEST = re.compile(r"(?:CLI|DuoUpdaterCore)/Package@swift-[0-9]+(?:
 ROOT = "scripts/acceptance/"
 SCAN = "scripts/scan-folders/"
 XCODE_DRIVER = "scripts/acceptance-xcode.sh"
-XCODE_SUITES = {"deskport-guidance", "manual-guidance"}
+XCODE_SUITES = {"blood-runtime", "brew-guidance", "deskport-guidance", "manual-guidance", "remote-counts"}
 POLICY = {
     ".github/workflows/acceptance-coverage.yml", ".github/workflows/real-machine.yml",
     ".github/workflows/adversarial-review.yml", "scripts/check_acceptance_coverage.py",

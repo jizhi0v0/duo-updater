@@ -1043,15 +1043,17 @@ echo completed
             pair.assert_not_called()
             self.git("update-index", "--no-assume-unchanged", name)
 
-    def test_shared_xcode_driver_change_runs_both_consumers(self):
+    def test_shared_xcode_driver_change_runs_all_consumers(self):
         self.register([STRINGS])
-        for suite in ("deskport-guidance", "manual-guidance"):
+        consumers = {p.parent.name for p in Path(__file__).with_name("acceptance").glob("*/build.sh")
+                     if "source scripts/acceptance-xcode.sh" in p.read_text()}
+        self.assertIn("brew-guidance", consumers)
+        for suite in consumers:
             self.write(f"scripts/acceptance/{suite}/build.sh", "build")
             self.write(f"scripts/acceptance/{suite}/TEST_MAPPING", self.mapping([STRINGS], [suite]))
         self.base = self.commit()
         self.write("scripts/acceptance-xcode.sh", "new cache configuration")
-        self.assertEqual(self.plan()["suites"], {
-            "deskport-guidance": ["deskport-guidance"], "manual-guidance": ["manual-guidance"]})
+        self.assertEqual(self.plan()["suites"], {suite: [suite] for suite in consumers})
 
         self.base = self.git("rev-parse", "HEAD")
         self.write("scripts/acceptance/manual-guidance/Probe.swift", "new observation")
@@ -1091,7 +1093,10 @@ cp Generated/name "$1/Acceptance"
         p = self.plan()
         seen = []
 
+        scratch = self.root / "scratch-volume"
+        scratch.mkdir(mode=0o700)
         def observe(products, vm, work):
+            self.assertEqual(work.parent, scratch)
             suite = (products / "Acceptance").read_text().strip()
             seen.append(suite)
             cases = ["empty", "refresh"] if suite == "pausing" else ["empty", "single"]
@@ -1100,7 +1105,9 @@ cp Generated/name "$1/Acceptance"
         with patch.object(local, "GIT", ["git", "-C", self.root]), \
                 patch.dict(os.environ, DUO_TEAM_ID="fixture"), patch.object(local, "output", return_value="0"), \
                 patch.object(local, "run_pair", side_effect=observe), patch("builtins.print"):
-            record = local.exercise(p, "vm", 2)
+            with patch.dict(os.environ, DUO_ACCEPTANCE_BUILD_ROOT=str(scratch)):
+                record = local.exercise(p, "vm", 2)
+        self.assertEqual(list(scratch.iterdir()), [])
         self.assertEqual(sorted(seen), ["copy", "pausing"])
         review = dict(context=gate.context(PR, "review"), state="success", owner=1, id=1,
                       description=gate.review_stamp(REPO, PR, p))

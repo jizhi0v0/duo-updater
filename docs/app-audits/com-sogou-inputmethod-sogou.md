@@ -2,6 +2,12 @@
 
 ## Current policy (#2738)
 
+On 2026-12-29 the retired installer was removed from both active inventory
+files. The last observation on 2026-12-27 was 6.25.5.12049, signed as
+`com.sogou.inputmethod.sogou` by `DFD88F82SU` for arm64 and x86_64.
+The archived identity and four missing-inventory observations remain in
+Git history. Keep the detection baseline active.
+
 Duo detects the stable Mac edition (`com.sogou.inputmethod.sogou`) through
 the vendor's conditional version service. Compare all four components, including
 the build. Open the [official Mac page](https://shurufa.sogou.com/mac) for the

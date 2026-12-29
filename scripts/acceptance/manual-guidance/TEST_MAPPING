@@ -1,5 +1,9 @@
 {
   "paths": [
+    "App/Resources/Assets.xcassets/source-sparkle.imageset/Contents.json",
+    "App/Resources/Assets.xcassets/source-sparkle.imageset/sparkle.png",
+    "App/Resources/Assets.xcassets/source-xcodereleases.imageset/Contents.json",
+    "App/Resources/Assets.xcassets/source-xcodereleases.imageset/xcodereleases.png",
     "App/Resources/Localizable.xcstrings",
     "App/Sources/AppListModel.swift",
     "App/Sources/AppFilters.swift",

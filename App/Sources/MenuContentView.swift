@@ -179,8 +179,10 @@ struct MenuContentView: View {
                     AppSearchField(
                         text: toolsPageOpen ? $toolsSearchText : $model.appSearchText,
                         prompt: toolsPageOpen ? String(localized: "Search tools") : String(localized: "Search apps"))
-                    AppFilterButton(model: model, candidates: candidates, presented: presented)
-                        .keptLayer(isShown: !toolsPageOpen)
+                    if model.prefs.showAppFilters {
+                        AppFilterButton(model: model, candidates: candidates, presented: presented)
+                            .keptLayer(isShown: !toolsPageOpen)
+                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -730,12 +732,14 @@ struct MenuContentView: View {
             .fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack {
-                Button("Show these apps in the list") {
-                    showingFailures = false
-                    showFailedRows()
+                if model.prefs.showAppFilters {
+                    Button("Show these apps in the list") {
+                        showingFailures = false
+                        showFailedRows()
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.tint)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.tint)
                 Spacer()
                 if model.isRetryingFailedChecks {
                     ProgressView().controlSize(.small)

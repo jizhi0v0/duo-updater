@@ -875,7 +875,7 @@ struct WorkbenchWindowView: View {
         HStack(spacing: 8) {
             AppSearchField(text: tab == .remote ? $remote.searchText : (tab == .apps ? $model.appSearchText : $searchText),
                            prompt: tab == .remote ? String(localized: "Search remote packages") : String(localized: "Search apps"))
-            if tab == .apps {
+            if tab == .apps && model.prefs.showAppFilters {
                 // A separate shortcut row would disappear with the source
                 // title, shifting the apps by another row on the first click.
                 if replacesHeader {

@@ -67,6 +67,16 @@ struct GeneralSettingsPage: View {
                 .settingsRow()
                 .settingsAnchor(.hideDockIcon)
             SettingsDivider()
+            Toggle("Show app filters", isOn: Binding(
+                get: { prefs.showAppFilters },
+                set: { enabled in
+                    prefs.showAppFilters = enabled
+                    if !enabled { model.appFilters.removeAll() }
+                }
+            ))
+            .settingsRow()
+            .settingsAnchor(.appFilters)
+            SettingsDivider()
             HStack(spacing: 6) {
                 Toggle("Show what each app is built with", isOn: $prefs.showRuntimeTags)
                 // From the snapshot, not from `prefs`: opening the page retires the

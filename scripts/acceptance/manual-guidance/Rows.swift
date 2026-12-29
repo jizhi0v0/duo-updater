@@ -2113,6 +2113,23 @@ private func checkFilterLayout() async throws {
     window.makeKeyAndOrderFront(nil)
     try await checkFailureRetry(model, rows: rows)
     try checkPickerBackground(model.prefs, rows: rows)
+
+    // Keep the failed-check selection from Retry while the inventory changes.
+    model.cliTools.supplyToolGroup()
+    try await waitFor("Missing failed rows before opening tools") {
+        appButtons().sorted() == ["Fixture2", "Fixture3"]
+    }
+    try await filterButton(String(localized: "Show groups")).press()
+    try await waitFor("Tools did not replace the filtered apps") {
+        appButtons().isEmpty && ButtonInfo.current().buttons.contains { $0.help == String(localized: "Hide groups") }
+    }
+    model.supplyFilterRows(updated, refreshing: true)
+    try await filterButton(String(localized: "Hide groups")).press()
+    model.supplyFilterRows(updated, refreshing: false)
+    try await waitFor("Returning from tools lost the filter or showed stale rows") {
+        model.appFilters == [.status(.failed)] && appButtons() == ["Fixture2"] &&
+            ButtonInfo.current().buttons.contains { $0.help == String(localized: "Show groups") }
+    }
 }
 
 @MainActor

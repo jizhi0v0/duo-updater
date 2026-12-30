@@ -14,6 +14,7 @@ done
 cp "$scenario/CoreProbe.swift" "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/CompositorCoreProbe.swift"
 cp "$scenario/Probe.swift" "$stage/CLI/Sources/DuoKit/CompositorAcceptanceProbe.swift"
 cp "$scenario/RecipeProbe.swift" "$stage/CLI/Sources/DuoKit/RecipeProbe.swift"
+cp "$scenario/AwesomeMacProbe.swift" "$stage/CLI/Sources/DuoKit/AwesomeMacProbe.swift"
 # Embed the actual committed scan records for offline identity comparisons.
 python3 - <<'PYTHON' > "$stage/CLI/Sources/DuoKit/RecipeIdentities.swift"
 import json
@@ -43,6 +44,7 @@ do {
     }
     try CompositorAcceptanceProbe.run()
     try await RecipeProbe.run()
+    try await AwesomeMacProbe.run()
 } catch {
     try FileManager.default.removeItem(at: home)
     throw error

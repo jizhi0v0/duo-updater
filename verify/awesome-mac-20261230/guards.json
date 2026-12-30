@@ -1,0 +1,266 @@
+{
+  "onlineVM": "macOS 27.2 arm64",
+  "offlineVM": "macOS 27.3 arm64",
+  "offlineBuild": "same signed Release CLI",
+  "online": [
+    {
+      "condition": "major",
+      "app": "CresoEdit",
+      "bundleID": "dev.cresoedit.app",
+      "version": "1.0.0",
+      "build": "1.0.0",
+      "team": null,
+      "status": "update 4.6.0",
+      "update": true,
+      "filter": "sparkle",
+      "outcome": "skipped",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "condition": "no-team",
+      "app": "SpotAsk",
+      "bundleID": "com.spotask.app",
+      "version": "0.1.0",
+      "build": "6",
+      "team": null,
+      "status": "update 0.3.4",
+      "update": true,
+      "filter": "sparkle",
+      "outcome": "skipped",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "condition": "unknown",
+      "app": "Perch",
+      "bundleID": "app.perch.mac",
+      "version": "0.1.0",
+      "build": "1",
+      "team": null,
+      "status": "unknown",
+      "update": false,
+      "filter": "sparkle",
+      "outcome": "empty",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "condition": "current",
+      "app": "SpotAsk",
+      "bundleID": "com.spotask.app",
+      "version": "0.3.4",
+      "build": "30",
+      "team": "6UR4V5Z3N7",
+      "status": "up-to-date",
+      "update": false,
+      "filter": "sparkle",
+      "outcome": "empty",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "condition": "other-route",
+      "app": "Keyameleon",
+      "bundleID": "dev.fedemas.keyameleon",
+      "version": "0.1.0",
+      "build": "0.1.0",
+      "team": "B5A7CF67KF",
+      "status": "update 0.10.0",
+      "update": true,
+      "filter": "vendor",
+      "outcome": "empty",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "condition": "other-route",
+      "app": "Seven",
+      "bundleID": "com.crissun.seven",
+      "version": "0.16.8",
+      "build": "73",
+      "team": "5DVC822WLS",
+      "status": "update 0.24.1",
+      "update": true,
+      "filter": "vendor",
+      "outcome": "empty",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "condition": "other-route",
+      "app": "AgentLens",
+      "bundleID": "io.github.amlun.agentlens",
+      "version": "0.3.0",
+      "build": "0.3.0",
+      "team": "Q359U4A83W",
+      "status": "update 0.3.1",
+      "update": true,
+      "filter": "sparkle",
+      "outcome": "empty",
+      "unchanged": true,
+      "backupCount": 0
+    }
+  ],
+  "majorConfirmation": {
+    "app": "CresoEdit",
+    "bundleID": "dev.cresoedit.app",
+    "fromVersion": "1.0.0",
+    "offered": "4.6.0",
+    "route": "sparkle",
+    "unchanged": true,
+    "backupCount": 0,
+    "batch": {
+      "outcome": "skipped",
+      "exitCode": 1,
+      "reason": "major"
+    },
+    "decline": {
+      "outcome": "declined",
+      "exitCode": 0,
+      "reason": "major"
+    },
+    "accept": {
+      "outcome": "failed",
+      "exitCode": 1,
+      "reason": "team-appeared"
+    }
+  },
+  "offline": [
+    {
+      "app": "VoxCarrel",
+      "bundleID": "app.voxcarrel.VoxCarrel",
+      "version": "1.2.2",
+      "build": "688",
+      "status": "offline",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "app": "CresoEdit",
+      "bundleID": "dev.cresoedit.app",
+      "version": "4.5.0",
+      "build": "4.5.0",
+      "status": "offline",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "app": "Keyameleon",
+      "bundleID": "dev.fedemas.keyameleon",
+      "version": "0.9.0",
+      "build": "0.9.0",
+      "status": "offline",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "app": "SpotAsk",
+      "bundleID": "com.spotask.app",
+      "version": "0.3.3",
+      "build": "29",
+      "status": "offline",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "app": "Seven",
+      "bundleID": "com.crissun.seven",
+      "version": "0.24.0",
+      "build": "91",
+      "status": "offline",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "app": "Perch",
+      "bundleID": "app.perch.mac",
+      "version": "0.5.5",
+      "build": "1119",
+      "status": "offline",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "app": "AgentLens",
+      "bundleID": "io.github.amlun.agentlens",
+      "version": "0.3.0",
+      "build": "0.3.0",
+      "status": "offline",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "app": "Sweep",
+      "bundleID": "app.amlun.sweep",
+      "version": "0.11.0",
+      "build": "0.11.0",
+      "status": "offline",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "app": "Cleanzo",
+      "bundleID": "com.cleanzo.app",
+      "version": "0.7.0",
+      "build": "0.7.0",
+      "status": "offline",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "app": "CurlGo",
+      "bundleID": "com.echovic.curlgo",
+      "version": "0.2.1",
+      "build": "0.2.1",
+      "status": "offline",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "app": "Cleanzo",
+      "bundleID": "com.cleanzo.app",
+      "version": "0.1.0",
+      "build": "0.1.0",
+      "status": "offline",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "app": "CurlGo",
+      "bundleID": "com.echovic.curlgo",
+      "version": "0.1.0",
+      "build": "0.1.0",
+      "status": "offline",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "app": "Keyameleon",
+      "bundleID": "dev.fedemas.keyameleon",
+      "version": "0.1.0",
+      "build": "0.1.0",
+      "status": "offline",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "app": "Seven",
+      "bundleID": "com.crissun.seven",
+      "version": "0.16.8",
+      "build": "73",
+      "status": "offline",
+      "unchanged": true,
+      "backupCount": 0
+    },
+    {
+      "app": "SpotAsk",
+      "bundleID": "com.spotask.app",
+      "version": "0.2.3",
+      "build": "21",
+      "status": "offline",
+      "unchanged": true,
+      "backupCount": 0
+    }
+  ]
+}

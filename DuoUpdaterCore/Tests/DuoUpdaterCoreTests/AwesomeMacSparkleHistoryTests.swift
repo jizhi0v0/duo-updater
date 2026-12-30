@@ -17,6 +17,16 @@ struct AwesomeMacSparkleHistoryTests {
         ("com.nikitaverba.Seawall", "v1.0.1"),
         ("com.wonderassembly.compositor", "v2.0"),
         ("com.wonderassembly.compositor", "v1.9.5"),
+        ("app.amlun.sweep", "v0.12.0"),
+        ("app.perch.mac", "v0.5.6"),
+        ("app.voxcarrel.VoxCarrel", "v1.3.0"),
+        ("com.cleanzo.app", "v0.7.1"),
+        ("com.crissun.seven", "v0.24.1"),
+        ("com.echovic.curlgo", "v0.2.2"),
+        ("com.spotask.app", "v0.3.4"),
+        ("dev.cresoedit.app", "v4.6.0"),
+        ("dev.fedemas.keyameleon", "v0.10.0"),
+        ("io.github.amlun.agentlens", "v0.3.1"),
     ])
     func stableHistoryExcludesUnflaggedCandidates(bundleID: String, tag: String) throws {
         let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: bundleID, channel: .stable))

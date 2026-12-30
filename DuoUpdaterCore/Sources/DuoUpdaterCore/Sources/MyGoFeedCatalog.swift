@@ -67,5 +67,25 @@ public enum MyGoFeedCatalog {
             bundleID: "dev.mayoi.editor",
             feed: "https://github.com/sorrycc/Mayoi/releases/latest/download/update-darwin-arm64.json",
             publicKey: "kW6/B4DkWNQdyHkFOrU6tpvLfb5xGVvyYhrIQF7Bct4="),
+        // docs/app-audits/app-amlun-sweep.md — Sweep arm64 binaries.
+        Entry(
+            bundleID: "app.amlun.sweep",
+            feed: "https://github.com/amlun/sweep/releases/latest/download/update-darwin-arm64.json",
+            publicKey: "p2tsWl/S8nMBLCxJgr6P9k3i+vPSiWXJW2EVlk6Tix0="),
+        // docs/app-audits/com-cleanzo-app.md — Cleanzo arm64 binaries.
+        Entry(
+            bundleID: "com.cleanzo.app",
+            feed: "https://github.com/echoVic/cleanzo/releases/latest/download/update-darwin-arm64.json",
+            publicKey: "0ZE+ktIAa8WWCN9qm3Gyg+4q1He4iPKclVBRfi7lEQc="),
+        // docs/app-audits/com-echovic-curlgo.md — CurlGo arm64 binaries.
+        Entry(
+            bundleID: "com.echovic.curlgo",
+            feed: "https://github.com/echoVic/curlgo/releases/latest/download/update-darwin-arm64.json",
+            publicKey: "RUncuebhnh9E4Fh2vIkgTMlh0kkGRSYUJax6TqV3xcQ="),
+        // docs/app-audits/io-github-amlun-agentlens.md — AgentLens arm64 binaries.
+        Entry(
+            bundleID: "io.github.amlun.agentlens",
+            feed: "https://github.com/amlun/agentlens/releases/latest/download/update-darwin-arm64.json",
+            publicKey: "81m5DVXbIBJq28jbhXewfpgoPdujP/usCaIIz73Ab9Y="),
     ]
 }

@@ -615,6 +615,10 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## MyGo-covered (auto-detected via the feed and key linked into the binary, no version recipe)
 
+- [x] [**AgentLens**](io-github-amlun-agentlens.md) · `io.github.amlun.agentlens` — MyGo C · 发布历史 · 关闭及运行中升级均通过 · 2026-12-30
+- [x] [**Cleanzo**](com-cleanzo-app.md) · `com.cleanzo.app` — G → MyGo C · 发布历史 · 关闭及运行中升级均通过 · 2026-12-30
+- [x] [**CurlGo**](com-echovic-curlgo.md) · `com.echovic.curlgo` — G → MyGo C · 发布历史 · 关闭及运行中升级均通过 · 2026-12-30
+- [x] [**Sweep**](app-amlun-sweep.md) · `app.amlun.sweep` — MyGo C · 发布历史 · 关闭及运行中升级均通过 · 2026-12-30
 - [x] [**Evergarden**](app-evergarden-desktop.md) · `app.evergarden.desktop` — MyGo 稳定轨与验签一键更新、GitHub 结构化发布说明 · 2026-12-10
 - [x] [**Pulse**](com-egoist-pulse.md) · `com.egoist.pulse` — C（历史走 GitHub release 列表）· 检测与 tar.gz 一键走 MyGoUpdateSource · MyGo delta ✓（0.1.30 的 dmg / tar.gz 副本均仅下载 241,362 字节更新至 0.1.31）· 厂商 Ed25519 签名 + Team ID · 真包 0.1.11/0.1.12 ✓ · 一键端到端 ✓（dmg 布局 / tar.gz 布局 / 运行中）· `install.sh` 只装 Linux，无 macOS CLI · 2026-10-13
 - [x] [**Downbit**](dev-egoist-downbit.md) · `dev.egoist.downbit` · arm64 稳定版的 MyGo 清单与公钥已纳入夜扫，0.2.9 → 0.2.10 补丁验签通过 · 2026-12-01
@@ -623,6 +627,14 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## Sparkle-covered (auto-detected, no custom recipe)
 
+本节按常用直装版的检测方式归类。个别旧版需要补充或迁移更新地址，详见对应审计。
+
+- [x] [**CresoEdit**](dev-cresoedit-app.md) · `dev.cresoedit.app` — S C · 发布历史 · 关闭及运行中升级均通过 · 2026-12-30
+- [x] [**Keyameleon**](dev-fedemas-keyameleon.md) · `dev.fedemas.keyameleon` — S C · 旧地址 404 · 关闭及运行中升级均通过 · 2026-12-30
+- [x] [**Perch**](app-perch-mac.md) · `app.perch.mac` — S C · 发布历史 · 关闭及运行中升级均通过 · 2026-12-30
+- [x] [**Seven**](com-crissun-seven.md) · `com.crissun.seven` — S C · 旧通用源停止更新 · 关闭及运行中升级均通过 · 2026-12-30
+- [x] [**SpotAsk**](com-spotask-app.md) · `com.spotask.app` — S C · 补缺失的地址 · 关闭及运行中升级均通过 · 2026-12-30
+- [x] [**VoxCarrel**](app-voxcarrel-VoxCarrel.md) · `app.voxcarrel.VoxCarrel` — S C · 发布历史 · 关闭及运行中升级均通过 · 2026-12-30
 - [x] [**Noda**](app-noda-mac.md) · S · 0.2.4 直装版新增签名 appcast，旧版保留 GitHub · 2026-12-28
 
 - [x] [**Itsypad**](com-nickustinov-itsypad.md) · S · 1.20.0 直装版签名 DMG，旧版仍走 GitHub · 2026-12-21
@@ -895,6 +907,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 ## 非 app 文档
 
+- [Awesome Mac 本批 10 个应用的验收结果和其余候选差异](../../verify/awesome-mac-20261230/README.md)
 - [Issue #111 — Sparkle appcast channel population](issue-111-appcast-channel-population.md) ·
   一次性测量任务的产出，不是 app 审计。留在此目录是历史原因。
 - [Setapp editions](com-setapp-managed.md) ·

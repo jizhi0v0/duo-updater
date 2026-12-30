@@ -117,6 +117,7 @@ final class Preferences {
         static let homebrewNotificationBaselineSeeded = "HomebrewNotificationBaselineSeeded"
         static let marketingByBuild = "MarketingVersionByBuild"
         static let stagedPackages = "StagedPackages"
+        static let showAppFilters = "ShowAppFilters"
         static let showRuntimeTags = "ShowRuntimeTags"
         static let showCLIRuntimeTags = "ShowCLIRuntimeTags"
         static let appSortOrder = "AppSortOrder"
@@ -412,6 +413,10 @@ final class Preferences {
     /// filter admits, six of about a hundred and fifty here.
     var showRuntimeTags: Bool {
         didSet { defaults.set(showRuntimeTags, forKey: Key.showRuntimeTags) }
+    }
+
+    var showAppFilters: Bool {
+        didSet { defaults.set(showAppFilters, forKey: Key.showAppFilters) }
     }
 
     /// The same for the CLI tab: whether each command-line tool's row and detail
@@ -810,6 +815,7 @@ final class Preferences {
             .flatMap { try? JSONDecoder().decode(RunningAppAutoUpdate.Ledger.self, from: $0) } ?? .init()
         self.animateMenuBarIcon = defaults.object(forKey: Key.animateMenuBarIcon) as? Bool ?? true
         self.hideDockIcon = defaults.object(forKey: Key.hideDockIcon) as? Bool ?? true
+        self.showAppFilters = defaults.object(forKey: Key.showAppFilters) as? Bool ?? true
         self.showRuntimeTags = defaults.object(forKey: Key.showRuntimeTags) as? Bool ?? true
         self.showCLIRuntimeTags = defaults.object(forKey: Key.showCLIRuntimeTags) as? Bool ?? true
         self.appSortOrder = RowOrder.SortOrder(
@@ -1096,7 +1102,7 @@ final class Preferences {
     // MARK: - Ignore
 
     func isIgnored(_ app: InstalledApp) -> Bool {
-        VisibilityRules.isIgnored(app, ignoredKeys: ignoredKeys)
+        !ignoredKeys.isEmpty && VisibilityRules.isIgnored(app, ignoredKeys: ignoredKeys)
     }
 
     /// Whether a refresh should spend a request on this app. See

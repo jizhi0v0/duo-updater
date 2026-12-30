@@ -38,40 +38,9 @@ enum com_trycua_driver {
         // grammar is the vendor's own, copied from `_install-rust.sh`: stable is
         // exactly `x.y.z`, nightly is that plus the `-nightly.…` suffix.
         //
-        // listPageSize: 50, against a floor of 27 registered in
-        // `GitHubListPageSizeTests.measuredMinimumDepth` — History has the walk
-        // (recomputed in Python rather than reread out of this rule). The floor
-        // is set by the run of OTHER products' releases sitting AHEAD of the
-        // newest driver tag, not by a gap between two driver tags: this monorepo
-        // keeps adding trains, and a new one can put a burst of releases on top
-        // of the list within a couple of days. That is how both rules here once
-        // fell off their pages at the same time (History). 50 leaves roughly
-        // one more such burst of headroom, and it is NOT free: this is the most
-        // expensive GitHub rule in the registry, because a page of this repo is
-        // mostly other products' release bodies (History has the wire bytes per
-        // page size). A burst longer than the page still pushes the newest
-        // match off it, which surfaces as a `recordMiss` and a row going
-        // `.unknown`, not as a confident "up to date".
-        //
-        // probesNewestFirst is off for Bitwarden's reason, only with a wider
-        // margin: stable driver tags are about an eighth of this repo's rows and
-        // the nightly job cuts a release most mornings, so row 0 is almost never
-        // the one this rule wants. Probing a page of one would buy a request that
-        // fails over into the full page nearly every round. History has the share.
-        //
-        // ⚠️ **`.newest` is first-match-wins, and this repo's list order is not
-        // strictly semver order.** Replaying every published release, GitHub
-        // returns the stable driver tags out of order twice, both times across a
-        // digit rollover published on one day (`v0.9.1` ahead of the newer
-        // `v0.10.0`; `v0.2.9` ahead of `v0.2.18`). The order is not `created_at`,
-        // `published_at` or `id` descending — all three disagree with it — which is
-        // presumably why the vendor's own installer sorts the matches numerically
-        // instead of taking the first. `settle()` has no such sort, so inside such
-        // a window this rule offers the lower version until the next release ships.
-        // Recorded rather than worked around: the failure is a temporarily stale
-        // offer, never a wrong one, and `GitHubCandidateScope` has no
-        // ordering-independent option that fits a vendor whose releases are all
-        // flagged prerelease. History has both windows and how long they lasted.
+        // Stable can also fall off the first 50 releases while other products
+        // keep shipping. Resolve its own refs in numeric order, then fetch the
+        // exact release just as we do for nightly.
         //
         // One-click: the asset is the same tarball the vendor's own installer
         // fetches on macOS, `…-darwin-universal.tar.gz`, and `CuaDriver.app` sits
@@ -94,12 +63,11 @@ enum com_trycua_driver {
             bundleID: "com.trycua.driver",
             owner: "trycua", repo: "cua",
             usePrereleases: true,
-            listPageSize: 50,
             versionPattern: #"^cua-driver-rs-v([0-9]+\.[0-9]+\.[0-9]+)$"#,
             installAssetPattern:
                 #"^cua-driver-rs-[0-9]+\.[0-9]+\.[0-9]+-darwin-universal\.tar\.gz$"#,
             installerKind: .tarGz,
-            probesNewestFirst: false),
+            tagRefPrefix: "cua-driver-rs-v"),
 
         // The nightly train, reachable only through `CuaDriverChannel` — read
         // that type first, because the reason this rule needs a binding at all is

@@ -168,6 +168,7 @@ jobs:
       actions: read
     outputs:
       reuse: ${{ steps.plan.outputs.reuse }}
+      proxy: ${{ steps.offload.outputs.enabled }}
       tree: ${{ steps.plan.outputs.tree }}
       platform: ${{ steps.platform.outputs.digest }}
     steps:
@@ -208,6 +209,55 @@ jobs:
           MINI_PLATFORM: ${{ steps.platform.outputs.digest }}
           FORCE_FULL: ${{ inputs.force_full }}
         run: python3 scripts/ci_mini_reuse.py
+      - name: Use the proxy only during its configured UTC window
+        id: offload
+        if: github.event_name == 'pull_request' && steps.plan.outputs.reuse == 'false'
+        env:
+          UNTIL: ${{ vars.DUO_NS_PROXY_UNTIL }}
+        run: |
+          if [[ "$UNTIL" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && "$(date -u +%F)" < "$UNTIL" ]] &&
+             launchctl list | grep -E '^[0-9]+[[:space:]].*actions[.]runner[.]jizhi0v0-duo-updater[.]mini-duoupdater-proxy$' >/dev/null; then
+            echo enabled=true >> "$GITHUB_OUTPUT"
+          fi
+
+  proxy:
+    needs: mini-plan
+    if: needs.mini-plan.outputs.proxy == 'true'
+    runs-on: duo-mini-proxy
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    outputs:
+      mode: ${{ steps.build.outputs.mode || steps.queue.outputs.route }}
+    steps:
+      - &unsigned-checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *mini-toolchain
+      - name: Check whether App is still queued after 60 seconds
+        id: queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_proxy_queue.py proxy
+      - id: build
+        if: steps.queue.outputs.route == 'proxy'
+        run: bash scripts/ci_namespace_proxy.sh
+
+  unsigned-fallback:
+    needs: proxy
+    if: needs.proxy.outputs.mode == 'fallback'
+    runs-on: [self-hosted, macOS, ARM64, duo-mini-app]
+    timeout-minutes: 25
+    steps:
+      - *unsigned-checkout
+      - *mini-toolchain
+      - name: App and CLI unsigned Release builds on mini
+        env:
+          UNSIGNED_RELEASE_DD: ${{ runner.temp }}/unsigned-fallback
+        run: make test-release-build
 
   # `make test` in its three parts plus Core's Release pass, each on its own
   # runner slot. One after another they took 22–28 minutes, more than half of it one
@@ -414,6 +464,7 @@ jobs:
       && needs.route.outputs.bench_only != 'true' && needs.route.outputs.nightly_only != 'true' }}
     outputs:
       platform: ${{ steps.platform.outputs.digest }}
+      unsigned: ${{ steps.unsigned.outcome }}
     runs-on: >-
       ${{ fromJSON(needs.route.outputs.mini == 'true'
         && '["self-hosted","macOS","ARM64","duo-mini-app"]' || '"xcode-27"') }}
@@ -516,8 +567,14 @@ jobs:
 
       # The App tests and localization extraction compile Debug. Core's Release
       # job does not compile the shipping App or CLI schemes, so require both
-      # unsigned Release builds before this job (and the required `test`) passes.
+      # unsigned Release builds here or through the parallel proxy path.
+      - name: Check for a proxy handoff
+        id: queue
+        if: needs.mini-plan.outputs.proxy == 'true'
+        run: python3 scripts/ci_proxy_queue.py app
       - name: App and CLI unsigned Release builds
+        id: unsigned
+        if: steps.queue.outputs.route != 'proxy'
         timeout-minutes: 20
         run: make test-release-build
 
@@ -777,7 +834,7 @@ jobs:
   # Pure nightly scan state instead requires route + nightly-data; only its
   # four unrelated jobs may be skipped. Missing/failed validation never passes.
   test:
-    needs: [route, mini-plan, swift, app, release, ifchange, nightly-data, full-mini-record]
+    needs: [route, mini-plan, swift, app, release, ifchange, nightly-data, full-mini-record, proxy, unsigned-fallback]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -798,10 +855,11 @@ jobs:
         run: python3 scripts/check_ci_results.py
 
   # Never reuse a result that may depend on a temporary Issue or freshness window.
+  # A remote build cannot attest to the mini toolchain.
   full-mini-record:
     needs: [mini-plan, swift, app, release]
     if: >-
-      success() && needs.mini-plan.outputs.reuse == 'false' &&
+      success() && needs.mini-plan.outputs.reuse == 'false' && needs.app.outputs.unsigned == 'success' &&
       !needs.swift.outputs.outage_evidence && !needs.release.outputs.outage_evidence &&
       needs.mini-plan.outputs.platform != '' &&
       needs.swift.outputs.platform == needs.mini-plan.outputs.platform &&

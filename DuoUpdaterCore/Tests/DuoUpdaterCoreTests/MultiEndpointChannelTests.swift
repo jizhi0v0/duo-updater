@@ -307,6 +307,58 @@ import Testing
         "sha256":"494c3c6e791c5c0a5041371f8234a6dffa9c9426165d5ef4c7dbcf85ade58617","size":355648442}}]}
         """
 
+    @Test(arguments: [ReleaseChannel.stable, .latest])
+    func squirrelKeepsTheAnnouncedArchiveAndItsMetadataTogether(_ channel: ReleaseChannel) async throws {
+        let registered = try #require(recipes.first { $0.channel == channel && $0.variant != "ga" })
+        func entries(_ body: String) throws -> [[String: Any]] {
+            let text = channel == .latest ? body.replacingOccurrences(of: "/releases/", with: "/releases-latest/") : body
+            let json = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+            return try #require(json?["releases"] as? [[String: Any]])
+        }
+        let old = try entries(Self.capturedBody)
+        let current = try entries(Self.digestBody)
+        func probe(_ version: String, _ releases: [[String: Any]]) async throws -> RemoteVersion {
+            let data = try JSONSerialization.data(withJSONObject: ["currentRelease": version, "releases": releases])
+            let body = String(decoding: data, as: UTF8.self)
+            let server = try RecipeVerificationTests.StubServer(body: body)
+            defer { server.stop() }
+            // The fixture endpoint has no device identity. Use the registered response rules unchanged.
+            let recipe = VendorProbeRecipe(
+                bundleID: registered.bundleID, url: server.url, mode: registered.mode,
+                versionPattern: registered.versionPattern, publishedAtPattern: registered.publishedAtPattern,
+                install: registered.install, channel: channel, variant: registered.variant)
+            let result = await VendorProbeSource().probeOutcome(recipe)
+            return try #require(result.remote)
+        }
+        let newer = try await probe("1.46388.4", old + current)
+        #expect(newer.shortVersion == "1.46388.4")
+        #expect(newer.downloadURL?.lastPathComponent == "Claude-50e62f90a2c85243eef42913398f7c8f1534abef.zip")
+        #expect(newer.expectedSHA256 == "494c3c6e791c5c0a5041371f8234a6dffa9c9426165d5ef4c7dbcf85ade58617")
+        #expect(newer.publishedAt == ReleaseDate.parse("2026-09-05T02:38:08.781303"))
+
+        let earlier = try await probe("1.30096.5", current + old)
+        #expect(earlier.shortVersion == "1.30096.5")
+        #expect(earlier.downloadURL?.lastPathComponent == "Claude-6e13464cbd9c3dc0501fe5ecb0568e3d3e9ea77a.zip")
+        #expect(earlier.expectedSHA256 == nil)
+        #expect(earlier.publishedAt == ReleaseDate.parse("2026-08-14T22:50:24.042387"))
+    }
+
+    @Test func squirrelRefusesContradictoryVersionsAndDuplicateOffers() throws {
+        let body = Self.digestBody
+        let root = try #require(JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
+        let entries = try #require(root["releases"] as? [[String: Any]])
+        let duplicate = try JSONSerialization.data(withJSONObject: ["currentRelease": "1.46388.4", "releases": entries + entries])
+        for invalid in [
+            body.replacingOccurrences(of: #""currentRelease":"1.46388.4""#, with: #""currentRelease":"1.46388.5""#),
+            body.replacingOccurrences(of: #""version":"1.46388.4","pub_date""#, with: #""version":"1.46388.3","pub_date""#),
+            body.replacingOccurrences(of: "/1.46388.4/", with: "/1.46388.3/"),
+            body.replacingOccurrences(of: "/releases/", with: "/releases-latest/"),
+            String(decoding: duplicate, as: UTF8.self),
+        ] {
+            #expect(com_anthropic_claudefordesktop.releaseBody(from: invalid, channel: .stable) == nil)
+        }
+    }
+
     private func rolloutChecksumPattern() throws -> String {
         let rollout = try #require(recipes.first { $0.variant == "rollout" })
         let spec = try #require(rollout.install)

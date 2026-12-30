@@ -1,20 +1,44 @@
 import Foundation
 
 enum com_anthropic_claudefordesktop {
+    private static func archiveDirectory(_ channel: ReleaseChannel) -> String {
+        channel == .latest ? "releases-latest" : "releases"
+    }
+
+    // Squirrel identifies the current release explicitly. Keep only its update
+    // fields so a different entry cannot supply a ZIP, checksum or publication date.
+    static func releaseBody(from body: String, channel: ReleaseChannel) -> String? {
+        guard let manifest = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any],
+              let current = manifest["currentRelease"] as? String,
+              let releases = manifest["releases"] as? [[String: Any]] else { return nil }
+        let matches = releases.filter { $0["version"] as? String == current }
+        guard matches.count == 1, let update = matches.first?["updateTo"] as? [String: Any],
+              update["version"] as? String == current,
+              let url = update["url"] as? String else { return nil }
+        let prefix = "https://downloads.claude.ai/\(archiveDirectory(channel))/darwin/universal/\(current)/"
+        guard url.hasPrefix(prefix), url.dropFirst(prefix.count).wholeMatch(of: /Claude-[0-9a-f]+\.zip/) != nil
+        else { return nil }
+
+        var selected = ["currentRelease": current, "url": url]
+        selected["pub_date"] = update["pub_date"] as? String
+        selected["sha256"] = update["sha256"] as? String
+        guard let data = try? JSONSerialization.data(
+            withJSONObject: selected, options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
     private static func rollout(channel: ReleaseChannel) -> VendorProbeRecipe {
         let isLatest = channel == .latest
         let endpoint = "https://api.anthropic.com/api/desktop/darwin/universal/squirrel/update"
             + "?device_id=__IDENTITY__&os_version=__HOST_OS_VERSION__"
             + (isLatest ? "&channelUuid=\(ClaudeDesktopChannel.latestChannelUUID)" : "")
-        let archiveDirectory = isLatest ? "releases-latest" : "releases"
-        let archivePath = #"https://downloads\.claude\.ai/"# + archiveDirectory + "/darwin/universal/"
+        let archivePath = #"https://downloads\.claude\.ai/"# + archiveDirectory(channel) + "/darwin/universal/"
         let zipName = #"Claude-[0-9a-f]+\.zip"#
         let zip = archivePath + #"[0-9.]+/"# + zipName
         let zipField = #""url"\s*:\s*""#
         let zipFieldPattern = zipField + zip + "\""
         let currentRelease = #""currentRelease"\s*:\s*"([0-9]+(?:\.[0-9]+)+)""#
-        // Require an actual Latest archive whose first ZIP agrees with
-        // currentRelease, in case the service answers with a Stable build.
+        // Latest also requires the channel-specific path in its version pattern.
         let latestVersion = #"(?s)\A(?=.*\#(currentRelease))(?:(?!\#(zipFieldPattern)).)*\#(zipField + archivePath)\1/\#(zipName)""#
         return VendorProbeRecipe(
             bundleID: ClaudeDesktopChannel.bundleID,
@@ -28,7 +52,7 @@ enum com_anthropic_claudefordesktop {
             install: VendorInstallSpec(
                 urlSource: .bodyPattern(zipField + "(\(zip))\""),
                 kind: .zip,
-                // Read the SHA-256 from the object that names the first ZIP.
+                // Read the SHA-256 from the object that names the selected ZIP.
                 checksumPattern:
                     #"\A(?:(?!\#(zipFieldPattern))[\s\S])*?\{(?=[^{}]*\#(zipFieldPattern))[^{}]*?"sha256"\s*:\s*"([0-9a-f]{64})""#,
                 checksumFormat: .sha256Hex),

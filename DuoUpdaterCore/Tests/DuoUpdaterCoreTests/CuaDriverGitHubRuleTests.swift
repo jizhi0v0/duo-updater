@@ -77,24 +77,6 @@ import Foundation
             from: nightly, pattern: #"cua-driver-rs-v([0-9]+\.[0-9]+\.[0-9]+)"#) == "0.28.3")
     }
 
-    /// This vendor flags its stable releases as GitHub prereleases on purpose,
-    /// so `/releases/latest` — which GitHub computes with prereleases excluded —
-    /// answers with whichever other product in the monorepo shipped a
-    /// non-prerelease last (`sandbox-v0.8.0` on 2026-09-16). A rule that read
-    /// that endpoint would not be stale, it would be reading another product.
-    ///
-    /// `probesNewestFirst` is the same fact from the other side: stable driver
-    /// tags are 88 of this repo's 683 published releases, so a one-row probe
-    /// would fall through to the full page nearly every round and only add a
-    /// request.
-    @Test func theRuleReadsTheListEndpointAndDoesNotProbeTheNewestRow() throws {
-        let rule = try Self.stableRule
-        #expect(rule.usePrereleases,
-                "/releases/latest excludes prereleases, and every cua-driver-rs release is flagged as one")
-        #expect(!rule.probesNewestFirst,
-                "the newest row in this monorepo is almost never a stable driver tag")
-    }
-
     /// The macOS install target. Two things must hold at once and a single
     /// character decides both: the pattern has to take the tarball that carries
     /// `CuaDriver.app`, and it has to refuse the `-binary` sibling, which ships

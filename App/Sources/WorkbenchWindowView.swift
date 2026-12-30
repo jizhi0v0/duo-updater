@@ -212,7 +212,13 @@ struct WorkbenchWindowView: View {
     private var searchQuery: String { SearchMatch.trimmed(searchText) }
 
     private var appQuery: String { SearchMatch.trimmed(model.appSearchText) }
-    private var appGrouping: RowOrder.Grouping { appQuery.isEmpty && model.appFilters.isEmpty ? model.prefs.appGrouping : .none }
+    private func sections(for apps: [UpdateResult], filters: Set<AppFacet>) -> [AppListSection] {
+        let searching = !appQuery.isEmpty || !filters.isEmpty
+        return AppListSection.sections(
+            apps, standIns: Set(model.interruptedStandIns.map(\.id)),
+            watchedIDs: searching ? [] : model.prefs.watchedAppKeys, updatesOnly: false,
+            grouping: searching ? .none : model.prefs.appGrouping, group: model.sourceGroup(for:))
+    }
 
     private func matchesSearch(_ name: String) -> Bool {
         SearchMatch.matches(searchQuery, in: name)
@@ -249,7 +255,7 @@ struct WorkbenchWindowView: View {
         let filterCandidates: [UpdateResult]
         let filteredApps: [UpdateResult]
         /// `filteredApps` in display order, including the Starred section.
-        /// `appSections(_:)` applies the window's expansion state.
+        /// `expandedSections(_:)` applies the window's expansion state.
         let appSections: [AppListSection]
         /// How many installed apps are ignored, which is what the Apps list says
         /// when a search finds nothing: they are somewhere, just not here.
@@ -322,16 +328,10 @@ struct WorkbenchWindowView: View {
         let appMatches = SearchMatch.rankedApps(appQuery, in: searchableApps, name: \.app.name, bundleID: \.app.bundleID)
         let filtered = model.matchingApps(appMatches.apps)
         let rollbackMatches = SearchMatch.rankedApps(query, in: allRollbackable, name: \.app.name, bundleID: \.app.bundleID)
-        let standInIDs = Set(model.interruptedStandIns.map(\.id))
-        let pinnedWatchedIDs: Set<String> = appQuery.isEmpty && model.appFilters.isEmpty ? model.prefs.watchedAppKeys : []
         return SidebarLists(
             filterCandidates: appMatches.apps,
             filteredApps: filtered,
-            appSections: AppListSection.sections(
-                filtered, standIns: standInIDs,
-                watchedIDs: pinnedWatchedIDs, updatesOnly: false,
-                grouping: appGrouping,
-                group: model.sourceGroup(for:)),
+            appSections: sections(for: filtered, filters: model.appFilters),
             ignoredAppCount: ignoredCount,
             cliTools: visibleTools, cliManagers: organization.managers, cliOtherTools: organization.other,
             visibleCLIToolIDs: Set(visibleTools.map(\.toolID)),
@@ -862,14 +862,27 @@ struct WorkbenchWindowView: View {
         model.surfaceWindow(sceneID: SettingsView.windowID)
     }
 
-    @ViewBuilder
     private func searchControls(_ lists: SidebarLists) -> some View {
+        AppFilterControls { presented in
+            searchControls(lists, presented: presented)
+        }
+    }
+
+    @ViewBuilder
+    private func searchControls(_ lists: SidebarLists, presented: Binding<Bool>) -> some View {
         let tab = shownTab(lists)
+        let replacesHeader = tab == .apps && model.filtersReplaceSourceHeader
         @Bindable var remote = model.remoteLinux
         HStack(spacing: 8) {
-            AppSearchField(text: tab == .remote ? $remote.searchText : (tab == .apps ? $model.appSearchText : $searchText),
-                           prompt: tab == .remote ? String(localized: "Search remote packages") : String(localized: "Search apps"))
-            if tab == .apps { AppFilterButton(model: model, candidates: lists.filterCandidates) }
+            tab.searchField(text: tab == .remote ? $remote.searchText : (tab == .apps ? $model.appSearchText : $searchText))
+            if tab == .apps && model.prefs.showAppFilters {
+                // A separate shortcut row would disappear with the source
+                // title, shifting the apps by another row on the first click.
+                if replacesHeader {
+                    FailedCheckShortcut(model: model, candidates: lists.filterCandidates, inline: true)
+                }
+                AppFilterButton(model: model, candidates: lists.filterCandidates, presented: presented)
+            }
             if tab == .remote, !remote.devices.isEmpty {
                 if remote.devices.count > 1 {
                     RemoteHostFilter(model: remote, manageHosts: manageRemoteHosts)
@@ -894,7 +907,12 @@ struct WorkbenchWindowView: View {
         .padding(.top, 10)
         .padding(.bottom, tab == .rollback ? 10 : 4)
 
-        if tab == .apps { AppFilterStrip(model: model, candidates: lists.filterCandidates) }
+        if tab == .apps {
+            AppFilterStrip(model: model, candidates: lists.filterCandidates, offerShortcut: !replacesHeader,
+                           headerHeight: replacesHeader ? SidebarSectionMetrics.fixedHeaderHeight : nil,
+                           pickerPresented: presented.wrappedValue)
+                .whenNeeded
+        }
     }
 
     @ViewBuilder
@@ -1179,7 +1197,7 @@ struct WorkbenchWindowView: View {
     private func selectableIDs(_ tab: SidebarTab, _ lists: SidebarLists) -> [String] {
         switch tab {
         case .apps:
-            return appSections(lists).filter(\.expanded).flatMap { $0.rows.map(\.id) }
+            return expandedSections(lists.appSections).filter(\.expanded).flatMap { $0.rows.map(\.id) }
         case .cli:
             let brew = (lists.homebrewSelfUpdate == nil ? [] : [Self.homebrewSelfUpdateTag])
                 + lists.brewFormulae.map(\.workbenchRowID)
@@ -1682,21 +1700,25 @@ struct WorkbenchWindowView: View {
     /// Settings › Ignored apps, the one place the hidden things live. A search
     /// includes ordinarily ignored apps unless the user also chose to hide them.
     private func appsListView(_ lists: SidebarLists, isShown: Bool) -> some View {
-        WorkbenchAppsList(
-            apps: lists.filteredApps, sections: appSections(lists), bundleIDOnly: lists.bundleIDOnly,
-            toggleSection: { kind in inOneFrame { toggleAppSection(kind) } },
-            ignoredAppCount: lists.ignoredAppCount,
-            searchText: model.appSearchText, isShown: isShown,
-            model: model, selection: $selection, focus: $listFocus)
-            .equatable()
+        AppFilterResults(filters: model.appFilters, presented: isShown && !model.openAppFilterPickers.isEmpty) { filters, active in
+            let apps = active ? lists.filteredApps : model.matchingApps(lists.filterCandidates, using: filters)
+            let sections = active ? lists.appSections : self.sections(for: apps, filters: filters)
+            WorkbenchAppsList(
+                apps: apps, sections: expandedSections(sections), bundleIDOnly: lists.bundleIDOnly,
+                toggleSection: { kind in inOneFrame { toggleAppSection(kind) } },
+                ignoredAppCount: lists.ignoredAppCount,
+                searchText: model.appSearchText, filtered: !filters.isEmpty, isShown: isShown && active,
+                model: model, selection: $selection, focus: $listFocus)
+                .equatable()
+        }
     }
 
     // MARK: - Apps-list sections
 
     /// The Apps list's sections with whether each is drawn open: open unless the
     /// user closed it in this window, or one of its rows is selected.
-    private func appSections(_ lists: SidebarLists) -> [AppListSection] {
-        lists.appSections.map { section in
+    private func expandedSections(_ sections: [AppListSection]) -> [AppListSection] {
+        sections.map { section in
             var section = section
             if section.kind != .plain {
                 section.expanded = !collapsedAppSections.contains(section.kind) || section.rows.contains { $0.id == selection }
@@ -2079,6 +2101,7 @@ private struct WorkbenchAppsList: View, @MainActor Equatable {
     /// say where they went — an app that vanishes without a word reads as a bug.
     let ignoredAppCount: Int
     let searchText: String
+    let filtered: Bool
     let isShown: Bool
     let model: AppListModel
     @Binding var selection: String?
@@ -2093,6 +2116,7 @@ private struct WorkbenchAppsList: View, @MainActor Equatable {
             && lhs.bundleIDOnly == rhs.bundleIDOnly
             && lhs.ignoredAppCount == rhs.ignoredAppCount
             && lhs.searchText == rhs.searchText
+            && lhs.filtered == rhs.filtered
     }
 
     private enum Entry: Identifiable {
@@ -2124,7 +2148,7 @@ private struct WorkbenchAppsList: View, @MainActor Equatable {
             }
             return entries
         }
-        let isSearching = !SearchMatch.trimmed(searchText).isEmpty || !model.appFilters.isEmpty
+        let isSearching = !SearchMatch.trimmed(searchText).isEmpty || filtered
         let showsWatchedMark = isSearching
         SidebarList(selection: $selection,
                     order: sections.filter(\.expanded).flatMap { $0.rows.map(\.id) },
@@ -2150,7 +2174,7 @@ private struct WorkbenchAppsList: View, @MainActor Equatable {
                 VStack(spacing: 6) {
                     // With every app ignored there is no query to "no results"
                     // about; the hint below is the whole explanation.
-                    if !model.appFilters.isEmpty {
+                    if filtered {
                         ContentUnavailableView("No matching apps", systemImage: "magnifyingglass")
                     } else if searchText.isEmpty {
                         ContentUnavailableView("No apps yet", systemImage: "square.grid.2x2")

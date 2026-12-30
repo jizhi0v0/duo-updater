@@ -12,6 +12,7 @@ struct DuoUpdaterApp: App {
     var body: some Scene {
         MenuBarExtra {
             MenuContentView(model: model)
+                .modifier(MenuBarWindowHeight())
         } label: {
             MenuBarLabel(model: model)
         }
@@ -91,6 +92,58 @@ struct DuoUpdaterApp: App {
             // Restore the ⌘, "Settings…" app-menu item now that there's no Settings
             // scene to provide it automatically.
             SettingsCommand(model: model)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var appFilterMenu: MenuBarWindowHeight.Anchor?
+}
+
+/// SwiftUI can display a changed list one commit before MenuBarExtra resizes
+/// its window. Resize the menu in the same layout pass, anchored at the top.
+/// Only attach this to the menu bar scene, never to a resizable app window.
+struct MenuBarWindowHeight: ViewModifier {
+    @State private var anchor = Anchor()
+
+    @MainActor final class Anchor {
+        weak var view: NSView?
+
+        func fitSelection() {
+            // Several queued clicks can otherwise be delivered before the
+            // next layout pass and collapse into a single change of height.
+            view?.window?.contentView?.layoutSubtreeIfNeeded()
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .background { Reader(anchor: anchor) }
+            .environment(\.appFilterMenu, anchor)
+    }
+
+    private struct Reader: NSViewRepresentable {
+        let anchor: Anchor
+
+        func makeNSView(context: Context) -> SizingView {
+            let view = SizingView()
+            anchor.view = view
+            return view
+        }
+
+        func updateNSView(_ view: SizingView, context: Context) {}
+    }
+
+    private final class SizingView: NSView {
+        override func setFrameSize(_ size: NSSize) {
+            super.setFrameSize(size)
+            guard let window, window.isVisible, size.height > 0 else { return }
+            var frame = window.frame
+            let height = window.frameRect(forContentRect: NSRect(origin: .zero, size: size)).height
+            guard frame.height != height else { return }
+            frame.origin.y = frame.maxY - height
+            frame.size.height = height
+            window.setFrame(frame, display: false, animate: false)
         }
     }
 }

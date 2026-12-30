@@ -18,7 +18,10 @@ MANIFESTS = {"App/Info.plist", "App/project.yml", "App/Package.resolved", "CLI/P
 VERSIONED_MANIFEST = re.compile(r"(?:CLI|DuoUpdaterCore)/Package@swift-[0-9]+(?:\.[0-9]+){0,2}\.swift")
 ROOT = "scripts/acceptance/"
 SCAN = "scripts/scan-folders/"
+XCODE_DRIVER = "scripts/acceptance-xcode.sh"
+XCODE_SUITES = {"blood-runtime", "brew-guidance", "deskport-guidance", "manual-guidance", "remote-counts"}
 POLICY = {
+    "scripts/acceptance_flow.py", "scripts/test_acceptance_flow.py",
     ".github/workflows/acceptance-coverage.yml", ".github/workflows/real-machine.yml",
     ".github/workflows/adversarial-review.yml", "scripts/check_acceptance_coverage.py",
     "scripts/test_check_acceptance_coverage.py", "scripts/acceptance.py", "scripts/test_acceptance_runner.py",
@@ -54,7 +57,7 @@ class Tree:
         self.repo = repo
         self.sha = self.git("rev-parse", "--verify", ref + "^{commit}").strip()
         self.blobs = {}
-        for row in self.git("ls-tree", "-rz", self.sha, "--", ROOT, SCAN).split("\0"):
+        for row in self.git("ls-tree", "-rz", self.sha, "--", ROOT, SCAN, XCODE_DRIVER).split("\0"):
             if not row:
                 continue
             meta, name = row.split("\t", 1)
@@ -266,6 +269,8 @@ def plan(base, head, changed):
     shipped = {path for path in changed if product(path)}
     touched = set()
     for name in changed:
+        if name == XCODE_DRIVER:
+            touched.update(XCODE_SUITES)
         if name.startswith(SCAN) or name in {"scripts/check_scan_folders.py", "scripts/test_check_scan_folders.py",
                                             ".github/workflows/real-machine.yml"}:
             touched.add("scan-folders")
@@ -402,8 +407,22 @@ def acceptance_stamp(repo, pr, plan, evidence):
     return "Passed " + digest([repo, pr, plan, evidence])
 
 
+def require_reusable_plan(plan, review, repo, pr):
+    if (review["description"] != revalidation_stamp(repo, pr, plan)
+            or plan.get("policy") or plan.get("split") or "scan-folders" in plan["suites"]):
+        raise ValueError("Reuse requires a revalidated general suite plan")
+
+
 def validate(plan, evidence):
-    if not isinstance(evidence, dict) or evidence.keys() != {"head", "attempt", "results"}:
+    fields = {"head", "attempt", "results"}
+    if isinstance(evidence, dict) and "source" in evidence:
+        fields.add("source")
+        source = evidence["source"]
+        if (not isinstance(source, dict) or source.keys() != {"head", "attempt"}
+                or not isinstance(source["head"], str) or not re.fullmatch("[a-f0-9]{40}", source["head"])
+                or source["head"] == plan["head"] or type(source["attempt"]) is not int or source["attempt"] < 1):
+            raise ValueError("Invalid acceptance source")
+    if not isinstance(evidence, dict) or evidence.keys() != fields:
         raise ValueError("Invalid acceptance evidence")
     if evidence["head"] != plan["head"]:
         raise ValueError("Stale acceptance evidence")
@@ -433,9 +452,9 @@ def validate(plan, evidence):
         raise ValueError("Missing scenarios — " + " | ".join(gaps))
 
 
-def verify(plan, repo, pr, owner, records, body):
+def verified_evidence(plan, repo, pr, owner, records, body):
     if plan is None:
-        return "No additional acceptance records required"
+        return None
     review = latest(records, pr, "review")
     if not review_accepted(review, owner, repo, pr, plan):
         raise ValueError("Missing current independent acceptance review for " + digest(plan))
@@ -453,7 +472,7 @@ def verify(plan, repo, pr, owner, records, body):
         if not any(dated and results for _, dated, results, _ in sections):
             raise ValueError("A product change needs a dated real-machine result")
     if not general:
-        return "Scope reviewed. Scan-folder UI results, where applicable, are required by real-machine."
+        return None
     evidence = json.loads(line[len(PREFIX):-4], object_pairs_hook=unique)
     validate(plan, evidence)
     runs = [s for s in records if s["context"].casefold() == context(pr, "run")]
@@ -461,6 +480,21 @@ def verify(plan, repo, pr, owner, records, body):
             runs[1]["state"] != "pending" or runs[1]["id"] != evidence["attempt"] or
             runs[0]["state"] != "success" or runs[0]["description"] != acceptance_stamp(repo, pr, plan, evidence)):
         raise ValueError("Unconfirmed Mac and VM results for this PR, build and attempt")
+    if "source" in evidence:
+        require_reusable_plan(plan, review, repo, pr)
+        if len(runs) != 2:
+            raise ValueError("Carried observations require scope revalidation and a first attempt")
+    return evidence
+
+
+def verify(plan, repo, pr, owner, records, body):
+    evidence = verified_evidence(plan, repo, pr, owner, records, body)
+    if plan is None:
+        return "No additional acceptance records required"
+    if evidence is None:
+        return "Scope reviewed. Scan-folder UI results, where applicable, are required by real-machine."
+    if "source" in evidence:
+        return f"Verified equivalent Mac and VM results from {evidence['source']['head']}"
     return f"Reviewed and verified {sum(map(len, expected(plan).values()))} scenarios each on Mac and VM"
 
 

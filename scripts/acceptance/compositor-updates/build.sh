@@ -22,11 +22,12 @@ data = json.loads(Path("verify/identities.json").read_text())
 data["entries"] = {k: v for k, v in data["entries"].items()
                    if v.get("bundleIdentifier") in {"com.itsytv.app", "com.nickustinov.itsypad", "com.retty.app",
                                                     "app.noda.mac", "run.kuvo.code",
-                                                    "app.getmoshi.desktop", "app.getmoshi.desktop.tauri"}}
+                                                    "app.getmoshi.desktop", "app.getmoshi.desktop.tauri",
+                                                    "com.sogou.inputmethod.sogou"}}
 print('let recipeIdentityJSON = #' + '"' + json.dumps(data) + '"#')
 baseline = json.loads(Path("verify/install-baseline.json").read_text())
-baseline["entries"] = {k: v for k, v in baseline["entries"].items() if "app.getmoshi.desktop" in k}
-print('let moshiBaselineJSON = #' + '"' + json.dumps(baseline) + '"#')
+baseline["entries"] = {k: v for k, v in baseline["entries"].items() if "app.getmoshi.desktop" in k or "com.sogou.inputmethod.sogou" in k}
+print('let inventoryBaselineJSON = #' + '"' + json.dumps(baseline) + '"#')
 PYTHON
 cat > "$stage/CLI/Sources/duo/main.swift" <<'SWIFT'
 import DuoKit

@@ -62,7 +62,9 @@ changelog 页面标记、一键安装的闸与 host 钉死、验证方法——�
 ## 一键安装
 
 - 状态：**支持**（检测 + 一键）
-- install 正则钉死的下载 host：`download.codebuddy.ai`（之前是 `codebuddy-1328495429.cos.accelerate.myqcloud.com`；何时切换没有直接观测到，新 host 上 5.8.4 对象的 Last-Modified 是 2026-10-15，见「历史与实测」2026-10-19）
+- 2026-12-29 两个架构的官方更新响应都从 `download.codebuddy.ai` 切换到了
+  `download.workbuddystatic-intl.com`。仅允许新域名及各自架构路径。
+  5.13.4.47406245 的 arm64 和 x64 ZIP 均已下载，SHA-256 分别与各自响应一致。
   （为什么要钉、钉错会怎样，见国内站文档「一键安装」）
 - 格式与校验：装响应 `url` 所指的 ZIP，按同一响应的 `sha256hash`（hex SHA-256）核对。本次修复复用国内版已有的 `installsZip: true`。
 - 端到端：2026-11-17，Apple Silicon / macOS 27.2 VM，5.9.4 → 5.11.4；生产 CLI 返回 `installed`，下载 475,192,215 B 的 ZIP，严格深度签名检查通过，Team `FN2V63AD2J`，Gatekeeper accepted / Notarized Developer ID，启动后 8 秒进程仍在。测试副本已移除。

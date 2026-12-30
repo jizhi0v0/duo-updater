@@ -105,13 +105,13 @@ enum com_workbuddy_workbuddy_ai {
         // `Recipes/com-tencent-workbuddy-mac.swift`.
         VendorProbeRegistry.workBuddyRecipe(
             bundleID: "com.workbuddy.workbuddy-ai", host: "www.workbuddy.ai",
-            assetHost: "download.codebuddy.ai", arch: .arm64,
+            assetHost: "download.workbuddystatic-intl.com", arch: .arm64,
             downloadURL: URL(string: "https://www.workbuddy.ai/")!,
             changelogURL: URL(string: "https://www.workbuddy.ai/docs/workbuddy/Changelog")!,
             installsZip: true),
         VendorProbeRegistry.workBuddyRecipe(
             bundleID: "com.workbuddy.workbuddy-ai", host: "www.workbuddy.ai",
-            assetHost: "download.codebuddy.ai", arch: .x86_64,
+            assetHost: "download.workbuddystatic-intl.com", arch: .x86_64,
             downloadURL: URL(string: "https://www.workbuddy.ai/")!,
             changelogURL: URL(string: "https://www.workbuddy.ai/docs/workbuddy/Changelog")!,
             installsZip: true),

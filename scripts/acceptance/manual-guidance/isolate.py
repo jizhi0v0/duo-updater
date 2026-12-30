@@ -21,6 +21,14 @@ def end_initializer_at(name, signature, start, replacement):
 
 
 replace("DuoUpdaterApp.swift", "@main\n", "")
+# Let a single preview hold the return animation early enough to re-enter
+# even when a VM delivers the first display tick late. Keep the display link,
+# production interpolation, layout and event handling intact.
+replace("AppFilterTags.swift", "private var start: CFTimeInterval = 0",
+        "var probeElapsedLimit: CFTimeInterval?\n    private var start: CFTimeInterval = 0")
+replace("AppFilterTags.swift", "CACurrentMediaTime() - start",
+        "min(CACurrentMediaTime() - start, probeElapsedLimit ?? .infinity)")
+
 # Allow this target to host the real rows on their own.
 replace("MenuContentView.swift", "private struct AppRow:", "struct AppRow:")
 replace("Settings/AutomaticUpdatesSettingsPage.swift",
@@ -296,6 +304,7 @@ replace(host.resolve(), "public static func numericVersion() -> String {", """
 """)
 replace("RowActionViews.swift", "if let url { NSWorkspace.shared.open(url) }",
         "if let url { StoreLaunchLog.urls.append(url) }")
+replace("Settings/GeneralSettingsPage.swift", "private var scheduleCard:", "var scheduleCard:")
 replace("Settings/GeneralSettingsPage.swift", "private var routingCard:", "var routingCard:")
 # RowStateGallery also builds this file without AppListModel.
 with (sources / "RowActionViews.swift").open("a") as stream:
@@ -399,13 +408,47 @@ replace(install / "NestedAppGuard.swift", "launchAgents: launchAgents(inBundle: 
         "launchAgents: launchAgents(inBundle: ProbeOS.physical(URL(fileURLWithPath: path)).path)")
 
 # Expose list outputs with initial view state, keeping production filtering intact.
+menu = "MenuContentView.swift"
+source = (sources / menu).read_text()
+# The layout probe mounts the whole popover. Keep its real controls and
+# scroll views, without launching a scan or requesting permissions.
+start = source.index("            NSApp.activate(ignoringOtherApps: true)")
+end = source.index("            model.offerFullDiskAccessIfNeeded()", start)
+replace(menu, source[start:end] + "            model.offerFullDiskAccessIfNeeded()",
+        "            FilterScrollProbe.reveal = showFailedRows")
+replace(menu, "            guard let id = target else { return }", """
+            guard let id = target else { return }
+            FilterScrollProbe.requests.append(id)""")
+# Preserve target selection and stop at the network boundary.
+replace(model, """        let updated = await recheckMany(targets)
+        for result in updated { replaceRow(result) }
+        // A no-op, by rule:""", r"""        if FilterScrollProbe.retried != nil {
+            FilterScrollProbe.retried = targets.map(\.id)
+            return
+        }
+        let updated = await recheckMany(targets)
+        for result in updated { replaceRow(result) }
+        // A no-op, by rule:""")
+with (sources / "AppFilters.swift").open("a") as stream:
+    stream.write("""
+extension AppFilterButton {
+    var optionsForTest: some View { AppFilterOptions(model: model, candidates: candidates) }
+}
+""")
 with (sources / "MenuContentView.swift").open("a") as stream:
     stream.write("""
+@MainActor enum FilterScrollProbe {
+    static var retried: [String]?
+    static var requests: [String] = []
+    static var reveal: (() -> Void)?
+}
+
 extension MenuContentView {
     var filterControls: some View { searchControls }
     var filterIDs: [String] { visible.apps.map { $0.id } }
     var candidateIDs: [String] { filterMatches.apps.map { $0.id } }
-    var failureBanner: some View { checkFailureBanner }
+    var headerForTest: some View { header }
+    var failureDetailsForTest: some View { failureDetails }
     var toolControls: some View {
         var view = self
         view._toolsPageOpen = State(initialValue: true)
@@ -422,8 +465,20 @@ extension MenuContentView {
     }
 }
 """)
+# Mount the window's sidebar with its own selection and focus state, without
+# starting a real refresh or loading release notes in the detail pane.
+replace("WorkbenchWindowView.swift", "    var body: some View {\n        let lists = sidebarLists", """
+    var body: some View {
+        sidebar(sidebarLists, remotePackages: [])
+            .onChange(of: selection) { SidebarProbe.selection = selection }
+    }
+
+    private var fullWindow: some View {
+        let lists = sidebarLists""")
 with (sources / "WorkbenchWindowView.swift").open("a") as stream:
     stream.write("""
+@MainActor enum SidebarProbe { static var selection: String? }
+
 extension WorkbenchWindowView {
     var filterControls: some View { searchControls(sidebarLists) }
     var filterIDs: [String] { selectableIDs(.apps, sidebarLists) }
@@ -465,8 +520,10 @@ replace("WorkbenchWindowView.swift", "        .contextMenu {", "        .observe
 with (sources / "WorkbenchWindowView.swift").open("a") as stream:
     stream.write("""
 private extension View {
+    @ViewBuilder
     func observedMenu<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack { content() }
+        if IgnoreActionProbe.showMenu { VStack { content() } }
+        else { self.contextMenu(menuItems: content) }
     }
 }
 """)

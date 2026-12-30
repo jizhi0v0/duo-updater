@@ -2,6 +2,29 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## 0.5.51
+
+### Yeni özellikler
+
+- Menü çubuğunda ve çalışma alanında uygulamaları duruma, güncelleme kaynağına veya türe göre filtreleyin. Filtreleri Genel ayarlarından kapatabilirsiniz.
+- Diğer kopyaları gizlemeden yüklü bir kopyayı yok sayıp gizleyin.
+- Normal bir yedek yoksa App Store ve Homebrew güncellemelerinde geçici bir kurtarma kopyası oluşturulup oluşturulmayacağını seçin.
+
+### Değişiklikler
+
+- macOS 27.4’te DuoUpdater, App Store güncellemelerini denetlemeye devam eder. Yüklemek için App Store’u açın.
+
+### Yeni desteklenen uygulamalar
+
+- Budsy, Git Tree ve Cape güncellemelerini denetleyin.
+- DBX’in kararlı ve günlük derlemelerini takip edin.
+- Blood’un varsayılan araç zincirini güncelleyin.
+
+### Düzeltmeler
+
+- Homebrew üzerinden aynı WeChat derlemesi artık tekrar tekrar önerilmiyor.
+- DuoUpdater, Xcode’un adını değiştirdikten sonra da Xcode yok sayılıyor.
+
 ## 0.5.50
 
 ### Değişenler

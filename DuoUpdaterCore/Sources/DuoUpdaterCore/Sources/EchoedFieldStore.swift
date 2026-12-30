@@ -17,12 +17,10 @@ import Foundation
 /// recipe that declares a field — one today — and the value changes only when
 /// the server moves us.
 ///
-/// One race is left, by choice: while the stored value is empty or outdated,
-/// two probes of the same recipe in flight at once (the menu bar's round and a
-/// `duo check`) are each rolled, and the later reply wins the file. If the
-/// earlier one made an offer, its re-check is then asked as the other group.
-/// It needs a stale moment and a sub-second overlap, and ends in the refusal
-/// #1621 already words, not in a wrong install.
+/// Hold a separate file lock from the read through the reply. Locking the
+/// data file itself would lose exclusion when an atomic write replaces it.
+/// Without this, two concurrent probes with an empty or stale cohort can
+/// receive different assignments, invalidating the first offer at re-check.
 ///
 /// Keyed by `recipeID`, not by install: the cohort belongs to DuoUpdater as a
 /// client of that service, and every copy of the app is asked about the same way.
@@ -60,6 +58,28 @@ public actor EchoedFieldStore {
         DuoStateDirectory.base
             .appendingPathComponent("com.duoupdater.app", isDirectory: true)
             .appendingPathComponent("echoed-request-fields.json")
+    }
+
+    /// Actor isolation alone does not span a network suspension or another
+    /// process. Each holder has its own URLSession timeout. Several healthy
+    /// requests ahead of us may take longer than a single request, so wait
+    /// cancellably without charging their time to the next probe.
+    func withAssignment<T: Sendable>(_ operation: @Sendable () async -> T) async throws -> T {
+        try Task.checkCancellation()
+        let directory = fileURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fd = open(fileURL.appendingPathExtension("lock").path,
+                      O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        // As with a failed record, a read-only state directory must not
+        // prevent version checks.
+        guard fd >= 0 else { return await operation() }
+        defer { close(fd) }
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            guard errno == EWOULDBLOCK else { return await operation() }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try Task.checkCancellation()
+        return await operation()
     }
 
     /// What the service last assigned for this recipe, read from disk now.

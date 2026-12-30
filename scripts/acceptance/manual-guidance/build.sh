@@ -1,6 +1,7 @@
 #!/bin/bash
 # Add a separate, service-free acceptance entry point to the exported project.
 set -euo pipefail
+source scripts/acceptance-xcode.sh
 out="$1"
 test -n "$DUO_TEAM_ID"
 root="$(mktemp -d "$PWD/.manual-guidance.XXXXXXXX")"
@@ -123,6 +124,8 @@ cat >> "$work/project.yml" <<'YAML'
       - ../scripts/acceptance/manual-guidance/NestedRetry.swift
       - ../scripts/acceptance/manual-guidance/InputMethod.swift
       - ../scripts/acceptance/manual-guidance/WeType.swift
+      - path: Resources/Assets.xcassets
+        buildPhase: resources
       - path: Resources/Localizable.xcstrings
         buildPhase: resources
       - ../scripts/acceptance/manual-guidance/Qianwen.swift
@@ -186,7 +189,7 @@ pins="$project/project.xcworkspace/xcshareddata/swiftpm"
 mkdir -p "$pins"
 cp App/Package.resolved "$pins/Package.resolved"
 build_release() {
-    GIT_ALLOW_PROTOCOL=file xcodebuild -quiet -project "$project" -scheme "$1" \
+    GIT_ALLOW_PROTOCOL=file acceptance_xcodebuild "$root" "$work/dd" -quiet -project "$project" -scheme "$1" \
         -configuration Release -derivedDataPath "$work/dd" -scmProvider system \
         -skipPackageUpdates -disableAutomaticPackageResolution -jobs 2 \
         DEVELOPMENT_TEAM="$DUO_TEAM_ID" COMPILER_INDEX_STORE_ENABLE=NO \

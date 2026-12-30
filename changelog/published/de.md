@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.52] - 2026-12-30
+
+### Verbesserungen
+
+- Im oberen Menübereich sehen Sie, welche Updateprüfungen weiterhin fehlschlagen, und können sie erneut starten.
+
+### Neu unterstützte Apps
+
+- Sehen Sie sich den Versionsverlauf von AgentLens, Cleanzo, CresoEdit, CurlGo, Keyameleon, Perch, Seven, SpotAsk, Sweep und VoxCarrel an.
+
+### Fehlerbehebungen
+
+- Wenn Sie in der Arbeitsansicht zum CLI-Tab zurückkehren, bleibt das ausgewählte Werkzeug sichtbar.
+- Die Kopfzeile der Versionshinweise bleibt beim Laden an ihrem Platz.
+
 ## [0.5.51] - 2026-12-29
 
 ### Neue Funktionen

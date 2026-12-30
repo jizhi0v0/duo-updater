@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.52] - 2026-12-30
+
+### 优化
+
+- 可在菜单顶部查看哪些项目仍无法检查更新，并直接重试。
+
+### 新增支持
+
+- 可查看 AgentLens、Cleanzo、CresoEdit、CurlGo、Keyameleon、Perch、Seven、SpotAsk、Sweep 和 VoxCarrel 的版本历史。
+
+### 问题修复
+
+- 切回工作台的 CLI 标签页时，选中的工具会保持在可见区域内。
+- 加载更新说明时，标题不再上下跳动。
+
 ## [0.5.51] - 2026-12-29
 
 ### 新功能

@@ -40,7 +40,7 @@ extension AppListModel {
     // Searching by text already hides the titles. Interrupted installs
     // precede the first group without a title of their own.
     var filtersReplaceSourceHeader: Bool {
-        prefs.appGrouping == .source && SearchMatch.trimmed(appSearchText).isEmpty && interruptedStandIns.isEmpty
+        prefs.showAppFilters && prefs.appGrouping == .source && SearchMatch.trimmed(appSearchText).isEmpty && interruptedStandIns.isEmpty
     }
 
     func filterStatus(_ row: UpdateResult) -> AppFacet.Status {
@@ -146,6 +146,7 @@ struct AppFilterButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Filter apps")
         .help("Filter apps")
+        .onDisappear { presented = false }
         .popover(isPresented: $presented, arrowEdge: .bottom) {
             AppFilterOptions(model: model, candidates: candidates)
         }
@@ -364,6 +365,7 @@ private struct AppFilterChoice: View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         let title = item.title
         Button {
+            guard model.prefs.showAppFilters else { return }
             if model.appFilters.contains(item) { model.appFilters.remove(item) }
             else { model.appFilters.insert(item) }
             menu?.fitSelection()
@@ -403,7 +405,7 @@ struct FailedCheckShortcut: View {
     @Environment(\.appFilterMenu) private var menu
 
     var body: some View {
-        if !model.isRefreshing && model.appFilters.isEmpty {
+        if model.prefs.showAppFilters && !model.isRefreshing && model.appFilters.isEmpty {
             let count = candidates.count { if case .error = $0.status { true } else { false } }
             if count > 0 {
                 Button {

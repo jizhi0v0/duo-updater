@@ -361,6 +361,7 @@ private let antigravityIDEUpdateFixture = #"""
                 Self.rolls += 1
                 assigned = Self.rolls % 2 == 1 ? GeminiCohortEchoTests.rolloutCohort : GeminiCohortEchoTests.prodCohort
             }
+            let first = Self.sentCohorts.count == 1
             let override = Self.replyOverride
             Self.lock.unlock()
 
@@ -372,9 +373,12 @@ private let antigravityIDEUpdateFixture = #"""
             """#
             let response = HTTPURLResponse(
                 url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: Data(reply.utf8))
-            client?.urlProtocolDidFinishLoading(self)
+            // Leave the first assignment in flight while another client starts.
+            DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(first ? 60 : 0)) { [self] in
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: Data(reply.utf8))
+                client?.urlProtocolDidFinishLoading(self)
+            }
         }
 
         override func stopLoading() {}
@@ -441,6 +445,24 @@ private let antigravityIDEUpdateFixture = #"""
         let confirmed = await Self.version(cli, recipe)
         #expect(offered == "1.135.1.1291")
         #expect(confirmed == offered)
+    }
+
+    @Test(arguments: ["", "1:expired:"])
+    func overlappingClientsKeepTheFirstAssignment(initial: String) async throws {
+        RolloutOmaha.reset()
+        let recipe = try Self.gemini()
+        let (store, url) = Self.scratchStore()
+        await store.record(initial, for: recipe.recipeID)
+        let app = VendorProbeSource(recipes: [], session: RolloutOmaha.session(), echoedFields: store)
+        let cli = VendorProbeSource(recipes: [], session: RolloutOmaha.session(),
+                                    echoedFields: EchoedFieldStore(fileURL: url))
+        async let first = Self.version(app, recipe)
+        async let second = Self.version(cli, recipe)
+        async let anotherCopy = Self.version(app, recipe)
+        let results = await [first, second, anotherCopy]
+        #expect(results == ["1.135.1.1291", "1.135.1.1291", "1.135.1.1291"])
+        #expect(await Self.version(app, recipe) == "1.135.1.1291")
+        #expect(RolloutOmaha.sent() == [initial, Self.rolloutCohort, Self.rolloutCohort, Self.rolloutCohort])
     }
 
     /// A reply naming something that is not a cohort — here one that would

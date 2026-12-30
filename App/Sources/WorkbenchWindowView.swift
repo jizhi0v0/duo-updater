@@ -873,9 +873,8 @@ struct WorkbenchWindowView: View {
         let replacesHeader = tab == .apps && model.filtersReplaceSourceHeader
         @Bindable var remote = model.remoteLinux
         HStack(spacing: 8) {
-            AppSearchField(text: tab == .remote ? $remote.searchText : (tab == .apps ? $model.appSearchText : $searchText),
-                           prompt: tab == .remote ? String(localized: "Search remote packages") : String(localized: "Search apps"))
-            if tab == .apps {
+            tab.searchField(text: tab == .remote ? $remote.searchText : (tab == .apps ? $model.appSearchText : $searchText))
+            if tab == .apps && model.prefs.showAppFilters {
                 // A separate shortcut row would disappear with the source
                 // title, shifting the apps by another row on the first click.
                 if replacesHeader {

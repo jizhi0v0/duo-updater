@@ -1159,6 +1159,7 @@ func checkRows(_ language: Language, store: Bool) {
                     .oneSwitch("1.35.2", offer: "2.0", .migrate),
                 ], language: language, model: model)
             }
+            await check("filter-setting-\(language.rawValue)") { try await checkFilterSetting(language) }
             await check("app-filters-\(language.rawValue)") { try await checkAppFilters(language) }
             await check("filter-layout-\(language.rawValue)") { try await checkFilterLayout() }
             await check("filter-source-\(language.rawValue)") { try await checkSourceFilterLayout() }
@@ -2646,6 +2647,25 @@ private func checkFilterTags() async throws {
     try await waitFor("Pressing an icon removed the wrong tag") {
         model.appFilters == Set(crowded).subtracting([.runtime(.chromium)])
     }
+
+    let brewFilters: [AppFacet] = [.status(.available), .status(.current), .status(.skipped),
+                                   .source(.homebrew), .source(.testFlight)]
+    model.appFilters = Set(brewFilters)
+    for window in [menu, bench] {
+        window.makeKeyAndOrderFront(nil)
+        try await waitFor("Missing Homebrew filters") {
+            FilterTagProbe.row(in: window)?.subviews.compactMap { ($0 as? NSButton)?.title } == brewFilters.map(\.title)
+        }
+        let brew = try await hover(.source(.homebrew), in: window)
+        model.supplyFilterRows(rows, refreshing: false, answered: true)
+        guard let row = FilterTagProbe.row(in: window), let parent = row.superview else { throw Failure("Lost the filter row after refresh") }
+        let frames = row.subviews.map(\.frame).sorted { $0.minX < $1.minX }
+        let point = parent.convert(brew.point, from: nil)
+        try require(frames.first?.minX == 0 && zip(frames, frames.dropFirst()).allSatisfy { $1.minX - $0.maxX == 4 }
+                    && (row.hitTest(point) as? NSButton)?.title == AppFacet.source(.homebrew).title,
+                    "Homebrew shifted the first tag or lost the pointer after refresh")
+        FilterTagProbe.move(in: window, to: nil)
+    }
 }
 
 // Exercise the mounted AppKit controls without moving the user's mouse.
@@ -2786,9 +2806,6 @@ private func checkFilterScroll() async throws {
             // A delayed hit on its old index would leave the pointer behind.
             try move(last.frame.midX)
             try await waitFor("Last tag did not reopen") { previous.frame.width == 26 && last.frame.width > 60 }
-            guard let precedingMark = previous.subviews.first(where: { $0.frame.width == 14 }) else {
-                throw Failure("Missing the previous tag's icon")
-            }
             let start = previous.frame.midX
             FilterTagProbe.move(in: window, to: nil)
             try await waitFor("Tags did not start returning") { previous.frame.midX != start }
@@ -2797,7 +2814,7 @@ private func checkFilterScroll() async throws {
             try move(point.x)
             try await waitFor("Re-entered tag moved past the pointer") {
                 previous.frame.width > 48 && last.frame.width == 26 &&
-                    precedingMark.convert(precedingMark.bounds, to: row).midX == center && previous.frame.contains(point)
+                    previous.frame.contains(point) && last.frame.minX - previous.frame.maxX == 4
             }
         }
         FilterTagProbe.move(in: window, to: nil)
@@ -2843,9 +2860,11 @@ private func checkFilterScroll() async throws {
         }
         if count == 0 {
             let middle = controls[1]
-            let narrow = strip.convert(CGPoint(x: middle.frame.midX, y: 11), to: nil)
+            let compact = controls.map(\.frame)
+            let narrow = strip.convert(CGPoint(x: middle.frame.maxX - 3, y: 11), to: nil)
             try require(FilterTagProbe.move(in: preview, to: narrow) && middle.frame.width == 26 &&
-                        middle.toolTip == trio[1].title, "Narrow middle tag lost its full tooltip")
+                        middle.toolTip == trio[1].title && controls.map(\.frame) == compact,
+                        "Narrow middle tag moved the row or lost its full tooltip")
             middle.performClick(nil)
             try require(removed == trio[1], "Narrow icon removed the wrong filter")
             let point = strip.convert(CGPoint(x: 13, y: 11), to: nil)
@@ -2854,7 +2873,7 @@ private func checkFilterScroll() async throws {
         }
     }
     // Crossing from a short, right-opening tag to a longer one must
-    // preserve the entered mark without lifting the row off its left edge.
+    // keep the entered point clickable without lifting the row off its left edge.
     let ordered = AppFacet.groups.joined().filter(selected.contains)
     preview.setContentSize(CGSize(width: 315, height: 22))
     strip.setItems(ordered)
@@ -2869,10 +2888,10 @@ private func checkFilterScroll() async throws {
     try require(overflow[1].frame.width > 48 && overflow[2].frame.width == 26, "No short title to cross")
     let entered = overflow[2].frame.midX
     try enter(overflow[2])
-    guard let mark = overflow[2].subviews.first(where: { $0.frame.width == 14 }) else { throw Failure("Missing status icon") }
+    let enteredPoint = CGPoint(x: entered, y: 11)
     try require(overflow[0].frame.minX <= 0 && overflow[0].frame.width == 26 && overflow[1].frame.width == 26 &&
-                overflow[2].frame.width > 48 && mark.convert(mark.bounds, to: strip).midX == entered,
-                "Changing names moved the entered icon or left a gap before the first tag")
+                overflow[2].frame.width > 48 && overflow[2].frame.contains(enteredPoint),
+                "Changing names lost the pointer or left a gap before the first tag")
 
     guard let tail = overflow.last else { throw Failure("Missing the final preview tag") }
     let open = overflow[2].frame
@@ -2881,7 +2900,7 @@ private func checkFilterScroll() async throws {
                 "Cannot reach the last icon after crossing from a short name to a long name")
     try wheel(1000, on: tail)
     try require(overflow[0].frame.minX == 0 && overflow[2].frame == open &&
-                mark.convert(mark.bounds, to: strip).midX == entered, "Cannot scroll back to the entered icon")
+                overflow[2].frame.contains(enteredPoint), "Cannot scroll back to the entered point")
 
     // A fresh selection has no pointer sample. Wheel input can still
     // arrive first, including with Reduce Motion enabled.
@@ -2891,6 +2910,88 @@ private func checkFilterScroll() async throws {
     try require(tail.frame.maxX == 315, "Expected a scroll after changing filters")
     try enter(tail)
     try require(tail.frame.width == 26, "Entry during an ongoing scroll expanded a passing tag")
+
+    // Compare with the same fully visible label, before and after
+    // preceding labels make room on hover.
+    let statuses: [AppFacet] = [.status(.failed), .status(.current), .status(.managed)]
+    preview.setContentSize(CGSize(width: 480, height: 22))
+    strip.setItems(statuses)
+    strip.layoutSubtreeIfNeeded()
+    let tags = strip.subviews.compactMap { $0 as? NSButton }.sorted { $0.frame.minX < $1.frame.minX }
+    try require(tags.map(\.title) == statuses.map(\.title), "Missing status tag preview")
+    let natural = tags[2].frame.width
+    try require(natural > 48, "Expected the full managed title")
+    preview.setContentSize(CGSize(width: tags[1].frame.maxX + 30, height: 22))
+    strip.layoutSubtreeIfNeeded()
+    try require(tags[2].frame.width == 26, "Expected a folded managed tag")
+    let anchor = tags[2].frame.midX
+    try enter(tags[2])
+    strip.setItems(statuses)
+    try require(tags[2].frame.width == natural && tags[2].frame.contains(CGPoint(x: anchor, y: 11)) &&
+                tags[2].frame.minX - tags[1].frame.maxX == 4,
+                "Managed tag absorbed a folded neighbor or lost the pointer")
+    removed = nil
+    let click = strip.convert(CGPoint(x: anchor, y: 11), to: strip.superview)
+    (strip.hitTest(click) as? NSButton)?.performClick(nil)
+    try require(removed == statuses[2], "The anchored icon removed another filter")
+
+    // A short label following a long one used to absorb the released
+    // width, then leave a hole between buttons when it opened to the left.
+    let four: [AppFacet] = [.status(.failed), .status(.available), .status(.skipped), .source(.homebrew)]
+    preview.setContentSize(CGSize(width: 520, height: 22))
+    strip.setItems(four)
+    strip.layoutSubtreeIfNeeded()
+    let chips = strip.subviews.compactMap { $0 as? NSButton }.sorted { $0.frame.minX < $1.frame.minX }
+    try require(chips.map(\.title) == four.map(\.title), "Missing four-filter preview")
+    let skipped = chips[2]
+    let fullWidth = skipped.frame.width
+    preview.setContentSize(CGSize(width: chips[1].frame.maxX + 60, height: 22))
+    strip.layoutSubtreeIfNeeded()
+    try require(skipped.frame.width == 26 && fullWidth > 48, "Skipped did not fold")
+    let target = strip.convert(CGPoint(x: skipped.frame.midX, y: 11), to: strip.superview)
+    strip.reduceMotion = false
+    try enter(skipped)
+    for _ in 0..<32 {
+        try await Task.sleep(for: .milliseconds(10))
+        strip.setItems(four)
+        try require(chips[0].frame.minX == 0 && zip(chips, chips.dropFirst()).allSatisfy { $1.frame.minX - $0.frame.maxX == 4 },
+                    "Filter spacing changed during expansion")
+        try require(strip.hitTest(target) === skipped, "Expansion moved Skipped past the pointer")
+    }
+    try require(skipped.frame.width == fullWidth, "Skipped did not return to its natural width")
+    removed = nil
+    (strip.hitTest(target) as? NSButton)?.performClick(nil)
+    try require(removed == four[2], "Click removed the wrong filter after expansion")
+    strip.reduceMotion = true
+
+    // With a long leading status, Homebrew must not push the entire
+    // five-tag strip to the right when the preceding name folds.
+    let five: [AppFacet] = [.status(.available), .status(.current), .status(.skipped),
+                            .source(.homebrew), .source(.testFlight)]
+    preview.setContentSize(CGSize(width: 272, height: 22))
+    strip.setItems(five)
+    strip.layoutSubtreeIfNeeded()
+    let bar = strip.subviews.compactMap { $0 as? NSButton }.sorted { $0.frame.minX < $1.frame.minX }
+    try require(bar.map(\.title) == five.map(\.title) && bar[3].frame.width == 26, "Missing compact Homebrew")
+    let brewPoint = strip.convert(CGPoint(x: bar[3].frame.midX, y: 11), to: strip.superview)
+    try enter(bar[3])
+    try require(bar[0].frame.minX == 0 && strip.hitTest(brewPoint) === bar[3] && bar[3].frame.width > 48 &&
+                zip(bar, bar.dropFirst()).allSatisfy { $1.frame.minX - $0.frame.maxX == 4 },
+                "Homebrew hover displaced the strip or lost its hit target")
+
+    // A tooltip-only neighbor needs no extra room. Leave the complete
+    // preceding title visible even when entry is near the edge.
+    let two: [AppFacet] = [.source(.sparkle), .source(.gitHub)]
+    preview.setContentSize(CGSize(width: 110, height: 22))
+    strip.setItems(two)
+    strip.layoutSubtreeIfNeeded()
+    let duo = strip.subviews.compactMap { $0 as? NSButton }.sorted { $0.frame.minX < $1.frame.minX }
+    try require(duo.map(\.title) == two.map(\.title) && duo[0].frame.width > 48 && duo[1].frame.width == 26,
+                "Missing the full Sparkle and compact GitHub pair")
+    let frames = duo.map(\.frame)
+    let edge = strip.convert(CGPoint(x: duo[1].frame.minX + 3, y: 11), to: nil)
+    try require(FilterTagProbe.move(in: preview, to: edge) && duo.map(\.frame) == frames &&
+                duo[1].toolTip == two[1].title, "Tooltip-only entry displaced a visible name")
 
     // At this width Sparkle can open, but the following GitHub Releases
     // title cannot fit on either side of its moving icon. Re-enter that
@@ -2917,13 +3018,112 @@ private func checkFilterScroll() async throws {
     strip.probeElapsedLimit = nil
     let reentry = CGPoint(x: pair[1].frame.midX, y: 11)
     try enter(pair[1])
-    try await waitFor("The previous label did not finish folding") { pair[0].frame.width == 26 }
+    try await Task.sleep(for: .milliseconds(250))
+    try await waitFor("The previous label did not make room at the leading edge") {
+        pair[0].frame.minX == 0 && pair[0].frame.maxX + 4 == pair[1].frame.minX &&
+            pair[0].frame.width < end - 17
+    }
     let hit = strip.hitTest(strip.convert(reentry, to: strip.superview)) as? NSButton
     try require(hit === pair[1] && pair[1].frame.midX == reentry.x && pair[1].frame.width == 26 &&
                 pair[1].toolTip == narrow[1].title, "Returning compact tag lost its anchor or tooltip")
     removed = nil
     hit?.performClick(nil)
     try require(removed == narrow[1], "Re-entry click removed another filter")
+}
+
+// Evaluate the controls inside body so changes to the shared preference
+// invalidate the failure details as they do in the menu popover.
+private struct FilterSettingFixture: View {
+    let model: AppListModel
+    let workbench: Bool
+
+    var body: some View {
+        VStack {
+            GeneralSettingsPage(prefs: model.prefs, model: model).scheduleCard
+            FilterControls(model: model, workbench: workbench)
+            MenuContentView(model: model).failureDetailsForTest
+        }
+    }
+}
+
+@MainActor
+private func checkFilterSetting(_ language: Language) async throws {
+    let domain = "com.duoupdater.acceptance.filter-setting." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No filter defaults") }
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let prefs = Preferences(defaults: defaults)
+    let model = AppListModel(prefs: prefs)
+    let menu = MenuContentView(model: model)
+    let bench = WorkbenchWindowView(model: model)
+    let title = language == .en ? "Show app filters" : "显示应用筛选器"
+    try require(prefs.showAppFilters && SettingsSearch.settings(matching: title, prefs: prefs).contains {
+        $0.anchor == .appFilters && $0.anchor.section == .general
+    }, "Filters must start enabled and searchable in General")
+    func row(_ name: String, _ status: UpdateStatus) -> UpdateResult {
+        let app = InstalledApp(name: name, bundleID: "example." + name.lowercased(), shortVersion: "1",
+                               buildVersion: "1", path: DuoStateDirectory.base.appendingPathComponent(name + ".app"),
+                               isMASApp: false, sparkleFeedURL: nil)
+        return UpdateResult(app: app, remote: nil, status: status)
+    }
+    let alpha = row("Alpha", .error("Offline"))
+    let beta = row("Beta", .upToDate)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 640),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.center()
+    defer { window.close() }
+    let filter = String(localized: "Filter apps")
+    let failed = String(localized: "Check failed")
+    let reveal = String(localized: "Show these apps in the list")
+    let retry = String(localized: "Retry")
+    func toggle(_ enabled: Bool) async throws {
+        var control: ButtonInfo?
+        try await waitFor("Missing filter setting") {
+            control = ButtonInfo.current(includeCheckboxes: true).buttons.first { $0.label == title }
+            return control != nil
+        }
+        try control?.press()
+        try await waitFor("Filter setting did not change") { prefs.showAppFilters == enabled }
+        try require(Preferences(defaults: defaults).showAppFilters == enabled, "Filter setting did not persist")
+    }
+    for workbench in [false, true] {
+        model.supplyFilterRows([alpha, beta], refreshing: false, answered: true)
+        model.appSearchText = "Beta"
+        model.appFilters = [.status(.failed)]
+        window.contentView = NSHostingView(rootView: FilterSettingFixture(model: model, workbench: workbench))
+        window.makeKeyAndOrderFront(nil)
+        _ = try await filterButton(reveal)
+        try await filterButton(filter).press()
+        _ = try await filterButton(String(localized: "Done"))
+        try require(menu.filterIDs.isEmpty && bench.filterIDs.isEmpty, "Selected status did not narrow search")
+        model.supplyFilterRows([beta, alpha], refreshing: true, answered: true)
+        try await toggle(false)
+        try await waitFor("Disabled picker or active filters survived") {
+            model.openAppFilterPickers.isEmpty && model.appFilters.isEmpty &&
+                FilterTagProbe.row(in: window) == nil
+        }
+        try require(model.appSearchText == "Beta" && menu.filterIDs == [beta.id] && bench.filterIDs == [beta.id],
+                    "Disabling filters during refresh did not preserve Beta-only results")
+        model.supplyFilterRows([alpha, beta], refreshing: false, answered: true)
+        try require(model.appSearchText == "Beta" && menu.filterIDs == [beta.id] && bench.filterIDs == [beta.id],
+                    "Disabling filters lost search or left a hidden restriction")
+        model.appSearchText = ""
+        try await waitFor("Disabled filter entry remained or Retry disappeared") {
+            let buttons = ButtonInfo.current().buttons
+            return buttons.contains { $0.label == retry && $0.enabled } &&
+                !buttons.contains { $0.label == filter || $0.label == reveal || $0.help == failed }
+        }
+        try await toggle(true)
+        try await filterButton(filter).press()
+        _ = try await filterButton(String(localized: "Done"))
+        try require(model.appFilters.isEmpty, "Enabling filters restored an old selection")
+        try await filterButton(AppFacet.Status.current.title).press()
+        try await waitFor("Reopened picker selected the wrong rows") {
+            menu.filterIDs == [beta.id] && bench.filterIDs == [beta.id]
+        }
+        try await filterButton(String(localized: "Done")).press()
+        try await waitFor("Reopened picker did not dismiss") { model.openAppFilterPickers.isEmpty }
+    }
 }
 
 @MainActor

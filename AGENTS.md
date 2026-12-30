@@ -76,7 +76,9 @@ CI and the real-machine and local adversarial-review records remain required.
   on one head). Track code review and preflight rounds alongside them.
   For a rebase, check [scope revalidation](scripts/acceptance.md#scope-revalidation)
   before spending another full review. Inspect the baseline changes and
-  retain all current-head requirements. Leave remaining gaps or disputed findings for the
+  retain all current-head requirements. For CI-only drift check
+  [equivalent machine inputs](scripts/acceptance.md#equivalent-machine-inputs)
+  before queuing for machines. Leave remaining gaps or disputed findings for the
   repository owner to decide; see [REVIEW.md](REVIEW.md#follow-up-reviews)
   and [scripts/acceptance.md](scripts/acceptance.md). All required checks
   still apply to the latest head.
@@ -88,6 +90,17 @@ CI and the real-machine and local adversarial-review records remain required.
   Evidence for an older head never approves a newer one.
 - Require `test`, `real-machine`, `adversarial-review` and `acceptance-coverage`
   to pass. Respect drafts, explicit author holds and confirmed unresolved defects.
+- Use the [local pilot](scripts/acceptance.md#local-pilot-for-concurrent-prs)
+  when supported by the trusted base. Check committed coverage before push,
+  coordinate final candidates per target, log code and preflight decisions,
+  and record outcomes for the first 20 dual-machine PRs. Pause a stalled
+  candidate so independent work can advance. Never enter an owner confirmation.
+- Start independent reviews alongside CI before reserving test machines.
+  [Stage general suites](scripts/acceptance.md#schedule-a-supervised-run)
+  when devices are shared and the trusted base supports it. Build before
+  acquiring the screen, release it for background guest work where permitted
+  and keep private per-PR progress. Check whether a sync is needed before
+  repeating work. Never combine observations from separate attempts.
 - Follow [the acceptance procedure](scripts/acceptance.md) for product changes.
   Map every shipped path and add observations for new behavior. Check the
   complete diff and local review packet before running tools on a signing

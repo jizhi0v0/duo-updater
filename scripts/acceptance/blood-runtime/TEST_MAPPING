@@ -23,6 +23,8 @@
     "badge-artwork",
     "nsh-mark",
     "cli-runtime",
+    "sidebar-prefix-order",
+    "sidebar-manager-refresh",
     "default-install",
     "stable-offer",
     "release-notes",

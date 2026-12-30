@@ -1,3 +1,4 @@
+import Synchronization
 import Foundation
 import DuoUpdaterCore
 
@@ -38,6 +39,20 @@ private final class RecipeResponse: URLProtocol, @unchecked Sendable {
         let url = request.url!
         let body: String
         switch url.absoluteString {
+        case "https://api.github.com/repos/trycua/cua/git/matching-refs/tags/cua-driver-rs-v":
+            body = #"[{"ref":"refs/tags/cua-driver-rs-v0.10.0"},{"ref":"refs/tags/cua-driver-rs-v0.88.1"},{"ref":"refs/tags/cua-driver-rs-v0.9.1"},{"ref":"refs/tags/cua-driver-rs-v0.99.0-rc1"}]"#
+        case "https://api.github.com/repos/trycua/cua/releases/tags/cua-driver-rs-v0.88.1":
+            body = #"""
+            {"tag_name":"cua-driver-rs-v0.88.1","prerelease":true,"draft":false,"assets":[
+            {"name":"cua-driver-rs-0.88.1-darwin-universal-binary.tar.gz","browser_download_url":"https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.88.1/cua-driver-rs-0.88.1-darwin-universal-binary.tar.gz"},
+            {"name":"cua-driver-rs-0.88.1-darwin-universal.tar.gz","browser_download_url":"https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.88.1/cua-driver-rs-0.88.1-darwin-universal.tar.gz"}]}
+            """#
+        case "https://www.workbuddy.ai/v2/update?platform=workbuddy-darwin-arm64":
+            body = #"{"version":"5.13.4.47406245","url":"https://download.workbuddystatic-intl.com/workbuddy/saas/darwin-arm64/WorkBuddy-darwin-arm64-5.13.4.47406245-82cc282b.zip","productVersion":"5.13.4.47406245","sha256hash":"6eac503f377bb25eb145b6a6ce878e2181a6b0b4138a15684c3c09d0eb223b99","timestamp":1798129445,"hash":"","name":"","supportsFastUpdate":false}"#
+        case "https://www.workbuddy.ai/v2/update?platform=workbuddy-darwin-x64":
+            body = #"{"version":"5.13.4.47406245","url":"https://download.workbuddystatic-intl.com/workbuddy/saas/darwin-x64/WorkBuddy-darwin-x64-5.13.4.47406245-82cc282b.zip","productVersion":"5.13.4.47406245","sha256hash":"ad6be9f42b79bcf0356175d9e936ebc584f76db2660f48c39941c29302dbe41d","timestamp":1798129445,"hash":"","name":"","supportsFastUpdate":false}"#
+        case "https://fixtures.invalid/workbuddy-other":
+            body = #"{"productVersion":"5.13.4.47406245","url":"https://download.workbuddystatic-intl.com.invalid/workbuddy/saas/darwin-arm64/WorkBuddy-darwin-arm64-5.13.4.47406245-82cc282b.zip"}"#
         case "https://dl.dbxio.com/releases/stable/latest.json", "https://dl.dbxio.com/releases/beta/latest.json",
              "https://fixtures.invalid/stable/dbx-beta-link", "https://fixtures.invalid/stable/dbx-older-build",
              "https://fixtures.invalid/stable/dbx-native", "https://fixtures.invalid/stable/dbx-intel":
@@ -265,6 +280,56 @@ private final class MacImageFallback: URLProtocol, @unchecked Sendable {
     }
 }
 
+// Omaha assigns a new group to each unrecognized request. Delay delivery
+// so two independent clients have a chance to race on the same state file.
+private final class GeminiResponse: URLProtocol, @unchecked Sendable {
+    private static let requests = Mutex<[String]>([])
+    static func takeRequests() -> [String] {
+        requests.withLock { sent in
+            defer { sent.removeAll() }
+            return sent
+        }
+    }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        var data = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                data.append(buffer, count: count)
+            }
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let envelope = json["request"] as? [String: Any],
+              let app = (envelope["app"] as? [[String: Any]])?.first,
+              let cohort = app["cohort"] as? String else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let assigned = Self.requests.withLock { sent in
+            sent.append(cohort)
+            return cohort == "1:rollout:" || sent.count == 1 ? "1:rollout:" : "1:prod:"
+        }
+        let version = assigned == "1:rollout:" ? "1.135.1.1291" : "1.131.4.1198"
+        let body = #"""
+        {"response":{"app":[{"cohort":"\#(assigned)","updatecheck":{"urls":{"url":[{"codebase":"https://dl.google.com/release2/gemini/"}]},"manifest":{"version":"\#(version)","packages":{"package":[{"name":"Gemini-\#(version).dmg","hash_sha256":"\#(String(repeating: "a", count: 64))"}]}}}}]}}
+        """#
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(150)) { [self] in
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+}
+
 public enum RecipeProbe {
     private enum Failure: Error { case mismatch(String) }
     private static func check(_ ok: Bool, _ name: String) throws {
@@ -351,6 +416,35 @@ public enum RecipeProbe {
         print("CASE winc-signed-monitors")
     }
 
+    private static func gemini() async throws {
+        guard let recipe = VendorProbeRegistry.recipes.first(where: { $0.bundleID == "com.google.GeminiMacOS" })
+        else { throw Failure.mismatch("Gemini recipe") }
+        for initial in ["", "1:stale:"] {
+            let file = URL.applicationSupportDirectory.appending(path: UUID().uuidString)
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [GeminiResponse.self]
+            let session = URLSession(configuration: config)
+            defer { session.invalidateAndCancel() }
+            func source() -> VendorProbeSource {
+                VendorProbeSource(session: session, echoedFields: EchoedFieldStore(fileURL: file))
+            }
+            let app = source(), cli = source()
+            if !initial.isEmpty {
+                await app.echoedFields?.record(initial, for: recipe.recipeID)
+            }
+            async let first = app.probeDiagnostic(recipe)
+            async let second = cli.probeDiagnostic(recipe)
+            let pair = await [first, second]
+            let recheck = await source().probeDiagnostic(recipe)
+            for outcome in pair + [recheck] {
+                try check(outcome.remote?.shortVersion == "1.135.1.1291" &&
+                          outcome.remote?.downloadURL?.lastPathComponent == "Gemini-1.135.1.1291.dmg", "Gemini offer")
+            }
+            try check(GeminiResponse.takeRequests() == [initial, "1:rollout:", "1:rollout:"], "Gemini reassignment")
+        }
+        print("CASE gemini-overlapping-checks")
+    }
+
     public static func run() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RecipeResponse.self]
@@ -368,11 +462,31 @@ public enum RecipeProbe {
             try check(VendorProbeRecipe.extractVersion(from: target, pattern: i4.versionPattern) == expected, host)
         }
         print("CASE i4tools-detection-only")
+        try await gemini()
+        try await CompositorCoreProbe.checkClaudeRollout()
         try await CompositorCoreProbe.checkBaiduArchive()
         try await CompositorCoreProbe.checkWeChat(session)
         try await CompositorCoreProbe.checkCape(session)
         try await raycastNotes()
         try await winc(session)
+        let international = VendorProbeRegistry.recipes.filter { $0.bundleID == "com.workbuddy.workbuddy-ai" }
+        for (arch, digest) in [
+            ("arm64", "6eac503f377bb25eb145b6a6ce878e2181a6b0b4138a15684c3c09d0eb223b99"),
+            ("x64", "ad6be9f42b79bcf0356175d9e936ebc584f76db2660f48c39941c29302dbe41d")
+        ] {
+            guard let recipe = international.first(where: { $0.variant == arch }) else { throw Failure.mismatch(arch) }
+            let offer = await source.probeDiagnostic(recipe).remote
+            try check(offer?.shortVersion == "5.13.4" && offer?.vendorInstallerKind == .zip &&
+                      offer?.expectedSHA256 == digest && offer?.downloadURL?.absoluteString ==
+                      "https://download.workbuddystatic-intl.com/workbuddy/saas/darwin-\(arch)/WorkBuddy-darwin-\(arch)-5.13.4.47406245-82cc282b.zip", arch)
+        }
+        print("CASE workbuddy-intl-zips")
+        guard let arm = international.first(where: { $0.variant == "arm64" }) else { throw Failure.mismatch("arm64") }
+        for url in ["https://fixtures.invalid/workbuddy-other", "https://www.workbuddy.ai/v2/update?platform=workbuddy-darwin-x64"] {
+            let decoy = await source.probeDiagnostic(arm.with(url: URL(string: url)!))
+            try check(decoy.remote?.shortVersion == "5.13.4" && decoy.remote?.vendorInstallerKind == nil, url)
+        }
+        print("CASE workbuddy-intl-reject-decoys")
         try await desktopReleases(session, source)
         try await CompositorCoreProbe.checkDBX(source)
         guard let cn = VendorProbeRegistry.recipes.first(where: { $0.bundleID == "com.tencent.codebuddycn" && $0.channel == .stable }),
@@ -506,7 +620,7 @@ public enum RecipeProbe {
         let live = InstallVerify.liveRecipeIDs()
         let go = "vendor:app.getmoshi.desktop:stable"
         let tauri = "vendor:app.getmoshi.desktop.tauri:stable"
-        let baseline = try decoder.decode(Baseline.self, from: Data(moshiBaselineJSON.utf8))
+        let baseline = try decoder.decode(Baseline.self, from: Data(inventoryBaselineJSON.utf8))
         try check(live.contains(go) && !live.contains(tauri) &&
                   baseline.entries["install:" + go] != nil && baseline.entries["install:" + tauri] == nil &&
                   records.entries[go]?.teamIdentifier == "FL442366Y7" && records.entries[tauri] == nil,
@@ -515,6 +629,12 @@ public enum RecipeProbe {
             identityIDs: Set(records.entries.keys), baselineIDs: Set(baseline.entries.keys),
             live: live, only: ["app.getmoshi.desktop"]).isEmpty, "Moshi orphan")
         print("CASE moshi-migration-inventory")
+        let sogou = "vendor:com.sogou.inputmethod.sogou:stable"
+        try check(!live.contains(sogou) && records.entries[sogou] == nil &&
+                  baseline.entries["install:" + sogou] == nil &&
+                  VendorProbeRegistry.recipes.contains { $0.recipeID == sogou && $0.install == nil },
+                  "Sogou detection without installer")
+        print("CASE sogou-manual-inventory")
 
         let nodaKey = "y35yAT45nOPHTEkzdXLCeBbDmhIWHQLarFlMRaMUOVA="
         let kuvoKey = "uG/YbzL4kf+DAYCiTTfK8ztEOBo96hkEAuKk9rw9BE4="
@@ -574,6 +694,13 @@ extension RecipeProbe {
                          path: URL(fileURLWithPath: "/Applications/Fixture.app"), isMASApp: false,
                          sparkleFeedURL: nil, releaseChannel: track, channelIsAuthoritative: true)
         }
+        let driver = copy("com.trycua.driver", "0.88.0")
+        guard let stable = try await github.latestVersion(for: driver),
+              stable.shortVersion == "0.88.1", stable.vendorInstallerKind == .tarGz,
+              stable.downloadURL?.lastPathComponent == "cua-driver-rs-0.88.1-darwin-universal.tar.gz",
+              case .updateAvailable = UpdateChecker.evaluate(installed: driver, remote: stable)
+        else { throw Failure.mismatch("Cua stable app archive") }
+        print("CASE cua-stable-tags")
         for (id, old, new, reason) in [
             ("sparkle.app", "1.26.10", "1.26.11", "unsigned"),
             ("www.itdp.cn", "3.9.1", "3.9.3", "failed signature verification"),

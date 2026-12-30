@@ -94,8 +94,7 @@ final class AppFilterTagRow: NSView {
     }
 
     // The icon has 6pt on either side of its 14pt drawing in both states.
-    // Animate the two edges independently so even a reversal in mid-flight
-    // leaves the icon on the exact pixel the pointer entered.
+    // Interpolate adjacent edges together to preserve the gap during motion.
     private struct Slot: Equatable {
         var left: CGFloat
         var icon: CGFloat
@@ -122,52 +121,39 @@ final class AppFilterTagRow: NSView {
     }
 
     private func expanded(_ index: Int) -> [Slot] {
-        let center = buttons[index].iconCenter
-        let needed = buttons[index].extra
-        let left = center - 13, right = bounds.width - center - 13
-        let before = left - CGFloat(index * 30)
-        let after = right - CGFloat((buttons.count - index - 1) * 30)
-        // Toward the trailing edge, open to the left. The close mark
-        // can stay on the right if that preserves another complete name.
-        let split = after >= 13 || (left < needed && right >= 13)
-        let minimumLeft = needed - (split ? 13 : 0)
-        let reverse = left >= minimumLeft && (right < needed || (before >= minimumLeft && after < needed))
-        // A temporary opening must not reveal an unrelated folded tag.
-        var room = min(bounds.width - compactWidth, before - (reverse ? minimumLeft : 0))
-        var prefix: CGFloat = 0
-        var widths = buttons.indices.map { i -> CGFloat in
-            guard i < index else { return 26 }
-            room -= buttons[i].extra
-            let width = 26 + (room >= 0 ? buttons[i].extra : 0)
-            prefix += width + 4
-            return width
+        let button = buttons[index]
+        let extra = button.extra + 26 <= bounds.width ? button.extra : 0
+        let width = 26 + extra
+        // Keep the original hit point inside the button, not necessarily
+        // over the icon. Leave room for a little pointer movement at the edge.
+        let point = button.frame.width == 26 ? button.iconCenter : (pointer?.x ?? button.iconCenter)
+        let inset = min(13, point, bounds.width - point)
+        let earliest = max(0, point + inset - width)
+        let latest = min(bounds.width - width, point - inset)
+
+        // Keep complete names while they fit. If folding a preceding name
+        // would put another button under the pointer, shorten that name
+        // instead of moving the whole strip away from its leading edge.
+        var prefix = CGFloat(index * 30)
+        var room = bounds.width - compactWidth - extra
+        var widths = Array(repeating: CGFloat(26), count: buttons.count)
+        for i in 0..<index {
+            let name = buttons[i].extra
+            let kept = name <= room && prefix + name <= latest
+                ? name : min(name, max(0, earliest - prefix))
+            widths[i] += kept
+            prefix += kept
+            room -= kept
+            if kept < name { break }
         }
-        // If the preceding label pushed this icon to the right, reclaim
-        // that space inside the new button. Put the close symbol opposite
-        // the title when only one of them fits in the vacated space.
-        var leading = max(0, left - prefix)
-        var trailing: CGFloat = 0
-        if reverse || leading >= needed {
-            leading = max(minimumLeft, leading)
-            if leading < needed { trailing = 13 }
-        } else if right >= needed || (right >= needed - 13 && left >= 13) {
-            if right < needed { leading = max(13, leading) }
-            trailing = needed - (leading >= 13 ? 13 : 0)
-        } else {
-            // Neither side fits the title. Keep the icon and its tooltip
-            // at the entered point, even if its neighbors are still folding.
-            leading = 0
-        }
-        let anchored = left - leading
-        let spare = overflow > 0 ? max(0, after - trailing) : 0
-        if leading + trailing > 0 { trailing += spare }
-        widths[index] += leading + trailing
-        var x = min(0, anchored - prefix)
+        widths[index] = width
+        let start = min(latest, prefix)
+        let opensLeft = button.iconCenter > start + width / 2
+        var x = start - prefix
         return widths.enumerated().map { i, width in
-            if i == index { x = anchored }
-            if i == index + 1 && widths[index] == 26 { x += spare }
             defer { x += width + 4 }
-            return Slot(left: x, icon: i == index ? center : x + 13, right: x + width)
+            let icon = i == index && opensLeft ? x + width - 13 : x + 13
+            return Slot(left: x, icon: icon, right: x + width)
         }
     }
 
@@ -177,7 +163,7 @@ final class AppFilterTagRow: NSView {
         active = index
         from = current
         goal = resting()
-        if let i = index, goal[i].right == goal[i].left + 26 || goal[i].icon != from[i].icon {
+        if let i = index, goal[i] != from[i] || goal[i].right == goal[i].left + 26 {
             goal = expanded(i)
         }
         link?.invalidate()
@@ -273,8 +259,7 @@ final class AppFilterTagRow: NSView {
             return
         }
         guard index != active else { return }
-        // A tag can still be moving during the return animation. Anchor
-        // it now, before a dwell delay can carry it past the pointer.
+        // Retarget a moving button before a dwell delay can carry it past the pointer.
         if active != nil || link != nil || reduceMotion {
             focus(index)
         } else {
@@ -389,7 +374,7 @@ private final class TagButton: NSButton {
         guard redraw else { return }
         if icon.frame != mark { icon.frame = mark }
         self.hovered = hovered
-        let hint = rect.width == 26 ? title : nil
+        let hint = rect.width < 26 + extra ? title : nil
         if toolTip != hint { toolTip = hint }
         needsDisplay = true
     }
@@ -411,6 +396,15 @@ private final class TagButton: NSButton {
         let x = reverse ? icon.frame.minX - 4 - name.size().width - excess : icon.frame.maxX + 4 + excess
         let context = NSGraphicsContext.current?.cgContext
         context?.saveGState()
+        if !hovered && !reverse && space < required {
+            // A constrained neighbor is still a button with its own title.
+            // Draw only text that fits and expose the complete name on hover.
+            let rect = CGRect(x: x, y: (bounds.height - name.size().height) / 2,
+                              width: max(0, space - 4), height: name.size().height)
+            name.draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            context?.restoreGState()
+            return
+        }
         context?.setAlpha(min(1, space / required))
         context?.clip(to: CGRect(x: reverse ? 6 : icon.frame.maxX + 4, y: 0, width: space - 4, height: 22))
         name.draw(at: CGPoint(x: x, y: (bounds.height - name.size().height) / 2))

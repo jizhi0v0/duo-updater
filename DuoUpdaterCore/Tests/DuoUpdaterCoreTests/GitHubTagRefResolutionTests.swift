@@ -102,6 +102,25 @@ struct GitHubTagRefResolutionTests {
         "nightly-cua-driver-rs-v0.9.0-nightly.20260720.30000000000",
     ]
 
+    @Test func stableDriverUsesNumericTagOrderWithoutReadingTheMonorepoPage() async throws {
+        let rule = try #require(GitHubReleaseRegistry.rules.first {
+            $0.bundleID == "com.trycua.driver" && $0.channel == .stable
+        })
+        let refs = "https://api.github.com/repos/trycua/cua/git/matching-refs/tags/cua-driver-rs-v"
+        let tag = "cua-driver-rs-v0.88.1"
+        let asset = "cua-driver-rs-0.88.1-darwin-universal.tar.gz"
+        ByURLProtocol.script.load([
+            refs: Self.refs(["cua-driver-rs-v0.10.0", tag, "cua-driver-rs-v0.9.1", "cua-driver-rs-v0.99.0-rc1"]),
+            Self.tagURL(tag): Self.release(tag, assets: [asset]),
+        ])
+        let source = GitHubReleasesSource(rules: [rule], session: Self.session())
+        let outcome = await source.resolveDiagnostic(
+            rule, preferring: .arm64, allowingIntelTranslation: false)
+        #expect(outcome.remote?.shortVersion == "0.88.1")
+        #expect(outcome.remote?.downloadURL?.lastPathComponent == asset)
+        #expect(ByURLProtocol.script.urls == [refs, Self.tagURL(tag)])
+    }
+
     // MARK: - The #947 shape
 
     /// The regression itself: the newest nightly is answered from its tag, and

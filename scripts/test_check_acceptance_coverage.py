@@ -2169,7 +2169,32 @@ class FollowUpReviewRounds(unittest.TestCase):
         changed = self.git("diff", "--name-only", "--no-renames", self.base, head).splitlines()
         return gate.plan(gate.Tree(self.root, self.base), gate.Tree(self.root, head), changed)
 
-    def test_rebase_reuses_only_matching_material_and_needs_new_machine_results(self):
+    def test_probe_export_and_comparison_exclude_only_ci_tools(self):
+        import tarfile
+        for path in ("scripts/ci_proxy_queue.py", ".github/workflows/ci.yml", "scripts/test_ci_namespace_proxy.py"):
+            self.write(path, "scheduler")
+        ci = gate.Tree(self.root, self.commit())
+        self.assertTrue(local.same_inputs(ci, self.base))
+        archive = self.root / ".git/snapshot.tar"
+        self.git("archive", "-o", str(archive), ci.sha, "--", *local.BUILD_PATHS)
+        with tarfile.open(archive) as exported:
+            self.assertEqual({f.name for f in exported if f.isfile()}, gate.Tree(self.root, self.base).files())
+        driver = "scripts/acceptance/demo/build.sh"
+        (self.root / driver).chmod(0o755)
+        self.git("update-index", "--chmod=+x", driver)
+        self.git("commit", "-qm", "Make probe driver executable")
+        executable = gate.Tree(self.root, "HEAD")
+        self.assertEqual(ci.blobs[driver], executable.blobs[driver])
+        self.assertFalse(local.same_inputs(executable, ci.sha))
+        ci = executable
+        for name in ("App/Sources/Other.swift", "scripts/acceptance/demo/build.sh",
+                     "scripts/acceptance/demo/ci_fixture.py", "scripts/pinned-xcodegen.sh", ".gitattributes"):
+            self.write(name, "changed")
+            after = gate.Tree(self.root, self.commit())
+            self.assertFalse(local.same_inputs(after, ci.sha), name)
+            ci = after
+
+    def test_rebase_reuses_only_matching_material_and_verified_observations(self):
         path = "App/Sources/Demo.swift"
         self.write(path, "v2\n")
         first = self.plan()
@@ -2189,8 +2214,19 @@ class FollowUpReviewRounds(unittest.TestCase):
         def refresh(key, *_):
             if key == "user":
                 return "1"
-            if invalidate_source:
-                history[first["head"]].insert(0, dict(history[first["head"]][0], state="failure"))
+            if invalidate_source in ("receipt", "competing"):
+                reads.append(key)
+                if len(reads) == 2:
+                    if invalidate_source == "receipt":
+                        return json.dumps(dict(data, body=prefix))
+                    post(PR, data["head"]["sha"], "run", "pending", "Competing run")
+            elif invalidate_source == "review":
+                history[data["head"]["sha"]].insert(0, dict(old_status, state="failure"))
+            elif invalidate_source == "attempt":
+                history[data["head"]["sha"]].append(dict(context=gate.context(PR, "run"), id=0,
+                                                         state="failure", owner=1, description="Earlier failure"))
+            elif invalidate_source:
+                history[first["head"]].insert(0, dict(old_status, state="failure"))
             return json.dumps(data)
 
         invalidate_source = False
@@ -2267,6 +2303,81 @@ class FollowUpReviewRounds(unittest.TestCase):
             gate.verify(current, local.REPO, PR, 1, rows, "")
         with self.assertRaisesRegex(ValueError, "unattempted"):
             command("review", "check", *opts)
+        number = post(PR, first["head"], "run", "pending", "Checking run")
+        original = dict(head=first["head"], attempt=number,
+                        results={"demo": dict(mac=["ok"], vm=["ok"], artifact="1" * 64)})
+        post(PR, first["head"], "run", "success", gate.acceptance_stamp(local.REPO, PR, first, original))
+        prefix = data["body"] + "\n" + DATED
+        data["body"] = prefix + gate.PREFIX + gate.json_text(original) + " -->"
+        dest = self.root / ".git/carried"
+        reuse = ("run", "unused", "--reuse", "--record", str(dest))
+        with self.assertRaisesRegex(ValueError, "Build inputs changed"):
+            command(*reuse)
+        rebase("scripts/ci_proxy_queue.py", "scheduler")
+        command("plan", "ci", "--revalidate")
+        command("review", "ci", "--revalidate", "--reason", "Scheduler excluded from probe exports")
+        updated = dict(first, **gate.revision(data))
+        active = history[updated["head"]]
+        post(PR, updated["head"], "run", "failure", "Incomplete run")
+        with self.assertRaisesRegex(ValueError, "attempted run"):
+            command(*reuse)
+        active.pop(0)
+        valid = data["body"]
+        data["body"] = valid.replace("1" * 64, "2" * 64)
+        with self.assertRaisesRegex(ValueError, "Unconfirmed"):
+            command(*reuse)
+        data["body"] = valid
+        post(PR, first["head"], "review", "failure", "revoked")
+        with self.assertRaisesRegex(ValueError, "independent approval"):
+            command(*reuse)
+        history[first["head"]].pop(0)
+        self.assertFalse(dest.exists())
+        reads = []
+        for invalidate_source, message in [("receipt", "source receipt changed"), ("review", "review changed"),
+                                           ("attempt", "attempted run")]:
+            prior = active.copy()
+            with self.assertRaisesRegex(ValueError, message):
+                command(*reuse)
+            self.assertFalse(dest.exists())
+            self.assertEqual(active[0]["state"], "failure")
+            active[:] = prior
+        reads.clear()
+        invalidate_source = "competing"
+        with self.assertRaisesRegex(ValueError, "active attempt changed"):
+            command(*reuse)
+        self.assertFalse(dest.exists())
+        self.assertEqual(active[0]["description"], "Competing run")
+        self.assertEqual(active[0]["state"], "pending")
+        active[:] = prior
+        invalidate_source = False
+        with patch.object(local, "exercise") as build:
+            command(*reuse)
+            build.assert_not_called()
+        body = prefix + dest.read_text()
+        self.assertIn(first["head"], gate.verify(updated, local.REPO, PR, 1, active, body))
+        carried = gate.verified_evidence(updated, local.REPO, PR, 1, active, body)
+        self.assertEqual(carried["source"], dict(head=first["head"], attempt=number))
+        for bad in (None, {}, dict(head=updated["head"], attempt=number), dict(head=first["head"], attempt=True)):
+            with self.assertRaisesRegex(ValueError, "Invalid acceptance source"):
+                gate.validate(updated, dict(carried, source=bad))
+        for extra in (dict(policy=["scripts/acceptance.py"]), dict(split={"source": "demo"}),
+                      dict(suites=dict(updated["suites"], **{"scan-folders": ["add"]})), {}):
+            restricted = dict(updated, **extra)
+            stamp = gate.revalidation_stamp if extra else gate.review_stamp
+            review = dict(active[2], description=stamp(local.REPO, PR, restricted))
+            end = dict(active[0], description=gate.acceptance_stamp(local.REPO, PR, restricted, carried))
+            with self.assertRaisesRegex(ValueError, "revalidated general"):
+                gate.verify(restricted, local.REPO, PR, 1, [end, active[1], review], body)
+        with patch.object(local, "revalidation", return_value=(first, "")), patch.object(local, "same_inputs", return_value=True), \
+                patch.object(gate, "statuses", return_value=active), patch.object(gate, "verified_evidence", return_value=carried), \
+                self.assertRaisesRegex(ValueError, "original machine observations"):
+            local.reusable(PR, 1, updated, None, None, data, active[2], last)
+        self.assertEqual(carried["results"], original["results"])
+        self.assertEqual(carried["attempt"], active[1]["id"])
+        with self.assertRaisesRegex(ValueError, "first attempt"):
+            gate.verify(updated, local.REPO, PR, 1, active + [dict(active[0], state="failure")], body)
+        with self.assertRaisesRegex(ValueError, "Unconfirmed"):
+            gate.verify(updated, local.REPO, PR, 1, active, body.replace(first["head"], "a" * 40))
         rebase("README.md", "another guide")
         command("plan", "later", "--revalidate")
         invalidate_source = True
@@ -2298,6 +2409,7 @@ class FollowUpReviewRounds(unittest.TestCase):
             self.assertIn("Check the current diff and assertions for changed coverage or regressions", followup)
             self.assertIn("Report only remaining blockers. Do not reopen optional observations", followup)
             self.assertIn(data["head"]["sha"], followup)
+            self.assertIn("-v2\n+v3", followup)
             with patch.object(subprocess, "run", side_effect=reviewer):
                 command("review", "followup", checkout=linked)
             with local.review_history(PR) as (_, last):
@@ -2310,6 +2422,10 @@ class FollowUpReviewRounds(unittest.TestCase):
         p1 = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
         self.assertIn("report these in notes, NOT gaps, and do not reject for them", p1)
         self.assertIn("set approved to true iff gaps is empty", p1)
+        missing = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
+                               review_round=2, approved_head="0" * 40)
+        self.assertIn("+v2", missing)
+        self.assertNotIn("Product changes since approval", missing)
         p2 = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
                           review_round=2, prior_gaps=("missing error path",))
         self.assertIn("Follow-up round 2 of 3", p2)

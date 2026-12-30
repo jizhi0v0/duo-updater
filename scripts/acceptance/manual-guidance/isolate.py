@@ -317,6 +317,7 @@ replace(host.resolve(), "public static func numericVersion() -> String {", """
 """)
 replace("RowActionViews.swift", "if let url { NSWorkspace.shared.open(url) }",
         "if let url { StoreLaunchLog.urls.append(url) }")
+replace("Settings/GeneralSettingsPage.swift", "private var scheduleCard:", "var scheduleCard:")
 replace("Settings/GeneralSettingsPage.swift", "private var routingCard:", "var routingCard:")
 # RowStateGallery also builds this file without AppListModel.
 with (sources / "RowActionViews.swift").open("a") as stream:

@@ -1,6 +1,7 @@
 {
   "paths": [
     "App/Resources/Localizable.xcstrings",
+    "App/Sources/WorkbenchSearchField.swift",
     "App/Sources/WorkbenchWindowView.swift"
   ],
   "presubmit": [
@@ -14,6 +15,7 @@
     "batch-help-ru",
     "batch-help-tr",
     "batch-help-zh-hans",
-    "batch-help-zh-hant"
+    "batch-help-zh-hant",
+    "workbench-search-prompts"
   ]
 }

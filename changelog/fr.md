@@ -2,6 +2,21 @@
 
 Ceci est la traduction de `CHANGELOG.md`. La version anglaise fait autorité. Les versions non énumérées ici reviennent automatiquement à l’anglais.
 
+## 0.5.52
+
+### Améliorations
+
+- Consultez les vérifications de mises à jour toujours en échec et relancez-les depuis l’en-tête du menu.
+
+### Nouvelles applications prises en charge
+
+- Consultez l’historique des versions de AgentLens, Cleanzo, CresoEdit, CurlGo, Keyameleon, Perch, Seven, SpotAsk, Sweep et VoxCarrel.
+
+### Corrections
+
+- L’outil sélectionné reste visible lorsque vous revenez à l’onglet CLI de l’espace de travail.
+- L’en-tête des notes de version reste en place pendant leur chargement.
+
 ## 0.5.51
 
 ### Nouvelles fonctionnalités

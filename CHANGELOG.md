@@ -34,6 +34,21 @@ same bullet in the summary and details. Translate the same entries in order,
 using the exact [localized headings](scripts/self_changelog.py) without emoji.
 Keep already published entries in their original wording.
 
+## 0.5.52
+
+### Improvements
+
+- See which update checks still fail and retry them from the menu header.
+
+### New App Support
+
+- View release history for AgentLens, Cleanzo, CresoEdit, CurlGo, Keyameleon, Perch, Seven, SpotAsk, Sweep and VoxCarrel.
+
+### Fixes
+
+- Returning to the CLI tab in Workbench keeps the selected tool in view.
+- The release notes header stays in place while notes load.
+
 ## 0.5.51
 
 ### New Features

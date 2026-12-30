@@ -2,6 +2,21 @@
 
 Dies ist eine deutsche Übersetzung von `CHANGELOG.md`. Die englische Fassung ist maßgeblich; frühere Versionen, die hier nicht aufgeführt sind, fallen automatisch auf Englisch zurück.
 
+## 0.5.52
+
+### Verbesserungen
+
+- Im oberen Menübereich sehen Sie, welche Updateprüfungen weiterhin fehlschlagen, und können sie erneut starten.
+
+### Neu unterstützte Apps
+
+- Sehen Sie sich den Versionsverlauf von AgentLens, Cleanzo, CresoEdit, CurlGo, Keyameleon, Perch, Seven, SpotAsk, Sweep und VoxCarrel an.
+
+### Fehlerbehebungen
+
+- Wenn Sie in der Arbeitsansicht zum CLI-Tab zurückkehren, bleibt das ausgewählte Werkzeug sichtbar.
+- Die Kopfzeile der Versionshinweise bleibt beim Laden an ihrem Platz.
+
 ## 0.5.51
 
 ### Neue Funktionen

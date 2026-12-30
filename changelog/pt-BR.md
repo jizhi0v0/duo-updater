@@ -2,6 +2,21 @@
 
 Esta é a tradução para o português do Brasil do arquivo CHANGELOG.md. A versão em inglês prevalece em caso de divergência. Os números de versão que não aparecem aqui são mostrados automaticamente em inglês na janela Novidades.
 
+## 0.5.52
+
+### Melhorias
+
+- Veja quais verificações de atualização continuam falhando e tente novamente pelo cabeçalho do menu.
+
+### Novos apps compatíveis
+
+- Consulte o histórico de versões de AgentLens, Cleanzo, CresoEdit, CurlGo, Keyameleon, Perch, Seven, SpotAsk, Sweep e VoxCarrel.
+
+### Correções
+
+- Ao voltar à aba CLI da área de trabalho, a ferramenta selecionada continua visível.
+- O cabeçalho das notas de versão permanece no lugar durante o carregamento.
+
 ## 0.5.51
 
 ### Novos recursos

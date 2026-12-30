@@ -2,6 +2,21 @@
 
 Bu, `CHANGELOG.md` dosyasının Türkçe çevirisidir. Geçerli olan İngilizce sürümdür; burada yer almayan eski sürümler otomatik olarak İngilizce gösterilir.
 
+## 0.5.52
+
+### İyileştirmeler
+
+- Hangi güncelleme denetimlerinin hâlâ başarısız olduğunu menünün üst kısmında görebilir ve yeniden deneyebilirsiniz.
+
+### Yeni desteklenen uygulamalar
+
+- AgentLens, Cleanzo, CresoEdit, CurlGo, Keyameleon, Perch, Seven, SpotAsk, Sweep ve VoxCarrel için sürüm geçmişini görüntüleyebilirsiniz.
+
+### Düzeltmeler
+
+- Çalışma alanındaki CLI sekmesine döndüğünüzde seçili araç görünür kalır.
+- Sürüm notları yüklenirken başlık artık yerinden oynamıyor.
+
 ## 0.5.51
 
 ### Yeni özellikler

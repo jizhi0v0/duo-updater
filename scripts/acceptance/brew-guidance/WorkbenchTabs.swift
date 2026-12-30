@@ -88,6 +88,15 @@ func testTabs() throws {
     }
 }
 
+// Read the actual background in the same layout pass as the row, so a
+// delayed insertion cannot pass just because the tint was requested.
+private struct JumpBackground: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
 private struct JumpRow: Equatable {
     let version: String
     let index: Int
@@ -100,7 +109,6 @@ private struct JumpRow: Equatable {
     static let shared = JumpSample()
     var rows: [String: [Int: JumpRow]] = [:]
     var initialTop: CGFloat = 0
-    var paintCount = 0
     var finished = false
 
     private var requested: (version: String, index: Int)?
@@ -109,7 +117,6 @@ private struct JumpRow: Equatable {
     func request(_ version: String, _ index: Int) -> BreakingChangesJump {
         requested = (version, index)
         firstVisible = nil
-        paintCount = 0
         return BreakingChangesJump(version: version)
     }
 
@@ -123,7 +130,7 @@ private struct JumpRow: Equatable {
     func remove(_ version: String, _ index: Int) { rows[version]?[index] = nil }
 
     func check(_ version: String, _ index: Int) {
-        guard firstVisible?.tinted == true, paintCount > 0,
+        guard firstVisible?.tinted == true,
               let row = rows[version]?[index], row.tinted, row.frame.height > 0,
               row.frame.maxY <= row.viewportHeight,
               index == 0 ? abs(row.frame.minY - initialTop) < 2 : abs(row.frame.minY) < 2

@@ -63,3 +63,25 @@ replace(workbench, "cliEntryView(entry, lists: lists)",
                             }""")
 replace("CLIToolsModel.swift", "private(set) var statuses: [CLIToolStatus] = []",
         "var statuses: [CLIToolStatus] = []")
+
+# Measure the rendered changelog row in its scroll viewport. Include the
+# version and tint in the observation even when a reused row has not moved.
+replace(workbench, "spacing: Self.rowSpacing(of: entry, itemStyle: itemStyle))",
+        """spacing: Self.rowSpacing(of: entry, itemStyle: itemStyle))
+                .overlayPreferenceValue(JumpBackground.self) { painted in
+                    Color.clear.allowsHitTesting(false)
+                        .onGeometryChange(for: JumpRow.self) { geometry in
+                            JumpRow(version: entry.version, index: index, tinted: painted,
+                                    frame: geometry.frame(in: .scrollView),
+                                    viewportHeight: geometry.bounds(of: .scrollView)?.height ?? 0)
+                        } action: { JumpSample.shared.observe($0) }
+                }
+                .onDisappear { JumpSample.shared.remove(entry.version, index) }""")
+replace(workbench, ".fill(Color.orange.opacity(0.16))",
+        """.fill(Color.orange.opacity(0.16))
+                        .preference(key: JumpBackground.self, value: true)""")
+replace(workbench, "modifier(BreakingTint(isOn: isOn, spacing: spacing))",
+        """modifier(BreakingTint(isOn: isOn, spacing: spacing))
+            .transaction { transaction in
+                if isOn && transaction.animation != nil { fatalError("Delayed breaking tint") }
+            }""")

@@ -8,6 +8,8 @@
     "changelog-deferred-header",
     "cli-return-viewport",
     "cli-missing-selection",
+    "breaking-jumps",
+    "breaking-refresh",
     "batch-help-en",
     "batch-help-de",
     "batch-help-es",

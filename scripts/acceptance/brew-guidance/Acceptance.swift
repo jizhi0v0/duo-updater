@@ -292,6 +292,7 @@ private struct BatchProbe {
                 print("CASE changelog-deferred-header")
                 try checkSearchPrompts()
                 try testTabs()
+                testBreakingJumps()
             }
         } catch {
             let message = (error as? BatchFailure)?.message ?? "Fixture I/O failed"

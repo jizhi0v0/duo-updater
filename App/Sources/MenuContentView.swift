@@ -189,8 +189,9 @@ struct MenuContentView: View {
                 let headerHeight = filterHeaderHeight
                 if headerHeight != nil { banners }
                 if !toolsPageOpen {
-                    AppFilterStrip(model: model, candidates: candidates,
-                                   offerShortcut: !showFailureStatus && !showRateLimitBanner,
+                    // The header owns failed checks. Only selected filters may
+                    // replace a source title or take space below search.
+                    AppFilterStrip(model: model, candidates: candidates, offerShortcut: false,
                                    headerHeight: headerHeight, pickerPresented: presented.wrappedValue)
                         .whenNeeded
                 }
@@ -670,19 +671,21 @@ struct MenuContentView: View {
         return !model.gitHubTokenRejected && !model.hasGitHubToken && rateLimitedCount >= 2
     }
 
-    // Keep stale errors hidden throughout refresh. A limit on the active
-    // credential already explains why retrying cannot help. A limit on
-    // anonymous requests alone still allows a retry with a valid token.
-    private var showFailureStatus: Bool {
-        guard !model.isRefreshing, model.failedCheckCount > 0 else { return false }
-        if showRateLimitBanner, model.gitHubPausedUntil != nil { return false }
-        return true
+    // A closed GitHub budget explains only the failures it blocked.
+    // Keep unrelated errors and their Retry action reachable in the header.
+    private var headerFailures: [UpdateResult] {
+        guard !model.isRefreshing else { return [] }
+        let failures = model.failedCheckResults
+        if model.gitHubPausedUntil != nil, showRateLimitBanner, failures.allSatisfy(\.status.isRateLimitError) {
+            return []
+        }
+        return failures
     }
 
     @ViewBuilder
     private var checkStatus: some View {
-        if showFailureStatus {
-            let failures = model.failedCheckResults
+        let failures = headerFailures
+        if !failures.isEmpty {
             let summary = String(localized: "\(failures.count) apps could not be checked")
             let hint = failures.count == 1 ? "\(summary) · \(failures[0].app.name)" : summary
             HStack(spacing: 4) {

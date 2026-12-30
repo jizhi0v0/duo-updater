@@ -316,6 +316,27 @@ extension AppListModel {
         isRefreshing = refreshing
     }
 
+    func finishFilterRound(_ rows: [UpdateResult]) {
+        recordCheckOutcomes(rows)
+        supplyFilterRows(rows, refreshing: false, answered: true)
+    }
+
+    // Keep the two sides of the automatic retry delay separate so the
+    // fixture can change the results before the pending IDs are used.
+    func scheduledFilterRetryTargets() -> Set<String> {
+        CheckFailureRules.automaticRetryTargets(
+            afterRound: results, intent: .scheduled, streaks: consecutiveCheckFailures)
+    }
+
+    func runScheduledFilterRetry(_ targets: Set<String>) async {
+        await retryFailedChecks(only: targets)
+    }
+
+    func pauseFilterGitHubRequests() {
+        let until = Date().addingTimeInterval(600)
+        gitHubPause = [.anonymous: until, .token: until]
+    }
+
     func supplyUpdatedMarks(_ ids: Set<String>) {
         justUpdated = ids
     }

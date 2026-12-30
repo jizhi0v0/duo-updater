@@ -12519,35 +12519,9 @@ final class AppListModel {
 
     // MARK: - Failed checks
 
-    /// Rows whose last check ended in `.error` — every source either missed or
-    /// threw, so we do not know whether that app has an update.
-    ///
-    /// This has to be visible somewhere. A failed check used to be indistinguishable
-    /// from a clean one: `.error` rows are filtered out of the popover unless "Show
-    /// all" is on, and the header reads its text off `updateCount`, which counts
-    /// only actionable updates — so a round where every networked source failed
-    /// rendered as "127 apps · up to date". That is the worst possible way to be
-    /// wrong: it is the same screen the user gets when everything really is fine.
-    ///
-    /// `NetworkMonitor` does not cover this. It defers the *scheduled* check while
-    /// `NWPathMonitor` reports no path, but the failure that prompted this was a
-    /// local proxy dropping connections with the interface up and satisfied — the
-    /// path was fine, every request was not.
-    /// How many *completed* rounds in a row each row has come back `.error`. Keyed
-    /// by `UpdateResult.id` (the install path). In memory only — a fresh launch
-    /// starts everyone at zero, which is the right bias: after a relaunch we have no
-    /// evidence a failure is chronic and should say so once more.
-    ///
-    /// This is the ONLY place a chronic streak is tracked. `RowAction.state(for:)`
-    /// — the ladder both the popover and the workbench draw a row from — has no
-    /// notion of it and is not meant to: see `failedCheckResults` below and
-    /// `CheckFailureRules` for why (issue #264).
+    /// Only complete rounds advance a streak. A relaunch starts fresh.
     @ObservationIgnored private var consecutiveCheckFailures: [String: Int] = [:]
 
-    /// Update the streaks from one completed round, and drop rows that are gone.
-    /// Called only from `performRefresh` — deliberately NOT from `retryFailedChecks`,
-    /// or a user clicking Retry a few times during an outage would mark the whole
-    /// outage chronic and hide the very banner they were responding to.
     private func recordCheckOutcomes(_ checked: [UpdateResult]) {
         let next = CheckFailureRules.streaks(consecutiveCheckFailures, after: .round, checked: checked)
         let newlyChronic = next.filter {
@@ -12555,37 +12529,18 @@ final class AppListModel {
         }.keys.sorted()
         if !newlyChronic.isEmpty {
             Log.app.info(
-                "check failures now chronic (hidden from the banner): \(newlyChronic.joined(separator: ", "), privacy: .public)")
+                "check failures now chronic: \(newlyChronic.joined(separator: ", "), privacy: .public)")
         }
         consecutiveCheckFailures = next
     }
 
-    /// Rows this many rounds deep stop driving the *aggregate* surfaces below —
-    /// the banner, the header's "N not checked" line, and the bulk-retry target
-    /// list. They do NOT stop being `.checkFailed` rows: `RowAction.state(for:)`
-    /// never reads `consecutiveCheckFailures` (it has no parameter for it), so a
-    /// chronic row keeps its own orange Failed badge — with its own per-row
-    /// Retry, which re-checks only this app rather than every failed row the way
-    /// the banner's Retry does — for as long as it keeps failing.
-    ///
-    /// That split is deliberate, not an oversight (issue #264): the banner is one
-    /// global claim ("your checks are healthy") that becomes false advice once a
-    /// failure is permanent — a vendor that retired its feed fails identically
-    /// forever, and Alfred's appcast did exactly that for weeks. Left counted, it
-    /// pins the banner up with a Retry that just re-runs the same 404, and stops
-    /// the header from ever reading "up to date" again. A row's own badge makes
-    /// no such claim; it states one fact about one app, and that fact stays true.
-    /// Silencing it would blank the row in the workbench, which shows every
-    /// result unconditionally (no "Show all" gate) — and a blank row there reads
-    /// as "up to date", which is the specific failure mode `RowActionState`
-    /// exists to rule out for every non-quiet state. See `CheckFailureRules`.
+    /// An error is an unanswered check, even with a working network path.
+    /// Use the same rows for the header, details, empty state and manual Retry.
+    /// Ignoring an app leaves its old error in memory until refresh.
     var failedCheckResults: [UpdateResult] {
         results.filter {
-            // Ignoring a failed row leaves its last answer in memory until
-            // refresh. Neither Retry nor the banner's target list includes it.
-            guard case .error = $0.status, !prefs.isIgnored($0.app) else { return false }
-            return !CheckFailureRules.isChronic(
-                consecutiveFailures: consecutiveCheckFailures[$0.id] ?? 0)
+            guard case .error = $0.status else { return false }
+            return !prefs.isIgnored($0.app)
         }
     }
 
@@ -12604,7 +12559,7 @@ final class AppListModel {
             .max { $0.value.count < $1.value.count }?.key
     }
 
-    /// True while `retryFailedChecks` is in flight, so the banner can show a spinner
+    /// True while `retryFailedChecks` is in flight, so the details can show a spinner
     /// instead of an armed button.
     private(set) var isRetryingFailedChecks = false
 
@@ -12662,9 +12617,13 @@ final class AppListModel {
         // the gate would refuse it unsent, and asking only to be refused reads
         // as a Retry that does nothing.
         let paused = gitHubPausedUntil != nil
-        let targets = failedCheckResults.filter {
-            prefs.deservesCheck($0.app) && (ids?.contains($0.id) ?? true)
-                && !(paused && $0.status.isRateLimitError)
+        let targets = failedCheckResults.filter { result in
+            guard prefs.deservesCheck(result.app), !(paused && result.status.isRateLimitError) else { return false }
+            // A manual request covers the entire details list. Only automatic
+            // retries stop after repeated failures.
+            guard let ids else { return true }
+            return ids.contains(result.id)
+                && !CheckFailureRules.isChronic(consecutiveFailures: consecutiveCheckFailures[result.id] ?? 0)
         }
         guard !targets.isEmpty else { return }
         Log.app.info("retry failed: re-checking \(targets.count, privacy: .public) errored rows\(ids == nil ? "" : " (automatic)", privacy: .public)")

@@ -316,6 +316,16 @@ extension AppListModel {
         isRefreshing = refreshing
     }
 
+    func finishFilterRound(_ rows: [UpdateResult]) {
+        recordCheckOutcomes(rows)
+        supplyFilterRows(rows, refreshing: false, answered: true)
+    }
+
+    func pauseFilterGitHubRequests() {
+        let until = Date().addingTimeInterval(600)
+        gitHubPause = [.anonymous: until, .token: until]
+    }
+
     func supplyUpdatedMarks(_ ids: Set<String>) {
         justUpdated = ids
     }

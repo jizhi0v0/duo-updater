@@ -1,16 +1,7 @@
 import Testing
 @testable import DuoUpdaterCore
 
-/// Pins the one guard `AppListModel.failedCheckResults` leans on to decide
-/// whether a chronically-failing row still drives the aggregate surfaces (the
-/// failed-check banner, the header's "N not checked" line, the bulk-retry
-/// target list). See `CheckFailureRules` and issue #264 for why this predicate
-/// exists and, just as importantly, why `RowActionState` — the per-row ladder
-/// both windows draw from — never reads it. `RowActionStateTests
-/// .checkFailureIsExplained` is the other half of that pin: it fixes
-/// `RowAction.state(for:)` for an `.error` status as a function of the message
-/// and the rate-limit flag ONLY, with no parameter for a streak to arrive
-/// through in the first place.
+/// Streaks control automatic retry eligibility independently of the displayed error.
 @Suite("CheckFailureRules")
 struct CheckFailureRulesTests {
 

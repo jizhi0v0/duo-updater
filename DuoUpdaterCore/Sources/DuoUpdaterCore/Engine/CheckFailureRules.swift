@@ -1,32 +1,12 @@
 import Foundation
 
-/// How many consecutive check failures make a row "chronic" — worth suppressing
-/// from `AppListModel`'s *aggregate* opinions about the whole list, never from a
-/// row's own account of itself.
-///
-/// `AppListModel.failedCheckResults` uses this to drop a row from the failed-check
-/// banner, the header's "N of M apps not checked" line, and the bulk-retry target
-/// list: a vendor that retired its feed fails identically forever (Alfred's
-/// appcast 404'd for weeks), and left counted there it pins a banner permanently
-/// with a Retry that just re-runs the same 404.
-///
-/// `RowActionState`/`RowAction.state(for:)` deliberately does NOT read this. A
-/// chronic streak does not make "this check failed" stop being true of the row,
-/// and the row's own Failed badge — with its own per-row Retry that re-checks
-/// only this app, unlike the banner's Retry which re-runs every failed check —
-/// stays exactly as informative whether the streak is one round old or thirty.
-/// Suppressing it would make a chronically failing app in the workbench (which
-/// shows every row unconditionally, with no "Show all" gate) render as nothing,
-/// which reads as "up to date" in a window that otherwise reserves blank for
-/// exactly that — see issue #264.
+/// Persistent failures, such as a retired update feed, should not trigger
+/// automatic retries (#264). They remain visible in the menu header and
+/// can be retried manually, individually or from the failure details.
 public enum CheckFailureRules {
-    /// Three rounds of a check interval (six hours by default) is long past the
-    /// point where "retry" is the useful advice — for the banner. See the type
-    /// doc for why a row's own state does not use this at all.
+    /// Only consecutive completed rounds count toward this threshold.
     public static let chronicThreshold = 3
 
-    /// Whether a row this many consecutive rounds deep should stop driving the
-    /// aggregate surfaces built from `AppListModel.failedCheckResults`.
     public static func isChronic(consecutiveFailures: Int) -> Bool {
         consecutiveFailures >= chronicThreshold
     }
@@ -36,7 +16,7 @@ public enum CheckFailureRules {
     public enum CheckPass: Sendable, Equatable {
         /// A completed full refresh (`AppListModel.performRefresh`), of any intent.
         case round
-        /// A re-check of rows that failed — the banner's Retry, or the automatic
+        /// A re-check of rows that failed — the menu's Retry, or the automatic
         /// retry a scheduled round can earn (`automaticRetryTargets`).
         case retry
     }
@@ -45,11 +25,8 @@ public enum CheckFailureRules {
     ///
     /// A round replaces the streaks outright: a row that failed gains one, and a
     /// row that did not fail — or is gone — drops out. A retry changes nothing.
-    /// If a retry counted, a user clicking Retry a few times during an outage
-    /// would mark the whole outage chronic and hide the very banner they were
-    /// responding to — and the automatic retry would make every transient
-    /// failure two rounds deep, so a single bad round plus one bad retry would
-    /// reach the threshold a round early.
+    /// Counting a retry would turn one failed round into two and suppress
+    /// the next scheduled retry too early.
     public static func streaks(
         _ previous: [String: Int], after pass: CheckPass, checked: [UpdateResult]
     ) -> [String: Int] {
@@ -98,17 +75,9 @@ public enum CheckFailureRules {
     /// The rows a completed round's single automatic retry should re-check. Empty
     /// means no retry.
     ///
-    /// - Only after a `.scheduled` round: nobody asked for it, so nobody is there
-    ///   to press the banner's Retry, and at the default six-hour interval the
-    ///   banner would otherwise stay up until the next one.
-    /// - Only `.error` rows whose failure `UpdateResult.failureIsTransient` says a
-    ///   moment later can fix. A 404, a parse failure or a login wall fails the
-    ///   same way a minute later, and a retry of it is a request for nothing.
-    /// - Never a chronic row, judged on `streaks` AFTER this round was counted —
-    ///   the same rows the banner stopped offering to retry (see the type doc).
-    ///
-    /// Whether an app is ignored is not asked here: the retry itself applies the
-    /// same `deservesCheck` filter the banner's Retry does.
+    /// Only a scheduled check earns an unattended retry. Take transient
+    /// failures that remain below the threshold after counting this round.
+    /// The caller checks ignore and rate-limit state again before sending.
     public static func automaticRetryTargets(
         afterRound checked: [UpdateResult], intent: RefreshIntent, streaks: [String: Int]
     ) -> Set<String> {

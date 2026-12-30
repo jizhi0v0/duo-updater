@@ -746,7 +746,48 @@ private func checkNoteRows(_ model: AppListModel, language: Language, scenario: 
 }
 
 @MainActor
+private func checkPerchMigration(_ model: AppListModel, language: Language) async throws {
+    let path = DuoStateDirectory.base.appendingPathComponent("Perch.app")
+    let offer = RemoteVersion(
+        shortVersion: "0.5.6", version: "1123",
+        downloadURL: URL(string: "https://github.com/asafofer/perch-releases/releases/download/v0.5.6/Perch-0.5.6.zip"),
+        edSignature: "fixture", sourceName: "Sparkle")
+    func row(_ version: String, build: String, hasTeamID: Bool) -> UpdateResult {
+        let app = InstalledApp(
+            name: "Perch", bundleID: "app.perch.mac", shortVersion: version, buildVersion: build,
+            path: path, isMASApp: false,
+            sparkleFeedURL: URL(string: "https://raw.githubusercontent.com/asafofer/perch-releases/main/appcast.xml"),
+            sparkleEdPublicKey: "ye80gO0XS2JbmC75mZkMY9SD3XLmc1FFvyZH15In7zw=")
+        var result = UpdateResult(app: app, remote: offer, status: UpdateChecker.evaluate(installed: app, remote: offer))
+        result.installedLacksTeamIdentifier = !hasTeamID
+        return result
+    }
+    let old = row("0.3.16", build: "557", hasTeamID: false)
+    let signed = row("0.4.0", build: "618", hasTeamID: true)
+    guard old.id == signed.id, old.hasUpdate, signed.hasUpdate,
+          let raw = OneClickGateRegistry.versionWarning(for: old.app, offering: offer) else {
+        throw Failure("Missing Perch signing transition")
+    }
+    model.supplyGuidanceNote(raw, for: old)
+    defer { model.supplyGuidanceNote(nil, for: old) }
+    for (copy, manual) in [(old, true), (signed, false), (old, true)] {
+        model.supplyGuidanceResult(copy, digest: false)
+        try require(model.canAutoInstall(copy) == !manual, "Wrong Perch action after refresh")
+        if manual {
+            let reason = model.manualAutomaticUpdateReason(copy)
+            let terms = ["Perch", "0.4.0", "Developer ID", language == .en ? "manually" : "手动"]
+            try require(terms.allSatisfy { reason.contains($0) }, "Missing localized Perch migration guidance")
+            try require(model.installNote(for: copy) == reason, "Perch row and Settings disagree")
+            try await checkLabel(reason, in: AutomaticUpdateAppRow(prefs: model.prefs, model: model, result: copy))
+        } else {
+            try require(model.installNote(for: copy) == nil, "Stale migration note on signed Perch")
+        }
+    }
+}
+
+@MainActor
 private func checkModel(_ model: AppListModel, language: Language) async throws {
+    try await checkPerchMigration(model, language: language)
     let backup = try Sample.breeze("2.12.7", digest: true, .backup)
     let migration = try Sample.oneSwitch("1.35.2", offer: "2.0", .migrate)
     let adjacent = try Sample.breeze("3.1.2", digest: false, .download)
@@ -830,7 +871,7 @@ func checkRows(_ language: Language, store: Bool) {
             exit(1)
         }
         do {
-            for name in ["SogouInput.app", "Breeze.app", "One Switch.app", "Rambox.app"] {
+            for name in ["SogouInput.app", "Breeze.app", "One Switch.app", "Rambox.app", "Perch.app"] {
                 try FileManager.default.createDirectory(at: DuoStateDirectory.base.appendingPathComponent(name),
                                                         withIntermediateDirectories: false)
             }

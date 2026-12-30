@@ -14117,6 +14117,70 @@
         }
       }
     },
+    "Install Perch 0.4.0 or later manually once to switch to its Developer ID signature.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installiere einmalig Perch 0.4.0 oder neuer manuell, um zur Signatur mit Developer ID zu wechseln."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instala manualmente Perch 0.4.0 o una versión posterior una sola vez para pasar a la firma con Developer ID."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installez manuellement Perch 0.4.0 ou une version ultérieure une seule fois pour passer à la signature Developer ID."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installa manualmente una sola volta Perch 0.4.0 o una versione successiva per passare alla firma Developer ID."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer ID 署名に切り替えるには、一度だけ Perch 0.4.0 以降を手動でインストールしてください。"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instale manualmente o Perch 0.4.0 ou posterior uma única vez para passar a usar a assinatura Developer ID."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы перейти на подпись Developer ID, один раз установите Perch 0.4.0 или более новую версию вручную."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer ID imzasına geçmek için bir defaya mahsus olmak üzere Perch 0.4.0 veya daha yeni bir sürümü elle yükleyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先手动安装一次 Perch 0.4.0 或更高版本，以切换到 Developer ID 签名。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先手動安裝一次 Perch 0.4.0 或更新版本，以改用 Developer ID 簽章。"
+          }
+        }
+      }
+    },
     "Install StrokeMouse 0.0.40 or later manually once to switch to its Developer ID signature.": {
       "localizations": {
         "de": {

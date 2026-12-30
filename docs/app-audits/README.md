@@ -631,7 +631,7 @@ Per-app audit checklist. Run `/app-audit <App>` for each, then check off.
 
 - [x] [**CresoEdit**](dev-cresoedit-app.md) · `dev.cresoedit.app` — S C · 发布历史 · 关闭及运行中升级均通过 · 2026-12-30
 - [x] [**Keyameleon**](dev-fedemas-keyameleon.md) · `dev.fedemas.keyameleon` — S C · 旧地址 404 · 关闭及运行中升级均通过 · 2026-12-30
-- [x] [**Perch**](app-perch-mac.md) · `app.perch.mac` — S C · 发布历史 · 关闭及运行中升级均通过 · 2026-12-30
+- [x] [**Perch**](app-perch-mac.md) · `app.perch.mac` — S C · 0.4.0 以前手动迁移 · 关闭及运行中升级均通过 · 2026-12-30
 - [x] [**Seven**](com-crissun-seven.md) · `com.crissun.seven` — S C · 旧通用源停止更新 · 关闭及运行中升级均通过 · 2026-12-30
 - [x] [**SpotAsk**](com-spotask-app.md) · `com.spotask.app` — S C · 补缺失的地址 · 关闭及运行中升级均通过 · 2026-12-30
 - [x] [**VoxCarrel**](app-voxcarrel-VoxCarrel.md) · `app.voxcarrel.VoxCarrel` — S C · 发布历史 · 关闭及运行中升级均通过 · 2026-12-30

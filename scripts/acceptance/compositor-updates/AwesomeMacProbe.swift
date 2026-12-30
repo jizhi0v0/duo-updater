@@ -78,6 +78,18 @@ private final class AwesomeMacResponse: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 
     private static func answer(_ url: String) -> String? {
+        if url == "https://raw.githubusercontent.com/asafofer/perch-releases/main/appcast.xml" {
+            return """
+            <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+              <channel><item>
+                <sparkle:version>1123</sparkle:version>
+                <sparkle:shortVersionString>0.5.6</sparkle:shortVersionString>
+                <enclosure url="https://github.com/asafofer/perch-releases/releases/download/v0.5.6/Perch-0.5.6.zip"
+                    sparkle:edSignature="fixture" type="application/octet-stream" length="3641773" />
+              </item></channel>
+            </rss>
+            """
+        }
         for r in Samples.releases where url == "https://api.github.com/repos/\(r.repo)/releases/latest" {
             let path = "https://github.com/\(r.repo)/releases/download/\(r.tag)/"
             func asset(_ name: String, _ digit: String) -> String {
@@ -133,18 +145,33 @@ public enum AwesomeMacProbe {
                      releaseChannel: channel, channelIsAuthoritative: true)
     }
 
-    private static func checkReleases(_ session: URLSession) async throws {
-        let github = GitHubReleasesSource(token: "fixture", session: session)
-        let settings = Settings(
+    private static func settings() -> Settings {
+        Settings(
             updateSettings: UpdateSettings(appStoreUpdateStrategy: .full, vendorInstallPolicy: .deferWhenRunning,
                                            allowsDigestOnlyInstalls: false),
             ignoredKeys: [], skippedVersions: [:], customScanPaths: [], maxConcurrency: 1,
             testFlightDetection: .off, keepBackups: true, githubToken: nil, alcove: nil)
+    }
+
+    private static func checkReleases(_ session: URLSession) async throws {
+        let github = GitHubReleasesSource(token: "fixture", session: session)
+        let settings = settings()
+        // Keep the two competing sources in their production order. Only the
+        // transport is local, and both feeds offer an update for the same ID.
+        let sources: [any UpdateSource] = SourceStack.make(githubToken: nil).compactMap {
+            switch $0 {
+            case is MyGoUpdateSource: return MyGoUpdateSource(session: session)
+            case is GitHubReleasesSource: return github
+            default: return nil
+            }
+        }
+        let checker = UpdateChecker(sources: sources)
         let env = InstallEnvironment(isHelperEnabled: false, runningAppPaths: [], stagedSelfUpdates: [:])
         let live = InstallVerify.liveRecipeIDs()
         for r in Samples.releases {
             let app = copy(r.id, r.old)
-            guard let offer = try await github.latestVersion(for: app),
+            let early = await checker.check(app)
+            guard early.hasUpdate, let offer = early.remote, offer.sourceName == "GitHub",
                   offer.shortVersion == r.version,
                   offer.downloadURL?.absoluteString == "https://github.com/\(r.repo)/releases/download/\(r.tag)/\(r.file)",
                   offer.vendorInstallerKind == (r.file.hasSuffix(".dmg") ? .dmg : .zip),
@@ -158,6 +185,17 @@ public enum AwesomeMacProbe {
             let row = UpdateResult(app: app, remote: offer, status: .updateAvailable(latest: r.version))
             guard case .install(.vendor) = Install.classify(row, settings: settings, environment: env) else {
                 throw Failure.mismatch("not installable for \(r.id)")
+            }
+            guard let linked = MyGoFeedCatalog.entries.first(where: { $0.bundleID == r.id }),
+                  let manifest = Samples.manifests.first(where: { $0.id == r.id }),
+                  let history = Samples.histories.first(where: { $0.id == r.id }) else {
+                throw Failure.mismatch("no MyGo sample for \(r.id)")
+            }
+            let newer = await checker.check(copy(r.id, history.old, config: linked.config))
+            guard newer.hasUpdate, let preferred = newer.remote, preferred.sourceName == "MyGo",
+                  preferred.shortVersion == manifest.version, preferred.downloadURL?.absoluteString == manifest.url,
+                  preferred.vendorInstallerKind == .tarGz, preferred.myGoSignature?.publicKey == manifest.key else {
+                throw Failure.mismatch("GitHub displaced the linked manifest for \(r.id)")
             }
         }
         print("CASE awesome-mac-direct-upgrade")
@@ -185,7 +223,7 @@ public enum AwesomeMacProbe {
         print("CASE awesome-mac-stable-history")
     }
 
-    private static func checkFeeds() throws {
+    private static func checkFeeds(_ session: URLSession) async throws {
         let targets = InstallVerify.auditedTargets(only: Samples.feeds.map(\.id))
         guard targets.count == Samples.feeds.count else { throw Failure.mismatch("Sparkle inventory") }
         for f in Samples.feeds {
@@ -219,7 +257,38 @@ public enum AwesomeMacProbe {
               SparkleFeedCatalog.feed(forBundleID: "com.spotask.app.beta") == nil else {
             throw Failure.mismatch("pre-Sparkle fallback or explicit feed for \(id)")
         }
+        try await checkPerch(session)
         print("CASE awesome-mac-missing-feed")
+    }
+
+    private static func checkPerch(_ session: URLSession) async throws {
+        let id = "app.perch.mac"
+        let feed = "https://raw.githubusercontent.com/asafofer/perch-releases/main/appcast.xml"
+        let source = SparkleAppcastSource(session: session)
+        let env = InstallEnvironment(isHelperEnabled: false, runningAppPaths: [], stagedSelfUpdates: [:])
+        for (version, build, hasKey, signed) in [
+            ("0.1.0", "1", false, false), ("0.3.0", "294", false, false),
+            ("0.3.16", "557", true, false), ("0.4.0", "618", true, true),
+        ] {
+            let address = hasKey ? URL(string: feed) : SparkleFeedCatalog.feed(forBundleID: id, installedVersion: version)
+            let app = InstalledApp(
+                name: "Perch", bundleID: id, shortVersion: version, buildVersion: build,
+                path: URL(fileURLWithPath: "/Applications/Perch.app"), isMASApp: false, sparkleFeedURL: address,
+                sparkleEdPublicKey: hasKey ? "ye80gO0XS2JbmC75mZkMY9SD3XLmc1FFvyZH15In7zw=" : nil)
+            guard address?.absoluteString == feed, let offer = try await source.latestVersion(for: app),
+                  offer.shortVersion == "0.5.6", offer.version == "1123", offer.edSignature == "fixture",
+                  offer.downloadURL?.lastPathComponent == "Perch-0.5.6.zip" else {
+                throw Failure.mismatch("Perch detection at \(version)")
+            }
+            var row = UpdateResult(app: app, remote: offer, status: UpdateChecker.evaluate(installed: app, remote: offer))
+            row.installedLacksTeamIdentifier = !signed
+            guard row.hasUpdate else { throw Failure.mismatch("Perch upgrade at \(version)") }
+            switch (signed, Install.classify(row, settings: settings(), environment: env)) {
+            case (true, .install(.sparkle)): break
+            case (false, .refuse(let reason, nil)) where reason.contains("0.4.0"): break
+            default: throw Failure.mismatch("Perch signing transition at \(version)")
+            }
+        }
     }
 
     private static func checkManifests(_ session: URLSession) async throws {
@@ -244,7 +313,7 @@ public enum AwesomeMacProbe {
         defer { session.invalidateAndCancel() }
         try await checkReleases(session)
         try await checkHistories(session)
-        try checkFeeds()
+        try await checkFeeds(session)
         try await checkManifests(session)
     }
 }

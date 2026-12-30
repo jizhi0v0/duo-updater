@@ -50,7 +50,8 @@ githubChannelProofs = Dictionary(count: 0)
 
 bindingProofs = Dictionary(count: 0)
 
-sparkleFeeds = Dictionary(count: 0)
+sparkleFeeds = Dictionary(count: 1)
+sparkleFeeds["app.perch.mac"] = URL("https://raw.githubusercontent.com/asafofer/perch-releases/main/appcast.xml")
 
 supersededFeeds = Dictionary(count: 0)
 
@@ -58,7 +59,13 @@ loginWalls = Dictionary(count: 0)
 
 changelogPages = Dictionary(count: 0)
 
-oneClickGates = Array(count: 0)
+oneClickGates = Array(count: 1)
+oneClickGates[0] = struct OneClickGate
+oneClickGates[0].bundleID = "app.perch.mac"
+oneClickGates[0].requirement = .installedVersion(pattern:)
+oneClickGates[0].requirement.pattern = "\\A(?:0\\.(?:[4-9]|[1-9][0-9]+)|[1-9][0-9]*\\.[0-9]+)(?:\\.[0-9]+)*\\z"
+oneClickGates[0].reason = "Install Perch 0.4.0 or later manually once to switch to its Developer ID signature."
+oneClickGates[0].offering = nil
 
 loginItemAgentRestarts = Dictionary(count: 0)
 

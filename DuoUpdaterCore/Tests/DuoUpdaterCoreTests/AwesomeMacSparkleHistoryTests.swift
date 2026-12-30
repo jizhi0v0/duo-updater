@@ -40,6 +40,21 @@ struct AwesomeMacSparkleHistoryTests {
         #expect(history.entries.map(\.version) == [String(tag.drop(while: { $0 == "v" }))])
     }
 
+    @Test(arguments: [
+        ("0.1.0", true), ("0.3.0", true), ("0.3.1", true), ("0.3.16", true),
+        ("0.4.0", false), ("0.5.5", false), ("0.10.0", false), ("1.0.0", false),
+    ])
+    func perchKeepsDetectionAcrossTheSigningChange(version: String, manual: Bool) throws {
+        let id = "app.perch.mac"
+        let feed = try #require(SparkleFeedCatalog.feed(forBundleID: id, installedVersion: version))
+        #expect(feed.absoluteString == "https://raw.githubusercontent.com/asafofer/perch-releases/main/appcast.xml")
+        let app = InstalledApp(
+            name: "Perch", bundleID: id, shortVersion: version, buildVersion: nil,
+            path: URL(fileURLWithPath: "/Applications/ZZFixture-Perch.app"),
+            isMASApp: false, sparkleFeedURL: feed)
+        #expect((OneClickGateRegistry.withholding(app, offering: nil) != nil) == manual)
+    }
+
     @Test func purrUsesInlineSparkleNotesBeforeTheReleasePage() throws {
         let id = "com.arunbrahma.purr"
         let app = InstalledApp(

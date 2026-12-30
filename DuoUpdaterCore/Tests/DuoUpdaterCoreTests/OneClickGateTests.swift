@@ -156,7 +156,7 @@ struct OneClickGateTests {
         #expect(Set(OneClickGateRegistry.gates.map(\.bundleID))
             == ["com.runningwithcrayons.Alfred", "org.musescore.MuseScore", "com.axosoft.gitkraken", "ai.memoh.desktop", "io.hoppscotch.desktop",
                 "co.zeit.hyper", "com.bilingify.readest", "io.masscode.app", "netdcy.FlowVision", "org.ferdium.ferdium-app", "io.museeks.app", "com.rambox",
-                "com.zephyr.breeze", "com.gstory.cinetry",
+                "com.zephyr.breeze", "com.gstory.cinetry", "app.perch.mac",
                 "com.mucommander.muCommander", "com.bitwarden.desktop", "net.xmind.vana.app", "studio.fireball.OneSwitch",
                 "com.strokemouse.app", "com.bytedance.inputmethod.doubaoime", "com.tencent.inputmethod.wetype", "com.sogou.inputmethod.sogou",
                 "com.qianwen.inputmethod.desktopime",

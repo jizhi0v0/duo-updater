@@ -810,6 +810,18 @@
       "consecutiveInstallTransient" : 0,
       "sweepsSinceComment" : 0
     },
+    "install:github:echoVic\/cleanzo:stable" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
+    "install:github:echoVic\/curlgo:stable" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
     "install:github:electerm\/electerm:stable" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
@@ -971,12 +983,12 @@
       "sweepsSinceComment" : 0
     },
     "install:github:iebb\/mithka:stable" : {
-      "consecutiveActionable" : 4,
+      "consecutiveActionable" : 5,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "lastSignature" : "identityChanged: Sparkle key none → n2GA",
       "previousSignature" : "identityChanged: Sparkle key none → n2GA",
-      "sweepsSinceComment" : 4
+      "sweepsSinceComment" : 5
     },
     "install:github:imputnet\/helium-macos:stable" : {
       "consecutiveActionable" : 0,
@@ -2028,6 +2040,12 @@
       "consecutiveInstallTransient" : 0,
       "sweepsSinceComment" : 0
     },
+    "install:sparkle:app.perch.mac:stable" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
     "install:sparkle:app.roostmail.mac:stable" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
@@ -2053,6 +2071,12 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:app.trellisui.trelliswm:stable" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
+    "install:sparkle:app.voxcarrel.VoxCarrel:stable" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
@@ -2312,6 +2336,12 @@
       "consecutiveInstallTransient" : 0,
       "sweepsSinceComment" : 0
     },
+    "install:sparkle:com.crissun.seven:stable" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
     "install:sparkle:com.daisydiskapp.DaisyDiskStandAlone:stable" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
@@ -2499,13 +2529,13 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:com.lemonmojo.RoyalTSX.App:stable" : {
-      "consecutiveActionable" : 33,
+      "consecutiveActionable" : 34,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "lastCommentedAt" : "2026-12-22T00:53:08Z",
       "lastSignature" : "install.resolve",
       "previousSignature" : "install.resolve",
-      "sweepsSinceComment" : 19
+      "sweepsSinceComment" : 20
     },
     "install:sparkle:com.lemonmojo.RoyalTSX.App:stable:v26" : {
       "consecutiveActionable" : 0,
@@ -2580,13 +2610,13 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:com.macpaw.zh.CleanMyMac4:stable" : {
-      "consecutiveActionable" : 18,
+      "consecutiveActionable" : 19,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "lastCommentedAt" : "2026-12-24T23:10:13Z",
       "lastSignature" : "sparkleArchiveSignatureChanged: the arch",
       "previousSignature" : "sparkleArchiveSignatureChanged: the arch",
-      "sweepsSinceComment" : 12
+      "sweepsSinceComment" : 13
     },
     "install:sparkle:com.macpaw.zh.CleanMyMac4:stable:legacy-no-key" : {
       "consecutiveActionable" : 0,
@@ -2804,6 +2834,12 @@
       "consecutiveInstallTransient" : 0,
       "sweepsSinceComment" : 0
     },
+    "install:sparkle:com.spotask.app:stable" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
     "install:sparkle:com.steipete.codexbar:stable" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
@@ -2817,13 +2853,13 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:com.supercmd.SuperCmd.beta:beta" : {
-      "consecutiveActionable" : 40,
+      "consecutiveActionable" : 41,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "lastCommentedAt" : "2026-12-26T04:21:52Z",
       "lastSignature" : "install.download",
       "previousSignature" : "install.download",
-      "sweepsSinceComment" : 9
+      "sweepsSinceComment" : 10
     },
     "install:sparkle:com.supercmd.SuperCmd:stable" : {
       "consecutiveActionable" : 0,
@@ -2994,12 +3030,12 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:com.youdao.YoudaoDict:stable" : {
-      "consecutiveActionable" : 2,
+      "consecutiveActionable" : 3,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "lastSignature" : "install.download",
       "previousSignature" : "install.download",
-      "sweepsSinceComment" : 2
+      "sweepsSinceComment" : 3
     },
     "install:sparkle:com.zenangst.Keyboard-Cowboy:stable" : {
       "consecutiveActionable" : 0,
@@ -3037,6 +3073,12 @@
       "consecutiveInstallTransient" : 0,
       "sweepsSinceComment" : 0
     },
+    "install:sparkle:dev.cresoedit.app:stable" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
     "install:sparkle:dev.farol.Farol:stable" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
@@ -3044,6 +3086,12 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:dev.farol.Farol:stable:legacy-no-key" : {
+      "consecutiveActionable" : 0,
+      "consecutiveInfra" : 0,
+      "consecutiveInstallTransient" : 0,
+      "sweepsSinceComment" : 0
+    },
+    "install:sparkle:dev.fedemas.keyameleon:stable" : {
       "consecutiveActionable" : 0,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
@@ -3284,10 +3332,11 @@
       "sweepsSinceComment" : 0
     },
     "install:sparkle:run.kuvo.code:stable" : {
-      "consecutiveActionable" : 0,
+      "consecutiveActionable" : 1,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
-      "sweepsSinceComment" : 0
+      "lastSignature" : "identityChanged: architectures arm64+x86",
+      "sweepsSinceComment" : 1
     },
     "install:sparkle:sb.moe.tamio:stable" : {
       "consecutiveActionable" : 0,
@@ -4594,13 +4643,13 @@
       "sweepsSinceComment" : 0
     },
     "install:vendor:com.youqu.todesk.mac:stable" : {
-      "consecutiveActionable" : 40,
+      "consecutiveActionable" : 41,
       "consecutiveInfra" : 0,
       "consecutiveInstallTransient" : 0,
       "lastCommentedAt" : "2026-12-17T13:06:33Z",
       "lastSignature" : "install.content",
       "previousSignature" : "install.content",
-      "sweepsSinceComment" : 5
+      "sweepsSinceComment" : 6
     },
     "install:vendor:com.yuque.app:stable" : {
       "consecutiveActionable" : 0,
@@ -5062,5 +5111,5 @@
     }
   },
   "schemaVersion" : 1,
-  "updatedAt" : "2026-12-30T04:00:08Z"
+  "updatedAt" : "2026-12-30T23:17:03Z"
 }

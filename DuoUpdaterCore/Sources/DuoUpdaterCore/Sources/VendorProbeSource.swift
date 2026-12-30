@@ -607,6 +607,10 @@ public struct VendorProbeSource: UpdateSource {
     /// so a recipe with `entryStartPattern` set can't have one reader (say, a
     /// future addition) forget to scope while the others do.
     private func scopedBody(_ recipe: VendorProbeRecipe, _ body: String) -> Scope {
+        if recipe.bundleID == ClaudeDesktopChannel.bundleID, case .responseBody = recipe.mode {
+            let release = com_anthropic_claudefordesktop.releaseBody(from: body, channel: recipe.channel)
+            return Scope(text: release ?? "", fellBack: false)
+        }
         if recipe.bundleID == so_cape_app.bundleID {
             let release = so_cape_app.releaseBody(from: body, variant: recipe.variant)
             return Scope(text: release ?? "", fellBack: false)
@@ -1485,6 +1489,19 @@ public struct VendorProbeSource: UpdateSource {
     /// Shared GET/POST body path: both directory requests retain the same cache
     /// policy, request headers, retry accounting and cancellation behavior.
     private func fetchResponseBody(
+        _ recipe: VendorProbeRecipe, endpoint: URL
+    ) async -> Result<FetchedBody, ProbeFailure> {
+        if recipe.requestBody?.echoedField != nil, let echoedFields {
+            do {
+                return try await echoedFields.withAssignment {
+                    await requestResponseBody(recipe, endpoint: endpoint)
+                }
+            } catch { return .failure(Self.transportFailure(error)) }
+        }
+        return await requestResponseBody(recipe, endpoint: endpoint)
+    }
+
+    private func requestResponseBody(
         _ recipe: VendorProbeRecipe, endpoint: URL
     ) async -> Result<FetchedBody, ProbeFailure> {
         var request = URLRequest(url: endpoint)

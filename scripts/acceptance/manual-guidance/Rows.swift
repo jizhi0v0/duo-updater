@@ -169,10 +169,12 @@ struct ButtonInfo {
 
     @MainActor
     static func current(includeCheckboxes: Bool = false, in host: NSWindow? = nil)
-        -> (buttons: [ButtonInfo], labels: Set<String>, hints: Set<String>, pressableGroups: [AXUIElement]) {
+        -> (buttons: [ButtonInfo], labels: Set<String>, hints: Set<String>,
+            pressableGroups: [AXUIElement], headings: Set<String>) {
         var hints: Set<String> = []
         var buttons: [ButtonInfo] = []
         var labels: Set<String> = []
+        var headings: Set<String> = []
         var groups: [AXUIElement] = []
         func read(_ node: AXUIElement, _ name: String) -> AnyObject? {
             var value: CFTypeRef?
@@ -182,6 +184,9 @@ struct ButtonInfo {
         func collect(_ node: AXUIElement, in container: AXUIElement) {
             if let hint = read(node, kAXHelpAttribute) as? String { hints.insert(hint) }
             let role = read(node, kAXRoleAttribute) as? String
+            if role == kAXHeadingRole, let title = read(node, kAXDescriptionAttribute) as? String {
+                headings.insert(title)
+            }
             if host != nil, role == kAXGroupRole {
                 var actions: CFArray?
                 if AXUIElementCopyActionNames(node, &actions) == .success,
@@ -211,7 +216,7 @@ struct ButtonInfo {
             if let host, read(window, kAXTitleAttribute) as? String != host.title { continue }
             collect(window, in: window)
         }
-        return (buttons, labels, hints, groups)
+        return (buttons, labels, hints, groups, headings)
     }
 }
 
@@ -2443,7 +2448,8 @@ private func checkPersistentFailure() async throws {
     let offer = UpdateResult(app: app("Leading"), remote: RemoteVersion(
         shortVersion: "2", version: nil, downloadURL: nil, sourceName: "Sparkle"),
         status: .updateAvailable(latest: "2"))
-    let failure = UpdateResult(app: app("Unanswered"), remote: nil, status: .error("Offline"))
+    var failure = UpdateResult(app: app("Unanswered"), remote: nil, status: .error("Offline"))
+    failure.failureIsTransient = true
     let rows = [offer, failure]
     model.supplyFilterRows([offer], refreshing: false, answered: true)
     let (menu, _) = filterMenu(model)
@@ -2477,6 +2483,17 @@ private func checkPersistentFailure() async throws {
     try require(!ButtonInfo.current().buttons.contains { $0.help == failed },
                 "A second failure shortcut appeared below search")
     let available = AppFacet.Status.available.title
+    let source = AppFacet.source(.sparkle).title
+    func checkGrouping(filtered: Bool) async throws {
+        try await waitFor("Expected the menu to show only the " + (filtered ? "update tag" : "source heading")) {
+            let snapshot = ButtonInfo.current(in: menu)
+            let heading = snapshot.headings.contains { $0.hasPrefix(source) }
+            let tag = snapshot.buttons.contains { $0.label == available }
+            return heading != filtered && tag == filtered
+        }
+        try checkPosition()
+    }
+    try await checkGrouping(filtered: false)
     try await filterButton(String(localized: "Filter apps")).press()
     let done = try await filterButton(String(localized: "Done"))
     guard let choice = ButtonInfo.current().buttons.first(where: {
@@ -2487,9 +2504,10 @@ private func checkPersistentFailure() async throws {
     try checkPosition()
     try done.press()
     try await waitFor("Picker stayed open") { model.openAppFilterPickers.isEmpty }
+    try await checkGrouping(filtered: true)
     try await filterButton(available).press()
     try await waitFor("Removing the last tag left a filter") { model.appFilters.isEmpty }
-    try checkPosition()
+    try await checkGrouping(filtered: false)
     try await filterButton(expected).press()
     try await waitFor("Missing persistent failure details") { ButtonInfo.current().labels.contains("Offline") }
     FilterScrollProbe.retried = []
@@ -2511,16 +2529,35 @@ private func checkPersistentFailure() async throws {
     }
     try checkPosition()
 
-    let fresh = UpdateResult(app: app("New"), remote: nil, status: .error("Timeout"))
+    var fresh = UpdateResult(app: app("New"), remote: nil, status: .error("Timeout"))
+    fresh.failureIsTransient = true
     let ignored = UpdateResult(app: app("Ignored"), remote: nil, status: .error("Ignored failure"))
     let limited = UpdateResult(app: app("Paused"), remote: nil, status: .error("API rate limit"))
     model.prefs.setIgnored(true, ignored.app)
     model.pauseFilterGitHubRequests()
     model.finishFilterRound([offer, limited, ignored])
-    try await waitFor("A paused request offered a redundant Retry") {
-        !ButtonInfo.current().buttons.contains { $0.label == expected }
+    let limitTitle = String(localized: "Hitting GitHub’s rate limit")
+    try await waitFor("Missing GitHub limit notice or redundant Retry for a paused request") {
+        let buttons = ButtonInfo.current(in: menu).buttons
+        return buttons.contains { $0.label.contains(limitTitle) } && !buttons.contains { $0.label == expected }
     }
+
+    // Take the scheduled IDs just before the old failure reaches the
+    // threshold. The final check must reject it even with those earlier IDs.
+    for _ in 1..<CheckFailureRules.chronicThreshold {
+        model.finishFilterRound([offer, failure, limited, ignored])
+    }
+    let pending = model.scheduledFilterRetryTargets()
+    try require(pending == [failure.id], "A transient failure was not scheduled")
     model.finishFilterRound([offer, failure, fresh, limited, ignored])
+    FilterScrollProbe.retried = []
+    await model.runScheduledFilterRetry(pending)
+    try require(FilterScrollProbe.retried == [], "A stale retry reached a persistent or newly failed app")
+    let scheduled = model.scheduledFilterRetryTargets()
+    try require(scheduled == [fresh.id], "The scheduled retry should only include the new timeout")
+    await model.runScheduledFilterRetry(scheduled)
+    try require(FilterScrollProbe.retried == [fresh.id], "Wrong automatic retry targets")
+
     let mixed = String(localized: "\(3) apps could not be checked")
     try await filterButton(mixed).press()
     try await waitFor("Incorrect mixed failure details") {

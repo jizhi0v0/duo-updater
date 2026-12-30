@@ -745,12 +745,15 @@ struct MenuContentView: View {
                     .foregroundStyle(.tint)
                 }
                 Spacer()
-                if model.isRetryingFailedChecks {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button("Retry") { Task { await model.retryFailedChecks() } }
-                        .help("Check these apps again — the settled rows are left alone")
-                }
+                let retrying = model.isRetryingFailedChecks
+                Button("Retry") { Task { await model.retryFailedChecks() } }
+                    .help("Check these apps again — the settled rows are left alone")
+                    .disabled(retrying)
+                    .opacity(retrying ? 0 : 1)
+                    .accessibilityHidden(retrying)
+                    .overlay {
+                        if retrying { ProgressView() }
+                    }
             }
             .controlSize(.small)
         }
@@ -759,6 +762,7 @@ struct MenuContentView: View {
         .lineLimit(nil)
         .padding(12)
         .frame(width: 296)
+        .background(MenuPopoverBackground())
     }
 
     private func showFailedRows() {

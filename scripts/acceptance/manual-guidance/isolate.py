@@ -437,6 +437,9 @@ replace(model, """        let updated = await recheckMany(targets)
         for result in updated { replaceRow(result) }
         // A no-op, by rule:""", r"""        if FilterScrollProbe.retried != nil {
             FilterScrollProbe.retried = targets.map(\.id)
+            if FilterScrollProbe.holdRetry {
+                await withCheckedContinuation { FilterScrollProbe.resumeRetry = $0 }
+            }
             return
         }
         let updated = await recheckMany(targets)
@@ -452,6 +455,8 @@ with (sources / "MenuContentView.swift").open("a") as stream:
     stream.write("""
 @MainActor enum FilterScrollProbe {
     static var retried: [String]?
+    static var holdRetry = false
+    static var resumeRetry: CheckedContinuation<Void, Never>?
     static var requests: [String] = []
     static var reveal: (() -> Void)?
 }

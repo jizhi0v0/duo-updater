@@ -153,13 +153,22 @@ struct AppFilterButton: View {
     }
 }
 
+// Keep links and icons in the underlying menu from bleeding through nested popovers.
+struct MenuPopoverBackground: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Color(nsColor: .windowBackgroundColor)
+            .opacity(reduceTransparency || contrast == .increased ? 1 : 0.72)
+    }
+}
+
 private struct AppFilterOptions: View {
     static let width: CGFloat = 380
 
     let model: AppListModel
     let candidates: [UpdateResult]
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appFilterMenu) private var menu
 
@@ -236,9 +245,7 @@ private struct AppFilterOptions: View {
             .background(Color.primary.opacity(0.025))
         }
         .frame(width: Self.width)
-        // Keep blue version links behind the popover from looking like selected filters.
-        .background(Color(nsColor: .windowBackgroundColor)
-            .opacity(reduceTransparency || contrast == .increased ? 1 : 0.72))
+        .background(MenuPopoverBackground())
         .onAppear {
             choicesAtOpen = available
             model.openAppFilterPickers.insert(pickerID)

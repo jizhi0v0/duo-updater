@@ -1933,11 +1933,13 @@ private func checkFailureRetry(_ model: AppListModel, rows: [UpdateResult]) asyn
     try await filterButton(failureTitle(model)).press()
     let retry = try await filterButton(String(localized: "Retry"))
     var details = [String]()
+    var spinner: AXUIElement?
     func collect(_ node: AXUIElement) {
         func read(_ key: String) -> AnyObject? {
             var value: CFTypeRef?
             return AXUIElementCopyAttributeValue(node, key as CFString, &value) == .success ? value : nil
         }
+        if read(kAXRoleAttribute) as? String == kAXProgressIndicatorRole { spinner = node }
         if let text = read(kAXValueAttribute) as? String,
            ["Fixture2", "Fixture3", "No connection", "Timeout"].contains(text) { details.append(text) }
         for child in read(kAXChildrenAttribute) as? [AXUIElement] ?? [] { collect(child) }
@@ -1945,13 +1947,48 @@ private func checkFailureRetry(_ model: AppListModel, rows: [UpdateResult]) asyn
     collect(retry.container)
     try require(details == ["Fixture2", "No connection", "Fixture3", "Timeout"],
                 "Failure details lost the app/error pairing: \(details)")
-    FilterScrollProbe.retried = []
-    defer { FilterScrollProbe.retried = nil }
-    try retry.press()
-    try await waitFor("Retry did not target just the two failures") {
-        FilterScrollProbe.retried == failed.map(\.id)
+    let panel = MenuContentView(model: model).failureDetailsForTest
+    func sample(_ background: Color) throws -> CGFloat {
+        let image = try filterBitmap(panel.background(background))
+        guard let color = image.colorAt(x: 6, y: 24)?.usingColorSpace(.sRGB) else {
+            throw Failure("Missing failure panel background")
+        }
+        return color.blueComponent
     }
-    try await filterButton(String(localized: "Show these apps in the list")).press()
+    let bleed = try sample(.blue) - sample(.black)
+    try require(abs(bleed) < 0.4, "Underlying links visible through failure details: \(bleed)")
+
+    let reveal = String(localized: "Show these apps in the list")
+    let original = try frame(retry.container)
+    let buttonFrame = try frame(retry.element)
+    let link = try position(await filterButton(reveal))
+    FilterScrollProbe.retried = []
+    FilterScrollProbe.holdRetry = true
+    defer {
+        FilterScrollProbe.holdRetry = false
+        FilterScrollProbe.resumeRetry?.resume()
+        FilterScrollProbe.resumeRetry = nil
+        FilterScrollProbe.retried = nil
+    }
+    try retry.press()
+    try await waitFor("Retry did not target just the two failures or remained actionable") {
+        FilterScrollProbe.retried == failed.map(\.id) && FilterScrollProbe.resumeRetry != nil &&
+            !ButtonInfo.current().buttons.contains { $0.label == retry.label }
+    }
+    let busy = try await filterButton(reveal)
+    collect(busy.container)
+    guard let spinner else { throw Failure("Retry did not show progress") }
+    let center = try frame(spinner)
+    try require(abs(center.midX - buttonFrame.midX) <= 1 && abs(center.midY - buttonFrame.midY) <= 1,
+                "Progress moved away from the Retry button center")
+    try require(try frame(busy.container) == original && position(busy) == link,
+                "Failure panel or reveal link moved during retry")
+    FilterScrollProbe.resumeRetry?.resume()
+    FilterScrollProbe.resumeRetry = nil
+    let restored = try await filterButton(retry.label)
+    try require(try frame(restored.container) == original && frame(restored.element) == buttonFrame,
+                "Retry layout changed after completion")
+    try await filterButton(reveal).press()
     try await waitFor("Failure details stayed open after retry") {
         model.appFilters == [.status(.failed)] &&
         !ButtonInfo.current().buttons.contains { $0.label == String(localized: "Show these apps in the list") }

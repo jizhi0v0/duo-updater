@@ -224,7 +224,10 @@ private struct BatchProbe {
             app.setActivationPolicy(.accessory)
             app.finishLaunching()
             try test(help)
-            if language == "en" { try checkSearchPrompts() }
+            if language == "en" {
+                try checkSearchPrompts()
+                try testTabs()
+            }
         } catch {
             let message = (error as? BatchFailure)?.message ?? "Fixture I/O failed"
             FileHandle.standardError.write(Data(("FAIL " + message + "\n").utf8))

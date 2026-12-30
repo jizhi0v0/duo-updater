@@ -5,6 +5,7 @@
     "App/Sources/WorkbenchWindowView.swift"
   ],
   "presubmit": [
+    "changelog-deferred-header",
     "cli-return-viewport",
     "cli-missing-selection",
     "breaking-jumps",

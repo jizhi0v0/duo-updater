@@ -5332,6 +5332,8 @@ private struct ChangelogSectionsList: View {
                             .padding(.vertical, Self.sectionInset)
                             .padding(.horizontal, 16)
                             .id(Self.rowID(entry: index, row: 0))
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
                     }
                     ForEach(rows(of: index, tinted: tinted)) { row in
                         ChangelogEntryView(entry: entry, itemStyle: itemStyle, syntax: changelog.itemSyntax,
@@ -5668,7 +5670,12 @@ struct ChangelogEntryView: View {
                     Text(ChangelogEntryView.displayDate(for: date)).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                if showCopy { CopyNotesButton(entry: entry) }
+                // Reserve the button’s baseline and width while the first notes load.
+                if showCopy {
+                    CopyNotesButton(entry: entry)
+                } else {
+                    CopyNotesButton(entry: entry).hidden().accessibilityHidden(true)
+                }
             }
             .lineLimit(1)
             .breakingTint(tinted, spacing: 12)

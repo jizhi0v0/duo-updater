@@ -86,6 +86,8 @@ enum CLIToolPresentation {
     static func updatesFirst(_ statuses: [CLIToolStatus]) -> [CLIToolStatus] {
         let outdated: (CLIToolStatus) -> Bool = { $0.state == .updateAvailable }
         let all = groups(statuses)
+        // Even with no updates, interleaved copies must stay together.
+        guard statuses.contains(where: outdated) else { return all.flatMap(\.statuses) }
         let ordered = all.filter { $0.statuses.contains(where: outdated) }
             + all.filter { !$0.statuses.contains(where: outdated) }
         return ordered.flatMap { outdatedFirst($0.statuses, outdated) }
@@ -174,7 +176,11 @@ enum CLIToolPresentation {
     static func organization(
         _ statuses: [CLIToolStatus], contexts: [ManagerID: ManagerContext]
     ) -> (managers: [ManagerLevel], other: [CLIToolStatus]) {
-        let toolGroups = groups(statuses)
+        // Workbench resolves this hierarchy even when another tab is visible.
+        // Standalone installs (including npm prefixes) never form manager levels.
+        let managed = statuses.filter { $0.managedItem != nil }
+        guard !managed.isEmpty else { return ([], statuses) }
+        let toolGroups = groups(managed)
         let standalone = statuses.filter { $0.managedItem == nil }
         var levels: [ManagerLevel] = []
         var levelIndices: [String: Int] = [:]
@@ -197,7 +203,8 @@ enum CLIToolPresentation {
                                        path: binary?.path ?? group.root))
         }
         let other = standalone.filter { !owners.contains($0.toolID) }
-        let otherTitles = Set(groups(other).map(\.title))
+        // All remaining rows are standalone, so their group title is the kind name.
+        let otherTitles = Set(other.map(\.kind)).map(\.displayName)
         let counts = Dictionary(grouping: levels, by: \.title).mapValues(\.count)
         for index in levels.indices {
             let title = levels[index].title

@@ -25,7 +25,55 @@ enum BloodRuntimeProbe {
         return String(cString: path)
     }
 
+    // Exercise the ordering and hierarchy used to build each Workbench sidebar
+    // snapshot, including a refresh that adds and then removes a managed tool.
+    static func checkSidebarTools(home: URL) {
+        func npm(_ prefix: String, _ name: String, update: Bool = false) -> CLIToolStatus {
+            let path = home.appendingPathComponent("\(prefix)/lib/node_modules/\(name)").path
+            return CLIToolStatus(kind: .npm, path: path, installedVersion: "1",
+                latestVersion: update ? "2" : "1", channel: nil, state: update ? .updateAvailable : .upToDate,
+                oneClick: nil, withheld: nil, note: nil, detail: .npm(NpmPackage(path: path, version: "1")))
+        }
+        let a = npm("one", "example")
+        let b = npm("two", "example")
+        let c = npm("one", "another")
+        let ordered = CLIToolPresentation.updatesFirst([a, b, c])
+        precondition(ordered.map(\.toolID) == [a, c, b].map(\.toolID))
+        let initial = CLIToolPresentation.organization(ordered, contexts: [:])
+        precondition(initial.managers.isEmpty && initial.other == ordered)
+        let updated = npm("one", "another", update: true)
+        precondition(CLIToolPresentation.updatesFirst([b, a, updated]) == [updated, a, b])
+        print("CASE sidebar-prefix-order")
+
+        func nvm(_ root: String) -> CLIToolStatus {
+            let path = home.appendingPathComponent("\(root)/nvm.sh").path
+            return CLIToolStatus(kind: .nvm, path: path, installedVersion: "1", latestVersion: "1",
+                channel: nil, state: .upToDate, oneClick: nil, withheld: nil, note: nil,
+                detail: .nvm(NvmInstall(path: path, version: "1")))
+        }
+        let runner = nvm("runner"), second = nvm("second")
+        let descriptor = NvmNodeAdapter.descriptor
+        let root = home.appendingPathComponent("runner").path
+        let item = ManagedItem(descriptor: descriptor, root: root, key: "22", name: "Node 22",
+                               installPath: root + "/versions/node/v22.15.0", shape: .line, installed: "22.15.0")
+        let node = CLIToolStatus(kind: .managed, path: item.installPath, installedVersion: item.installed,
+            latestVersion: item.installed, channel: nil, state: .upToDate, oneClick: nil, withheld: nil,
+            note: nil, detail: .managed(item))
+        let context = ManagerContext(descriptor: descriptor, roots: [
+            ManagedRoot(manager: descriptor.id, path: root,
+                        binary: .init(path: runner.path, version: "1", trust: .exempt(reason: "fixture")))
+        ])
+        let mixed = CLIToolPresentation.organization([second, a, node, runner], contexts: [descriptor.id: context])
+        precondition(mixed.managers.count == 1 && mixed.managers[0].statuses == [runner, node])
+        precondition(mixed.managers[0].label(home: home.path) == "nvm · ~/runner/nvm.sh")
+        precondition(mixed.other == [second, a])
+        let refreshed = CLIToolPresentation.organization([a, runner], contexts: [descriptor.id: context])
+        precondition(refreshed.managers.isEmpty && refreshed.other == [a, runner])
+        print("CASE sidebar-manager-refresh")
+    }
+
     static func exercise(home: URL) async throws {
+        checkSidebarTools(home: home)
         let fixtures = Bundle.main.resourceURL!.appendingPathComponent("Fixtures")
         let fm = FileManager.default
         let scanner = AppScanner(locations: [home])

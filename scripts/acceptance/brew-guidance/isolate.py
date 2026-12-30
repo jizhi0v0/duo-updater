@@ -39,3 +39,27 @@ for permission in ("appManagementStatus", "fullDiskAccessStatus"):
             f"private(set) var {permission} = TCCAuthStatus.unknown")
 replace(model, "let helperClient = PrivilegedHelperClient()",
         "let helperClient = PrivilegedHelperClient(readStatus: { .notRegistered }, probe: { _ in false })")
+
+# Observe the production lazy stack in the exported copy, without starting a scan.
+workbench = "WorkbenchWindowView.swift"
+replace(workbench, "model.windowAppeared()", "")
+replace(workbench, "await model.refreshes.handle(.workbenchOpen, waitingFor: model.appsLane)", "")
+replace(workbench, "Task { await model.refreshes.handle(.workbenchFocus) }", "")
+replace(workbench, "sidebar(lists, remotePackages: remotePackages)",
+        "sidebar(lists, remotePackages: remotePackages).task { await exerciseTabs() }")
+replace(workbench, "cliEntryView(entry, lists: lists)",
+        """cliEntryView(entry, lists: lists)
+                            .overlay {
+                                if isShown {
+                                    Color.clear.allowsHitTesting(false)
+                                        .onGeometryChange(for: TabRowFrame.self) { proxy in
+                                            TabRowFrame(row: proxy.frame(in: .scrollView),
+                                                        height: proxy.bounds(of: .scrollView)?.height ?? 0)
+                                        } action: { frame in
+                                            TabSample.shared.observe(entry.id, first: entries.first?.id, frame: frame)
+                                        }
+                                        .onDisappear { TabSample.shared.positions[entry.id] = nil }
+                                }
+                            }""")
+replace("CLIToolsModel.swift", "private(set) var statuses: [CLIToolStatus] = []",
+        "var statuses: [CLIToolStatus] = []")

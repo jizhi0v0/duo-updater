@@ -87,3 +87,81 @@ func testTabs() throws {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     }
 }
+
+private struct JumpRow: Equatable {
+    let version: String
+    let index: Int
+    let tinted: Bool
+    let frame: CGRect
+}
+
+@MainActor private final class JumpSample {
+    static let shared = JumpSample()
+    var rows: [String: [Int: JumpRow]] = [:]
+    var paintCount = 0
+    var finished = false
+
+    func observe(_ row: JumpRow) { rows[row.version, default: [:]][row.index] = row }
+    func remove(_ version: String, _ index: Int) { rows[version]?[index] = nil }
+
+    func check(_ version: String, _ index: Int) {
+        guard let row = rows[version]?[index], row.tinted, row.frame.height > 0,
+              row.frame.minY >= -1, row.frame.minY < (index == 0 ? 100 : 2), row.frame.maxY < 150, paintCount > 0
+        else { fatalError("Missing breaking row \(version) at \(index): \(String(describing: rows[version]?[index]))") }
+    }
+}
+
+private struct JumpFixture: View {
+    @State private var jump: BreakingChangesJump?
+    @State private var refreshed = false
+
+    var body: some View {
+        let offsets = refreshed ? [5, 60] : [50, 7, 95, 0, 37]
+        let entries = offsets.enumerated().map { i, offset in
+            Changelog.Entry(version: "1.\(i)", date: nil, items: (0..<(offset + 45)).map { row in
+                row == offset ? "BREAKING: target \(i)" : "Notes \(row)"
+            })
+        }
+        ChangelogEntriesView(changelog: Changelog(entries: entries),
+                             breakingVersions: entries.map(\.version), breakingJump: jump)
+            .task {
+                let sample = JumpSample.shared
+                try? await Task.sleep(for: .milliseconds(400))
+                for i in [0, 1, 2, 3, 4, 0, 2, 1, 0] {
+                    sample.paintCount = 0
+                    jump = BreakingChangesJump(version: "1.\(i)")
+                    try? await Task.sleep(for: .milliseconds(450))
+                    sample.check("1.\(i)", offsets[i])
+                }
+                print("CASE breaking-jumps")
+                refreshed = true
+                jump = BreakingChangesJump(version: "1.2")
+                try? await Task.sleep(for: .milliseconds(450))
+                guard let first = sample.rows["1.0"]?[0], !first.tinted,
+                      first.frame.minY >= 0, first.frame.maxY < 150,
+                      sample.rows["1.0"]?[5]?.tinted == false else { fatalError("Stale jump after refresh") }
+                sample.paintCount = 0
+                jump = BreakingChangesJump(version: "1.1")
+                try? await Task.sleep(for: .milliseconds(450))
+                sample.check("1.1", 60)
+                print("CASE breaking-refresh")
+                sample.finished = true
+            }
+    }
+}
+
+@MainActor
+func testBreakingJumps() {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 450),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = NSHostingView(rootView: JumpFixture())
+    window.center()
+    window.orderFrontRegardless()
+    let deadline = Date().addingTimeInterval(20)
+    while !JumpSample.shared.finished {
+        guard Date() < deadline else { fatalError("Changelog did not finish") }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    }
+}

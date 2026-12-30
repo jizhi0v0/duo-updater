@@ -227,6 +227,7 @@ private struct BatchProbe {
             if language == "en" {
                 try checkSearchPrompts()
                 try testTabs()
+                testBreakingJumps()
             }
         } catch {
             let message = (error as? BatchFailure)?.message ?? "Fixture I/O failed"

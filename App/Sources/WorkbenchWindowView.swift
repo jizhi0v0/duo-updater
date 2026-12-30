@@ -4888,7 +4888,8 @@ struct ChangelogEntriesView: View {
     private func showBreaking(_ jump: BreakingChangesJump) {
         guard let index = entry(jump.version) else { return }
         selection = index
-        withAnimation(.easeOut(duration: 0.2)) { shownBreaking = jump }
+        // Paint the destination at full strength on its first frame.
+        shownBreaking = jump
     }
 
     /// Scroll to the tinted part of `shownBreaking`'s version: its first tinted
@@ -4919,7 +4920,7 @@ struct ChangelogEntriesView: View {
     /// breaking row landed just under the band from the top, a fifth and four
     /// fifths of the way down, and again from on screen.
     ///
-    /// Animated only when the row is already built (`notesScroll.built`), which
+    /// Animated only in the list when the row is already built (`notesScroll.built`), which
     /// means on screen or just off it: a short way, and the motion keeps where
     /// the reader was coming from. Otherwise a jump. The row is then typically
     /// far away, and an animated scroll that far builds every row it passes:
@@ -4935,34 +4936,34 @@ struct ChangelogEntriesView: View {
         guard let shownBreaking, let index = entry(shownBreaking.version) else { return }
         let breaking = ChangelogEntryView.breakingRows(of: changelog.entries[index])
         let target: AnyHashable
-        let built: AnyHashable
         if belowHeader {
             guard ChangelogEntryView.rowCount(of: changelog.entries[index]) > 0 else { return }
             target = ChangelogSectionsList.rowID(entry: index, row: breaking.first ?? 0)
-            built = target
         } else {
             // One version shown: its top is the top of the pane, padding included.
             let opensEntry = (breaking.first ?? 0) == 0
             target = opensEntry ? AnyHashable(Self.scrollTopAnchor) : ChangelogRowsStack.rowID(breaking.first ?? 0)
-            built = opensEntry ? ChangelogRowsStack.titleID : target
         }
         Task { @MainActor in
+            guard self.shownBreaking == shownBreaking else { return }
+            // The new column starts with a fresh layout. Jump directly.
+            if !belowHeader {
+                proxy.scrollTo(target, anchor: .top)
+                return
+            }
             _ = notesScroll.readBandInset(entry: index)
-            if notesScroll.built.contains(built) {
+            if notesScroll.built.contains(target) {
                 withAnimation(.easeInOut(duration: 0.3)) {
                     proxy.scrollTo(target, anchor: anchor(for: target, belowHeader: belowHeader))
                 }
-                guard belowHeader else { return }
                 // The band's padding may be readable only now, with the
                 // version's header at the top.
                 try? await Task.sleep(for: .milliseconds(350))
                 if notesScroll.readBandInset(entry: index) {
                     proxy.scrollTo(target, anchor: anchor(for: target, belowHeader: belowHeader))
                 }
-            } else if belowHeader {
-                await land(proxy, on: target, built: built, entry: index)
             } else {
-                proxy.scrollTo(target, anchor: .top)
+                await land(proxy, on: target, built: target, entry: index)
             }
         }
     }
@@ -5008,8 +5009,7 @@ struct ChangelogEntriesView: View {
             : UnitPoint(x: 0, y: notesScroll.band / room)
     }
 
-    /// Stable anchor for the detail pane's scroll-to-top. Constant on purpose —
-    /// the whole point is that switching versions must NOT change view identity.
+    /// Stable anchor for ordinary version switches in the detail pane.
     fileprivate static let scrollTopAnchor = "changelog-entry-top"
 
     /// Master/detail: a content-sized version rail + the selected version's notes.
@@ -5028,7 +5028,7 @@ struct ChangelogEntriesView: View {
                 showBreaking: { showBreaking(BreakingChangesJump(version: $0)) })
                 .frame(width: cachedRailWidth)
             Divider()
-            // Scroll back to the top on switch WITHOUT changing identity. This used
+            // Ordinary rail switches keep the scroll view identity. This used
             // to be `.id(index)`, which reset the offset by destroying and rebuilding
             // the whole ScrollView — measured at a ~18ms floor on every rail click
             // (a dropped frame at 60Hz) regardless of how short the entry was, which
@@ -5053,6 +5053,10 @@ struct ChangelogEntriesView: View {
                         .id(Self.scrollTopAnchor)
                     }
                 }
+                // Reusing the old lazy layout for a deep-to-short jump can
+                // leave the requested block above the viewport. Reset only
+                // across highlighted versions, never for every rail click.
+                .id(shownBreaking?.version)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { notesScroll.viewportHeight = $0 }
                 // The version's Copy, where the long scroll has it too: the top
                 // right of the notes, wherever they are scrolled to.
@@ -5073,6 +5077,9 @@ struct ChangelogEntriesView: View {
                 // `.id(index)` had the identical hole; the commit that replaced it
                 // claimed a fix that only held for switching versions within one app.
                 .onChange(of: index) {
+                    // A warning click selects and jumps in one update. Let the
+                    // jump own the scroll, even when changing versions.
+                    guard tint?.entry != index else { return }
                     proxy.scrollTo(Self.scrollTopAnchor, anchor: .top)
                 }
                 .onChange(of: changelog) {
@@ -5325,6 +5332,8 @@ private struct ChangelogSectionsList: View {
                             .padding(.vertical, Self.sectionInset)
                             .padding(.horizontal, 16)
                             .id(Self.rowID(entry: index, row: 0))
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
                     }
                     ForEach(rows(of: index, tinted: tinted)) { row in
                         ChangelogEntryView(entry: entry, itemStyle: itemStyle, syntax: changelog.itemSyntax,
@@ -5661,7 +5670,12 @@ struct ChangelogEntryView: View {
                     Text(ChangelogEntryView.displayDate(for: date)).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                if showCopy { CopyNotesButton(entry: entry) }
+                // Reserve the button’s baseline and width while the first notes load.
+                if showCopy {
+                    CopyNotesButton(entry: entry)
+                } else {
+                    CopyNotesButton(entry: entry).hidden().accessibilityHidden(true)
+                }
             }
             .lineLimit(1)
             .breakingTint(tinted, spacing: 12)
@@ -5862,7 +5876,6 @@ private struct BreakingTint: ViewModifier {
                         .overlay(alignment: .leading) { Rectangle().fill(Color.orange).frame(width: 3) }
                         .padding(.horizontal, -10)
                         .padding(.vertical, -spacing / 2)
-                        .transition(.opacity)
                 }
             }
     }

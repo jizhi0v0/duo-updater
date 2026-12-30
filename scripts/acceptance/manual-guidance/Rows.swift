@@ -1867,22 +1867,33 @@ private func filterBitmap(_ content: some View) throws -> NSBitmapImageRep {
 }
 
 @MainActor
+private func checkMenuBackground(_ panel: some View, name: String) throws {
+    // Sample the blank leading edge of the footer over a blue version link.
+    func bleed(_ content: some View) throws -> CGFloat {
+        func sample(_ background: Color) throws -> CGFloat {
+            let image = try filterBitmap(content.background(background))
+            guard let color = image.colorAt(x: 6, y: image.pixelsHigh - 24)?.usingColorSpace(.sRGB) else {
+                throw Failure("Missing \(name) background")
+            }
+            return color.blueComponent
+        }
+        return try abs(sample(.blue) - sample(.black))
+    }
+    try require(try bleed(panel) < 0.4, "Underlying links visible through \(name)")
+    try require(try bleed(panel.environment(\._accessibilityReduceTransparency, true)) < 0.01,
+                "Reduced transparency left \(name) translucent")
+    try require(try bleed(panel.environment(\._colorSchemeContrast, .increased)) < 0.01,
+                "Increased contrast left \(name) translucent")
+}
+
+@MainActor
 private func checkPickerBackground(_ prefs: Preferences, rows: [UpdateResult]) throws {
     // ImageRenderer runs onAppear without dismissing a real picker. Never
     // register those offscreen presentations on the interactive test model.
     let model = AppListModel(prefs: prefs)
     model.supplyFilterRows(rows, refreshing: false)
-    // Sample the blank leading edge of the footer over a blue version link.
     let picker = AppFilterButton(model: model, candidates: model.results, presented: .constant(false))
-    func sample(_ background: Color) throws -> CGFloat {
-        let image = try filterBitmap(picker.optionsForTest.background(background))
-        guard let color = image.colorAt(x: 6, y: image.pixelsHigh - 24)?.usingColorSpace(.sRGB) else {
-            throw Failure("Missing picker footer")
-        }
-        return color.blueComponent
-    }
-    let bleed = try sample(.blue) - sample(.black)
-    try require(abs(bleed) < 0.4, "Blue content visible through picker: \(bleed)")
+    try checkMenuBackground(picker.optionsForTest, name: "filter picker")
 }
 
 @MainActor
@@ -1939,7 +1950,8 @@ private func checkFailureRetry(_ model: AppListModel, rows: [UpdateResult]) asyn
             var value: CFTypeRef?
             return AXUIElementCopyAttributeValue(node, key as CFString, &value) == .success ? value : nil
         }
-        if read(kAXRoleAttribute) as? String == kAXProgressIndicatorRole { spinner = node }
+        let role = read(kAXRoleAttribute) as? String
+        if role == kAXBusyIndicatorRole || role == kAXProgressIndicatorRole { spinner = node }
         if let text = read(kAXValueAttribute) as? String,
            ["Fixture2", "Fixture3", "No connection", "Timeout"].contains(text) { details.append(text) }
         for child in read(kAXChildrenAttribute) as? [AXUIElement] ?? [] { collect(child) }
@@ -1948,15 +1960,7 @@ private func checkFailureRetry(_ model: AppListModel, rows: [UpdateResult]) asyn
     try require(details == ["Fixture2", "No connection", "Fixture3", "Timeout"],
                 "Failure details lost the app/error pairing: \(details)")
     let panel = MenuContentView(model: model).failureDetailsForTest
-    func sample(_ background: Color) throws -> CGFloat {
-        let image = try filterBitmap(panel.background(background))
-        guard let color = image.colorAt(x: 6, y: 24)?.usingColorSpace(.sRGB) else {
-            throw Failure("Missing failure panel background")
-        }
-        return color.blueComponent
-    }
-    let bleed = try sample(.blue) - sample(.black)
-    try require(abs(bleed) < 0.4, "Underlying links visible through failure details: \(bleed)")
+    try checkMenuBackground(panel, name: "failure details")
 
     let reveal = String(localized: "Show these apps in the list")
     let original = try frame(retry.container)
@@ -1986,7 +1990,7 @@ private func checkFailureRetry(_ model: AppListModel, rows: [UpdateResult]) asyn
     FilterScrollProbe.resumeRetry?.resume()
     FilterScrollProbe.resumeRetry = nil
     let restored = try await filterButton(retry.label)
-    try require(try frame(restored.container) == original && frame(restored.element) == buttonFrame,
+    try require(try frame(restored.container) == original && frame(restored.element) == buttonFrame && restored.enabled,
                 "Retry layout changed after completion")
     try await filterButton(reveal).press()
     try await waitFor("Failure details stayed open after retry") {

@@ -1,5 +1,6 @@
 {
   "paths": [
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/EchoedFieldStore.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-trycua-driver.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-workbuddy-workbuddy-ai.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/UpdateChecker.swift",
@@ -52,6 +53,9 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/now-typeless-desktop.swift"
   ],
   "presubmit": [
+    "gemini-overlapping-checks",
+    "claude-rollout-binding",
+    "claude-rollout-rejections",
     "cua-stable-tags",
     "workbuddy-intl-zips",
     "workbuddy-intl-reject-decoys",

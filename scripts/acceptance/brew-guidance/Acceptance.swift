@@ -68,6 +68,68 @@ private struct BatchProbe {
         return complete && marker && buttons == (help.map { [$0] } ?? [])
     }
 
+    // Hold the real single-section list open across a deferred response.
+    static func checkNotes() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 190),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.center()
+        let source = Changelog.Entry(version: "1.0.3", date: "2026-12-29", items: [])
+        let loaded = Changelog.Entry(version: source.version, date: source.date, items: ["Ready for testing"])
+        var resume: CheckedContinuation<ChangelogEntriesView.LoadedEntry, Never>?
+        let host = NSHostingView(rootView: ChangelogEntriesView(changelog: Changelog(entries: [source])) { _ in
+            await withCheckedContinuation { resume = $0 }
+        })
+        window.contentView = host
+        window.orderFrontRegardless()
+        func table(_ view: NSView) -> NSTableView? {
+            if let list = view as? NSTableView { return list }
+            return view.subviews.lazy.compactMap { table($0) }.first
+        }
+        func sample(_ pending: Bool) throws -> (CGFloat, [Int]) {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.65))
+            guard let list = table(host), list.numberOfRows >= 2,
+                  let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+                throw BatchFailure("Missing changelog list")
+            }
+            let edge = list.rect(ofRow: 1).minY
+            host.cacheDisplay(in: host.bounds, to: image)
+            let scale = CGFloat(image.pixelsHigh) / host.bounds.height
+            let y = Int(edge * scale)
+            guard y > 5, 2 * y < image.pixelsHigh else { throw BatchFailure("Missing header") }
+            func red(_ x: Int, _ y: Int) throws -> Int {
+                guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else {
+                    throw BatchFailure("Missing changelog pixels")
+                }
+                return Int(color.redComponent * color.alphaComponent * 255)
+            }
+            // The short fixture leaves the trailing header empty except for Copy.
+            // The notes extend past the spinner. Require both regions to change.
+            func hasInk(_ xs: Range<Int>, _ ys: Range<Int>) throws -> Bool {
+                for x in xs {
+                    for row in ys where try red(x, row) > 90 { return true }
+                }
+                return false
+            }
+            let width = image.pixelsWide
+            guard try hasInk((width * 9 / 10)..<width, (y / 4)..<(y * 3 / 4)) == !pending,
+                  try hasInk((width / 8)..<(width / 4), (y + 6)..<(2 * y)) == !pending else {
+                throw BatchFailure("Unexpected copy glyph or notes during deferred load")
+            }
+            // Compare the center of the rule, clear of the text, icon and spinner.
+            let strip = try ((y-5)...(y+5)).map { try red(width / 2, $0) }
+            return (edge, strip)
+        }
+        let before = try sample(true)
+        guard let finish = resume else { throw BatchFailure("No deferred notes") }
+        finish.resume(returning: .init(entry: loaded))
+        let after = try sample(false)
+        guard before.0 == after.0 else { throw BatchFailure("Changelog header moved") }
+        guard before.1 == after.1 else { throw BatchFailure("Changelog separator changed") }
+    }
+
     static func checkSearchPrompts() throws {
         typealias Tab = WorkbenchWindowView.SidebarTab
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 48),
@@ -225,6 +287,9 @@ private struct BatchProbe {
             app.finishLaunching()
             try test(help)
             if language == "en" {
+                try checkNotes()
+                try checkNotes()
+                print("CASE changelog-deferred-header")
                 try checkSearchPrompts()
                 try testTabs()
             }

@@ -188,11 +188,12 @@ struct MenuContentView: View {
                 .padding(.vertical, 8)
                 let headerHeight = filterHeaderHeight
                 if headerHeight != nil { banners }
-                AppFilterStrip(model: model, candidates: candidates,
-                               offerShortcut: !showFailureStatus && !showRateLimitBanner,
-                               headerHeight: headerHeight, pickerPresented: presented.wrappedValue)
-                    .whenNeeded
-                    .keptLayer(isShown: !toolsPageOpen)
+                if !toolsPageOpen {
+                    AppFilterStrip(model: model, candidates: candidates,
+                                   offerShortcut: !showFailureStatus && !showRateLimitBanner,
+                                   headerHeight: headerHeight, pickerPresented: presented.wrappedValue)
+                        .whenNeeded
+                }
             }
         }
     }

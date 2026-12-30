@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.52] - 2026-12-30
+
+### Miglioramenti
+
+- Controlla quali verifiche degli aggiornamenti continuano a fallire e riprova dall’intestazione del menu.
+
+### Nuove app supportate
+
+- Consulta la cronologia delle versioni di AgentLens, Cleanzo, CresoEdit, CurlGo, Keyameleon, Perch, Seven, SpotAsk, Sweep e VoxCarrel.
+
+### Correzioni
+
+- Quando torni alla scheda CLI dell’area di lavoro, lo strumento selezionato resta visibile.
+- L’intestazione delle note di rilascio resta ferma durante il caricamento.
+
 ## [0.5.51] - 2026-12-29
 
 ### Nuove funzionalità

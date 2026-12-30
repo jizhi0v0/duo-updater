@@ -24,6 +24,36 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
           private, and are not carried over.
         -->
         <item>
+            <title>0.5.52</title>
+            <pubDate>Wed, 30 Dec 2026 17:40:02 +0800</pubDate>
+            <link>https://github.com/jizhi0v0/duo-updater/releases/tag/v0.5.52</link>
+            <sparkle:version>184</sparkle:version>
+            <sparkle:shortVersionString>0.5.52</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[### Improvements
+
+- See which update checks still fail and retry them from the menu header.
+
+### New App Support
+
+- View release history for AgentLens, Cleanzo, CresoEdit, CurlGo, Keyameleon, Perch, Seven, SpotAsk, Sweep and VoxCarrel.
+
+### Fixes
+
+- Returning to the CLI tab in Workbench keeps the selected tool in view.
+- The release notes header stays in place while notes load.
+]]></description>
+            <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.52/DuoUpdater-0.5.52-macos.zip" length="34044565" type="application/octet-stream" sparkle:edSignature="2b/VSdbrOUa+6omREShyruFyXrdJMYP9J41GDCDUTx+UJXnWGK/LpPxguX5H3mK038jKqGaDPKJcvkyUCGw/Dw=="/>
+            <sparkle:deltas>
+                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.52/DuoUpdater184-183.delta" sparkle:deltaFrom="183" length="2512474" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468592" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="yrffVnd1QPCahfiMjgM5rLaC8RIoIwSUIwpmCLHCaXas6KIYiA6cVNzomQF3c20g3N60J5GZTEScigm5ExzOBw=="/>
+                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.52/DuoUpdater184-182.delta" sparkle:deltaFrom="182" length="5661346" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468592" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="qv56REqBnFYGz99Q8d2DIB6vbe4L2kFAvQTnJsM1RvrbCPRiC+bd+xiNaLe2pIF8ev8PAjcwvlZ+kprTfIEEDQ=="/>
+                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.52/DuoUpdater184-181.delta" sparkle:deltaFrom="181" length="5879954" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468592" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="tIMJqIXDsCZyCb9EyxZmnQv2Gl1hQ2zL8F5AX4pc4gQqgsjYFHdc+sCKT/HPqzSftJ0qtq6iFW/9ysc/23OTAw=="/>
+                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.52/DuoUpdater184-180.delta" sparkle:deltaFrom="180" length="6945286" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="at0tx1t+PZjpwaR4tmRAy15gmvBhQanxYhJFjt6XJE3M6kRoGBSzCwFwAInVuXguvGUc2KRvST/mr81XvcTSBg=="/>
+                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.52/DuoUpdater184-179.delta" sparkle:deltaFrom="179" length="7196190" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="gtfVdfq9tglikfM3zz/DwvLWyf+4UParw/SrMoMh67vN5WKp+xhVaCt4Z7+R1sftImhqzGvu/ySIF25qoiAWCw=="/>
+            </sparkle:deltas>
+        </item>
+        <item>
             <title>0.5.51</title>
             <pubDate>Wed, 30 Dec 2026 00:12:46 +0800</pubDate>
             <link>https://github.com/jizhi0v0/duo-updater/releases/tag/v0.5.51</link>
@@ -31,27 +61,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
             <sparkle:shortVersionString>0.5.51</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[### New Features
-
-- Filter apps by status, update source or app type in the menu bar and Workbench. You can turn filters off in General settings.
-- Ignore and hide one installed copy without hiding the others.
-- Choose whether App Store and Homebrew updates should create a temporary recovery copy when there’s no regular backup.
-
-### Changes
-
-- On macOS 27.4, DuoUpdater still checks for App Store updates. Open the App Store to install them.
-
-### New App Support
-
-- Check for updates to Budsy, Git Tree and Cape.
-- Track stable and daily builds of DBX.
-- Update the default Blood toolchain.
-
-### Fixes
-
-- Homebrew no longer offers the same WeChat build repeatedly.
-- Ignoring Xcode still works after DuoUpdater renames it.
-]]></description>
             <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.51/DuoUpdater-0.5.51-macos.zip" length="34010160" type="application/octet-stream" sparkle:edSignature="YgpUyH4B7xaSjzBYHbmbAxOvDLIHRIpBZKHeVokdbQxNBPBB0g0v0tq0SWTHIAdK9eMa4n6IW0WOPaOsTqiHDg=="/>
             <sparkle:deltas>
                 <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.51/DuoUpdater183-182.delta" sparkle:deltaFrom="182" length="5576434" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468592" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="IWgkY7IfggGsRQgSOs2lnhy4nVFW/PENVAkn5s3xdRp/phpJlKRUB5snqjvhfEkGyBHnYfyGF5TomDRfH57gAw=="/>
@@ -110,23 +119,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
                 <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.48/DuoUpdater180-177.delta" sparkle:deltaFrom="177" length="8240554" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="F8MC0YaW7YlJdqd47+rltKsXtIzOQwYoX0nO+A19DNCvNbXP46/kTxKtL2KBba3Sm80Dg5biumlh59WkNrasCA=="/>
                 <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.48/DuoUpdater180-176.delta" sparkle:deltaFrom="176" length="9945494" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="XrmOMsrhFOWX+07shCSu/tpS7KvFlYcsi1dS8kxTC6vxtxHIM3Si2+ODt17USBPPboLQ4FSlDm1qcGfwtQCbCA=="/>
                 <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.48/DuoUpdater180-175.delta" sparkle:deltaFrom="175" length="10431850" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="n2k8R5BE1bQM5r+EGM0tHhiphn7cz5xb22YrF8wYrtlQznmJ0h/pWRVCKePutIlxxpVfGHKQNiVsr8ECdvh0BA=="/>
-            </sparkle:deltas>
-        </item>
-        <item>
-            <title>0.5.47</title>
-            <pubDate>Mon, 14 Dec 2026 01:10:59 +0800</pubDate>
-            <link>https://github.com/jizhi0v0/duo-updater/releases/tag/v0.5.47</link>
-            <sparkle:version>179</sparkle:version>
-            <sparkle:shortVersionString>0.5.47</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.47/DuoUpdater-0.5.47-macos.zip" length="32519072" type="application/octet-stream" sparkle:edSignature="KoF0Tngj7n5d6WyYrgHZt7S7QnANUevZrvexqjeM2vVOfj42UeFIXjro8m54bOgs4HTXUYfdaIxfvdmsyHaoBg=="/>
-            <sparkle:deltas>
-                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.47/DuoUpdater179-178.delta" sparkle:deltaFrom="178" length="6496882" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="ICkRN4wMCC5qK8/tMhO7oxQBm1J18BDWVa/n5Tv+yX9XygeFq/k2IMH2NHHVKTwk7xzNRLpBXjXJLwvrbHbaAA=="/>
-                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.47/DuoUpdater179-177.delta" sparkle:deltaFrom="177" length="7227634" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="DCoHGil5OSKEzoUseplwDdiRSlqcOQt1gDqYmzgkxXRa6kwEWeIpubfJpLaW4Yo7HGJQX9VvE8HngYpV7SNLAw=="/>
-                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.47/DuoUpdater179-176.delta" sparkle:deltaFrom="176" length="9413222" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="PpK2h31KY4jXWgwwE/9mwrlcWXRy2tGiaoP4aZj1Z3TP2sR81aiVgfuZNwHO9ckDSwGC5qIc770sqp2BhxnUBg=="/>
-                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.47/DuoUpdater179-175.delta" sparkle:deltaFrom="175" length="10148294" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="WhUPQJCs35QxTbOrb/hqbdlXh+OfzaPi1jC98qhA4ZMrWKsTaiDlDyqanwCqZI6iNvEv5NxBPfx3s9tUFMTvCg=="/>
-                <enclosure url="https://github.com/jizhi0v0/duo-updater/releases/download/v0.5.47/DuoUpdater179-174.delta" sparkle:deltaFrom="174" length="10570730" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="furpheFFUBG6gdW57XOiPfnyA7+M7tvbGyx3Atu5pqHSWJKPVSLBJfXym/B3YFf7BYRziKJga3y2/9pWf0dYAQ=="/>
             </sparkle:deltas>
         </item>
         <item>
@@ -311,6 +303,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: BlcZ0aHv7V9tMS4NQqKh2Bgp/2zs6rv0wHA9pYMacZns+vg47SryHTIeRdNyDi7qxiYXpAaWPRU+Fmwo7lRyDw==
-length: 45211
+edSignature: lhetboB0Jl7b+1UCjsXWT8IcY4owk5jbflsY3r1GxkSV5KeBSqFSb+wCIi9G1m4WBb3J6P6wsPR0HKknR2TPCA==
+length: 44863
 -->

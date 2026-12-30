@@ -93,20 +93,40 @@ private struct JumpRow: Equatable {
     let index: Int
     let tinted: Bool
     let frame: CGRect
+    let viewportHeight: CGFloat
 }
 
 @MainActor private final class JumpSample {
     static let shared = JumpSample()
     var rows: [String: [Int: JumpRow]] = [:]
+    var initialTop: CGFloat = 0
     var paintCount = 0
     var finished = false
 
-    func observe(_ row: JumpRow) { rows[row.version, default: [:]][row.index] = row }
+    private var requested: (version: String, index: Int)?
+    private var firstVisible: JumpRow?
+
+    func request(_ version: String, _ index: Int) -> BreakingChangesJump {
+        requested = (version, index)
+        firstVisible = nil
+        paintCount = 0
+        return BreakingChangesJump(version: version)
+    }
+
+    func observe(_ row: JumpRow) {
+        rows[row.version, default: [:]][row.index] = row
+        if firstVisible == nil, row.version == requested?.version, row.index == requested?.index,
+           row.frame.maxY > 0, row.frame.minY < row.viewportHeight {
+            firstVisible = row
+        }
+    }
     func remove(_ version: String, _ index: Int) { rows[version]?[index] = nil }
 
     func check(_ version: String, _ index: Int) {
-        guard let row = rows[version]?[index], row.tinted, row.frame.height > 0,
-              row.frame.minY >= -1, row.frame.minY < (index == 0 ? 100 : 2), row.frame.maxY < 150, paintCount > 0
+        guard firstVisible?.tinted == true, paintCount > 0,
+              let row = rows[version]?[index], row.tinted, row.frame.height > 0,
+              row.frame.maxY <= row.viewportHeight,
+              index == 0 ? abs(row.frame.minY - initialTop) < 2 : abs(row.frame.minY) < 2
         else { fatalError("Missing breaking row \(version) at \(index): \(String(describing: rows[version]?[index]))") }
     }
 }
@@ -127,9 +147,12 @@ private struct JumpFixture: View {
             .task {
                 let sample = JumpSample.shared
                 try? await Task.sleep(for: .milliseconds(400))
+                guard let top = sample.rows["1.0"]?[0]?.frame.minY, top > 16 else {
+                    fatalError("Missing initial title and padding")
+                }
+                sample.initialTop = top
                 for i in [0, 1, 2, 3, 4, 0, 2, 1, 0] {
-                    sample.paintCount = 0
-                    jump = BreakingChangesJump(version: "1.\(i)")
+                    jump = sample.request("1.\(i)", offsets[i])
                     try? await Task.sleep(for: .milliseconds(450))
                     sample.check("1.\(i)", offsets[i])
                 }
@@ -140,8 +163,7 @@ private struct JumpFixture: View {
                 guard let first = sample.rows["1.0"]?[0], !first.tinted,
                       first.frame.minY >= 0, first.frame.maxY < 150,
                       sample.rows["1.0"]?[5]?.tinted == false else { fatalError("Stale jump after refresh") }
-                sample.paintCount = 0
-                jump = BreakingChangesJump(version: "1.1")
+                jump = sample.request("1.1", 60)
                 try? await Task.sleep(for: .milliseconds(450))
                 sample.check("1.1", 60)
                 print("CASE breaking-refresh")

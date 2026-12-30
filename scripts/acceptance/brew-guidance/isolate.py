@@ -70,7 +70,8 @@ replace(workbench, "spacing: Self.rowSpacing(of: entry, itemStyle: itemStyle))",
         """spacing: Self.rowSpacing(of: entry, itemStyle: itemStyle))
                 .onGeometryChange(for: JumpRow.self) { geometry in
                     JumpRow(version: entry.version, index: index, tinted: tinted?.contains(index) == true,
-                            frame: geometry.frame(in: .scrollView))
+                            frame: geometry.frame(in: .scrollView),
+                            viewportHeight: geometry.bounds(of: .scrollView)?.height ?? 0)
                 } action: { JumpSample.shared.observe($0) }
                 .onDisappear { JumpSample.shared.remove(entry.version, index) }""")
 replace(workbench, ".fill(Color.orange.opacity(0.16))",

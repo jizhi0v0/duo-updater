@@ -53,6 +53,19 @@ replace(model, "private(set) var accessibilityTrusted = AppStoreAXInstaller.isTr
         "private(set) var accessibilityTrusted = false")
 replace(model, "let brewInstalled = BrewFormulaService.isAvailable", "let brewInstalled = false")
 replace(model, "let cliTools = CLIToolsModel()", "let cliTools = CLIToolsModel(providers: [])")
+with (sources / "CLIToolsModel.swift").open("a") as file:
+    file.write("""
+extension CLIToolsModel {
+    func supplyToolGroup() {
+        let path = DuoStateDirectory.base.appendingPathComponent("fx").path
+        sightings = [CLIToolSighting(kind: .fx, path: path, version: "1")]
+        statuses = [CLIToolStatus(kind: .fx, path: path, installedVersion: "1", latestVersion: "2",
+                                  channel: nil, state: .updateAvailable, oneClick: nil, withheld: nil,
+                                  note: nil, detail: .fx(FxInstall(path: path, version: "1")))]
+        checked = true
+    }
+}
+""")
 for permission in ["appManagementStatus", "fullDiskAccessStatus"]:
     replace(model, f"private(set) var {permission} = TCCPreflight.{permission}()",
             f"private(set) var {permission} = TCCAuthStatus.unknown")

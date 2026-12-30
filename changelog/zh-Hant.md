@@ -2,6 +2,21 @@
 
 本文件是 CHANGELOG.md 的繁體中文翻譯，以英文版為準。本文件中未列出的版本會自動改以英文顯示。
 
+## 0.5.52
+
+### 最佳化
+
+- 可在選單頂端查看哪些項目仍無法檢查更新，並直接重試。
+
+### 新增支援
+
+- 可查看 AgentLens、Cleanzo、CresoEdit、CurlGo、Keyameleon、Perch、Seven、SpotAsk、Sweep 和 VoxCarrel 的版本記錄。
+
+### 問題修正
+
+- 切回工作台的 CLI 分頁時，選取的工具會留在畫面中。
+- 載入更新說明時，標題不再上下跳動。
+
 ## 0.5.51
 
 ### 新功能

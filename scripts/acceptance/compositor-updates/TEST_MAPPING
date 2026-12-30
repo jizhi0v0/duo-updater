@@ -50,7 +50,18 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-anthropic-claudefordesktop.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-bytedance-inputmethod-doubaoime.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-macpaw-CleanMyMac5.swift",
-    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/now-typeless-desktop.swift"
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/now-typeless-desktop.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/app-amlun-sweep.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/app-perch-mac.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/app-voxcarrel-VoxCarrel.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-cleanzo-app.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-crissun-seven.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-echovic-curlgo.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-spotask-app.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/dev-cresoedit-app.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/dev-fedemas-keyameleon.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/io-github-amlun-agentlens.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/MyGoFeedCatalog.swift"
   ],
   "presubmit": [
     "gemini-overlapping-checks",
@@ -110,6 +121,13 @@
     "signed-feed-generations",
     "noda-kuvo-continuity",
     "typeless-resumes-lag-checks",
-    "moshi-migration-inventory"
+    "moshi-migration-inventory",
+    "awesome-mac-direct-upgrade",
+    "awesome-mac-direct-ownership",
+    "awesome-mac-stable-history",
+    "awesome-mac-sparkle-inventory",
+    "awesome-mac-retired-feed",
+    "awesome-mac-missing-feed",
+    "awesome-mac-mygo-inventory"
   ]
 }

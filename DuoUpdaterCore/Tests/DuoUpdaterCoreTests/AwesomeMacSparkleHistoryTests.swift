@@ -17,6 +17,16 @@ struct AwesomeMacSparkleHistoryTests {
         ("com.nikitaverba.Seawall", "v1.0.1"),
         ("com.wonderassembly.compositor", "v2.0"),
         ("com.wonderassembly.compositor", "v1.9.5"),
+        ("app.amlun.sweep", "v0.12.0"),
+        ("app.perch.mac", "v0.5.6"),
+        ("app.voxcarrel.VoxCarrel", "v1.3.0"),
+        ("com.cleanzo.app", "v0.7.1"),
+        ("com.crissun.seven", "v0.24.1"),
+        ("com.echovic.curlgo", "v0.2.2"),
+        ("com.spotask.app", "v0.3.4"),
+        ("dev.cresoedit.app", "v4.6.0"),
+        ("dev.fedemas.keyameleon", "v0.10.0"),
+        ("io.github.amlun.agentlens", "v0.3.1"),
     ])
     func stableHistoryExcludesUnflaggedCandidates(bundleID: String, tag: String) throws {
         let recipe = try #require(ChangelogRecipeRegistry.recipe(forBundleID: bundleID, channel: .stable))
@@ -28,6 +38,21 @@ struct AwesomeMacSparkleHistoryTests {
         """#
         let history = try #require(ChangelogService.parse(recipe, body: body))
         #expect(history.entries.map(\.version) == [String(tag.drop(while: { $0 == "v" }))])
+    }
+
+    @Test(arguments: [
+        ("0.1.0", true), ("0.3.0", true), ("0.3.1", true), ("0.3.16", true),
+        ("0.4.0", false), ("0.5.5", false), ("0.10.0", false), ("1.0.0", false),
+    ])
+    func perchKeepsDetectionAcrossTheSigningChange(version: String, manual: Bool) throws {
+        let id = "app.perch.mac"
+        let feed = try #require(SparkleFeedCatalog.feed(forBundleID: id, installedVersion: version))
+        #expect(feed.absoluteString == "https://raw.githubusercontent.com/asafofer/perch-releases/main/appcast.xml")
+        let app = InstalledApp(
+            name: "Perch", bundleID: id, shortVersion: version, buildVersion: nil,
+            path: URL(fileURLWithPath: "/Applications/ZZFixture-Perch.app"),
+            isMASApp: false, sparkleFeedURL: feed)
+        #expect((OneClickGateRegistry.withholding(app, offering: nil) != nil) == manual)
     }
 
     @Test func purrUsesInlineSparkleNotesBeforeTheReleasePage() throws {

@@ -52,6 +52,7 @@ enum AutomaticUpdateReasonText {
             "install Alfred 6 separately and follow its Migration Assistant",
             "this package is for the Alfred 5 update track",
             "Install StrokeMouse 0.0.40 or later manually once to switch to its Developer ID signature.",
+            "Install Perch 0.4.0 or later manually once to switch to its Developer ID signature.",
             "BoxPlayer 6 is a rewrite. Review the migration before installing it from the release page",
             "back up your Breeze data before updating from version 2 to 3 on the release page",
             "this is the first-generation Hoppscotch app; install the current one from hoppscotch.com/download",

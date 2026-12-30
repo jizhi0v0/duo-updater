@@ -23,6 +23,8 @@ struct AwesomeMacDirectReleaseTests {
         ("nl.carpefuturum.autowindow", "v0.2.0", "AutoWindow-0.2.0.zip", "AutoWindow-0.2.0-beta.zip"),
         ("com.attila-krb.Bar27", "v0.2.1", "Bar27-0.2.1.zip", "Bar27-0.2.1.dmg"),
         ("com.joshlin.itspaint", "v0.25.0", "ItsPaint-0.25.0.dmg", "ItsPaint-0.25.0.zip"),
+        ("com.cleanzo.app", "v0.7.1", "cleanzo-0.7.1-arm64.dmg", "cleanzo-0.7.1-amd64.dmg"),
+        ("com.echovic.curlgo", "v0.2.2", "curlgo-0.2.2-arm64.dmg", "curlgo-0.2.2-darwin-arm64.tar.gz"),
     ])
     func selectsStableArchive(bundleID: String, tag: String, archive: String, other: String) throws {
         let rule = try #require(GitHubReleaseRegistry.rules.first { $0.bundleID == bundleID && $0.channel == .stable })

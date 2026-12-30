@@ -188,12 +188,13 @@ struct MenuContentView: View {
                 .padding(.vertical, 8)
                 let headerHeight = filterHeaderHeight
                 if headerHeight != nil { banners }
-                // The header owns failed checks. Only selected filters may
-                // replace a source title or take space below search.
-                AppFilterStrip(model: model, candidates: candidates, offerShortcut: false,
-                               headerHeight: headerHeight, pickerPresented: presented.wrappedValue)
-                    .whenNeeded
-                    .keptLayer(isShown: !toolsPageOpen)
+                if !toolsPageOpen {
+                    // The header owns failed checks. Only selected filters may
+                    // replace a source title or take space below search.
+                    AppFilterStrip(model: model, candidates: candidates, offerShortcut: false,
+                                   headerHeight: headerHeight, pickerPresented: presented.wrappedValue)
+                        .whenNeeded
+                }
             }
         }
     }

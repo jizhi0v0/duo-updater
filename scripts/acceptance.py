@@ -849,25 +849,59 @@ def shared_round(pr, plan):
     return floor
 
 
+def check_carried_reviews(pr, decision, plan):
+    """The first scope decision can follow two code reviews carried into the pilot."""
+    row = pilot_entry(pr) or {}
+    reviews = [e for e in row.get("events", ()) if e.get("round", 0) in range(1, MAX_REVIEW_ROUNDS + 1)]
+    third = reviews[1:]
+    kinds = [e["kind"] for e in third]
+    if (not reviews or reviews[0]["kind"] != "carry" or reviews[0]["round"] != 2
+            or kinds.count("code") != 1 or kinds.count("preflight") > 1
+            or any(kind not in {"code", "preflight"} for kind in kinds)
+            or any(not isinstance(e.get("note"), str) or not e["note"].strip() for e in reviews)):
+        raise ValueError("Require two carried rounds followed by the third code review")
+    revision = {key: decision.get(key) for key in ("head", "base", "target", "intent")}
+
+    def matches(record):
+        return all(value and record.get(key) == value for key, value in revision.items())
+
+    if (any(e["round"] != 3 or e.get("result") != "approved" or not matches(e) for e in third)
+            or not any(matches(rev) for rev in row.get("revisions", ()))
+            or not has_blocking_gaps(decision) or "owner_follow_up" in decision
+            or plan["head"] == decision["head"]
+            or any(decision[k] != plan[k] for k in ("target", "intent"))):
+        raise ValueError("Require a new head after code approval and scope rejection on the same comparison")
+
+
 def check_owner_round(directory, current, plan, pr, owner):
     if current not in (4, 5):
         raise ValueError("No further owner follow-up is available")
+    # A carry accounts for a complete prefix only. Never replace an existing
+    # scope record, including an interrupted attempt or a handoff placeholder.
+    carried = not any((directory / f"round-{n}.json").exists() for n in (1, 2))
+    sources = []
     heads = set()
-    for n in range(1, current):
+    for n in range(3 if carried else 1, current):
         path = directory / f"round-{n}.json"
         decision = json.loads(path.read_text(), object_pairs_hook=gate.unique) if path.exists() else {}
         if not (decision.get("round") == n and decision.get("head") and decision.get("attempt")
                 and type(decision.get("approved")) is bool and not decision.get("pending")):
             raise ValueError(f"Require a completed scope decision for round {n}")
+        if carried and n == 3:
+            check_carried_reviews(pr, decision, plan)
+            sources.append(decision)
+        if n == 4:
+            # Only a real owner follow-up can open the single repair review.
+            if (plan["head"] in heads or plan["head"] == decision["head"]
+                    or (carried and decision["head"] in heads) or not has_blocking_gaps(decision)
+                    or not isinstance(decision.get("owner_follow_up"), str) or not decision["owner_follow_up"].strip()
+                    or any(decision.get(k) != plan[k] for k in ("target", "intent"))):
+                raise ValueError("Require a rejected owner follow-up and a new head for the same target and intent")
+            sources.append(decision)
         heads.add(decision["head"])
-    if current == 4:
-        return
-    # Only a real owner follow-up can open the single repair review.
-    if (plan["head"] in heads or not has_blocking_gaps(decision)
-            or not isinstance(decision.get("owner_follow_up"), str) or not decision["owner_follow_up"].strip()
-            or any(decision.get(k) != plan[k] for k in ("target", "intent"))):
-        raise ValueError("Require a rejected owner follow-up and a new head for the same target and intent")
-    check_repair_source(pr, owner, decision)
+    for source in sources:
+        check_repair_source(pr, owner, source)
+    return sources
 
 
 def check_repair_source(pr, owner, decision):
@@ -875,7 +909,7 @@ def check_repair_source(pr, owner, decision):
                if s["context"].casefold() == gate.context(pr, "review")]
     if not (len(history) >= 2 and history[0]["state"] == "failure" and history[1]["state"] == "pending"
             and history[1]["id"] == decision["attempt"] and all(s["owner"] == owner for s in history[:2])):
-        raise ValueError("Require the latest failed owner review attempt on the round 4 head")
+        raise ValueError(f"Require the latest failed owner review attempt on the round {decision['round']} head")
 
 
 def independent_round(directory, current, args, plan, text, number):
@@ -1039,9 +1073,10 @@ def main():
 
     def render_packet(last):
         current = max(args.review_round, last["round"] + 1 if last else 1, shared_round(args.pr, plan))
+        sources = []
         if args.owner_follow_up:
-            check_owner_round(REVIEW_STATE / REPO / str(args.pr), current, plan, args.pr,
-                              data["base"]["repo"]["owner"]["id"])
+            sources = check_owner_round(REVIEW_STATE / REPO / str(args.pr), current, plan, args.pr,
+                                        data["base"]["repo"]["owner"]["id"])
         elif current > MAX_REVIEW_ROUNDS:
             raise ValueError("Automatic review is limited to 3 rounds; stop and escalate to the owner")
         gaps = prior_gaps
@@ -1060,7 +1095,10 @@ def main():
         if args.owner_follow_up:
             text = (f"Manual owner follow-up round {current} following {last['head']}. Apply final-round limits. "
                     "Scope supplied as data: " + gate.json_text(args.reason) + "\n" + text)
-        return current, text
+            if sources and sources[0]["round"] == 3:
+                text = ("Rounds 1 and 2 were carried code reviews. The first scope review rejected "
+                        f"{sources[0]['head']} in round 3.\n" + text)
+        return current, text, sources
 
     if args.command == "plan":
         if args.packet:
@@ -1069,7 +1107,7 @@ def main():
                     _, text = revalidation(args.pr, data["base"]["repo"]["owner"]["id"], last,
                                            plan, base, head, gate.intent(data), args.effort)
                 else:
-                    _, text = render_packet(last)
+                    _, text, _ = render_packet(last)
                 write(text)
         return
 
@@ -1082,6 +1120,7 @@ def main():
         with review_history(args.pr) as (directory, last):
             history = gate.statuses(REPO, head.sha)
             prior = gate.latest(history, args.pr, "review")
+            sources = []
             if args.revalidate:
                 if prior or not args.reason or not args.reason.strip():
                     raise ValueError("Require an unattempted head and a reason for the baseline assessment")
@@ -1095,7 +1134,7 @@ def main():
                 )
                 if failed_reviews >= MAX_REVIEW_ROUNDS and not args.owner_follow_up:
                     raise ValueError("Automatic review is limited to 3 rounds; stop and escalate to the owner")
-                current, text = render_packet(last)
+                current, text, sources = render_packet(last)
             if not args.packet or args.packet.read_bytes() != text.encode("utf-8"):
                 raise ValueError("Inspect the exact packet produced by plan first")
 
@@ -1120,19 +1159,17 @@ def main():
                     print("Non-blocking review notes:", gate.json_text(verdict["notes"]), flush=True)
                 return gate.review_stamp(REPO, args.pr, plan)
 
-            repair = args.owner_follow_up and current == 5
-
             def confirm():
-                if repair:
-                    check_repair_source(args.pr, owner, last)
-                else:
+                if args.revalidate:
                     check_source(args.pr, owner, previous)
+                for source in sources:
+                    check_repair_source(args.pr, owner, source)
 
-            if repair:
+            if sources:
                 confirm()  # The owner prompt may have been open for a while.
             if gate.latest(gate.statuses(REPO, head.sha), args.pr, "review") != prior:
                 raise ValueError("The destination review changed during preparation")
-            attempt(args.pr, plan, "review", prior, inspect, before_publish=confirm if args.revalidate or repair else None)
+            attempt(args.pr, plan, "review", prior, inspect, before_publish=confirm if args.revalidate or sources else None)
         print("Scope approved. Submit the machine records or rerun acceptance-coverage for a policy-only change.")
         return
 

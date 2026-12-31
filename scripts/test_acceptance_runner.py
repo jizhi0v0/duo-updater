@@ -712,6 +712,206 @@ class Commands(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "new head"):
             self.command("plan", *opts)
 
+    def carried_history(self):
+        # Exercise the first full scope assessment after two code-only rounds.
+        rev = gate.revision(self.data)
+        row = dict(revisions=[rev], events=[
+            dict(kind="carry", round=2, note="Two prior code reviews"),
+            dict(kind="code", round=3, result="approved", note="Both fixes verified", **rev),
+        ])
+        ledger = local.REVIEW_STATE.parent / "flow" / "pilot.json"
+        ledger.parent.mkdir()
+        ledger.write_text(json.dumps({str(self.pr): row}))
+        packet = self.work / "third"
+        self.render = Mock(return_value="full packet")
+        self.command("plan", "--packet", str(packet))
+        self.assertEqual(self.render.call_args.kwargs["review_round"], 1)
+        rejection = dict(head=self.head, approved=False, gaps=["[P1] missing path"], notes=[], coverage=[])
+        with patch.object(local, "review", return_value=rejection), self.assertRaisesRegex(ValueError, "did not approve"):
+            self.command("review", "--packet", str(packet))
+        self.previous_status = {self.head: self.status}
+        self.status = []
+        self.data["head"]["sha"] = self.head = "d"*40
+        self.data["base"]["sha"] = "e"*40
+        directory = local.REVIEW_STATE / local.REPO / str(self.pr)
+        self.assertEqual([p.name for p in directory.glob("round-*.json")], ["round-3.json"])
+        return directory, ledger, row
+
+    def test_carried_code_rounds_require_owner_and_never_grant_scope_credit(self):
+        directory, _, row = self.carried_history()
+        original = (directory / "round-3.json").read_bytes()
+        packet = self.work / "fourth"
+        opts = ("--owner-follow-up", "--reason", "Check repaired path", "--packet", str(packet))
+        with self.assertRaisesRegex(ValueError, "limited to 3"):
+            self.command("plan", "--packet", str(packet))
+        self.command("plan", *opts)
+        self.assertEqual(self.render.call_args.kwargs, dict(review_round=3, prior_gaps=("[P1] missing path",)))
+        self.assertIn("carried code reviews", packet.read_text())
+        self.assertNotIn(row["events"][0]["note"], packet.read_text())
+        with patch("sys.stdin.isatty", return_value=False), patch.object(local, "review") as review, \
+                self.assertRaisesRegex(ValueError, "Owner confirmation"):
+            self.command("review", *opts)
+        review.assert_not_called()
+        self.assertFalse(self.status)
+        with patch.object(local, "exercise") as run, self.assertRaisesRegex(ValueError, "successful independent"):
+            self.command("run", "--vm", "guest", "--record", str(self.work / "record"))
+        run.assert_not_called()
+        answer = f"review {self.pr} {self.head} {gate.digest(packet.read_text())[:12]}"
+        verdict = dict(head=self.head, approved=True, analysis="Checked path", gaps=[], notes=[],
+                       coverage=[dict(case="folders/add", observation="Row appears"),
+                                 dict(case="@release/folders", observation="Optimized build")])
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
+                patch.object(local, "review", return_value=verdict) as review:
+            self.command("review", *opts)
+        review.assert_called_once()
+        self.assertEqual(self.status[0]["description"],
+                         gate.review_stamp(local.REPO, self.pr, dict(self.scope, **gate.revision(self.data))))
+        self.assertEqual((directory / "round-3.json").read_bytes(), original)
+        self.assertEqual({p.name for p in directory.glob("round-*.json")}, {"round-3.json", "round-4.json"})
+        self.assertEqual(json.loads((directory / "round-4.json").read_text())["owner_follow_up"], "Check repaired path")
+
+    def test_approved_preflight_can_share_the_carried_code_comparison(self):
+        _, ledger, row = self.carried_history()
+        carry, code = row["events"]
+        preflight = dict(code, kind="preflight", note="Checked inputs")
+        for i, events in enumerate(([carry, preflight, code], [carry, code, preflight])):
+            ledger.write_text(json.dumps({str(self.pr): dict(row, events=events)}))
+            packet = self.work / f"preflight-{i}"
+            self.command("plan", "--owner-follow-up", "--reason", "Check path", "--packet", str(packet))
+            self.assertIn("round 4", packet.read_text())
+            self.assertEqual(self.render.call_args.kwargs["prior_gaps"], ("[P1] missing path",))
+            self.assertFalse(self.status)
+
+    def test_carried_rounds_refuse_unmatched_code_or_incomplete_scope_history(self):
+        directory, ledger, row = self.carried_history()
+        packet = self.work / "manual"
+        opts = ("--owner-follow-up", "--reason", "Verify missing path", "--packet", str(packet))
+
+        def refused():
+            with self.assertRaises(ValueError):
+                self.command("plan", *opts)
+            self.assertFalse(packet.exists())
+            self.assertFalse(self.status)
+
+        carry, code = row["events"]
+        preflight = dict(code, kind="preflight")
+        for events in ([], [carry], [carry, code, code], [carry, code, preflight, preflight],
+                       [carry, dict(preflight, head="other"), code], [carry, code, dict(preflight, result="blocked")],
+                       [code, carry], [dict(carry, round=1), code], [dict(carry, note=" "), code],
+                       [carry, dict(code, kind="preflight")], [carry, dict(code, result="blocked")],
+                       [carry, dict(code, head="other")], [carry, dict(code, base="other")],
+                       [carry, dict(code, target="other")], [carry, dict(code, intent="other")]):
+            with self.subTest(events=events):
+                ledger.write_text(json.dumps({str(self.pr): dict(row, events=events)}))
+                refused()
+        revision = row["revisions"][0]
+        for revisions in ([], [dict(revision, head="other")], [dict(revision, base="other")],
+                          [dict(revision, target="other")], [dict(revision, intent="other")]):
+            with self.subTest(revisions=revisions):
+                ledger.write_text(json.dumps({str(self.pr): dict(row, revisions=revisions)}))
+                refused()
+        ledger.write_text(json.dumps({str(self.pr): row}))
+        for n in (1, 2):
+            placeholder = directory / f"round-{n}.json"
+            local.save_round(placeholder, dict(round=n, approved=False, gaps=["earlier"]))
+            refused()
+            placeholder.unlink()
+        path = directory / "round-3.json"
+        third = json.loads(path.read_bytes())
+        for change in (dict(approved=True), dict(pending=True), dict(attempt=97), dict(gaps=[])):
+            local.save_round(path, dict(third, **change))
+            refused()
+        local.save_round(path, third)
+        with patch.dict(self.data, title="Other intent"):
+            refused()
+        with patch.dict(self.data["base"], ref="other"):
+            refused()
+        self.data["head"]["sha"] = self.head = third["head"]
+        refused()
+
+    def test_carried_rejection_must_remain_current_during_confirmation_and_review(self):
+        directory, _, row = self.carried_history()
+        source = self.previous_status[row["revisions"][0]["head"]]
+        packet = self.work / "manual"
+        opts = ("--owner-follow-up", "--reason", "Verify missing path", "--packet", str(packet))
+        self.command("plan", *opts)
+        self.check_superseded_source(source, directory / "round-4.json", packet, opts)
+
+    def check_superseded_source(self, source, destination, packet, opts):
+        answer = f"review {self.pr} {self.head} {gate.digest(packet.read_text())[:12]}"
+
+        def supersede(value):
+            source.insert(0, dict(source[0], id=42, state="pending"))
+            return value
+
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", side_effect=lambda _: supersede(answer)), \
+                patch.object(local, "review", side_effect=AssertionError("Stale source reached the reviewer")) as review, \
+                self.assertRaisesRegex(ValueError, "failed owner"):
+            self.command("review", *opts)
+        review.assert_not_called()
+        self.assertFalse(self.status)
+        self.assertFalse(destination.exists())
+        source.pop(0)
+        verdict = dict(head=self.head, approved=True, analysis="Rechecked", gaps=[], notes=[],
+                       coverage=[dict(case="folders/add", observation="Row appears"),
+                                 dict(case="@release/folders", observation="Optimized build")])
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
+                patch.object(local, "review", side_effect=lambda *a, **k: supersede(verdict)) as review, \
+                self.assertRaisesRegex(ValueError, "failed owner"):
+            self.command("review", *opts)
+        review.assert_called_once()
+        self.assertTrue(json.loads(destination.read_bytes())["approved"])
+        self.assertEqual([s["state"] for s in self.status], ["failure", "pending"])
+
+    def test_final_repair_after_carried_reviews_requires_both_failed_attempts(self):
+        self.check_carried_repair(superseded=True)
+
+    def test_final_repair_after_carried_reviews_can_publish(self):
+        self.check_carried_repair(superseded=False)
+
+    def check_carried_repair(self, superseded):
+        directory, ledger, row = self.carried_history()
+        third = row["revisions"][0]["head"]
+        fourth = self.head
+        row["events"].append(dict(kind="code", round=4, result="approved",
+                                  note="Reviewed repair", **gate.revision(self.data)))
+        ledger.write_text(json.dumps({str(self.pr): row}))
+        local.save_round(directory / "round-4.json", dict(gate.revision(self.data), round=4, attempt=7,
+                         approved=False, gaps=["[P1] missing repair"], owner_follow_up="Check the repair"))
+        failed = dict(context=gate.context(self.pr, "review"), id=8, state="failure", owner=1)
+        self.previous_status[fourth] = [failed, dict(failed, id=7, state="pending")]
+        packet = self.work / "final"
+        opts = ("--owner-follow-up", "--reason", "Verify final repair", "--packet", str(packet))
+        for previous in (third, fourth):
+            self.data["head"]["sha"] = self.head = previous
+            with self.assertRaisesRegex(ValueError, "new head"):
+                self.command("plan", *opts)
+        self.data["head"]["sha"] = self.head = "f"*40
+        for previous in (third, fourth):
+            with patch.dict(self.previous_status[previous][0], owner=2), self.assertRaisesRegex(ValueError, "failed owner"):
+                self.command("plan", *opts)
+        self.command("plan", *opts)
+        self.assertIn("round 5", packet.read_text())
+        self.assertEqual(self.render.call_args.kwargs["prior_gaps"], ("[P1] missing repair",))
+        self.assertFalse(self.status)
+        destination = directory / "round-5.json"
+        if superseded:
+            self.check_superseded_source(self.previous_status[third], destination, packet, opts)
+            return
+        verdict = dict(head=self.head, approved=True, analysis="Verified final repair", gaps=[], notes=[],
+                       coverage=[dict(case="folders/add", observation="Row appears"),
+                                 dict(case="@release/folders", observation="Optimized build")])
+        answer = f"review {self.pr} {self.head} {gate.digest(packet.read_text())[:12]}"
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
+                patch.object(local, "review", return_value=verdict) as review:
+            self.command("review", *opts)
+        review.assert_called_once()
+        self.assertEqual([s["state"] for s in self.status], ["success", "pending"])
+        self.assertEqual(json.loads(destination.read_bytes())["owner_follow_up"], "Verify final repair")
+        packet.unlink()
+        with self.assertRaisesRegex(ValueError, "No further"):
+            self.command("plan", *opts)
+
     def test_final_repair_requires_a_matching_rejection_and_fresh_confirmation(self):
         self.check_final_repair(superseded=False)
 

@@ -308,19 +308,32 @@ spend a round. A logged verdict can raise the supervisor's minimum
 round but cannot approve scope. Review the whole change on the first
 scope assessment, even when another reviewer has spent a round.
 
-After three rounds stop. Only when the owner explicitly authorizes one
-additional independent assessment for a specific unresolved item after
-three recorded scope rounds, the owner may run both plan and review with
+Stop automatic assessment after three rounds. The owner can authorize
+one additional independent review of specific unresolved findings. The
+usual path requires three completed local scope decisions.
+
+The first full scope review may instead have run in round 3 after two
+code reviews. In that case keep the original pilot entry with its
+documented `carry --round 2` and approved `code --round 3`. An approved
+preflight may share round 3 in either order with the code review. The
+queued revision and each approval must match the rejected scope decision
+on head, base, target and intent. Both earlier scope records must be absent.
+A partial history or handoff placeholder cannot qualify. Use a repaired
+head with the same target, title and intent. The latest GitHub attempt on
+the third head must remain the matching failed owner review, including
+during any final repair. Carried rounds never grant approval.
+
+For either path the owner runs both plan and review with
 `--owner-follow-up --reason "$SCOPE"` and the same new `--packet` path.
 Use a sanitized scope because it enters the reviewer packet. The owner
 must inspect the packet and type the displayed confirmation personally.
-Agents must never supply the confirmation. The extra decision is retained
-as round 4.
+Agents must never supply the confirmation. The supervisor retains the
+new decision as round 4.
 
 If round 4 rejects the change, the owner may use the same options with a
 fresh packet and a new personal confirmation for one final repair review
 (round 5). Keep the target, title and intent unchanged. Use a repaired head
-different from all previous decisions. Keep all four completed local records.
+different from all previous decisions. Keep the complete local history for all four rounds.
 The latest GitHub review on the fourth head must still be the matching
 failed owner attempt. Limit the review to the recorded gaps and regressions
 from the fix. Inspect the repaired diff and packet personally before typing

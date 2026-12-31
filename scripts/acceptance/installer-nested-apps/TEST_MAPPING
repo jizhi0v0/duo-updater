@@ -6,6 +6,7 @@
   "presubmit": [
     "nested-app-report",
     "excluded-and-skipped-payloads",
-    "partial-inventory"
+    "partial-inventory",
+    "full-pass-with-missing-history"
   ]
 }

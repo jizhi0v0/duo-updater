@@ -11,7 +11,7 @@ public enum BaiduLab {
     static var files: FileManager { .default }
     private static let concurrent = root.appending(path: "Other.app")
     private enum Scenario: String, Sendable {
-        case success, otherCopy, unlinked, service, replaced, changed, wrongOuter, foreignOuter, wrongInner, otherSigner
+        case success, cli, linkedPayload, linkedTarget, publisherOuter, publisherInner, otherCopy, unlinked, service, replaced, changed, wrongOuter, foreignOuter, wrongInner, otherSigner
         case wrongShort, wrongBuild, badStage, writable, badService
     }
     private struct State: Sendable {
@@ -88,7 +88,7 @@ public enum BaiduLab {
             value.late = true
             return value.scenario
         }
-        let other = root.appending(path: "User/Library/Input Methods/Renamed.app/Contents/MacOS/BaiduIM").path
+        let other = root.appending(path: "Applications/Renamed.app/Contents/Resources/enableInput").path
         switch scenario {
         case .otherCopy, .unlinked:
             rows.append(.init(pid: 71, parentPID: 1, executablePath: scenario == .unlinked ? nil : other,
@@ -101,10 +101,13 @@ public enum BaiduLab {
         return rows
     }
 
-    static func download(_ url: URL) throws -> DownloadedUpdate {
+    static func transport(_ url: URL, into work: URL) throws -> URL {
         guard url.absoluteString == BaiduServer.endpoint else { throw Failure.wrongOffer }
         let scenario = state.withLock { $0.downloads += 1; return $0.scenario }
         let name: String = switch scenario {
+        case .linkedPayload: "LinkedPayload"
+        case .publisherOuter: "PublisherOuter"
+        case .publisherInner: "PublisherInner"
         case .wrongOuter: "WrongOuter"
         case .foreignOuter: "ForeignOuter"
         case .wrongInner: "RollWrongInner"
@@ -114,11 +117,9 @@ public enum BaiduLab {
         default: "Website"
         }
         guard let archive = Bundle.main.url(forResource: name, withExtension: "zip") else { throw Failure.setup }
-        let work = root.appending(path: "download")
-        try files.createDirectory(at: work, withIntermediateDirectories: false)
         let copy = work.appending(path: "BaiduIMInstaller.zip")
         try files.copyItem(at: archive, to: copy)
-        return DownloadedUpdate(archiveURL: copy, bytesDownloaded: 0, workDir: work)
+        return copy
     }
 
     private static func discover() async throws -> RemoteVersion {
@@ -138,7 +139,7 @@ public enum BaiduLab {
         return remote
     }
 
-    private static func result(_ remote: RemoteVersion, path: URL = target, build: String = "6.0.3.66") -> UpdateResult {
+    static func result(_ remote: RemoteVersion, path: URL = target, build: String = "6.0.3.66") -> UpdateResult {
         let app = InstalledApp(name: "BaiduIM", bundleID: id,
             shortVersion: build.split(separator: ".").prefix(2).joined(separator: "."), buildVersion: build,
             path: path, isMASApp: false, sparkleFeedURL: nil)
@@ -160,7 +161,11 @@ public enum BaiduLab {
         print("CASE baidu-offer")
         let live = target.appending(path: "Contents")
         let before = try BaiduBundleExchange.Identity.read(live)
-        let data = try download(com_baidu_inputmethod_BaiduIM.archiveURL)
+        let outer = try BaiduBundleExchange.Identity.read(target)
+        let work = root.appending(path: "download")
+        try files.createDirectory(at: work, withIntermediateDirectories: false)
+        let file = try transport(com_baidu_inputmethod_BaiduIM.archiveURL, into: work)
+        let data = DownloadedUpdate(archiveURL: file, bytesDownloaded: 0, workDir: work)
         let stash = LocalStagedInstaller(archiveURL: data.archiveURL, kind: .zip, version: remote.versionSide, bundleID: id, bytes: 0)
         for variant in 0...2 {
             let altered = RemoteVersion(shortVersion: remote.shortVersion, version: remote.version,
@@ -174,12 +179,11 @@ public enum BaiduLab {
                     recipeBundleID: id, onStage: { _ in }, vetStub: VendorInstaller.stubSignedByTeam(of: target))
                 throw Failure.unexpectedWrite
             } catch VendorInstaller.InstallError.packageEditionMismatch {}
-            guard try BaiduBundleExchange.Identity.read(live) == before,
+            guard try BaiduBundleExchange.Identity.read(live) == before, try BaiduBundleExchange.Identity.read(target) == outer,
                   try files.contentsOfDirectory(atPath: data.workDir.path) == ["BaiduIMInstaller.zip"]
             else { throw Failure.unexpectedWrite }
         }
         try files.removeItem(at: data.workDir)
-        print("CASE baidu-acquisition")
     }
 
     private static func prepare() throws {
@@ -198,18 +202,15 @@ public enum BaiduLab {
         default: .none
         }
         BaiduWriter.reset(fault)
+        BaiduAcquisition.reset()
         if scenario == .replaced {
             try await installFixture("BaiduPrior")
             try files.moveItem(at: target, to: concurrent)
         }
         let expected = scenario == .replaced ? concurrent : target
         try await installFixture(scenario == .changed ? "BaiduPrior" : "BaiduOld")
-        if scenario == .success {
-            try await checkRoutes(remote)
-            state.withLock { $0.downloads = 0 }
-        }
         if scenario == .otherCopy {
-            let other = root.appending(path: "User/Library/Input Methods/Renamed.app")
+            let other = root.appending(path: "Applications/Renamed.app")
             try files.createDirectory(at: other.deletingLastPathComponent(), withIntermediateDirectories: true)
             try files.copyItem(at: target, to: other)
         }
@@ -220,18 +221,48 @@ public enum BaiduLab {
             try Data(file.lastPathComponent.utf8).write(to: file)
         }
         let live = target.appending(path: "Contents")
+        if scenario == .success {
+            try await checkRoutes(remote)
+            try await BaiduAcquisition.run(remote)
+            state.withLock { $0.downloads = 0 }
+        }
+        if scenario == .linkedTarget {
+            guard let original = try BaiduBundleExchange.Identity.read(target),
+                  let originalContents = try BaiduBundleExchange.Identity.read(live),
+                  let signed = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target) else { throw Failure.setup }
+            try files.moveItem(at: target, to: concurrent)
+            try files.createSymbolicLink(at: target, withDestinationURL: concurrent)
+            do {
+                let row = result(remote)
+                let coordinator = InstallCoordinator(runningProcesses: snapshot, agentProcesses: { [] },
+                                                     signalAgent: { _, _ in BaiduWriter.processAction() })
+                _ = try await coordinator.perform(row, route: .vendor, installedPopulation: [row.app],
+                                                  digestOnlyAllowed: false, progress: { _ in })
+                throw Failure.unexpectedWrite
+            } catch InPlaceSwap.SwapError.invalidTarget {}
+            guard try BaiduBundleExchange.Identity.read(concurrent) == original,
+                  try BaiduBundleExchange.Identity.read(concurrent.appending(path: "Contents")) == originalContents,
+                  try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: concurrent) == signed,
+                  !InputMethodHandoff.supports(result(remote)), !com_baidu_inputmethod_BaiduIM.isEligible(result(remote).app),
+                  try files.destinationOfSymbolicLink(atPath: target.path) == concurrent.path,
+                  try profile.allSatisfy({ try Data(contentsOf: $0) == Data($0.lastPathComponent.utf8) }),
+                  BaiduWriter.attempts == 0, !BaiduWriter.attemptedProcessAction else { throw Failure.unexpectedWrite }
+            try BaiduAcquisition.verify(downloads: 0)
+            return
+        }
         let row = result(remote)
         guard let old = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: expected),
+              let outer = try BaiduBundleExchange.Identity.read(expected),
               let before = try BaiduBundleExchange.Identity.read(expected.appending(path: "Contents")),
               let request = InputMethodHandoff.Request(for: row, observed: [], permits: { true }),
               !request.mayQuit else { throw Failure.setup }
         let coordinator = InstallCoordinator(runningProcesses: snapshot, agentProcesses: { [] },
                                              signalAgent: { _, _ in BaiduWriter.processAction() })
-        let applied = scenario == .success
+        let applied = scenario == .success || scenario == .cli
         let race = [.otherCopy, .unlinked, .service].contains(scenario)
         do {
             let outcome = try await coordinator.perform(row, route: .vendor, installedPopulation: [row.app],
-                digestOnlyAllowed: false, inputMethodRequest: request, progress: { _ in })
+                digestOnlyAllowed: false, inputMethodRequest: scenario == .cli ? nil : request, progress: { _ in })
             guard applied, outcome.applied, outcome.appNotRestored == nil else { throw Failure.wrongOutcome }
         } catch is AppMustQuitBeforeUpdate where race {
         } catch InPlaceSwap.SwapError.invalidTarget where scenario == .changed || scenario == .replaced {
@@ -241,6 +272,11 @@ public enum BaiduLab {
                                         build: scenario == .wrongShort ? "6.2.1.9" : "6.2.1.23")
             else { throw Failure.wrongOutcome }
         } catch VendorInstaller.InstallError.packageEditionMismatch where scenario == .wrongOuter {
+        } catch VendorInstaller.InstallError.nestedPayloadMissing where scenario == .linkedPayload {
+        } catch SignatureVerifier.VerifyError.teamIdentifierMismatch(let installed, let downloaded)
+            where scenario == .publisherOuter || scenario == .publisherInner {
+            guard installed == InputMethodHandoff.Method.baidu.team, downloaded == "738UU3Y57V", installed != downloaded
+            else { throw Failure.wrongOutcome }
         } catch is SignatureVerifier.VerifyError where [.wrongInner, .otherSigner, .foreignOuter].contains(scenario) {
         } catch is InPlaceSwap.SwapError where fault != .none {}
         let observed = state.withLock { $0 }
@@ -252,14 +288,32 @@ public enum BaiduLab {
             else { throw Failure.unexpectedWrite }
         } else if BaiduWriter.attempts != 0 { throw Failure.unexpectedWrite }
         let build = applied ? "6.2.1.9" : ([.changed, .replaced].contains(scenario) ? "5.7.0.16" : "6.0.3.66")
+        try BaiduAcquisition.verify(downloads: scenario == .changed ? 0 : 1)
         guard observed.downloads == (scenario == .changed ? 0 : 1), observed.late == (applied || race || scenario == .replaced),
               !BaiduWriter.attemptedProcessAction, !request.needsManualRecovery,
               let disk = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target),
+              let current = try BaiduBundleExchange.Identity.read(target), (outer != current) == applied,
               (old != disk) == applied, (try BaiduBundleExchange.Identity.read(live) != before) == applied,
               SignatureVerifier.infoPlist(of: target)["CFBundleVersion"] as? String == build,
               try profile.allSatisfy({ try Data(contentsOf: $0) == Data($0.lastPathComponent.utf8) })
         else { throw Failure.missingCheck }
     }
+
+    #if BAIDU_EXCHANGE
+    @MainActor public static func runExchange() async throws {
+        state.withLock { $0 = State(scenario: .success) }
+        defer { state.withLock { $0 = State() } }
+        let remote = try await discover()
+        try await InPlaceSwap.$elevatedShellOverride.withValue(BaiduWriter.run) {
+            try await InputMethodDataBackup.$homeOverride.withValue(root) {
+                try await exercise(.publisherOuter, remote: remote)
+                try await exercise(.publisherInner, remote: remote)
+            }
+        }
+        print("CASE baidu-publisher")
+        try await BaiduPrivileged.run()
+    }
+    #endif
 
     @MainActor public static func run() async throws {
         state.withLock { $0 = State(scenario: .success) }
@@ -267,7 +321,8 @@ public enum BaiduLab {
         let remote = try await discover()
         try await InPlaceSwap.$elevatedShellOverride.withValue(BaiduWriter.run) {
             try await InputMethodDataBackup.$homeOverride.withValue(root) {
-                for scenario: Scenario in [.success, .otherCopy, .unlinked, .service, .changed, .replaced, .wrongOuter,
+                for scenario: Scenario in [.success, .cli, .linkedTarget, .linkedPayload,
+                                            .otherCopy, .unlinked, .service, .changed, .replaced, .wrongOuter,
                                             .foreignOuter, .wrongInner, .otherSigner, .wrongShort, .wrongBuild,
                                             .badStage, .writable, .badService] {
                     do { try await exercise(scenario, remote: remote) }
@@ -277,6 +332,8 @@ public enum BaiduLab {
                     }
                 }
             }
+            print("CASE baidu-linked-paths")
+            print("CASE baidu-cli")
             print("CASE baidu-running-writers")
             print("CASE baidu-signed-payload")
             print("CASE baidu-exchange-refusal")

@@ -45,7 +45,8 @@ import Testing
         try InputMethodHandoff.checkPayload(info, for: result)
         info["CFBundleVersion"] = "6.2.1.23"
         #expect(throws: VendorInstaller.InstallError.self) { try InputMethodHandoff.checkPayload(info, for: result) }
-        for path in [location + "/Contents/MacOS/BaiduIM", location + "/Contents/baiduService",
+        for path in ["/Applications/Renamed.app/Contents/Resources/enableInput",
+                     "/Applications/Renamed.app/Contents/baiduService", location + "/Contents/MacOS/BaiduIM", location + "/Contents/baiduService",
                      location + "/Contents/Resources/enableInput", NSHomeDirectory() + location + "/Contents/MacOS/BaiduIM"] {
             let process = NestedAppGuard.RunningProcess(pid: 24, parentPID: 1, executablePath: nil,
                 launchedPath: path, isRegularApp: false, startedAt: Date(), userID: geteuid())

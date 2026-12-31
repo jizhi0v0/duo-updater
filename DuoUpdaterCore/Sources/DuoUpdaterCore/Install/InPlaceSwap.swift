@@ -527,6 +527,10 @@ public enum InPlaceSwap {
                 } else {
                     Log.install.notice("swap done: \(target.lastPathComponent, privacy: .public)")
                 }
+            } else if baidu && identityBefore != inode(of: identityTarget) {
+                // Only the two staged identities together prove our exchange.
+                // A vendor installer can change the path during authorization.
+                Log.install.error("Baidu input method changed during installation. Duo could not confirm the exchange.")
             } else if let foreignTarget {
                 Log.install.error(
                     "swap did NOT put the update in place: something else was put at \(target.lastPathComponent, privacy: .public) while it was being replaced, and it was left alone — \(foreignTarget, privacy: .public)")

@@ -1,9 +1,10 @@
+import Darwin
 import Foundation
 
 // The probe redirects the system location, signer and authorization UI.
 // Save, selection, restore, profile journal and writer handshake are real.
 public enum BaiduRestore {
-    private enum Failure: Error { case backup, profile, selection, identity, refused, authorization }
+    private enum Failure: Error { case backup, profile, selection, identity, refused, authorization, setupLock }
     private typealias Identity = BaiduBundleExchange.Identity
     private static let target = BaiduLab.target
     private static let root = BaiduLab.root
@@ -62,19 +63,44 @@ public enum BaiduRestore {
         }
     }
 
-    private static func retained(_ backup: BackupStore.Backup) throws -> [Data] {
+    private static func retained(_ backup: BackupStore.Backup, withPreferences: Bool = true) throws -> [Data] {
         let folder = backup.bundlePath.deletingLastPathComponent()
-        let paths = ["backup.json", "UserData/userdata.json", "UserData/Application_Support-BaiduInput/words",
-                     "UserData/Preferences-" + preferences.lastPathComponent]
+        var paths = ["backup.json", "UserData/userdata.json", "UserData/Application_Support-BaiduInput/words"]
+        if withPreferences { paths.append("UserData/Preferences-" + preferences.lastPathComponent) }
         return try [Data(hash(backup.bundlePath).utf8)] + paths.map { try Data(contentsOf: folder.appending(path: $0)) }
+    }
+
+    // Both generations have a real signed bundle and dictionary. One predates
+    // the current preference file, the other lists a file lost after capture.
+    private static func rejectIncomplete(_ selected: BackupStore.Backup, liveName: String, build: String) async throws {
+        let contents = target.appending(path: "Contents")
+        let missing = selected.bundlePath.deletingLastPathComponent()
+            .appending(path: "UserData/Preferences-" + preferences.lastPathComponent)
+        let snapshot = try retained(selected, withPreferences: false)
+        let current = try hash(target)
+        guard let outer = try Identity.read(target), let before = try Identity.read(contents),
+              try Identity.read(missing) == nil, try hash(selected.bundlePath) != current
+        else { throw Failure.identity }
+        do {
+            try await BackupStore.restoreReportingUserData(forKey: key, over: target, matching: selected)
+            throw Failure.selection
+        } catch is InputMethodDataBackup.UnavailableSnapshot {}
+        guard BaiduWriter.attempts == 0, try Identity.read(target) == outer, try Identity.read(contents) == before,
+              try hash(target) == current, SignatureVerifier.infoPlist(of: target)["CFBundleVersion"] as? String == build,
+              try profile(liveName),
+              try unrelated.allSatisfy({ try Data(contentsOf: $0) == Data((liveName + $0.lastPathComponent).utf8) }),
+              try Identity.read(missing) == nil, try retained(selected, withPreferences: false) == snapshot,
+              InputMethodDataBackup.pendingRestoreRefusal(.baidu) == nil else { throw Failure.profile }
     }
 
     private static func exercise() async throws {
         let files = FileManager.default
         BaiduWriter.reset()
         try await install("BaiduPrior")
+        try files.removeItem(at: preferences)
         try await backup("5.7", "5.7.0.16", before: "BaiduOld")
         guard let stale = BackupStore.backup(forKey: key) else { throw Failure.backup }
+        try await rejectIncomplete(stale, liveName: "BaiduOld", build: "6.0.3.66")
         let prior = try hash(stale.bundlePath)
         let saved = try hash(target)
         try await backup("6.0", "6.0.3.66", before: "BaiduNew")
@@ -95,6 +121,15 @@ public enum BaiduRestore {
                   try retained(selected) == snapshot,
                   InputMethodDataBackup.pendingRestoreRefusal(.baidu) == nil else { throw Failure.profile }
         }
+
+        let archived = selected.bundlePath.deletingLastPathComponent()
+            .appending(path: "UserData/Preferences-" + preferences.lastPathComponent)
+        let parked = root.appending(path: "parked-preference")
+        try files.moveItem(at: archived, to: parked)
+        try await rejectIncomplete(selected, liveName: "BaiduNew", build: "6.2.1.9")
+        try files.moveItem(at: parked, to: archived)
+        try verify(applied: false)
+        print("CASE baidu-restore-incomplete")
 
         // A redirected profile must neither publish a new generation nor
         // receive the selected generation's data, even with the same bytes.
@@ -149,5 +184,73 @@ public enum BaiduRestore {
         try BaiduWriter.verify(applied: true)
         try verify(applied: true)
         print("CASE baidu-restore-pair")
+
+        try await install("BaiduNew")
+        for commit in [false, true] {
+            try await recover(selected, commit: commit)
+            guard try retained(selected) == snapshot,
+                  try unrelated.allSatisfy({ try Data(contentsOf: $0) == Data(("BaiduNew" + $0.lastPathComponent).utf8) })
+            else { throw Failure.profile }
+        }
+        print("CASE baidu-recovery")
+    }
+
+    // Recreate the crash boundary after the profile exchange and before
+    // Duo hears whether the privileged writer committed the bundle.
+    private static func recover(_ selected: BackupStore.Backup, commit: Bool) async throws {
+        let files = FileManager.default
+        let scratch = root.appending(path: UUID().uuidString)
+        try files.createDirectory(at: scratch, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: scratch) }
+        let stage = scratch.appending(path: "BaiduIM.app")
+        try files.copyItem(at: selected.bundlePath, to: stage)
+        let contents = target.appending(path: "Contents")
+        let incoming = stage.appending(path: "Contents")
+        let current = try hash(target)
+        let saved = try hash(stage)
+        guard current != saved, try profile("BaiduNew"),
+              let outer = try Identity.read(target), let replacement = try Identity.read(stage),
+              let before = try Identity.read(contents), let after = try Identity.read(incoming)
+        else { throw Failure.identity }
+        let plan = try await InputMethodDataBackup.prepareRestore(
+            from: selected.bundlePath.deletingLastPathComponent().appending(path: "UserData"),
+            in: scratch, method: .baidu, bundleID: BaiduLab.id)
+        let parent = target.deletingLastPathComponent()
+        let lock = ProcessInstallLock(url: root.appending(path: "recovery.lock"))
+        let pending = InputMethodDataBackup.PreparedRestore.pending(.baidu, home: root)
+        do {
+            // The writer locks both directories, so a sweep must defer
+            // whichever one currently occupies the registered path.
+            let descriptors = [target, stage].map { open($0.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) }
+            defer { for fd in descriptors where fd >= 0 { close(fd) } }
+            guard descriptors.allSatisfy({ $0 >= 0 && flock($0, LOCK_EX | LOCK_NB) == 0 }) else { throw Failure.setupLock }
+            let (journal, directory) = try plan.publish(over: target, stagedContents: incoming)
+            guard journal.entries.count == 2, directory.path == pending.path else { throw Failure.profile }
+            for entry in journal.entries {
+                guard renamex_np(directory.appending(path: entry.stored).path, entry.target, UInt32(RENAME_SWAP)) == 0
+                else { throw Failure.profile }
+            }
+            let metadata = pending.appending(path: "restore.json")
+            let recorded = try Data(contentsOf: metadata)
+            func deferred() async throws {
+                guard await !InPlaceSwap.recoverInterruptedSwaps(in: parent, lock: lock),
+                      try Data(contentsOf: metadata) == recorded, try profile("BaiduOld"),
+                      try journal.entries.allSatisfy({
+                          try Identity.read(pending.appending(path: $0.stored)) == $0.original
+                      }) else { throw Failure.profile }
+            }
+            try await deferred()
+            if commit {
+                guard renamex_np(stage.path, target.path, UInt32(RENAME_SWAP)) == 0 else { throw Failure.identity }
+                try await deferred()
+            }
+        }
+        guard await InPlaceSwap.recoverInterruptedSwaps(in: parent, lock: lock),
+              try Identity.read(target) == (commit ? replacement : outer),
+              try Identity.read(contents) == (commit ? after : before),
+              try hash(target) == (commit ? saved : current),
+              try profile(commit ? "BaiduOld" : "BaiduNew"),
+              try Identity.read(pending) == nil, InputMethodDataBackup.pendingRestoreRefusal(.baidu) == nil
+        else { throw Failure.profile }
     }
 }

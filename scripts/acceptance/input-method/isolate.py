@@ -28,7 +28,10 @@ replace("../Recipes/com-qianwen-inputmethod-desktopime.swift",
 policy = "InputMethodHandoff.swift"
 replace(policy, 'return path.path == location && NestedAppGuard.resolvedPath(location) == location',
         '''let candidate = path.path == QianwenAcceptance.target.path ? "/Library/Input Methods/QianwenIME.app" : path.path
-        if path.path == BaiduLab.target.path { return location == "/Library/Input Methods/BaiduIM.app" }
+        if location == "/Library/Input Methods/BaiduIM.app" {
+            let expected = BaiduLab.target.path
+            return path.path == expected && NestedAppGuard.resolvedPath(expected) == expected
+        }
         return candidate == location && NestedAppGuard.resolvedPath(location) == location''')
 for value in ["app.path", "root"]:
     replace(policy, f"SignatureVerifier.infoPlist(of: {value})", f"QianwenAcceptance.info(of: {value})")
@@ -37,11 +40,20 @@ vendor = "VendorInstaller.swift"
 replace(vendor, "InputMethodHandoff.checkPayload(SignatureVerifier.infoPlist(of: newApp)",
         "InputMethodHandoff.checkPayload(QianwenAcceptance.info(of: newApp)")
 replace(vendor, "        // Bytes this app's OWN updater has already fetched for exactly this release.",
-        """        if result.app.path.path == BaiduLab.target.path { return try BaiduLab.download(downloadURL) }
-        if result.app.path.path == QianwenAcceptance.target.path {
+        """        if result.app.path.path == QianwenAcceptance.target.path {
             return try QianwenAcceptance.download(downloadURL)
         }
         // Bytes this app's OWN updater has already fetched for exactly this release.""")
+
+# Exercise VendorInstaller's real route selection and work directory. The
+# fixture only substitutes for transport after observing the requested URL.
+download = "    func download(_ url: URL, headers: [String: String] = [:]) async throws -> URL {"
+replace("Downloader.swift", download, download + """
+        if BaiduLab.active { return try BaiduAcquisition.download(url, into: destinationDir) }""")
+stash = "    ) async -> LocalStagedInstaller? {\n        switch await evaluate("
+replace("../Sources/SelfUpdaterStash.swift", stash, """    ) async -> LocalStagedInstaller? {
+        if BaiduLab.active { BaiduAcquisition.stashLookup() }
+        switch await evaluate(""")
 
 # A stopped copy must never receive a quit or launch. Record any attempt
 # before the OS call, even if a later error would otherwise mask it.
@@ -65,6 +77,7 @@ replace("../Recipes/com-baidu-inputmethod-BaiduIM.swift", '"com.baidu.inputmetho
         '"com.duoupdater.acceptance.baidu-ime"')
 replace(policy, '"738UU3Y57V"', '"' + os.environ["BAIDU_FIXTURE_TEAM"] + '"')
 replace(vendor, '"com.baidu.baiduiminstaller"', '"com.duoupdater.acceptance.baidu-installer"')
+replace("InputMethodDataBackup.swift", "NestedAppGuard.liveProcesses(includeUninspectable: true)", "BaiduLab.snapshot()")
 replace("InputMethodRestore.swift", "NestedAppGuard.liveProcesses(includeUninspectable: true)",
         "BaiduLab.snapshot()")
 replace("../Support/ChildProcess.swift", "        let request = Request(\n            executablePath: executablePath, arguments: arguments,",

@@ -16,11 +16,16 @@ core="$root/DuoUpdaterCore/Sources/DuoUpdaterCore/Install"
 export BAIDU_FIXTURE_TEAM="$DUO_TEAM_ID"
 python3 "$suite/isolate.py" "$core"
 python3 "$suite/baidu_writer.py" "$core"
-cp "$suite/BaiduWriter.swift" "$suite/BaiduRestore.swift" "$core/"
+flags=()
+if [[ "${2:-}" == baidu-exchange ]]; then
+    cp scripts/acceptance/baidu-exchange/BaiduPrivileged.swift "$core/"
+    flags=(-Xswiftc -DBAIDU_EXCHANGE)
+fi
+cp "$suite/BaiduAcquisition.swift" "$suite/BaiduWriter.swift" "$suite/BaiduRestore.swift" "$core/"
 cp "$suite/InputMethodCore.swift" "$core/QianwenAcceptance.swift"
 cp "$suite/BaiduCore.swift" "$core/BaiduAcceptance.swift"
 cp "$suite/Probe.swift" "$root/CLI/Sources/duo/main.swift"
-swift build --package-path "$root/CLI" -c release -j 4 --force-resolved-versions --product duo
+swift build --package-path "$root/CLI" -c release -j 4 --force-resolved-versions --product duo ${flags[@]+"${flags[@]}"}
 bin=$(swift build --package-path "$root/CLI" -c release --force-resolved-versions --show-bin-path)
 cp "$bin/duo" "$app/Contents/MacOS/Acceptance"
 
@@ -77,6 +82,18 @@ envelope ForeignOuter BaiduNew "$installer" -
 for payload in WrongInner OtherSigner WrongShort WrongBuild; do
     envelope "Roll$payload" "$payload" "$installer"
 done
+# A signed link to an existing sibling payload must be rejected.
+stub="$root/BaiduIMInstaller.app"
+mkdir -p "$stub/Contents/Resources"
+ditto "$root/BaiduNew.app" "$stub/Contents/Resources/Sibling.app"
+ln -s Sibling.app "$stub/Contents/Resources/BaiduIM.app"
+fixture BaiduIMInstaller BaiduIMInstaller 6.2 6.2.1.9 "$installer"
+mv "$resources/BaiduIMInstaller.zip" "$resources/LinkedPayload.zip"
+mv "$stub" "$root/linked.app"
+
+if [[ "${2:-}" == baidu-exchange ]]; then
+    source scripts/acceptance/baidu-exchange/publisher.sh
+fi
 fixture QianwenOld QianwenIME 1.2.26 1.2.26.41
 fixture QianwenIME QianwenIME 1.3.10 1.3.10.76
 mkdir -p "$root/QianwenInstaller.app/Contents/Resources" "$root/image"

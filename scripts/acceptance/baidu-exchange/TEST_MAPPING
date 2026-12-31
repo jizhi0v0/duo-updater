@@ -1,0 +1,10 @@
+{
+  "paths": [
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/BaiduBundleExchange.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-baidu-inputmethod-BaiduIM.swift"
+  ],
+  "presubmit": [
+    "baidu-publisher",
+    "baidu-privileged-exchange"
+  ]
+}

@@ -162,6 +162,12 @@ public actor VendorInstaller {
             throw InstallError.unknownKind  // pkg goes through PackageInstaller
         }
 
+        // Only the official full installer carries Baidu's signed outer
+        // bundle. Check its offer before consulting a cache or fetching bytes.
+        let baidu = result.app.bundleID == com_baidu_inputmethod_BaiduIM.bundleID
+        if baidu && !InputMethodHandoff.supports(result) { throw InstallError.packageEditionMismatch }
+        let allowDelta = preferDelta && !baidu
+
         // Bytes this app's OWN updater has already fetched for exactly this release.
         //
         // Asked BEFORE the delta patch is resolved, not just before it is used: the
@@ -180,7 +186,7 @@ public actor VendorInstaller {
         // to verify or unpack (`LocalStashFailure`): the same file would be picked
         // again until the app's own updater replaced it.
         let digestOnly = remote.installTrust == .publishedDigestOnly
-        let stash = digestOnly || remote.sourceName == NSHUpdateSource.sourceName || !useLocalStash
+        let stash = baidu || digestOnly || remote.sourceName == NSHUpdateSource.sourceName || !useLocalStash
             ? nil : await SelfUpdaterStash.resolve(
                 for: result, population: population, cachesDirectory: stashCachesDirectory,
                 applicationSupportDirectory: stashApplicationSupportDirectory)
@@ -193,7 +199,7 @@ public actor VendorInstaller {
         // this build can apply the patch is asked of the patch's format, not up
         // front: a MyGo patch needs no `BinaryDelta`. (Kept out of
         // `patch(for:in:)`, which stays a pure function of the app and the feed.)
-        let patch = stash == nil && !digestOnly && preferDelta
+        let patch = stash == nil && !digestOnly && allowDelta
             ? DeltaApplier.patch(for: result.app, in: remote).flatMap {
                 DeltaApplier.canApply($0.format) ? $0 : nil
             }
@@ -205,7 +211,7 @@ public actor VendorInstaller {
             let saving = remote.downloadSize.map { " instead of \($0) B" } ?? ""
             let patchSize = patch.size.map(String.init) ?? "unknown"
             Log.install.info("delta route: \(result.app.name, privacy: .public) build \(patch.fromBuild, privacy: .public) → \(remote.version ?? remote.shortVersion ?? "?", privacy: .public), patch \(patchSize, privacy: .public) B\(saving, privacy: .public)")
-        } else if stash == nil, preferDelta, !remote.deltas.isEmpty {
+        } else if stash == nil, allowDelta, !remote.deltas.isEmpty {
             Log.install.info("delta unavailable: \(result.app.name, privacy: .public) build \(result.app.buildVersion ?? "?", privacy: .public) not among \(remote.deltas.count, privacy: .public) published patches — taking the full archive")
         }
 
@@ -237,7 +243,7 @@ public actor VendorInstaller {
             // `text/html`) — corkmac.app did about one in two until its fix
             // (2026-10-17, buresdv/Cork#687). A patch answered with HTML
             // falls back to the full archive instead of retrying the patch.
-            let differential = patch == nil && preferDelta
+            let differential = patch == nil && allowDelta
                 ? try await ElectronZIPDownload.prepare(
                     app: result.app, remote: remote, workDir: workDir,
                     onProgress: { onStage(.downloading(fraction: $0)) })

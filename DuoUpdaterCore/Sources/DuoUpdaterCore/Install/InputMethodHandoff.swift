@@ -209,15 +209,16 @@ public enum InputMethodHandoff {
     // alone is not authority to quit (or to block an unrelated application).
     private static func isOtherWriter(_ process: NestedAppGuard.RunningProcess, method: Method) -> Bool {
         let path = process.path
-        guard path.contains("/Library/Input Methods/") || path.contains("/" + method.rawValue) else { return false }
+        let baiduHelper = method == .baidu && (path.hasSuffix(".app/Contents/baiduService")
+            || path.hasSuffix(".app/Contents/Resources/enableInput"))
+        guard baiduHelper || path.contains("/Library/Input Methods/") || path.contains("/" + method.rawValue)
+        else { return false }
         // An unlinked executable can keep writing after its bundle disappeared
         // or was replaced. Only the saved launch path describes that image.
         // Match the shipped layout under any outer app name, for refusal only.
         if process.executablePath == nil, path.hasPrefix("/") {
             if method == .baidu {
-                return path.hasSuffix(".app/Contents/MacOS/BaiduIM")
-                    || path.hasSuffix(".app/Contents/baiduService")
-                    || path.hasSuffix(".app/Contents/Resources/enableInput")
+                return baiduHelper || path.hasSuffix(".app/Contents/MacOS/BaiduIM")
             }
             let service = ".app/Contents/Helpers/QianwenIMEService.app/Contents/"
             if path.hasSuffix(".app/Contents/MacOS/QianwenIME")

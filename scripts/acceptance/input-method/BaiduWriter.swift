@@ -167,7 +167,7 @@ enum BaiduWriter {
 
     // Inspect every live inode independently after cleanup. These inert
     // fixtures contain no framework links or other special files.
-    private static func verifyTree(_ item: URL, owner: uid_t, group: gid_t) throws {
+    static func verifyTree(_ item: URL, owner: uid_t, group: gid_t) throws {
         var metadata = stat()
         guard lstat(item.path, &metadata) == 0, metadata.st_uid == owner, metadata.st_gid == group,
               metadata.st_mode & 0o6022 == 0 else { throw Failure.permissions }

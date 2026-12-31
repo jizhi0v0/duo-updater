@@ -31,7 +31,11 @@ if CommandLine.arguments.count == 1 {
 } else {
     guard CommandLine.arguments.dropFirst() == ["exercise"], NSHomeDirectory() == home.path,
           DuoStateDirectory.base.path == home.path else { throw Failure.isolation }
+    #if BAIDU_EXCHANGE
+    try await BaiduLab.runExchange()
+    #else
     try await BaiduLab.run()
     try await BaiduProfileAcceptance.run()
     try await QianwenAcceptance.run()
+    #endif
 }

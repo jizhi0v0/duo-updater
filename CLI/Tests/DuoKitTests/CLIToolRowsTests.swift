@@ -65,6 +65,22 @@ import DuoUpdaterCore
         #expect(picked.tools.map(\.path) == [Self.uv.path])
     }
 
+    @Test func aFailedFormulaReadStillAllowsExplicitTargetsButNeverPartialBatches() throws {
+        let explicit = try Inventory.select(
+            Self.apps, tools: Self.tools, formulaInventoryComplete: false,
+            matching: [Self.uv.path, "com.zzfixture.codex"]).get()
+        #expect(explicit.tools.map(\.path) == [Self.uv.path])
+        #expect(explicit.apps.map(\.name) == ["Codex"])
+        for queries in [[], ["uv"], [Self.uv.path, "uv"], [Self.uv.path, "/missing/tool"]] {
+            guard case .failure = Inventory.select(
+                Self.apps, tools: Self.tools, formulaInventoryComplete: false, matching: queries
+            ) else {
+                Issue.record("An incomplete inventory must not resolve \(queries)")
+                continue
+            }
+        }
+    }
+
     @Test func aToolIsNamedByItsToolName() throws {
         let picked = try Inventory.select(Self.apps, tools: Self.tools, matching: ["UV"]).get()
         #expect(picked.tools.map(\.tool) == ["uv"])

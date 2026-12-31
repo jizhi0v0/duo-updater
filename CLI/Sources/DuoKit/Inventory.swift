@@ -237,10 +237,14 @@ public enum Inventory {
     /// `ignore`, …), and only changes what a miss says.
     static func select(
         _ apps: [InstalledApp]?, tools: [CLIToolRows.Row], toolsConsidered: Bool = true,
-        matching queries: [String]
+        formulaInventoryComplete: Bool = true, matching queries: [String]
     ) -> Result<Selection, SelectionFailure> {
         let standardized = { (path: String) in URL(fileURLWithPath: path).standardizedFileURL.path }
-        guard !queries.isEmpty else { return .success(Selection(apps: apps ?? [], tools: tools)) }
+        let incomplete = SelectionFailure(description: "could not read Homebrew formulae. Pass an exact install path.")
+        guard !queries.isEmpty else {
+            guard formulaInventoryComplete else { return .failure(incomplete) }
+            return .success(Selection(apps: apps ?? [], tools: tools))
+        }
         var selected: [InstalledApp] = []
         var selectedTools: [CLIToolRows.Row] = []
         for query in queries {
@@ -265,16 +269,17 @@ public enum Inventory {
                 selected.append(contentsOf: byBundle)
                 continue
             }
+            // An unreadable formula can share a name with another provider.
+            // Exact paths and bundle IDs above do not need name resolution.
+            guard formulaInventoryComplete else { return .failure(incomplete) }
             let prefix = query.lowercased()
             let byName = apps.filter {
                 $0.name.lowercased().hasPrefix(prefix)
                     || $0.metadataName.lowercased().hasPrefix(prefix)
             }
-            // A command naming the CLI itself must never select its only plugin.
             let toolsByName = tools.filter { tool in
                 tool.names.contains {
-                    tool.manager == AliyunPluginAdapter.id.rawValue
-                        ? $0.lowercased() == prefix : $0.lowercased().hasPrefix(prefix)
+                    tool.exactNamesOnly ? $0.lowercased() == prefix : $0.lowercased().hasPrefix(prefix)
                 }
             }
             switch byName.count + toolsByName.count {

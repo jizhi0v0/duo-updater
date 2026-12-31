@@ -30,6 +30,17 @@ import Foundation
         ])
     }
 
+    @Test func aConfirmedFormulaDoesNotRefreshDuringPrefetch() async throws {
+        let brew = try FakeBrew()
+        defer { brew.remove() }
+        try await brew.service.upgrade(formula: "zzfixture-node", refreshBeforeUpgrade: false) { _ in }
+        #expect(brew.calls == [
+            "upgrade --formula --dry-run -- zzfixture-node|1",
+            "fetch --formula -- zzfixture-simdjson zzfixture-node|1",
+            "upgrade --formula -- zzfixture-node|1",
+        ])
+    }
+
     /// A dry run that fails downloads nothing ahead; the upgrade still runs and
     /// downloads for itself, as it always did.
     ///

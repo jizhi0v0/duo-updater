@@ -471,6 +471,13 @@ Update button runs, with the tool's own output on stderr. An update the app
 holds back, or one that needs an administrator password, is not run: `duo`
 prints the app's reason and the command to run yourself.
 
+Homebrew formulae appear as top-level packages from `brew leaves`. Use the
+whole name or qualify it, for example `duo check brew/aliyun-cli`. Checks use
+Homebrew's local metadata. `duo install --all` upgrades eligible leaves by
+name. Preview the formula targets with `duo install --all --dry-run --json`
+(`tool: "formula"`, `outcome: "planned"`). A formula upgrade can also change
+dependencies through Homebrew. App source and route filters exclude these rows.
+
 For Aliyun CLI plugins, use the full plugin name or qualify it, for example
 `duo check aliyun/aliyun-cli-devops`. Duo checks installed stable plugins
 with a verified index receipt via the Homebrew Aliyun CLI. A plugin update

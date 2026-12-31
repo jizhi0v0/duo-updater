@@ -153,10 +153,16 @@ public enum Install {
         let providers = CLITools.providers()
         let wantsTools = options.routes.isEmpty
             && (options.all || Inventory.queriesMayNameTools(scanned, options.queries))
-        let toolRows = wantsTools ? await CLIToolRows.check(providers).map(CLIToolRows.Row.init) : []
+        async let formulae = wantsTools ? try? await FormulaRows.inventory(checked: true) : []
+        let statuses = wantsTools ? await CLIToolRows.check(providers) : []
+        let leaves = await formulae
+        let toolRows = statuses.map(CLIToolRows.Row.init) + (leaves ?? [])
         let selected: [InstalledApp]
         let selectedTools: [CLIToolRows.Row]
-        switch Inventory.select(scanned, tools: toolRows, toolsConsidered: wantsTools, matching: options.queries) {
+        switch Inventory.select(
+            scanned, tools: toolRows, toolsConsidered: wantsTools,
+            formulaInventoryComplete: leaves != nil, matching: options.queries
+        ) {
         case .success(let matched):
             selected = matched.apps
             selectedTools = matched.tools
@@ -226,9 +232,23 @@ public enum Install {
         // (`CLIToolRows.decide`). A named tool is held to the same rule.
         let (toolPlan, toolRefusals) = CLIToolRows.plan(selectedTools)
 
-        guard !plan.isEmpty || !refusals.isEmpty || !toolPlan.isEmpty || !toolRefusals.isEmpty else {
+        let formulaPlan = FormulaRows.plan(selectedTools)
+        let toolCount = toolPlan.count + formulaPlan.count
+        let unchecked = options.queries.isEmpty ? [] : selectedTools.filter { $0.tool == "formula" && $0.unchecked }
+        for row in unchecked {
+            let reason = row.note ?? "could not check this formula"
+            if options.json {
+                var payload = FormulaRows.payload(row, outcome: "skipped")
+                payload["reason"] = reason
+                NDJSON.emit(payload)
+            } else {
+                print(TerminalText.printable("Skipping brew/\(row.name) — \(reason)"))
+            }
+        }
+        guard !plan.isEmpty || !refusals.isEmpty || toolCount > 0 || !toolRefusals.isEmpty else {
             // `--json` mode: the schema line already opened is the whole
             // stream — zero rows, the convention `Check`/`Backups` also use.
+            if !unchecked.isEmpty { return 1 }
             if !options.json { print(emptyPlanLine(scanAbandoned: scanned == nil)) }
             return 0
         }
@@ -246,12 +266,10 @@ public enum Install {
             // The human plan — suppressed in `--json` mode (see above).
             describe(plan, refusals: refusals, tools: toolPlan, toolRefusals: toolRefusals)
         }
-        // `--json --dry-run` doesn't enumerate `plan` itself: no existing row
-        // shape fits an item nothing was attempted on (each one asserts an
-        // install did or would happen, or a refusal).
-        if options.dryRun { return plan.isEmpty && toolPlan.isEmpty ? 0 : 1 }
-        guard !plan.isEmpty || !toolPlan.isEmpty else { return 1 }
-        guard options.assumeYes || confirm(count: plan.count + toolPlan.count, json: options.json) else {
+        FormulaRows.preview(formulaPlan, json: options.json, dryRun: options.dryRun)
+        if options.dryRun { return plan.isEmpty && toolCount == 0 ? 0 : 1 }
+        guard !plan.isEmpty || toolCount > 0 else { return 1 }
+        guard options.assumeYes || confirm(count: plan.count + toolCount, json: options.json) else {
             if options.json {
                 FileHandle.standardError.write(Data("duo: cancelled\n".utf8))
             } else {
@@ -277,7 +295,7 @@ public enum Install {
             }
         }
         plan = crossings.kept
-        guard !plan.isEmpty || !toolPlan.isEmpty else { return 0 }
+        guard !plan.isEmpty || toolCount > 0 else { return 0 }
 
         // `confirm` blocks on stdin, so the running-app snapshot taken before the
         // plan was printed may be arbitrarily old by now — and under
@@ -315,7 +333,7 @@ public enum Install {
                 plan.removeAll { planned in
                     started.contains { $0.result.app.path == planned.result.app.path }
                 }
-                guard !plan.isEmpty || !toolPlan.isEmpty else { return 0 }
+                guard !plan.isEmpty || toolCount > 0 else { return 0 }
             }
         }
 
@@ -344,14 +362,15 @@ public enum Install {
             } catch {
                 FileHandle.standardError.write(Data("duo: \(error)\n".utf8))
                 lockRefused = true
-                if toolPlan.isEmpty { return 1 }
+                if toolCount == 0 { return 1 }
             }
         }
         // The tools after the apps, outside the lock: the app takes none around
         // a tool's update, and each tool's own update says when it is busy.
         await CLIToolRows.apply(toolPlan, providers: providers, json: options.json, tally: &tally)
+        await FormulaRows.apply(formulaPlan, json: options.json, tally: &tally)
         if !options.json { finishText(tally, attempted: attempted) }
-        return tally.failed == 0 && !lockRefused ? 0 : 1
+        return tally.failed == 0 && !lockRefused && unchecked.isEmpty ? 0 : 1
     }
 
 

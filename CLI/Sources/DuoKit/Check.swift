@@ -248,8 +248,18 @@ public enum Check {
         // resolve the arguments.
         let wantsTools = options.sources.isEmpty && Inventory.queriesMayNameTools(scanned, options.queries)
         let checkForUpdates = options.checkForUpdates
-        let toolRows: Task<[CLIToolRows.Row], Never>? = wantsTools
-            ? Task { checkForUpdates ? await CLIToolRows.checkedRows() : await CLIToolRows.scannedRows() }
+        let toolRows: Task<(rows: [CLIToolRows.Row], complete: Bool), Never>? = wantsTools
+            ? Task {
+                async let formulae = try? await FormulaRows.inventory(checked: checkForUpdates)
+                let tools = checkForUpdates ? await CLIToolRows.checkedRows() : await CLIToolRows.scannedRows()
+                guard let leaves = await formulae else {
+                    if options.queries.isEmpty {
+                        FileHandle.standardError.write(Data("duo: could not read Homebrew formulae\n".utf8))
+                    }
+                    return (rows: tools, complete: false)
+                }
+                return (rows: tools + leaves, complete: true)
+            }
             : nil
         // What nodejs.org and php.net say about the installed Node.js and
         // Homebrew PHP (`RuntimeSecurityReport`): text only — `--json` gains no
@@ -263,8 +273,11 @@ public enum Check {
         if options.queries.isEmpty {
             selected = scanned ?? []
         } else {
-            let tools = await toolRows?.value ?? []
-            switch Inventory.select(scanned, tools: tools, toolsConsidered: wantsTools, matching: options.queries) {
+            let inventory = await toolRows?.value
+            switch Inventory.select(
+                scanned, tools: inventory?.rows ?? [], toolsConsidered: wantsTools,
+                formulaInventoryComplete: inventory?.complete ?? true, matching: options.queries
+            ) {
             case .success(let matched):
                 selected = matched.apps
                 selectedTools = matched.tools
@@ -367,7 +380,7 @@ public enum Check {
         if let selectedTools {
             tools = selectedTools
         } else if let toolRows {
-            tools = await toolRows.value
+            tools = await toolRows.value.rows
         }
         // Every npm package checked, by prefix, before the filter below: what
         // an fnm upgrade command leaves behind (`NodeUpgradeCommand`).

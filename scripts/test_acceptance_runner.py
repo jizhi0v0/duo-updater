@@ -298,6 +298,39 @@ class Commands(unittest.TestCase):
             self.assertEqual(self.status[0]["state"], "success")
             self.assertEqual(self.status[0]["description"], gate.review_stamp(local.REPO, self.pr, self.scope))
 
+    def test_severity_at_the_review_boundary(self):
+        packet = self.work / "input"
+        self.command("plan", "--packet", str(packet))
+        result = dict(head=self.head, approved=True, analysis="Reviewed", gaps=[], notes=[],
+                      coverage=[dict(case="folders/add", observation="Added row visible"),
+                                dict(case="@release/folders", observation="swiftc -O")])
+
+        def reviewer(command, **kwargs):
+            command[command.index("--output-last-message") + 1].write_text(json.dumps(result))
+
+        with patch.object(subprocess, "run", side_effect=reviewer):
+            # Malformed responses cannot authorize or reserve a completed round.
+            for field, finding in (("notes", "[P0] wrong target"), ("notes", "[P1] missing guard"),
+                                   ("notes", "no label"), ("gaps", "[P2] extra variant"),
+                                   ("gaps", "[P3] optional"), ("gaps", "[P1]  ")):
+                result.update(approved=field == "notes", gaps=[], notes=[])
+                result[field].append(finding)
+                with self.subTest(finding=finding), self.assertRaisesRegex(ValueError, "severity"):
+                    self.command("review", "--packet", str(packet))
+                self.assertEqual(self.status[0]["state"], "failure")
+                with local.review_history(self.pr) as (_, last):
+                    self.assertIsNone(last)
+                # Each invocation represents a separate malformed transport fixture.
+                self.status.clear()
+            result.update(approved=False, gaps=["[P0] wrong target", "[P1] missing guard"],
+                          notes=["[P2] extra variant"])
+            with self.assertRaisesRegex(ValueError, "did not approve"):
+                self.command("review", "--packet", str(packet))
+            self.assertEqual(self.status[0]["state"], "failure")
+            with local.review_history(self.pr) as (_, last):
+                self.assertEqual(last["gaps"], result["gaps"])
+                self.assertFalse(last["approved"])
+
     def test_verdict_writes_are_exclusive_and_failed_writes_are_retryable(self):
         destination = self.work / "verdict.json"
         answer = json.dumps(dict(head=self.head, approved=True, analysis="Visible row", gaps=[], notes=[],
@@ -540,7 +573,7 @@ class Commands(unittest.TestCase):
     def test_review_effort_defaults_to_medium_and_escalates_on_high_risk(self):
         recorded = []
         answer = json.dumps(dict(head=self.head, approved=True, analysis="Checked", gaps=[],
-                                 notes=["Optional extra variant"],
+                                 notes=["[P2] Optional extra variant"],
                                  coverage=[dict(case="folders/add", observation="Row appears"),
                                            dict(case="@release/folders", observation="swiftc -O")]))
 
@@ -584,7 +617,7 @@ class Commands(unittest.TestCase):
             command[command.index("--output-last-message") + 1].write_text(cli_answer)
 
         cli_answer = json.dumps(dict(head=self.head, approved=True, analysis="Checked", gaps=[],
-                                     notes=["Non-blocking note"],
+                                     notes=["[P2] Non-blocking note", "[P3] Optional wording"],
                                      coverage=[dict(case="folders/add", observation="Row appears"),
                                                dict(case="@release/folders", observation="swiftc -O")]))
         printed = []
@@ -612,7 +645,7 @@ class Commands(unittest.TestCase):
         def reject(command, **kwargs):
             calls.append(json.loads(kwargs["input"]))
             command[command.index("--output-last-message") + 1].write_text(json.dumps(dict(
-                head=self.head, approved=False, analysis="Missing case", gaps=["error path"],
+                head=self.head, approved=False, analysis="Missing case", gaps=["[P1] error path"],
                 notes=[], coverage=[])))
 
         with patch.object(subprocess, "run", side_effect=reject):
@@ -635,7 +668,7 @@ class Commands(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "did not approve"):
                     self.command("review", "--packet", str(current))
         self.assertEqual([c["review_round"] for c in calls], [1, 2, 3])
-        self.assertEqual([c["prior_gaps"] for c in calls], [[], ["error path"], ["error path"]])
+        self.assertEqual([c["prior_gaps"] for c in calls], [[], ["[P1] error path"], ["[P1] error path"]])
         self.assertFalse(self.status)
 
     def test_owner_follow_up_requires_three_decisions_and_confirmation(self):
@@ -867,7 +900,7 @@ class Commands(unittest.TestCase):
 
         def reject(command, **kwargs):
             command[command.index("--output-last-message") + 1].write_text(json.dumps(dict(
-                head=self.head, approved=False, analysis="Missing case", gaps=["missing"], notes=[], coverage=[])))
+                head=self.head, approved=False, analysis="Missing case", gaps=["[P1] missing"], notes=[], coverage=[])))
 
         save = local.save_round
 
@@ -882,9 +915,9 @@ class Commands(unittest.TestCase):
         pending = json.loads((directory / "round-1.json").read_text())
         self.assertTrue(pending["pending"])
         self.assertEqual(json.loads((directory / pending["recovery"] / "verdict.json").read_text())["gaps"],
-                         ["missing"])
+                         ["[P1] missing"])
         self.assertEqual(json.loads(next(self.work.glob("packet.*.review.json")).read_text())["gaps"],
-                         ["missing"])
+                         ["[P1] missing"])
         self.head = "e" * 40
         self.data["head"]["sha"] = self.head
         self.status.clear()
@@ -908,7 +941,7 @@ class Commands(unittest.TestCase):
                 head=self.head, approved=False, analysis="Missing", gaps=["  "], notes=[], coverage=[])))
 
         with patch.object(subprocess, "run", side_effect=blank):
-            with self.assertRaisesRegex(ValueError, "did not approve"):
+            with self.assertRaisesRegex(ValueError, "empty finding"):
                 self.command("review", "--packet", str(packet))
         retry = self.work / "retry"
         self.command("plan", "--packet", str(retry))
@@ -940,7 +973,7 @@ class Commands(unittest.TestCase):
         packet = self.work / "packet"
         self.command("plan", "--packet", str(packet))
         raw = json.dumps(dict(head=self.head, approved=False, analysis="Missing case",
-                              gaps=["missing observation"], notes=[], coverage=[]))
+                              gaps=["[P1] missing observation"], notes=[], coverage=[]))
         destination = self.work / "packet.1.review.json"
 
         def replace(command, **kwargs):
@@ -1034,9 +1067,9 @@ class Commands(unittest.TestCase):
         p1 = self.work / "r1-packet"
         self.command("plan", "--packet", str(p1))
         r1_verdict = json.dumps(dict(head=self.head, approved=False, analysis="Missing case",
-                                     gaps=["missing resume assertion"], notes=[], coverage=[]))
+                                     gaps=["[P1] missing resume assertion"], notes=["[P2] extra spelling"], coverage=[]))
         r2_verdict = json.dumps(dict(head=self.head, approved=True, analysis="Fixed", gaps=[],
-                                     notes=["Optional extra check"],
+                                     notes=["[P2] Optional extra check"],
                                      coverage=[dict(case="folders/add", observation="Row appears"),
                                                dict(case="@release/folders", observation="swiftc -O")]))
         received = []
@@ -1061,7 +1094,8 @@ class Commands(unittest.TestCase):
             self.command("review", "--round", "2", "--previous-verdict", str(saved), "--packet", str(p2))
         self.assertEqual(len(received), 2)
         self.assertIn("Follow-up round 2 of 3", received[1])
-        self.assertIn("missing resume assertion", received[1])
+        self.assertIn("[P1] missing resume assertion", received[1])
+        self.assertNotIn("extra spelling", received[1])
         self.assertEqual(self.status[0]["state"], "success")
         # After 2 failed owner reviews plus unrelated failures (foreign owner / other PR), the 3rd legitimate review still succeeds.
         self.status.clear()

@@ -178,9 +178,12 @@ requires a separate assessment of selection, correct approval, refusal,
 freshness and cleanup. Reasoning effort defaults to `medium` for routine
 product suites and escalates automatically to `high` for policy, scan-folder,
 privileged-helper, signing, install and manifest changes (`--effort` can
-override between `medium` and `high`). Only concrete blocking defects belong
-in `gaps`; speculative corner cases, equivalent variants and optional notes go
-in non-blocking `notes` and do not block approval.
+override between `medium` and `high`). Use the [severity rules](../REVIEW.md#what-is-blocking).
+Start each new `gaps` entry with `[P0] ` or `[P1] ` and each `notes` entry
+with `[P2] ` or `[P3] `, followed by the finding. Approval requires empty
+gaps and a complete checklist. Notes alone need no repair or owner decision.
+A malformed new result cannot authorize a merge. Existing unlabelled
+blocking gaps remain blocking when carried into a follow-up.
 
 Automatic review is capped at 3 rounds. For follow-up rounds after a
 rejection the next packet uses locally recorded gaps and advances the round

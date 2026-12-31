@@ -270,7 +270,13 @@ public enum Inventory {
                 $0.name.lowercased().hasPrefix(prefix)
                     || $0.metadataName.lowercased().hasPrefix(prefix)
             }
-            let toolsByName = tools.filter { $0.names.contains { $0.lowercased().hasPrefix(prefix) } }
+            // A command naming the CLI itself must never select its only plugin.
+            let toolsByName = tools.filter { tool in
+                tool.names.contains {
+                    tool.manager == AliyunPluginAdapter.id.rawValue
+                        ? $0.lowercased() == prefix : $0.lowercased().hasPrefix(prefix)
+                }
+            }
             switch byName.count + toolsByName.count {
             case 0:
                 return .failure(SelectionFailure(description: toolsConsidered

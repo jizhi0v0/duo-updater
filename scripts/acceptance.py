@@ -853,16 +853,19 @@ def check_carried_reviews(pr, decision, plan):
     """The first scope decision can follow two code reviews carried into the pilot."""
     row = pilot_entry(pr) or {}
     reviews = [e for e in row.get("events", ()) if e.get("round", 0) in range(1, MAX_REVIEW_ROUNDS + 1)]
-    if ([(e["kind"], e["round"]) for e in reviews] != [("carry", 2), ("code", 3)]
+    third = reviews[1:]
+    kinds = [e["kind"] for e in third]
+    if (not reviews or reviews[0]["kind"] != "carry" or reviews[0]["round"] != 2
+            or kinds.count("code") != 1 or kinds.count("preflight") > 1
+            or any(kind not in {"code", "preflight"} for kind in kinds)
             or any(not isinstance(e.get("note"), str) or not e["note"].strip() for e in reviews)):
         raise ValueError("Require two carried rounds followed by the third code review")
-    code = reviews[1]
     revision = {key: decision.get(key) for key in ("head", "base", "target", "intent")}
 
     def matches(record):
         return all(value and record.get(key) == value for key, value in revision.items())
 
-    if (code.get("result") != "approved" or not matches(code)
+    if (any(e["round"] != 3 or e.get("result") != "approved" or not matches(e) for e in third)
             or not any(matches(rev) for rev in row.get("revisions", ()))
             or not has_blocking_gaps(decision) or "owner_follow_up" in decision
             or plan["head"] == decision["head"]

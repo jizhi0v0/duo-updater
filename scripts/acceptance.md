@@ -314,9 +314,10 @@ usual path requires three completed local scope decisions.
 
 The first full scope review may instead have run in round 3 after two
 code reviews. In that case keep the original pilot entry with its
-documented `carry --round 2` and approved `code --round 3`. The queued
-revision and code approval must match the rejected scope decision on
-head, base, target and intent. Both earlier scope records must be absent.
+documented `carry --round 2` and approved `code --round 3`. An approved
+preflight may share round 3 in either order with the code review. The
+queued revision and each approval must match the rejected scope decision
+on head, base, target and intent. Both earlier scope records must be absent.
 A partial history or handoff placeholder cannot qualify. Use a repaired
 head with the same target, title and intent. The latest GitHub attempt on
 the third head must remain the matching failed owner review, including

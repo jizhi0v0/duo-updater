@@ -306,6 +306,20 @@ import DuoUpdaterCore
         #expect(store.lastFullPassAt == day1)
     }
 
+    @Test func missingHistoryDoesNotKeepTheNextFullPassDue() throws {
+        let id = "vendor:com.example.app:stable"
+        var store = InstallIdentities()
+        store.entries[id] = recorded()
+        let original = store.entries
+        var items = InstallVerify.missingInventoryItems(
+            identityIDs: [id], baselineIDs: [], live: [], only: [])
+        InstallVerify.finishPass(&items, store: &store, incremental: false, only: [], at: day1)
+        #expect(items.map(\.recipeID) == [id])
+        #expect(items.first?.warnings.first?.hasPrefix("inventoryEntryMissing:") == true)
+        #expect(store.entries == original)
+        #expect(!InstallVerify.fullPassOwed(lastFullPassAt: store.lastFullPassAt, now: day1))
+    }
+
     /// A narrowed run looked at only some installers.
     @Test func aFullRunWithOnlyRecordsNothing() {
         var store = InstallIdentities()

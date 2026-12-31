@@ -2,7 +2,7 @@ import Foundation
 import DuoUpdaterCore
 
 public enum NestedAppReportProbe {
-    enum Failure: Error { case fixture, report, skipped, incomplete }
+    enum Failure: Error { case fixture, report, skipped, incomplete, fullPass }
 
     private static func tool(_ path: String, _ args: [String]) async throws {
         let result = try await ChildProcess.run(path, args, onCancel: .terminateChild)
@@ -65,7 +65,8 @@ public enum NestedAppReportProbe {
         var target = try await Self.target(root, id: "org.example.worker", folder: "Helpers")
         var item = await InstallVerify.verify(target, disk: disk)
         var identities = InstallIdentities()
-        InstallVerify.compare(&item, with: &identities, at: Date())
+        let stamp = Date(timeIntervalSince1970: 1_790_000_000)
+        InstallVerify.compare(&item, with: &identities, at: stamp)
         let other = try await Self.target(root, id: "org.example.excluded", folder: "Library/LoginItems")
         let excluded = await InstallVerify.verify(other, disk: disk)
         var report = InstallVerify.Report(generatedAt: Date(), seconds: 0, bytes: item.bytes + excluded.bytes,
@@ -80,6 +81,28 @@ public enum NestedAppReportProbe {
               !String(decoding: json, as: UTF8.self).contains("UnreportedName"),
               !markdown.contains("UnreportedName") else { throw Failure.report }
         print("CASE nested-app-report")
+
+        // A prior target has disappeared, while the live installer was read.
+        let retired = "vendor:org.example.retired:stable"
+        identities.entries[retired] = identities.entries[item.recipeID]
+        let history = identities.entries[retired]
+        var items = [item] + InstallVerify.missingInventoryItems(
+            identityIDs: Set(identities.entries.keys), baselineIDs: [], live: [item.recipeID], only: [])
+        InstallVerify.finishPass(&items, store: &identities, incremental: false, only: [], at: stamp)
+        let path = root.appendingPathComponent("identities.json")
+        try identities.save(to: path)
+        var savedStore = try InstallIdentities.load(from: path)
+        guard history != nil, savedStore.entries[retired] == history,
+              items.last?.recipeID == retired, items.last?.status == .warn,
+              items.last?.warnings.first?.hasPrefix("inventoryEntryMissing:") == true,
+              savedStore.lastFullPassAt == stamp,
+              !InstallVerify.fullPassOwed(lastFullPassAt: savedStore.lastFullPassAt, now: stamp.addingTimeInterval(3600))
+        else { throw Failure.fullPass }
+        let later = stamp.addingTimeInterval(7200)
+        InstallVerify.finishPass(&items, store: &savedStore, incremental: true, only: [], at: later)
+        InstallVerify.finishPass(&items, store: &savedStore, incremental: false, only: [item.recipeID], at: later)
+        guard savedStore.lastFullPassAt == stamp else { throw Failure.fullPass }
+        print("CASE full-pass-with-missing-history")
 
         target.previous = .init(recorded: identities.entries[item.recipeID], baseline: Baseline.Entry())
         let skipped = await InstallVerify.verify(target, disk: disk)

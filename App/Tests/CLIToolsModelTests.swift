@@ -1796,6 +1796,81 @@ struct CLIToolsModelTests {
         for open in more { await open.value }
     }
 
+    /// A skip still scans disk. Opens arriving after the first read need a
+    /// fresh snapshot together, including changes made while it was in flight.
+    @Test(arguments: [false, true]) func aBurstOfOpensSharesOneFollowUpScan(refocus: Bool) async {
+        let before = Self.status(Self.native, version: "2.1.274")
+        let after = Self.status(Self.native, version: "2.1.285", state: .upToDate, oneClick: false)
+        let check = FakeCheck([(Self.report(before), nil), (Self.report(after), nil)])
+        let scan = Gate()
+        let model = Self.model(check: check, scan: {
+            await scan.wait()
+            return [Self.sighting(await scan.arrived == 1 ? before : after)]
+        })
+        await model.refresh()
+        var joined = 0
+        model.lane.onEvent = { if case .joined = $0 { joined += 1 } }
+        let first = Task { await model.refreshOnOpen() }
+        await until { await scan.arrived == 1 }
+        var more: [Task<Void, Never>] = []
+        for i in 0..<13 {
+            let focus = refocus && i.isMultiple(of: 2)
+            more.append(Task {
+                if focus { await model.refreshOnFocus() } else { await model.refreshOnOpen() }
+            })
+            await until { joined == i + 1 }
+        }
+        first.cancel()
+        await scan.open()
+        await first.value
+        for open in more { await open.value }
+
+        #expect(await scan.arrived == 2)
+        #expect(await check.calls == 2)
+        #expect(model.statuses.map(\.installedVersion) == ["2.1.285"])
+        await model.refreshOnOpen()
+        #expect(await scan.arrived == 3)
+        #expect(await check.calls == 2)
+    }
+
+    /// The key-window notification can come first. A focus checks for
+    /// changed installs only, while the open must still notice an old report.
+    @Test(arguments: [false, true]) func queuedFocusAndOpenDecideAgeSeparately(afterAction: Bool) async {
+        let clock = Clock()
+        let check = FakeCheck([(Self.report(Self.status(Self.native)), nil)])
+        let scan = Gate()
+        let model = Self.model(check: check, scan: {
+            await scan.wait()
+            return await check.sightings
+        }, clock: clock)
+        await model.refresh()
+        clock.now += CLIToolsModel.recheckInterval
+        var events: [RefreshLaneEvent] = []
+        model.lane.onEvent = { events.append($0) }
+        let first = Task { await model.refreshOnFocus() }
+        await until { await scan.arrived == 1 }
+        let focus = Task { await model.refreshOnFocus() }
+        await until { events.contains(.joined(.workbenchFocus)) }
+        let mutation = RefreshTrigger.afterAction("brew upgrade")
+        var action: Task<Void, Never>?
+        if afterAction {
+            action = Task { await model.lane.handle(mutation) }
+            await until { events.contains(.joined(mutation)) }
+        }
+        let open = Task { await model.refreshOnOpen() }
+        await until { events.contains(.joined(.popoverOpen)) }
+        await scan.open()
+        await first.value
+        await focus.value
+        await action?.value
+        await open.value
+        // An action reads for itself and also ends any shared window snapshot.
+        #expect(await scan.arrived == (afterAction ? 4 : 2))
+        #expect(await check.calls == 2)
+        #expect(events.filter { $0 == .decided(.workbenchFocus, runs: false) }.count == 2)
+        #expect(events.contains(.passFinished(answering: [.popoverOpen])))
+    }
+
     /// (i) …but only another open's check holds an open back. An update's
     /// re-check asks its one tool; an open during it still re-checks the other
     /// tools whose report is old. Found in review (#1290): a guard on any check

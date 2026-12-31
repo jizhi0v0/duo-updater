@@ -195,6 +195,31 @@ final class NpmRecorder: @unchecked Sendable {
         #expect(names == ["@tencent-qqmail/agently-cli", "dirbin", "mcp-remote"])
     }
 
+    @Test func onlyPrefixesWithCommandsVerifyNodeOncePerScan() throws {
+        let box = try NpmSandbox()
+        try box.runtime("p")
+        try box.package("p", "corepack", version: "0.34.0")
+        try box.package("p", "@anthropic-ai/claude-code", version: "2.1.280")
+        try box.package("p", "library", version: "1", bin: false)
+        try box.package("p", "alias", version: "1", extra: ["name": "npm"])
+        let signatures = NpmRecorder()
+        let scanner = NpmScanner(home: box.home, prefixes: [box.prefix("p")]) { url in
+            signatures.add(url.path)
+            return signatures.all.count == 1 ? .vendor : .invalid
+        }
+        #expect(scanner.scan().isEmpty)
+        #expect(signatures.all.isEmpty)
+
+        try box.package("p", "one", version: "1")
+        try box.package("p", "@scope/two", version: "1")
+        let first = scanner.scan()
+        #expect(first.map(\.name) == ["@scope/two", "one"])
+        #expect(first.map(\.runtime.nodeSignature) == [.vendor, .vendor])
+        #expect(signatures.all.count == 1)
+        #expect(scanner.scan().map(\.runtime.nodeSignature) == [.invalid, .invalid])
+        #expect(signatures.all.count == 2)
+    }
+
     @Test func runtimeOfThePrefixIsRead() throws {
         let box = try NpmSandbox()
         try box.runtime("p")

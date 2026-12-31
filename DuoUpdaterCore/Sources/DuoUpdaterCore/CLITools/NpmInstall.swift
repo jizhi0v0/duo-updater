@@ -301,7 +301,9 @@ public struct NpmScanner: Sendable {
             let modules = prefix.url.appendingPathComponent("lib/node_modules")
             let names = Self.packageNames(in: modules)
             guard !names.isEmpty else { continue }
-            let runtime = self.runtime(of: prefix)
+            // A prefix with only npm and corepack yields no rows. Verify node
+            // once per prefix and scan, when the first command needs it.
+            lazy var runtime = self.runtime(of: prefix)
             let registries = Self.registryConfig(home: home, prefix: prefix.url)
             let elsewhere = Self.npmrcPrefixElsewhere(home: home, prefix: prefix)
             for name in names {
@@ -328,7 +330,7 @@ public struct NpmScanner: Sendable {
     }
 
     func package(
-        _ name: String, in modules: URL, prefix: NodePrefix, runtime: NpmRuntime,
+        _ name: String, in modules: URL, prefix: NodePrefix, runtime: @autoclosure () -> NpmRuntime,
         registries: [(key: String, value: String, file: String)], npmrcPrefixElsewhere: String?,
         bun: BunManager? = nil, global: GlobalInstall? = nil, specifier: String? = nil, ownLinks: [URL] = []
     ) -> NpmInstall? {
@@ -355,7 +357,7 @@ public struct NpmScanner: Sendable {
         }
         return NpmInstall(
             path: directory.path, name: name, version: json["version"] as? String, manifestName: manifestName,
-            prefix: prefix, runtime: runtime,
+            prefix: prefix, runtime: runtime(),
             linkTarget: link.map { URL(fileURLWithPath: $0, relativeTo: directory.deletingLastPathComponent()).standardizedFileURL.path },
             repository: repository,
             customRegistry: Self.customRegistry(for: manifestName ?? name, in: registries),

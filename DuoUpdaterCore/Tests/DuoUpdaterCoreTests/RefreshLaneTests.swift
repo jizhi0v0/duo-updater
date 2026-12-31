@@ -108,6 +108,47 @@ struct RefreshLaneTests {
         #expect(!lane.isRunning)
     }
 
+    /// The handler is scoped to the pending requests at the start of a pass.
+    /// A request arriving during the first decision needs fresh inputs, and
+    /// every caller still contributes its own plan and completion.
+    @Test func aDecisionHandlerBelongsToOneBatch() async {
+        let gate = Gate()
+        var batches = 0
+        var decisions: [Int] = []
+        var completions: [Int] = []
+        var plans: [Set<Int>] = []
+        var joins = 0
+        let lane = RefreshLane<Set<Int>>(
+            "tools",
+            decisionsForPass: {
+                batches += 1
+                let batch = batches
+                return { _ in
+                    decisions.append(batch)
+                    if decisions.count == 1 { await gate.wait() }
+                    return .run([decisions.count], because: "read")
+                }
+            },
+            merge: { $0.union($1) },
+            work: { plans.append($0) })
+        lane.onEvent = { if case .joined = $0 { joins += 1 } }
+        let first = Task { await lane.handle(.popoverOpen) }
+        await until { await gate.arrived == 1 }
+        let pending: [RefreshTrigger] = [.popoverOpen, .workbenchFocus, .popoverOpen]
+        var callers: [Task<Void, Never>] = []
+        for (index, trigger) in pending.enumerated() {
+            callers.append(Task { await lane.handle(trigger) { completions.append(index) } })
+            await until { joins == index + 1 }
+        }
+        #expect(decisions == [1])
+        await gate.open()
+        await first.value
+        for caller in callers { await caller.value }
+        #expect(decisions == [1, 2, 2, 2])
+        #expect(plans == [[1], [2, 3, 4]])
+        #expect(completions == Array(pending.indices))
+    }
+
     /// A trigger that joins a running pass returns only after it was decided
     /// and its own pass finished — never on the earlier pass, which began before
     /// it (and before whatever change its caller made).

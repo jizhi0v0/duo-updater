@@ -120,6 +120,7 @@ cat >> "$work/project.yml" <<'YAML'
       - Shared
       - ../scripts/acceptance/manual-guidance/Acceptance.swift
       - ../scripts/acceptance/manual-guidance/Rambox.swift
+      - ../scripts/acceptance/manual-guidance/WindowRefresh.swift
       - ../scripts/acceptance/manual-guidance/Rows.swift
       - ../scripts/acceptance/manual-guidance/NestedRetry.swift
       - ../scripts/acceptance/manual-guidance/InputMethod.swift

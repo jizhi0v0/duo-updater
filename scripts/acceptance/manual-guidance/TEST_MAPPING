@@ -9,6 +9,9 @@
     "App/Resources/Assets.xcassets/source-xcodereleases.imageset/xcodereleases.png",
     "App/Resources/Localizable.xcstrings",
     "App/Sources/AppListModel.swift",
+    "App/Sources/CLIToolsModel.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/RefreshLane.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/NpmInstall.swift",
     "App/Sources/AppFilters.swift",
     "App/Sources/AppFilterTags.swift",
     "App/Sources/AppSourceGroupHeader.swift",
@@ -68,6 +71,9 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/VendorProbeSource.swift"
   ],
   "presubmit": [
+    "cli-window-burst",
+    "cli-window-refresh-policy",
+    "npm-window-scan",
     "dbx-rollback-protection",
     "dbx-same-plist-relaunch",
     "ime-restore-interrupted",
@@ -152,6 +158,8 @@
     "app-filters-zh",
     "filter-layout-en",
     "filter-layout-zh",
+    "filter-reuse-en",
+    "filter-reuse-zh",
     "filter-source-en",
     "filter-source-zh",
     "filter-failure-header-en",

@@ -892,6 +892,9 @@ func checkRows(_ language: Language, store: Bool) {
             }
         } else {
             if language == .en {
+                await check("cli-window-burst") { try await checkWindowRefresh(aged: false) }
+                await check("cli-window-refresh-policy") { try await checkWindowRefresh(aged: true) }
+                await check("npm-window-scan") { try checkNpmWindowScan() }
                 await check("dbx-rollback-protection") {
                     try require(try await BackupStore.checkDBXRollback(), "DBX rollback protection")
                 }
@@ -1208,6 +1211,7 @@ func checkRows(_ language: Language, store: Bool) {
             await check("filter-setting-\(language.rawValue)") { try await checkFilterSetting(language) }
             await check("app-filters-\(language.rawValue)") { try await checkAppFilters(language) }
             await check("filter-layout-\(language.rawValue)") { try await checkFilterLayout() }
+            await check("filter-reuse-\(language.rawValue)") { try await checkFilterReuse(language) }
             await check("filter-source-\(language.rawValue)") { try await checkSourceFilterLayout() }
             await check("filter-failure-header-\(language.rawValue)") { try await checkPersistentFailure() }
             await check("filter-tags-\(language.rawValue)") { try await checkFilterTags() }
@@ -2225,6 +2229,135 @@ private func checkFilterLayout() async throws {
 private func scrolls(_ view: NSView) -> [NSScrollView] {
     if let scroll = view as? NSScrollView { return [scroll] }
     return view.subviews.flatMap { scrolls($0) }
+}
+
+/// Exercise the same eight selections first with zero-count choices and
+/// then with distinct results. The menu and sidebar must keep their live
+/// viewport during the sweep, and reveal the top match after a scrolled refresh.
+@MainActor
+private func checkFilterReuse(_ language: Language) async throws {
+    let domain = "com.duoupdater.acceptance.filter-reuse." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No filter defaults") }
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let model = AppListModel(prefs: Preferences(defaults: defaults))
+    func row(_ index: Int, _ status: UpdateStatus = .upToDate, github: Bool = false, tauri: Bool = false) -> UpdateResult {
+        let name = "Reuse\(index)"
+        let app = InstalledApp(name: name, bundleID: "example." + name, shortVersion: "1", buildVersion: "1",
+                               path: DuoStateDirectory.base.appendingPathComponent(name + ".app"),
+                               isMASApp: false, sparkleFeedURL: nil, runtime: tauri ? .tauri : .electron)
+        let remote = RemoteVersion(shortVersion: "1", version: nil, downloadURL: nil,
+                                   sourceName: github ? "GitHub" : "Sparkle")
+        return UpdateResult(app: app, remote: remote, status: status)
+    }
+    var rows = (0..<24).map { row($0) } + [row(24, .unknown, github: true, tauri: true)]
+    model.supplyFilterRows(rows, refreshing: true, answered: true)
+    var expected: Set<AppFacet> = [.status(.current), .source(.sparkle), .runtime(.electron)]
+    model.appFilters = expected
+    let (menu, panel) = filterMenu(model)
+    defer { menu.close() }
+    let picker = try await filterButton(String(localized: "Filter apps"))
+    let (bench, sidebar) = filterSidebar(model, menu: menu)
+    defer { bench.close() }
+    menu.makeKeyAndOrderFront(nil)
+    try picker.press()
+    let done = try await filterButton(String(localized: "Done"))
+    func results(_ root: NSView) -> [NSScrollView] {
+        scrolls(root).filter { $0.frame.height > 100 && ($0.documentView?.frame.height ?? 0) > 500 }
+    }
+    func shows(_ first: String, count: Int, extras: Set<String>? = nil) -> Bool {
+        let footer = language == .en ? "\(count) of 25 apps" : "\(count) / 25 个 App"
+        let menuNames = Set(ButtonInfo.current(in: menu).buttons.map(\.label))
+        let sidebarNames = ButtonInfo.current(in: bench).labels
+        let variable = ["Reuse1", "Reuse2", "Reuse3"]
+        if let extras, menuNames.intersection(variable) != extras || sidebarNames.intersection(variable) != extras {
+            return false
+        }
+        return menuNames.contains(first) && sidebarNames.contains(first)
+            && ButtonInfo.current().labels.contains(footer)
+    }
+    try await waitFor("Missing live results in both windows") {
+        results(panel).count == 1 && results(sidebar).count == 1 && shows("Reuse0", count: 24)
+    }
+    var list = results(panel)[0], sidebarList = results(sidebar)[0]
+    let original = menu.frame
+    let buttons = ButtonInfo.current().buttons.filter { CFEqual($0.container, done.container) }
+    let available = AppFacet.status(.available), github = AppFacet.source(.gitHub), tauri = AppFacet.runtime(.tauri)
+    let choices = [available, github, available, tauri, available, github, available, tauri]
+    func toggle(_ item: AppFacet, distinct: Bool, viewportReady: () -> Bool = { true }) async throws {
+        guard let target = buttons.first(where: { $0.help == item.title }) else { throw Failure("Missing filter choice") }
+        expected.formSymmetricDifference([item])
+        let extras = Set([available, github, tauri].enumerated().compactMap { offset, choice in
+            expected.contains(choice) ? "Reuse\(offset + 1)" : nil
+        })
+        try target.press()
+        try require(model.appFilters == expected && menu.frame == original, "Missed selection or changed a full viewport")
+        // The accessibility labels can update before AppKit attaches the
+        // returning scroll view. Observe both for the same selection.
+        try await waitFor("Missing the current filter results or their viewport") {
+            shows("Reuse0", count: distinct ? 21 + extras.count : 24, extras: distinct ? extras : nil)
+                && viewportReady()
+        }
+    }
+    for item in choices {
+        try await toggle(item, distinct: false)
+        try require(results(panel) == [list] && results(sidebar) == [sidebarList],
+                    "An unchanged result replaced or multiplied its scroll views")
+    }
+
+    // Each extra choice now contributes one different row. A rotating
+    // cache of full pages would still replace the viewport on every click.
+    rows[1] = row(1, .updateAvailable(latest: "2"))
+    rows[2] = row(2, github: true)
+    rows[3] = row(3, tauri: true)
+    model.supplyFilterRows(rows, refreshing: true, answered: true)
+    try await waitFor("Missing distinct filter choices") { shows("Reuse0", count: 21) }
+    for item in choices {
+        try await toggle(item, distinct: true)
+    }
+    try await waitFor("Old results remained mounted during a sweep") {
+        results(panel).count == 1 && results(sidebar).count == 1
+    }
+    list = results(panel)[0]
+    sidebarList = results(sidebar)[0]
+    for item in choices {
+        try await toggle(item, distinct: true)
+        try require(results(panel) == [list] && results(sidebar) == [sidebarList],
+                    "New combinations continually replaced a live viewport")
+    }
+    // Going back one choice, then forward, should leave both layouts
+    // available. The next sweep should retire the saved one again.
+    try await toggle(tauri, distinct: true) {
+        results(panel).contains { $0 !== list } && results(sidebar).contains { $0 !== sidebarList }
+    }
+    guard let previous = results(panel).first(where: { $0 !== list }),
+          let previousSidebar = results(sidebar).first(where: { $0 !== sidebarList }) else {
+        throw Failure("Revisiting a recent combination did not keep a separate viewport")
+    }
+    for (menuList, benchList) in [(list, sidebarList), (previous, previousSidebar), (list, sidebarList)] {
+        try await toggle(tauri, distinct: true) {
+            results(panel).contains(menuList) && results(sidebar).contains(benchList)
+        }
+    }
+    for item in choices {
+        try await toggle(item, distinct: true)
+    }
+    try await waitFor("Repeated combinations kept an obsolete layout") {
+        results(panel) == [list] && results(sidebar) == [sidebarList]
+    }
+    for view in [list, sidebarList] {
+        view.contentView.scroll(to: NSPoint(x: 0, y: 260))
+        view.reflectScrolledClipView(view.contentView)
+    }
+    try await waitFor("Filter results did not move") { [list, sidebarList].allSatisfy { $0.documentVisibleRect.minY > 150 } }
+    rows[0] = UpdateResult(app: rows[0].app, remote: nil, status: .error("Offline"))
+    model.supplyFilterRows(rows, refreshing: false, answered: true)
+    try await waitFor("Scrolled lists did not reveal the first refreshed match") {
+        shows("Reuse4", count: 20, extras: []) && [panel, sidebar].allSatisfy { root in
+            results(root).count == 1 && results(root).first?.documentVisibleRect.minY == 0
+        }
+    }
+    try done.press()
+    try await waitFor("Dismissal changed the selection") { model.openAppFilterPickers.isEmpty && model.appFilters == expected }
 }
 
 @MainActor

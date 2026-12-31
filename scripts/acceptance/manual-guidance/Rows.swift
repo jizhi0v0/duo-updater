@@ -2275,11 +2275,17 @@ private func checkFilterViewport() async throws {
         longList() != nil && names().isSuperset(of: (1...8).map { "Viewport\($0)" })
     }
     guard let list = longList(), let document = list.documentView else { throw Failure("Missing long list") }
-    // Use the actual viewport and a row of overscan, independent of frame rate.
-    let limit = Int(ceil(list.contentView.bounds.height / AppRow.plainRowHeight)) + 1
-    let allowed = Set(rows.dropFirst().prefix(limit).map(\.id))
-    try require(firstPass.contains(rows[1].id) && firstPass.isSubset(of: allowed),
-                "The click built rows outside the first screen (\(firstPass.count) for \(limit))")
+    // Check the snapshot from the click itself. Waiting for the AX buttons
+    // alone would also pass if the first frame contained only the first row.
+    let visibleCount = Int(ceil(list.contentView.bounds.height / AppRow.plainRowHeight))
+    let matches = rows.dropFirst()
+    try require(firstPass.isSuperset(of: matches.prefix(visibleCount).map(\.id)),
+                "The click did not build the entire first screen")
+    let allowed = Set(matches.prefix(visibleCount + 1).map(\.id))
+    try require(firstPass.isSubset(of: allowed),
+                "The click built rows outside the first screen (\(firstPass.count) for \(allowed.count))")
+    try require(FilterScrollProbe.builtRows?.isSubset(of: allowed) == true,
+                "The menu prefetched a second screen before scrolling")
     let y = document.frame.height - list.contentView.bounds.height
     list.contentView.scroll(to: NSPoint(x: 0, y: y))
     list.reflectScrolledClipView(list.contentView)
@@ -2296,6 +2302,24 @@ private func checkFilterViewport() async throws {
     }
     try await filterButton("Viewport22").press()
     try require(model.requestedWorkbenchAppID == rows[22].id, "Refreshed name opened the wrong app")
+
+    // When a refresh empties the list, the last tag alone keeps search
+    // visible. Clearing it must fit both the strip and search in one click.
+    model.supplyFilterRows([], refreshing: false, answered: true)
+    try await waitFor("Refresh retained obsolete results") { names().isEmpty }
+    let clear = try await filterButton(String(localized: "Clear"))
+    let withSearch = menu.frame
+    try clear.press()
+    let fitted = menu.frame
+    let emptyHeight = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
+    try require(model.appFilters.isEmpty && fitted.maxY == withSearch.maxY && fitted.height == emptyHeight,
+                "Clearing the last tag did not fit the empty menu in the click")
+    try await waitFor("Clearing the last tag kept empty search controls") {
+        !ButtonInfo.current(in: menu).buttons.contains {
+            $0.help == String(localized: "Filter apps") || $0.label == String(localized: "Filter apps")
+        }
+    }
+    try require(menu.frame == fitted, "Clearing the last tag resized the empty menu twice")
 }
 
 /// Exercise the same eight selections first with zero-count choices and

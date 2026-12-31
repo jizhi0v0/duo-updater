@@ -24,6 +24,7 @@ struct MenuContentView: View {
     private static let placeholderHeight: CGFloat = 150
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.appFilterMenu) private var filterMenu
     @ScaledMetric(relativeTo: .body) private var hintSize: CGFloat = 14
 
     @Bindable var model: AppListModel
@@ -89,7 +90,9 @@ struct MenuContentView: View {
     /// Whether the user is actively filtering — drives the search-across-all
     /// behavior and the "no matches" empty state.
     private var isSearching: Bool {
-        isSearching(with: model.appFilters)
+        // If a refresh empties the list, clearing the last tag also hides
+        // search. Fit that change in the same frame as the filter strip.
+        isSearching(with: filterMenu?.selection ?? model.appFilters)
     }
 
     private func isSearching(with filters: Set<AppFacet>) -> Bool {

@@ -272,7 +272,7 @@ import CryptoKit
             } else if let outcome, temporarilyKnownJanNightly403(
                 outcome, inActions: ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
             ) {
-                withKnownIssue("Jan Nightly feed HTTP 403 (#2632), expires 2026-12-31 06:20 UTC") {
+                withKnownIssue("Jan Nightly feed HTTP 403 (#2632), expires 2027-01-07 06:20 UTC") {
                     Issue.record(Comment(rawValue: message))
                 }
             } else if !LiveProbe.recordTracked(outcome, message) {
@@ -524,7 +524,7 @@ private func committedLastGoodDates() -> [String: Date] {
 private func temporarilyKnownJanNightly403(
     _ outcome: ProbeOutcome, inActions: Bool, now: Date = Date()
 ) -> Bool {
-    let start = Date(timeIntervalSince1970: 1_798_093_200) // 2026-12-24 06:20 UTC
+    let start = Date(timeIntervalSince1970: 1_798_698_000) // 2026-12-31 06:20 UTC
     guard inActions, (0..<(7 * 86400.0)).contains(now.timeIntervalSince(start)),
           outcome.failure == .httpStatus(403),
           let recipe = jan_ai_app.set.probes.first(where: { $0.recipeID == outcome.recipeID })
@@ -534,8 +534,8 @@ private func temporarilyKnownJanNightly403(
 }
 
 @Test func janNightly403WindowIsLimitedToTheFeedAndSevenDays() throws {
-    let start = try #require(ISO8601DateFormatter().date(from: "2026-12-24T06:20:00Z"))
-    let end = try #require(ISO8601DateFormatter().date(from: "2026-12-31T06:20:00Z"))
+    let start = try #require(ISO8601DateFormatter().date(from: "2026-12-31T06:20:00Z"))
+    let end = try #require(ISO8601DateFormatter().date(from: "2027-01-07T06:20:00Z"))
     func matches(_ id: String, _ failure: ProbeFailure, at time: Date, ci: Bool = true) -> Bool {
         let outcome = ProbeOutcome(recipeID: id, bundleID: "jan-nightly.ai.app", channel: .nightly,
                                    remote: nil, failure: failure)

@@ -1,112 +1,290 @@
 import Foundation
+import Synchronization
 
-// Exercise the system path as a policy input only. The signed payload and all
-// filesystem operations belong to the supervisor's private home.
-public enum BaiduAcceptance {
-    private enum Failure: Error { case eligibility, payload, writer, signature, redirection }
-    private static let id = "com.baidu.inputmethod.BaiduIM"
-    private static let location = "/Library/Input Methods/BaiduIM.app"
+// Only the network, process list, test signer and authorization boundary are
+// supplied by this probe. Use the real ZIP reader, coordinator and swap.
+public enum BaiduLab {
+    private enum Failure: Error { case setup, wrongOffer, unexpectedWrite, wrongOutcome, missingCheck }
+    static let id = com_baidu_inputmethod_BaiduIM.bundleID
+    static let root = DuoStateDirectory.base.appending(path: "BaiduLab")
+    static let target = root.appending(path: "Library/Input Methods/BaiduIM.app")
+    static var files: FileManager { .default }
+    private static let concurrent = root.appending(path: "Other.app")
+    private enum Scenario: String, Sendable {
+        case success, otherCopy, unlinked, service, replaced, changed, wrongOuter, foreignOuter, wrongInner, otherSigner
+        case wrongShort, wrongBuild, badStage, writable, badService
+    }
+    private struct State: Sendable {
+        var scenario: Scenario?
+        var downloads = 0
+        var late = false
+    }
+    private static let state = Mutex(State())
+    static var active: Bool { state.withLock { $0.scenario != nil } }
 
-    private static func offer(path: String = location, build: String = "6.2.1.8") -> UpdateResult {
-        let app = InstalledApp(name: "BaiduIM", bundleID: id, shortVersion: "6.2", buildVersion: build,
-                               path: URL(fileURLWithPath: path), isMASApp: false, sparkleFeedURL: nil)
-        let remote = RemoteVersion(shortVersion: "6.2", version: "6.2.1.9",
-                                   downloadURL: com_baidu_inputmethod_BaiduIM.archiveURL, sourceName: "Vendor",
-                                   vendorInstallerKind: .zip, requiresExactPackageVersion: true,
-                                   nestedArchivePath: "Contents/Resources/BaiduIM.app")
+    private final class BaiduServer: URLProtocol, @unchecked Sendable {
+        static let archive = Mutex(Data())
+        static let endpoint = "https://srf.baidu.com/?c=j&e=pkg&path=/imeres/imeres/ime-res/guanwang/dl/online/BaiduIMInstaller.zip"
+        static let artifact = URL(string: "https://imeresvrf.baidu.com/imeres/imeres/ime-res/guanwang/dl/online/BaiduIMInstaller.zip")!
+
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+
+        override func startLoading() {
+            let data = Self.archive.withLock { $0 }
+            var headers = ["Content-Length": String(data.count)]
+            if request.httpMethod == "HEAD", request.url?.absoluteString == Self.endpoint {
+                reply(200, headers, Data())
+                return
+            }
+            guard request.url == Self.artifact, let range = request.value(forHTTPHeaderField: "Range"),
+                  range.hasPrefix("bytes=") else {
+                reply(400, [:], Data())
+                return
+            }
+            let parts = range.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
+            guard parts.count == 2, let end = Int(parts[1]) else { reply(416, [:], Data()); return }
+            let lower = parts[0].isEmpty ? max(0, data.count - end) : (Int(parts[0]) ?? -1)
+            let upper = parts[0].isEmpty ? data.count - 1 : min(end, data.count - 1)
+            guard lower >= 0, lower <= upper else { reply(416, [:], Data()); return }
+            let bytes = data.subdata(in: lower..<(upper + 1))
+            headers["Content-Length"] = String(bytes.count)
+            headers["Content-Range"] = "bytes \(lower)-\(upper)/\(data.count)"
+            reply(206, headers, bytes)
+        }
+
+        private func reply(_ status: Int, _ headers: [String: String], _ bytes: Data) {
+            let response = HTTPURLResponse(url: Self.artifact, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: bytes)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    static func installFixture(_ name: String) async throws {
+        guard let archive = Bundle.main.url(forResource: name, withExtension: "zip") else { throw Failure.setup }
+        let work = root.appending(path: UUID().uuidString)
+        try files.createDirectory(at: work, withIntermediateDirectories: false)
+        let app = try await ArchiveExtractor.extractApp(from: archive, workDir: work)
+        try files.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try files.moveItem(at: app, to: target)
+        try files.removeItem(at: work)
+        for url in [root.appending(path: "Library"), target.deletingLastPathComponent(), target, target.appending(path: "Contents")] {
+            try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+    }
+
+    static func snapshot() -> [NestedAppGuard.RunningProcess] {
+        var rows: [NestedAppGuard.RunningProcess] = [
+            .init(pid: 1, parentPID: 0, executablePath: "/sbin/launchd", isRegularApp: false, startedAt: Date(), userID: 0)
+        ]
+        guard BaiduWriter.staging else { return rows }
+        let scenario = state.withLock { value in
+            if !value.late && value.scenario == .replaced {
+                // A vendor install completes while the administrator dialog is up.
+                guard renamex_np(concurrent.path, target.path, UInt32(RENAME_SWAP)) == 0 else { return Optional<Scenario>.none }
+            }
+            value.late = true
+            return value.scenario
+        }
+        let other = root.appending(path: "User/Library/Input Methods/Renamed.app/Contents/MacOS/BaiduIM").path
+        switch scenario {
+        case .otherCopy, .unlinked:
+            rows.append(.init(pid: 71, parentPID: 1, executablePath: scenario == .unlinked ? nil : other,
+                              launchedPath: other, isRegularApp: false, startedAt: Date(), userID: geteuid()))
+        case .service:
+            rows.append(.init(pid: 72, parentPID: 1, executablePath: target.path + "/Contents/baiduService",
+                              isRegularApp: false, startedAt: Date(), userID: 0))
+        default: break
+        }
+        return rows
+    }
+
+    static func download(_ url: URL) throws -> DownloadedUpdate {
+        guard url.absoluteString == BaiduServer.endpoint else { throw Failure.wrongOffer }
+        let scenario = state.withLock { $0.downloads += 1; return $0.scenario }
+        let name: String = switch scenario {
+        case .wrongOuter: "WrongOuter"
+        case .foreignOuter: "ForeignOuter"
+        case .wrongInner: "RollWrongInner"
+        case .otherSigner: "RollOtherSigner"
+        case .wrongShort: "RollWrongShort"
+        case .wrongBuild: "RollWrongBuild"
+        default: "Website"
+        }
+        guard let archive = Bundle.main.url(forResource: name, withExtension: "zip") else { throw Failure.setup }
+        let work = root.appending(path: "download")
+        try files.createDirectory(at: work, withIntermediateDirectories: false)
+        let copy = work.appending(path: "BaiduIMInstaller.zip")
+        try files.copyItem(at: archive, to: copy)
+        return DownloadedUpdate(archiveURL: copy, bytesDownloaded: 0, workDir: work)
+    }
+
+    private static func discover() async throws -> RemoteVersion {
+        guard let zip = Bundle.main.url(forResource: "Website", withExtension: "zip"),
+              let recipe = VendorProbeRegistry.recipes.first(where: { $0.bundleID == id && $0.channel == .stable })
+        else { throw Failure.setup }
+        let bytes = try Data(contentsOf: zip)
+        BaiduServer.archive.withLock { $0 = bytes }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [BaiduServer.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        guard let remote = await VendorProbeSource(session: session).probeOutcome(recipe).remote,
+              remote.shortVersion == "6.2", remote.version == "6.2.1.9", remote.requiresExactPackageVersion,
+              remote.downloadURL?.absoluteString == BaiduServer.endpoint, remote.nestedArchivePath == "Contents/Resources/BaiduIM.app"
+        else { throw Failure.wrongOffer }
+        return remote
+    }
+
+    private static func result(_ remote: RemoteVersion, path: URL = target, build: String = "6.0.3.66") -> UpdateResult {
+        let app = InstalledApp(name: "BaiduIM", bundleID: id,
+            shortVersion: build.split(separator: ".").prefix(2).joined(separator: "."), buildVersion: build,
+            path: path, isMASApp: false, sparkleFeedURL: nil)
         return UpdateResult(app: app, remote: remote, status: UpdateChecker.evaluate(installed: app, remote: remote))
     }
 
-    public static func run() async throws {
-        let result = offer()
+    private static func checkRoutes(_ remote: RemoteVersion) async throws {
         let settings = UpdateSettings(appStoreUpdateStrategy: .full, vendorInstallPolicy: .deferWhenRunning)
         let env = InstallEnvironment(isHelperEnabled: false, runningAppPaths: [], stagedSelfUpdates: [:],
-                                     elevationRequiredPaths: [location])
-        func allowed(_ offer: UpdateResult) -> Bool {
-            UpdatePolicy.canAutoInstall(offer, settings: settings, environment: env)
+                                     elevationRequiredPaths: [target.path])
+        func allowed(_ row: UpdateResult) -> Bool {
+            UpdatePolicy.canAutoInstall(row, settings: settings, environment: env)
         }
-        guard allowed(result), UpdatePolicy.requiresElevatedInstall(result, environment: env),
-              !allowed(offer(build: "6.2.1.23")), !allowed(offer(build: "6.2..8")),
-              !allowed(offer(path: "/Library/Input Methods/Renamed.app")),
-              !allowed(offer(path: NSHomeDirectory() + location)),
-              InputMethodHandoff.requiresCompleteBackup(for: result.app)
-        else { throw Failure.eligibility }
+        guard allowed(result(remote)), UpdatePolicy.requiresElevatedInstall(result(remote), environment: env),
+              !allowed(result(remote, build: "6.2.1.23")), !allowed(result(remote, build: "6.2..8")),
+              !allowed(result(remote, path: root.appending(path: "User/Library/Input Methods/BaiduIM.app"))),
+              !allowed(result(remote, path: root.appending(path: "Library/Input Methods/Renamed.app")))
+        else { throw Failure.wrongOffer }
         print("CASE baidu-offer")
-
-        let stopped = NestedAppGuard.RunningProcess(pid: 1, parentPID: 0, executablePath: "/sbin/launchd",
-                                                   isRegularApp: false, startedAt: Date(), userID: 0)
-        guard InputMethodHandoff.processRefusal(for: result.app, processes: [stopped], beforeExchange: true) == nil
-        else { throw Failure.writer }
-        for suffix in ["MacOS/BaiduIM", "Resources/enableInput", "baiduService"] {
-            let process = NestedAppGuard.RunningProcess(pid: 73, parentPID: 1,
-                executablePath: location + "/Contents/" + suffix, isRegularApp: false, startedAt: Date(),
-                userID: suffix == "baiduService" ? 0 : geteuid())
-            guard InputMethodHandoff.processRefusal(for: result.app, processes: [stopped, process],
-                                                    beforeExchange: true) is AppMustQuitBeforeUpdate
-            else { throw Failure.writer }
+        let live = target.appending(path: "Contents")
+        let before = try BaiduBundleExchange.Identity.read(live)
+        let data = try download(com_baidu_inputmethod_BaiduIM.archiveURL)
+        let stash = LocalStagedInstaller(archiveURL: data.archiveURL, kind: .zip, version: remote.versionSide, bundleID: id, bytes: 0)
+        for variant in 0...2 {
+            let altered = RemoteVersion(shortVersion: remote.shortVersion, version: remote.version,
+                downloadURL: variant == 0 ? URL(string: "https://example.invalid/preview.zip") : remote.downloadURL,
+                sourceName: "Vendor", vendorInstallerKind: .zip, requiresExactPackageVersion: true,
+                nestedArchivePath: variant == 1 ? "Contents/Resources/Other.app" : remote.nestedArchivePath)
+            let file = DownloadedUpdate(archiveURL: data.archiveURL, bytesDownloaded: 0,
+                workDir: data.workDir, localStash: variant == 2 ? stash : nil)
+            do {
+                _ = try await VendorInstaller.unpackVerified(altered, download: file, bundleName: "BaiduIM",
+                    recipeBundleID: id, onStage: { _ in }, vetStub: VendorInstaller.stubSignedByTeam(of: target))
+                throw Failure.unexpectedWrite
+            } catch VendorInstaller.InstallError.packageEditionMismatch {}
+            guard try BaiduBundleExchange.Identity.read(live) == before,
+                  try files.contentsOfDirectory(atPath: data.workDir.path) == ["BaiduIMInstaller.zip"]
+            else { throw Failure.unexpectedWrite }
         }
-        print("CASE baidu-running-writers")
-
-        let root = DuoStateDirectory.base.appending(path: "BaiduFixture")
-        let files = FileManager.default
-        guard let zip = Bundle.main.url(forResource: "BaiduIMInstaller", withExtension: "zip") else { throw Failure.payload }
-        try files.createDirectory(at: root, withIntermediateDirectories: false)
-        let stub = try await ArchiveExtractor.extractApp(from: zip, workDir: root)
-        let relative = com_baidu_inputmethod_BaiduIM.payloadPath
-        let payload = try await VendorInstaller.unwrapNestedPayload(at: relative, inside: stub, workDir: root)
-        guard try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: stub) != nil,
-              try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: payload) != nil,
-              payload.lastPathComponent == "BaiduIM.app" else { throw Failure.signature }
-        var info = SignatureVerifier.infoPlist(of: payload)
-        guard info["CFBundleIdentifier"] as? String == "com.duoupdater.acceptance.ime-fixture"
-        else { throw Failure.payload }
-        info["CFBundleIdentifier"] = id
-        try InputMethodHandoff.checkPayload(info, for: result)
-        info["CFBundleVersion"] = "6.2.1.23"
-        do {
-            try InputMethodHandoff.checkPayload(info, for: result)
-            throw Failure.payload
-        } catch VendorInstaller.InstallError.packageVersionMismatch { }
-        let external = root.appending(path: "Moved.app")
-        try files.moveItem(at: payload, to: external)
-        try files.createSymbolicLink(at: payload, withDestinationURL: external)
-        do {
-            _ = try await VendorInstaller.unwrapNestedPayload(at: relative, inside: stub, workDir: root)
-            throw Failure.redirection
-        } catch VendorInstaller.InstallError.nestedPayloadMissing { }
-        try files.removeItem(at: root)
-        print("CASE baidu-signed-payload")
-        try await exchange(in: root, refuse: true)
-        print("CASE baidu-exchange-refusal")
-        try await exchange(in: root, refuse: false)
-        print("CASE baidu-exchange")
+        try files.removeItem(at: data.workDir)
+        print("CASE baidu-acquisition")
     }
 
-    // Exercise the production writer and its final approval handshake in a
-    // user-owned sandbox. Administrator authorization and root staging are
-    // checked separately in the VM with the actual vendor application.
-    private static func exchange(in root: URL, refuse: Bool) async throws {
-        typealias Identity = BaiduContentsRotation.Identity
-        let files = FileManager.default
-        let app = root.appending(path: "BaiduIM.app")
-        let live = app.appending(path: "Contents")
-        try files.createDirectory(at: live, withIntermediateDirectories: true)
-        guard let outer = try Identity.read(app), let original = try Identity.read(live) else { throw Failure.payload }
-        let rotation = BaiduContentsRotation(source: root, target: app, currentHash: "", newHash: "",
-                                               outer: outer, contents: original)
-        let replacement = rotation.staged.appending(path: "Contents")
-        try files.createDirectory(at: replacement, withIntermediateDirectories: true)
-        guard let incoming = try Identity.read(replacement), incoming != original else { throw Failure.payload }
+    private static func prepare() throws {
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        try files.setAttributes([.groupOwnerAccountID: getegid()], ofItemAtPath: root.path)
+    }
+
+    @MainActor private static func exercise(_ scenario: Scenario, remote: RemoteVersion) async throws {
+        state.withLock { $0 = State(scenario: scenario) }
+        try prepare()
+        defer { try? files.removeItem(at: root) }
+        let fault: BaiduWriter.Fault = switch scenario {
+        case .badStage: .badStage
+        case .badService: .badService
+        case .writable: .writable
+        default: .none
+        }
+        BaiduWriter.reset(fault)
+        if scenario == .replaced {
+            try await installFixture("BaiduPrior")
+            try files.moveItem(at: target, to: concurrent)
+        }
+        let expected = scenario == .replaced ? concurrent : target
+        try await installFixture(scenario == .changed ? "BaiduPrior" : "BaiduOld")
+        if scenario == .success {
+            try await checkRoutes(remote)
+            state.withLock { $0.downloads = 0 }
+        }
+        if scenario == .otherCopy {
+            let other = root.appending(path: "User/Library/Input Methods/Renamed.app")
+            try files.createDirectory(at: other.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try files.copyItem(at: target, to: other)
+        }
+        let profile = [root.appending(path: "Library/Application Support/BaiduInput/words"),
+                       root.appending(path: "Library/Preferences/\(id).plist")]
+        for file in profile {
+            try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(file.lastPathComponent.utf8).write(to: file)
+        }
+        let live = target.appending(path: "Contents")
+        let row = result(remote)
+        guard let old = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: expected),
+              let before = try BaiduBundleExchange.Identity.read(expected.appending(path: "Contents")),
+              let request = InputMethodHandoff.Request(for: row, observed: [], permits: { true }),
+              !request.mayQuit else { throw Failure.setup }
+        let coordinator = InstallCoordinator(runningProcesses: snapshot, agentProcesses: { [] },
+                                             signalAgent: { _, _ in BaiduWriter.processAction() })
+        let applied = scenario == .success
+        let race = [.otherCopy, .unlinked, .service].contains(scenario)
         do {
-            _ = try await rotation.apply(restore: nil, check: {
-                if refuse { throw Failure.writer }
-            }, run: { _ in
-                try await ChildProcess.run("/bin/sh", ["-c", rotation.exchangeShell], onCancel: .runToCompletion)
-            })
-            guard !refuse else { throw Failure.payload }
-        } catch Failure.writer where refuse {}
-        guard try Identity.read(app) == outer, try Identity.read(live) == (refuse ? original : incoming),
-              try Identity.read(replacement) == (refuse ? incoming : original) else { throw Failure.payload }
-        try files.removeItem(at: root)
+            let outcome = try await coordinator.perform(row, route: .vendor, installedPopulation: [row.app],
+                digestOnlyAllowed: false, inputMethodRequest: request, progress: { _ in })
+            guard applied, outcome.applied, outcome.appNotRestored == nil else { throw Failure.wrongOutcome }
+        } catch is AppMustQuitBeforeUpdate where race {
+        } catch InPlaceSwap.SwapError.invalidTarget where scenario == .changed || scenario == .replaced {
+        } catch VendorInstaller.InstallError.packageVersionMismatch(let expected, let actual) {
+            guard expected == remote.versionSide, [.wrongShort, .wrongBuild].contains(scenario),
+                  actual == VersionSide(marketing: scenario == .wrongShort ? "6.3" : "6.2",
+                                        build: scenario == .wrongShort ? "6.2.1.9" : "6.2.1.23")
+            else { throw Failure.wrongOutcome }
+        } catch VendorInstaller.InstallError.packageEditionMismatch where scenario == .wrongOuter {
+        } catch is SignatureVerifier.VerifyError where [.wrongInner, .otherSigner, .foreignOuter].contains(scenario) {
+        } catch is InPlaceSwap.SwapError where fault != .none {}
+        let observed = state.withLock { $0 }
+        if applied || race || fault != .none {
+            try BaiduWriter.verify(applied: applied)
+        } else if scenario == .replaced {
+            guard BaiduWriter.attempts == 1, !BaiduWriter.staging,
+                  SignatureVerifier.infoPlist(of: concurrent)["CFBundleVersion"] as? String == "6.0.3.66"
+            else { throw Failure.unexpectedWrite }
+        } else if BaiduWriter.attempts != 0 { throw Failure.unexpectedWrite }
+        let build = applied ? "6.2.1.9" : ([.changed, .replaced].contains(scenario) ? "5.7.0.16" : "6.0.3.66")
+        guard observed.downloads == (scenario == .changed ? 0 : 1), observed.late == (applied || race || scenario == .replaced),
+              !BaiduWriter.attemptedProcessAction, !request.needsManualRecovery,
+              let disk = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target),
+              (old != disk) == applied, (try BaiduBundleExchange.Identity.read(live) != before) == applied,
+              SignatureVerifier.infoPlist(of: target)["CFBundleVersion"] as? String == build,
+              try profile.allSatisfy({ try Data(contentsOf: $0) == Data($0.lastPathComponent.utf8) })
+        else { throw Failure.missingCheck }
+    }
+
+    @MainActor public static func run() async throws {
+        state.withLock { $0 = State(scenario: .success) }
+        defer { state.withLock { $0 = State() } }
+        let remote = try await discover()
+        try await InPlaceSwap.$elevatedShellOverride.withValue(BaiduWriter.run) {
+            try await InputMethodDataBackup.$homeOverride.withValue(root) {
+                for scenario: Scenario in [.success, .otherCopy, .unlinked, .service, .changed, .replaced, .wrongOuter,
+                                            .foreignOuter, .wrongInner, .otherSigner, .wrongShort, .wrongBuild,
+                                            .badStage, .writable, .badService] {
+                    do { try await exercise(scenario, remote: remote) }
+                    catch {
+                        FileHandle.standardError.write(Data("Baidu fixture failed at \(scenario.rawValue)\n".utf8))
+                        throw error
+                    }
+                }
+            }
+            print("CASE baidu-running-writers")
+            print("CASE baidu-signed-payload")
+            print("CASE baidu-exchange-refusal")
+            print("CASE baidu-exchange")
+            state.withLock { $0 = State(scenario: .success) }
+            try prepare()
+            defer { try? files.removeItem(at: root) }
+            try await BaiduRestore.run()
+        }
     }
 }

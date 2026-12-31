@@ -37,6 +37,7 @@ public enum QianwenAcceptance {
     }
 
     static func team(at url: URL) throws -> String? {
+        if BaiduLab.active { return try SignatureVerifier.teamIdentifier(at: url) }
         guard let signer = try SignatureVerifier.teamIdentifier(at: url),
               signer == (try SignatureVerifier.teamIdentifier(at: Bundle.main.bundleURL)) else { return nil }
         return "8T9NQJXDU3"
@@ -66,16 +67,19 @@ public enum QianwenAcceptance {
     }
 
     static func refuseProcessAction() -> Bool {
+        if BaiduLab.active { BaiduWriter.processAction() }
         state.withLock { $0.attemptedProcessAction = true }
         return false
     }
 
     static func instances() -> [pid_t] {
+        if BaiduLab.active { BaiduWriter.processAction() }
         state.withLock { $0.attemptedProcessAction = true }
         return []
     }
 
     static func snapshot() -> [NestedAppGuard.RunningProcess] {
+        if BaiduLab.active { return BaiduLab.snapshot() }
         func process(_ pid: pid_t, _ path: String, regular: Bool = false) -> NestedAppGuard.RunningProcess {
             .init(pid: pid, parentPID: 1, executablePath: path, isRegularApp: regular,
                   startedAt: Date(), userID: geteuid())
@@ -225,7 +229,7 @@ public enum BaiduProfileAcceptance {
 
     private static func exercise(in home: URL, commit: Bool) async throws {
         let files = FileManager.default
-        let id = "com.baidu.inputmethod.BaiduIM"
+        let id = BaiduLab.id
         let app = home.appending(path: "Library/Input Methods/BaiduIM.app")
         let live = app.appending(path: "Contents")
         let stage = home.appending(path: "Staged/BaiduIM.app/Contents")
@@ -268,7 +272,7 @@ public enum BaiduProfileAcceptance {
                 try verify(saved, build: current)
             }, finish: {
                 guard commit else { throw Failure.refused }
-                guard renamex_np(stage.path, live.path, UInt32(RENAME_SWAP)) == 0 else { throw Failure.exchange }
+                guard renamex_np(stage.deletingLastPathComponent().path, app.path, UInt32(RENAME_SWAP)) == 0 else { throw Failure.exchange }
             })
             guard commit else { throw Failure.exchange }
         } catch Failure.refused where !commit {}

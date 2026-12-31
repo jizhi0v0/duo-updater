@@ -13,7 +13,10 @@ mkdir -p "$app/Contents/MacOS" "$resources"
 ditto DuoUpdaterCore "$root/DuoUpdaterCore"
 ditto CLI "$root/CLI"
 core="$root/DuoUpdaterCore/Sources/DuoUpdaterCore/Install"
+export BAIDU_FIXTURE_TEAM="$DUO_TEAM_ID"
 python3 "$suite/isolate.py" "$core"
+python3 "$suite/baidu_writer.py" "$core"
+cp "$suite/BaiduWriter.swift" "$suite/BaiduRestore.swift" "$core/"
 cp "$suite/InputMethodCore.swift" "$core/QianwenAcceptance.swift"
 cp "$suite/BaiduCore.swift" "$core/BaiduAcceptance.swift"
 cp "$suite/Probe.swift" "$root/CLI/Sources/duo/main.swift"
@@ -26,12 +29,18 @@ test -n "$identity"
 printf 'int main(void) { return 1; }\n' | xcrun clang -arch arm64 -mmacosx-version-min=15.0 -x c - -o "$root/inert"
 fixture() {
     local folder="$root/$1.app" executable="$2" version="$3" build="$4"
+    local identifier="${5:-com.duoupdater.acceptance.ime-fixture}" signer="${6:-$identity}"
     mkdir -p "$folder/Contents/MacOS"
+    if [[ "$executable" == BaiduIM ]]; then
+        cp "$root/inert" "$folder/Contents/baiduService"
+        codesign --force --options runtime --timestamp=none --sign "$identity" \
+            --identifier com.duoupdater.acceptance.baidu-service "$folder/Contents/baiduService"
+    fi
     cp "$root/inert" "$folder/Contents/MacOS/$executable"
     cat > "$folder/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.duoupdater.acceptance.ime-fixture</string>
+<key>CFBundleIdentifier</key><string>$identifier</string>
 <key>CFBundleExecutable</key><string>$executable</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>$build</string>
@@ -40,14 +49,34 @@ fixture() {
 <key>QianwenSubVersion</key><string>release</string>
 </dict></plist>
 PLIST
-    codesign --force --options runtime --timestamp=none --sign "$identity" "$folder"
+    codesign --force --options runtime --timestamp=none --sign "$signer" "$folder"
     codesign --verify --strict "$folder"
     ditto -c -k --keepParent "$folder" "$resources/$1.zip"
 }
-fixture BaiduIM BaiduIM 6.2 6.2.1.9
-mkdir -p "$root/BaiduIMInstaller.app/Contents/Resources"
-mv "$root/BaiduIM.app" "$root/BaiduIMInstaller.app/Contents/Resources/"
-fixture BaiduIMInstaller BaiduIMInstaller 6.2 6.2.1.9
+baidu=com.duoupdater.acceptance.baidu-ime
+installer=com.duoupdater.acceptance.baidu-installer
+fixture BaiduPrior BaiduIM 5.7 5.7.0.16 "$baidu"
+fixture BaiduOld BaiduIM 6.0 6.0.3.66 "$baidu"
+fixture BaiduNew BaiduIM 6.2 6.2.1.9 "$baidu"
+fixture WrongShort BaiduIM 6.3 6.2.1.9 "$baidu"
+fixture WrongBuild BaiduIM 6.2 6.2.1.23 "$baidu"
+fixture WrongInner BaiduIM 6.2 6.2.1.9 com.duoupdater.acceptance.other
+fixture OtherSigner BaiduIM 6.2 6.2.1.9 "$baidu" -
+envelope() {
+    local name="$1" payload="$2" identifier="$3"
+    local stub="$root/BaiduIMInstaller.app"
+    mkdir -p "$stub/Contents/Resources"
+    ditto "$root/$payload.app" "$stub/Contents/Resources/BaiduIM.app"
+    fixture BaiduIMInstaller BaiduIMInstaller 6.2 6.2.1.9 "$identifier" "${4:-$identity}"
+    mv "$resources/BaiduIMInstaller.zip" "$resources/$name.zip"
+    mv "$stub" "$root/$name-stub.app"
+}
+envelope Website BaiduNew "$installer"
+envelope WrongOuter BaiduNew com.duoupdater.acceptance.other
+envelope ForeignOuter BaiduNew "$installer" -
+for payload in WrongInner OtherSigner WrongShort WrongBuild; do
+    envelope "Roll$payload" "$payload" "$installer"
+done
 fixture QianwenOld QianwenIME 1.2.26 1.2.26.41
 fixture QianwenIME QianwenIME 1.3.10 1.3.10.76
 mkdir -p "$root/QianwenInstaller.app/Contents/Resources" "$root/image"

@@ -14,7 +14,7 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-qianwen-inputmethod-desktopime.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift",
     "CLI/Sources/DuoKit/Install.swift",
-    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/BaiduContentsRotation.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/BaiduBundleExchange.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodRestore.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/BackupStore.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-baidu-inputmethod-BaiduIM.swift"
@@ -29,6 +29,11 @@
     "baidu-profile-restore",
     "baidu-profile-failure",
     "baidu-exchange-refusal",
-    "baidu-exchange"
+    "baidu-exchange",
+    "baidu-acquisition",
+    "baidu-backup-generations",
+    "baidu-restore-declined",
+    "baidu-restore-refusal",
+    "baidu-restore-pair"
   ]
 }

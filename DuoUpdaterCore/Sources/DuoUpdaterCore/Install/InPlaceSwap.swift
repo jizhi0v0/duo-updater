@@ -248,7 +248,7 @@ public enum InPlaceSwap {
                         "left \(name, privacy: .public) for the next privileged swap of that app to clear — \(error.localizedDescription, privacy: .public)")
                 }
             } else if name.hasSuffix(".app"), usesContentsRotation(target: entry),
-                      !BaiduContentsRotation.handles(entry) {
+                      !BaiduBundleExchange.handles(entry) {
                 recoverInterruptedRotation(in: entry)
             }
         }
@@ -258,7 +258,7 @@ public enum InPlaceSwap {
             // install lock. Never reverse its data while its commit is pending.
             var writer = Int32(-1)
             defer { if writer >= 0 { close(writer) } }
-            if BaiduContentsRotation.handles(target) {
+            if BaiduBundleExchange.handles(target) {
                 writer = open(target.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
                 guard writer >= 0 else { continue }
                 guard flock(writer, LOCK_EX | LOCK_NB) == 0 else { return false }
@@ -470,7 +470,7 @@ public enum InPlaceSwap {
         restoringData: InputMethodDataBackup.PreparedRestore? = nil
     ) async throws -> SwapOutcome {
         try validateTarget(target)
-        let baidu = BaiduContentsRotation.handles(target)
+        let baidu = BaiduBundleExchange.handles(target)
         // Baidu copies data and modes only, into a private root-owned tree.
         // Do not mutate the user-controlled source before the protected copy.
         if !baidu { await stripQuarantine(newApp) }
@@ -507,7 +507,7 @@ public enum InPlaceSwap {
         // item and then throws while removing what it displaced) would be reported
         // as "the app on disk is unchanged" with the new version live. Ask the
         // thing the exchange actually replaces.
-        let identityTarget = usesContentsRotation(target: target)
+        let identityTarget = !baidu && usesContentsRotation(target: target)
             ? target.appendingPathComponent("Contents", isDirectory: true)
             : target
         let identityBefore = inode(of: identityTarget)
@@ -585,11 +585,11 @@ public enum InPlaceSwap {
             let check = finalExchangeCheck()
             let outcome = try await elevationPanel.withApplyPermit {
                 try check()
-                let rotation = try await offCooperativePool {
-                    try BaiduContentsRotation.prepare(source: newApp, target: target,
+                let exchange = try await offCooperativePool {
+                    try BaiduBundleExchange.prepare(source: newApp, target: target,
                                                       pin: pin, restore: restoringData)
                 }
-                return try await rotation.apply(restore: restoringData, check: check, run: runElevated)
+                return try await exchange.apply(restore: restoringData, check: check, run: runElevated)
             }
             replaced = true
             if case .replacedButCleanupFailed(let reason) = outcome { cleanupFailure = reason }
@@ -674,7 +674,7 @@ public enum InPlaceSwap {
         refuseElevationWithoutCheck: Bool = false, restoringData: InputMethodDataBackup.PreparedRestore? = nil
     ) async throws {
         try validatePlacement(target)
-        guard !BaiduContentsRotation.handles(target) else {
+        guard !BaiduBundleExchange.handles(target) else {
             throw UnverifiableRestoreError(targetPath: target.path)
         }
         await stripQuarantine(newApp)
@@ -1139,7 +1139,7 @@ public enum InPlaceSwap {
     /// derived copy would drift, and the two disagreeing means either a prompt the
     /// row promised wouldn't appear, or one it never warned about.
     public static func needsElevatedReplace(target: URL) -> Bool {
-        if BaiduContentsRotation.handles(target) { return true }
+        if BaiduBundleExchange.handles(target) { return true }
         let fm = FileManager.default
         // An input method is updated by exchanging what is inside its bundle, so
         // the enclosing directory is never written and its permissions are not
@@ -1393,11 +1393,11 @@ public enum InPlaceSwap {
         "Contents_update", "Contents_backup",
     ]
 
-    /// Whether `target` is maintained by exchanging its `Contents` rather than by
-    /// replacing the whole bundle.
+    /// Classify input methods for profile backup, recovery and the default
+    /// Contents rotation. Baidu keeps the same registration path and profile
+    /// handling but exchanges the entire signed app under administrator authority.
     ///
-    /// Input methods are the one class where the outer `.app` directory is an
-    /// identity and not merely a container: it is the path
+    /// An input method's outer app path is the one
     /// `TISRegisterInputSource` was handed, and it is what the system's input
     /// source list points at. Both vendors' own updaters keep it and rotate what
     /// is inside — WeType's updater carries the strings

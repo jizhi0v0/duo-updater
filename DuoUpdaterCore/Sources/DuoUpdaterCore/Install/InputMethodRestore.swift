@@ -137,7 +137,7 @@ extension InputMethodHandoff {
                         } else if method == .baidu {
                             _ = try await InPlaceSwap.replace(
                                 newApp: staged, over: target,
-                                stagedCheck: .init(text: BaiduContentsRotation.requirement, pinnedCdhash: restoredHash),
+                                stagedCheck: .init(text: BaiduBundleExchange.requirement, pinnedCdhash: restoredHash),
                                 restoringData: data)
                         } else {
                             _ = try await InPlaceSwap.replace(newApp: staged, over: target,

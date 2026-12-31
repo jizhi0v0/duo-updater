@@ -3,8 +3,9 @@ import Foundation
 
 /// launchd runs Contents/baiduService as root. The live app must never
 /// contain a user-owned file, even briefly. Only a validated root-owned
-/// private copy can be exchanged, keeping the registered outer app intact.
-struct BaiduContentsRotation: Sendable {
+/// private copy can be exchanged. Swap the two bundles at the registered
+/// path, since App Management can deny a privileged write inside the app.
+struct BaiduBundleExchange: Sendable {
     typealias Identity = InputMethodDataBackup.PreparedRestore.Identity
 
     private static let developer = #"anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "738UU3Y57V""#
@@ -110,8 +111,9 @@ struct BaiduContentsRotation: Sendable {
     }
 
     // The system mv has no RENAME_SWAP. Bind the Darwin primitive directly
-    // from system JavaScript for Automation. The helper takes an exclusive
-    // lock *before* publishing readiness and holds it through the syscall.
+    // from system JavaScript for Automation. Hold both bundle locks through
+    // the exchange so launch recovery sees a busy writer at the registered
+    // path on either side of the syscall, even if the caller has exited.
     // A one-byte reply authorizes the exchange, any other nonempty reply
     // aborts. No path, command, or identity comes from the reply.
     var exchangeShell: String {
@@ -131,27 +133,29 @@ struct BaiduContentsRotation: Sendable {
             ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]])
             const fs = $.NSFileManager.defaultManager
             const dir = args[0], app = args[1], live = app + "/Contents"
-            const owner = $.open(app, \#(O_RDONLY | O_DIRECTORY | O_NOFOLLOW))
-            const fd = $.open(dir + "/reply", 0)
-            for (const lock of [owner, fd]) {
+            const staged = dir + "/BaiduIM.app"
+            const openDirectory = path => $.open(path, \#(O_RDONLY | O_DIRECTORY | O_NOFOLLOW))
+            for (const lock of [openDirectory(app), openDirectory(staged), $.open(dir + "/reply", 0)]) {
                 if (lock < 0 || $.flock(lock, \#(LOCK_EX | LOCK_NB)) !== 0) throw Error("Could not lock the exchange")
             }
+            const identity = path => {
+                const a = fs.attributesOfItemAtPathError(path, null)
+                return ["NSFileSystemNumber", "NSFileSystemFileNumber", "NSFileType"]
+                    .map(k => ObjC.unwrap(a.objectForKey(k).description)).join(":")
+            }
+            const incoming = identity(staged), incomingContents = identity(staged + "/Contents")
             if ($.mkdir(dir + "/ready", 448) !== 0) throw Error("Could not prepare the exchange")
             for (let i = 0; i < 600; ++i) {
                 const reply = fs.attributesOfItemAtPathError(dir + "/reply", null)
                 const count = ObjC.unwrap(reply.objectForKey("NSFileSize"))
                 if (count === 0) { $.NSThread.sleepForTimeInterval(0.1); continue }
                 if (count !== 1) throw Error("Exchange cancelled")
-                const identity = path => {
-                    const a = fs.attributesOfItemAtPathError(path, null)
-                    return ["NSFileSystemNumber", "NSFileSystemFileNumber", "NSFileType"]
-                        .map(k => ObjC.unwrap(a.objectForKey(k).description)).join(":")
-                }
                 if (identity(app) !== "\#(outer.device):\#(outer.inode):NSFileTypeDirectory" ||
                     identity(live) !== "\#(contents.device):\#(contents.inode):NSFileTypeDirectory" ||
+                    identity(staged) !== incoming || identity(staged + "/Contents") !== incomingContents ||
                     Number(fs.contentsOfDirectoryAtPathError(app, null).count) !== 1)
                     throw Error("The installed input method changed")
-                if ($.renamex_np(dir + "/BaiduIM.app/Contents", live, \#(RENAME_SWAP)) !== 0) {
+                if ($.renamex_np(staged, app, \#(RENAME_SWAP)) !== 0) {
                     if ($.__error()[0] === \#(EPERM)) throw Error("BaiduIM-RENAME_SWAP-EPERM")
                     throw Error("Could not exchange the input method")
                 }
@@ -204,18 +208,19 @@ struct BaiduContentsRotation: Sendable {
         guard fd >= 0 else { throw interrupted }
         defer { close(fd) }
         do {
-            guard let expected = try Identity.read(replacement),
+            guard let incoming = try Identity.read(staged), let expected = try Identity.read(replacement),
                   try Identity.read(live) == contents, try Identity.read(target) == outer
             else { throw InPlaceSwap.SwapError.invalidTarget("The installed input method changed.") }
             try check()
             func commit() throws -> Bool {
                 guard ftruncate(fd, 1) == 0 else { throw interrupted }
                 // Wait for the privileged writer itself, even if the outer
-                // osascript died. Only its exact staged inode proves success.
+                // osascript died. The bundle and the Contents recorded in
+                // the data journal must both land at the registered path.
                 while flock(fd, LOCK_EX) != 0 {
                     if errno != EINTR { throw interrupted }
                 }
-                guard try Identity.read(live) == expected else {
+                guard try Identity.read(target) == incoming, try Identity.read(live) == expected else {
                     throw InPlaceSwap.SwapError.notReplaceable("The Baidu input method was not exchanged.")
                 }
                 return true

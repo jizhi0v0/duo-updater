@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import sys
+import os
 
 install = Path(sys.argv[1]).resolve()
 if not install.parents[3].name.startswith(".input-method."):
@@ -27,6 +28,7 @@ replace("../Recipes/com-qianwen-inputmethod-desktopime.swift",
 policy = "InputMethodHandoff.swift"
 replace(policy, 'return path.path == location && NestedAppGuard.resolvedPath(location) == location',
         '''let candidate = path.path == QianwenAcceptance.target.path ? "/Library/Input Methods/QianwenIME.app" : path.path
+        if path.path == BaiduLab.target.path { return location == "/Library/Input Methods/BaiduIM.app" }
         return candidate == location && NestedAppGuard.resolvedPath(location) == location''')
 for value in ["app.path", "root"]:
     replace(policy, f"SignatureVerifier.infoPlist(of: {value})", f"QianwenAcceptance.info(of: {value})")
@@ -35,7 +37,8 @@ vendor = "VendorInstaller.swift"
 replace(vendor, "InputMethodHandoff.checkPayload(SignatureVerifier.infoPlist(of: newApp)",
         "InputMethodHandoff.checkPayload(QianwenAcceptance.info(of: newApp)")
 replace(vendor, "        // Bytes this app's OWN updater has already fetched for exactly this release.",
-        """        if result.app.path.path == QianwenAcceptance.target.path {
+        """        if result.app.path.path == BaiduLab.target.path { return try BaiduLab.download(downloadURL) }
+        if result.app.path.path == QianwenAcceptance.target.path {
             return try QianwenAcceptance.download(downloadURL)
         }
         // Bytes this app's OWN updater has already fetched for exactly this release.""")
@@ -55,3 +58,14 @@ replace("InstallCoordinator.swift", "NestedAppGuard.liveProcesses(includeUninspe
         "QianwenAcceptance.snapshot()")
 replace("AutomaticInstall.swift", "NestedAppGuard.liveProcesses(includeUninspectable: true, diagnostic: capture)",
         "QianwenAcceptance.snapshot()")
+
+# The inert apps use their own identifiers and our signing team. Keep every
+# Security.framework read and designated requirement on the real signed files.
+replace("../Recipes/com-baidu-inputmethod-BaiduIM.swift", '"com.baidu.inputmethod.BaiduIM"',
+        '"com.duoupdater.acceptance.baidu-ime"')
+replace(policy, '"738UU3Y57V"', '"' + os.environ["BAIDU_FIXTURE_TEAM"] + '"')
+replace(vendor, '"com.baidu.baiduiminstaller"', '"com.duoupdater.acceptance.baidu-installer"')
+replace("InputMethodRestore.swift", "NestedAppGuard.liveProcesses(includeUninspectable: true)",
+        "BaiduLab.snapshot()")
+replace("../Support/ChildProcess.swift", "        let request = Request(\n            executablePath: executablePath, arguments: arguments,",
+        "        try BaiduWriter.observe(executablePath, arguments)\n        let request = Request(\n            executablePath: executablePath, arguments: arguments,")

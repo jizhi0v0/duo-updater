@@ -10,7 +10,7 @@ public enum ManagerRegistry {
     public static func all(home: URL) -> [any ManagerAdapter] {
         [MiseToolsAdapter(home: home), UvToolAdapter(home: home), UvPythonAdapter(home: home), PipxAdapter(home: home),
          NvmNodeAdapter(home: home), FnmNodeAdapter(home: home), PyenvAdapter(home: home), RbenvAdapter(home: home),
-         CargoAdapter(home: home), GoAdapter(home: home)]
+         CargoAdapter(home: home), GoAdapter(home: home), AliyunPluginAdapter(home: home)]
     }
 
     /// Every manager, reading this user's home.

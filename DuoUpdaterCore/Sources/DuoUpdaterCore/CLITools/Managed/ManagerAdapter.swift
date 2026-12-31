@@ -61,6 +61,9 @@ public protocol ManagerAdapter: Sendable {
     /// patch, a package's venv. Nil when it cannot be read.
     func reread(_ item: ManagedItem) async -> String?
 
+    /// Managers with authoritative local receipts can require positive proof of advancement.
+    var requiresNewerReceipt: Bool { get }
+
     func releaseNotes(for item: ManagedItem, force: Bool) async throws -> Changelog
 
     /// A second run of the upgrade with the app's GitHub token, when the first
@@ -97,6 +100,7 @@ public struct ManagedInterruption: Sendable, Equatable {
 }
 
 extension ManagerAdapter {
+    public var requiresNewerReceipt: Bool { false }
     public func resolve(_ scan: ManagedScan) async -> ManagedScan { scan }
     public func workingDirectory(home: URL) -> URL { URL(fileURLWithPath: "/") }
     public func current(_ checked: ManagedItem, in scan: ManagedScan) async -> ManagedItem? {

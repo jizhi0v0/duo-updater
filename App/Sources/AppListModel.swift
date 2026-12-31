@@ -4409,6 +4409,26 @@ final class AppListModel {
     /// carries one, otherwise just bring the app forward so its built-in updater
     /// (MAU, a daemon, Sparkle) applies the update on its own schedule.
     func openSelfUpdater(_ result: UpdateResult, activating: Bool = true) {
+        if let offer = SogouNativeUpdate(result) {
+            let id = result.id
+            guard activating, !AutomaticInstall.active, installing[id] == nil,
+                  SogouHandoff.shared.failed != offer,
+                  results.first(where: { $0.id == id }) == result,
+                  rowState(for: result) == .updateAvailable(.detectionOnly) else { return }
+            // Keep ownership until the service has turned over. A local scan
+            // can see the new bundle while the old processes are still live.
+            installing[id] = .checking
+            Task {
+                defer { installing[id] = nil }
+                let completed = try? await offer.perform { self.setStage(id, $0) }
+                guard completed == true else {
+                    SogouHandoff.shared.failed = offer
+                    return
+                }
+                await refreshRow(result)
+            }
+            return
+        }
         installErrors[result.id] = nil
         if let releasePage = UpdatePolicy.releasePageForDeferral(result) {
             if activating { NSWorkspace.shared.open(releasePage) }

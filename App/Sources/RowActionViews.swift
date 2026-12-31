@@ -1169,13 +1169,23 @@ struct WorkbenchRowAction: View {
                 .buttonStyle(.bordered)
                 .help("Open page")
             } else if let affordance = controls.detectionOnly {
-                Button(detectionOnlyTitle(affordance)) {
-                    openDetectionOnly(affordance, app: result.app.path)
+                if let offer = SogouNativeUpdate(result) {
+                    SogouUpdateButton(offer: offer, name: result.app.name, start: actions.openSelfUpdater) {
+                        manualButton(affordance)
+                    }
+                } else {
+                    manualButton(affordance)
                 }
-                .buttonStyle(.bordered)
-                .help(detectionOnlyHelp(affordance, result: result))
             }
         }
+    }
+
+    private func manualButton(_ affordance: DetectionOnlyAffordance) -> some View {
+        Button(detectionOnlyTitle(affordance)) {
+            openDetectionOnly(affordance, app: result.app.path)
+        }
+        .buttonStyle(.bordered)
+        .help(detectionOnlyHelp(affordance, result: result))
     }
 
     private func detectionOnlyTitle(_ affordance: DetectionOnlyAffordance) -> String {
@@ -1512,6 +1522,38 @@ struct FullDiskAccessTip: View {
             Text("Without Full Disk Access, DuoUpdater can’t see whether you chose prereleases in CotEditor, so only its stable releases are offered.")
         case .openScreenSharingChannel:
             Text("Without Full Disk Access, DuoUpdater can’t see whether you chose the nightly track in Open Screen Sharing, so only its stable releases are offered.")
+        }
+    }
+}
+
+/// The ordinary install table owns progress and scan protection. A refusal
+/// leaves the page action available for this offer for the rest of the session.
+@MainActor @Observable
+final class SogouHandoff {
+    static let shared = SogouHandoff()
+    var failed: SogouNativeUpdate?
+}
+
+struct SogouUpdateButton<Manual: View>: View {
+    let offer: SogouNativeUpdate
+    let name: String
+    let start: () -> Void
+    @ViewBuilder let manual: () -> Manual
+    @State private var verified: SogouNativeUpdate?
+
+    var body: some View {
+        Group {
+            if verified == offer && SogouHandoff.shared.failed != offer {
+                Button("Update", action: start)
+                    .buttonStyle(.bordered)
+                    .help("Open \(name)’s built-in updater (it updates itself)")
+            } else {
+                manual()
+            }
+        }
+        .task(id: offer) {
+            let available = await offer.available()
+            if !Task.isCancelled { verified = available ? offer : nil }
         }
     }
 }

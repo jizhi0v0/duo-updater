@@ -288,3 +288,149 @@ extension SogouProbe {
         return (app, remote)
     }
 }
+
+// These inputs are compiled only into the signed acceptance export. Never
+// launch the real input source, signal a PID or post to a real receiver.
+public enum SogouLab {
+    public enum Phase: Sendable {
+        case ready, noInput, noService, duplicate, stale, moved, badSigner, badBuild
+        case badApp, badManager, badTarget, missingReplacement
+        case unknownLength, staging, wrongBuild, oldService, stillAlive, complete, expired
+    }
+    public struct State: Sendable {
+        public var phase: Phase = .ready
+        public var launches = 0, notices = 0, checks = 0, heads = 0, signals = 0
+        public var invalid = false
+    }
+    static let store = Mutex(State())
+    public static var state: State { store.withLock { $0 } }
+    public static func set(_ phase: Phase, reset: Bool = false) {
+        store.withLock { if reset { $0 = State() }; $0.phase = phase }
+    }
+    public static let folder = URL(fileURLWithPath: CLIToolProcesses.realpath(DuoStateDirectory.base.path)
+                                   ?? DuoStateDirectory.base.path).appendingPathComponent("native-transfer")
+    static let origin = ContinuousClock.now
+    static var now: ContinuousClock.Instant { state.phase == .expired ? origin + .seconds(601) : origin }
+    static let fileID = CLIToolProcesses.FileID(device: 1, inode: 100)
+    static func mapped(_ pid: pid_t) -> CLIToolProcesses.FileID? {
+        state.phase == .stale && pid == 11 ? .init(device: 1, inode: 99) : fileID
+    }
+    static func resolve(_ path: String) -> String { state.phase == .moved ? "/moved" : path }
+    public static func prepare() async throws {
+        for variant in ["Before", "After"] {
+            guard let archive = Bundle.main.url(forResource: "Input" + variant, withExtension: "zip") else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            let work = folder.appendingPathComponent(variant)
+            try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+            let app = try await ArchiveExtractor.extractApp(from: archive, workDir: work)
+            try FileManager.default.moveItem(at: app, to: folder.appendingPathComponent(variant + ".app"))
+        }
+    }
+    static var app: URL {
+        let switched = [Phase.wrongBuild, .badTarget, .oldService, .missingReplacement,
+                        .stillAlive, .complete, .expired].contains(state.phase)
+        return folder.appendingPathComponent(switched ? "After.app" : "Before.app")
+    }
+    static var plist: [String: Any] {
+        var info = SignatureVerifier.infoPlist(of: app)
+        if info["CFBundleIdentifier"] as? String == "com.duoupdater.acceptance.input" {
+            info["CFBundleIdentifier"] = "com.sogou.inputmethod.sogou"
+        }
+        if [Phase.badBuild, .wrongBuild].contains(state.phase) { info["CFBundleVersion"] = "99" }
+        return info
+    }
+    // Translate only the identity constants. Security.framework evaluates
+    // the production requirement and checks each actual signed executable.
+    static func rule(_ original: String) -> String {
+        guard let team = try? SignatureVerifier.teamIdentifier(at: Bundle.main.bundleURL) else { return original }
+        return original.replacingOccurrences(of: "DFD88F82SU", with: team)
+            .replacingOccurrences(of: "com.sogou.inputmethod.sogou", with: "com.duoupdater.acceptance.input")
+            .replacingOccurrences(of: "SogouServices", with: "com.duoupdater.acceptance.service")
+            .replacingOccurrences(of: "com.sogou.SogouTaskManager", with: "com.duoupdater.acceptance.task")
+    }
+    static func physical(_ url: URL) -> URL {
+        let service = app.appendingPathComponent("Contents/SogouServices")
+        let manager = app.appendingPathComponent("Contents/SogouTaskManager.app")
+        switch url.lastPathComponent {
+        case "SogouInput.app": return state.phase == .badApp ? manager : app
+        case "SogouServices": return [.badSigner, .badTarget].contains(state.phase) ? manager : service
+        case "SogouTaskManager.app": return state.phase == .badManager ? service : manager
+        default: return folder.appendingPathComponent("unknown")
+        }
+    }
+    public static func rejectsEarlierWrite(_ file: URL) throws -> Bool {
+        let t = Date(timeIntervalSince1970: 1_700_000_000.125)
+        try FileManager.default.setAttributes([.modificationDate: t], ofItemAtPath: file.path)
+        return SogouNativeUpdate.bytes(file, since: t.addingTimeInterval(0.25)) == nil
+            && SogouNativeUpdate.bytes(file, since: t.addingTimeInterval(-0.25)) != nil
+    }
+    static var processes: [NestedAppGuard.RunningProcess] {
+        let phase = state.phase
+        func process(_ pid: pid_t, _ file: String, root: String = "/Library/Input Methods") -> NestedAppGuard.RunningProcess {
+            .init(pid: pid, parentPID: 1, executablePath: root + "/SogouInput.app/Contents/" + file,
+                  isRegularApp: false, userID: getuid())
+        }
+        if phase == .missingReplacement { return [process(21, "MacOS/SogouInput")] }
+        if [.wrongBuild, .badTarget, .stillAlive, .complete, .expired].contains(phase) { return [process(22, "SogouServices")] }
+        var rows = [process(12, "SogouTaskManager.app/Contents/MacOS/SogouTaskManager")]
+        if phase != .noInput { rows.append(process(10, "MacOS/SogouInput")) }
+        if phase != .noService { rows.append(process(11, "SogouServices")) }
+        if phase == .duplicate { rows.append(process(13, "SogouServices", root: "/Applications")) }
+        return rows
+    }
+    static func launch(_ url: URL, activates: Bool) {
+        store.withLock {
+            $0.launches += 1
+            if activates || url.path != "/Library/Input Methods/SogouInput.app" { $0.invalid = true }
+        }
+    }
+    static func postNotificationName(_ name: Notification.Name, object: String?, userInfo: [AnyHashable: Any]?,
+                                     deliverImmediately: Bool) {
+        store.withLock {
+            $0.notices += 1
+            if name.rawValue != "kSogouNotifyRemoteVersion" || object != nil || userInfo != nil ||
+                !deliverImmediately || $0.phase != .ready { $0.invalid = true }
+        }
+    }
+    static func signal(_ pid: pid_t, _ value: Int32) -> Int32 {
+        let alive = store.withLock {
+            if value != 0 { $0.signals += 1 }
+            return $0.phase == .stillAlive && pid == 12
+        }
+        if alive { return 0 }
+        errno = ESRCH
+        return -1
+    }
+    public static func detectsQuit() -> Bool {
+        _ = signal(10, SIGTERM)
+        return state.signals == 1
+    }
+    static func staging(_ path: String) -> CLIToolProcesses.FileID? {
+        guard path == "/Library/Input Methods/SogouInput.app/Contents6.25.5.12049" else { return nil }
+        // A leftover stage exists before the click and throughout transfer.
+        return .init(device: 1, inode: state.phase == .staging ? 201 : 200)
+    }
+    static func head(_ request: URLRequest) -> Int64?? {
+        store.withLock {
+            $0.heads += 1
+            if request.httpMethod != "HEAD" || request.url?.absoluteString !=
+                "https://pro.cdn.ime.sogou.com/autosetup6.25.5.12049_V10003_20261225_142904.zip" { $0.invalid = true }
+            return .some($0.phase == .unknownLength ? nil : 100)
+        }
+    }
+    public static func checked(_ targets: [UpdateResult]) -> [UpdateResult]? {
+        guard targets.count == 1, let row = targets.first,
+              row.id == "/Library/Input Methods/SogouInput.app", let remote = row.remote else { return nil }
+        store.withLock {
+            $0.checks += 1
+            if $0.phase != .complete { $0.invalid = true }
+        }
+        let info = plist
+        let copy = InstalledApp(name: row.app.name, bundleID: info["CFBundleIdentifier"] as? String,
+                                shortVersion: info["CFBundleShortVersionString"] as? String,
+                                buildVersion: info["CFBundleVersion"] as? String, path: row.app.path,
+                                isMASApp: false, sparkleFeedURL: nil)
+        return [UpdateResult(app: copy, remote: remote, status: UpdateChecker.evaluate(installed: copy, remote: remote))]
+    }
+}

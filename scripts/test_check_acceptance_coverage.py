@@ -1529,7 +1529,7 @@ cp Generated/name "$1/Acceptance"
             self.assertIn("Check new files.", kwargs["input"])
             result = command[command.index("--output-last-message") + 1]
             result.write_text(json.dumps(dict(head=head, approved=approved, analysis="Reviewed protocol.",
-                                              gaps=[] if approved else ["missing path"], notes=[],
+                                              gaps=[] if approved else ["[P1] missing path"], notes=[],
                                               coverage=[dict(case="@policy/" + name, observation="checked " + name)
                                                         for name in ("selection", "allow", "block", "freshness", "cleanup")])))
 
@@ -2437,6 +2437,11 @@ class FollowUpReviewRounds(unittest.TestCase):
         self.assertIn("Final follow-up round 3 of 3", p3)
         self.assertIn("block ONLY on unresolved prior gaps or regressions introduced by the latest fix", p3)
         self.assertIn("missing error path", p3)
+        for rendered in (p1, p2, p3, missing):
+            self.assertIn("Only [P0] and [P1] belong in gaps", rendered)
+            self.assertIn("[P2] for minor recoverable issues", rendered)
+            self.assertIn("[P3] for optional suggestions", rendered)
+            self.assertIn("observing zero writes", rendered)
         # Also verify cross-commit follow-up (rejection on head A -> fix commit head B) through real local.packet + CLI review.
         head_a = p["head"]
         self.write("App/Sources/Demo.swift", "v3\n")
@@ -2462,7 +2467,7 @@ class FollowUpReviewRounds(unittest.TestCase):
                     return native(command, **kwargs)
                 seen.append(kwargs["input"])
                 command[command.index("--output-last-message") + 1].write_text(json.dumps(dict(
-                    head=head_b, approved=True, analysis="Resolved.", gaps=[], notes=["Minor note"],
+                    head=head_b, approved=True, analysis="Resolved.", gaps=[], notes=["[P2] Minor note"],
                     coverage=[dict(case="demo/ok", observation="Checked"),
                               dict(case="@release/demo", observation="swiftc -O")],
                 )))

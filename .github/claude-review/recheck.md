@@ -20,7 +20,9 @@ Merge commits from the base branch are out of scope. Do not review the rest of t
    - Otherwise, check whether these commits fix it, and cite the line that shows it.
 2. Check whether these commits introduce a new blocking defect in the lines they change.
 
-A **blocking** defect is one where the merged code would do the wrong thing (a wrong result, a crash, lost data, a check or test that passes when it should fail, or a race whose interleaving you can name), or where a comment, doc or message states something false that someone would act on. Do not add style, naming or optional-refactor suggestions.
+Count only confirmed [P0] or [P1] findings under the severity rules in
+`REVIEW.md`. Include the level and concrete consequence in each entry.
+Exclude P2/P3 from blocking counts and follow-up requests.
 
 ## How to work
 
@@ -45,7 +47,7 @@ Write the recheck to `@OUT@`. Do not modify any other file. Use this format:
 
 **New blocking findings: N**
 
-1. `path/to/file.swift:123`: the defect in one sentence
+1. [P1] `path/to/file.swift:123`: the defect in one sentence
    - Trigger: …
    - Evidence: the quoted line(s)
 

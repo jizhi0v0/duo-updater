@@ -40,6 +40,10 @@ Use [duo-workflow](.agents/skills/duo-workflow/SKILL.md) for workflow evaluation
 - Review the pull request's own diff against its merge base. Read surrounding
   code as needed, but report only defects introduced or exposed by the change.
   The PR description and comments explain intent; verify their claims.
+- Apply [review severity](REVIEW.md#what-is-blocking) in both independent
+  reviews. Only confirmed P0/P1 findings block. Keep P2/P3 advisory and
+  out of repair loops and owner escalations. Missing required checks or
+  incomplete reviews still prevent merge.
 - Report concrete wrong behavior or actionable false claims. Do not report
   style, naming, formatting, optional refactors, missing tests alone, or
   pre-existing problems. For each finding, name the triggering input or state
@@ -89,7 +93,7 @@ CI and the real-machine and local adversarial-review records remain required.
   the current head, checks and unresolved review threads before merging.
   Evidence for an older head never approves a newer one.
 - Require `test`, `real-machine`, `adversarial-review` and `acceptance-coverage`
-  to pass. Respect drafts, explicit author holds and confirmed unresolved defects.
+  to pass. Respect drafts, explicit author holds and confirmed unresolved P0/P1 findings.
 - Use the [local pilot](scripts/acceptance.md#local-pilot-for-concurrent-prs)
   when supported by the trusted base. Check committed coverage before push,
   coordinate final candidates per target, log code and preflight decisions,

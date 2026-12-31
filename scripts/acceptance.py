@@ -149,6 +149,13 @@ def packet(goal, plan, base, head, *, review_round=1, prior_gaps=(), approved_he
         "Goal: verify whether the registered acceptance scenarios and assertions cover the changed "
         "user behaviors described by the PR goal and diff. Trace real inputs through each changed "
         "boundary to observed outputs. This is scope review, not proof of execution.",
+        "Prefix every finding with its bracketed level, a space and concrete evidence. "
+        "Only [P0] and [P1] belong in gaps. [P0] means demonstrated data loss, broken trust, "
+        "unauthorized access, secret exposure or a wrong-target write. [P1] means a crash, "
+        "wrong core result, serious regression, failure of the primary goal or missing mandatory proof. "
+        "For a gap identify the boundary, the wrong behavior that could pass and the missing observation. "
+        "For example, checking a refusal message without observing zero writes leaves a [P1] gap. "
+        "A demonstrated wrong-target update is [P0]. Treat unlabelled prior gaps as blockers.",
         "Blocking bar (report ONLY these in gaps): "
         "(1) a changed user behavior required by the PR goal that no registered scenario observes; "
         "(2) a weakened, substitute, or external assertion outside the registered suite, or a CASE "
@@ -158,8 +165,10 @@ def packet(goal, plan, base, head, *, review_round=1, prior_gaps=(), approved_he
         "assertion that fails on the old or wrong resource; or "
         "(5) a policy change missing an allow or refusal fixture for an affected documented boundary.",
         "Non-blocking outlet (report these in notes, NOT gaps, and do not reject for them): "
-        "speculative edge cases outside the PR goal, equivalent variants of an already-exercised "
-        "outcome, pre-existing issues, style or refactor suggestions, and optional mutation tests.",
+        "[P2] for minor recoverable issues outside the primary goal or nonessential test gaps "
+        "such as equivalent variants of an already-exercised outcome. [P3] for optional suggestions "
+        "without behavior impact, normally omitted. Never downgrade a missing required assertion. "
+        "Skip speculation, style and pre-existing issues.",
     ]
     if approved_head:
         # Show overlap with the previous approval without widening the
@@ -291,6 +300,18 @@ def assess(plan, verdict):
         raise ValueError("Review did not account for every required assertion exactly once")
 
 
+def fresh_verdict(raw):
+    """Validate new findings before saving them. Historical gaps keep their original meaning."""
+    verdict = json.loads(raw, object_pairs_hook=gate.unique)
+    for field, levels in (("gaps", ("[P0] ", "[P1] ")), ("notes", ("[P2] ", "[P3] "))):
+        items = verdict[field]
+        if not isinstance(items, list) or not all(
+            isinstance(item, str) and item.startswith(levels) and item.partition(" ")[2].strip() for item in items
+        ):
+            raise ValueError(f"Invalid severity or empty finding in {field}")
+    return verdict
+
+
 def review(plan, text, destination, *, effort="auto", review_round=1, recovery=None):
     if type(review_round) is not int or review_round < 1 or review_round > MAX_REVIEW_ROUNDS:
         raise ValueError(
@@ -309,7 +330,7 @@ def review(plan, text, destination, *, effort="auto", review_round=1, recovery=N
                         "--output-schema", spec, "--output-last-message", answer, "-"],
                        cwd=work, input=text, text=True, check=True, timeout=1200)
         raw = answer.read_text(encoding="utf-8")
-        verdict = json.loads(raw, object_pairs_hook=gate.unique)
+        verdict = fresh_verdict(raw)
         write(raw)
     # The supervisor records the decision before reporting a rejection.
     if not recovery:
@@ -781,7 +802,7 @@ def invalid_answer(plan, answer):
     # Only the model's private answer can tell us whether a decision exists.
     raw = answer.read_bytes()
     try:
-        verdict = json.loads(raw.decode("utf-8"), object_pairs_hook=gate.unique)
+        verdict = fresh_verdict(raw.decode("utf-8"))
         if not rejected(plan, verdict):
             assess(plan, verdict)
     except (ValueError, KeyError, TypeError):

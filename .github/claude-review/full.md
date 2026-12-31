@@ -11,12 +11,9 @@ The pull request's own changes: `git diff @MERGE_BASE@..@HEAD_SHA@`. Read the su
 
 ## What to report
 
-Only **blocking** findings:
-
-- the merged code would do the wrong thing: a wrong result, a crash, lost data, a check or test that passes when it should fail, or a race whose interleaving you can name; or
-- a comment, doc or message in the diff states something false that someone would act on.
-
-Do not report style, naming, formatting, optional refactors, missing tests on their own, or problems that predate this diff. A reviewer asked to find problems usually finds some even when the change is sound. If nothing meets the bar, say so.
+Count only confirmed [P0] or [P1] findings under the severity rules in
+`REVIEW.md`. Include the level and concrete consequence in each entry.
+Exclude P2/P3 from blocking counts and follow-up requests.
 
 ## How to work
 
@@ -46,7 +43,7 @@ Write the review to `@OUT@`. Do not modify any other file. Use this format:
 
 **Blocking findings: N**
 
-1. `path/to/file.swift:123`: the defect in one sentence
+1. [P1] `path/to/file.swift:123`: the defect in one sentence
    - Trigger: …
    - Evidence: the quoted line(s)
 

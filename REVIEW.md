@@ -4,18 +4,39 @@ Read by Codex code review through the root `AGENTS.md`, and by other AI reviewer
 
 ## What is blocking
 
-- The merged code would do the wrong thing, or a comment, doc or message states something false that someone would act on.
-- Style, naming, optional refactors and problems that predate the change are not blocking. Don't report them.
-- A claim about something outside the repository (a vendor endpoint's response, a third-party tool's default, OS behavior) that can't be checked from the code is **unverified**, not wrong. List it as unverified.
+Classify each confirmed finding by the consequence on a supported input.
+Only **P0 and P1** block a merge. Prefix each finding with its level and
+cite the changed lines, trigger, guard or missing observation, and outcome.
+Use the same test for misleading instructions that someone would act on.
+
+| Level | Consequence | Example |
+| --- | --- | --- |
+| P0 | Data loss, broken trust or authorization, secret exposure, or a write to the wrong target, even on a rare path | A corrupt backup evicts the recoverable copy (#2768). |
+| P1 | A crash, wrong core result, material regression, failure of the PR's primary goal, or missing or ineffective mandatory proof | An actual build update is reported as current (#1904). |
+| P2 | Limited, recoverable impact outside the main goal, or missing nonessential test variants | A stale hint remains after a successful relaunch (#721). |
+| P3 | Optional improvement with no behavior impact | A historical build number in a comment needs correction (#1382). |
+
+A stale hint is P1 if fixing it is the PR's primary goal. If following it
+overwrites the wrong copy, that is P0. For missing evidence, name the
+required boundary and the incorrect implementation that would still pass.
+A refusal message alone cannot prove zero writes (the P1 evidence gap fixed in #2835).
+An observed update to the wrong tool is P0. Once the guard and its outcome
+are covered, another equivalent spelling is P2.
+
+For code reviews, use BLOCK only for confirmed P0/P1, PASS when the review
+is complete with at most P2/P3, and INCOMPLETE when a required input or
+review is unavailable. Verify disagreements against the actual path and
+keep both verdicts. Group findings by cause. Keep actionable P2 notes
+brief and omit P3 by default. Neither warrants another round, a fix as a
+merge condition, or an owner decision. Skip style, naming, optional
+refactors, speculation and pre-existing problems. Mark unchecked external
+claims **unverified**. All required checks and records still apply.
 
 ## Follow-up reviews
 
 Use the PR's stated intent, affected production behavior and required checks
-to decide what blocks this PR. Only report a blocker when a concrete supported
-input fails or a required check is missing or weakened. Put speculative corner
-cases outside the PR intent, equivalent test variants and optional improvements
-in non-blocking notes (`notes` in `scripts/acceptance.py`), never as blocking
-`gaps`.
+to decide what blocks this PR. Carry forward only concrete P0/P1 findings.
+Do not reopen advisory notes without new evidence of a blocking consequence.
 
 On round 2, verify fixes, regressions and missing required evidence without
 opening unrelated scope. On round 3, check only unresolved blockers and
@@ -96,9 +117,8 @@ For [mapped behavior](scripts/acceptance.md), verify that the registered
 scenarios and assertions cover the changed user behaviors required by the PR's
 intent and diff. Check that each required observation maps to a real assertion
 in the suite (not a weakened check, substitute implementation, external helper,
-Debug build, or digest-only binary check). Report only concrete blocking
-coverage gaps in `gaps`; put speculative edge cases, equivalent variants of an
-already-exercised outcome, style ideas and pre-existing issues in `notes`.
+Debug build, or digest-only binary check). Use `[P0]` or `[P1]` in `gaps` and
+`[P2]` or `[P3]` in `notes`. A note cannot replace a required observation.
 Pure stable release preparation (synchronized app/helper version-build bump
 plus matching localized changelog entries) uses the deterministic verifier
 without unrelated machine suites. Never accept a duplicate count or the PR

@@ -3579,7 +3579,9 @@ private func checkNativeSogou(_ model: AppListModel, language: Language) async t
         SogouLab.set(phase, reset: true)
         try require(!(await offer.available()), "Unsafe Sogou copy enabled")
         try require(try await !offer.perform { _ in }, "Unsafe Sogou click")
-        try require(SogouLab.state.notices == 0 && SogouLab.state.launches == 0, "Unsafe launch or post")
+        let state = SogouLab.state
+        try require(state.notices == 0 && state.launches == 0 && state.signals == 0 && !state.invalid,
+                    "Unexpected Sogou process action on refusal: \(phase)")
     }
     let tmp = folder.appendingPathComponent("autosetup6.25.5.12049_V10003_20261225_142904.zip.tmp")
     let other = folder.appendingPathComponent("autosetup6.25.5.12048_V10003_20261225_142904.zip.tmp")

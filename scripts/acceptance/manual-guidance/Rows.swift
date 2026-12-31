@@ -1,5 +1,6 @@
 import AppKit
 import DuoUpdaterCore
+import QuartzCore
 import SwiftUI
 
 enum Language: String, CaseIterable {
@@ -1218,6 +1219,7 @@ func checkRows(_ language: Language, store: Bool) {
             await check("filter-setting-\(language.rawValue)") { try await checkFilterSetting(language) }
             await check("app-filters-\(language.rawValue)") { try await checkAppFilters(language) }
             await check("filter-layout-\(language.rawValue)") { try await checkFilterLayout() }
+            await check("filter-viewport-\(language.rawValue)") { try await checkFilterViewport(language) }
             await check("filter-reuse-\(language.rawValue)") { try await checkFilterReuse(language) }
             await check("filter-source-\(language.rawValue)") { try await checkSourceFilterLayout() }
             await check("filter-failure-header-\(language.rawValue)") { try await checkPersistentFailure() }
@@ -2238,6 +2240,184 @@ private func scrolls(_ view: NSView) -> [NSScrollView] {
     return view.subviews.flatMap { scrolls($0) }
 }
 
+@MainActor
+private func postTagClick(at point: NSPoint, in window: NSWindow) throws {
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                             timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                             clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+        else { throw Failure("Could not create tag click") }
+        NSApp.postEvent(event, atStart: false)
+    }
+}
+
+/// Drive the menu from the short pending list into a long filter and past
+/// the first viewport. Check the live buttons rather than the scroll extent.
+@MainActor
+private func checkFilterViewport(_ language: Language) async throws {
+    let domain = "com.duoupdater.acceptance.filter-viewport." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No viewport defaults") }
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let model = AppListModel(prefs: Preferences(defaults: defaults))
+    model.prefs.appGrouping = .source
+    let rows = (0..<120).map { i in
+        let name = "Viewport\(i)"
+        let app = InstalledApp(name: name, bundleID: "example." + name, shortVersion: "1", buildVersion: "1",
+                               path: DuoStateDirectory.base.appendingPathComponent(name + ".app"),
+                               isMASApp: false, sparkleFeedURL: nil, runtime: .native)
+        return UpdateResult(app: app, remote: nil, status: i == 0 ? .appStoreManaged : .upToDate)
+    }
+    model.supplyFilterRows(rows, refreshing: true, answered: true)
+    let (menu, panel) = filterMenu(model)
+    defer { menu.close() }
+    let picker = try await filterButton(String(localized: "Filter apps"))
+    let (bench, _) = filterSidebar(model, menu: menu)
+    defer { bench.close() }
+    menu.makeKeyAndOrderFront(nil)
+    try picker.press()
+    let done = try await filterButton(String(localized: "Done"))
+    let current = try await filterButton(AppFacet.Status.current.title)
+    func currentSelected() -> Bool {
+        var selected: CFTypeRef?
+        return AXUIElementCopyAttributeValue(current.element, kAXSelectedAttribute as CFString, &selected) == .success
+            && selected as? Bool == true
+    }
+    func names() -> Set<String> {
+        Set(ButtonInfo.current(in: menu).buttons.map(\.label).filter { $0.hasPrefix("Viewport") })
+    }
+    func longList() -> NSScrollView? {
+        scrolls(panel).first { $0.frame.height > 300 && ($0.documentView?.frame.height ?? 0) > 4000 }
+    }
+    // AX may already reflect the click. Let AppKit finish this turn and
+    // flush the layout driven by the shared selection before checking again.
+    func settleMenu() async throws {
+        let endOfTurn = CFRunLoopObserverCreateWithHandler(
+            nil, CFRunLoopActivity.beforeWaiting.rawValue, false, Int.max
+        ) { _, _ in }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), endOfTurn, .commonModes)
+        defer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), endOfTurn, .commonModes) }
+        try await waitFor("Menu did not complete its layout turn") { !CFRunLoopObserverIsValid(endOfTurn) }
+        panel.layoutSubtreeIfNeeded()
+        menu.displayIfNeeded()
+        CATransaction.flush()
+    }
+    let footer = language == .en ? "119 of 120 apps" : "119 / 120 个 App"
+    try await waitFor("Missing the unfiltered workbench or the initial picker") {
+        ButtonInfo.current(in: bench).labels.contains("Viewport0") && !currentSelected()
+            && !ButtonInfo.current().labels.contains(footer)
+    }
+    // An AX press holds the lock needed to read the tag inside its action.
+    // Keep the popover window local to the click so it can close afterwards.
+    func clickCurrent() throws {
+        let target = try frame(current.element)
+        guard let screen = NSScreen.screens.first else { throw Failure("Missing main screen") }
+        let point = NSPoint(x: target.midX, y: screen.frame.maxY - target.midY)
+        guard let popover = NSApp.windows.first(where: {
+            $0.isVisible && $0 !== menu && $0 !== bench && $0.frame.contains(point)
+        }) else { throw Failure("Missing picker window") }
+        try postTagClick(at: popover.convertPoint(fromScreen: point), in: popover)
+    }
+    var click: (Set<String>, NSRect)?
+    var earlyFeedback = false
+    FilterScrollProbe.builtRows = []
+    FilterScrollProbe.pickerDidFlush = {
+        earlyFeedback = model.appFilters.isEmpty && FilterScrollProbe.builtRows?.isEmpty == true
+            && currentSelected() && ButtonInfo.current().labels.contains(footer)
+    }
+    // Save the first pass inside the action, before any later layout turn.
+    FilterScrollProbe.didSelect = {
+        click = (FilterScrollProbe.builtRows ?? [], menu.frame)
+    }
+    defer {
+        FilterScrollProbe.pickerDidFlush = nil
+        FilterScrollProbe.didSelect = nil
+        FilterScrollProbe.builtRows = nil
+    }
+    try clickCurrent()
+    try await waitFor("Missing menu selection") { click != nil }
+    guard let (firstPass, firstFrame) = click else { throw Failure("Missing menu click") }
+    FilterScrollProbe.pickerDidFlush = nil
+    FilterScrollProbe.didSelect = nil
+    try require(earlyFeedback, "The selected tag and count did not precede list and sidebar work")
+    try await settleMenu()
+    try await waitFor("Missing first screen of matches") {
+        let sidebar = ButtonInfo.current(in: bench).labels
+        return sidebar.contains("Viewport1") && !sidebar.contains("Viewport0")
+            && longList() != nil && names().isSuperset(of: (1...8).map { "Viewport\($0)" })
+    }
+    guard let list = longList(), let document = list.documentView else { throw Failure("Missing long list") }
+    try require(menu.frame == firstFrame, "Selecting a long list resized the menu twice")
+    // Check the snapshot from the click itself. Waiting for the AX buttons
+    // alone would also pass if the first frame contained only the first row.
+    let visibleCount = Int(ceil(list.contentView.bounds.height / AppRow.plainRowHeight))
+    let matches = rows.dropFirst()
+    try require(firstPass.isSuperset(of: matches.prefix(visibleCount).map(\.id)),
+                "The click did not build the entire first screen")
+    let allowed = Set(matches.prefix(visibleCount + 1).map(\.id))
+    try require(firstPass.isSubset(of: allowed),
+                "The click built rows outside the first screen (\(firstPass.count) for \(allowed.count))")
+    try require(FilterScrollProbe.builtRows?.isSubset(of: allowed) == true,
+                "The menu prefetched a second screen before scrolling")
+    let y = document.frame.height - list.contentView.bounds.height
+    list.contentView.scroll(to: NSPoint(x: 0, y: y))
+    list.reflectScrolledClipView(list.contentView)
+    try await waitFor("Scrolling left the last match outside the viewport") {
+        guard let last = ButtonInfo.current(in: menu).buttons.first(where: { $0.label == "Viewport119" }),
+              last.enabled, let target = try? frame(last.element), !target.isEmpty,
+              let screen = NSScreen.screens.first, list.window === menu else { return false }
+        let clip = list.contentView
+        let visible = menu.convertToScreen(clip.convert(clip.visibleRect, to: nil))
+        // AX uses a top-left screen origin. AppKit uses a bottom-left origin.
+        return CGRect(x: visible.minX, y: screen.frame.maxY - visible.maxY,
+                      width: visible.width, height: visible.height).contains(target)
+    }
+    model.supplyFilterRows([rows[0], rows[22], rows[43]], refreshing: false, answered: true)
+    try await waitFor("Refresh left a stale row at the old offset") { names() == ["Viewport22", "Viewport43"] }
+    try current.press()
+    try await waitFor("Last deselection did not restore pending results") { names().isEmpty && model.appFilters.isEmpty }
+    try current.press()
+    try await waitFor("Reopening exposed the old matches") { names() == ["Viewport22", "Viewport43"] }
+    try done.press()
+    try await waitFor("Done left the menu picker open") { model.openAppFilterPickers.isEmpty }
+    try await waitFor("Dismissal lost the refreshed rows") { names() == ["Viewport22", "Viewport43"] }
+    guard let refreshed = ButtonInfo.current(in: menu).buttons.first(where: { $0.label == "Viewport22" })
+    else { throw Failure("Missing refreshed menu action") }
+    try refreshed.press()
+    try require(model.requestedWorkbenchAppID == rows[22].id, "Refreshed name opened the wrong app")
+
+    // When a refresh empties the list, the last tag alone keeps search
+    // visible. Clearing it must fit both the strip and search in one click.
+    func searchField(in view: NSView) -> NSSearchField? {
+        if let field = view as? NSSearchField { return field }
+        for child in view.subviews {
+            if let field = searchField(in: child) { return field }
+        }
+        return nil
+    }
+    model.supplyFilterRows([], refreshing: false, answered: true)
+    try await waitFor("Expected an empty list with a live search field") {
+        guard let field = searchField(in: panel) else { return false }
+        return names().isEmpty && field.window === menu && !field.isHiddenOrHasHiddenAncestor
+            && !field.visibleRect.isEmpty && field.placeholderString == String(localized: "Search apps")
+    }
+    guard let clear = ButtonInfo.current(in: menu).buttons.first(where: { $0.label == String(localized: "Clear") })
+    else { throw Failure("Missing Clear in the empty menu") }
+    let withSearch = menu.frame
+    try clear.press()
+    let fitted = menu.frame
+    let emptyHeight = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
+    try require(model.appFilters.isEmpty && fitted.maxY == withSearch.maxY && fitted.height == emptyHeight,
+                "Clearing the last tag did not fit the empty menu in the click")
+    try await settleMenu()
+    try await waitFor("Clearing the last tag kept empty search controls") {
+        searchField(in: panel) == nil && !ButtonInfo.current(in: menu).buttons.contains {
+            $0.help == String(localized: "Filter apps") || $0.label == String(localized: "Filter apps")
+        }
+    }
+    try require(menu.frame == fitted, "Clearing the last tag resized the empty menu twice")
+}
+
 /// Exercise the same eight selections first with zero-count choices and
 /// then with distinct results. The menu and sidebar must keep their live
 /// viewport during the sweep, and reveal the top match after a scrolled refresh.
@@ -3004,14 +3184,7 @@ private func checkFilterTags() async throws {
     model.supplyFilterRows(rows, refreshing: true, answered: true)
     // Click the same point during refresh, without locating a replacement
     // button by title or moving the physical mouse.
-    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-        guard let event = NSEvent.mouseEvent(with: type, location: chromium.point, modifierFlags: [],
-                                             timestamp: ProcessInfo.processInfo.systemUptime,
-                                             windowNumber: bench.windowNumber, context: nil, eventNumber: 0,
-                                             clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
-        else { throw Failure("Could not create tag click") }
-        NSApp.postEvent(event, atStart: false)
-    }
+    try postTagClick(at: chromium.point, in: bench)
     try await waitFor("Pressing an icon removed the wrong tag") {
         model.appFilters == Set(crowded).subtracting([.runtime(.chromium)])
     }

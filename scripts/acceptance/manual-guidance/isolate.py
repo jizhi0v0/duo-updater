@@ -432,6 +432,19 @@ replace(menu, source[start:end] + "            model.offerFullDiskAccessIfNeeded
 replace(menu, "            guard let id = target else { return }", """
             guard let id = target else { return }
             FilterScrollProbe.requests.append(id)""")
+# Record real row construction, including prefetched rows that AX omits.
+replace(menu, "        let note = installError == nil ? secondaryNote : nil", """
+        let _ = FilterScrollProbe.builtRows?.insert(result.id)
+        let note = installError == nil ? secondaryNote : nil""")
+# Inspect the real picker after its first commit, before fitting the list.
+feedback = "            pickerSelection = filters\n            CATransaction.flush()"
+replace("DuoUpdaterApp.swift", feedback, feedback + "\n            FilterScrollProbe.pickerDidFlush?()")
+selection = "        menu?.fitSelection(filters)\n        appFilters = filters"
+replace("AppFilters.swift", selection, selection + "\n        FilterScrollProbe.didSelect?()")
+# Observe the chosen app without opening another window.
+opening = """    private func openInWorkbench() {
+        model.requestedWorkbenchAppID = result.id"""
+replace(menu, opening, opening + "\n        if FilterScrollProbe.builtRows != nil { return }")
 # Preserve target selection and stop at the network boundary.
 replace(model, """        let updated = await recheckMany(targets)
         for result in updated { replaceRow(result) }
@@ -454,6 +467,9 @@ extension AppFilterButton {
 with (sources / "MenuContentView.swift").open("a") as stream:
     stream.write("""
 @MainActor enum FilterScrollProbe {
+    static var builtRows: Set<String>?
+    static var pickerDidFlush: (() -> Void)?
+    static var didSelect: (() -> Void)?
     static var retried: [String]?
     static var holdRetry = false
     static var resumeRetry: CheckedContinuation<Void, Never>?

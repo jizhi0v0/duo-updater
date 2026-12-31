@@ -54,6 +54,13 @@ extension AppListModel {
         }
     }
 
+    // Finish each menu click, including its resize, before notifying other
+    // windows. All actions still work from the current shared selection.
+    fileprivate func selectFilters(_ filters: Set<AppFacet>, in menu: MenuBarWindowHeight.Anchor?) {
+        menu?.fitSelection(filters)
+        appFilters = filters
+    }
+
     func matchingApps(_ rows: [UpdateResult]) -> [UpdateResult] {
         return matchingApps(rows, using: appFilters)
     }
@@ -75,7 +82,9 @@ struct AppFilterSelection<Content: View>: View {
     let model: AppListModel
     @ViewBuilder let content: (Set<AppFacet>) -> Content
 
-    var body: some View { content(model.appFilters) }
+    @Environment(\.appFilterMenu) private var menu
+
+    var body: some View { content(menu?.selection ?? model.appFilters) }
 }
 
 /// Keep the four layouts for toggling two choices. When the user moves
@@ -223,8 +232,7 @@ private struct AppFilterOptions: View {
 
     // Each choice counts matches in the other two groups. Keep zero-count
     // keys too, since they define which choices are present on opening.
-    private var totals: (counts: [AppFacet: Int], matched: Int) {
-        let selected = model.appFilters
+    private func totals(for selected: Set<AppFacet>) -> (counts: [AppFacet: Int], matched: Int) {
         let groups = AppFacet.groups.map { selected.intersection($0) }
         var counts: [AppFacet: Int] = [:]
         var matched = 0
@@ -244,8 +252,9 @@ private struct AppFilterOptions: View {
     }
 
     var body: some View {
-        let (counts, matched) = totals
-        let available = choicesAtOpen ?? Set(counts.keys).union(model.appFilters)
+        let selected = menu?.pickerSelection ?? model.appFilters
+        let (counts, matched) = totals(for: selected)
+        let available = choicesAtOpen ?? Set(counts.keys).union(selected)
         let titles = [String(localized: "Status"), String(localized: "Update Source"), String(localized: "App type")]
         let groups = AppFacet.groups.map { group in
             group.filter { item in
@@ -260,7 +269,7 @@ private struct AppFilterOptions: View {
                 VStack(spacing: 8) {
                     ForEach(groups.indices, id: \.self) { i in
                         if i > 0 { Divider() }
-                        section(title: titles[i], items: groups[i], counts: counts, maximum: maximum)
+                        section(title: titles[i], items: groups[i], counts: counts, maximum: maximum, selected: selected)
                     }
                 }
                 .padding(10)
@@ -270,18 +279,17 @@ private struct AppFilterOptions: View {
             .frame(height: min(440, 122 + CGFloat(rows) * 29))
             Divider()
             HStack(spacing: 10) {
-                if matched == candidates.count && model.appFilters.isEmpty {
+                if matched == candidates.count && selected.isEmpty {
                     Text("\(matched) apps")
                 } else {
                     Text("\(matched) of \(candidates.count) apps")
                 }
                 Spacer(minLength: 4)
                 Button("Clear") {
-                    model.appFilters.removeAll()
-                    menu?.fitSelection()
+                    model.selectFilters([], in: menu)
                 }
                 .buttonStyle(.plain)
-                .disabled(model.appFilters.isEmpty)
+                .disabled(selected.isEmpty)
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
             .font(.system(size: 12)).monospacedDigit()
@@ -300,16 +308,15 @@ private struct AppFilterOptions: View {
         }
     }
 
-    private func section(title: String, items: [AppFacet], counts: [AppFacet: Int], maximum: String) -> some View {
-        let selected = model.appFilters
-        return VStack(spacing: 4) {
+    private func section(title: String, items: [AppFacet], counts: [AppFacet: Int],
+                         maximum: String, selected: Set<AppFacet>) -> some View {
+        VStack(spacing: 4) {
             HStack {
                 Text(title).fontWeight(.semibold).foregroundStyle(.secondary)
                 Spacer()
                 if !selected.isDisjoint(with: items) {
                     Button("Reset") {
-                        model.appFilters.subtract(items)
-                        menu?.fitSelection()
+                        model.selectFilters(model.appFilters.subtracting(items), in: menu)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Color.accentColor)
@@ -417,9 +424,7 @@ private struct AppFilterChoice: View {
         let title = item.title
         Button {
             guard model.prefs.showAppFilters else { return }
-            if model.appFilters.contains(item) { model.appFilters.remove(item) }
-            else { model.appFilters.insert(item) }
-            menu?.fitSelection()
+            model.selectFilters(model.appFilters.symmetricDifference([item]), in: menu)
         } label: {
             HStack(spacing: 6) {
                 AppFilterIcon(item: item, selected: selected)
@@ -460,8 +465,7 @@ struct FailedCheckShortcut: View {
             let count = candidates.count { if case .error = $0.status { true } else { false } }
             if count > 0 {
                 Button {
-                    model.appFilters.insert(.status(.failed))
-                    menu?.fitSelection()
+                    model.selectFilters(model.appFilters.union([.status(.failed)]), in: menu)
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -505,7 +509,8 @@ struct AppFilterStrip: View {
     }
 
     var body: some View {
-        let selected = AppFacet.groups.flatMap { $0 }.filter(model.appFilters.contains)
+        let filters = menu?.selection ?? model.appFilters
+        let selected = AppFacet.groups.flatMap { $0 }.filter(filters.contains)
         // The picker is centered on the trailing filter button. Reserve its
         // near half for both layouts so even the last icon can scroll into view.
         let covered = (AppFilterOptions.width + AppFilterButton.size) / 2
@@ -514,8 +519,7 @@ struct AppFilterStrip: View {
                 AppFilterTags(items: selected, remove: remove)
                     .frame(minWidth: 0, maxWidth: .infinity)
                 Button("Clear") {
-                    model.appFilters.removeAll()
-                    menu?.fitSelection()
+                    model.selectFilters([], in: menu)
                 }
                 .fixedSize().padding(.leading, 5)
                 .frame(minWidth: pickerPresented ? covered : nil, alignment: .trailing)
@@ -530,7 +534,6 @@ struct AppFilterStrip: View {
     }
 
     private func remove(_ item: AppFacet) {
-        model.appFilters.remove(item)
-        menu?.fitSelection()
+        model.selectFilters(model.appFilters.subtracting([item]), in: menu)
     }
 }

@@ -13,6 +13,7 @@
     "checked-offers",
     "exact-and-ambiguous",
     "incomplete-inventory",
+    "exact-tool-without-formula-inventory",
     "unknown-offer",
     "head-withheld",
     "preview-all",

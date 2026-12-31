@@ -253,7 +253,9 @@ public enum Check {
                 async let formulae = try? await FormulaRows.inventory(checked: checkForUpdates)
                 let tools = checkForUpdates ? await CLIToolRows.checkedRows() : await CLIToolRows.scannedRows()
                 guard let leaves = await formulae else {
-                    FileHandle.standardError.write(Data("duo: could not read Homebrew formulae\n".utf8))
+                    if options.queries.isEmpty {
+                        FileHandle.standardError.write(Data("duo: could not read Homebrew formulae\n".utf8))
+                    }
                     return (rows: tools, complete: false)
                 }
                 return (rows: tools + leaves, complete: true)
@@ -271,11 +273,11 @@ public enum Check {
         if options.queries.isEmpty {
             selected = scanned ?? []
         } else {
-            // A missing provider can turn an ambiguous name into a false match.
             let inventory = await toolRows?.value
-            guard inventory?.complete != false else { return 2 }
-            let tools = inventory?.rows ?? []
-            switch Inventory.select(scanned, tools: tools, toolsConsidered: wantsTools, matching: options.queries) {
+            switch Inventory.select(
+                scanned, tools: inventory?.rows ?? [], toolsConsidered: wantsTools,
+                formulaInventoryComplete: inventory?.complete ?? true, matching: options.queries
+            ) {
             case .success(let matched):
                 selected = matched.apps
                 selectedTools = matched.tools

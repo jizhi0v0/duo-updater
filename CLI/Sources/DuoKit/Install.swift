@@ -153,19 +153,16 @@ public enum Install {
         let providers = CLITools.providers()
         let wantsTools = options.routes.isEmpty
             && (options.all || Inventory.queriesMayNameTools(scanned, options.queries))
-        async let formulae = wantsTools ? try await FormulaRows.inventory(checked: true) : []
+        async let formulae = wantsTools ? try? await FormulaRows.inventory(checked: true) : []
         let statuses = wantsTools ? await CLIToolRows.check(providers) : []
-        let toolRows: [CLIToolRows.Row]
-        do {
-            toolRows = try await statuses.map(CLIToolRows.Row.init) + formulae
-        } catch {
-            // An unreadable formula can share its name with another provider.
-            FileHandle.standardError.write(Data("duo: could not read Homebrew formulae. No updates started.\n".utf8))
-            return 2
-        }
+        let leaves = await formulae
+        let toolRows = statuses.map(CLIToolRows.Row.init) + (leaves ?? [])
         let selected: [InstalledApp]
         let selectedTools: [CLIToolRows.Row]
-        switch Inventory.select(scanned, tools: toolRows, toolsConsidered: wantsTools, matching: options.queries) {
+        switch Inventory.select(
+            scanned, tools: toolRows, toolsConsidered: wantsTools,
+            formulaInventoryComplete: leaves != nil, matching: options.queries
+        ) {
         case .success(let matched):
             selected = matched.apps
             selectedTools = matched.tools

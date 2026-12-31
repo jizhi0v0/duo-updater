@@ -116,6 +116,20 @@ public enum FormulaProbe {
         _ = try await command(2, ["list", "fx"])
         _ = try await command(2, ["check", "fx"])
         _ = try await command(2, ["install", "fx", "--yes"])
+        let path = FixtureProvider().path
+        _ = try await command(2, ["install", "--all", "--yes"])
+        _ = try await command(2, ["install", path, "fx", "--yes"])
+        let exactList = try await command(0, ["list", path])
+        let exactCheck = try await command(1, ["check", path])
+        let exactInstall = try await command(0, ["install", path, "--yes"])
+        try require([exactList, exactCheck, exactInstall].allSatisfy {
+            $0.count == 1 && $0[0]["tool"] as? String == "fx" && $0[0]["path"] as? String == path
+        } && exactList[0]["installedVersion"] as? String == "1"
+            && exactCheck[0]["latestVersion"] as? String == "2"
+            && exactInstall[0]["outcome"] as? String == "installed"
+            && exactInstall[0]["version"] as? String == "2"
+            && !(try calls()).contains { $0.hasPrefix("upgrade") }, "existing exact path")
+        print("CASE exact-tool-without-formula-inventory")
         try fm.removeItem(atPath: "broken")
         print("CASE incomplete-inventory")
         for flag in ["noverdict", "head"] {

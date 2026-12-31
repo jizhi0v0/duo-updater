@@ -13,6 +13,16 @@ struct FixtureProvider: CLIToolProvider {
         return CLIToolReport(kind: kind, statuses: [status], context: .fx(FxSettings()))
     }
     func update(_ status: CLIToolStatus, progress: @escaping @Sendable (String) -> Void) async -> CLIToolUpdateOutcome {
+        // Every CLI command runs in a new process. Persist the actual target
+        // before reporting success so even an update followed by refusal is visible.
+        do {
+            let log = try FileHandle(forWritingTo: URL(fileURLWithPath: "provider-updates"))
+            try log.seekToEnd()
+            try log.write(contentsOf: Data((status.path + "\n").utf8))
+            try log.close()
+        } catch {
+            fatalError("could not record fixture provider update")
+        }
         precondition(status.path == path)
         return .updated(version: "2")
     }
@@ -50,6 +60,11 @@ public enum FormulaProbe {
             do { try fm.removeItem(at: root) } catch { fatalError("fixture cleanup failed") }
         }
         try require(fm.changeCurrentDirectoryPath(root.path), "fixture directory")
+        try Data().write(to: root.appendingPathComponent("provider-updates"))
+        func providerUpdates() throws -> [String] {
+            try String(contentsOf: root.appendingPathComponent("provider-updates"), encoding: .utf8)
+                .split(separator: "\n").map(String.init)
+        }
         let script = #"""
         #!/bin/sh
         cd "$(dirname "$0")/.." || exit 9
@@ -121,7 +136,9 @@ public enum FormulaProbe {
         _ = try await command(2, ["install", path, "fx", "--yes"])
         let exactList = try await command(0, ["list", path])
         let exactCheck = try await command(1, ["check", path])
+        try require(try providerUpdates().isEmpty, "a rejected or read-only request updated a tool")
         let exactInstall = try await command(0, ["install", path, "--yes"])
+        try require(try providerUpdates() == [path], "expected exactly one authorized tool update")
         try require([exactList, exactCheck, exactInstall].allSatisfy {
             $0.count == 1 && $0[0]["tool"] as? String == "fx" && $0[0]["path"] as? String == path
         } && exactList[0]["installedVersion"] as? String == "1"
@@ -180,7 +197,9 @@ public enum FormulaProbe {
         try require(changed.outcome == .skipped && (try calls()).filter { $0.hasPrefix("upgrade") }.count == 2, "stale")
         try fm.removeItem(atPath: "stale")
         try fm.removeItem(atPath: "withdrawn")
+        try require(try providerUpdates() == [path], "formula or preview updated an unrelated tool")
         let batch = try await command(0, ["install", "--all", "--yes"])
+        try require(try providerUpdates() == [path, path], "expected one additional batch tool update")
         try require(batch.count == 3 && batch[0]["tool"] as? String == "fx"
             && batch[0]["outcome"] as? String == "installed" && batch[0]["version"] as? String == "2"
             && batch[1]["item"] as? String == "aliyun-cli" && batch[1]["outcome"] as? String == "installed"

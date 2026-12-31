@@ -109,7 +109,10 @@ enum BaiduWriter {
             /usr/bin/stat -f 'OUTER %d:%i' "$D/BaiduIM.app"
             /usr/bin/stat -f 'STAGED %d:%i' "$D/BaiduIM.app/Contents"
             """)
-        let outcome = try await ChildProcess.run("/bin/sh", ["-xc", command], onCancel: .runToCompletion)
+        // Do not echo the JXA source into stderr. It contains the literal
+        // EPERM marker used to distinguish a real App Management denial.
+        let traced = command.replacingOccurrences(of: "/usr/bin/osascript -l JavaScript", with: "set +x\n/usr/bin/osascript -l JavaScript")
+        let outcome = try await ChildProcess.run("/bin/sh", ["-xc", traced], onCancel: .runToCompletion)
         let output = String(decoding: outcome.standardOutput, as: UTF8.self)
         let trace = String(decoding: outcome.standardError, as: UTF8.self)
         let outer = output.split(separator: "\n").first { $0.hasPrefix("OUTER ") }?.dropFirst(6)

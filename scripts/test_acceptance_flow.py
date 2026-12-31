@@ -227,12 +227,16 @@ class Scheduling(unittest.TestCase):
             for n in (4, 5):
                 argv = ["flow", "log", "--pr", "1", "code", "--round", str(n),
                         "--result", "approved", "--note", "checked"]
-                record = dict(self.rev, round=n, owner_follow_up="Check path", approved=False)
+                record = dict(self.rev, round=n, attempt=10+n, owner_follow_up="Check path", approved=False, gaps=["path"])
                 path = directory / f"round-{n}.json"
-                for change in (dict(owner_follow_up=None), dict(pending=True), dict(intent="other")):
+                for change in (dict(owner_follow_up=None), dict(owner_follow_up=" "), dict(pending=True),
+                               dict(intent="other"), dict(attempt=None), dict(approved=None)):
                     path.write_text(json.dumps(dict(record, **change)))
                     with patch("sys.argv", argv), self.assertRaises(ValueError):
                         flow.main()
+                path.write_text(json.dumps({k: v for k, v in record.items() if k != "attempt"}))
+                with patch("sys.argv", argv), self.assertRaises(ValueError):
+                    flow.main()
                 path.write_text(json.dumps(record))
                 with patch("sys.argv", [*argv[:4], "preflight", *argv[5:]]), self.assertRaises(ValueError):
                     flow.main()

@@ -239,7 +239,8 @@ def record(key, row, args, now):
         info = summary(key, row)
         if args.round in (4, 5):
             if (args.kind != "code" or args.round != info["used"]
-                    or not any(r["round"] == args.round and r.get("owner_follow_up")
+                    or not any(r["round"] == args.round and r.get("attempt")
+                               and isinstance(r.get("owner_follow_up"), str) and r["owner_follow_up"].strip()
                                and not r.get("pending") and type(r.get("approved")) is bool
                                and all(r.get(k) == rev[k] for k in ("head", "base", "target", "intent"))
                                for r in info["scope"])):

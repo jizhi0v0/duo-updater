@@ -6,15 +6,6 @@ enum FormulaRows {
     typealias Row = CLIToolRows.Row
     typealias Installation = (prefix: String, service: BrewFormulaService)
 
-    static func rows(checked: Bool) async -> [Row] {
-        do {
-            return try await inventory(checked: checked)
-        } catch {
-            FileHandle.standardError.write(Data("duo: could not read Homebrew formulae\n".utf8))
-            return []
-        }
-    }
-
     static func inventory(checked: Bool) async throws -> [Row] {
         guard let installation = BrewFormulaService.selectedInstallation(offline: !checked) else { return [] }
         return try await read(installation, checked: checked)

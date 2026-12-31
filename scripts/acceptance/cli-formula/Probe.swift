@@ -62,7 +62,7 @@ public enum FormulaProbe {
         v=$(cat version)
         case "$*" in
           leaves) printf 'zulu\naliyun-cli\npinned\nremoved\n' ;;
-          'list --formula --versions') printf 'zulu 1\naliyun-cli %s\npinned 1\nremoved 1\ndep 1\n' "$v" ;;
+          'list --formula --versions') printf 'zulu 1.5\naliyun-cli %s\npinned 3\nremoved 4\ndep 1\n' "$v" ;;
           'list --formula --full-name') printf 'zulu\naliyun-cli\npinned\nremoved\ndep\n' ;;
           'info --json=v2 --installed') echo '{"formulae":[{"name":"zulu"},{"name":"aliyun-cli"},{"name":"pinned"},{"name":"dep"}],"casks":[]}' ;;
           formulae) printf 'zulu\naliyun-cli\npinned\ndep\n' ;;
@@ -72,8 +72,8 @@ public enum FormulaProbe {
             [ ! -f head ] || { echo '{"formulae":[{"name":"aliyun-cli","installed_versions":["HEAD-old"],"current_version":"HEAD"}]}'; exit 0; }
             [ ! -f stale ] || { echo '{"formulae":[]}'; exit 0; }
             extra=''
-            if [ ! -f withdrawn ]; then extra='{"name":"zulu","installed_versions":["1"],"current_version":"2"},'; fi
-            echo '{"formulae":['"$extra"'{"name":"aliyun-cli","installed_versions":["1"],"current_version":"2"},{"name":"pinned","installed_versions":["1"],"current_version":"2","pinned":true},{"name":"dep","installed_versions":["1"],"current_version":"2"},{"name":"removed","installed_versions":["1"],"current_version":"2"}],"casks":[{"token":"gui"}]}' ;;
+            if [ ! -f withdrawn ]; then extra='{"name":"zulu","installed_versions":["1.5"],"current_version":"2"},'; fi
+            echo '{"formulae":['"$extra"'{"name":"aliyun-cli","installed_versions":["1"],"current_version":"2"},{"name":"pinned","installed_versions":["3"],"current_version":"4","pinned":true},{"name":"dep","installed_versions":["1"],"current_version":"2"},{"name":"removed","installed_versions":["4"],"current_version":"5"}],"casks":[{"token":"gui"}]}' ;;
           'upgrade --formula --dry-run -- aliyun-cli') exit 0 ;;
           'upgrade --formula -- aliyun-cli') touch withdrawn; [ -f stuck ] || echo 2 > version ;;
           *) echo bad >> unexpected; exit 9 ;;
@@ -87,10 +87,16 @@ public enum FormulaProbe {
         }
         try "".write(toFile: "offline", atomically: true, encoding: .utf8)
         let listed = try await command(0, ["list"])
-        try require(listed.compactMap { $0["item"] as? String }.sorted() == ["aliyun-cli", "pinned", "removed", "zulu"]
+        let versions = ["aliyun-cli": "1", "pinned": "3", "removed": "4", "zulu": "1.5"]
+        try require(listed.count == versions.count + 1
+            && listed.compactMap { $0["item"] as? String }.sorted() == versions.keys.sorted()
             && listed.first?["installedVersion"] as? String == "1"
             && listed.first?["tool"] as? String == "fx"
-            && listed.dropFirst().allSatisfy { $0["tool"] as? String == "formula" && $0["latestVersion"] == nil }
+            && listed.dropFirst().allSatisfy { row in
+                guard let key = row["item"] as? String, let version = versions[key] else { return false }
+                return row["tool"] as? String == "formula" && row["latestVersion"] == nil
+                    && row["installedVersion"] as? String == version
+            }
             && (try calls()).sorted() == ["leaves", "list --formula --versions"], "local inventory")
         try fm.removeItem(atPath: "offline")
         print("CASE local-leaves")
@@ -99,7 +105,7 @@ public enum FormulaProbe {
             && checked.first?["latestVersion"] as? String == "2" && checked.first?["hasUpdate"] as? Bool == true
             && checked.last?["state"] as? String == "unknown", "eligible formula")
         print("CASE checked-offers")
-        let tools = await FormulaRows.rows(checked: true)
+        let tools = try await FormulaRows.inventory(checked: true)
         let same = CLIToolRows.Row(CLIToolSighting(kind: .npm, path: "/fixture/npm", version: "1", name: "aliyun-cli"))
         let selected = try Inventory.select([], tools: tools, matching: ["aliyun-cli", "brew/aliyun-cli"]).get()
         try require(selected.tools.map(\.tool) == ["formula"]
@@ -107,6 +113,8 @@ public enum FormulaProbe {
             && (try? Inventory.select([], tools: tools + [same], matching: ["aliyun-cli"]).get()) == nil, "exact target")
         print("CASE exact-and-ambiguous")
         try "".write(toFile: "broken", atomically: true, encoding: .utf8)
+        _ = try await command(2, ["list", "fx"])
+        _ = try await command(2, ["check", "fx"])
         _ = try await command(2, ["install", "fx", "--yes"])
         try fm.removeItem(atPath: "broken")
         print("CASE incomplete-inventory")
@@ -139,7 +147,7 @@ public enum FormulaProbe {
         try fm.copyItem(at: root.appendingPathComponent("bin/brew"), to: other.appendingPathComponent("bin/brew"))
         try fm.copyItem(at: root.appendingPathComponent("version"), to: other.appendingPathComponent("version"))
         try require(fm.changeCurrentDirectoryPath(other.path), "switch prefix")
-        let otherRows = await FormulaRows.rows(checked: true)
+        let otherRows = try await FormulaRows.inventory(checked: true)
         let moved = await FormulaRows.upgrade(selected.tools[0])
         try require(otherRows.first?.latestVersion == "2" && otherRows.first?.root != selected.tools[0].root
             && moved.outcome == .skipped && !(try calls()).contains { $0.hasPrefix("upgrade") }, "changed prefix")

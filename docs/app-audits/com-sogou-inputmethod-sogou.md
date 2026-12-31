@@ -10,11 +10,34 @@ Git history. Keep the detection baseline active.
 
 Duo detects the stable Mac edition (`com.sogou.inputmethod.sogou`) through
 the vendor's conditional version service. Compare all four components, including
-the build. Open the [official Mac page](https://shurufa.sogou.com/mac) for the
-installer. The response's nested ZIP is for the vendor updater. Duo blocks
+the build. A manual click in the menu or workbench can ask the installed
+Mac input method to update itself. The [official Mac page](https://shurufa.sogou.com/mac)
+remains available when that handoff is unavailable or fails. The response's nested ZIP is for the vendor updater. Duo blocks
 installation even from a cached offer. Historical backups remain visible
 and can be checked for integrity. Selecting Restore for a Sogou generation
 reports a refusal and keeps the backup.
+
+### User-initiated native update (2026-12-31)
+
+The GUI accepts stable four-part 6.22–6.25 sources in the system location,
+with matching signed application, task manager and service, and a newer 6.x
+page offer. Relocated copies, competing receivers, old archive offers and
+unverified signatures keep manual guidance. Wubi and Touch Bar editions are
+outside this route. CLI, automatic installs and Update All remain excluded.
+
+On macOS 27.3, with both the input process and service running, one
+`kSogouNotifyRemoteVersion` notification upgraded 6.22.0.10618, 6.23.0.10639,
+6.24.0.11604 and 6.24.1.11676 to 6.25.6.12070 without an extra Quit.
+The first three used vendor-signed contents with existing registration.
+The 6.25.5.12049 source passed read-only eligibility checks on a physical Mac.
+These are protocol observations, not a guarantee of future vendor behavior.
+
+Sogou chooses the actual release. Its result notification arrived before 5%
+in one trial. Show download percentage only while a matching new temporary
+file and CDN length are available. After transfer, wait for the target version,
+a fresh matching service and retirement of the old processes. Duo never
+pauses, cancels or replaces files. After ten minutes without confirmation,
+offer the manual page again. The vendor may still be working.
 
 ### Why the previous route was retired
 

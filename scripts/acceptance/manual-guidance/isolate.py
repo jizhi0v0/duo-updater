@@ -601,3 +601,44 @@ data_backup = install / "InputMethodDataBackup.swift"
 replace(data_backup, "NestedAppGuard.liveProcesses(includeUninspectable: true)", "ProbeOS.snapshot(at: app)")
 replace(install / "BackupStore.swift", 'bundleID: SignatureVerifier.infoPlist(of: staged)["CFBundleIdentifier"] as? String)',
         'bundleID: ProbeOS.info(of: staged)["CFBundleIdentifier"] as? String)')
+
+# Supply OS observations only. Run the actual eligibility, readiness, broadcast,
+# download, deadline and service-turnover decisions in SogouNativeUpdate.
+sg = install / "SogouNativeUpdate.swift"
+replace(sg, 'let local = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Input Methods/SogouInput.app")',
+        'let local = SogouLab.folder.appendingPathComponent("duplicate.app")')
+replace(sg, 'CLIToolProcesses.realpath(file.path)', 'SogouLab.resolve(file.path)')
+replace(sg, 'SignatureVerifier.infoPlist(of: bundle)', 'SogouLab.plist')
+replace(sg, 'SignatureVerifier.infoPlist(of: Self.bundle)', 'SogouLab.plist')
+replace(sg, 'SecRequirementCreateWithString(rule as CFString', 'SecRequirementCreateWithString(SogouLab.rule(rule) as CFString')
+replace(sg, 'SecStaticCodeCreateWithPath(url as CFURL', 'SecStaticCodeCreateWithPath(SogouLab.physical(url) as CFURL')
+replace(sg, 'NestedAppGuard.liveProcesses()', 'SogouLab.processes')
+replace(sg, 'CLIToolProcesses.mappedFile(of: pid, path: path)', 'SogouLab.mapped(pid)')
+replace(sg, 'CLIToolProcesses.fileID(path)', 'SogouLab.fileID')
+replace(sg, '_ = try await NSWorkspace.shared.openApplication(at: bundle, configuration: configuration)',
+        'SogouLab.launch(bundle, activates: configuration.activates)')
+replace(sg, 'DistributedNotificationCenter.default().postNotificationName(', 'SogouLab.postNotificationName(')
+replace(sg, 'FileManager.default.homeDirectoryForCurrentUser\n            .appendingPathComponent("Library/Application Support/Sogou/InputMethod")',
+        'SogouLab.folder')
+replace(sg, 'CLIToolProcesses.fileID(Self.bundle.path + "/Contents" + target)',
+        'SogouLab.staging(Self.bundle.path + "/Contents" + target)')
+# Interpose every signal, including any nonzero request. The isolated export
+# must never terminate a real app through AppKit or Apple events either.
+import re
+src = (sources / sg).read_text()
+if re.search(r"\b(?:terminate|forceTerminate|NSAppleScript|NSAppleEventDescriptor|Process)\b", src):
+    raise ValueError("Unexpected process-control path in native handoff")
+replace(sg, src, re.sub(r"\b(?:Darwin\.)?kill\s*\(", "SogouLab.signal(", src))
+replace(sg, 'private static func bytes(', 'static func bytes(')
+replace(sg, 'let deadline = ContinuousClock.now + .seconds(600)', 'let deadline = SogouLab.origin + .seconds(600)')
+replace(sg, 'while ContinuousClock.now < deadline', 'while SogouLab.now < deadline')
+replace(sg, 'return ContinuousClock.now < deadline', 'return SogouLab.now < deadline')
+replace(sg, 'try await Task.sleep(for: .milliseconds(350))', 'try await Task.sleep(for: .milliseconds(40))')
+replace(sg, 'try await Task.sleep(for: .milliseconds(250))', 'try await Task.sleep(for: .milliseconds(25))')
+replace(sg, 'let session = URLSession(configuration: .ephemeral)',
+        'if let length = SogouLab.head(request) { return length }\n        let session = URLSession(configuration: .ephemeral)')
+# Leave refreshRow, recheck and publication intact. Only supply the checker
+# response for this probe instead of reading the host inventory or network.
+replace(model, '        let ids = Set(targets.map(\\.id))\n        guard !ids.isEmpty else { return [] }',
+        '        if let answer = SogouLab.checked(targets) { return answer }\n'
+        '        let ids = Set(targets.map(\\.id))\n        guard !ids.isEmpty else { return [] }')

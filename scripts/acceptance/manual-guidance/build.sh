@@ -87,6 +87,22 @@ fixture DBXCurrent 0.6.85 1 "$work/DBXCurrent.zip" dbx 0.6.85 com.dbx.app
 fixture QianwenOld 1.2.26 1 "$work/QianwenOld.zip" QianwenIME 1.2.26.41
 fixture QianwenIME 1.3.10 1 "$work/QianwenNew.zip" QianwenIME 1.3.10.76
 
+# Inert, signed input-method components. Preserve the production code checks
+# while keeping the fixture identities distinct from the vendor.
+fixture SogouTaskManager 1.0 1 "$root/Task.zip" SogouTaskManager 1 com.duoupdater.acceptance.task
+for variant in Before After; do
+    version=6.24.1.11676
+    if [[ "$variant" = After ]]; then version=6.25.5.12049; fi
+    fixture "Input$variant" "$version" 1 "$root/Main$variant.zip" SogouInput "${version##*.}" com.duoupdater.acceptance.input
+    bundle="$root/Input$variant.app"
+    ditto "$root/SogouTaskManager.app" "$bundle/Contents/SogouTaskManager.app"
+    cp "$root/inert" "$bundle/Contents/SogouServices"
+    codesign --force --options runtime --timestamp=none --identifier com.duoupdater.acceptance.service --sign "$identity" "$bundle/Contents/SogouServices"
+    codesign --force --options runtime --timestamp=none --identifier com.duoupdater.acceptance.input --sign "$identity" "$bundle"
+    codesign --verify --strict --deep "$bundle"
+    ditto -c -k --keepParent "$bundle" "$work/Input$variant.zip"
+done
+
 # Data-only packages. Nothing in these payloads can be executed.
 contents="$root/uu/Applications/UUAcceptance.app/Contents"
 mkdir -p "$contents"
@@ -136,6 +152,10 @@ cat >> "$work/project.yml" <<'YAML'
       - path: UU-4.52.0.pkg
         buildPhase: resources
       - path: UU-4.52.1.pkg
+        buildPhase: resources
+      - path: InputBefore.zip
+        buildPhase: resources
+      - path: InputAfter.zip
         buildPhase: resources
       - path: QianwenOld.zip
         buildPhase: resources

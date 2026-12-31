@@ -16,6 +16,8 @@ public struct AliyunPluginAdapter: ManagerAdapter {
         self.prefixes = prefixes
     }
 
+    private static let environment = ["ALIBABA_CLOUD_CLI_TELEMETRY_DISABLE": "1"]
+
     private var directory: String { home.path + "/.aliyun/plugins" }
 
     private func binary() -> ManagedRoot.Binary? {
@@ -61,6 +63,8 @@ public struct AliyunPluginAdapter: ManagerAdapter {
               let local = Self.manifest(path), local["name"] as? String == key,
               local["version"] as? String == version,
               (local["bin"] as? [String: String])?["path"] == key,
+              let attributes = try? FileManager.default.attributesOfItem(atPath: executable),
+              attributes[.type] as? FileAttributeType == .typeRegular,
               FileManager.default.isExecutableFile(atPath: executable),
               URL(fileURLWithPath: executable).resolvingSymlinksInPath().path == executable else { return nil }
         return ManagedItem(descriptor: descriptor, root: directory, key: key, name: key,
@@ -90,7 +94,7 @@ public struct AliyunPluginAdapter: ManagerAdapter {
     }
 
     private func remote(_ binary: ManagedRoot.Binary) async -> String? {
-        var environment = SystemProxyEnvironment.applied(to: [:])
+        var environment = SystemProxyEnvironment.applied(to: Self.environment)
         environment["HOME"] = home.path
         environment["PATH"] = CLIToolCommandRunner.path(prefix: nil)
         environment["NO_COLOR"] = "1"
@@ -122,13 +126,14 @@ public struct AliyunPluginAdapter: ManagerAdapter {
 
     public func busy(_ item: ManagedItem, root: ManagedRoot, processes: [NpmActivity.Process]) -> String? {
         guard let binary = root.binary else { return nil }
-        return ManagedActivity.running(binary: binary.path, subcommands: ["install", "update", "uninstall"],
-                                      processes: processes.filter { $0.arguments.contains("plugin") })
+        return ManagedActivity.running(
+            binary: binary.path, subcommands: ["install", "install-all", "install-custom", "update", "uninstall"],
+            processes: processes.filter { $0.arguments.contains("plugin") })
     }
 
     public func upgrade(_ item: ManagedItem, root: ManagedRoot) -> (command: CLIToolCommand, environment: [String: String])? {
         guard Self.valid(item.key), let binary = root.binary, root.runnable else { return nil }
-        return (.init(executable: binary.path, arguments: ["plugin", "update", "--name", item.key], pathPrefix: nil), [:])
+        return (.init(executable: binary.path, arguments: ["plugin", "update", "--name", item.key], pathPrefix: nil), Self.environment)
     }
 
     public func reread(_ item: ManagedItem) async -> String? {

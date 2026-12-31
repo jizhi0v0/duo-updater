@@ -7,9 +7,11 @@ public enum AliyunCLIProbe {
         for rows in [inventory, checked] {
             let single = rows.filter { $0.item == "aliyun-cli-example" }
             guard case .failure = Inventory.select([], tools: single, matching: ["aliyun-cli"]) else { fatalError() }
-            let selection = try Inventory.select([], tools: rows, matching: ["aliyun/aliyun-cli-example"]).get()
-            precondition(selection.tools.count == 1 && selection.tools[0].manager == "aliyun")
-            precondition(selection.tools[0].item == "aliyun-cli-example" && selection.tools[0].installedVersion == "1.0.0")
+            for query in ["aliyun-cli-example", "aliyun/aliyun-cli-example"] {
+                let selection = try Inventory.select([], tools: rows, matching: [query]).get()
+                precondition(selection.tools.count == 1 && selection.tools[0].manager == "aliyun")
+                precondition(selection.tools[0].item == "aliyun-cli-example" && selection.tools[0].installedVersion == "1.0.0")
+            }
         }
         let plan = CLIToolRows.plan(checked)
         precondition(plan.skip.isEmpty && plan.run.count == 1)

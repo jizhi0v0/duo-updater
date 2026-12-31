@@ -20,6 +20,7 @@ public enum BaiduLab {
         var late = false
     }
     private static let state = Mutex(State())
+    static var vendorBaseline: Bool { state.withLock { $0.scenario == .publisherOuter } }
     static var active: Bool { state.withLock { $0.scenario != nil } }
 
     private final class BaiduServer: URLProtocol, @unchecked Sendable {
@@ -106,8 +107,7 @@ public enum BaiduLab {
         let scenario = state.withLock { $0.downloads += 1; return $0.scenario }
         let name: String = switch scenario {
         case .linkedPayload: "LinkedPayload"
-        case .publisherOuter: "PublisherOuter"
-        case .publisherInner: "PublisherInner"
+        case .publisherOuter, .publisherInner: "Publisher"
         case .wrongOuter: "WrongOuter"
         case .foreignOuter: "ForeignOuter"
         case .wrongInner: "RollWrongInner"
@@ -122,8 +122,8 @@ public enum BaiduLab {
         return copy
     }
 
-    private static func discover() async throws -> RemoteVersion {
-        guard let zip = Bundle.main.url(forResource: "Website", withExtension: "zip"),
+    private static func discover(_ resource: String = "Website") async throws -> RemoteVersion {
+        guard let zip = Bundle.main.url(forResource: resource, withExtension: "zip"),
               let recipe = VendorProbeRegistry.recipes.first(where: { $0.bundleID == id && $0.channel == .stable })
         else { throw Failure.setup }
         let bytes = try Data(contentsOf: zip)
@@ -208,7 +208,18 @@ public enum BaiduLab {
             try files.moveItem(at: target, to: concurrent)
         }
         let expected = scenario == .replaced ? concurrent : target
-        try await installFixture(scenario == .changed ? "BaiduPrior" : "BaiduOld")
+        let baseline: String = switch scenario {
+        case .publisherOuter: "VendorBaseline"
+        case .publisherInner: "TestBaseline"
+        case .changed: "BaiduPrior"
+        default: "BaiduOld"
+        }
+        try await installFixture(baseline)
+        #if BAIDU_EXCHANGE
+        if scenario == .publisherOuter || scenario == .publisherInner {
+            try await checkPublisherPair()
+        }
+        #endif
         if scenario == .otherCopy {
             let other = root.appending(path: "Applications/Renamed.app")
             try files.createDirectory(at: other.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -275,7 +286,9 @@ public enum BaiduLab {
         } catch VendorInstaller.InstallError.nestedPayloadMissing where scenario == .linkedPayload {
         } catch SignatureVerifier.VerifyError.teamIdentifierMismatch(let installed, let downloaded)
             where scenario == .publisherOuter || scenario == .publisherInner {
-            guard installed == InputMethodHandoff.Method.baidu.team, downloaded == "738UU3Y57V", installed != downloaded
+            guard let testTeam = try SignatureVerifier.teamIdentifier(at: Bundle.main.bundleURL),
+                  installed == (scenario == .publisherOuter ? "738UU3Y57V" : testTeam),
+                  downloaded == (scenario == .publisherOuter ? testTeam : "738UU3Y57V"), installed != downloaded
             else { throw Failure.wrongOutcome }
         } catch is SignatureVerifier.VerifyError where [.wrongInner, .otherSigner, .foreignOuter].contains(scenario) {
         } catch is InPlaceSwap.SwapError where fault != .none {}
@@ -300,10 +313,42 @@ public enum BaiduLab {
     }
 
     #if BAIDU_EXCHANGE
+    // Validate the other layer independently: an outer refusal otherwise
+    // says nothing about whether its payload could have been installed.
+    private static func checkPublisherPair() async throws {
+        guard let archive = Bundle.main.url(forResource: "Publisher", withExtension: "zip"),
+              let testTeam = try SignatureVerifier.teamIdentifier(at: Bundle.main.bundleURL),
+              testTeam != "738UU3Y57V", id == "com.baidu.inputmethod.BaiduIM" else { throw Failure.setup }
+        let work = root.appending(path: "controls")
+        try files.createDirectory(at: work, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: work) }
+        let stub = try await ArchiveExtractor.extractApp(from: archive, workDir: work)
+        let inner = try await VendorInstaller.unwrapNestedPayload(
+            at: com_baidu_inputmethod_BaiduIM.payloadPath, inside: stub, workDir: work)
+        func check(_ app: URL, _ identifier: String, _ team: String, _ short: String, _ build: String) throws {
+            let info = SignatureVerifier.infoPlist(of: app)
+            guard info["CFBundleIdentifier"] as? String == identifier,
+                  info["CFBundleShortVersionString"] as? String == short,
+                  info["CFBundleVersion"] as? String == build,
+                  try SignatureVerifier.signingIdentifier(at: app) == identifier,
+                  try SignatureVerifier.teamIdentifier(at: app) == team,
+                  CLIToolTrust.signature(of: app, teamIdentifier: team, signingIdentifier: identifier) == .vendor
+            else { throw Failure.setup }
+        }
+        try check(target, id, vendorBaseline ? "738UU3Y57V" : testTeam, "6.0", "6.0.3.66")
+        try check(stub, "com.duoupdater.acceptance.baidu-installer", testTeam, "6.2", "6.2.1.9")
+        try check(inner, id, "738UU3Y57V", "6.2", "6.2.1.9")
+        if vendorBaseline {
+            try await SignatureVerifier.verifyInstallArtifact(downloadedApp: inner, installedApp: target)
+        } else {
+            try VendorInstaller.stubSignedByTeam(of: target)(stub)
+        }
+    }
+
     @MainActor public static func runExchange() async throws {
         state.withLock { $0 = State(scenario: .success) }
         defer { state.withLock { $0 = State() } }
-        let remote = try await discover()
+        let remote = try await discover("Publisher")
         try await InPlaceSwap.$elevatedShellOverride.withValue(BaiduWriter.run) {
             try await InputMethodDataBackup.$homeOverride.withValue(root) {
                 try await exercise(.publisherOuter, remote: remote)

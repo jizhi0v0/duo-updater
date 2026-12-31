@@ -71,11 +71,16 @@ replace("InstallCoordinator.swift", "NestedAppGuard.liveProcesses(includeUninspe
 replace("AutomaticInstall.swift", "NestedAppGuard.liveProcesses(includeUninspectable: true, diagnostic: capture)",
         "QianwenAcceptance.snapshot()")
 
-# The inert apps use their own identifiers and our signing team. Keep every
-# Security.framework read and designated requirement on the real signed files.
-replace("../Recipes/com-baidu-inputmethod-BaiduIM.swift", '"com.baidu.inputmethod.BaiduIM"',
-        '"com.duoupdater.acceptance.baidu-ime"')
-replace(policy, '"738UU3Y57V"', '"' + os.environ["BAIDU_FIXTURE_TEAM"] + '"')
+# In the publisher suite both installed copies and the incoming application
+# use the real recipe identifier. Bind the expected team to each baseline
+# independently of the signature actually read from disk.
+team = '"' + os.environ["BAIDU_FIXTURE_TEAM"] + '"'
+if sys.argv[2:] == ["baidu-exchange"]:
+    team = 'BaiduLab.vendorBaseline ? "738UU3Y57V" : ' + team
+else:
+    replace("../Recipes/com-baidu-inputmethod-BaiduIM.swift", '"com.baidu.inputmethod.BaiduIM"',
+            '"com.duoupdater.acceptance.baidu-ime"')
+replace(policy, '"738UU3Y57V"', team)
 replace(vendor, '"com.baidu.baiduiminstaller"', '"com.duoupdater.acceptance.baidu-installer"')
 replace("InputMethodDataBackup.swift", "NestedAppGuard.liveProcesses(includeUninspectable: true)", "BaiduLab.snapshot()")
 replace("InputMethodRestore.swift", "NestedAppGuard.liveProcesses(includeUninspectable: true)",

@@ -14,7 +14,7 @@ ditto DuoUpdaterCore "$root/DuoUpdaterCore"
 ditto CLI "$root/CLI"
 core="$root/DuoUpdaterCore/Sources/DuoUpdaterCore/Install"
 export BAIDU_FIXTURE_TEAM="$DUO_TEAM_ID"
-python3 "$suite/isolate.py" "$core"
+python3 "$suite/isolate.py" "$core" "${2:-}"
 python3 "$suite/baidu_writer.py" "$core"
 flags=()
 if [[ "${2:-}" == baidu-exchange ]]; then

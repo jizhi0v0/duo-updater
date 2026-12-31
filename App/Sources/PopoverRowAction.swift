@@ -277,7 +277,13 @@ struct PopoverRowAction: View {
             } else if result.manualMajorUpgradePage != nil {
                 majorUpgradeBadge
             } else if let affordance = controls.detectionOnly {
-                openButton(affordance)
+                if let offer = SogouNativeUpdate(result) {
+                    SogouUpdateButton(offer: offer, name: result.app.name, refresh: actions.retry) {
+                        openButton(affordance)
+                    }.controlSize(.small)
+                } else {
+                    openButton(affordance)
+                }
             }
         }
     }

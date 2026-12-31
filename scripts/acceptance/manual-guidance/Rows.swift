@@ -127,6 +127,7 @@ private struct Rows: View {
     private func actions(_ index: Int, _ surface: String) -> RowActions {
         RowActions(
             install: { record(Press(index: index, surface: surface, action: "install")) },
+            retry: { record(Press(index: index, surface: surface, action: "refresh")) },
             openSelfUpdater: { record(Press(index: index, surface: surface, action: "native")) })
     }
 
@@ -1161,6 +1162,9 @@ func checkRows(_ language: Language, store: Bool) {
                 }
             }
             if language == .en {
+                await check("sogou-native-handoff") {
+                    try await checkNativeSogou(model, language: language)
+                }
                 await check("sogou-cached-offer") {
                     let cached = try Sample.cachedSogou().result
                     let other = try Sample.breeze("3.1.2", digest: true, .install).result
@@ -3531,5 +3535,63 @@ private func checkAppFilters(_ language: Language) async throws {
         try expect([other], "Hidden app appeared in search")
         try require(menu.candidateIDs == [other.id] && bench.candidateIDs == [other.id], "Hidden app inflated counts")
         try await closePanel()
+    }
+}
+
+@MainActor
+private func checkNativeSogou(_ model: AppListModel, language: Language) async throws {
+    guard let (_, remote) = await SogouProbe.discovered() else { throw Failure("Sogou feed") }
+    let app = InstalledApp(name: "SogouInput", bundleID: "com.sogou.inputmethod.sogou",
+                           shortVersion: "6.24.1.11676", buildVersion: "11676",
+                           path: URL(fileURLWithPath: "/Library/Input Methods/SogouInput.app"),
+                           isMASApp: false, sparkleFeedURL: nil)
+    let sample = try Sample(app: app, offer: remote, expected: .sogou)
+    guard let offer = SogouNativeUpdate(sample.result) else { throw Failure("No native offer") }
+    var presses: [Press] = []
+    var calls = 0
+    var release = false
+    let session = SogouHandoff(available: { $0 == offer }, perform: { selected, report in
+        calls += 1
+        report(.downloading(0.42))
+        try await waitFor("No handoff release") { release }
+        report(.installing)
+        return selected == offer && calls == 1
+    })
+    sample.select(in: model)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 190),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.ignoresMouseEvents = true
+    window.contentView = NSHostingView(rootView: Rows(samples: [sample, sample], model: model,
+        record: { presses.append($0) }).environment(\.sogouHandoff, session))
+    window.center()
+    window.orderFrontRegardless()
+    defer { window.close() }
+    func updates() -> [ButtonInfo] { ButtonInfo.current().buttons.filter { $0.label == language.update } }
+    for index in 0...1 {
+        release = false
+        try await waitFor("Expected two native buttons") { updates().count == 2 }
+        try sample.checkPolicy(model)
+        try updates()[index].press()
+        try await waitFor("Download did not replace both buttons") {
+            updates().isEmpty && ButtonInfo.current().labels.contains("42%")
+        }
+        session.start(offer) { presses.append(Press(index: -1, surface: "", action: "duplicate")) }
+        guard let selector = ButtonInfo.current().buttons.first(where: { $0.label == "Sample \(index)" }) else {
+            throw Failure("Missing selector")
+        }
+        try selector.press()
+        try await waitFor("Progress lost on refresh") {
+            let state = ButtonInfo.current()
+            return state.buttons.count == 1 && state.buttons.first?.label == "Sample \(1 - index)"
+                && state.labels.contains("42%")
+        }
+        try require(presses.count == index && calls == index + 1, "Duplicate handoff or premature success")
+        release = true
+        try await waitFor("Handoff did not settle") { session.progress == nil }
+        try require(presses.count == 1 && presses.first?.action == "refresh", "Unexpected install or refresh")
+    }
+    try await waitFor("Failed handoff should leave manual page actions") {
+        ButtonInfo.current().buttons.map(\.label).sorted() == [language.open, language.openPage, "Sample 0"].sorted()
     }
 }

@@ -1169,13 +1169,23 @@ struct WorkbenchRowAction: View {
                 .buttonStyle(.bordered)
                 .help("Open page")
             } else if let affordance = controls.detectionOnly {
-                Button(detectionOnlyTitle(affordance)) {
-                    openDetectionOnly(affordance, app: result.app.path)
+                if let offer = SogouNativeUpdate(result) {
+                    SogouUpdateButton(offer: offer, name: result.app.name, refresh: actions.retry) {
+                        manualButton(affordance)
+                    }
+                } else {
+                    manualButton(affordance)
                 }
-                .buttonStyle(.bordered)
-                .help(detectionOnlyHelp(affordance, result: result))
             }
         }
+    }
+
+    private func manualButton(_ affordance: DetectionOnlyAffordance) -> some View {
+        Button(detectionOnlyTitle(affordance)) {
+            openDetectionOnly(affordance, app: result.app.path)
+        }
+        .buttonStyle(.bordered)
+        .help(detectionOnlyHelp(affordance, result: result))
     }
 
     private func detectionOnlyTitle(_ affordance: DetectionOnlyAffordance) -> String {
@@ -1514,4 +1524,74 @@ struct FullDiskAccessTip: View {
             Text("Without Full Disk Access, DuoUpdater can’t see whether you chose the nightly track in Open Screen Sharing, so only its stable releases are offered.")
         }
     }
+}
+
+/// Both windows watch one handoff. Closing a popover cannot cancel Sogou.
+@MainActor @Observable
+final class SogouHandoff {
+    typealias Report = @MainActor @Sendable (SogouNativeUpdate.Progress) -> Void
+    static let shared = SogouHandoff(available: { await $0.available() },
+                                      perform: { try await $0.perform(progress: $1) })
+    let available: (SogouNativeUpdate) async -> Bool
+    private let perform: (SogouNativeUpdate, @escaping Report) async throws -> Bool
+
+    init(available: @escaping (SogouNativeUpdate) async -> Bool,
+         perform: @escaping (SogouNativeUpdate, @escaping Report) async throws -> Bool) {
+        self.available = available
+        self.perform = perform
+    }
+
+    private(set) var progress: SogouNativeUpdate.Progress?
+    private(set) var failed: SogouNativeUpdate?
+
+    func start(_ offer: SogouNativeUpdate, refresh: @escaping () -> Void) {
+        guard progress == nil, failed != offer else { return }
+        progress = .waiting
+        Task {
+            let completed = try? await perform(offer) { self.progress = $0 }
+            progress = nil
+            if completed == true { refresh() } else { failed = offer }
+        }
+    }
+}
+
+struct SogouUpdateButton<Manual: View>: View {
+    let offer: SogouNativeUpdate
+    let name: String
+    let refresh: () -> Void
+    @ViewBuilder let manual: () -> Manual
+    @State private var verified: SogouNativeUpdate?
+    @Environment(\.sogouHandoff) private var session
+    private var handoff: SogouHandoff { session ?? .shared }
+
+    var body: some View {
+        Group {
+            if let progress = handoff.progress {
+                switch progress {
+                case .downloading(let fraction):
+                    let percent = Int(fraction * 100)
+                    Text(verbatim: "\(percent)%").monospacedDigit()
+                        .help("Downloading \(name) — \(percent)%")
+                case .waiting:
+                    ProgressView().controlSize(.small)
+                case .installing:
+                    ProgressView().controlSize(.small).help("Installing — can’t cancel now")
+                }
+            } else if verified == offer && handoff.failed != offer {
+                Button("Update") { handoff.start(offer, refresh: refresh) }
+                    .buttonStyle(.bordered)
+                    .help("Open \(name)’s built-in updater (it updates itself)")
+            } else {
+                manual()
+            }
+        }
+        .task(id: offer) {
+            let available = await handoff.available(offer)
+            if !Task.isCancelled { verified = available ? offer : nil }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var sogouHandoff: SogouHandoff?
 }

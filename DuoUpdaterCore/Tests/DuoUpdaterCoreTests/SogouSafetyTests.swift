@@ -256,3 +256,31 @@ import Testing
         }
     }
 }
+
+#if os(macOS)
+extension SogouSafetyTests {
+    @Test func nativeUpdateRequiresCurrentPageOfferAndCanonicalCopy() throws {
+        let path = SogouNativeUpdate.bundle
+        let native = try #require(SogouNativeUpdate(offer(path, cached: false)))
+        #expect(SogouNativeUpdate(offer(path, cached: true)) == nil)
+        #expect(SogouNativeUpdate(offer(URL(fileURLWithPath: "/Applications/SogouInput.app"), cached: false)) == nil)
+        let file = "autosetup6.25.5.12049_V10003_20261225_142904.zip.tmp"
+        #expect(native.package(for: file)?.absoluteString == "https://pro.cdn.ime.sogou.com/" + file.dropLast(4))
+        #expect(native.package(for: "../" + file) == nil)
+        #expect(native.package(for: file.replacingOccurrences(of: "12049", with: "12048")) == nil)
+        #expect(native.package(for: file + "?query") == nil)
+    }
+
+    @Test func competingOrRetiredServicePreventsBroadcast() {
+        typealias Native = SogouNativeUpdate
+        func service(_ root: String, pid: pid_t) -> NestedAppGuard.RunningProcess {
+            .init(pid: pid, parentPID: 1, executablePath: root + "/Contents/SogouServices", isRegularApp: false, userID: getuid())
+        }
+        let correct = service(Native.bundle.path, pid: 55)
+        let other = service("/Applications/SogouInput.app", pid: 66)
+        #expect(Native.receivers([correct], matches: { _, _ in true }) == ["SogouServices": 55])
+        #expect(Native.receivers([correct, other], matches: { _, _ in true }) == nil)
+        #expect(Native.receivers([correct], matches: { _, _ in false }) == nil)
+    }
+}
+#endif

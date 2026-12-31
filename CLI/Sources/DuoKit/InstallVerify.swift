@@ -190,6 +190,18 @@ public enum InstallVerify {
         store.lastFullPassAt = date
     }
 
+    /// Missing historical targets still produce findings, but they are not
+    /// downloads left to do in the current inventory.
+    static func finishPass(
+        _ items: inout [Item], store: inout InstallIdentities,
+        incremental: Bool, only: [String], at date: Date
+    ) {
+        for index in items.indices {
+            compare(&items[index], with: &store, at: date)
+        }
+        stampFullPass(&store, incremental: incremental, only: only, at: date)
+    }
+
     public static func run(_ options: InstallVerifyOptions) async -> Int32 {
         if case .stale(let reason) = SourceStamp.verdict() {
             guard options.allowStaleBinary else {
@@ -311,25 +323,18 @@ public enum InstallVerify {
         // Never discard trust history because a target vanished from the
         // compiled inventory. Surface the exact missing IDs until a reviewer
         // explicitly retires their persisted identity/baseline entries.
-        let missing = missingInventoryItems(
+        items += missingInventoryItems(
             identityIDs: Set(identities?.entries.keys.map { $0 } ?? []),
             baselineIDs: Set(priorBaseline?.entries.keys.map { $0 } ?? []),
             live: liveRecipeIDs(), only: options.only)
-        items += missing
         if var store = identities, let path = options.identitiesPath {
-            let now = Date()
-            for index in items.indices {
-                compare(&items[index], with: &store, at: now)
-            }
+            finishPass(&items, store: &store, incremental: incremental, only: options.only, at: Date())
             // Each item's line went out as it finished; identity is judged only
             // once every download is in, so its verdict needs its own lines.
             let changed = items.filter { $0.warnings.contains { $0.hasPrefix("identityChanged:") } }
             if !changed.isEmpty {
                 print("\n  identity changes since first seen:")
                 for item in changed { print(line(item)) }
-            }
-            if missing.isEmpty {
-                stampFullPass(&store, incremental: incremental, only: options.only, at: now)
             }
             do { try store.save(to: path) } catch {
                 die("could not write \(path.path): \(error.localizedDescription)", code: 2)

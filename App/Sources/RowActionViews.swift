@@ -1170,7 +1170,7 @@ struct WorkbenchRowAction: View {
                 .help("Open page")
             } else if let affordance = controls.detectionOnly {
                 if let offer = SogouNativeUpdate(result) {
-                    SogouUpdateButton(offer: offer, name: result.app.name, refresh: actions.retry) {
+                    SogouUpdateButton(offer: offer, name: result.app.name, start: actions.openSelfUpdater) {
                         manualButton(affordance)
                     }
                 } else {
@@ -1526,59 +1526,25 @@ struct FullDiskAccessTip: View {
     }
 }
 
-/// Both windows watch one handoff. Closing a popover cannot cancel Sogou.
+/// The ordinary install table owns progress and scan protection. A refusal
+/// leaves the page action available for this offer for the rest of the session.
 @MainActor @Observable
 final class SogouHandoff {
-    typealias Report = @MainActor @Sendable (SogouNativeUpdate.Progress) -> Void
-    static let shared = SogouHandoff(available: { await $0.available() },
-                                      perform: { try await $0.perform(progress: $1) })
-    let available: (SogouNativeUpdate) async -> Bool
-    private let perform: (SogouNativeUpdate, @escaping Report) async throws -> Bool
-
-    init(available: @escaping (SogouNativeUpdate) async -> Bool,
-         perform: @escaping (SogouNativeUpdate, @escaping Report) async throws -> Bool) {
-        self.available = available
-        self.perform = perform
-    }
-
-    private(set) var progress: SogouNativeUpdate.Progress?
-    private(set) var failed: SogouNativeUpdate?
-
-    func start(_ offer: SogouNativeUpdate, refresh: @escaping () -> Void) {
-        guard progress == nil, failed != offer else { return }
-        progress = .waiting
-        Task {
-            let completed = try? await perform(offer) { self.progress = $0 }
-            progress = nil
-            if completed == true { refresh() } else { failed = offer }
-        }
-    }
+    static let shared = SogouHandoff()
+    var failed: SogouNativeUpdate?
 }
 
 struct SogouUpdateButton<Manual: View>: View {
     let offer: SogouNativeUpdate
     let name: String
-    let refresh: () -> Void
+    let start: () -> Void
     @ViewBuilder let manual: () -> Manual
     @State private var verified: SogouNativeUpdate?
-    @Environment(\.sogouHandoff) private var session
-    private var handoff: SogouHandoff { session ?? .shared }
 
     var body: some View {
         Group {
-            if let progress = handoff.progress {
-                switch progress {
-                case .downloading(let fraction):
-                    let percent = Int(fraction * 100)
-                    Text(verbatim: "\(percent)%").monospacedDigit()
-                        .help("Downloading \(name) — \(percent)%")
-                case .waiting:
-                    ProgressView().controlSize(.small)
-                case .installing:
-                    ProgressView().controlSize(.small).help("Installing — can’t cancel now")
-                }
-            } else if verified == offer && handoff.failed != offer {
-                Button("Update") { handoff.start(offer, refresh: refresh) }
+            if verified == offer && SogouHandoff.shared.failed != offer {
+                Button("Update", action: start)
                     .buttonStyle(.bordered)
                     .help("Open \(name)’s built-in updater (it updates itself)")
             } else {
@@ -1586,12 +1552,8 @@ struct SogouUpdateButton<Manual: View>: View {
             }
         }
         .task(id: offer) {
-            let available = await handoff.available(offer)
+            let available = await offer.available()
             if !Task.isCancelled { verified = available ? offer : nil }
         }
     }
-}
-
-extension EnvironmentValues {
-    @Entry var sogouHandoff: SogouHandoff?
 }

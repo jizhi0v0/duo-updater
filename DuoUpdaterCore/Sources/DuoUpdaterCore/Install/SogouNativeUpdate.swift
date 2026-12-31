@@ -93,12 +93,8 @@ public struct SogouNativeUpdate: Sendable, Equatable {
         _ = try await NSWorkspace.shared.openApplication(at: bundle, configuration: configuration)
     }
 
-    public enum Progress: Sendable, Equatable {
-        case waiting, downloading(Double), installing
-    }
-
     /// Deliberately detached from the lifetime of either window by the caller.
-    public func perform(progress: @escaping @MainActor @Sendable (Progress) -> Void) async throws -> Bool {
+    public func perform(progress: @escaping @MainActor @Sendable (InstallStage) -> Void) async throws -> Bool {
         guard Self.matchesDisk(installed), let initial = Self.live() else { return false }
         if initial[Self.input] == nil { try await Self.launch() }
         for _ in 0..<40 {
@@ -115,7 +111,7 @@ public struct SogouNativeUpdate: Sendable, Equatable {
     }
 
     private func observe(since start: Date, previous: Set<pid_t>,
-                         progress: @escaping @MainActor @Sendable (Progress) -> Void) async throws -> Bool {
+                         progress: @escaping @MainActor @Sendable (InstallStage) -> Void) async throws -> Bool {
         let folder = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Sogou/InputMethod")
         let deadline = ContinuousClock.now + .seconds(600)
@@ -124,26 +120,39 @@ public struct SogouNativeUpdate: Sendable, Equatable {
         var installing = false
         while ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(350))
+            let switched = SignatureVerifier.infoPlist(of: Self.bundle)["CFBundleShortVersionString"] as? String == target
             if !installing {
-                if download == nil, CLIToolProcesses.realpath(folder.path) == folder.path,
-                   let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path),
-                   let name = names.first(where: { package(for: $0) != nil && Self.bytes(folder.appendingPathComponent($0), since: start) != nil }),
-                   let package = package(for: name) {
-                    download = folder.appendingPathComponent(name)
-                    total = await Self.length(package)
-                }
-                if let download, let size = Self.bytes(download, since: start) {
-                    if let total, size < total { await progress(.downloading(Double(size) / Double(total))) }
-                } else if download != nil || FileManager.default.fileExists(atPath: Self.bundle.path + "/Contents" + target) {
+                if switched || FileManager.default.fileExists(atPath: Self.bundle.path + "/Contents" + target) {
                     installing = true
                     await progress(.installing)
+                } else {
+                    if download == nil, CLIToolProcesses.realpath(folder.path) == folder.path,
+                       let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path),
+                       let name = names.first(where: {
+                           package(for: $0) != nil && Self.bytes(folder.appendingPathComponent($0), since: start) != nil
+                       }), let package = package(for: name) {
+                        download = folder.appendingPathComponent(name)
+                        total = await Self.length(package)
+                    }
+                    if let file = download, let size = Self.bytes(file, since: start) {
+                        if let total, size < total {
+                            await progress(.downloading(fraction: Double(size) / Double(total)))
+                        } else {
+                            await progress(.checking)
+                        }
+                    } else if download != nil {
+                        // Removal also happens after interrupted transfers.
+                        download = nil
+                        await progress(.checking)
+                    }
                 }
             }
-            guard SignatureVerifier.infoPlist(of: Self.bundle)["CFBundleShortVersionString"] as? String == target,
+            guard switched,
                   Self.matchesDisk(target), let current = Self.live(), current[Self.service] != nil,
                   previous.isDisjoint(with: current.values), previous.allSatisfy({ kill($0, 0) == -1 && errno == ESRCH })
             else { continue }
-            return true
+            // A sample may have crossed the deadline during sleep or verification.
+            return ContinuousClock.now < deadline
         }
         return false
     }

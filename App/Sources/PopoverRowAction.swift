@@ -278,7 +278,7 @@ struct PopoverRowAction: View {
                 majorUpgradeBadge
             } else if let affordance = controls.detectionOnly {
                 if let offer = SogouNativeUpdate(result) {
-                    SogouUpdateButton(offer: offer, name: result.app.name, refresh: actions.retry) {
+                    SogouUpdateButton(offer: offer, name: result.app.name, start: actions.openSelfUpdater) {
                         openButton(affordance)
                     }.controlSize(.small)
                 } else {

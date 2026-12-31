@@ -601,3 +601,34 @@ data_backup = install / "InputMethodDataBackup.swift"
 replace(data_backup, "NestedAppGuard.liveProcesses(includeUninspectable: true)", "ProbeOS.snapshot(at: app)")
 replace(install / "BackupStore.swift", 'bundleID: SignatureVerifier.infoPlist(of: staged)["CFBundleIdentifier"] as? String)',
         'bundleID: ProbeOS.info(of: staged)["CFBundleIdentifier"] as? String)')
+
+# Supply OS observations only. Run the actual eligibility, readiness, broadcast,
+# download, deadline and service-turnover decisions in SogouNativeUpdate.
+sg = install / "SogouNativeUpdate.swift"
+replace(sg, 'let local = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Input Methods/SogouInput.app")',
+        'let local = SogouLab.folder.appendingPathComponent("duplicate.app")')
+replace(sg, 'CLIToolProcesses.realpath(file.path)', 'SogouLab.resolve(file.path)')
+replace(sg, 'SignatureVerifier.infoPlist(of: bundle)', 'SogouLab.plist')
+replace(sg, 'SignatureVerifier.infoPlist(of: Self.bundle)', 'SogouLab.plist')
+replace(sg, 'let flags = SecCSFlags(rawValue: kSecCSDoNotValidateResources)',
+        'if let answer = SogouLab.valid(url, rule) { return answer }\n        let flags = SecCSFlags(rawValue: kSecCSDoNotValidateResources)')
+replace(sg, 'NestedAppGuard.liveProcesses()', 'SogouLab.processes')
+replace(sg, 'CLIToolProcesses.mappedFile(of: pid, path: path)', 'SogouLab.mapped(pid)')
+replace(sg, 'CLIToolProcesses.fileID(path)', 'SogouLab.fileID')
+replace(sg, '_ = try await NSWorkspace.shared.openApplication(at: bundle, configuration: configuration)',
+        'SogouLab.launch(bundle, activates: configuration.activates)')
+replace(sg, 'DistributedNotificationCenter.default().postNotificationName(', 'SogouLab.postNotificationName(')
+replace(sg, 'FileManager.default.homeDirectoryForCurrentUser\n            .appendingPathComponent("Library/Application Support/Sogou/InputMethod")',
+        'SogouLab.folder')
+replace(sg, 'FileManager.default.fileExists(atPath: Self.bundle.path + "/Contents" + target)',
+        'SogouLab.staging(Self.bundle.path + "/Contents" + target)')
+replace(sg, 'kill($0, 0) == -1 && errno == ESRCH', 'SogouLab.gone($0, signal: 0)')
+replace(sg, 'let deadline = ContinuousClock.now + .seconds(600)', 'let deadline = SogouLab.origin + .seconds(600)')
+replace(sg, 'while ContinuousClock.now < deadline', 'while SogouLab.now < deadline')
+replace(sg, 'return ContinuousClock.now < deadline', 'return SogouLab.now < deadline')
+replace(sg, 'try await Task.sleep(for: .milliseconds(350))', 'try await Task.sleep(for: .milliseconds(40))')
+replace(sg, 'try await Task.sleep(for: .milliseconds(250))', 'try await Task.sleep(for: .milliseconds(25))')
+replace(sg, 'let session = URLSession(configuration: .ephemeral)',
+        'if let length = SogouLab.head(request) { return length }\n        let session = URLSession(configuration: .ephemeral)')
+replace(model, '                await refreshRow(result)\n            }\n            return\n        }\n        installErrors',
+        '                replaceRow(SogouLab.recheck(result))\n            }\n            return\n        }\n        installErrors')

@@ -127,8 +127,11 @@ private struct Rows: View {
     private func actions(_ index: Int, _ surface: String) -> RowActions {
         RowActions(
             install: { record(Press(index: index, surface: surface, action: "install")) },
-            retry: { record(Press(index: index, surface: surface, action: "refresh")) },
-            openSelfUpdater: { record(Press(index: index, surface: surface, action: "native")) })
+            openSelfUpdater: {
+                let row = samples[index].result
+                if SogouNativeUpdate(row) != nil { model.openSelfUpdater(row) }
+                else { record(Press(index: index, surface: surface, action: "native")) }
+            })
     }
 
     var body: some View {
@@ -3541,57 +3544,128 @@ private func checkAppFilters(_ language: Language) async throws {
 @MainActor
 private func checkNativeSogou(_ model: AppListModel, language: Language) async throws {
     guard let (_, remote) = await SogouProbe.discovered() else { throw Failure("Sogou feed") }
-    let app = InstalledApp(name: "SogouInput", bundleID: "com.sogou.inputmethod.sogou",
-                           shortVersion: "6.24.1.11676", buildVersion: "11676",
-                           path: URL(fileURLWithPath: "/Library/Input Methods/SogouInput.app"),
-                           isMASApp: false, sparkleFeedURL: nil)
-    let sample = try Sample(app: app, offer: remote, expected: .sogou)
-    guard let offer = SogouNativeUpdate(sample.result) else { throw Failure("No native offer") }
-    var presses: [Press] = []
-    var calls = 0
-    var release = false
-    let session = SogouHandoff(available: { $0 == offer }, perform: { selected, report in
-        calls += 1
-        report(.downloading(0.42))
-        try await waitFor("No handoff release") { release }
-        report(.installing)
-        return selected == offer && calls == 1
-    })
-    sample.select(in: model)
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 190),
-                          styleMask: [.titled], backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    window.ignoresMouseEvents = true
-    window.contentView = NSHostingView(rootView: Rows(samples: [sample, sample], model: model,
-        record: { presses.append($0) }).environment(\.sogouHandoff, session))
-    window.center()
-    window.orderFrontRegardless()
-    defer { window.close() }
-    func updates() -> [ButtonInfo] { ButtonInfo.current().buttons.filter { $0.label == language.update } }
+    let root = "/Library/Input Methods/SogouInput.app"
+    func copy(_ version: String, at path: String? = nil) -> InstalledApp {
+        InstalledApp(name: "SogouInput", bundleID: "com.sogou.inputmethod.sogou",
+                     shortVersion: version, buildVersion: version.split(separator: ".").last.map(String.init),
+                     path: URL(fileURLWithPath: path ?? root), isMASApp: false, sparkleFeedURL: nil)
+    }
+    func native(_ app: InstalledApp, _ release: RemoteVersion) -> SogouNativeUpdate? {
+        SogouNativeUpdate(UpdateResult(app: app, remote: release,
+                                      status: UpdateChecker.evaluate(installed: app, remote: release)))
+    }
+    let old = copy("6.24.1.11676")
+    let new = copy("6.25.5.12049")
+    let sample = try Sample(app: old, offer: remote, expected: .sogou)
+    guard let offer = native(old, remote), let cached = try Sample.cachedSogou().result.remote else {
+        throw Failure("Missing Sogou offer")
+    }
+    for version in ["6.22.0.10618", "6.23.0.10639", "6.24.0.11604", "6.25.4.12030"] {
+        try require(native(copy(version), remote) != nil, "Supported Sogou source refused")
+    }
+    let major = RemoteVersion(shortVersion: "7.0.0.1", version: nil, downloadURL: remote.downloadURL,
+                              pageURL: remote.pageURL, sourceName: "Vendor", requiresManualInstaller: true)
+    try require(native(copy("6.21.0.10000"), remote) == nil && native(copy("6.24.1"), remote) == nil
+                && native(old, major) == nil && native(old, cached) == nil
+                && native(copy("6.24.1.11676", at: "/Applications/SogouInput.app"), remote) == nil,
+                "Unsafe native source or offer")
+    for phase in [SogouLab.Phase.duplicate, .stale, .moved, .badSigner, .badBuild] {
+        SogouLab.set(phase, reset: true)
+        try require(!(await offer.available()), "Unsafe Sogou copy enabled")
+        try require(try await !offer.perform { _ in }, "Unsafe Sogou click")
+        try require(SogouLab.state.notices == 0 && SogouLab.state.launches == 0, "Unsafe launch or post")
+    }
+    let folder = SogouLab.folder
+    let fm = FileManager.default
+    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: folder) }
+    let tmp = folder.appendingPathComponent("autosetup6.25.5.12049_V10003_20261225_142904.zip.tmp")
+    let other = folder.appendingPathComponent("autosetup6.25.5.12048_V10003_20261225_142904.zip.tmp")
+    try Data(repeating: 1, count: 60).write(to: other)
+    try Data(repeating: 1, count: 55).write(to: tmp)
+    try fm.setAttributes([.modificationDate: Date.distantPast], ofItemAtPath: tmp.path)
+
     for index in 0...1 {
-        release = false
+        SogouLab.set(index == 0 ? .noInput : .ready, reset: true)
+        sample.select(in: model)
+        var unexpected: [Press] = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 190),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        window.title = "Native update"
+        window.contentView = NSHostingView(rootView: Rows(samples: [sample, sample], model: model,
+                                                         record: { unexpected.append($0) }))
+        window.center()
+        window.orderFrontRegardless()
+        defer { window.close() }
+        func updates() -> [ButtonInfo] { ButtonInfo.current().buttons.filter { $0.label == language.update } }
         try await waitFor("Expected two native buttons") { updates().count == 2 }
         try sample.checkPolicy(model)
         try updates()[index].press()
-        try await waitFor("Download did not replace both buttons") {
-            updates().isEmpty && ButtonInfo.current().labels.contains("42%")
+        try await waitFor("Handoff did not start") { model.installing[old.id] != nil }
+        if index == 0 {
+            try await waitFor("Missing background launch") { SogouLab.state.launches == 1 }
+            try await Task.sleep(for: .milliseconds(100))
+            try require(SogouLab.state.notices == 0, "Posted without input")
+            SogouLab.set(.noService)
+            try await Task.sleep(for: .milliseconds(100))
+            try require(SogouLab.state.notices == 0, "Posted without service")
+            SogouLab.set(.ready)
         }
-        session.start(offer) { presses.append(Press(index: -1, surface: "", action: "duplicate")) }
-        guard let selector = ButtonInfo.current().buttons.first(where: { $0.label == "Sample \(index)" }) else {
-            throw Failure("Missing selector")
+        try await waitFor("Missing native update notification") { SogouLab.state.notices == 1 }
+        model.openSelfUpdater(sample.result)
+        if index == 0 {
+            try await Task.sleep(for: .milliseconds(180))
+            try require(SogouLab.state.heads == 0, "Stale or unrelated file produced a download")
+            SogouLab.set(.unknownLength)
+            try Data(repeating: 1, count: 12).write(to: tmp)
+            try await waitFor("No HEAD") { SogouLab.state.heads == 1 }
+            try require(model.installing[old.id] == .checking, "Invented a percentage")
+            try fm.removeItem(at: tmp)
+            try await Task.sleep(for: .milliseconds(160))
+            SogouLab.set(.ready)
+            try Data(repeating: 1, count: 42).write(to: tmp)
+            try await waitFor("Missing 42% download") {
+                ButtonInfo.current().labels.contains("42%") && ButtonInfo.current().buttons.count == 1
+            }
+            try ButtonInfo.current().buttons[0].press()
+            try await waitFor("Progress lost after refresh") {
+                let ui = ButtonInfo.current()
+                return ui.buttons.count == 1 && ui.buttons.first?.label == "Sample 1" && ui.labels.contains("42%")
+            }
+            try fm.removeItem(at: tmp)
+            try await waitFor("Interrupted transfer reported installation") { model.installing[old.id] == .checking }
+            try Data(repeating: 1, count: 80).write(to: tmp)
+            try await waitFor("Missing retry") { model.installing[old.id] == .downloading(fraction: 0.8) }
+            try Data(repeating: 1, count: 100).write(to: tmp)
+            try await waitFor("Partial percentage frozen") { model.installing[old.id] == .checking }
+            try fm.removeItem(at: tmp)
         }
-        try selector.press()
-        try await waitFor("Progress lost on refresh") {
-            let state = ButtonInfo.current()
-            return state.buttons.count == 1 && state.buttons.first?.label == "Sample \(1 - index)"
-                && state.labels.contains("42%")
+        SogouLab.set(.staging)
+        try await waitFor("Missing non-cancellable installation") {
+            let ui = ButtonInfo.current()
+            return ui.labels.contains("Installing") && ui.buttons.count == 1 && model.installCancels[old.id] == nil
         }
-        try require(presses.count == index && calls == index + 1, "Duplicate handoff or premature success")
-        release = true
-        try await waitFor("Handoff did not settle") { session.progress == nil }
-        try require(presses.count == 1 && presses.first?.action == "refresh", "Unexpected install or refresh")
-    }
-    try await waitFor("Failed handoff should leave manual page actions") {
-        ButtonInfo.current().buttons.map(\.label).sorted() == [language.open, language.openPage, "Sample 0"].sorted()
+        for phase in [SogouLab.Phase.wrongBuild, .oldService, .stillAlive] {
+            SogouLab.set(phase)
+            await model.scanSogouDuringHandoff(new)
+            try await Task.sleep(for: .milliseconds(160))
+            try require(model.results.first == sample.result && model.installing[old.id] == .installing
+                        && SogouLab.state.checks == 0 && ButtonInfo.current().labels.contains("Installing"),
+                        "Disk refresh settled Sogou before turnover")
+        }
+        SogouLab.set(index == 0 ? .complete : .expired)
+        try await waitFor("Handoff did not settle") { model.installing[old.id] == nil }
+        let state = SogouLab.state
+        try require(state.notices == 1 && state.launches == 1 - index && state.checks == 1 - index
+                    && state.signals == 0 && !state.invalid && unexpected.isEmpty, "Unexpected native action in round \(index): \(state), extra presses \(unexpected.count)")
+        if index == 0 {
+            try require(model.results.first?.status == .upToDate, "Missing verified readback")
+        } else {
+            try await waitFor("Timeout should restore manual page actions") {
+                ButtonInfo.current().buttons.map(\.label).sorted() == [language.open, language.openPage, "Sample 0"].sorted()
+            }
+        }
     }
 }

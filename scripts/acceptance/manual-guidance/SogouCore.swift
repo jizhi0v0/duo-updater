@@ -288,3 +288,98 @@ extension SogouProbe {
         return (app, remote)
     }
 }
+
+// These inputs are compiled only into the signed acceptance export. Never
+// launch the real input source, signal a PID or post to a real receiver.
+public enum SogouLab {
+    public enum Phase: Sendable {
+        case ready, noInput, noService, duplicate, stale, moved, badSigner, badBuild
+        case unknownLength, staging, wrongBuild, oldService, stillAlive, complete, expired
+    }
+    public struct State: Sendable {
+        public var phase: Phase = .ready
+        public var launches = 0, notices = 0, checks = 0, heads = 0, signals = 0
+        public var invalid = false
+    }
+    static let store = Mutex(State())
+    public static var state: State { store.withLock { $0 } }
+    public static func set(_ phase: Phase, reset: Bool = false) {
+        store.withLock { if reset { $0 = State() }; $0.phase = phase }
+    }
+    public static let folder = URL(fileURLWithPath: CLIToolProcesses.realpath(DuoStateDirectory.base.path)
+                                   ?? DuoStateDirectory.base.path).appendingPathComponent("native-transfer")
+    static let origin = ContinuousClock.now
+    static var now: ContinuousClock.Instant { state.phase == .expired ? origin + .seconds(601) : origin }
+    static let fileID = CLIToolProcesses.FileID(device: 1, inode: 100)
+    static func mapped(_ pid: pid_t) -> CLIToolProcesses.FileID? {
+        state.phase == .stale && pid == 11 ? .init(device: 1, inode: 99) : fileID
+    }
+    static func resolve(_ path: String) -> String { state.phase == .moved ? "/moved" : path }
+    static var plist: [String: Any] {
+        let phase = state.phase
+        let switched = [.wrongBuild, .oldService, .stillAlive, .complete, .expired].contains(phase)
+        return ["CFBundleIdentifier": "com.sogou.inputmethod.sogou", "CFBundleExecutable": "SogouInput",
+                "CFBundleShortVersionString": switched ? "6.25.5.12049" : "6.24.1.11676",
+                "CFBundleVersion": [.badBuild, .wrongBuild].contains(phase) ? "99" : (switched ? "12049" : "11676")]
+    }
+    static func valid(_ url: URL, _ rule: String) -> Bool? {
+        let ids = ["SogouInput.app": "com.sogou.inputmethod.sogou", "SogouServices": "SogouServices",
+                   "SogouTaskManager.app": "com.sogou.SogouTaskManager"]
+        guard let id = ids[url.lastPathComponent] else { return false }
+        return rule == "anchor apple generic and certificate leaf[subject.OU] = \"DFD88F82SU\" and identifier \"\(id)\""
+            && !(state.phase == .badSigner && id == "SogouServices")
+    }
+    static var processes: [NestedAppGuard.RunningProcess] {
+        let phase = state.phase
+        func process(_ pid: pid_t, _ file: String, root: String = "/Library/Input Methods") -> NestedAppGuard.RunningProcess {
+            .init(pid: pid, parentPID: 1, executablePath: root + "/SogouInput.app/Contents/" + file,
+                  isRegularApp: false, userID: getuid())
+        }
+        if [.wrongBuild, .stillAlive, .complete, .expired].contains(phase) { return [process(22, "SogouServices")] }
+        var rows = [process(12, "SogouTaskManager.app/Contents/MacOS/SogouTaskManager")]
+        if phase != .noInput { rows.append(process(10, "MacOS/SogouInput")) }
+        if phase != .noService { rows.append(process(11, "SogouServices")) }
+        if phase == .duplicate { rows.append(process(13, "SogouServices", root: "/Applications")) }
+        return rows
+    }
+    static func launch(_ url: URL, activates: Bool) {
+        store.withLock {
+            $0.launches += 1
+            if activates || url.path != "/Library/Input Methods/SogouInput.app" { $0.invalid = true }
+        }
+    }
+    static func postNotificationName(_ name: Notification.Name, object: String?, userInfo: [AnyHashable: Any]?,
+                                     deliverImmediately: Bool) {
+        store.withLock {
+            $0.notices += 1
+            if name.rawValue != "kSogouNotifyRemoteVersion" || object != nil || userInfo != nil ||
+                !deliverImmediately || $0.phase != .ready { $0.invalid = true }
+        }
+    }
+    static func gone(_ pid: pid_t, signal: Int32) -> Bool {
+        store.withLock {
+            if signal != 0 { $0.signals += 1 }
+            return $0.phase != .stillAlive || pid != 12
+        }
+    }
+    static func staging(_ path: String) -> Bool {
+        state.phase == .staging && path == "/Library/Input Methods/SogouInput.app/Contents6.25.5.12049"
+    }
+    static func head(_ request: URLRequest) -> Int64?? {
+        store.withLock {
+            $0.heads += 1
+            if request.httpMethod != "HEAD" || request.url?.absoluteString !=
+                "https://pro.cdn.ime.sogou.com/autosetup6.25.5.12049_V10003_20261225_142904.zip" { $0.invalid = true }
+            return .some($0.phase == .unknownLength ? nil : 100)
+        }
+    }
+    public static func recheck(_ result: UpdateResult) -> UpdateResult {
+        store.withLock {
+            $0.checks += 1
+            if $0.phase != .complete { $0.invalid = true }
+        }
+        let app = InstalledApp(name: "SogouInput", bundleID: result.app.bundleID, shortVersion: "6.25.5.12049",
+                               buildVersion: "12049", path: result.app.path, isMASApp: false, sparkleFeedURL: nil)
+        return UpdateResult(app: app, remote: result.remote, status: .upToDate)
+    }
+}

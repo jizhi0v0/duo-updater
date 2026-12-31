@@ -108,9 +108,12 @@ enum AliyunAcceptance {
         precondition(offer.canUpdate && offer.oneClick?.arguments == ["plugin", "update", "--name", name])
         precondition(report.statuses.last?.state == .upToDate && report.statuses.last?.oneClick == nil)
         for action in ["install", "install-custom", "install-all", "update", "uninstall"] {
+            let processes: @Sendable () -> [NpmActivity.Process] = {
+                [.init(pid: 42, arguments: ["aliyun", "plugin", action], executable: program.path)]
+            }
+            let adapter = AliyunPluginAdapter(home: home, prefixes: [home.path], processes: processes)
             let busy = ManagedProvider(
-                provider.adapter, home: home, proxyEnvironment: { [:] },
-                processes: { [.init(pid: 42, arguments: ["aliyun", "plugin", action], executable: program.path)] },
+                adapter, home: home, proxyEnvironment: { [:] }, processes: processes,
                 token: { fatalError() }, runner: { _, _, _, _, _ in fatalError() })
             let held = await busy.check()
             precondition(held.statuses.first?.withheld == .busy && held.statuses.first?.oneClick == nil)

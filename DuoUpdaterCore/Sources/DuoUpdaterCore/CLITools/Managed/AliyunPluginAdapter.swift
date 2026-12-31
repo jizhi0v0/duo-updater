@@ -10,10 +10,15 @@ public struct AliyunPluginAdapter: ManagerAdapter {
 
     let home: URL
     let prefixes: [String]
+    let processes: @Sendable () -> [NpmActivity.Process]
 
-    public init(home: URL, prefixes: [String] = ["/opt/homebrew", "/usr/local"]) {
+    public init(
+        home: URL, prefixes: [String] = ["/opt/homebrew", "/usr/local"],
+        processes: @escaping @Sendable () -> [NpmActivity.Process] = { NpmActivity.runningProcesses() }
+    ) {
         self.home = home
         self.prefixes = prefixes
+        self.processes = processes
     }
 
     private static let environment = ["ALIBABA_CLOUD_CLI_TELEMETRY_DISABLE": "1"]
@@ -112,7 +117,7 @@ public struct AliyunPluginAdapter: ManagerAdapter {
               let table = await remote(binary) else {
             return scan.items.map { .init(item: $0, vendorWouldUpgrade: nil) }
         }
-        let processes = await offCooperativePool { NpmActivity.runningProcesses() }
+        let running = await offCooperativePool { processes() }
         return scan.items.map { item in
             guard let installed = item.installed, let root = scan.root(of: item),
                   let latest = Self.latest(table, key: item.key, installed: installed) else {
@@ -120,7 +125,7 @@ public struct AliyunPluginAdapter: ManagerAdapter {
             }
             return .init(item: item.with(latestOverall: latest),
                          vendorWouldUpgrade: descriptor.versionOrder.isNewer(latest, than: installed),
-                         busy: busy(item, root: root, processes: processes))
+                         busy: busy(item, root: root, processes: running))
         }
     }
 

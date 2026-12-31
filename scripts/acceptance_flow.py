@@ -237,7 +237,14 @@ def record(key, row, args, now):
         if not args.round or not args.result or not args.note.strip():
             raise ValueError("Supply --round, --result and --note for a review")
         info = summary(key, row)
-        if args.round < info["used"] or args.round > min(info["used"] + 1, 3):
+        if args.round in (4, 5):
+            if (args.kind != "code" or args.round != info["used"]
+                    or not any(r["round"] == args.round and r.get("owner_follow_up")
+                               and not r.get("pending") and type(r.get("approved")) is bool
+                               and all(r.get(k) == rev[k] for k in ("head", "base", "target", "intent"))
+                               for r in info["scope"])):
+                raise ValueError("Log code only after the corresponding owner follow-up")
+        elif args.round < info["used"] or args.round > min(info["used"] + 1, 3):
             raise ValueError("Follow the existing round history; stop after round three")
         if any(e.get("round") == args.round and
                (e["kind"] in ("carry", args.kind) or any(e[k] != rev[k] for k in ("head", "base", "intent", "target")))
@@ -276,7 +283,7 @@ def main():
             command.add_argument("kind", choices=KINDS+EVENTS)
             command.add_argument("--seconds", type=float)
             command.add_argument("--note", default="")
-            command.add_argument("--round", type=int, choices=(1, 2, 3))
+            command.add_argument("--round", type=int, choices=(1, 2, 3, 4, 5))
             command.add_argument("--result", choices=("approved", "blocked"))
     args = parser.parse_args()
     action = args.action

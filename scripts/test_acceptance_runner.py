@@ -229,7 +229,7 @@ class Commands(unittest.TestCase):
         def history(*args):
             if self.unreachable:
                 raise OSError("unreachable")
-            return self.status
+            return getattr(self, "previous_status", {}).get(args[1], self.status)
 
         with patch("sys.argv", ["acceptance", *args, "--pr", str(self.pr)]), \
                 patch("builtins.print", side_effect=on_print), \
@@ -638,7 +638,7 @@ class Commands(unittest.TestCase):
         self.assertEqual([c["prior_gaps"] for c in calls], [[], ["error path"], ["error path"]])
         self.assertFalse(self.status)
 
-    def test_only_the_owner_can_request_one_extra_independent_decision(self):
+    def test_owner_follow_up_requires_three_decisions_and_confirmation(self):
         with local.review_history(self.pr) as (directory, _):
             for i in range(1, 4):
                 local.save_round(directory / f"round-{i}.json",
@@ -648,7 +648,7 @@ class Commands(unittest.TestCase):
         first = directory / "round-1.json"
         record = first.read_bytes()
         first.unlink()
-        with self.assertRaisesRegex(ValueError, "exactly three"):
+        with self.assertRaisesRegex(ValueError, "completed scope"):
             self.command("plan", *opts)
         first.write_bytes(record)
         self.command("plan", *opts)
@@ -676,8 +676,67 @@ class Commands(unittest.TestCase):
         self.assertEqual(json.loads((directory / "round-4.json").read_text())["owner_follow_up"],
                          "Verify missing path")
         packet.unlink()
-        with self.assertRaisesRegex(ValueError, "exactly three"):
+        with self.assertRaisesRegex(ValueError, "new head"):
             self.command("plan", *opts)
+
+    def test_final_repair_requires_a_matching_rejection_and_fresh_confirmation(self):
+        old = "d"*40
+        fourth = dict(gate.revision(self.data), round=4, attempt=7, approved=False,
+                      gaps=["missing path"], owner_follow_up="Check path")
+        fourth["head"] = old
+        with local.review_history(self.pr) as (directory, _):
+            for n in range(1, 4):
+                local.save_round(directory / f"round-{n}.json",
+                                 dict(round=n, head=str(n)*40, attempt=n, approved=False, gaps=["path"]))
+        path = directory / "round-4.json"
+        failed = dict(context=gate.context(self.pr, "review"), id=8, state="failure", owner=1)
+        pending = dict(failed, id=7, state="pending")
+        self.previous_status = {old: [failed, pending]}
+        packet = self.work / "repair"
+        opts = ("--owner-follow-up", "--reason", "Check repaired path", "--packet", str(packet))
+        for change in (dict(approved=True), dict(pending=True), dict(owner_follow_up=" "),
+                       dict(gaps=[]), dict(attempt=6), dict(target="other"), dict(intent="other")):
+            local.save_round(path, dict(fourth, **change))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.command("plan", *opts)
+            self.assertFalse(packet.exists())
+        local.save_round(path, fourth)
+        for status in ([dict(failed, state="success"), pending], [failed], [failed, dict(pending, owner=2)]):
+            self.previous_status[old] = status
+            with self.assertRaises(ValueError):
+                self.command("plan", *opts)
+        self.previous_status[old] = [failed, pending]
+        with self.assertRaisesRegex(ValueError, "limited to 3"):
+            self.command("plan", "--packet", str(packet))
+        history = {p: p.read_bytes() for p in directory.glob("round-*.json")}
+        self.render = Mock(return_value="review input")
+        self.command("plan", *opts)
+        self.assertEqual(self.render.call_args.kwargs, dict(review_round=3, prior_gaps=("missing path",)))
+        self.assertIn("round 5", packet.read_text())
+        answer = f"review {self.pr} {self.head} {gate.digest(packet.read_text())[:12]}"
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value="stale"), \
+                self.assertRaisesRegex(ValueError, "Owner confirmation"):
+            self.command("review", *opts)
+        self.assertFalse(self.status)
+        self.assertFalse((directory / "round-5.json").exists())
+        verdict = dict(head=self.head, approved=True, analysis="Fixed", gaps=[], notes=[],
+                       coverage=[dict(case="folders/add", observation="Visible row"),
+                                 dict(case="@release/folders", observation="Optimized build")])
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
+                patch.object(local, "review", return_value=verdict) as review:
+            self.command("review", *opts)
+        review.assert_called_once()
+        self.assertEqual(self.status[0]["description"], gate.review_stamp(local.REPO, self.pr, self.scope))
+        self.assertEqual({p: p.read_bytes() for p in history}, history)
+        fifth = json.loads((directory / "round-5.json").read_text())
+        self.assertTrue(fifth["approved"])
+        self.assertEqual(fifth["owner_follow_up"], "Check repaired path")
+        packet.unlink()
+        self.data["head"]["sha"] = self.head = "e"*40
+        for approved in (True, False):
+            local.save_round(directory / "round-5.json", dict(fifth, approved=approved, gaps=[] if approved else ["path"]))
+            with self.assertRaisesRegex(ValueError, "No further"):
+                self.command("plan", *opts)
 
     def test_inactive_or_stale_turn_refuses_before_build(self):
         file = local.REVIEW_STATE.parent / "flow" / "pilot.json"

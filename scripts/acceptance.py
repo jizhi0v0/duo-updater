@@ -330,7 +330,11 @@ def validate_override(plan, verdict_path, reason):
 
 def rejected(plan, verdict):
     return (isinstance(verdict, dict) and verdict.get("head") == plan["head"]
-            and verdict.get("approved") is False and isinstance(verdict.get("gaps"), list)
+            and has_blocking_gaps(verdict))
+
+
+def has_blocking_gaps(verdict):
+    return (verdict.get("approved") is False and isinstance(verdict.get("gaps"), list)
             and bool(verdict["gaps"]) and all(isinstance(gap, str) and gap.strip() for gap in verdict["gaps"]))
 
 
@@ -824,6 +828,31 @@ def shared_round(pr, plan):
     return floor
 
 
+def check_owner_round(directory, current, plan, pr, owner):
+    if current not in (4, 5):
+        raise ValueError("No further owner follow-up is available")
+    heads = set()
+    for n in range(1, current):
+        path = directory / f"round-{n}.json"
+        decision = json.loads(path.read_text(), object_pairs_hook=gate.unique) if path.exists() else {}
+        if not (decision.get("round") == n and decision.get("head") and decision.get("attempt")
+                and type(decision.get("approved")) is bool and not decision.get("pending")):
+            raise ValueError(f"Require a completed scope decision for round {n}")
+        heads.add(decision["head"])
+    if current == 4:
+        return
+    # Only a real owner follow-up can open the single repair review.
+    if (plan["head"] in heads or not has_blocking_gaps(decision)
+            or not isinstance(decision.get("owner_follow_up"), str) or not decision["owner_follow_up"].strip()
+            or any(decision.get(k) != plan[k] for k in ("target", "intent"))):
+        raise ValueError("Require a rejected owner follow-up and a new head for the same target and intent")
+    history = [s for s in gate.statuses(REPO, decision["head"])
+               if s["context"].casefold() == gate.context(pr, "review")]
+    if not (len(history) >= 2 and history[0]["state"] == "failure" and history[1]["state"] == "pending"
+            and history[1]["id"] == decision["attempt"] and all(s["owner"] == owner for s in history[:2])):
+        raise ValueError("Require the latest failed owner review attempt on the round 4 head")
+
+
 def independent_round(directory, current, args, plan, text, number):
     path = directory / f"round-{current}.json"
     work = Path(tempfile.mkdtemp(dir=directory, prefix=f"attempt-{number}-"))
@@ -912,7 +941,7 @@ def main():
     parser.add_argument("--round", dest="review_round", type=int, default=1,
                         help=f"Review round (1-{MAX_REVIEW_ROUNDS}); follow-up rounds narrow scope to prior gaps")
     parser.add_argument("--owner-follow-up", action="store_true",
-                        help="One manually confirmed, narrowly scoped independent review after the cap")
+                        help="Request a personally confirmed follow-up or final repair review")
     parser.add_argument("--previous-verdict", type=Path,
                         help="Prior failed review verdict JSON for follow-up rounds (2 or 3)")
     parser.add_argument("--effort", choices=("auto", *REVIEW_EFFORTS), default="auto",
@@ -986,16 +1015,8 @@ def main():
     def render_packet(last):
         current = max(args.review_round, last["round"] + 1 if last else 1, shared_round(args.pr, plan))
         if args.owner_follow_up:
-            directory = REVIEW_STATE / REPO / str(args.pr)
-            def decided(n):
-                path = directory / f"round-{n}.json"
-                if not path.exists():
-                    return False
-                decision = json.loads(path.read_text(), object_pairs_hook=gate.unique)
-                return (decision.get("round") == n and decision.get("head") and decision.get("attempt")
-                        and type(decision.get("approved")) is bool and not decision.get("pending"))
-            if current != MAX_REVIEW_ROUNDS + 1 or not all(decided(i) for i in range(1, current)):
-                raise ValueError("Require exactly three recorded scope rounds for owner follow-up")
+            check_owner_round(REVIEW_STATE / REPO / str(args.pr), current, plan, args.pr,
+                              data["base"]["repo"]["owner"]["id"])
         elif current > MAX_REVIEW_ROUNDS:
             raise ValueError("Automatic review is limited to 3 rounds; stop and escalate to the owner")
         gaps = prior_gaps
@@ -1012,7 +1033,7 @@ def main():
         else:
             text = packet(gate.intent(data), plan, base, head, review_round=mode, prior_gaps=gaps)
         if args.owner_follow_up:
-            text = ("Manual owner follow-up after three rounds. Apply final-round limits. "
+            text = (f"Manual owner follow-up round {current} following {last['head']}. Apply final-round limits. "
                     "Scope supplied as data: " + gate.json_text(args.reason) + "\n" + text)
         return current, text
 

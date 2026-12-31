@@ -283,8 +283,9 @@ public enum CompositorCoreProbe {
     public static func checkBaiduArchive() async throws {
         let id = "com.baidu.inputmethod.BaiduIM"
         guard let registered = VendorProbeRegistry.recipes.first(where: { $0.bundleID == id && $0.channel == .stable }),
-              case .redirectArchiveInfoPlist = registered.mode, registered.followRedirects, registered.install == nil else {
-            throw ProbeFailure(description: "Missing Baidu input method detection-only redirect")
+              case .redirectArchiveInfoPlist = registered.mode, registered.followRedirects,
+              registered.install?.kind == .zip, registered.install?.nestedArchivePath == "Contents/Resources/BaiduIM.app" else {
+            throw ProbeFailure(description: "Missing Baidu input method ZIP route")
         }
         let recipe = try JSONDecoder().decode(VendorProbeRecipe.self, from: JSONEncoder().encode(registered))
         let legacyMode = Data(#"{"kind":"redirectArchiveInfoPlist","entry":"iStat Menus.app/Contents/Info.plist"}"#.utf8)
@@ -328,9 +329,10 @@ public enum CompositorCoreProbe {
                 }
                 guard let remote = outcome.remote else { throw ProbeFailure(description: "Missing Baidu IME build") }
                 try expect(remote.shortVersion == "6.2" && remote.version == "6.2.1.9" &&
-                           remote.requiresManualInstaller && remote.vendorInstallerKind == nil &&
-                           remote.downloadURL?.absoluteString == "https://srf.baidu.com/input/mac.html",
-                           "Expected the nested Baidu build and manual download page")
+                           !remote.requiresManualInstaller && remote.vendorInstallerKind == .zip &&
+                           remote.requiresExactPackageVersion && remote.downloadURL?.absoluteString == BaiduServer.endpoint &&
+                           remote.pageURL?.absoluteString == "https://srf.baidu.com/input/mac.html",
+                           "Expected the nested Baidu build and public ZIP")
                 for (short, build, newer) in [("5.7", "5.7.0.16", true), ("6.0", "6.0.3.66", true),
                                              ("6.2", "6.2.1.8", true), ("6.2", "6.2.1.9", false), ("6.2", "6.2.1.10", false)] {
                     let app = InstalledApp(name: "BaiduIM", bundleID: id, shortVersion: short, buildVersion: build,

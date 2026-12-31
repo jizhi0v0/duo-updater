@@ -15,6 +15,7 @@ ditto CLI "$root/CLI"
 core="$root/DuoUpdaterCore/Sources/DuoUpdaterCore/Install"
 python3 "$suite/isolate.py" "$core"
 cp "$suite/InputMethodCore.swift" "$core/QianwenAcceptance.swift"
+cp "$suite/BaiduCore.swift" "$core/BaiduAcceptance.swift"
 cp "$suite/Probe.swift" "$root/CLI/Sources/duo/main.swift"
 swift build --package-path "$root/CLI" -c release -j 4 --force-resolved-versions --product duo
 bin=$(swift build --package-path "$root/CLI" -c release --force-resolved-versions --show-bin-path)
@@ -43,6 +44,10 @@ PLIST
     codesign --verify --strict "$folder"
     ditto -c -k --keepParent "$folder" "$resources/$1.zip"
 }
+fixture BaiduIM BaiduIM 6.2 6.2.1.9
+mkdir -p "$root/BaiduIMInstaller.app/Contents/Resources"
+mv "$root/BaiduIM.app" "$root/BaiduIMInstaller.app/Contents/Resources/"
+fixture BaiduIMInstaller BaiduIMInstaller 6.2 6.2.1.9
 fixture QianwenOld QianwenIME 1.2.26 1.2.26.41
 fixture QianwenIME QianwenIME 1.3.10 1.3.10.76
 mkdir -p "$root/QianwenInstaller.app/Contents/Resources" "$root/image"

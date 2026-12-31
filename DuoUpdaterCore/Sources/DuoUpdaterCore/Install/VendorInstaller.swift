@@ -618,6 +618,15 @@ public actor VendorInstaller {
         onStage: @Sendable @escaping (InstallStage) -> Void,
         vetStub: @Sendable @escaping (URL) throws -> Void
     ) async throws -> URL {
+        if recipeBundleID == com_baidu_inputmethod_BaiduIM.bundleID {
+            // Only the public rolling ZIP has the layout and version pair
+            // read by this probe. A client stash may carry a preview build.
+            guard download.localStash == nil, remote.requiresExactPackageVersion,
+                  remote.downloadURL == com_baidu_inputmethod_BaiduIM.archiveURL,
+                  remote.nestedArchivePath == com_baidu_inputmethod_BaiduIM.payloadPath,
+                  com_baidu_inputmethod_BaiduIM.validVersion(short: remote.shortVersion, build: remote.version)
+            else { throw InstallError.packageEditionMismatch }
+        }
         if recipeBundleID == app_uniclipboard_desktop.bundleID {
             guard download.localStash == nil, let size = remote.downloadSize,
                   try download.archiveURL.resourceValues(forKeys: [.fileSizeKey]).fileSize == Int(exactly: size)
@@ -715,7 +724,16 @@ public actor VendorInstaller {
             // pins this one; `LocalStashInstallWiringTests` says why.
             if let nested = remote.nestedArchivePath, download.localStash == nil {
                 let outer = newApp
-                try await offCooperativePool { try vetStub(outer) }
+                try await offCooperativePool {
+                    try vetStub(outer)
+                    if recipeBundleID == com_baidu_inputmethod_BaiduIM.bundleID {
+                        guard outer.lastPathComponent == "BaiduIMInstaller.app",
+                              CLIToolTrust.signature(
+                                of: outer, teamIdentifier: InputMethodHandoff.Method.baidu.team,
+                                signingIdentifier: "com.baidu.baiduiminstaller") == .vendor
+                        else { throw InstallError.packageEditionMismatch }
+                    }
+                }
                 newApp = try await unwrapNestedPayload(at: nested, inside: newApp, workDir: download.workDir)
             }
         }
@@ -739,8 +757,7 @@ public actor VendorInstaller {
         }
     }
 
-    /// Extract the archive at `relativePath` inside the installer stub `stub`, and
-    /// return the `.app` it holds.
+    /// Return a direct app directory or extract the archive that holds it.
     ///
     /// The path is resolved and then checked to still be inside `stub`, the same
     /// containment check `ArchiveExtractor` makes about the bundle it returns: a
@@ -759,6 +776,16 @@ public actor VendorInstaller {
               FileManager.default.fileExists(atPath: nested.path) else {
             throw InstallError.nestedPayloadMissing(
                 "“\(stub.lastPathComponent)” does not hold \(relativePath).")
+        }
+        if nested.pathExtension == "app" {
+            // Baidu ships the app itself. A sealed link in the installer
+            // would cover the link text, not the directory it points at.
+            let base = stub.resolvingSymlinksInPath()
+            let contents = nested.appendingPathComponent("Contents")
+            guard contents.resolvingSymlinksInPath().path == base.path + "/" + relativePath + "/Contents",
+                  try contents.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+            else { throw InstallError.nestedPayloadMissing(relativePath) }
+            return nested
         }
         // Its own scratch directory: `extractApp` unpacks into `workDir`, and
         // pointing it there a second time would have it choose between the stub it

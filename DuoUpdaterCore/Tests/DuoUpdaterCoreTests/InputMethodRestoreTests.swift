@@ -13,11 +13,12 @@ import Testing
             case .doubao: AppScanner.doubaoImeBundleID
             case .weType: "com.tencent.inputmethod.wetype"
             case .qianwen: "com.qianwen.inputmethod.desktopime"
+            case .baidu: "com.baidu.inputmethod.BaiduIM"
             }
         }
         var app: URL { home.appendingPathComponent("Library/Input Methods/\(method.rawValue).app") }
         var root: URL { home.appendingPathComponent("store") }
-        var support: URL { home.appendingPathComponent("Library/Application Support/" + method.rawValue) }
+        var support: URL { home.appendingPathComponent("Library/Application Support/" + (method == .baidu ? "BaiduInput" : method.rawValue)) }
         var words: URL { support.appendingPathComponent(method == .qianwen ? "Qime/quick_phrases.json" : "EngineUserDict/words") }
         var cache: URL { support.appendingPathComponent(method == .qianwen ? "updates/pending-install.json" : "Updates/DownloadSessions/installer") }
         var pref: URL { home.appendingPathComponent("Library/Preferences/\(id).plist") }
@@ -71,6 +72,106 @@ import Testing
             try #require(saved.count == 2)
             try fixture.write("current")
             try await body(fixture)
+        }
+    }
+
+    @Test func baiduCapturesOnlyTheDictionaryAndExactPreferences() async throws {
+        try await withSnapshot(.baidu) { f in
+            let fm = FileManager.default
+            for relative in ["Application Support/BaiduIM/words", "Containers/\(f.id)/words",
+                             "Preferences/\(f.id).installer.plist", "Preferences/OtherBaiduInput.plist"] {
+                let other = f.home.appendingPathComponent("Library/" + relative)
+                try fm.createDirectory(at: other.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data("unrelated".utf8).write(to: other)
+            }
+            try #require(await InputMethodDataBackup.stageCompleteSnapshot(
+                bundleName: "BaiduIM", bundleID: f.id, key: "test", in: f.scratch))
+            let saved = f.scratch.appendingPathComponent("UserData")
+            #expect(try Set(fm.contentsOfDirectory(atPath: saved.path)) ==
+                ["Application_Support-BaiduInput", "Preferences-\(f.id).plist", "userdata.json"])
+            #expect(InputMethodDataBackup.locations(bundleName: "BaiduInput", bundleID: f.id).isEmpty)
+            await #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) {
+                try await InputMethodDataBackup.restore(forKey: "test", from: f.snapshot)
+            }
+            try f.verifyCurrent()
+        }
+    }
+
+    @Test(arguments: ["dictionary", "preferences", "parent"])
+    func baiduRejectsRedirectedProfileLocations(_ redirected: String) async throws {
+        try await withSnapshot(.baidu) { f in
+            let fm = FileManager.default
+            let source = redirected == "parent" ? f.pref.deletingLastPathComponent()
+                : redirected == "dictionary" ? f.support : f.pref
+            let other = f.home.appendingPathComponent("unrelated")
+            try fm.moveItem(at: source, to: other)
+            try fm.createSymbolicLink(at: source, withDestinationURL: other)
+            #expect(await !InputMethodDataBackup.stageCompleteSnapshot(
+                bundleName: "BaiduIM", bundleID: f.id, key: "test", in: f.scratch))
+            await #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) { try await f.prepare() }
+            try f.verifyCurrent()
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func baiduExchangesDataAgainstThePrivilegedStage(commit: Bool) async throws {
+        try await withSnapshot(.baidu) { f in
+            let fm = FileManager.default
+            let stage = f.scratch.appendingPathComponent("BaiduIM.app/Contents")
+            let live = f.app.appendingPathComponent("Contents")
+            try fm.createDirectory(at: stage, withIntermediateDirectories: true)
+            let plan = try await f.prepare()
+            do {
+                try plan.exchange(over: f.app, stagedContents: stage, check: {}, finish: {
+                    for file in [f.words, f.pref] { #expect(try Data(contentsOf: file) == Data("saved".utf8)) }
+                    guard commit else { throw Failure.blocked }
+                    try #require(renamex_np(stage.path, live.path, UInt32(RENAME_SWAP)) == 0)
+                })
+                #expect(commit)
+                for file in [f.words, f.pref] { #expect(try Data(contentsOf: file) == Data("saved".utf8)) }
+            } catch Failure.blocked {
+                #expect(!commit)
+                try f.verifyCurrent()
+            }
+            #expect(InputMethodDataBackup.pendingRestoreRefusal(.baidu) == nil)
+        }
+    }
+
+    @Test func baiduRejectsAProfileThatAppearsAfterPreparation() async throws {
+        try await withSnapshot(.baidu) { f in
+            let fm = FileManager.default
+            try fm.removeItem(at: f.pref)
+            try #require(await InputMethodDataBackup.stageCompleteSnapshot(
+                bundleName: "BaiduIM", bundleID: f.id, key: "test", in: f.scratch))
+            let plan = try await InputMethodDataBackup.prepareRestore(
+                from: f.scratch.appendingPathComponent("UserData"), in: f.scratch, method: f.method, bundleID: f.id)
+            try Data("late".utf8).write(to: f.pref)
+            #expect(throws: InputMethodDataBackup.UnavailableSnapshot.self) {
+                try plan.exchange(over: f.app, check: {}, finish: { Issue.record("Must not commit") })
+            }
+            #expect(try Data(contentsOf: f.pref) == Data("late".utf8))
+            #expect(try Data(contentsOf: f.words) == Data("current".utf8))
+        }
+    }
+
+    @Test func baiduLostReplyRetainsBothProfilesAndTheRealStageIdentity() async throws {
+        try await withSnapshot(.baidu) { f in
+            let stage = f.scratch.appendingPathComponent("BaiduIM.app/Contents")
+            let live = f.app.appendingPathComponent("Contents")
+            try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
+            let plan = try await f.prepare()
+            typealias Restore = InputMethodDataBackup.PreparedRestore
+            #expect(throws: Restore.RecoveryRequired.self) {
+                try plan.exchange(over: f.app, stagedContents: stage, check: {}, finish: {
+                    try #require(renamex_np(stage.path, live.path, UInt32(RENAME_SWAP)) == 0)
+                    throw Failure.blocked
+                })
+            }
+            let pending = Restore.pending(.baidu, home: f.home)
+            let journal = try JSONDecoder().decode(Restore.Journal.self, from: Data(contentsOf: pending.appendingPathComponent("restore.json")))
+            #expect(try Restore.Identity.read(live) == journal.after)
+            #expect(try Data(contentsOf: f.words) == Data("saved".utf8))
+            #expect(try Data(contentsOf: pending.appendingPathComponent("Application_Support-BaiduInput/EngineUserDict/words")) == Data("current".utf8))
         }
     }
 
@@ -308,7 +409,7 @@ import Testing
     func restoreRejectsUnreadableSnapshotDescendants(directory: Bool) async throws {
         for method in InputMethodHandoff.Method.allCases {
             try await withSnapshot(method) { f in
-                let saved = f.snapshot.appendingPathComponent("Application_Support-" + method.rawValue)
+                let saved = f.snapshot.appendingPathComponent("Application_Support-" + f.support.lastPathComponent)
                 let words = saved.appendingPathComponent(method == .qianwen ? "Qime/quick_phrases.json" : "EngineUserDict/words")
                 let blocked = directory ? words.deletingLastPathComponent() : words
                 try #require(chmod(blocked.path, 0) == 0)

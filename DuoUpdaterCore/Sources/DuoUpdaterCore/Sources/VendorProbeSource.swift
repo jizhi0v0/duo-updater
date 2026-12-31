@@ -1861,6 +1861,7 @@ public struct VendorProbeSource: UpdateSource {
             // Rolling DMGs can lag the website's advertised version.
             // The release named by a download page or enclosure must match the sealed payload.
             recipe.bundleID == com_peacockmedia_integrity.bundleID
+                || recipe.bundleID == com_baidu_inputmethod_BaiduIM.bundleID
                 || recipe.bundleID == com_quark_clouddrive_desktop.bundleID
                 || recipe.bundleID == com_github_wox.bundleID
                 || recipe.bundleID == com_gemd_iting.bundleID

@@ -247,12 +247,22 @@ public enum InPlaceSwap {
                     Log.install.notice(
                         "left \(name, privacy: .public) for the next privileged swap of that app to clear — \(error.localizedDescription, privacy: .public)")
                 }
-            } else if name.hasSuffix(".app"), usesContentsRotation(target: entry) {
+            } else if name.hasSuffix(".app"), usesContentsRotation(target: entry),
+                      !BaiduContentsRotation.handles(entry) {
                 recoverInterruptedRotation(in: entry)
             }
         }
         // A place-back interrupted before its last rename has no app entry.
         for target in restoreTargets {
+            // A privileged Baidu writer can outlive the process holding the
+            // install lock. Never reverse its data while its commit is pending.
+            var writer = Int32(-1)
+            defer { if writer >= 0 { close(writer) } }
+            if BaiduContentsRotation.handles(target) {
+                writer = open(target.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+                guard writer >= 0 else { continue }
+                guard flock(writer, LOCK_EX | LOCK_NB) == 0 else { return false }
+            }
             do { try InputMethodDataBackup.recoverRestore(in: target) }
             catch { Log.install.error("Input method data recovery deferred: \(error.localizedDescription, privacy: .private)") }
         }
@@ -460,7 +470,10 @@ public enum InPlaceSwap {
         restoringData: InputMethodDataBackup.PreparedRestore? = nil
     ) async throws -> SwapOutcome {
         try validateTarget(target)
-        await stripQuarantine(newApp)
+        let baidu = BaiduContentsRotation.handles(target)
+        // Baidu copies data and modes only, into a private root-owned tree.
+        // Do not mutate the user-controlled source before the protected copy.
+        if !baidu { await stripQuarantine(newApp) }
         // The single moment the user's disk actually changes. Logged at `.notice`
         // on both sides, because "the app was never replaced" — the state behind
         // an update that reports done and changes nothing — was previously
@@ -562,9 +575,28 @@ public enum InPlaceSwap {
             }
         }
 
-        // Input methods keep their outer `.app` and exchange what is inside it —
-        // see `usesContentsRotation`. Never elevated, and that is not a shortcut:
-        // the elevated route cannot do this at all (see `rotateContents`).
+        // Baidu's system service executes from Contents as root. Never let a
+        // nonstandard copy or a failed authorization fall back to user rotation.
+        if baidu {
+            guard !refuseElevation, let stagedCheck, stagedCheck.validatesResources,
+                  let pin = stagedCheck.pinnedCdhash else {
+                throw UnanchoredElevatedInstallError(targetPath: target.path)
+            }
+            let check = finalExchangeCheck()
+            let outcome = try await elevationPanel.withApplyPermit {
+                try check()
+                let rotation = try await offCooperativePool {
+                    try BaiduContentsRotation.prepare(source: newApp, target: target,
+                                                      pin: pin, restore: restoringData)
+                }
+                return try await rotation.apply(restore: restoringData, check: check, run: runElevated)
+            }
+            replaced = true
+            if case .replacedButCleanupFailed(let reason) = outcome { cleanupFailure = reason }
+            return outcome
+        }
+
+        // Other input methods keep their existing unprivileged rotation.
         if usesContentsRotation(target: target) {
             try preExchangeCheck?()
             let outcome = try await rotateContents(newApp: newApp, over: target, restoringData: restoringData)
@@ -642,6 +674,9 @@ public enum InPlaceSwap {
         refuseElevationWithoutCheck: Bool = false, restoringData: InputMethodDataBackup.PreparedRestore? = nil
     ) async throws {
         try validatePlacement(target)
+        guard !BaiduContentsRotation.handles(target) else {
+            throw UnverifiableRestoreError(targetPath: target.path)
+        }
         await stripQuarantine(newApp)
         let elevated = placeBackNeedsElevation(at: target)
         Log.install.notice(
@@ -1104,6 +1139,7 @@ public enum InPlaceSwap {
     /// derived copy would drift, and the two disagreeing means either a prompt the
     /// row promised wouldn't appear, or one it never warned about.
     public static func needsElevatedReplace(target: URL) -> Bool {
+        if BaiduContentsRotation.handles(target) { return true }
         let fm = FileManager.default
         // An input method is updated by exchanging what is inside its bundle, so
         // the enclosing directory is never written and its permissions are not
@@ -1823,7 +1859,7 @@ public enum InPlaceSwap {
         return false
     }
 
-    private static func shellQuote(_ s: String) -> String {
+    static func shellQuote(_ s: String) -> String {
         "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
     private static func escapeForAppleScript(_ s: String) -> String {

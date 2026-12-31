@@ -221,7 +221,7 @@ struct VendorProbeArchiveInfoPlistTests {
         }
     }
 
-    @Test func baiduReadsTheNestedInputMethodAndKeepsTheManualRoute() async throws {
+    @Test func baiduReadsTheNestedInputMethodAndBindsTheInstallToItsBuild() async throws {
         let recipe = try #require(com_baidu_inputmethod_BaiduIM.set.probes.first)
         let url = try #require(URL(string: "https://fixtures.invalid/BaiduIMInstaller.zip"))
         let source = VendorProbeSource(session: ArchiveServer.session())
@@ -240,16 +240,35 @@ struct VendorProbeArchiveInfoPlistTests {
             let remote = try #require(outcome.remote)
             #expect(remote.shortVersion == "6.2")
             #expect(remote.version == "6.2.1.9")
-            #expect(remote.requiresManualInstaller)
-            #expect(remote.vendorInstallerKind == nil)
-            #expect(remote.downloadURL?.absoluteString == "https://srf.baidu.com/input/mac.html")
-            for build in ["5.7.0.16", "6.0.3.66", "6.2.1.8", "6.2.1.9", "6.2.1.10"] {
+            #expect(!remote.requiresManualInstaller)
+            #expect(remote.vendorInstallerKind == .zip)
+            #expect(remote.requiresExactPackageVersion)
+            #expect(remote.downloadURL == recipe.url)
+            #expect(remote.pageURL?.absoluteString == "https://srf.baidu.com/input/mac.html")
+            #expect(remote.nestedArchivePath == "Contents/Resources/BaiduIM.app")
+
+            let dir = try DigestOnlyInstallTests.scratch("baidu-repack")
+            defer { try? FileManager.default.removeItem(at: dir) }
+            for offeredBuild in ["6.2.1.8", "6.2.1.9", "6.2.1.10"] {
+                let staged = try await DigestOnlyInstallTests.makeApp(
+                    at: dir.appendingPathComponent("Repack-\(offeredBuild).app"), bundleID: id,
+                    version: "6.2", build: offeredBuild, signing: .sealed(identifier: nil))
+                do {
+                    try VendorInstaller.verifyOfferedPackageVersion(app: staged, remote: remote, expectedBundleID: id)
+                    #expect(offeredBuild == "6.2.1.9")
+                } catch VendorInstaller.InstallError.packageVersionMismatch(let expected, let downloaded) {
+                    #expect(expected.build == "6.2.1.9")
+                    #expect(downloaded.build == offeredBuild)
+                    #expect(offeredBuild != expected.build)
+                }
+            }
+            for build in ["5.7.0.16", "6.0.3.66", "6.2.1.8", "6.2.1.9", "6.2.1.10", "6.2.1.23"] {
                 let app = InstalledApp(name: "BaiduIM", bundleID: id,
                                        shortVersion: build.split(separator: ".").prefix(2).joined(separator: "."),
                                        buildVersion: build, path: URL(fileURLWithPath: "/Library/Input Methods/BaiduIM.app"),
                                        isMASApp: false, sparkleFeedURL: nil)
                 let status = UpdateChecker.evaluate(installed: app, remote: remote)
-                #expect(status == (["6.2.1.9", "6.2.1.10"].contains(build) ? .upToDate : .updateAvailable(latest: "6.2")))
+                #expect(status == (["6.2.1.9", "6.2.1.10", "6.2.1.23"].contains(build) ? .upToDate : .updateAvailable(latest: "6.2")))
             }
         }
     }

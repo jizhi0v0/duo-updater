@@ -77,7 +77,10 @@ extension InputMethodHandoff {
             missing = InPlaceSwap.isAbsent(target)
             let team = request == nil ? try? SignatureVerifier.teamIdentifier(at: target) : nil
             interrupted = request == nil && (live.isEmpty || method.build(live) == nil || team == nil)
-            guard !interrupted || Self.permitsRepair(live, method: method, id: id, team: team) else {
+            // The privileged Baidu exchange requires an intact, identifiable
+            // installed copy. It cannot place a missing app or repair its shell.
+            guard method != .baidu || (!missing && !interrupted),
+                  !interrupted || Self.permitsRepair(live, method: method, id: id, team: team) else {
                 throw InPlaceSwap.SwapError.invalidTarget("The installed input method could not be verified. Check for updates again.")
             }
             originalContents = try InputMethodDataBackup.PreparedRestore.Identity.read(target.appendingPathComponent("Contents"))
@@ -131,6 +134,11 @@ extension InputMethodHandoff {
                         if missing {
                             try await InPlaceSwap.placeBack(newApp: staged, at: target,
                                                            refuseElevationWithoutCheck: true, restoringData: data)
+                        } else if method == .baidu {
+                            _ = try await InPlaceSwap.replace(
+                                newApp: staged, over: target,
+                                stagedCheck: .init(text: BaiduContentsRotation.requirement, pinnedCdhash: restoredHash),
+                                restoringData: data)
                         } else {
                             _ = try await InPlaceSwap.replace(newApp: staged, over: target,
                                                              refuseElevation: true, restoringData: data)

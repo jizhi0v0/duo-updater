@@ -69,6 +69,27 @@ struct NestedPayloadUnwrapTests {
         #expect(app.standardizedFileURL.path.hasPrefix(inner + "/"))
     }
 
+    @Test func directInputMethodMustBeARealDirectoryInsideItsInstaller() async throws {
+        let (root, stub, work) = try Self.scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = "Contents/Resources/BaiduIM.app"
+        let app = stub.appendingPathComponent(path)
+        let fm = FileManager.default
+        try fm.createDirectory(at: app.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        let result = try await VendorInstaller.unwrapNestedPayload(at: path, inside: stub, workDir: work)
+        #expect(result.path == app.standardizedFileURL.path)
+
+        let outside = root.appendingPathComponent("Outside.app")
+        try fm.moveItem(at: app, to: outside)
+        try fm.createSymbolicLink(at: app, withDestinationURL: outside)
+        do {
+            _ = try await VendorInstaller.unwrapNestedPayload(at: path, inside: stub, workDir: work)
+            Issue.record("Accepted a linked input method outside the installer")
+        } catch {
+            #expect(Self.isNestedPayloadMissing(error))
+        }
+    }
+
     /// A `..` that climbs out of the stub is refused, though a payload sits there.
     ///
     /// Mutation: drop the `nested.path.hasPrefix(root + "/")` condition.

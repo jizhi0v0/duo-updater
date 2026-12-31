@@ -978,7 +978,8 @@ public enum BackupStore {
 
         if requireCompleteUserData {
             let restorable = await offCooperativePool(qos: .userInitiated) {
-                guard InputMethodHandoff.Method(bundleID: bundleID) == .qianwen else { return true }
+                guard let method = InputMethodHandoff.Method(bundleID: bundleID), method.requiresStoppedCopy else { return true }
+                if method == .baidu, !InputMethodHandoff.isSystemCopy(appPath, method: method) { return false }
                 let installed = InstalledApp(name: name, bundleID: bundleID, shortVersion: version,
                                              buildVersion: buildVersion, path: appPath, isMASApp: false, sparkleFeedURL: nil)
                 return InputMethodHandoff.restorableBackup(at: staged, for: installed)

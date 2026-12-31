@@ -50,6 +50,33 @@ import Testing
         #expect(try Identity.read(fixture.staged) == fixture.rotation.contents)
     }
 
+    @Test func cancelledAdministratorPanelNeverReachesTheDataExchange() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        await #expect(throws: AuthorizationDeclinedError.self) {
+            try await fixture.rotation.apply(restore: nil, check: { throw Refusal.running }) { _ in
+                try await ChildProcess.run("/bin/sh", ["-c", "echo 'User cancelled (-128)' >&2; exit 1"],
+                                           onCancel: .runToCompletion)
+            }
+        }
+        #expect(try Identity.read(fixture.live) == fixture.rotation.contents)
+        #expect(try Identity.read(fixture.staged) == fixture.incoming)
+    }
+
+    @Test func aRecoveryHoldingTheAppLockPreventsTheWriterFromStarting() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let fd = open(fixture.app.path, O_RDONLY | O_DIRECTORY)
+        try #require(fd >= 0)
+        defer { close(fd) }
+        try #require(flock(fd, LOCK_EX | LOCK_NB) == 0)
+        await #expect(throws: InPlaceSwap.SwapError.self) {
+            try await fixture.run { throw Refusal.running }
+        }
+        #expect(try Identity.read(fixture.live) == fixture.rotation.contents)
+        #expect(try Identity.read(fixture.staged) == fixture.incoming)
+    }
+
     @Test func finalRefusalNeverExchangesContents() async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

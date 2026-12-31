@@ -199,8 +199,9 @@ struct BaiduContentsRotation: Sendable {
     }
 
     private func respond(restore: InputMethodDataBackup.PreparedRestore?, check: () throws -> Void) throws -> Bool {
+        let interrupted = InPlaceSwap.SwapError.notReplaceable("The Baidu input method exchange was interrupted.")
         let fd = open(directory.appendingPathComponent("reply").path, O_WRONLY | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { throw InputMethodDataBackup.UnavailableSnapshot() }
+        guard fd >= 0 else { throw interrupted }
         defer { close(fd) }
         do {
             guard let expected = try Identity.read(replacement),
@@ -208,11 +209,11 @@ struct BaiduContentsRotation: Sendable {
             else { throw InPlaceSwap.SwapError.invalidTarget("The installed input method changed.") }
             try check()
             func commit() throws -> Bool {
-                guard ftruncate(fd, 1) == 0 else { throw InputMethodDataBackup.UnavailableSnapshot() }
+                guard ftruncate(fd, 1) == 0 else { throw interrupted }
                 // Wait for the privileged writer itself, even if the outer
                 // osascript died. Only its exact staged inode proves success.
                 while flock(fd, LOCK_EX) != 0 {
-                    if errno != EINTR { throw InputMethodDataBackup.UnavailableSnapshot() }
+                    if errno != EINTR { throw interrupted }
                 }
                 guard try Identity.read(live) == expected else {
                     throw InPlaceSwap.SwapError.notReplaceable("The Baidu input method was not exchanged.")

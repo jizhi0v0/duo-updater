@@ -846,6 +846,10 @@ def check_owner_round(directory, current, plan, pr, owner):
             or not isinstance(decision.get("owner_follow_up"), str) or not decision["owner_follow_up"].strip()
             or any(decision.get(k) != plan[k] for k in ("target", "intent"))):
         raise ValueError("Require a rejected owner follow-up and a new head for the same target and intent")
+    check_repair_source(pr, owner, decision)
+
+
+def check_repair_source(pr, owner, decision):
     history = [s for s in gate.statuses(REPO, decision["head"])
                if s["context"].casefold() == gate.context(pr, "review")]
     if not (len(history) >= 2 and history[0]["state"] == "failure" and history[1]["state"] == "pending"
@@ -1095,12 +1099,19 @@ def main():
                     print("Non-blocking review notes:", gate.json_text(verdict["notes"]), flush=True)
                 return gate.review_stamp(REPO, args.pr, plan)
 
-            def confirm():
-                check_source(args.pr, owner, previous)
+            repair = args.owner_follow_up and current == 5
 
+            def confirm():
+                if repair:
+                    check_repair_source(args.pr, owner, last)
+                else:
+                    check_source(args.pr, owner, previous)
+
+            if repair:
+                confirm()  # The owner prompt may have been open for a while.
             if gate.latest(gate.statuses(REPO, head.sha), args.pr, "review") != prior:
                 raise ValueError("The destination review changed during preparation")
-            attempt(args.pr, plan, "review", prior, inspect, before_publish=confirm if args.revalidate else None)
+            attempt(args.pr, plan, "review", prior, inspect, before_publish=confirm if args.revalidate or repair else None)
         print("Scope approved. Submit the machine records or rerun acceptance-coverage for a policy-only change.")
         return
 

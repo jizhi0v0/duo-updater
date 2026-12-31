@@ -680,6 +680,12 @@ class Commands(unittest.TestCase):
             self.command("plan", *opts)
 
     def test_final_repair_requires_a_matching_rejection_and_fresh_confirmation(self):
+        self.check_final_repair(superseded=False)
+
+    def test_final_repair_cannot_publish_after_source_is_superseded(self):
+        self.check_final_repair(superseded=True)
+
+    def check_final_repair(self, superseded):
         old = "d"*40
         fourth = dict(gate.revision(self.data), round=4, attempt=7, approved=False,
                       gaps=["missing path"], owner_follow_up="Check path")
@@ -701,7 +707,15 @@ class Commands(unittest.TestCase):
                 self.command("plan", *opts)
             self.assertFalse(packet.exists())
         local.save_round(path, fourth)
-        for status in ([dict(failed, state="success"), pending], [failed], [failed, dict(pending, owner=2)]):
+        fresh = self.head
+        for repeated in ("1"*40, "2"*40, "3"*40, old):
+            self.data["head"]["sha"] = self.head = repeated
+            with self.subTest(head=repeated), self.assertRaisesRegex(ValueError, "new head"):
+                self.command("plan", *opts)
+            self.assertFalse(packet.exists())
+        self.data["head"]["sha"] = self.head = fresh
+        for status in ([dict(failed, state="success"), pending], [failed], [failed, dict(pending, owner=2)],
+                       [dict(pending, id=9), failed, pending]):
             self.previous_status[old] = status
             with self.assertRaises(ValueError):
                 self.command("plan", *opts)
@@ -722,11 +736,22 @@ class Commands(unittest.TestCase):
         verdict = dict(head=self.head, approved=True, analysis="Fixed", gaps=[], notes=[],
                        coverage=[dict(case="folders/add", observation="Visible row"),
                                  dict(case="@release/folders", observation="Optimized build")])
+        def decide(*args, **kwargs):
+            if superseded:
+                self.previous_status[old].insert(0, dict(pending, id=9))
+            return verdict
+
         with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
-                patch.object(local, "review", return_value=verdict) as review:
-            self.command("review", *opts)
+                patch.object(local, "review", side_effect=decide) as review:
+            if superseded:
+                with self.assertRaisesRegex(ValueError, "failed owner"):
+                    self.command("review", *opts)
+                self.assertEqual([s["state"] for s in self.status], ["failure", "pending"])
+            else:
+                self.command("review", *opts)
         review.assert_called_once()
-        self.assertEqual(self.status[0]["description"], gate.review_stamp(local.REPO, self.pr, self.scope))
+        if not superseded:
+            self.assertEqual(self.status[0]["description"], gate.review_stamp(local.REPO, self.pr, self.scope))
         self.assertEqual({p: p.read_bytes() for p in history}, history)
         fifth = json.loads((directory / "round-5.json").read_text())
         self.assertTrue(fifth["approved"])

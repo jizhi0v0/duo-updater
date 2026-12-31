@@ -220,27 +220,29 @@ class Scheduling(unittest.TestCase):
     def test_code_log_can_only_join_a_completed_matching_owner_review(self):
         directory = flow.STATE / "scope-reviews" / flow.REPO / "1"
         directory.mkdir(parents=True)
-        row = self.rows["1"]
+        with flow.ledger() as rows:
+            rows.update(self.rows)
         with patch.object(flow.gate, "Tree") as tree:
             tree.return_value.sha = self.rev["head"]
             for n in (4, 5):
-                args = argparse.Namespace(kind="code", result="approved", round=n, seconds=None, note="checked")
+                argv = ["flow", "log", "--pr", "1", "code", "--round", str(n),
+                        "--result", "approved", "--note", "checked"]
                 record = dict(self.rev, round=n, owner_follow_up="Check path", approved=False)
                 path = directory / f"round-{n}.json"
                 for change in (dict(owner_follow_up=None), dict(pending=True), dict(intent="other")):
                     path.write_text(json.dumps(dict(record, **change)))
-                    with self.assertRaises(ValueError):
-                        flow.record("1", row, args, 15)
+                    with patch("sys.argv", argv), self.assertRaises(ValueError):
+                        flow.main()
                 path.write_text(json.dumps(record))
-                args.kind = "preflight"
-                with self.assertRaises(ValueError):
-                    flow.record("1", row, args, 16)
-                args.kind = "code"
-                flow.record("1", row, args, 17)
-                self.assertEqual(row["events"][-1]["round"], n)
-                self.assertEqual(flow.summary("1", row)["remaining"], 0)
-                with self.assertRaises(ValueError):
-                    flow.record("1", row, args, 18)
+                with patch("sys.argv", [*argv[:4], "preflight", *argv[5:]]), self.assertRaises(ValueError):
+                    flow.main()
+                with patch("sys.argv", argv):
+                    self.assertEqual(flow.main()["remaining"], 0)
+                    with self.assertRaises(ValueError):
+                        flow.main()
+                with flow.ledger() as rows:
+                    event = rows["1"]["events"][-1]
+                    self.assertEqual((event["kind"], event["round"], event["result"]), ("code", n, "approved"))
 
     def test_scope_and_code_share_one_round_without_reset(self):
         directory = flow.STATE / "scope-reviews" / flow.REPO / "1"

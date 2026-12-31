@@ -1218,6 +1218,7 @@ func checkRows(_ language: Language, store: Bool) {
             await check("filter-setting-\(language.rawValue)") { try await checkFilterSetting(language) }
             await check("app-filters-\(language.rawValue)") { try await checkAppFilters(language) }
             await check("filter-layout-\(language.rawValue)") { try await checkFilterLayout() }
+            await check("filter-viewport-\(language.rawValue)") { try await checkFilterViewport() }
             await check("filter-reuse-\(language.rawValue)") { try await checkFilterReuse(language) }
             await check("filter-source-\(language.rawValue)") { try await checkSourceFilterLayout() }
             await check("filter-failure-header-\(language.rawValue)") { try await checkPersistentFailure() }
@@ -2236,6 +2237,65 @@ private func checkFilterLayout() async throws {
 private func scrolls(_ view: NSView) -> [NSScrollView] {
     if let scroll = view as? NSScrollView { return [scroll] }
     return view.subviews.flatMap { scrolls($0) }
+}
+
+/// Drive the menu from the short pending list into a long filter and past
+/// the first viewport. Check the live buttons rather than the scroll extent.
+@MainActor
+private func checkFilterViewport() async throws {
+    let domain = "com.duoupdater.acceptance.filter-viewport." + UUID().uuidString
+    guard let defaults = UserDefaults(suiteName: domain) else { throw Failure("No viewport defaults") }
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let model = AppListModel(prefs: Preferences(defaults: defaults))
+    model.prefs.appGrouping = .source
+    let rows = (0..<120).map { i in
+        let name = "Viewport\(i)"
+        let app = InstalledApp(name: name, bundleID: "example." + name, shortVersion: "1", buildVersion: "1",
+                               path: DuoStateDirectory.base.appendingPathComponent(name + ".app"),
+                               isMASApp: false, sparkleFeedURL: nil, runtime: .native)
+        return UpdateResult(app: app, remote: nil, status: i == 0 ? .appStoreManaged : .upToDate)
+    }
+    model.supplyFilterRows(rows, refreshing: true, answered: true)
+    let (menu, panel) = filterMenu(model)
+    defer { menu.close() }
+    try await filterButton(String(localized: "Filter apps")).press()
+    let done = try await filterButton(String(localized: "Done"))
+    let current = try await filterButton(AppFacet.Status.current.title)
+    func names() -> Set<String> {
+        Set(ButtonInfo.current(in: menu).buttons.map(\.label).filter { $0.hasPrefix("Viewport") })
+    }
+    func longList() -> NSScrollView? {
+        scrolls(panel).first { $0.frame.height > 300 && ($0.documentView?.frame.height ?? 0) > 4000 }
+    }
+    FilterScrollProbe.builtRows = []
+    defer { FilterScrollProbe.builtRows = nil }
+    try current.press()
+    let firstPass = FilterScrollProbe.builtRows ?? []
+    try await waitFor("Missing first screen of matches") {
+        longList() != nil && names().isSuperset(of: (1...8).map { "Viewport\($0)" })
+    }
+    guard let list = longList(), let document = list.documentView else { throw Failure("Missing long list") }
+    // Use the actual viewport and a row of overscan, independent of frame rate.
+    let limit = Int(ceil(list.contentView.bounds.height / AppRow.plainRowHeight)) + 1
+    let allowed = Set(rows.dropFirst().prefix(limit).map(\.id))
+    try require(firstPass.contains(rows[1].id) && firstPass.isSubset(of: allowed),
+                "The click built rows outside the first screen (\(firstPass.count) for \(limit))")
+    let y = document.frame.height - list.contentView.bounds.height
+    list.contentView.scroll(to: NSPoint(x: 0, y: y))
+    list.reflectScrolledClipView(list.contentView)
+    try await waitFor("Scrolling left an empty tail") { names().contains("Viewport119") }
+    model.supplyFilterRows([rows[0], rows[22], rows[43]], refreshing: false, answered: true)
+    try await waitFor("Refresh left a stale row at the old offset") { names() == ["Viewport22", "Viewport43"] }
+    try current.press()
+    try await waitFor("Last deselection did not restore pending results") { names().isEmpty && model.appFilters.isEmpty }
+    try current.press()
+    try await waitFor("Reopening exposed the old matches") { names() == ["Viewport22", "Viewport43"] }
+    try done.press()
+    try await waitFor("Dismissal lost the refreshed rows") {
+        model.openAppFilterPickers.isEmpty && names() == ["Viewport22", "Viewport43"]
+    }
+    try await filterButton("Viewport22").press()
+    try require(model.requestedWorkbenchAppID == rows[22].id, "Refreshed name opened the wrong app")
 }
 
 /// Exercise the same eight selections first with zero-count choices and

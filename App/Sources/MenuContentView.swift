@@ -23,6 +23,7 @@ private enum MenuLayoutMetrics {
 struct MenuContentView: View {
     private static let placeholderHeight: CGFloat = 150
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @ScaledMetric(relativeTo: .body) private var hintSize: CGFloat = 14
 
     @Bindable var model: AppListModel
@@ -508,7 +509,7 @@ struct MenuContentView: View {
 
     private enum ListEntry: Identifiable {
         case header(AppListSection.Kind, count: Int)
-        case app(UpdateResult, showsDivider: Bool)
+        case app(UpdateResult, index: Int)
 
         var id: String {
             switch self {
@@ -549,27 +550,55 @@ struct MenuContentView: View {
         // different row counts made its estimated scroll height jump across groups.
         let entries: [ListEntry] = sections.flatMap { section in
             let rows: [ListEntry] = section.rows.enumerated().map { index, result in
-                .app(result, showsDivider: index > 0)
+                .app(result, index: index)
             }
             guard section.kind != .plain else { return rows }
             return [.header(section.kind, count: section.rows.count)] + rows
         }
         let bundleIDOnly = Set(matches.bundleIDOnly.map(\.id))
 
+        // Keep the normal accessibility tree for navigation by VoiceOver.
+        let picking = searching && !voiceOver && !model.openAppFilterPickers.isEmpty
         return ForEach(entries) { entry in
             switch entry {
             case .header(let kind, let count):
                 PopoverSourceGroupHeader(kind: kind, count: count)
-            case .app(let result, let showsDivider):
+            case .app(let result, let index):
                 // Keep the divider with its app so each entry measures as one item.
                 VStack(spacing: 0) {
-                    if showsDivider { Divider() }
-                    AppRow(result: result, model: model,
-                           matchedBundleID: bundleIDOnly.contains(result.id) ? result.app.bundleID : nil,
-                           showsWatchedMark: searching,
-                           onMenuTrackingChange: { trackMenu($0, for: result) })
-                        .equatable()
+                    if index > 0 { Divider() }
+                    MenuResultRow(prefetched: picking && listOverflows(index)) {
+                        AppRow(result: result, model: model,
+                               matchedBundleID: bundleIDOnly.contains(result.id) ? result.app.bundleID : nil,
+                               showsWatchedMark: searching,
+                               onMenuTrackingChange: { trackMenu($0, for: result) })
+                            .equatable()
+                    }
                 }
+            }
+        }
+    }
+
+    /// LazyVStack measures nearly two screens when a new filter is selected.
+    /// Build the first screen immediately. For rows prefetched below it, keep
+    /// the app's ID and minimum height until the row approaches the viewport.
+    /// Once built, keep its live controls and natural height as it moves.
+    private struct MenuResultRow<Content: View>: View {
+        let prefetched: Bool
+        @ViewBuilder let content: () -> Content
+        @State private var realized = false
+
+        var body: some View {
+            if prefetched && !realized {
+                let height = AppRow.plainRowHeight
+                Color.clear.frame(height: height)
+                    .onGeometryChange(for: Bool.self) { geometry in
+                        guard let viewport = geometry.bounds(of: .scrollView) else { return true }
+                        return viewport.maxY >= -height
+                    } action: { if $0 { realized = true } }
+            } else {
+                content()
+                    .onAppear { realized = true }
             }
         }
     }

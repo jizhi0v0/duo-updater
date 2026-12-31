@@ -432,6 +432,14 @@ replace(menu, source[start:end] + "            model.offerFullDiskAccessIfNeeded
 replace(menu, "            guard let id = target else { return }", """
             guard let id = target else { return }
             FilterScrollProbe.requests.append(id)""")
+# Record real row construction, including prefetched rows that AX omits.
+replace(menu, "        let note = installError == nil ? secondaryNote : nil", """
+        let _ = FilterScrollProbe.builtRows?.insert(result.id)
+        let note = installError == nil ? secondaryNote : nil""")
+# Observe the chosen app without opening another window.
+opening = """    private func openInWorkbench() {
+        model.requestedWorkbenchAppID = result.id"""
+replace(menu, opening, opening + "\n        if FilterScrollProbe.builtRows != nil { return }")
 # Preserve target selection and stop at the network boundary.
 replace(model, """        let updated = await recheckMany(targets)
         for result in updated { replaceRow(result) }
@@ -454,6 +462,7 @@ extension AppFilterButton {
 with (sources / "MenuContentView.swift").open("a") as stream:
     stream.write("""
 @MainActor enum FilterScrollProbe {
+    static var builtRows: Set<String>?
     static var retried: [String]?
     static var holdRetry = false
     static var resumeRetry: CheckedContinuation<Void, Never>?

@@ -13,16 +13,6 @@ for package in DuoUpdaterCore CLI; do
 done
 python3 "$suite/isolate.py" "$stage"
 cp "$suite/Probe.swift" "$stage/CLI/Sources/DuoKit/FormulaProbe.swift"
-python3 - "$stage/CLI/Sources/duo/main.swift" <<'PYTHON'
-from pathlib import Path
-import sys
-main = Path(sys.argv[1])
-source = main.read_text()
-main.write_text(source[:source.index('\n"""', source.index('let usage = """')) + 4] + """
-precondition(usage.contains("brew/aliyun-cli") && usage.contains("planned and `applied` false"))
-try await FormulaProbe.run()
-""")
-PYTHON
 
 swift build --package-path "$stage/CLI" -c release -j 4 --force-resolved-versions --product duo
 binary=$(swift build --package-path "$stage/CLI" -c release -j 4 --force-resolved-versions --show-bin-path)/duo

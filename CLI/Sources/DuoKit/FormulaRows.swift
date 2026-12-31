@@ -7,13 +7,17 @@ enum FormulaRows {
     typealias Installation = (prefix: String, service: BrewFormulaService)
 
     static func rows(checked: Bool) async -> [Row] {
-        guard let installation = BrewFormulaService.selectedInstallation() else { return [] }
         do {
-            return try await read(installation, checked: checked)
+            return try await inventory(checked: checked)
         } catch {
             FileHandle.standardError.write(Data("duo: could not read Homebrew formulae\n".utf8))
             return []
         }
+    }
+
+    static func inventory(checked: Bool) async throws -> [Row] {
+        guard let installation = BrewFormulaService.selectedInstallation(offline: !checked) else { return [] }
+        return try await read(installation, checked: checked)
     }
 
     static func read(_ installation: Installation, checked: Bool) async throws -> [Row] {
@@ -32,6 +36,7 @@ enum FormulaRows {
         return BrewFormulaService.merge(leaves, outdated: offers ?? []).map { leaf in
             let uncertain = offers == nil || !report.uncheckedFormulaeRead || unchecked.contains(leaf.name)
                 || report.lifecycles[leaf.name]?.stage == .disabled || leaf.installedVersion == "—"
+                || report.headInstalls[leaf.name] != nil || leaf.availableVersion == "HEAD"
             return Row(formula: leaf, prefix: prefix, checked: true, uncertain: uncertain)
         }
     }
@@ -58,13 +63,18 @@ enum FormulaRows {
 
     static func upgrade(_ row: Row) async -> CLIToolRows.Result {
         do {
-            guard let installation = BrewFormulaService.selectedInstallation(), installation.prefix == row.root,
-                  try await read(installation, checked: true).contains(row),
-                  BrewFormulaService.selectedPrefix == row.root else {
+            guard let installation = BrewFormulaService.selectedInstallation(), installation.prefix == row.root else {
+                return .init(outcome: .skipped, reason: "Homebrew installation changed since the check")
+            }
+            let current = try await read(installation, checked: true).first { $0.name == row.name }
+            if current?.unchecked == true {
+                return .init(outcome: .failed, reason: "could not recheck the Homebrew formula")
+            }
+            guard current == row, BrewFormulaService.selectedPrefix == row.root else {
                 return .init(outcome: .skipped, reason: "Homebrew installation or update changed since the check")
             }
             try Task.checkCancellation()
-            try await installation.service.upgrade(formula: row.name) { line in
+            try await installation.service.upgrade(formula: row.name, refreshBeforeUpgrade: false) { line in
                 FileHandle.standardError.write(Data((TerminalText.printable(line) + "\n").utf8))
             }
             let after = try await installation.service.installedLeaves().first { $0.name == row.name }

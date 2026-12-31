@@ -403,8 +403,8 @@ public actor BrewFormulaService {
         self.init(brewPath: HomebrewInstaller.brewPath)
     }
 
-    private init(brewPath: @escaping @Sendable () -> String?, caskroom: String? = nil) {
-        self.executor = Self.executor(brewPath: brewPath)
+    private init(brewPath: @escaping @Sendable () -> String?, caskroom: String? = nil, offline: Bool = false) {
+        self.executor = Self.executor(brewPath: brewPath, offline: offline)
         self.caskReceiptTap = { token in
             if let caskroom { return Self.realCaskReceiptTap(token, caskroomPaths: [caskroom]) }
             return Self.realCaskReceiptTap(token)
@@ -465,10 +465,10 @@ public actor BrewFormulaService {
     }
 
     /// Bind every command of one inventory read or upgrade to one installation.
-    public static func selectedInstallation() -> (prefix: String, service: BrewFormulaService)? {
+    public static func selectedInstallation(offline: Bool = false) -> (prefix: String, service: BrewFormulaService)? {
         guard let path = HomebrewInstaller.brewPath() else { return nil }
         let prefix = Self.prefix(of: path)
-        return (prefix, BrewFormulaService(brewPath: { path }, caskroom: prefix + "/Caskroom"))
+        return (prefix, BrewFormulaService(brewPath: { path }, caskroom: prefix + "/Caskroom", offline: offline))
     }
 
     private static func prefix(of brew: String) -> String {
@@ -1143,12 +1143,18 @@ public actor BrewFormulaService {
     ///
     /// `brewPath` is a parameter so a test can hand in an invented script and still
     /// exercise this real executor, cancellation policy included.
-    static func executor(brewPath: @escaping @Sendable () -> String?) -> Executor {
+    static func executor(brewPath: @escaping @Sendable () -> String?, offline: Bool = false) -> Executor {
         { arguments in
             guard let brew = brewPath() else { return nil }
             var env = await LoginShellEnvironment.commandEnvironment()
             env["HOMEBREW_NO_AUTO_UPDATE"] = "1"
             env["HOMEBREW_NO_ENV_HINTS"] = "1"
+            // A cold API cache still downloads metadata with NO_AUTO_UPDATE.
+            // Offline inventory uses the local definitions and receipts only.
+            if offline {
+                env["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
+                env["HOMEBREW_NO_ANALYTICS"] = "1"
+            }
             let outcome = try await ChildProcess.run(
                 brew, arguments, environment: env,
                 onCancel: .runToCompletion)
@@ -1567,14 +1573,16 @@ public actor BrewFormulaService {
     /// `prefetch`: brew's dry run and a `brew fetch` of what it lists, which a
     /// cancel interrupts as Ctrl-C would. Then the upgrade itself, the point of
     /// no return (`InstallCommit`): it finds its bottles downloaded and runs to
-    /// its end. brew's auto-update ran before the dry run, so it is not run a
-    /// second time here, inside the commit.
+    /// its end. Callers that already confirmed a specific offer can suppress
+    /// the dry run's automatic metadata refresh. The commit never refreshes.
     public func upgrade(
         formula name: String,
+        refreshBeforeUpgrade: Bool = true,
         onOutput: @Sendable @escaping (String) -> Void
     ) async throws {
         let upgrade = ["upgrade", "--formula"]
-        try await prefetch(upgrade, operands: [name], kind: "--formula", onOutput: onOutput)
+        try await prefetch(upgrade, operands: [name], kind: "--formula",
+                           refresh: refreshBeforeUpgrade, onOutput: onOutput)
         try await InstallCommit.run("brew upgrade") {
             try await self.run(upgrade + ["--", name], environment: ["HOMEBREW_NO_AUTO_UPDATE": "1"], onOutput: onOutput)
         }
@@ -1603,12 +1611,14 @@ public actor BrewFormulaService {
         _ upgrade: [String],
         operands: [String] = [],
         kind: String,
+        refresh: Bool = true,
         onOutput: @Sendable @escaping (String) -> Void
     ) async throws {
         // `--dry-run` goes before the `--` that keeps the names from being read as
         // options; after it, brew takes it for a name.
         let (plan, planText) = try await launch(
             upgrade + ["--dry-run"] + (operands.isEmpty ? [] : ["--"] + operands),
+            environment: refresh ? [:] : ["HOMEBREW_NO_AUTO_UPDATE": "1"],
             onCancel: .interruptChild, onOutput: onOutput)
         guard plan.succeeded else {
             Log.install.notice("brew \(upgrade.joined(separator: " "), privacy: .public) --dry-run exited \(plan.terminationStatus, privacy: .public): nothing downloaded ahead")

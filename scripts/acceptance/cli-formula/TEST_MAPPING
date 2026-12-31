@@ -1,5 +1,6 @@
 {
   "paths": [
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/BrewFormulaService.swift",
     "CLI/Sources/duo/main.swift",
     "CLI/Sources/DuoKit/Check.swift",
     "CLI/Sources/DuoKit/Install.swift",
@@ -11,7 +12,13 @@
     "local-leaves",
     "checked-offers",
     "exact-and-ambiguous",
+    "incomplete-inventory",
+    "unknown-offer",
+    "head-withheld",
     "preview-all",
+    "preview-named",
+    "changed-prefix",
+    "mixed-batch",
     "named-upgrade",
     "stale-and-unchanged"
   ]

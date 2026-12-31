@@ -1,6 +1,24 @@
 import Foundation
 import DuoUpdaterCore
 
+struct FixtureProvider: CLIToolProvider {
+    let kind = CLIToolKind.fx
+    let path = "/fixture/bin/fx"
+    func scan() async -> [CLIToolSighting] { [.init(kind: kind, path: path, version: "1")] }
+    func check() async -> CLIToolReport {
+        let status = CLIToolStatus(
+            kind: kind, path: path, installedVersion: "1", latestVersion: "2", channel: nil,
+            state: .updateAvailable, oneClick: .init(executable: path, arguments: ["update"], pathPrefix: nil),
+            withheld: nil, note: nil, detail: .fx(FxInstall(path: path, version: "1")))
+        return CLIToolReport(kind: kind, statuses: [status], context: .fx(FxSettings()))
+    }
+    func update(_ status: CLIToolStatus, progress: @escaping @Sendable (String) -> Void) async -> CLIToolUpdateOutcome {
+        precondition(status.path == path)
+        return .updated(version: "2")
+    }
+    func releaseNotes(for status: CLIToolStatus, force: Bool) async throws -> Changelog { Changelog(entries: []) }
+}
+
 public enum FormulaProbe {
     struct Failure: Error { let message: String }
 
@@ -8,19 +26,15 @@ public enum FormulaProbe {
         if !ok { throw Failure(message: message) }
     }
 
-    // Capture the real command's stdout, including the schema and exit status.
-    static func command(_ expected: Int32, _ run: () async -> Int32) async throws -> [[String: Any]] {
-        fflush(stdout)
-        let saved = dup(STDOUT_FILENO)
-        guard saved >= 0, let file = tmpfile() else { throw Failure(message: "capture") }
-        defer { fclose(file); close(saved) }
-        try require(dup2(fileno(file), STDOUT_FILENO) >= 0, "redirect")
-        let code = await run()
-        fflush(stdout)
-        try require(dup2(saved, STDOUT_FILENO) >= 0, "restore")
-        try require(code == expected, "unexpected exit \(code) expected \(expected)")
-        rewind(file)
-        let bytes = FileHandle(fileDescriptor: fileno(file), closeOnDealloc: false).readDataToEndOfFile()
+    static func command(_ expected: Int32, _ arguments: [String]) async throws -> [[String: Any]] {
+        let result = try await ChildProcess.run(
+            Bundle.main.executableURL!.path, arguments + ["--json"], onCancel: .runToCompletion)
+        try require(result.terminationStatus == expected, "exit \(result.terminationStatus) expected \(expected)")
+        let bytes = result.standardOutput
+        if expected == 2 {
+            try require(bytes.isEmpty, "unexpected output for failed selection")
+            return []
+        }
         let rows = try bytes.split(separator: 10).map { try JSONSerialization.jsonObject(with: Data($0)) as! [String: Any] }
         try require(rows.first?["schemaVersion"] as? Int == 2, "schema")
         return Array(rows.dropFirst())
@@ -40,19 +54,28 @@ public enum FormulaProbe {
         #!/bin/sh
         cd "$(dirname "$0")/.." || exit 9
         echo "$*" >> calls
+        if [ -f offline ]; then
+          [ "$HOMEBREW_NO_AUTO_UPDATE:$HOMEBREW_NO_INSTALL_FROM_API:$HOMEBREW_NO_ANALYTICS" = 1:1:1 ] || exit 8
+        fi
+        [ ! -f broken ] || exit 7
+        [ "$HOMEBREW_NO_AUTO_UPDATE" = 1 ] || touch unexpected
         v=$(cat version)
         case "$*" in
-          leaves) printf 'aliyun-cli\npinned\nremoved\n' ;;
-          'list --formula --versions') printf 'aliyun-cli %s\npinned 1\nremoved 1\ndep 1\n' "$v" ;;
-          'list --formula --full-name') printf 'aliyun-cli\npinned\nremoved\ndep\n' ;;
-          'info --json=v2 --installed') echo '{"formulae":[{"name":"aliyun-cli"},{"name":"pinned"},{"name":"dep"}],"casks":[]}' ;;
-          formulae) printf 'aliyun-cli\npinned\ndep\n' ;;
+          leaves) printf 'zulu\naliyun-cli\npinned\nremoved\n' ;;
+          'list --formula --versions') printf 'zulu 1\naliyun-cli %s\npinned 1\nremoved 1\ndep 1\n' "$v" ;;
+          'list --formula --full-name') printf 'zulu\naliyun-cli\npinned\nremoved\ndep\n' ;;
+          'info --json=v2 --installed') echo '{"formulae":[{"name":"zulu"},{"name":"aliyun-cli"},{"name":"pinned"},{"name":"dep"}],"casks":[]}' ;;
+          formulae) printf 'zulu\naliyun-cli\npinned\ndep\n' ;;
           casks) echo removed ;;
           'outdated --formula --json=v2')
+            [ ! -f noverdict ] || exit 7
+            [ ! -f head ] || { echo '{"formulae":[{"name":"aliyun-cli","installed_versions":["HEAD-old"],"current_version":"HEAD"}]}'; exit 0; }
             [ ! -f stale ] || { echo '{"formulae":[]}'; exit 0; }
-            echo '{"formulae":[{"name":"aliyun-cli","installed_versions":["1"],"current_version":"2"},{"name":"pinned","installed_versions":["1"],"current_version":"2","pinned":true},{"name":"dep","installed_versions":["1"],"current_version":"2"},{"name":"removed","installed_versions":["1"],"current_version":"2"}],"casks":[{"token":"gui"}]}' ;;
+            extra=''
+            if [ ! -f withdrawn ]; then extra='{"name":"zulu","installed_versions":["1"],"current_version":"2"},'; fi
+            echo '{"formulae":['"$extra"'{"name":"aliyun-cli","installed_versions":["1"],"current_version":"2"},{"name":"pinned","installed_versions":["1"],"current_version":"2","pinned":true},{"name":"dep","installed_versions":["1"],"current_version":"2"},{"name":"removed","installed_versions":["1"],"current_version":"2"}],"casks":[{"token":"gui"}]}' ;;
           'upgrade --formula --dry-run -- aliyun-cli') exit 0 ;;
-          'upgrade --formula -- aliyun-cli') [ -f stuck ] || echo 2 > version ;;
+          'upgrade --formula -- aliyun-cli') touch withdrawn; [ -f stuck ] || echo 2 > version ;;
           *) echo bad >> unexpected; exit 9 ;;
         esac
         """#
@@ -62,19 +85,17 @@ public enum FormulaProbe {
         func calls() throws -> [String] {
             try String(contentsOfFile: "calls", encoding: .utf8).components(separatedBy: .newlines).filter { !$0.isEmpty }
         }
-        var check = Check.Options()
-        check.json = true
-        check.checkForUpdates = false
-        let listed = try await command(0) { await Check.run(check) }
-        try require(listed.compactMap { $0["item"] as? String }.sorted() == ["aliyun-cli", "pinned", "removed"]
+        try "".write(toFile: "offline", atomically: true, encoding: .utf8)
+        let listed = try await command(0, ["list"])
+        try require(listed.compactMap { $0["item"] as? String }.sorted() == ["aliyun-cli", "pinned", "removed", "zulu"]
             && listed.first?["installedVersion"] as? String == "1"
-            && listed.allSatisfy { $0["tool"] as? String == "formula" && $0["latestVersion"] == nil }
+            && listed.first?["tool"] as? String == "fx"
+            && listed.dropFirst().allSatisfy { $0["tool"] as? String == "formula" && $0["latestVersion"] == nil }
             && (try calls()).sorted() == ["leaves", "list --formula --versions"], "local inventory")
+        try fm.removeItem(atPath: "offline")
         print("CASE local-leaves")
-        check.checkForUpdates = true
-        check.queries = ["brew/aliyun-cli", "pinned", "removed"]
-        let checked = try await command(1) { await Check.run(check) }
-        try require(checked.count == 2 && checked.first?["name"] as? String == "aliyun-cli"
+        let checked = try await command(1, ["check", "brew/aliyun-cli", "pinned", "fx", "removed"])
+        try require(checked.count == 3 && checked[1]["tool"] as? String == "fx" && checked[1]["hasUpdate"] as? Bool == true && checked.first?["name"] as? String == "aliyun-cli"
             && checked.first?["latestVersion"] as? String == "2" && checked.first?["hasUpdate"] as? Bool == true
             && checked.last?["state"] as? String == "unknown", "eligible formula")
         print("CASE checked-offers")
@@ -85,20 +106,47 @@ public enum FormulaProbe {
             && (try? Inventory.select([], tools: tools, matching: ["aliyun"]).get()) == nil
             && (try? Inventory.select([], tools: tools + [same], matching: ["aliyun-cli"]).get()) == nil, "exact target")
         print("CASE exact-and-ambiguous")
-        var install = Install.Options()
-        install.json = true
-        install.assumeYes = true
-        install.all = true
-        install.dryRun = true
-        let preview = try await command(1) { await Install.run(install) }
-        try require(preview.count == 1 && preview.first?["outcome"] as? String == "planned"
-            && preview.first?["item"] as? String == "aliyun-cli"
+        try "".write(toFile: "broken", atomically: true, encoding: .utf8)
+        _ = try await command(2, ["install", "fx", "--yes"])
+        try fm.removeItem(atPath: "broken")
+        print("CASE incomplete-inventory")
+        for flag in ["noverdict", "head"] {
+            try "".write(toFile: flag, atomically: true, encoding: .utf8)
+            let refused = try await command(1, ["install", "brew/aliyun-cli", "--yes"])
+            try require(refused.count == 1 && refused.first?["outcome"] as? String == "skipped"
+                && refused.first?["applied"] as? Bool == false && refused.first?["reason"] != nil
+                && !(try calls()).contains { $0.hasPrefix("upgrade") }, "unconfirmed eligibility")
+            try fm.removeItem(atPath: flag)
+        }
+        try "".write(toFile: "noverdict", atomically: true, encoding: .utf8)
+        let lost = await FormulaRows.upgrade(selected.tools[0])
+        try require(lost.outcome == .failed && !(try calls()).contains { $0.hasPrefix("upgrade") }, "failed recheck")
+        try fm.removeItem(atPath: "noverdict")
+        print("CASE unknown-offer")
+        print("CASE head-withheld")
+        let preview = try await command(1, ["install", "--all", "--dry-run", "--yes"])
+        try require(preview.compactMap { $0["item"] as? String } == ["aliyun-cli", "zulu"]
+            && preview.allSatisfy { $0["outcome"] as? String == "planned" && $0["applied"] as? Bool == false }
             && !(try calls()).contains { $0.hasPrefix("upgrade") }, "read-only preview")
         print("CASE preview-all")
-        install.dryRun = false
-        install.all = false
-        install.queries = ["brew/aliyun-cli"]
-        let installed = try await command(0) { await Install.run(install) }
+        let named = try await command(1, ["install", "brew/aliyun-cli", "--dry-run", "--yes"])
+        try require(named.count == 1 && named.first?["item"] as? String == "aliyun-cli"
+            && named.first?["outcome"] as? String == "planned" && named.first?["applied"] as? Bool == false
+            && !(try calls()).contains { $0.hasPrefix("upgrade") }, "named preview")
+        print("CASE preview-named")
+        let other = root.appendingPathComponent("other")
+        try fm.createDirectory(at: other.appendingPathComponent("bin"), withIntermediateDirectories: true)
+        try fm.copyItem(at: root.appendingPathComponent("bin/brew"), to: other.appendingPathComponent("bin/brew"))
+        try fm.copyItem(at: root.appendingPathComponent("version"), to: other.appendingPathComponent("version"))
+        try require(fm.changeCurrentDirectoryPath(other.path), "switch prefix")
+        let otherRows = await FormulaRows.rows(checked: true)
+        let moved = await FormulaRows.upgrade(selected.tools[0])
+        try require(otherRows.first?.latestVersion == "2" && otherRows.first?.root != selected.tools[0].root
+            && moved.outcome == .skipped && !(try calls()).contains { $0.hasPrefix("upgrade") }, "changed prefix")
+        try require(fm.changeCurrentDirectoryPath(root.path), "restore prefix")
+        try require(!(try calls()).contains { $0.hasPrefix("upgrade") }, "no original write")
+        print("CASE changed-prefix")
+        let installed = try await command(0, ["install", "brew/aliyun-cli", "--yes"])
         try require(installed.count == 1 && installed.first?["outcome"] as? String == "installed"
             && installed.first?["version"] as? String == "2"
             && (try calls()).filter { $0.hasPrefix("upgrade") } == [
@@ -109,10 +157,18 @@ public enum FormulaProbe {
         let changed = await FormulaRows.upgrade(selected.tools[0])
         try require(changed.outcome == .skipped && (try calls()).filter { $0.hasPrefix("upgrade") }.count == 2, "stale")
         try fm.removeItem(atPath: "stale")
+        try fm.removeItem(atPath: "withdrawn")
+        let batch = try await command(0, ["install", "--all", "--yes"])
+        try require(batch.count == 3 && batch[0]["tool"] as? String == "fx"
+            && batch[0]["outcome"] as? String == "installed" && batch[0]["version"] as? String == "2"
+            && batch[1]["item"] as? String == "aliyun-cli" && batch[1]["outcome"] as? String == "installed"
+            && batch[2]["item"] as? String == "zulu" && batch[2]["outcome"] as? String == "skipped"
+            && (try calls()).filter { $0.hasPrefix("upgrade --formula -- ") } == Array(repeating: "upgrade --formula -- aliyun-cli", count: 2)
+            && !fm.fileExists(atPath: "unexpected"), "per-target recheck and provider preservation")
+        print("CASE mixed-batch")
+        try "1".write(toFile: "version", atomically: true, encoding: .utf8)
         try "".write(toFile: "stuck", atomically: true, encoding: .utf8)
-        install.all = true
-        install.queries = []
-        let failed = try await command(1) { await Install.run(install) }
+        let failed = try await command(1, ["install", "brew/aliyun-cli", "--yes"])
         try require(failed.count == 1 && failed.first?["outcome"] as? String == "failed"
             && failed.first?["applied"] as? Bool == false && !fm.fileExists(atPath: "unexpected"), "unverified write")
         print("CASE stale-and-unchanged")

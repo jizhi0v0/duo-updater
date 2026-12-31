@@ -19,8 +19,21 @@ for name in ("Check", "Install"):
         let scanned: [InstalledApp]? = []
 """ + code[code.index("\n", end):]
     if name == "Check":
-        code = code.replace("CLIToolRows.checkedRows()", "CLIToolRows.checkedRows([])")
-        code = code.replace("CLIToolRows.scannedRows()", "CLIToolRows.scannedRows([])")
+        code = code.replace("CLIToolRows.checkedRows()", "CLIToolRows.checkedRows([FixtureProvider()])")
+        code = code.replace("CLIToolRows.scannedRows()", "CLIToolRows.scannedRows([FixtureProvider()])")
     else:
-        code = code.replace("let providers = CLITools.providers()", "let providers: [any CLIToolProvider] = []")
+        code = code.replace("let providers = CLITools.providers()", "let providers: [any CLIToolProvider] = [FixtureProvider()]")
     path.write_text(code)
+
+# The parent runs assertions. Children keep the shipping argument parser,
+# signal handling, dispatch and exit statuses, without host preferences.
+main = root / "CLI/Sources/duo/main.swift"
+startup = "Settings.configureBackupStore()\nSettings.configureGitHubSignIn()"
+assert main.read_text().count(startup) == 1
+main.write_text(main.read_text().replace(startup, """
+if CommandLine.arguments.count == 1 {
+    precondition(usage.contains("brew/aliyun-cli") && usage.contains("planned and `applied` false"))
+    try await FormulaProbe.run()
+    exit(0)
+}
+"""))

@@ -153,9 +153,16 @@ public enum Install {
         let providers = CLITools.providers()
         let wantsTools = options.routes.isEmpty
             && (options.all || Inventory.queriesMayNameTools(scanned, options.queries))
-        async let formulae = wantsTools ? await FormulaRows.rows(checked: true) : []
+        async let formulae = wantsTools ? try await FormulaRows.inventory(checked: true) : []
         let statuses = wantsTools ? await CLIToolRows.check(providers) : []
-        let toolRows = await statuses.map(CLIToolRows.Row.init) + formulae
+        let toolRows: [CLIToolRows.Row]
+        do {
+            toolRows = try await statuses.map(CLIToolRows.Row.init) + formulae
+        } catch {
+            // An unreadable formula can share its name with another provider.
+            FileHandle.standardError.write(Data("duo: could not read Homebrew formulae. No updates started.\n".utf8))
+            return 2
+        }
         let selected: [InstalledApp]
         let selectedTools: [CLIToolRows.Row]
         switch Inventory.select(scanned, tools: toolRows, toolsConsidered: wantsTools, matching: options.queries) {
@@ -230,9 +237,21 @@ public enum Install {
 
         let formulaPlan = FormulaRows.plan(selectedTools)
         let toolCount = toolPlan.count + formulaPlan.count
+        let unchecked = options.queries.isEmpty ? [] : selectedTools.filter { $0.tool == "formula" && $0.unchecked }
+        for row in unchecked {
+            let reason = row.note ?? "could not check this formula"
+            if options.json {
+                var payload = FormulaRows.payload(row, outcome: "skipped")
+                payload["reason"] = reason
+                NDJSON.emit(payload)
+            } else {
+                print(TerminalText.printable("Skipping brew/\(row.name) — \(reason)"))
+            }
+        }
         guard !plan.isEmpty || !refusals.isEmpty || toolCount > 0 || !toolRefusals.isEmpty else {
             // `--json` mode: the schema line already opened is the whole
             // stream — zero rows, the convention `Check`/`Backups` also use.
+            if !unchecked.isEmpty { return 1 }
             if !options.json { print(emptyPlanLine(scanAbandoned: scanned == nil)) }
             return 0
         }
@@ -354,7 +373,7 @@ public enum Install {
         await CLIToolRows.apply(toolPlan, providers: providers, json: options.json, tally: &tally)
         await FormulaRows.apply(formulaPlan, json: options.json, tally: &tally)
         if !options.json { finishText(tally, attempted: attempted) }
-        return tally.failed == 0 && !lockRefused ? 0 : 1
+        return tally.failed == 0 && !lockRefused && unchecked.isEmpty ? 0 : 1
     }
 
 

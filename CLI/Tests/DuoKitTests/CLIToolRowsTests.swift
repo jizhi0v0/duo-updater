@@ -44,6 +44,21 @@ import DuoUpdaterCore
 
     // MARK: - Naming
 
+    @Test func aFormulaNameCannotSelectItsOnlyPlugin() throws {
+        let key = "aliyun-cli-example"
+        let row = CLIToolRows.Row(CLIToolSighting(kind: .managed, path: "/fixture/plugin", version: "1.0.0",
+                                                 identity: "aliyun|/fixture|\(key)", name: key))
+        for query in [key, "aliyun/\(key)"] {
+            let selection = try Inventory.select([], tools: [row], matching: [query]).get()
+            #expect(selection.tools == [row])
+        }
+        for prefix in ["aliyun-cli", "aliyun/aliyun-cli", "aliyun-cli-ex"] {
+            if case .success = Inventory.select([], tools: [row], matching: [prefix]) {
+                Issue.record("Selected a plugin for \(prefix)")
+            }
+        }
+    }
+
     @Test func aToolIsNamedByItsPath() throws {
         let picked = try Inventory.select(Self.apps, tools: Self.tools, matching: [Self.uv.path]).get()
         #expect(picked.apps.isEmpty)

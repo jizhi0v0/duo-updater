@@ -1,0 +1,15 @@
+{
+  "paths": [
+    "CLI/Sources/DuoKit/Inventory.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/Managed/AliyunPluginAdapter.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/Managed/ManagedProvider.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/Managed/ManagerAdapter.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/CLITools/Managed/ManagerRegistry.swift"
+  ],
+  "presubmit": [
+    "verified-inventory",
+    "stable-plugin-offer",
+    "refuse-unsafe-updates",
+    "verify-single-update"
+  ]
+}

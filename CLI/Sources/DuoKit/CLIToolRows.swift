@@ -164,8 +164,8 @@ enum CLIToolRows {
             }
         }
 
-        /// A partial package name must never opt a formula into an install.
-        var exactNamesOnly: Bool { tool == "formula" }
+        /// Never select a formula by a partial name or a plugin by its host command.
+        var exactNamesOnly: Bool { tool == "formula" || manager == AliyunPluginAdapter.id.rawValue }
 
         init(_ sighting: CLIToolSighting) {
             tool = sighting.kind.rawValue

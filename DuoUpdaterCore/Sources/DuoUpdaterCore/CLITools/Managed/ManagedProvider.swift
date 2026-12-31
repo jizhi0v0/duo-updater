@@ -348,6 +348,13 @@ public struct ManagedProvider: CLIToolProvider {
                 message: "not updated: \(item.name) is still \(installed); \(adapter.descriptor.displayName) finished without installing a newer version",
                 output: run.lines.joined(separator: "\n"))
         }
+        if adapter.requiresNewerReceipt {
+            guard let installed = item.installed, let version,
+                  adapter.descriptor.versionOrder.isNewer(version, than: installed) else {
+                return .failed(message: "could not verify a newer installation of \(item.name)",
+                               output: run.lines.joined(separator: "\n"))
+            }
+        }
         return .updated(version: version)
     }
 

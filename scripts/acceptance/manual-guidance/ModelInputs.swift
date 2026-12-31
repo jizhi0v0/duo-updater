@@ -435,3 +435,10 @@ extension AppListModel {
         try require(try Data(contentsOf: plist) == original, "Recheck changed installed copy")
     }
 }
+
+extension AppListModel {
+    func scanSogouDuringHandoff(_ app: InstalledApp) async {
+        let (rows, owned) = await InstallTable.scan({ installTable }) { mergeScanned([app]) }
+        results = InstallOwnership.applying(rows, keeping: owned, from: results)
+    }
+}

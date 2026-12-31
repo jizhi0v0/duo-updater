@@ -1,5 +1,6 @@
 import AppKit
 import DuoUpdaterCore
+import QuartzCore
 import SwiftUI
 
 enum Language: String, CaseIterable {
@@ -2267,14 +2268,30 @@ private func checkFilterViewport() async throws {
     func longList() -> NSScrollView? {
         scrolls(panel).first { $0.frame.height > 300 && ($0.documentView?.frame.height ?? 0) > 4000 }
     }
+    // AX may already reflect the click. Let AppKit finish this turn and
+    // flush the layout driven by the shared selection before checking again.
+    func settleMenu() async throws {
+        let endOfTurn = CFRunLoopObserverCreateWithHandler(
+            nil, CFRunLoopActivity.beforeWaiting.rawValue, false, Int.max
+        ) { _, _ in }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), endOfTurn, .commonModes)
+        defer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), endOfTurn, .commonModes) }
+        try await waitFor("Menu did not complete its layout turn") { !CFRunLoopObserverIsValid(endOfTurn) }
+        panel.layoutSubtreeIfNeeded()
+        menu.displayIfNeeded()
+        CATransaction.flush()
+    }
     FilterScrollProbe.builtRows = []
     defer { FilterScrollProbe.builtRows = nil }
     try current.press()
     let firstPass = FilterScrollProbe.builtRows ?? []
+    let firstFrame = menu.frame
+    try await settleMenu()
     try await waitFor("Missing first screen of matches") {
         longList() != nil && names().isSuperset(of: (1...8).map { "Viewport\($0)" })
     }
     guard let list = longList(), let document = list.documentView else { throw Failure("Missing long list") }
+    try require(menu.frame == firstFrame, "Selecting a long list resized the menu twice")
     // Check the snapshot from the click itself. Waiting for the AX buttons
     // alone would also pass if the first frame contained only the first row.
     let visibleCount = Int(ceil(list.contentView.bounds.height / AppRow.plainRowHeight))
@@ -2314,6 +2331,7 @@ private func checkFilterViewport() async throws {
     let emptyHeight = NSHostingView(rootView: MenuContentView(model: model)).fittingSize.height
     try require(model.appFilters.isEmpty && fitted.maxY == withSearch.maxY && fitted.height == emptyHeight,
                 "Clearing the last tag did not fit the empty menu in the click")
+    try await settleMenu()
     try await waitFor("Clearing the last tag kept empty search controls") {
         !ButtonInfo.current(in: menu).buttons.contains {
             $0.help == String(localized: "Filter apps") || $0.label == String(localized: "Filter apps")

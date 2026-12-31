@@ -213,7 +213,11 @@ struct MenuContentView: View {
 
     private var appsPage: some View {
         AppFilterSelection(model: model) { selection in
-            AppFilterResults(filters: selection, presented: !model.openAppFilterPickers.isEmpty) { filters, active in
+            // Text-only searches keep their identity inside the page. Opening
+            // a row menu must not reset a scrolled list under its own anchor.
+            let order = selection.isEmpty ? nil : appMenu?.searchResultIDs ?? visible(with: selection).apps.map(\.id)
+            AppFilterResults(filters: selection, order: order,
+                             presented: !model.openAppFilterPickers.isEmpty) { filters, active in
                 ResultPage(menu: self, filters: filters, target: active ? scrollTarget : nil)
             }
         }
@@ -419,36 +423,13 @@ struct MenuContentView: View {
             scrollingRows(matches, searching: searching, proxy: proxy, target: target)
         }
         // Keep the current target alive while its context menu is tracking.
-        .modifier(ResultScrollIdentity(
-            order: appMenu?.searchResultIDs ?? (searching ? matches.apps.map(\.id) : nil),
-            textSearch: !SearchMatch.trimmed(searchText).isEmpty))
+        .id(SearchMatch.trimmed(searchText).isEmpty ? nil : appMenu?.searchResultIDs ?? matches.apps.map(\.id))
         // Each filter mode owns its scroll position and lazy row layout. Reusing
         // them after a scrolled Show-all list shrinks can leave every pending
         // row outside the realized viewport, even after scrolling back to the top.
         // scrollTarget stays above this boundary so the failure details can still
         // open Show all and scroll to the first failed app.
         .id(showAll)
-    }
-
-    /// A result reordered by a refresh should start at the top. There is no
-    /// scroll position to reset in a filter page that has never moved. In
-    /// particular, a change far below the viewport can keep the realized rows.
-    private struct ResultScrollIdentity: ViewModifier {
-        let order: [String]?
-        let textSearch: Bool
-        @State private var firstScrolledOrder: [String]?
-
-        func body(content: Content) -> some View {
-            // Taking the first scroll's order must not itself reset the scroll.
-            let reset = textSearch || (firstScrolledOrder != nil && firstScrolledOrder != order)
-            content
-                .id(reset ? order : nil)
-                .onScrollGeometryChange(for: Bool.self) {
-                    $0.contentOffset.y + $0.contentInsets.top > 0.5
-                } action: { _, moved in
-                    if moved, let order, firstScrolledOrder == nil { firstScrolledOrder = order }
-                }
-        }
     }
 
     /// Scrolls to `scrollTarget` once this scroll view is drawn. On each of the

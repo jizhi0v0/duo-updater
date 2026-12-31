@@ -422,7 +422,12 @@ final class CLIToolsModel {
     /// does not go through here: it re-asks one tool the moment its update ends.
     @ObservationIgnored private(set) lazy var lane = RefreshLane<Set<Int>>(
         "cli-tools",
-        decide: { [weak self] trigger in await self?.decide(trigger) ?? .skip(because: "model gone") },
+        decisionsForPass: { [weak self] in
+            let scan = WindowScan()
+            return { [weak self] trigger in
+                await self?.decide(trigger, scan: scan) ?? .skip(because: "model gone")
+            }
+        },
         merge: { $0.union($1) },
         work: { [weak self] plan in await self?.check(plan.sorted()) })
 
@@ -440,18 +445,27 @@ final class CLIToolsModel {
     /// read 2026-10-14; it does not say whether the refused requests count).
     static let unansweredRecheckInterval: TimeInterval = 60
 
-    private func decide(_ trigger: RefreshTrigger) async -> RefreshDecision<Set<Int>> {
+    /// Closing the menu can make the workbench key again. Consecutive opens
+    /// and focuses already in the queue share one local scan, even when they
+    /// alternate. The age, update and network rules still run for each event.
+    private final class WindowScan {
+        var changes: Set<Int>?
+    }
+
+    private func decide(_ trigger: RefreshTrigger, scan: WindowScan) async -> RefreshDecision<Set<Int>> {
         switch trigger {
         case .popoverOpen, .workbenchOpen, .workbenchFocus:
             // Who runs what, now, whatever the check decides: the process watch
             // may be in its hidden-window sleep (`watchProcesses`), and a dot that
             // came up to a minute after the window did read as wrong (2026-10-16).
             wakeProcessWatch()
-        default: break
+        default:
+            // A tick or mutation has its own policy and ends the shared read.
+            scan.changes = nil
         }
         switch trigger {
-        case .popoverOpen, .workbenchOpen: return await onOpen()
-        case .workbenchFocus: return await onFocus()
+        case .popoverOpen, .workbenchOpen: return await onOpen(scan)
+        case .workbenchFocus: return await onFocus(scan: scan)
         case .diskChanged: return await onInstallMoved()
         case .backgroundTick(let interval): return await onTick(interval: interval)
         case .afterAction: return await onFocus(allowCheckInFlight: true)
@@ -487,10 +501,10 @@ final class CLIToolsModel {
         await lane.handle(.popoverOpen)
     }
 
-    private func onOpen() async -> RefreshDecision<Set<Int>> {
+    private func onOpen(_ scan: WindowScan) async -> RefreshDecision<Set<Int>> {
         let all = Set(providers.indices)
         guard !checkedAt.isEmpty else { return .run(all, because: "no report yet") }
-        let changed = await changedProviders()
+        let changed = await changedProviders(sharing: scan)
         let now = now()
         var held: String?
         let unanswered = unchecked.filter(Self.mayClearByItself)
@@ -562,11 +576,13 @@ final class CLIToolsModel {
         return .run(indices, because: why)
     }
 
-    private func onFocus(allowCheckInFlight: Bool = false) async -> RefreshDecision<Set<Int>> {
+    private func onFocus(
+        allowCheckInFlight: Bool = false, scan: WindowScan? = nil
+    ) async -> RefreshDecision<Set<Int>> {
         guard !checkedAt.isEmpty else { return .skip(because: "no report yet; the open checks") }
         guard allowCheckInFlight || !checking else { return .skip(because: "a check is in flight") }
         guard updating.isEmpty, !updatingAll else { return .skip(because: "an update is running") }
-        let changed = await changedProviders()
+        let changed = await changedProviders(sharing: scan)
         guard updating.isEmpty, !updatingAll else { return .skip(because: "an update started during the scan") }
         guard !changed.isEmpty else { return .skip(because: "the scan agrees with the last check") }
         return .run(changed, because: "local scan changed: \(names(changed.sorted()))")
@@ -700,11 +716,17 @@ final class CLIToolsModel {
     /// Compare with the inputs to each published report, including providers
     /// whose previous scan was empty. A command can create another provider's
     /// installs (nvm copies globals), or replace the runner their checks use.
-    private func changedProviders() async -> Set<Int> {
+    private func changedProviders(sharing scan: WindowScan?) async -> Set<Int> {
+        if let changes = scan?.changes { return changes }
+        let clock = ContinuousClock()
+        let began = clock.now
         let found = await scanAll()
-        return Set(found.compactMap { index, installed in
+        Log.app.notice("refresh[cli-tools] local scan done in \(Log.seconds(clock.now - began), privacy: .public)")
+        let changes = Set<Int>(found.compactMap { index, installed in
             Set(installed) == Set(reports[index]?.sightings ?? []) ? nil : index
         })
+        scan?.changes = changes
+        return changes
     }
 
     /// `work` run on the providers at `indices` at once, each answer with its

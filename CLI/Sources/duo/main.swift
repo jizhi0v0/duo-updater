@@ -65,7 +65,8 @@ list / check options:
                       (mcp-remote, rustup). `list` reads no verdicts, so there a
                       tool is named by its path or its tool name only. An
                       ambiguous prefix is an error, never a guess. Omit for all
-                      of them.
+                      of them. For a Homebrew formula use its full name or
+                      qualify it with brew/ (for example brew/aliyun-cli).
   --json              One JSON object per line, so a slow check streams. The
                       first line names the schema version.
   --all               Include apps that are already up to date (implied by list).
@@ -131,7 +132,8 @@ install options:
                       installed, openedInstaller, skipped, declined, or failed;
                       `applied` says whether the bundle on disk actually changed.
                       A command-line tool's row has `tool`, `name` and `path` in
-                      place of `app`.
+                      place of `app`. Formula previews with --dry-run carry
+                      `outcome` planned and `applied` false.
 
   App Store updates are refused, not attempted: that route needs the privileged
   helper or the Accessibility API, neither of which a standalone binary has.

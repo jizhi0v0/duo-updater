@@ -144,6 +144,29 @@ enum CLIToolRows {
             self.status = status
         }
 
+        init(formula: BrewInstalledFormula, prefix: String, checked: Bool, uncertain: Bool = false) {
+            tool = "formula"
+            name = formula.name
+            let rack = (formula.name as NSString).lastPathComponent
+            path = prefix + "/Cellar/" + rack
+            installedVersion = formula.installedVersion
+            manager = "brew"
+            item = formula.name
+            root = prefix
+            names = [formula.name, "brew/" + formula.name, rack, "brew/" + rack]
+            status = nil
+            if checked {
+                hasUpdate = !uncertain && formula.canUpgrade
+                canUpdate = hasUpdate
+                latestVersion = uncertain ? nil : formula.availableVersion
+                state = (uncertain ? CLIToolState.unknown : hasUpdate ? .updateAvailable : .upToDate).rawValue
+                if uncertain { note = "Homebrew could not confirm an eligible update" }
+            }
+        }
+
+        /// A partial package name must never opt a formula into an install.
+        var exactNamesOnly: Bool { tool == "formula" }
+
         init(_ sighting: CLIToolSighting) {
             tool = sighting.kind.rawValue
             name = sighting.name ?? sighting.kind.displayName

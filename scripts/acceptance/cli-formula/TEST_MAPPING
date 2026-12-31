@@ -1,0 +1,18 @@
+{
+  "paths": [
+    "CLI/Sources/duo/main.swift",
+    "CLI/Sources/DuoKit/Check.swift",
+    "CLI/Sources/DuoKit/Install.swift",
+    "CLI/Sources/DuoKit/Inventory.swift",
+    "CLI/Sources/DuoKit/CLIToolRows.swift",
+    "CLI/Sources/DuoKit/FormulaRows.swift"
+  ],
+  "presubmit": [
+    "local-leaves",
+    "checked-offers",
+    "exact-and-ambiguous",
+    "preview-all",
+    "named-upgrade",
+    "stale-and-unchanged"
+  ]
+}

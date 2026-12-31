@@ -471,6 +471,13 @@ Update button runs, with the tool's own output on stderr. An update the app
 holds back, or one that needs an administrator password, is not run: `duo`
 prints the app's reason and the command to run yourself.
 
+Homebrew formulae appear as top-level packages from `brew leaves`. Use the
+whole name or qualify it, for example `duo check brew/aliyun-cli`. Checks use
+Homebrew's local metadata. `duo install --all` upgrades eligible leaves by
+name. Preview the formula targets with `duo install --all --dry-run --json`
+(`tool: "formula"`, `outcome: "planned"`). A formula upgrade can also change
+dependencies through Homebrew. App source and route filters exclude these rows.
+
 TestFlight follows the app's rule too: without Full Disk Access `duo` does not
 attempt TestFlight's reads, and `duo check` says the betas were not checked
 instead of calling everything up to date. The grant that counts is the one on the

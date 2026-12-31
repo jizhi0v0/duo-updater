@@ -249,7 +249,11 @@ public enum Check {
         let wantsTools = options.sources.isEmpty && Inventory.queriesMayNameTools(scanned, options.queries)
         let checkForUpdates = options.checkForUpdates
         let toolRows: Task<[CLIToolRows.Row], Never>? = wantsTools
-            ? Task { checkForUpdates ? await CLIToolRows.checkedRows() : await CLIToolRows.scannedRows() }
+            ? Task {
+                async let formulae = FormulaRows.rows(checked: checkForUpdates)
+                let tools = checkForUpdates ? await CLIToolRows.checkedRows() : await CLIToolRows.scannedRows()
+                return await tools + formulae
+            }
             : nil
         // What nodejs.org and php.net say about the installed Node.js and
         // Homebrew PHP (`RuntimeSecurityReport`): text only — `--json` gains no

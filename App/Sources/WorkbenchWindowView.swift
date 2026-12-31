@@ -1700,7 +1700,9 @@ struct WorkbenchWindowView: View {
     /// Settings › Ignored apps, the one place the hidden things live. A search
     /// includes ordinarily ignored apps unless the user also chose to hide them.
     private func appsListView(_ lists: SidebarLists, isShown: Bool) -> some View {
-        AppFilterResults(filters: model.appFilters, presented: isShown && !model.openAppFilterPickers.isEmpty) { filters, active in
+        let filters = model.appFilters
+        return AppFilterResults(filters: filters, order: filters.isEmpty ? nil : lists.filteredApps.map(\.id),
+                                presented: isShown && !model.openAppFilterPickers.isEmpty) { filters, active in
             let apps = active ? lists.filteredApps : model.matchingApps(lists.filterCandidates, using: filters)
             let sections = active ? lists.appSections : self.sections(for: apps, filters: filters)
             WorkbenchAppsList(
@@ -2148,12 +2150,12 @@ private struct WorkbenchAppsList: View, @MainActor Equatable {
             }
             return entries
         }
-        let isSearching = !SearchMatch.trimmed(searchText).isEmpty || filtered
-        let showsWatchedMark = isSearching
+        let textSearch = !SearchMatch.trimmed(searchText).isEmpty
+        let showsWatchedMark = textSearch || filtered
         SidebarList(selection: $selection,
                     order: sections.filter(\.expanded).flatMap { $0.rows.map(\.id) },
                     label: String(localized: "Apps"), focus: focus, focusValue: .apps,
-                    isShown: isShown, isSearching: isSearching,
+                    isShown: isShown, isSearching: textSearch,
                     fixedHeaders: fixedHeaders(for: entries)) {
             ForEach(entries) { entry in
                 switch entry {

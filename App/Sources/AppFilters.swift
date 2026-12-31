@@ -78,30 +78,72 @@ struct AppFilterSelection<Content: View>: View {
     var body: some View { content(model.appFilters) }
 }
 
-/// Keep the layouts for toggling two choices (neither, either, both) for
-/// this presentation only. Retain the selections, never snapshots of apps:
-/// an offscreen row can still resolve an update action when a refresh ends.
+/// Keep the four layouts for toggling two choices. When the user moves
+/// through more combinations, update one live viewport for cache misses.
+/// Only selections are replayed. Every page resolves its own current rows.
 struct AppFilterResults<Content: View>: View {
     let filters: Set<AppFacet>
+    /// The active filter's ordered matches. An unfiltered list owns its own
+    /// ordering and scroll position, including during refreshes.
+    let order: [String]?
     let presented: Bool
     @ViewBuilder let content: (Set<AppFacet>, Bool) -> Content
 
-    @State private var recent: [Set<AppFacet>] = []
-    @State private var scrolled: Set<AppFacet>?
+    private struct Page: Identifiable {
+        let filters: Set<AppFacet>
+        // Zero is the shared viewport. A nil ID remembers a recent query
+        // whose viewport has already been reused by a different query.
+        let id: Int?
+    }
+
+    private struct Selection: Equatable {
+        let filters: Set<AppFacet>
+        let order: [String]?
+    }
+
+    @State private var recent: [Page] = []
+    @State private var lastOrder: [String]?
+    @State private var scrolled = false
+
+    private var nextPages: [Page] {
+        if let active = recent.first {
+            if active.filters == filters && (!scrolled || lastOrder == order) {
+                return presented ? recent : [active]
+            }
+            // Zero-count choices can change the selection without changing
+            // a single row. Update the query in place, even on a cache hit.
+            if !scrolled, let order, order == lastOrder {
+                let page = Page(filters: filters, id: active.id)
+                return presented ? [page] + recent.dropFirst().filter { $0.filters != filters } : [page]
+            }
+        }
+
+        // A lazy stack that has moved can leave a shorter list unrealized
+        // even after scrolling back to the top. Discard that layout first.
+        let capacity = 4
+        let available = recent.dropFirst(scrolled ? 1 : 0)
+        let hit = available.first { $0.filters == filters }
+        let retain = !presented || scrolled || recent.count < capacity || hit != nil
+        let nextID = (recent.compactMap(\.id).max() ?? 0) + 1
+        let page = Page(filters: filters, id: hit?.id ?? (retain ? nextID : 0))
+        guard presented else { return [page] }
+        // Switching back to a saved page leaves the shared viewport intact.
+        // Only a new miss takes it over.
+        let previous = available.filter { $0.filters != filters }.prefix(capacity - 1)
+        return [page] + previous.map { $0.id == page.id ? Page(filters: $0.filters, id: nil) : $0 }
+    }
 
     var body: some View {
-        // A changed search must still start at the top. A scrolled lazy
-        // stack needs a fresh layout even if it has since scrolled back.
-        let previous = recent.filter { $0 != filters && $0 != scrolled }
-        let pages = presented ? [filters] + previous.prefix(3) : [filters]
+        let history = nextPages
+        let pages = history.filter { $0.id != nil }
         ZStack(alignment: .topLeading) {
-            ForEach(pages, id: \.self) { page in
-                let shown = page == filters
-                content(page, shown)
+            ForEach(pages) { page in
+                let shown = page.filters == filters
+                content(page.filters, shown)
                     .onScrollGeometryChange(for: Bool.self) {
                         $0.contentOffset.y + $0.contentInsets.top > 0.5
                     } action: { _, moved in
-                        if moved && shown { scrolled = page }
+                        if moved && shown { scrolled = true }
                     }
                     // Scroll views still expose child buttons to accessibility
                     // clients when only their container is hidden.
@@ -111,10 +153,12 @@ struct AppFilterResults<Content: View>: View {
                     .frame(height: shown ? nil : 0, alignment: .top)
             }
         }
-        .onChange(of: presented ? filters : nil, initial: true) {
-            recent = presented ? pages : []
-            if scrolled != filters { scrolled = nil }
+        .onChange(of: Selection(filters: filters, order: order), initial: true) {
+            recent = history
+            lastOrder = order
+            scrolled = false
         }
+        .onChange(of: presented) { recent = history }
     }
 }
 

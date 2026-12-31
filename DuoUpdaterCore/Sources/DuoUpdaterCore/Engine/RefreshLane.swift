@@ -101,7 +101,8 @@ public enum RefreshLaneEvent: Sendable, Equatable {
 @MainActor
 public final class RefreshLane<Plan: Sendable> {
     public let name: String
-    private let decide: @MainActor (RefreshTrigger) async -> RefreshDecision<Plan>
+    public typealias DecisionHandler = @MainActor (RefreshTrigger) async -> RefreshDecision<Plan>
+    private let decisionsForPass: @MainActor () -> DecisionHandler
     private let merge: @MainActor (Plan, Plan) -> Plan
     private let work: @MainActor (Plan) async -> Void
     private let passTimeout: Duration
@@ -120,18 +121,33 @@ public final class RefreshLane<Plan: Sendable> {
     public static var defaultPassTimeout: Duration { .seconds(60) }
 
     /// `passTimeout` and `clock` are injected so tests need not wait out a minute.
+    public convenience init(
+        _ name: String,
+        passTimeout: Duration = RefreshLane.defaultPassTimeout,
+        clock: @escaping @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now },
+        decide: @escaping DecisionHandler,
+        merge: @escaping @MainActor (Plan, Plan) -> Plan,
+        work: @escaping @MainActor (Plan) async -> Void
+    ) {
+        self.init(name, passTimeout: passTimeout, clock: clock,
+                  decisionsForPass: { decide }, merge: merge, work: work)
+    }
+
+    /// A lane with an expensive input can read it once for the requests that
+    /// were already waiting. Each trigger still gets its own policy decision.
+    /// Arrivals during a read get a new handler on the next pass.
     public init(
         _ name: String,
         passTimeout: Duration = RefreshLane.defaultPassTimeout,
         clock: @escaping @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now },
-        decide: @escaping @MainActor (RefreshTrigger) async -> RefreshDecision<Plan>,
+        decisionsForPass: @escaping @MainActor () -> DecisionHandler,
         merge: @escaping @MainActor (Plan, Plan) -> Plan,
         work: @escaping @MainActor (Plan) async -> Void
     ) {
         self.name = name
         self.passTimeout = passTimeout
         self.clock = clock
-        self.decide = decide
+        self.decisionsForPass = decisionsForPass
         self.merge = merge
         self.work = work
     }
@@ -206,6 +222,7 @@ public final class RefreshLane<Plan: Sendable> {
         var plan: Plan?
         var answering: [RefreshTrigger] = []
         var completions: [@MainActor () async -> Void] = []
+        let decide = decisionsForPass()
         for request in triggers {
             let trigger = request.trigger
             switch await decide(trigger) {

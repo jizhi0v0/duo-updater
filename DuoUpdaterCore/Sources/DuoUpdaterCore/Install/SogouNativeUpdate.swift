@@ -102,50 +102,53 @@ public struct SogouNativeUpdate: Sendable, Equatable {
             guard let running = Self.live() else { return false }
             guard running[Self.input] != nil, running[Self.service] != nil else { continue }
             guard Self.matchesDisk(installed), Self.live() == running else { return false }
+            let priorStage = stagingID
             let start = Date()
             DistributedNotificationCenter.default().postNotificationName(
                 Notification.Name("kSogouNotifyRemoteVersion"), object: nil, userInfo: nil, deliverImmediately: true)
-            return try await observe(since: start, previous: Set(running.values), progress: progress)
+            return try await observe(since: start, priorStage: priorStage, previous: Set(running.values), progress: progress)
         }
         return false
     }
 
-    private func observe(since start: Date, previous: Set<pid_t>,
+    private var stagingID: CLIToolProcesses.FileID? {
+        CLIToolProcesses.fileID(Self.bundle.path + "/Contents" + target)
+    }
+
+    private func observe(since start: Date, priorStage: CLIToolProcesses.FileID?, previous: Set<pid_t>,
                          progress: @escaping @MainActor @Sendable (InstallStage) -> Void) async throws -> Bool {
         let folder = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Sogou/InputMethod")
         let deadline = ContinuousClock.now + .seconds(600)
         var download: URL?
         var total: Int64?
-        var installing = false
+        var lastStage: InstallStage = .checking
         while ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(350))
             let switched = SignatureVerifier.infoPlist(of: Self.bundle)["CFBundleShortVersionString"] as? String == target
-            if !installing {
-                if switched || FileManager.default.fileExists(atPath: Self.bundle.path + "/Contents" + target) {
-                    installing = true
-                    await progress(.installing)
-                } else {
-                    if download == nil, CLIToolProcesses.realpath(folder.path) == folder.path,
-                       let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path),
-                       let name = names.first(where: {
-                           package(for: $0) != nil && Self.bytes(folder.appendingPathComponent($0), since: start) != nil
-                       }), let package = package(for: name) {
-                        download = folder.appendingPathComponent(name)
-                        total = await Self.length(package)
-                    }
-                    if let file = download, let size = Self.bytes(file, since: start) {
-                        if let total, size < total {
-                            await progress(.downloading(fraction: Double(size) / Double(total)))
-                        } else {
-                            await progress(.checking)
-                        }
-                    } else if download != nil {
-                        // Removal also happens after interrupted transfers.
-                        download = nil
-                        await progress(.checking)
-                    }
+            let stage = stagingID
+            var next: InstallStage = .checking
+            if switched || (stage != nil && stage != priorStage) {
+                next = .installing
+            } else {
+                if download == nil, CLIToolProcesses.realpath(folder.path) == folder.path,
+                   let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path),
+                   let name = names.first(where: {
+                       package(for: $0) != nil && Self.bytes(folder.appendingPathComponent($0), since: start) != nil
+                   }), let package = package(for: name) {
+                    download = folder.appendingPathComponent(name)
+                    total = await Self.length(package)
                 }
+                if let file = download, let size = Self.bytes(file, since: start) {
+                    if let total, size < total { next = .downloading(fraction: Double(size) / Double(total)) }
+                } else {
+                    // Removal also happens after interrupted transfers.
+                    download = nil
+                }
+            }
+            if next != lastStage {
+                await progress(next)
+                lastStage = next
             }
             guard switched,
                   Self.matchesDisk(target), let current = Self.live(), current[Self.service] != nil,
@@ -160,7 +163,7 @@ public struct SogouNativeUpdate: Sendable, Equatable {
     private static func bytes(_ url: URL, since start: Date) -> Int64? {
         var file = stat()
         guard lstat(url.path, &file) == 0, file.st_mode & S_IFMT == S_IFREG,
-              file.st_mtimespec.tv_sec >= Int(start.timeIntervalSince1970) else { return nil }
+              Double(file.st_mtimespec.tv_sec) + Double(file.st_mtimespec.tv_nsec) / 1e9 >= start.timeIntervalSince1970 else { return nil }
         return file.st_size
     }
 

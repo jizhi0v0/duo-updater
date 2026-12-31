@@ -610,8 +610,8 @@ replace(sg, 'let local = FileManager.default.homeDirectoryForCurrentUser.appendi
 replace(sg, 'CLIToolProcesses.realpath(file.path)', 'SogouLab.resolve(file.path)')
 replace(sg, 'SignatureVerifier.infoPlist(of: bundle)', 'SogouLab.plist')
 replace(sg, 'SignatureVerifier.infoPlist(of: Self.bundle)', 'SogouLab.plist')
-replace(sg, 'let flags = SecCSFlags(rawValue: kSecCSDoNotValidateResources)',
-        'if let answer = SogouLab.valid(url, rule) { return answer }\n        let flags = SecCSFlags(rawValue: kSecCSDoNotValidateResources)')
+replace(sg, 'SecRequirementCreateWithString(rule as CFString', 'SecRequirementCreateWithString(SogouLab.rule(rule) as CFString')
+replace(sg, 'SecStaticCodeCreateWithPath(url as CFURL', 'SecStaticCodeCreateWithPath(SogouLab.physical(url) as CFURL')
 replace(sg, 'NestedAppGuard.liveProcesses()', 'SogouLab.processes')
 replace(sg, 'CLIToolProcesses.mappedFile(of: pid, path: path)', 'SogouLab.mapped(pid)')
 replace(sg, 'CLIToolProcesses.fileID(path)', 'SogouLab.fileID')
@@ -620,9 +620,16 @@ replace(sg, '_ = try await NSWorkspace.shared.openApplication(at: bundle, config
 replace(sg, 'DistributedNotificationCenter.default().postNotificationName(', 'SogouLab.postNotificationName(')
 replace(sg, 'FileManager.default.homeDirectoryForCurrentUser\n            .appendingPathComponent("Library/Application Support/Sogou/InputMethod")',
         'SogouLab.folder')
-replace(sg, 'FileManager.default.fileExists(atPath: Self.bundle.path + "/Contents" + target)',
+replace(sg, 'CLIToolProcesses.fileID(Self.bundle.path + "/Contents" + target)',
         'SogouLab.staging(Self.bundle.path + "/Contents" + target)')
-replace(sg, 'kill($0, 0) == -1 && errno == ESRCH', 'SogouLab.gone($0, signal: 0)')
+# Interpose every signal, including any nonzero request. The isolated export
+# must never terminate a real app through AppKit or Apple events either.
+import re
+src = (sources / sg).read_text()
+if re.search(r"\b(?:terminate|forceTerminate|NSAppleScript|NSAppleEventDescriptor|Process)\b", src):
+    raise ValueError("Unexpected process-control path in native handoff")
+replace(sg, src, re.sub(r"\b(?:Darwin\.)?kill\s*\(", "SogouLab.signal(", src))
+replace(sg, 'private static func bytes(', 'static func bytes(')
 replace(sg, 'let deadline = ContinuousClock.now + .seconds(600)', 'let deadline = SogouLab.origin + .seconds(600)')
 replace(sg, 'while ContinuousClock.now < deadline', 'while SogouLab.now < deadline')
 replace(sg, 'return ContinuousClock.now < deadline', 'return SogouLab.now < deadline')
@@ -630,5 +637,8 @@ replace(sg, 'try await Task.sleep(for: .milliseconds(350))', 'try await Task.sle
 replace(sg, 'try await Task.sleep(for: .milliseconds(250))', 'try await Task.sleep(for: .milliseconds(25))')
 replace(sg, 'let session = URLSession(configuration: .ephemeral)',
         'if let length = SogouLab.head(request) { return length }\n        let session = URLSession(configuration: .ephemeral)')
-replace(model, '                await refreshRow(result)\n            }\n            return\n        }\n        installErrors',
-        '                replaceRow(SogouLab.recheck(result))\n            }\n            return\n        }\n        installErrors')
+# Leave refreshRow, recheck and publication intact. Only supply the checker
+# response for this probe instead of reading the host inventory or network.
+replace(model, '        let ids = Set(targets.map(\\.id))\n        guard !ids.isEmpty else { return [] }',
+        '        if let answer = SogouLab.checked(targets) { return answer }\n'
+        '        let ids = Set(targets.map(\\.id))\n        guard !ids.isEmpty else { return [] }')

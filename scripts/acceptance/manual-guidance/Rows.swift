@@ -3569,21 +3569,23 @@ private func checkNativeSogou(_ model: AppListModel, language: Language) async t
                 && native(old, major) == nil && native(old, cached) == nil
                 && native(copy("6.24.1.11676", at: "/Applications/SogouInput.app"), remote) == nil,
                 "Unsafe native source or offer")
-    for phase in [SogouLab.Phase.duplicate, .stale, .moved, .badSigner, .badBuild] {
+    let folder = SogouLab.folder
+    let fm = FileManager.default
+    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: folder) }
+    try await SogouLab.prepare()
+    try require(SogouLab.detectsQuit(), "Quit monitor missed SIGTERM")
+    for phase in [SogouLab.Phase.duplicate, .stale, .moved, .badSigner, .badApp, .badManager, .badBuild] {
         SogouLab.set(phase, reset: true)
         try require(!(await offer.available()), "Unsafe Sogou copy enabled")
         try require(try await !offer.perform { _ in }, "Unsafe Sogou click")
         try require(SogouLab.state.notices == 0 && SogouLab.state.launches == 0, "Unsafe launch or post")
     }
-    let folder = SogouLab.folder
-    let fm = FileManager.default
-    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-    defer { try? fm.removeItem(at: folder) }
     let tmp = folder.appendingPathComponent("autosetup6.25.5.12049_V10003_20261225_142904.zip.tmp")
     let other = folder.appendingPathComponent("autosetup6.25.5.12048_V10003_20261225_142904.zip.tmp")
     try Data(repeating: 1, count: 60).write(to: other)
     try Data(repeating: 1, count: 55).write(to: tmp)
-    try fm.setAttributes([.modificationDate: Date.distantPast], ofItemAtPath: tmp.path)
+    try require(try SogouLab.rejectsEarlierWrite(tmp), "Accepted pre-notification bytes in the same second")
 
     for index in 0...1 {
         SogouLab.set(index == 0 ? .noInput : .ready, reset: true)
@@ -3647,7 +3649,7 @@ private func checkNativeSogou(_ model: AppListModel, language: Language) async t
             let ui = ButtonInfo.current()
             return ui.labels.contains("Installing") && ui.buttons.count == 1 && model.installCancels[old.id] == nil
         }
-        for phase in [SogouLab.Phase.wrongBuild, .oldService, .stillAlive] {
+        for phase in [SogouLab.Phase.wrongBuild, .badTarget, .missingReplacement, .oldService, .stillAlive] {
             SogouLab.set(phase)
             await model.scanSogouDuringHandoff(new)
             try await Task.sleep(for: .milliseconds(160))
@@ -3661,7 +3663,8 @@ private func checkNativeSogou(_ model: AppListModel, language: Language) async t
         try require(state.notices == 1 && state.launches == 1 - index && state.checks == 1 - index
                     && state.signals == 0 && !state.invalid && unexpected.isEmpty, "Unexpected native action in round \(index): \(state), extra presses \(unexpected.count)")
         if index == 0 {
-            try require(model.results.first?.status == .upToDate, "Missing verified readback")
+            try require(model.results.first?.status == .upToDate && model.results.first?.app.shortVersion == new.shortVersion,
+                        "Missing verified readback")
         } else {
             try await waitFor("Timeout should restore manual page actions") {
                 ButtonInfo.current().buttons.map(\.label).sorted() == [language.open, language.openPage, "Sample 0"].sorted()

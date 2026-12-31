@@ -312,7 +312,22 @@ three recorded scope rounds, the owner may run both plan and review with
 Use a sanitized scope because it enters the reviewer packet. The owner
 must inspect the packet and type the displayed confirmation personally.
 Agents must never supply the confirmation. The extra decision is retained
-as round 4. It cannot grant another extension or skip any evidence.
+as round 4.
+
+If round 4 rejects the change, the owner may use the same options with a
+fresh packet and a new personal confirmation for one final repair review
+(round 5). Keep the target, title and intent unchanged. Use a repaired head
+different from all previous decisions. Keep all four completed local records.
+The latest GitHub review on the fourth head must still be the matching
+failed owner attempt. Limit the review to the recorded gaps and regressions
+from the fix. Inspect the repaired diff and packet personally before typing
+the new confirmation. Never delegate either confirmation.
+
+After a completed owner scope decision, the pilot accepts a matching
+`log --pr "$PR" code --round 4` or `--round 5` with the actual result and
+note for that comparison. This records independent code review only.
+There is no sixth round. All CI, code review and applicable machine evidence
+remain required for the current comparison.
 
 ### Measure the first twenty dual-machine PRs
 

@@ -394,6 +394,7 @@ public struct AppScanner: Sendable {
                 sparkleFeedURL: app.sparkleFeedURL,
                 electronUpdate: app.electronUpdate,
                 myGoUpdate: app.myGoUpdate,
+                nshUpdateEligible: app.nshUpdateEligible,
                 sparkleFeedHeaders: app.sparkleFeedHeaders,
                 sparkleChannelNames: app.sparkleChannelNames,
                 sparkleEdPublicKey: app.sparkleEdPublicKey,
@@ -1025,6 +1026,7 @@ public struct AppScanner: Sendable {
             sparkleFeedURL: feedURL,
             electronUpdate: electronUpdate,
             myGoUpdate: myGoUpdate,
+            nshUpdateEligible: runtimeReading.runtime == .nsh && AppRuntimeDetector.permitsBundledFeed(at: bundleURL),
             sparkleFeedHeaders: feedHeaders,
             sparkleChannelNames: feedChannelNames,
             sparkleEdPublicKey: (plist["SUPublicEDKey"] as? String)?

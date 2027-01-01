@@ -21,16 +21,12 @@ extension AppRuntimeDetector {
 
         struct Engine {
             let runtime: AppRuntime
-            let framework: URL
-
-            var binary: URL {
-                framework.appendingPathComponent(framework.deletingPathExtension().lastPathComponent)
-                    .resolvingSymlinksInPath()
-            }
+            let binary: URL
 
             var electronVersion: String? {
-                let url = framework.appendingPathComponent("Resources/Info.plist")
-                guard runtime == .electron, let plist = DesktopBundle.dictionary(url, in: framework),
+                let root = binary.deletingLastPathComponent()
+                let url = root.appendingPathComponent("Resources/Info.plist")
+                guard runtime == .electron, let plist = DesktopBundle.dictionary(url, in: root),
                       plist["CFBundleIdentifier"] as? String == "com.github.Electron.framework"
                 else { return nil }
                 return VersionSide.plistVersionField(plist["CFBundleVersion"])
@@ -40,83 +36,57 @@ extension AppRuntimeDetector {
         /// The main image must load this specific engine. Chromium's own
         /// launcher and CEF also ship Helper apps and Chromium data files.
         func engine(commands: (URL) -> MachOImports.LoadCommands? = MachOImports.loadCommands(at:)) -> Engine? {
-            let names = frameworks.filter { $0.hasSuffix(".framework") }
-            guard !names.isEmpty else { return nil }
             let resources = contents.appendingPathComponent("Resources")
             let archive = resources.appendingPathComponent("app.asar")
             let manifest = resources.appendingPathComponent("app/package.json")
             let defaultApp = resources.appendingPathComponent("default_app.asar")
             let hasPayload = [archive, manifest, defaultApp].contains { FileManager.default.fileExists(atPath: $0.path) }
-            guard hasPayload || names.contains(where: { $0.hasSuffix(" Framework.framework") }),
+            let privateRoot = contents.appendingPathComponent("PrivateFrameworks")
+            guard hasPayload || frameworks.contains(where: { $0.hasSuffix(" Framework.framework") })
+                    || libraries.contains(where: { $0.contains(" Framework.framework/") })
+                    || FileManager.default.fileExists(atPath: privateRoot.path),
                   ownsEntry, let header = commands(executable) else { return nil }
 
             let imports = header.imports(at: executable, matching: [
                 "_ElectronMain", "_ChromeMain", "_cef_initialize", "_dlopen", "_dlsym",
             ])
-            let dynamic = imports["_dlopen"] != nil && imports["_dlsym"] != nil
-            let strings = dynamic ? AppRuntimeDetector.cstrings(at: executable, commands: header) : nil
-            func references(_ name: String, in table: Data? = nil) -> Bool {
-                guard let bytes = table ?? strings else { return false }
-                return bytes.starts(with: (name + "\0").utf8)
-                    || RuntimeComposition.contains(bytes, "\0" + name + "\0")
-            }
-            // dlopen/dlsym also serve unrelated plugins. Chrome's launcher
-            // stores the framework path as a static array, while CEF's loader
-            // resolves its process and shutdown APIs alongside initialization.
-            let dynamicChrome = references("ChromeMain")
-            let constants = dynamicChrome ? AppRuntimeDetector.constants(at: executable) : nil
-            let dynamicCEF = references("cef_initialize") && references("cef_execute_process")
-                && references("cef_shutdown")
-            var selected: Engine?
-            for name in names where hasPayload || name.hasSuffix(" Framework.framework") {
-                let directory = contents.appendingPathComponent("Frameworks")
-                let framework = directory.appendingPathComponent(name)
-                let stem = framework.deletingPathExtension().lastPathComponent
-                let data = framework.appendingPathComponent("Resources")
-                let binary = framework.appendingPathComponent(stem)
-                func linked(_ symbol: String) -> Bool {
-                    imports[symbol]?.contains { path in
-                        guard libraries.contains(path) else { return false }
-                        for prefix in ["@rpath/", "@executable_path/../Frameworks/", "@loader_path/../Frameworks/"]
-                        where path.hasPrefix(prefix + name + "/") && path.hasSuffix("/" + stem) {
-                            let target = directory.appendingPathComponent(String(path.dropFirst(prefix.count)))
-                            return target.resolvingSymlinksInPath().path == binary.resolvingSymlinksInPath().path
-                        }
-                        return false
-                    } == true
-                }
-                let electronEntry = linked("_ElectronMain") || (references("ElectronMain") &&
-                    (references("\(name)/\(stem)") || references("Contents/Frameworks/\(name)/\(stem)")))
-                func loadsChrome() -> Bool {
-                    guard dynamicChrome else { return false }
-                    for version in ["Versions/Current/", ""] {
-                        let relative = "\(name)/\(version)\(stem)"
-                        let path = "../Frameworks/" + relative
-                        if (references(path) || references(path, in: constants)),
-                           directory.appendingPathComponent(relative).resolvingSymlinksInPath().path
-                            == binary.resolvingSymlinksInPath().path { return true }
+            var entries: [URL: Set<String>] = [:]
+            for symbol in ["_ElectronMain", "_ChromeMain", "_cef_initialize"] {
+                for path in imports[symbol] ?? [] where libraries.contains(path) {
+                    if let target = linkedImage(path, runPaths: header.runPaths),
+                       let binary = ownedImage(target) {
+                        entries[binary, default: []].insert(symbol)
                     }
-                    return false
                 }
-                let chromiumEntry = name.hasSuffix(" Framework.framework")
-                    && (linked("_ChromeMain") || linked("_cef_initialize") || loadsChrome()
-                        || (name == "Chromium Embedded Framework.framework" && dynamicCEF))
-                guard electronEntry || chromiumEntry,
-                      Self.contains(framework, in: contents), Self.file(binary, in: framework),
-                      MachOImports.loadCommands(at: binary) != nil else { continue }
+            }
+            if imports["_dlopen"] != nil, imports["_dlsym"] != nil,
+               let strings = AppRuntimeDetector.cstrings(at: executable, commands: header) {
+                for (target, symbol) in dynamicImages(strings: strings, runPaths: header.runPaths) {
+                    if let binary = ownedImage(target) {
+                        entries[binary, default: []].insert(symbol)
+                    }
+                }
+            }
+
+            var selected: Engine?
+            for (binary, symbols) in entries {
+                guard MachOImports.loadCommands(at: binary) != nil else { continue }
+                let root = binary.deletingLastPathComponent()
+                let data = root.appendingPathComponent("Resources")
                 let runtime: AppRuntime
-                if electronEntry {
+                if symbols.contains("_ElectronMain") || symbols.contains("ElectronMain") {
                     guard validArchive(archive) || unpackedApplication(manifest) || validArchive(defaultApp)
                     else { continue }
                     runtime = .electron
                 } else {
-                    guard name != "Electron Framework.framework",
-                          Self.file(data.appendingPathComponent("icudtl.dat"), in: framework),
-                          Self.file(data.appendingPathComponent("resources.pak"), in: framework) else { continue }
+                    guard binary.lastPathComponent.hasSuffix(" Framework"),
+                          binary.lastPathComponent != "Electron Framework",
+                          Self.file(data.appendingPathComponent("icudtl.dat"), in: root),
+                          Self.file(data.appendingPathComponent("resources.pak"), in: root) else { continue }
                     // Some rebranded Electron distributions replace ElectronMain
                     // with ChromeMain. Require a matching ASAR and integrity record.
                     let integrity = info["ElectronAsarIntegrity"] as? [String: Any]
-                    if linked("_ChromeMain"), let record = integrity?["Resources/app.asar"] as? [String: Any],
+                    if symbols.contains("_ChromeMain"), let record = integrity?["Resources/app.asar"] as? [String: Any],
                        record["algorithm"] as? String == "SHA256", let hash = record["hash"] as? String,
                        hash.count == 64, validArchive(archive, digest: hash) {
                         runtime = .electron
@@ -126,9 +96,112 @@ extension AppRuntimeDetector {
                 }
                 // Two different qualifying images cannot share one version.
                 guard selected == nil else { return nil }
-                selected = Engine(runtime: runtime, framework: framework)
+                selected = Engine(runtime: runtime, binary: binary)
             }
             return selected
+        }
+
+        /// For imports of the main image both dyld tokens refer to its directory.
+        /// Stop at the first existing image, even if it is outside our ownership
+        /// boundary. A later local copy cannot stand in for it.
+        private func linkedImage(_ path: String, runPaths: [String]) -> URL? {
+            func expand(_ path: String) -> URL? {
+                if path.hasPrefix("/") { return URL(fileURLWithPath: path) }
+                let parts = path.split(separator: "/", maxSplits: 1)
+                guard parts.first == "@executable_path" || parts.first == "@loader_path" else { return nil }
+                let base = executable.deletingLastPathComponent()
+                return parts.count == 1 ? base : base.appendingPathComponent(String(parts[1]))
+            }
+            guard path.hasPrefix("@rpath/") else { return expand(path) }
+            let relative = String(path.dropFirst("@rpath/".count))
+            for runPath in runPaths {
+                guard let root = expand(runPath) else { return nil }
+                let candidate = root.appendingPathComponent(relative)
+                if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
+            }
+            return nil
+        }
+
+        /// Framework aliases can select a particular version. Both the on-disk
+        /// image and its resources must belong to that same framework version.
+        private func ownedImage(_ target: URL) -> URL? {
+            func framework(of image: URL) -> URL? {
+                var directory = image.deletingLastPathComponent()
+                if directory.deletingLastPathComponent().lastPathComponent == "Versions" {
+                    directory = directory.deletingLastPathComponent().deletingLastPathComponent()
+                }
+                return directory.lastPathComponent == image.lastPathComponent + ".framework" ? directory : nil
+            }
+            let binary = target.resolvingSymlinksInPath()
+            guard let owner = framework(of: target), Self.contains(owner, in: contents),
+                  framework(of: binary)?.path == owner.resolvingSymlinksInPath().path,
+                  Self.file(binary, in: owner) else { return nil }
+            return binary
+        }
+
+        private func dynamicImages(strings: Data, runPaths: [String]) -> [(URL, String)] {
+            func references(_ name: String) -> Bool {
+                strings.starts(with: (name + "\0").utf8) || RuntimeComposition.contains(strings, "\0" + name + "\0")
+            }
+            let electron = references("ElectronMain")
+            let chrome = references("ChromeMain")
+            let cef = references("cef_initialize") && references("cef_execute_process") && references("cef_shutdown")
+            guard electron || chrome || cef else { return [] }
+            let constants = AppRuntimeDetector.constants(at: executable)
+            // CefScopedLibraryLoader constructs its main-process path from two
+            // separate arrays. The API names alone don't identify a dlopen target.
+            let splitCEF = cef && (references("../Frameworks")
+                || constants.map { RuntimeComposition.contains($0, "../Frameworks\0") } == true)
+            var targets: [(URL, String)] = []
+            let marker = Data(".framework/".utf8)
+            func collect(_ data: Data, staticArrays: Bool) {
+                // Read the version from the loader path itself, never by listing
+                // Versions or guessing what Current points to.
+                var cursor = data.startIndex
+                while let match = data.range(of: marker, in: cursor..<data.endIndex) {
+                    cursor = match.upperBound
+                    let tail = data[cursor...].prefix(Int(PATH_MAX))
+                    guard let end = tail.firstIndex(of: 0),
+                          let suffix = String(data: tail[..<end], encoding: .utf8) else { continue }
+                    let parts = suffix.split(separator: "/", omittingEmptySubsequences: false)
+                    guard parts.count == 1 || (parts.count == 3 && parts[0] == "Versions"),
+                          parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
+                          let stem = parts.last else { continue }
+                    let before = data[..<match.lowerBound]
+                    func starts(_ prefix: String) -> Bool {
+                        let bytes = (prefix + String(stem)).utf8
+                        guard before.suffix(bytes.count).elementsEqual(bytes) else { return false }
+                        // __cstring literals start at a string boundary. __const
+                        // arrays may follow binary data, but don't take a suffix
+                        // of another directory's path for the CEF split form.
+                        guard let previous = before.dropLast(bytes.count).last else { return true }
+                        return previous == 0 || (staticArrays && previous != 0x2f)
+                    }
+                    let isCEF = cef && stem == "Chromium Embedded Framework"
+                    let relative = "\(stem).framework/\(suffix)"
+                    func record(_ target: URL, bare: Bool = false) {
+                        if electron && (!bare || !staticArrays) { targets.append((target, "ElectronMain")) }
+                        if chrome && !bare { targets.append((target, "ChromeMain")) }
+                        if isCEF && (!bare || splitCEF) { targets.append((target, "cef_initialize")) }
+                    }
+                    if starts("@rpath/"), let target = linkedImage("@rpath/" + relative, runPaths: runPaths) {
+                        record(target)
+                    } else if starts("") {
+                        record(contents.appendingPathComponent("Frameworks/" + relative), bare: true)
+                    } else {
+                        for directory in ["Frameworks", "PrivateFrameworks"] {
+                            let path = "../\(directory)/"
+                            if starts(path) || starts("Contents/\(directory)/")
+                                || starts("@loader_path/" + path) || starts("@executable_path/" + path) {
+                                record(contents.appendingPathComponent("\(directory)/\(relative)"))
+                            }
+                        }
+                    }
+                }
+            }
+            collect(strings, staticArrays: false)
+            if let constants { collect(constants, staticArrays: true) }
+            return targets
         }
 
         private var ownsEntry: Bool {

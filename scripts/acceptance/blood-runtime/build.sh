@@ -18,7 +18,9 @@ generator=$(HOME="$stage" DUO_XCODEGEN_TEST_URL="file://$archive" scripts/pinned
 ditto App/Sources "$stage/Sources"
 ditto App/Shared "$stage/Shared"
 sed -i '' '/^@main$/d' "$stage/Sources/DuoUpdaterApp.swift"
-cp "$testdir/Acceptance.swift" "$testdir/DesktopProbe.swift" "$stage/Sources/"
+python3 "$testdir/isolate.py" "$stage/Sources"
+cat "$testdir/DesktopLiveProbe.swift" >> "$stage/Sources/AppListModel.swift"
+cp "$testdir/Acceptance.swift" "$testdir/DesktopProbe.swift" "$testdir/DesktopArchiveProbe.swift" "$stage/Sources/"
 ditto DuoUpdaterCore "$stage/DuoUpdaterCore"
 cp "$testdir/ProviderProbe.swift" "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/"
 mkdir "$stage/Fixtures"
@@ -30,21 +32,31 @@ done
 
 mkdir "$stage/desktop"
 desktop="$testdir/DesktopFixture.c"
+compiler=(clang -O2 -arch arm64 -mmacosx-version-min=15.0)
 for item in "Electron Framework" "Browser Framework" "Chromium Embedded Framework" "Renamed"; do
-    clang -O2 -arch arm64 -mmacosx-version-min=15.0 -dynamiclib -DENGINE '-DVERSION="41.4.1"' \
+    "${compiler[@]}" -dynamiclib -DENGINE '-DVERSION="41.4.1"' \
         -install_name "@rpath/$item.framework/$item" "$desktop" -o "$stage/desktop/$item.dylib"
 done
-clang -O2 -arch arm64 -mmacosx-version-min=15.0 -dynamiclib -DENGINE '-DVERSION="42.10.2"' \
+"${compiler[@]}" -dynamiclib -DENGINE '-DVERSION="42.10.2"' \
     -install_name "@rpath/Electron Framework.framework/Electron Framework" "$desktop" -o "$stage/desktop/Replacement.dylib"
+"${compiler[@]}" -dynamiclib -DENGINE '-DVERSION="43.2.1"' \
+    -install_name "@rpath/Electron Framework.framework/Versions/A/Electron Framework" "$desktop" -o "$stage/desktop/Versioned.dylib"
+"${compiler[@]}" -dynamiclib -DUNRELATED -install_name @rpath/libUnrelated.dylib "$desktop" -o "$stage/desktop/libUnrelated.dylib"
+launcher=("${compiler[@]}" -Wl,-needed_framework,AppKit "$desktop")
+standard=-Wl,-rpath,@executable_path/../Frameworks
 for entry in ElectronMain ChromeMain Other; do
     engine="Electron Framework"
     if [[ "$entry" == ChromeMain ]]; then engine="Browser Framework"; fi
-    clang -O2 -arch arm64 -mmacosx-version-min=15.0 -Wl,-needed_framework,AppKit "-DENTRY=$entry" \
-        "$desktop" "$stage/desktop/$engine.dylib" -o "$stage/desktop/$entry"
+    "${launcher[@]}" "$standard" "-DENTRY=$entry" "$stage/desktop/$engine.dylib" -o "$stage/desktop/$entry"
 done
-for mode in GoHost DYNAMIC ChromeReference CefReference ChromeLoader CefLoader; do
-    clang -O2 -arch arm64 -mmacosx-version-min=15.0 -Wl,-needed_framework,AppKit "-D$mode" \
-        "$desktop" -o "$stage/desktop/$mode"
+"${launcher[@]}" -DENTRY=ElectronMain -Wl,-rpath,@loader_path/../PrivateFrameworks "$standard" \
+    "$stage/desktop/Electron Framework.dylib" -o "$stage/desktop/Private"
+"${launcher[@]}" -DENTRY=ElectronMain "$standard" "$stage/desktop/Versioned.dylib" -o "$stage/desktop/Versioned"
+# Link both libraries, but bind ElectronMain to the unrelated one.
+"${launcher[@]}" -DENTRY=ElectronMain "$standard" "$stage/desktop/libUnrelated.dylib" \
+    "-Wl,-needed_library,$stage/desktop/Electron Framework.dylib" -o "$stage/desktop/WrongOrdinal"
+for mode in GoHost DYNAMIC ChromeReference CefReference ChromeLoader CefLoader CefWrong CefSplit; do
+    "${launcher[@]}" "-D$mode" -o "$stage/desktop/$mode"
 done
 /usr/bin/tar -czf "$stage/Fixtures/desktop.tgz" -C "$stage/desktop" .
 

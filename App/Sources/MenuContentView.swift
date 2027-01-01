@@ -2131,7 +2131,7 @@ private struct AppRow: View, @MainActor Equatable {
             // No optical nudge here: this mark is nearly cap-height, so it is judged
             // by its edges rather than its centre. See `RunningIndicator.opticalNudge`.
             if let runtime {
-                RuntimeTag(runtime: runtime, bundle: result.app.path, lastScan: model.lastScan,
+                RuntimeTag(runtime: runtime, bundle: result.app.path, model: model,
                            frameworks: result.app.linkedFrameworks, buildSDK: result.app.buildSDK)
             }
         }

@@ -17,7 +17,8 @@ enum DesktopProbe {
         try tar.run()
         tar.waitUntilExit()
         precondition(tar.terminationStatus == 0)
-        let scanner = AppScanner(locations: [home])
+        let scanner = AppScanner(locations: [home], toolbox: ToolboxInventory(managedPaths: []),
+                                 testflight: TestFlightInventory(macRows: [], accessible: false))
         func scan(_ app: URL) -> InstalledApp {
             let result = scanner.scan(bundlesAt: [app])
             precondition(result.count == 1 && result[0].path.path == app.path)
@@ -80,8 +81,34 @@ enum DesktopProbe {
         precondition(scan(decoy).runtime == .native && version(.electron, decoy) == nil)
         print("CASE desktop-inert-markers")
 
+        let binding = home.appendingPathComponent("Binding.app")
+        try install(binding, "WrongOrdinal")
+        try put(binding, "Frameworks/libUnrelated.dylib", Data(contentsOf: images.appendingPathComponent("libUnrelated.dylib")))
+        func entry(_ app: URL, _ file: String) throws {
+            try put(app, "MacOS/Entry", Data(contentsOf: images.appendingPathComponent(file)))
+        }
+        func engine(_ app: URL, _ runtime: AppRuntime, _ expected: String?) {
+            precondition(scan(app).runtime == (expected == nil ? .native : runtime))
+            precondition(version(runtime, app) == expected)
+        }
+        engine(binding, .electron, nil)
+        try put(binding, "Private" + enginePath, Data(contentsOf: images.appendingPathComponent("Replacement.dylib")))
+        for (image, expected) in [("Private", "42.10.2"), ("ElectronMain", "41.4.1"), ("Private", "42.10.2")] {
+            try entry(binding, image)
+            engine(binding, .electron, expected)
+        }
+        print("CASE desktop-entry-binding")
+        let versioned = home.appendingPathComponent("Versioned.app")
+        try install(versioned, "Versioned")
+        try fm.removeItem(at: versioned.appendingPathComponent("Contents/Frameworks/Electron Framework.framework"))
+        engine(versioned, .electron, nil)
+        try put(versioned, "Frameworks/Electron Framework.framework/Versions/A/Electron Framework",
+                Data(contentsOf: images.appendingPathComponent("Versioned.dylib")))
+        engine(versioned, .electron, "43.2.1")
+        print("CASE desktop-versioned-image")
+
         let desktop = home.appendingPathComponent("Entry.app")
-        try install(desktop, "ElectronMain")
+        try install(desktop, "ElectronMain", id: "local.sample.desktop")
         let secondary = "Frameworks/Other.framework/Resources/Info.plist"
         try put(desktop, secondary, plist(["CFBundleIdentifier": "com.github.Electron.framework",
                                            "CFBundleVersion": "99.2.0"]))
@@ -107,11 +134,21 @@ enum DesktopProbe {
         precondition(scan(renamed).runtime == .electron && version(.electron, renamed) == "41.4.1")
         print("CASE desktop-directory-main")
 
+        let packed = home.appendingPathComponent("Packed.app")
+        try install(packed, "ElectronMain")
+        try DesktopArchiveProbe.run(app: packed, scan: scan)
+
         for (prefix, name) in [("Chrome", "Browser Framework"), ("Cef", "Chromium Embedded Framework")] {
             let loader = home.appendingPathComponent(prefix + "Loader.app")
             try install(loader, "ChromeMain", engine: name)
             try put(loader, "MacOS/Entry", Data(contentsOf: images.appendingPathComponent(prefix + "Reference")))
             precondition(scan(loader).runtime == .native && version(.chromium, loader) == nil)
+            if prefix == "Cef" {
+                try entry(loader, "CefWrong")
+                engine(loader, .chromium, nil)
+                try entry(loader, "CefSplit")
+                engine(loader, .chromium, "152.0.7977.65")
+            }
             try put(loader, "MacOS/Entry", Data(contentsOf: images.appendingPathComponent(prefix + "Loader")))
             precondition(scan(loader).runtime == .chromium && version(.chromium, loader) == "152.0.7977.65")
         }
@@ -120,6 +157,15 @@ enum DesktopProbe {
         let browser = home.appendingPathComponent("Browser.app")
         try install(browser, "ChromeMain", engine: "Browser Framework")
         precondition(scan(browser).runtime == .chromium && version(.chromium, browser) == "152.0.7977.65")
+        for resource in ["icudtl.dat", "resources.pak"] {
+            let own = "Frameworks/Browser Framework.framework/Resources/" + resource
+            try put(browser, "Frameworks/Sibling Framework.framework/Resources/" + resource, Data([1]))
+            try fm.removeItem(at: browser.appendingPathComponent("Contents/" + own))
+            engine(browser, .chromium, nil)
+            try put(browser, own, Data([1]))
+            engine(browser, .chromium, "152.0.7977.65")
+        }
+        print("CASE desktop-engine-resources")
         let payload = archive()
         try put(browser, "Resources/app.asar", payload.bytes)
         precondition(scan(browser).runtime == .chromium && version(.electron, browser) == nil)
@@ -153,6 +199,15 @@ enum DesktopProbe {
         let delegate = wrapper.appendingPathComponent("Contents/MacOS/Docker Desktop.app")
         try install(delegate, "ElectronMain", id: "com.electron.dockerdesktop")
         try put(delegate, "Resources/app-update.yml", Data("provider: generic\nurl: https://example.org/inner".utf8))
+        func expectNativeHost(_ app: URL) {
+            let outer = scan(app)
+            precondition(outer.runtime == .native && outer.electronUpdate == nil)
+            precondition(AppRuntimeDetector.interfaceBundle(at: app).path == app.path)
+            precondition(version(.electron, app) == nil)
+        }
+        try metadata(wrapper, "local.sample.unrelated", "com.docker.backend")
+        expectNativeHost(wrapper)
+        try metadata(wrapper, "com.docker.docker", "com.docker.backend")
         let wrapped = scan(wrapper)
         precondition(wrapped.runtime == .electron && wrapped.electronUpdate == nil)
         precondition(wrapped.buildSDK == scan(delegate).buildSDK && wrapped.buildSDK != nil)
@@ -161,6 +216,26 @@ enum DesktopProbe {
         try metadata(delegate, "local.sample.other")
         precondition(scan(wrapper).runtime == .native && version(.electron, wrapper) == nil)
         print("CASE desktop-embedded")
+
+        let shell = home.appendingPathComponent("Shell.app")
+        try install(shell, "AppKit", id: "local.sample.shell")
+        let direct = shell.appendingPathComponent("Contents/MacOS/Only.app")
+        try install(direct, "AppKit", id: "local.sample.middle")
+        let grandchild = direct.appendingPathComponent("Contents/MacOS/Only.app")
+        try fm.copyItem(at: child, to: grandchild)
+        expectNativeHost(shell)
+        precondition(scan(grandchild).runtime == .electron)
+        precondition(RuntimeComposition.embeddedApps(.native, bundleAt: shell).isEmpty)
+        try fm.removeItem(at: direct)
+        try fm.createSymbolicLink(at: direct, withDestinationURL: child)
+        expectNativeHost(shell)
+        precondition(RuntimeComposition.embeddedApps(.native, bundleAt: shell).isEmpty)
+        try fm.removeItem(at: direct)
+        try fm.copyItem(at: child, to: direct)
+        expectNativeHost(shell)
+        precondition(scan(direct).electronUpdate?.url == "https://example.org/child")
+        precondition(RuntimeComposition.embeddedApps(.native, bundleAt: shell) == [.electron])
+        print("CASE desktop-child-boundary")
 
         let goHost = home.appendingPathComponent("GoHost.app")
         try metadata(goHost, "local.sample.go")
@@ -177,27 +252,28 @@ enum DesktopProbe {
         try install(optional, "ElectronMain")
         let runner = scan(nsh.path)
         precondition(runner.runtime == .nsh && !BloodAcceptance.hasNSHFeed(runner))
+        try fm.removeItem(at: optional)
+        let eligible = scan(nsh.path)
+        precondition(!BloodAcceptance.hasNSHFeed(runner) && BloodAcceptance.hasNSHFeed(eligible))
+        try put(nsh.path, "Resources/app-update.yml", Data("provider: generic".utf8))
+        precondition(!BloodAcceptance.hasNSHFeed(eligible) && !BloodAcceptance.hasNSHFeed(scan(nsh.path)))
+        try fm.removeItem(at: nsh.path.appendingPathComponent("Contents/Resources/app-update.yml"))
+        let main = nsh.path.appendingPathComponent("Contents/MacOS/blood")
+        let original = try Data(contentsOf: main)
+        try put(nsh.path, "MacOS/blood", appKit)
+        precondition(scan(nsh.path).runtime == .native && !BloodAcceptance.hasNSHFeed(scan(nsh.path)))
+        try put(nsh.path, "MacOS/blood", original)
+        precondition(BloodAcceptance.hasNSHFeed(scan(nsh.path)))
         print("CASE desktop-updater-eligibility")
 
-        let domain = "com.duoupdater.acceptance.desktop." + UUID().uuidString
-        let defaults = UserDefaults(suiteName: domain)!
-        defer { defaults.removePersistentDomain(forName: domain) }
-        defaults.register(defaults: [UpdateSettings.testFlightDetectionKey: "off"])
-        let model = AppListModel(prefs: Preferences(defaults: defaults))
-        func filtered(_ runtime: AppRuntime) -> [String] {
-            let rows = [host, desktop].map { UpdateResult(app: scan($0), remote: nil, status: .unknown) }
-            return model.matchingApps(rows, using: [.runtime(runtime)]).map { $0.app.path.path }
-        }
-        precondition(filtered(.native) == [host.path] && filtered(.electron) == [desktop.path])
-        try await detail(scan(desktop), embedded: scan(host), refresh: {
-            try install(desktop, "ElectronMain", engine: standard)
-            return scan(desktop)
+        try await DesktopLiveProbe.detail(desktop: desktop, host: host, reset: {
+            try install(desktop, "ElectronMain", engine: standard, id: "local.sample.desktop")
+            try put(desktop, enginePath, Data(contentsOf: images.appendingPathComponent("Replacement.dylib")))
+        }, refresh: {
+            try install(desktop, "ElectronMain", engine: standard, id: "local.sample.desktop")
         }, replace: {
             try put(desktop, "MacOS/Entry", appKit)
-            return scan(desktop)
         })
-        precondition(filtered(.native) == [host.path, desktop.path] && filtered(.electron).isEmpty)
-        print("CASE desktop-rescan-detail")
     }
 
     private static func archive() -> (bytes: Data, hash: String) {
@@ -215,93 +291,5 @@ enum DesktopProbe {
         bytes.append(package)
         bytes.append(10)
         return (bytes, SHA256.hash(data: index).map { String(format: "%02x", $0) }.joined())
-    }
-
-    // Open the real mark and keep the same SwiftUI identity across rescans.
-    // Query this process's own accessibility tree only.
-    private static func detail(_ app: InstalledApp, embedded: InstalledApp, refresh: () throws -> InstalledApp,
-                               replace: () throws -> InstalledApp) async throws {
-        func tag(_ row: InstalledApp, _ generation: TimeInterval) -> RuntimeTag {
-            RuntimeTag(runtime: row.runtime!, bundle: row.path, lastScan: Date(timeIntervalSince1970: generation),
-                       frameworks: row.linkedFrameworks, buildSDK: row.buildSDK, size: 18)
-        }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 120),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        defer { window.close() }
-        let view = NSHostingView(rootView: tag(app, 1))
-        window.contentView = view
-        window.center()
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
-        // Let the host window settle before opening the transient popover.
-        // The mark dismisses it on anchor movement, including initial layout.
-        view.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(550))
-        precondition(window.isVisible && !view.bounds.isEmpty)
-        func attribute(_ node: AXUIElement, _ name: String) -> AnyObject? {
-            var result: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(node, name as CFString, &result) == .success else { return nil }
-            return result
-        }
-        func contents() -> (button: AXUIElement?, texts: Set<String>) {
-            var seen: [AXUIElement] = []
-            var button: AXUIElement?
-            var texts = Set<String>()
-            func visit(_ element: AXUIElement) {
-                guard !seen.contains(where: { CFEqual($0, element) }) else { return }
-                seen.append(element)
-                let role = attribute(element, kAXRoleAttribute) as? String
-                if role == kAXButtonRole, attribute(element, kAXHelpAttribute) as? String != nil {
-                    button = element
-                }
-                if role == kAXStaticTextRole, let value = attribute(element, kAXValueAttribute) as? String {
-                    texts.insert(value)
-                }
-                for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] { visit(child) }
-            }
-            let current = AXUIElementCreateApplication(getpid())
-            for window in attribute(current, kAXWindowsAttribute) as? [AXUIElement] ?? [] { visit(window) }
-            return (button, texts)
-        }
-        func expect(_ required: Set<String>, absent: Set<String>, open: Bool) async throws {
-            var pressed = false
-            for _ in 0..<100 {
-                let state = contents()
-                if open && !pressed, let button = state.button {
-                    pressed = AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
-                }
-                if (!open || pressed) && required.isSubset(of: state.texts) && absent.isDisjoint(with: state.texts) {
-                    return
-                }
-                try await Task.sleep(for: .milliseconds(40))
-            }
-            let last = contents()
-            let message = "Runtime mark pressed=\(pressed) button=\(last.button != nil) "
-                + "missing=\(required.subtracting(last.texts)) stale=\(absent.intersection(last.texts))\n"
-            FileHandle.standardError.write(Data(message.utf8))
-            preconditionFailure("Runtime mark did not show the current installation")
-        }
-        let links = RuntimeTag.embeddedLine(.links(.appKit))
-        try await expect(["Electron", "42.10.2", links], absent: ["41.4.1"], open: true)
-        let next = try refresh()
-        precondition(next.path == app.path && next.runtime == .electron)
-        view.rootView = tag(next, 2)
-        try await expect(["Electron", "41.4.1", links], absent: ["42.10.2"], open: false)
-        let changed = try replace()
-        precondition(changed.path == app.path && changed.runtime == .native)
-        view.rootView = tag(changed, 3)
-        let containsElectron = RuntimeTag.embeddedLine(.electron)
-        try await expect([RuntimeTag.displayName(.native), RuntimeTag.help(.native)],
-                         absent: ["Electron", "41.4.1", links, containsElectron], open: false)
-        // Reuse the same view at the same scan generation for a different
-        // Native row. Only this copy has an Electron child.
-        precondition(embedded.path != changed.path && embedded.runtime == .native)
-        view.rootView = tag(embedded, 3)
-        try await expect([RuntimeTag.displayName(.native), containsElectron],
-                         absent: ["Electron", "41.4.1", links], open: false)
-        view.rootView = tag(changed, 3)
-        try await expect([RuntimeTag.displayName(.native), RuntimeTag.help(.native)],
-                         absent: ["Electron", "41.4.1", links, containsElectron], open: false)
     }
 }

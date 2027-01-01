@@ -1159,7 +1159,7 @@ private func binaryName(
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let host = try builder.electron("Mixed")
     let link = "@rpath/Electron Framework.framework/Electron Framework"
-    let commands: [MachO.Command] = [.loadDylib(appKit), .loadDylib(link)]
+    let commands: [MachO.Command] = [.loadDylib(appKit), .rpath("@executable_path/../Frameworks"), .loadDylib(link)]
     for bytes in [MachO.image(commands),
                   MachO.image(commands, importing: "_ElectronMain", ordinal: 1),
                   MachO.image(commands, importing: "_ElectronMain", ordinal: 3),
@@ -1227,4 +1227,37 @@ private func binaryName(
     try FileManager.default.removeItem(at: entry)
     try Data("require('electron')".utf8).write(to: entry)
     #expect(detect(bundle, libraries: imports) == .electron)
+}
+
+@Test func dynamicCEFRequiresItsOwnLoaderPathAlongsideTheAPIs() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let host = try builder.app("CEF")
+    try DesktopFixture.chromium(in: host)
+    let apis = ["cef_initialize", "cef_execute_process", "cef_shutdown"]
+    let relative = "Chromium Embedded Framework.framework/Chromium Embedded Framework"
+    for wrong in ["../Frameworks/Other.dylib", "../PrivateFrameworks/" + relative, "../Frameworks/" + relative + ".old"] {
+        try DesktopFixture.write(MachO.loader(strings: apis + [wrong]), in: host, at: "MacOS/Stub")
+        #expect(detect(host, libraries: imports) == .native)
+    }
+    let unrelated = Data(("../Frameworks\0../Other/" + relative + "\0").utf8)
+    try DesktopFixture.write(MachO.loader(strings: apis, constants: unrelated), in: host, at: "MacOS/Stub")
+    #expect(detect(host, libraries: imports) == .native)
+    for image in [MachO.loader(strings: apis + ["../Frameworks/" + relative]),
+                  MachO.loader(strings: apis, constants: Data(("../Frameworks\0" + relative + "\0").utf8))] {
+        try DesktopFixture.write(image, in: host, at: "MacOS/Stub")
+        #expect(detect(host, libraries: imports) == .chromium)
+    }
+}
+
+@Test func aNestedAppsFrameworkCannotSatisfyAnEarlierRunPath() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let host = try builder.electron("Outer")
+    try builder.nest(builder.electron("Inner"), in: host)
+    let image = MachO.image([.loadDylib(appKit), .rpath("@loader_path/Inner.app/Contents/Frameworks"),
+                             .rpath("@loader_path/../Frameworks"),
+                             .loadDylib("@rpath/Electron Framework.framework/Electron Framework")],
+                            importing: "_ElectronMain")
+    try DesktopFixture.write(image, in: host, at: "MacOS/Stub")
+    #expect(detect(host, libraries: imports) == .native)
+    #expect(RuntimeVersion.read(.electron, bundleAt: host, scanningBinaries: false) == nil)
 }

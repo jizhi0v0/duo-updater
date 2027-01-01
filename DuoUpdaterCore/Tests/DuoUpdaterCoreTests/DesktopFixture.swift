@@ -18,7 +18,8 @@ enum DesktopFixture {
 
     private static func link(_ stem: String, in bundle: URL, executable: String, commands: [MachO.Command], symbol: String) throws {
         let path = "\(stem).framework/\(stem)"
-        try write(MachO.image(commands + [.loadDylib("@rpath/\(path)")], importing: symbol), in: bundle, at: "MacOS/\(executable)")
+        try write(MachO.image(commands + [.rpath("@executable_path/../Frameworks"), .loadDylib("@rpath/\(path)")],
+                              importing: symbol), in: bundle, at: "MacOS/\(executable)")
         try write(MachO.image([.loadDylib("/usr/lib/libSystem.B.dylib")]), in: bundle, at: "Frameworks/\(path)")
     }
 

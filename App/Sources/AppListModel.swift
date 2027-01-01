@@ -81,7 +81,9 @@ final class AppListModel {
     /// off the main actor against a snapshot of `results` tell, once back, whether
     /// the rows it read are still the rows on screen — without comparing them; and
     /// lets the workbench keep its sorted lists between passes the same way.
-    @ObservationIgnored private(set) var resultsGeneration = 0
+    /// Open runtime details also observe this value. A local rescan or row
+    /// recheck can replace the engine without changing any field on the row.
+    private(set) var resultsGeneration = 0
 
     /// Drop the install errors that no longer describe anything real. Hung off the
     /// same write that invalidates the memos above because that is the one place

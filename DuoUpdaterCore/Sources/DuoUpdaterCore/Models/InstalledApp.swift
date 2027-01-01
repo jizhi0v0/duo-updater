@@ -150,6 +150,11 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
     /// value to a file. See `MyGoUpdateConfig`.
     public let myGoUpdate: MyGoUpdateConfig?
 
+    /// An NSH badge can belong to a host whose packaging excluded an
+    /// updater at scan time. A later disk read may revoke that eligibility,
+    /// but cannot grant it to a previously excluded row.
+    let nshUpdateEligible: Bool
+
     /// Extra HTTP headers to send when fetching `sparkleFeedURL`. Non-empty only
     /// for "header-keyed" apps (TablePlus) where the appcast URL is shared across
     /// channels and a request header selects which builds the server returns. Set
@@ -390,6 +395,7 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
         sparkleFeedURL: URL?,
         electronUpdate: ElectronUpdateConfig? = nil,
         myGoUpdate: MyGoUpdateConfig? = nil,
+        nshUpdateEligible: Bool = false,
         sparkleFeedHeaders: [String: String] = [:],
         sparkleChannelNames: Set<String> = [],
         sparkleEdPublicKey: String? = nil,
@@ -419,6 +425,7 @@ public struct InstalledApp: Sendable, Identifiable, Hashable {
         self.sparkleFeedURL = sparkleFeedURL
         self.electronUpdate = electronUpdate
         self.myGoUpdate = myGoUpdate
+        self.nshUpdateEligible = nshUpdateEligible && runtime == .nsh
         self.sparkleFeedHeaders = sparkleFeedHeaders
         self.sparkleChannelNames = sparkleChannelNames
         self.sparkleEdPublicKey = sparkleEdPublicKey

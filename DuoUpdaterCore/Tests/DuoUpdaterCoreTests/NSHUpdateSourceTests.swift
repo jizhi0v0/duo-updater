@@ -49,7 +49,8 @@ struct NSHUpdateSourceTests {
         let config = fields.merging(["id": "org.example.demo", "version": "1.0.0"]) { value, _ in value }
         try JSONSerialization.data(withJSONObject: config).write(to: file)
         return InstalledApp(name: "Demo", bundleID: "org.example.demo", shortVersion: "1.0.0",
-                            buildVersion: "3", path: root, isMASApp: false, sparkleFeedURL: nil, runtime: runtime)
+                            buildVersion: "3", path: root, isMASApp: false, sparkleFeedURL: nil,
+                            nshUpdateEligible: AppRuntimeDetector.permitsBundledFeed(at: root), runtime: runtime)
     }
 
     @Test func aCorrectedBadgeCannotEnableAPreviouslyExcludedFeed() throws {
@@ -64,6 +65,23 @@ struct NSHUpdateSourceTests {
         #expect(NSHUpdateSource.Config.read(installed) == nil)
         try DesktopFixture.write(Data(), in: root, at: "Frameworks/README")
         #expect(NSHUpdateSource.Config.read(installed)?.feed != nil)
+    }
+
+    @Test func losingTheCompetingPackageCannotAuthorizeAnOldRow() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let marker = "Resources/app-update.yml"
+        try DesktopFixture.write(Data(), in: root, at: marker)
+        let stale = try app(["github": "org/cancel"])
+        #expect(!stale.nshUpdateEligible)
+        try FileManager.default.removeItem(at: root.appendingPathComponent("Contents/" + marker))
+        let fresh = try app(["github": "org/cancel"])
+        #expect(fresh.nshUpdateEligible)
+        #expect(NSHUpdateSource.Config.read(fresh)?.feed != nil)
+        #expect(NSHUpdateSource.Config.read(stale) == nil)
+        let source = Self.source()
+        Feed.routes = ["https://github.com/org/cancel/releases/latest/download/latest.json": manifest]
+        #expect(try await source.latestVersion(for: stale) == nil)
+        await #expect(throws: CancellationError.self) { try await source.latestVersion(for: fresh) }
     }
 
     @Test func signedFeedChecksOriginalBytesAndInstalledConfiguration() async throws {

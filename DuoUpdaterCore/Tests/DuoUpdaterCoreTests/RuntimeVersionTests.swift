@@ -544,3 +544,63 @@ func aBinaryThatCannotBeReadThroughIsNotRememberedAsProofOfAbsence() throws {
     try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: executable.path)
     #expect(b.version(.tauri) == "2.11.5", "the earlier failure was not remembered as an answer")
 }
+
+@Test func electronUsesTheFirstResolvedImportAndItsVersionDirectory() throws {
+    let b = try VersionBundle("Stub"); defer { b.cleanUp() }
+    try DesktopFixture.electron(in: b.bundle)
+    let name = "Electron Framework.framework"
+    let path = "\(name)/Versions/A/Electron Framework"
+    let privateRoot = "@loader_path/../PrivateFrameworks"
+    let standardRoot = "@executable_path/../Frameworks"
+    let binary = MachO.image([.loadDylib("/usr/lib/libSystem.B.dylib")])
+    for (root, version) in [("Frameworks", "41.4.1"), ("PrivateFrameworks", "42.1.2")] {
+        try DesktopFixture.write(binary, in: b.bundle, at: "\(root)/\(path)")
+        try DesktopFixture.plist(["CFBundleIdentifier": "com.github.Electron.framework", "CFBundleVersion": version],
+                                 in: b.bundle, at: "\(root)/\(name)/Versions/A/Resources/Info.plist")
+    }
+    func read(_ link: String, _ roots: [String] = []) throws -> String? {
+        let commands = roots.map(MachO.Command.rpath) + [.loadDylib(link)]
+        try b.executable("Stub", containingBytes: MachO.image(commands, importing: "_ElectronMain"))
+        return b.version(.electron, scanning: false)
+    }
+    for prefix in ["Contents/PrivateFrameworks/", "../PrivateFrameworks/", "@loader_path/../PrivateFrameworks/"] {
+        let loader = MachO.loader(strings: ["ElectronMain", prefix + path])
+        try b.executable("Stub", containingBytes: loader)
+        #expect(b.version(.electron, scanning: false) == "42.1.2")
+    }
+    #expect(try read("@rpath/\(name)/Electron Framework") == nil)
+    #expect(try read("@rpath/" + path, [privateRoot, standardRoot]) == "42.1.2")
+    #expect(try read("@rpath/" + path, [standardRoot, privateRoot]) == "41.4.1")
+    try FileManager.default.removeItem(at: b.bundle.appendingPathComponent("Contents/Frameworks"))
+    #expect(try read("@rpath/" + path, [standardRoot, privateRoot]) == "42.1.2")
+    #expect(try read(privateRoot + "/" + path) == "42.1.2")
+    #expect(try read("@executable_path/../PrivateFrameworks/" + path) == "42.1.2")
+}
+
+@Test func chromiumLoadsVersionedImagesWithoutTopLevelAliases() throws {
+    let b = try VersionBundle("Stub"); defer { b.cleanUp() }
+    let framework = "Frameworks/Acme Framework.framework"
+    let version = "152.0.7977.65"
+    let root = "\(framework)/Versions/\(version)"
+    let binary = MachO.image([.loadDylib("/usr/lib/libSystem.B.dylib")])
+    try DesktopFixture.write(binary + Data("ua Chrome/152.0.7977.65 Safari/537.36".utf8),
+                             in: b.bundle, at: root + "/Acme Framework")
+    for file in ["icudtl.dat", "resources.pak"] {
+        try DesktopFixture.write(Data([1]), in: b.bundle, at: root + "/Resources/" + file)
+    }
+    let versions = b.bundle.appendingPathComponent("Contents/\(framework)/Versions")
+    try FileManager.default.createSymbolicLink(atPath: versions.appendingPathComponent("Current").path,
+                                              withDestinationPath: version)
+    let link = "@rpath/Acme Framework.framework/Versions/Current/Acme Framework"
+    let direct = MachO.image([.rpath("@executable_path/../Frameworks"), .loadDylib(link)], importing: "_ChromeMain")
+    try b.executable("Stub", containingBytes: direct)
+    #expect(b.version(.chromium) == version)
+    for selected in [version, "Current"] {
+        let path = "../\(framework)/Versions/\(selected)/Acme Framework"
+        let bytes = Data([0xfe, 0xff]) + Data(path.utf8)
+        try b.executable("Stub", containingBytes: MachO.loader(strings: ["ChromeMain"], constants: bytes))
+        #expect(b.version(.chromium) == nil)
+        try b.executable("Stub", containingBytes: MachO.loader(strings: ["ChromeMain"], constants: bytes + Data([0])))
+        #expect(b.version(.chromium) == version)
+    }
+}

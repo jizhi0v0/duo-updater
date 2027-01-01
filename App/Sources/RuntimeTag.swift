@@ -21,7 +21,7 @@ struct RuntimeTag: View {
     /// runtime's own version lives inside it. Nil where there is no real app behind
     /// the mark.
     var bundle: URL?
-    var lastScan: Date?
+    var model: AppListModel?
     /// What the app's binary actually links, shown in the click-through detail for
     /// the cases where the runtime label alone is not the whole answer. Empty is
     /// normal — nothing is claimed when nothing was read.
@@ -45,7 +45,7 @@ struct RuntimeTag: View {
     struct Target: Hashable, Sendable {
         let bundle: URL
         let runtime: AppRuntime
-        let lastScan: Date?
+        let generation: Int?
     }
 
     struct Details: Sendable {
@@ -66,11 +66,18 @@ struct RuntimeTag: View {
 
     var body: some View {
         if interactive {
-            Button { showingDetail = true } label: { mark }
+            // Subscribe only while open, even when an equatable row keeps
+            // the same inputs across a rescan. Closed marks do no disk work.
+            let generation = showingDetail ? model?.resultsGeneration : nil
+            Button {
+                guard !showingDetail else { return }
+                loaded = nil
+                showingDetail = true
+            } label: { mark }
                 .buttonStyle(.borderless)
                 .help(Self.clickHelp(runtime))
                 .accessibilityLabel(Self.help(runtime))
-                .popover(isPresented: $showingDetail, arrowEdge: .bottom) { detail }
+                .popover(isPresented: $showingDetail, arrowEdge: .bottom) { detail(generation: generation) }
                 // A popover anchors to a point in the window, not to the row that
                 // opened it — so once the list scrolls, it hangs over whatever has
                 // slid into that spot, which here is the sticky search field. AppKit
@@ -111,8 +118,8 @@ struct RuntimeTag: View {
     /// hovering because a macOS tooltip waits out the system's own delay before it
     /// appears — long enough that the answer arrives after the question has been
     /// abandoned. The tooltip is still there for anyone who does hover.
-    private var detail: some View {
-        let target = bundle.map { Target(bundle: $0, runtime: runtime, lastScan: lastScan) }
+    private func detail(generation: Int?) -> some View {
+        let target = bundle.map { Target(bundle: $0, runtime: runtime, generation: generation) }
         let current = loaded?.target == target ? loaded : nil
         let components = current?.components ?? []
         let embedded = current?.embedded ?? []

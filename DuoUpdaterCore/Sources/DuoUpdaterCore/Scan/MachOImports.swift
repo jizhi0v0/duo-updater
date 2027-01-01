@@ -36,6 +36,7 @@ public enum MachOImports {
     /// The four load commands that name a linked dylib. `LC_REQ_DYLD` (0x8000_0000)
     /// is set on the weak/reexport/upward variants.
     private enum LoadCommand {
+        static let rpath: UInt32 = 0x8000_001c
         static let symtab: UInt32 = 0x0000_0002
         static let loadDylib: UInt32 = 0x0000_000c
         static let loadWeakDylib: UInt32 = 0x8000_0018
@@ -117,6 +118,8 @@ public enum MachOImports {
         /// and which reads one bounded section rather than a whole binary. Like
         /// `goBuildInfo`, it costs nothing but the headers already in hand.
         public let sections: [Section]
+        /// LC_RPATH order decides which copy satisfies an @rpath import.
+        let runPaths: [String]
         fileprivate let symbols: SymbolTable?
 
         /// Match only undefined external symbols and keep their library ordinal.
@@ -318,6 +321,7 @@ public enum MachOImports {
 
         var names: [String: String] = [:]
         var libraries: [String] = []
+        var runPaths: [String] = []
         var symbolRanges: (FileRange, FileRange)?
         var sdks: [BuildSDK] = []
         var goBuildInfo: FileRange?
@@ -346,6 +350,10 @@ public enum MachOImports {
                     libraries[libraries.count - 1] = name
                     names[name] = "\(packed >> 16).\((packed >> 8) & 0xff).\(packed & 0xff)"
                 }
+            } else if cmd == LoadCommand.rpath, size >= 12,
+                      let offset = region.u32(at: cursor + 8), offset >= 12, offset < size,
+                      let path = region.cString(from: cursor + Int(offset), upTo: cursor + Int(size)) {
+                runPaths.append(path)
             } else if cmd == LoadCommand.symtab, is64Bit, size >= 24,
                       let symoff = region.u32(at: cursor + 8), let nsyms = region.u32(at: cursor + 12),
                       let stroff = region.u32(at: cursor + 16), let strsize = region.u32(at: cursor + 20) {
@@ -381,7 +389,7 @@ public enum MachOImports {
             cursor += Int(size)
         }
         return LoadCommands(dylibs: names, buildSDK: BuildSDK.preferred(among: sdks),
-                            goBuildInfo: goBuildInfo, sections: sections,
+                            goBuildInfo: goBuildInfo, sections: sections, runPaths: runPaths,
                             symbols: symbolRanges.map {
                                 SymbolTable(entries: $0.0, strings: $0.1, libraries: libraries)
                             })

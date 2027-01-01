@@ -3880,7 +3880,7 @@ private struct DetailHeader: View {
                         // list row's body text — the marks are drawn in a unit box,
                         // so they scale without losing their stroke ratio.
                         if model.prefs.showRuntimeTags, let runtime = result.app.runtime {
-                            RuntimeTag(runtime: runtime, bundle: result.app.path, lastScan: model.lastScan,
+                            RuntimeTag(runtime: runtime, bundle: result.app.path, model: model,
                                        frameworks: result.app.linkedFrameworks,
                                        buildSDK: result.app.buildSDK, size: 18)
                         }

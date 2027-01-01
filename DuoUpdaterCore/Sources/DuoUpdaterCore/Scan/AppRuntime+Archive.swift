@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import Synchronization
 
@@ -46,7 +47,7 @@ enum DesktopArchive {
         let start = header + 8
         guard word(0) == 4, header == payload + 4, payload % 4 == 0,
               json >= 12, json <= AsarEntryReader.headerByteLimit,
-              (json + 4...json + 7).contains(payload), start < UInt64(key.length),
+              (json + 4...json + 7).contains(payload), start <= UInt64(key.length),
               let data = try? file.read(upToCount: Int(json)), data.count == json else { return false }
         if let digest {
             let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
@@ -54,22 +55,48 @@ enum DesktopArchive {
         }
         guard let index = try? JSONDecoder().decode(Index.self, from: data) else { return false }
         let available = UInt64(key.length) - start
+        var usesExternalFile = false
+        func manifestBytes() -> Data? {
+            guard let record = index.record("package.json", available: available),
+                  record.size <= 512 * 1024 else { return nil }
+            let source: FileHandle
+            if record.unpacked == true {
+                usesExternalFile = true
+                guard let external = record.openExternal("package.json", beside: url) else { return nil }
+                source = external
+            } else {
+                guard let offset = record.offset.flatMap(UInt64.init),
+                      (try? file.seek(toOffset: start + offset)) != nil else { return nil }
+                source = file
+            }
+            defer { if source !== file { try? source.close() } }
+            guard let bytes = try? source.read(upToCount: Int(record.size)), bytes.count == record.size
+            else { return nil }
+            return bytes
+        }
         let entry: String
         if let main {
             // Unpacked package.json pointing into a named archive.
             entry = main
         } else {
-            guard let record = index.record("package.json", available: available),
-                  record.size <= 512 * 1024, let offset = UInt64(record.offset),
-                  (try? file.seek(toOffset: start + offset)) != nil,
-                  let bytes = try? file.read(upToCount: Int(record.size)), bytes.count == record.size,
+            guard let bytes = manifestBytes(),
                   let package = try? JSONDecoder().decode(Package.self, from: bytes) else { return false }
             entry = package.main ?? "index.js"
         }
-        guard !entry.isEmpty, !entry.hasPrefix("/"), !entry.split(separator: "/").contains(".."),
-              [entry, entry + ".js", entry + "/index.js"].contains(where: {
-                  index.record($0, available: available) != nil
-              }), key == Identity(file, main: main, digest: digest) else { return false }
+        func hasEntry(_ path: String) -> Bool {
+            guard let record = index.record(path, available: available) else { return false }
+            guard record.unpacked == true else { return true }
+            usesExternalFile = true
+            guard let external = record.openExternal(path, beside: url) else { return false }
+            try? external.close()
+            return true
+        }
+        guard !entry.isEmpty, !(entry as NSString).isAbsolutePath, !entry.utf8.contains(0),
+              !(entry as NSString).pathComponents.contains(".."),
+              [entry, entry + ".js", entry + "/index.js"].contains(where: hasEntry),
+              key == Identity(file, main: main, digest: digest) else { return false }
+        // A sibling edit need not change the archive inode or timestamps.
+        if usesExternalFile { return true }
         verified.withLock {
             if $0.count >= 256 { $0.removeAll(keepingCapacity: true) }
             $0[url.path] = key
@@ -80,8 +107,30 @@ enum DesktopArchive {
     private struct Package: Decodable { let main: String? }
     private struct Record: Decodable {
         let size: UInt64
-        let offset: String
+        let offset: String?
         let unpacked: Bool?
+
+        /// The caller already checked the archive's ownership. Anchor the
+        /// sibling lookup there and forbid links anywhere below that directory.
+        func openExternal(_ path: String, beside archive: URL) -> FileHandle? {
+            let parent = archive.deletingLastPathComponent()
+            guard !(path as NSString).pathComponents.dropLast().contains(where: { $0.lowercased().hasSuffix(".app") }),
+                  parent.resolvingSymlinksInPath().path == archive.resolvingSymlinksInPath().deletingLastPathComponent().path
+            else { return nil }
+            let directory = open(parent.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            guard directory >= 0 else { return nil }
+            defer { close(directory) }
+            let relative = archive.lastPathComponent + ".unpacked/" + path
+            let fd = openat(directory, relative, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+            guard fd >= 0 else { return nil }
+            var metadata = stat()
+            guard fstat(fd, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG,
+                  metadata.st_size == size else {
+                close(fd)
+                return nil
+            }
+            return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        }
     }
 
     // Decode just the named paths. Materializing every child in a large
@@ -102,7 +151,7 @@ enum DesktopArchive {
         }
 
         func record(_ path: String, available: UInt64) -> Record? {
-            let parts = path.split(separator: "/").filter { $0 != "." }
+            let parts = (path as NSString).pathComponents.filter { $0 != "." && $0 != "/" }
             guard let last = parts.last else { return nil }
             var files = root
             for part in parts.dropLast() {
@@ -112,7 +161,9 @@ enum DesktopArchive {
                 files = children
             }
             guard let item = try? files.decode(Record.self, forKey: Key(stringValue: String(last))),
-                  item.unpacked != true, item.size > 0, let offset = UInt64(item.offset),
+                  item.size > 0 else { return nil }
+            if item.unpacked == true { return item.offset == nil ? item : nil }
+            guard let offset = item.offset.flatMap(UInt64.init),
                   offset <= available, item.size <= available - offset else { return nil }
             return item
         }

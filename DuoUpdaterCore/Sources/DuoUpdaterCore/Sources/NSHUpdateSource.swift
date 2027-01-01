@@ -16,7 +16,7 @@ public struct NSHUpdateSource: UpdateSource {
 
         static func read(_ app: InstalledApp) -> Config? {
             let file = app.path.appendingPathComponent("Contents/Resources/nsh/assets/nsh-updater.json")
-            guard AppRuntimeDetector.permitsBundledFeed(at: app.path),
+            guard app.nshUpdateEligible, AppRuntimeDetector.permitsBundledFeed(at: app.path),
                   let bytes = try? Data(contentsOf: file),
                   let config = try? JSONDecoder().decode(Self.self, from: bytes),
                   NSHUpdateSource.hasUniqueKeys(bytes),

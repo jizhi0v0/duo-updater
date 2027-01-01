@@ -6,18 +6,41 @@ __attribute__((used)) static const char ua[] = "ua Electron/" VERSION " Chrome/1
 int ElectronMain(void) { return 1; }
 int ChromeMain(void) { return 2; }
 int Other(void) { return 3; }
-#elif defined(ChromeReference) || defined(CefReference) || defined(ChromeLoader) || defined(CefLoader)
+int cef_initialize(void) { return 1; }
+int cef_execute_process(void) { return 2; }
+void cef_shutdown(void) {}
+#elif defined(UNRELATED)
+int ElectronMain(void) { return 0; }
+#elif defined(ChromeReference) || defined(CefReference) || defined(ChromeLoader) || \
+      defined(CefLoader) || defined(CefWrong) || defined(CefSplit)
 #include <stdio.h>
+#define CEF_IMAGE "Chromium Embedded Framework.framework/Chromium Embedded Framework"
 #ifdef ChromeLoader
-static const char path[] __attribute__((used,section("__TEXT,__const"))) =
-    "../Frameworks/Browser Framework.framework/Browser Framework";
+// The path can follow arbitrary non-string data in __const.
+#define CHROME_IMAGE "../Frameworks/Browser Framework.framework/Browser Framework"
+static const struct {
+    unsigned char prefix;
+    char path[sizeof(CHROME_IMAGE)];
+} chrome __attribute__((used,section("__TEXT,__const"))) = {0xf7, CHROME_IMAGE};
+#elif defined(CefSplit)
+// CefScopedLibraryLoader joins these two constants at runtime.
+static const char directory[] __attribute__((used,section("__TEXT,__const"))) = "../Frameworks";
+static const char image[] __attribute__((used,section("__TEXT,__const"))) = CEF_IMAGE;
 #endif
 int main(void) {
 #ifdef ChromeLoader
-    void *lib = dlopen(path, RTLD_LAZY);
+    void *lib = dlopen(chrome.path, RTLD_LAZY);
     return lib && dlsym(lib, "ChromeMain") != NULL;
-#elif defined(CefLoader)
-    void *lib = dlopen("../Frameworks/Chromium Embedded Framework.framework/Chromium Embedded Framework", RTLD_LAZY);
+#elif defined(CefLoader) || defined(CefWrong) || defined(CefSplit)
+#ifdef CefSplit
+    char path[sizeof(directory) + sizeof(image)];
+    snprintf(path, sizeof(path), "%s/%s", directory, image);
+#elif defined(CefWrong)
+    const char *path = "../Other/" CEF_IMAGE;
+#else
+    const char *path = "../Frameworks/" CEF_IMAGE;
+#endif
+    void *lib = dlopen(path, RTLD_LAZY);
     return lib && dlsym(lib, "cef_initialize") && dlsym(lib, "cef_execute_process") && dlsym(lib, "cef_shutdown");
 #else
     void *lib = dlopen(NULL, RTLD_LAZY);

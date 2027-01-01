@@ -14,6 +14,7 @@ struct MachO {
         case versionMinMacOSX(sdk: UInt32)
         case versionMinIPhoneOS(sdk: UInt32)
         case loadDylib(String)
+        case rpath(String)
     }
 
     static let macOS: UInt32 = 1, iOS: UInt32 = 2, catalyst: UInt32 = 6, iOSSimulator: UInt32 = 7
@@ -37,6 +38,11 @@ struct MachO {
                 body.le(0x24, 16, packed(10, 9), sdk)
             case .versionMinIPhoneOS(let sdk):
                 body.le(0x25, 16, packed(9, 0), sdk)
+            case .rpath(let path):
+                var bytes = Array(path.utf8) + [0]
+                while (12 + bytes.count) % 8 != 0 { bytes.append(0) }
+                body.le(0x8000_001c, UInt32(12 + bytes.count), 12)
+                body.append(contentsOf: bytes)
             case .loadDylib(let name):
                 var bytes = Array(name.utf8) + [0]
                 while (24 + bytes.count) % 8 != 0 { bytes.append(0) }
@@ -56,6 +62,34 @@ struct MachO {
         var header = Data()
         header.le(0xfeed_facf, cpuType, 0, 2, UInt32(commands.count + (symbol == nil ? 0 : 1)), UInt32(body.count), 0, 0)
         return header + body + payload
+    }
+
+    /// Two imported loader functions, with separate C-string and constant sections.
+    static func loader(strings: [String], constants: Data = Data()) -> Data {
+        let libraries = image([.loadDylib(DesktopFixture.appKit), .loadDylib("/usr/lib/libSystem.B.dylib")])
+        var body = Data(libraries.dropFirst(32))
+        let cstrings = Data((strings.joined(separator: "\0") + "\0").utf8)
+        let symbols = Data("\0_dlopen\0_dlsym\0".utf8)
+        let offset = UInt32(libraries.count + 72 + 160 + 24)
+        let symbolOffset = offset + UInt32(cstrings.count + constants.count)
+        body.le(0x19, 232)
+        body.append(Data(count: 56))
+        body.le(2, 0)
+        func section(_ name: String, at start: UInt32, size: Int) {
+            for field in [name, "__TEXT"] {
+                body.append(contentsOf: field.utf8)
+                body.append(Data(count: 16 - field.utf8.count))
+            }
+            body.le(0, 0, UInt32(size), 0, start, 0, 0, 0, 0, 0, 0, 0)
+        }
+        section("__cstring", at: offset, size: cstrings.count)
+        section("__const", at: offset + UInt32(cstrings.count), size: constants.count)
+        body.le(2, 24, symbolOffset, 2, symbolOffset + 32, UInt32(symbols.count))
+        var header = Data()
+        header.le(0xfeed_facf, 0x0100_000c, 0, 2, 4, UInt32(body.count), 0, 0)
+        var image = header + body + cstrings + constants
+        image.le(1, 0x0200_0001, 0, 0, 9, 0x0200_0001, 0, 0)
+        return image + symbols
     }
 
     /// A universal file of the given thin images, each paired with its CPU type.

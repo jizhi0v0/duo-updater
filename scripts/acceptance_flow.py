@@ -22,7 +22,7 @@ FIELDS = ("entry", "positive", "negative", "preserve", "mac", "vm")
 UI = ("during_refresh", "after_refresh", "restart")
 KINDS = ("code", "preflight", "carry")
 EVENTS = ("build", "mac", "vm", "ci-success", "ci-cancelled", "ci-failure",
-          "tool-retry", "revalidate", "reuse", "missing-mapping", "pause")
+          "tool-retry", "revalidate", "reuse", "missing-mapping", "pause", "diagnosis")
 
 
 def compare(base, head):
@@ -251,6 +251,14 @@ def record(key, row, args, now):
     if row["status"] == "merged":
         raise ValueError("Closed trial")
     event = dict(kind=args.kind, time=now, head=rev["head"], base=rev["base"])
+    if args.kind == "diagnosis":
+        records = scope(key)
+        decision = acceptance.diagnosis(key, records, row["events"], rev)
+        if (not decision or decision["diagnosed_round"] != args.round or not args.note.strip()
+                or args.result or args.seconds is not None or args.cause or any(r.get("pending") for r in records)):
+            raise ValueError("Record the independent diagnosis for the stalled round only")
+        row["events"].append(dict(event, **decision, note=args.note))
+        return
     if args.kind == "carry":
         if (not args.round or not summary(key, row)["used"] < args.round <= 3
                 or not args.note.strip() or args.result or args.seconds is not None):

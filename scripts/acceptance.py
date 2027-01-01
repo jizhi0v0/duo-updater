@@ -1013,14 +1013,40 @@ def review_context(records, plan, head):
     return "\n".join(parts) + "\n"
 
 
-def check_progress(records):
+def recurring_keys(records):
     """Three sightings mean two unsuccessful repairs. A/B/A also needs a different approach."""
     if len(records) < 3 or not all("causes" in r for r in records[-3:]):
-        return
+        return set()
     first, middle, latest = (cause_keys(r["causes"], len(r.get("gaps", r["causes"]))) for r in records[-3:])
-    repeated = first & latest
-    if repeated and middle:
+    return first & latest if middle else set()
+
+
+def check_progress(records):
+    repeated = recurring_keys(records)
+    if repeated:
         raise ValueError("Pause for independent diagnosis of recurring causes: " + ", ".join(sorted(repeated)))
+
+
+def diagnosis(pr, records, events, plan):
+    """Bind a private decision to the exact same-goal scope and code histories."""
+    def matches(item):
+        return all(item.get(k) == plan[k] for k in ("target", "intent"))
+
+    scope = [r for r in records if matches(r)]
+    code = [e for e in events if e["kind"] == "code" and matches(e)]
+    repeated = recurring_keys(scope) | recurring_keys(code)
+    if not repeated:
+        return None
+    evidence = gate.json_text([str(pr), scope, code]).encode()
+    return dict(diagnosed_round=max(r["round"] for r in scope + code),
+                keys=sorted(repeated), history=hashlib.sha256(evidence).hexdigest())
+
+
+def check_diagnosis(pr, records, events, plan):
+    decision = diagnosis(pr, records, events, plan)
+    if decision and not any(e["kind"] == "diagnosis" and e.get("note", "").strip()
+                            and all(e.get(k) == v for k, v in decision.items()) for e in events):
+        raise ValueError("Pause for independent diagnosis of recurring causes: " + ", ".join(decision["keys"]))
 
 
 def check_owner_round(directory, current, plan, pr, owner):
@@ -1266,10 +1292,7 @@ def main():
         records = [json.loads(p.read_text(), object_pairs_hook=gate.unique)
                    for p in sorted((REVIEW_STATE / REPO / str(args.pr)).glob("round-*.json"))]
         if args.owner_follow_up:
-            check_progress([r for r in records if all(r.get(k) == plan[k] for k in ("target", "intent"))])
-            code = [e for e in (pilot_entry(args.pr) or {}).get("events", [])
-                    if e["kind"] == "code" and all(e.get(k) == plan[k] for k in ("target", "intent"))]
-            check_progress(code)
+            check_diagnosis(args.pr, records, (pilot_entry(args.pr) or {}).get("events", []), plan)
         if args.owner_sync:
             previous = sync_source(last, current, plan, head, changed)
             check_sync_status(args.pr, data["base"]["repo"]["owner"]["id"], last, previous)
@@ -1386,6 +1409,11 @@ def main():
             def confirm():
                 if args.revalidate:
                     check_source(args.pr, owner, previous)
+                if args.owner_follow_up:
+                    prior_records = [json.loads(p.read_text(), object_pairs_hook=gate.unique)
+                                     for p in sorted(directory.glob("round-*.json"))
+                                     if p.name != f"round-{current}.json"]
+                    check_diagnosis(args.pr, prior_records, (pilot_entry(args.pr) or {}).get("events", []), plan)
                 for source in sources:
                     if args.owner_sync:
                         check_sync_status(args.pr, owner, last, source)

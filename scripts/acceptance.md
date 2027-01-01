@@ -373,6 +373,14 @@ are the outer cost budget, never a target or a waiver. Stop earlier when
 verified. Briefly report what was observed, what is still unproven and the
 recommended next action. Ask only for decisions the agent cannot make.
 
+After independent diagnosis and the user's decision in chat to continue,
+record the reason privately with
+`python3 "$flow" log --pr "$PR" diagnosis --round "$N" --note "$DECISION"`.
+Use the highest round of the same-goal code and scope reviews. The record
+applies only to those exact histories. It spends no round and grants no
+approval. Resume the ordinary owner follow-up with a repaired comparison.
+All source attempts, budgets and independent checks still apply.
+
 After an independent approval in rounds 3–5, if the target is `main` and it advances and
 the complete PR diff stays identical, the agent runs one fresh
 assessment with `--owner-sync --reason "$SCOPE" --packet "$work/sync"`

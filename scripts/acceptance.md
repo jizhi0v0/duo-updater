@@ -349,7 +349,16 @@ on both plan and review. Keep the original history, target, title and intent.
 Inspect the entire new packet and personally enter the displayed confirmation.
 The supervisor checks the original approval and attempt again at publication.
 A decision consumes this option even on rejection. Log code against the
-matching round (up to 6). There is no additional repair round.
+matching round (up to 6).
+
+Only a rejected synchronization with recorded blocking gaps permits one
+final repair. Keep the title, intent and main target, include the rejected
+head and latest main, and change the PR diff. Use
+`--owner-sync-repair --reason "$SCOPE" --packet "$work/repair"` on plan and
+review. Inspect the packet and personally type the new confirmation. The
+latest failed owner attempt must still match at publication. Review only
+the recorded gaps and repair regressions. The decision consumes the option
+even on rejection. Log matching code after the decision (round 5, 6 or 7).
 All CI, code review and applicable machine evidence
 remain required for the current comparison.
 

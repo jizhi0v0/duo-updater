@@ -2200,7 +2200,13 @@ class FollowUpReviewRounds(unittest.TestCase):
     def test_sync_rejection(self):
         self.sync_comparison(False)
 
-    def sync_comparison(self, approve):
+    def test_sync_repair_rejected(self):
+        self.sync_comparison(False, "reject")
+
+    def test_sync_repair_superseded(self):
+        self.sync_comparison(False, "supersede")
+
+    def sync_comparison(self, approve, repair="approve"):
         path = "App/Sources/Demo.swift"
         self.write(path, "v2")
         guide = "docs/demo.md"
@@ -2316,6 +2322,74 @@ class FollowUpReviewRounds(unittest.TestCase):
         for mode in ("--owner-sync", "--owner-follow-up"):
             with self.assertRaisesRegex(ValueError, "prior independent|has been used"):
                 command("plan", mode)
+        self.assertEqual(len(posted), 2)
+
+        mode = "--owner-sync-repair"
+        with self.assertRaisesRegex(ValueError, "rejected synchronization"):
+            command("plan", mode)
+        rejected = data["head"]["sha"]
+        prior[:] = posted
+        posted.clear()
+        first = dict(first, head=rejected)
+        self.git("commit", "--allow-empty", "-qm", "same diff")
+        data["head"]["sha"] = self.git("rev-parse", "HEAD")
+        if approve:
+            with self.assertRaisesRegex(ValueError, "rejected synchronization"):
+                command("plan", mode)
+            return
+        with self.assertRaisesRegex(ValueError, "changed PR diff"):
+            command("plan", mode)
+        self.write(path, "fixed")
+        data["head"]["sha"] = self.commit()
+        with patch.object(local, "shared_round", return_value=6), self.assertRaisesRegex(ValueError, "rejected synchronization"):
+            command("plan", mode)
+        data["title"] += " changed"
+        with self.assertRaisesRegex(ValueError, "rejected synchronization"):
+            command("plan", mode)
+        data["title"] = "Demo"
+        prior[1]["id"] += 1
+        with self.assertRaisesRegex(ValueError, "failed owner"):
+            command("plan", mode)
+        prior[1]["id"] -= 1
+        command("plan", mode)
+        text = packet.read_text()
+        self.assertIn(gaps[0], text)
+        self.assertIn("+fixed", text)
+        with patch("sys.stdin.isatty", return_value=False), self.assertRaisesRegex(ValueError, "Owner confirmation"):
+            command("review", mode)
+        self.assertFalse(posted)
+        before = destination.read_bytes()
+        answer = f"review {PR} {data['head']['sha']} {gate.digest(text)[:12]}"
+
+        def decide(*args, **kwargs):
+            if repair == "supersede":
+                prior[0]["state"] = "success"
+            return dict(verdict, head=data["head"]["sha"], approved=repair != "reject",
+                        gaps=gaps if repair == "reject" else [])
+
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer), \
+                patch.object(local, "review", side_effect=decide) as reviewer:
+            if repair == "approve":
+                command("review", mode)
+                current = dict(first, **gate.revision(data))
+                self.assertEqual(posted[0]["description"], gate.review_stamp(local.REPO, PR, current))
+            else:
+                error = "failed owner" if repair == "supersede" else "did not approve"
+                with self.assertRaisesRegex(ValueError, error):
+                    command("review", mode)
+        reviewer.assert_called_once()
+        self.assertEqual(reviewer.call_args.args[1], text)
+        self.assertEqual([s["state"] for s in posted], ["success" if repair == "approve" else "failure", "pending"])
+        self.assertEqual(destination.read_bytes(), before)
+        result = json.loads((directory / "round-5.json").read_bytes())
+        self.assertTrue(result["sync_repair"])
+        self.assertEqual(result["approved"], repair != "reject")
+        packet.unlink()
+        self.write(path, "another edit")
+        data["head"]["sha"] = self.commit()
+        for option in (mode, "--owner-follow-up", "--owner-sync"):
+            with self.assertRaisesRegex(ValueError, "rejected synchronization|has been used|prior independent"):
+                command("plan", option)
         self.assertEqual(len(posted), 2)
 
     def test_rebase_reuses_only_matching_material_and_verified_observations(self):

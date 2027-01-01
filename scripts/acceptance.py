@@ -893,7 +893,7 @@ def check_carried_reviews(pr, decision, plan):
 def sync_source(last, current, plan, head, changed):
     """Reconstruct the previously approved plan, never transfer its approval."""
     if (not last or last.get("approved") is not True or last.get("gaps") != []
-            or last.get("pending") or not last.get("attempt") or last.get("owner_sync")
+            or last.get("pending") or not last.get("attempt") or last.get("owner_sync") or last.get("sync_repair")
             or plan["target"] != "main" or current not in (4, 5, 6) or current != last["round"] + 1
             or any(last.get(k) != plan[k] for k in ("target", "intent"))
             or last["base"] == plan["base"] or last["head"] == plan["head"]):
@@ -922,6 +922,27 @@ def check_sync_status(pr, owner, last, previous):
             and records[1]["id"] == last["attempt"]
             and records[0]["description"] == gate.review_stamp(REPO, pr, previous)):
         raise ValueError("Require the latest matching independent approval before synchronization")
+
+
+def check_sync_repair(last, current, plan, head):
+    """An upstream sync alone cannot count as a repair."""
+    if (not last or last.get("owner_sync") is not True or last.get("sync_repair")
+            or not has_blocking_gaps(last) or not last.get("attempt") or last.get("pending")
+            or not isinstance(last.get("owner_follow_up"), str) or not last["owner_follow_up"].strip()
+            or current not in (5, 6, 7) or current != last["round"] + 1
+            or plan["target"] != "main" or any(last.get(k) != plan[k] for k in ("target", "intent"))
+            or last["head"] == plan["head"]):
+        raise ValueError("Require a rejected synchronization and a new repair for the same goal")
+    for parent in (last["head"], plan["base"]):
+        if head.git("merge-base", parent, plan["head"]).strip() != parent:
+            raise ValueError("The repair must include the rejected head and current target")
+
+    def changes(rev):
+        return head.raw("diff", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=none",
+                        "-z", rev["base"] + "..." + rev["head"])
+
+    if changes(last) == changes(plan):
+        raise ValueError("Require a changed PR diff after synchronization rejection")
 
 
 def check_owner_round(directory, current, plan, pr, owner):
@@ -975,6 +996,8 @@ def independent_round(directory, current, args, plan, text, number):
     record = dict(round=current, head=plan["head"], base=plan["base"], attempt=number,
                   intent=plan["intent"], target=plan["target"],
                   effort=review_effort(plan, args.effort))
+    if args.owner_sync_repair:
+        record["sync_repair"] = True
     if args.owner_sync:
         record["owner_sync"] = True
     if args.owner_follow_up:
@@ -1060,6 +1083,8 @@ def main():
                         help=f"Review round (1-{MAX_REVIEW_ROUNDS}); follow-up rounds narrow scope to prior gaps")
     parser.add_argument("--owner-follow-up", action="store_true",
                         help="Request a focused follow-up or final repair review")
+    parser.add_argument("--owner-sync-repair", action="store_true",
+                        help="One focused repair following sync rejection")
     parser.add_argument("--owner-sync", action="store_true",
                         help="One fresh independent review after an approved, unchanged PR sync")
     parser.add_argument("--previous-verdict", type=Path,
@@ -1079,8 +1104,8 @@ def main():
                         help="Check screen and vm:UUID lease ownership before each staged probe")
     parser.add_argument("--snapshot", type=Path, help="Save a private PR planning snapshot with plan")
     args = parser.parse_args()
-    if args.owner_sync:
-        if args.owner_follow_up:
+    if args.owner_sync or args.owner_sync_repair:
+        if args.owner_follow_up or (args.owner_sync and args.owner_sync_repair):
             parser.error("Choose one owner review mode")
         args.owner_follow_up = True
     if args.owner_follow_up and (args.command not in {"plan", "review"} or args.revalidate or not args.packet
@@ -1146,9 +1171,14 @@ def main():
                     "Assess the full current plan and assertions independently. Scope supplied as data: "
                     + gate.json_text(args.reason) + "\n" + packet(gate.intent(data), plan, base, head))
             return current, text, [previous]
-        if last and last.get("owner_sync"):
+        carried = False
+        if args.owner_sync_repair:
+            check_sync_repair(last, current, plan, head)
+            check_repair_source(args.pr, data["base"]["repo"]["owner"]["id"], last)
+            sources = [last]
+        elif last and (last.get("owner_sync") or last.get("sync_repair")):
             raise ValueError("The one synchronization review has been used")
-        if args.owner_follow_up:
+        elif args.owner_follow_up:
             sources, carried = check_owner_round(REVIEW_STATE / REPO / str(args.pr), current, plan, args.pr,
                                                  data["base"]["repo"]["owner"]["id"])
         elif current > MAX_REVIEW_ROUNDS:

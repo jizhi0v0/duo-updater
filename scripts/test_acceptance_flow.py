@@ -218,22 +218,34 @@ class Scheduling(unittest.TestCase):
             self.assertEqual(rows, self.rows)
 
     def test_code_log_can_only_join_a_completed_matching_owner_review(self):
+        self.check_owner_logging(False)
+
+    def test_code_log_can_join_a_sixth_round_repair(self):
+        self.check_owner_logging(True)
+
+    def check_owner_logging(self, sixth_repair):
         directory = flow.STATE / "scope-reviews" / flow.REPO / "1"
         directory.mkdir(parents=True)
         with flow.ledger() as rows:
             rows.update(self.rows)
         with patch.object(flow.gate, "Tree") as tree:
             tree.return_value.sha = self.rev["head"]
-            for n in (4, 5, 6):
+            for n in (4, 5, 6, 7):
                 argv = ["flow", "log", "--pr", "1", "code", "--round", str(n),
                         "--result", "approved", "--note", "checked"]
                 record = dict(self.rev, round=n, attempt=10+n, owner_follow_up="Check path", approved=False, gaps=["path"])
                 path = directory / f"round-{n}.json"
-                if n == 6:
+                if n >= 6:
                     path.write_text(json.dumps(record))
                     with patch("sys.argv", argv), self.assertRaises(ValueError):
                         flow.main()
-                    record["owner_sync"] = True
+                    if n == 7:
+                        path.write_text(json.dumps(dict(record, owner_sync=True)))
+                        with patch("sys.argv", argv), self.assertRaises(ValueError):
+                            flow.main()
+                        with flow.ledger() as rows:
+                            self.assertFalse(any(e.get("round") == 7 for e in rows["1"]["events"]))
+                    record["owner_sync" if n == 6 and not sixth_repair else "sync_repair"] = True
                 for change in (dict(owner_follow_up=None), dict(owner_follow_up=" "), dict(pending=True),
                                dict(intent="other"), dict(attempt=None), dict(approved=None)):
                     path.write_text(json.dumps(dict(record, **change)))

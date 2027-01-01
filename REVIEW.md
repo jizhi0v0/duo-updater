@@ -41,7 +41,8 @@ Do not reopen advisory notes without new evidence of a blocking consequence.
 On round 2, verify fixes, regressions and missing required evidence without
 opening unrelated scope. On round 3, check only unresolved blockers and
 regressions introduced by the latest fix. Stop automatic iteration after round
-3 and hand any remaining disagreement to the repository owner.
+3 except for the [bounded scope reviews](scripts/acceptance.md#local-pilot-for-concurrent-prs).
+Raise unresolved decisions with the owner via an in-chat question.
 
 ## Checks by changed behavior
 

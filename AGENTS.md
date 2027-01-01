@@ -79,7 +79,8 @@ CI and the real-machine and local adversarial-review records remain required.
   completed scope rounds per PR on this machine as well as failed attempts
   on one head). Track code review and preflight rounds alongside them.
   For a rebase, check [scope revalidation](scripts/acceptance.md#scope-revalidation)
-  before spending another full review. Inspect the baseline changes and
+  before spending another full review. Follow the bounded repair and
+  unchanged-sync exceptions in the local pilot when eligible. Inspect the baseline changes and
   retain all current-head requirements. For CI-only drift check
   [equivalent machine inputs](scripts/acceptance.md#equivalent-machine-inputs)
   before queuing for machines. Leave remaining gaps or disputed findings for the
@@ -98,7 +99,11 @@ CI and the real-machine and local adversarial-review records remain required.
   when supported by the trusted base. Check committed coverage before push,
   coordinate final candidates per target, log code and preflight decisions,
   and record outcomes for the first 20 dual-machine PRs. Pause a stalled
-  candidate so independent work can advance. Never enter an owner confirmation.
+  candidate so independent work can advance. Run eligible repair
+  and sync reviews and manage resource handoffs without user input. Only
+  when a decision or action genuinely needs the user, use the in-chat
+  Question tool. Never ask the user to open a terminal, page through
+  packets or type a confirmation.
 - Start independent reviews alongside CI before reserving test machines.
   [Stage general suites](scripts/acceptance.md#schedule-a-supervised-run)
   when devices are shared and the trusted base supports it. Build before

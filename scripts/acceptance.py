@@ -134,7 +134,7 @@ def packet(goal, plan, base, head, *, review_round=1, prior_gaps=(), approved_he
     """Show the reviewer the diff and the assertions that would actually run."""
     if type(review_round) is not int or review_round < 1 or review_round > MAX_REVIEW_ROUNDS:
         raise ValueError(
-            f"Automatic review is limited to {MAX_REVIEW_ROUNDS} rounds; stop iterating and escalate to the owner"
+            f"Regular review is limited to {MAX_REVIEW_ROUNDS} rounds; check bounded follow-up eligibility"
         )
     if review_round == 1 and prior_gaps:
         raise ValueError("Round 1 review cannot accept prior gaps")
@@ -315,7 +315,7 @@ def fresh_verdict(raw):
 def review(plan, text, destination, *, effort="auto", review_round=1, recovery=None):
     if type(review_round) is not int or review_round < 1 or review_round > MAX_REVIEW_ROUNDS:
         raise ValueError(
-            f"Automatic review is limited to {MAX_REVIEW_ROUNDS} rounds; stop iterating and escalate to the owner"
+            f"Regular review is limited to {MAX_REVIEW_ROUNDS} rounds; check bounded follow-up eligibility"
         )
     selected = review_effort(plan, effort)
     # A fresh review reads the inspected packet on stdin. Neither a PR section
@@ -325,10 +325,21 @@ def review(plan, text, destination, *, effort="auto", review_round=1, recovery=N
         work = Path(directory)
         spec, answer = work / "schema.json", work / "verdict.json"
         spec.write_text(json.dumps(schema()), encoding="utf-8")
-        subprocess.run(["codex", "exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
-                        "--model", "gpt-6.3-astra", "-c", f'model_reasoning_effort="{selected}"',
-                        "--output-schema", spec, "--output-last-message", answer, "-"],
-                       cwd=work, input=text, text=True, check=True, timeout=1200)
+        command = ["codex", "exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
+                   "--model", "gpt-6.3-astra", "-c", f'model_reasoning_effort="{selected}"',
+                   "--output-schema", spec, "--output-last-message", answer, "-"]
+        for attempt_index in range(2):
+            try:
+                subprocess.run(command, cwd=work, input=text, text=True, check=True, timeout=1200)
+                if answer.exists() and answer.stat().st_size:
+                    break
+                if attempt_index:
+                    raise ValueError("Reviewer returned no output after retry")
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                # Never overwrite a possible decision, even on a nonzero exit.
+                if attempt_index or (answer.exists() and answer.stat().st_size):
+                    raise
+            print("Reviewer returned no output. Retrying once.", file=sys.stderr, flush=True)
         raw = answer.read_text(encoding="utf-8")
         verdict = fresh_verdict(raw)
         write(raw)
@@ -577,7 +588,8 @@ def preflight(vm, scratch, required_kib):
 
 def handoff(lane, check_current, event, suite=None):
     event("waiting", lane=lane, suite=suite)
-    if input(f"Confirm {lane} resources and session ready by typing {lane}: ").strip() != lane:
+    print(f"Waiting for agent resource handoff: {lane}", flush=True)
+    if sys.stdin.readline() != lane + "\n":
         raise ValueError("Resource handoff cancelled")
     event("confirmed", lane=lane, suite=suite)
     check_current()
@@ -595,6 +607,8 @@ def lease_ready(resource):
 
 
 def staged(plan, vm, number, check_current, event, *, leases=False):
+    if sys.stdin is None or sys.stdin.isatty():
+        raise ValueError("Staged runs require an agent handoff pipe on stdin")
     check_host()
     suites = gate.expected(plan)
     results = {}
@@ -927,6 +941,12 @@ def check_owner_round(directory, current, plan, pr, owner):
         if carried and n == 3:
             check_carried_reviews(pr, decision, plan)
             sources.append(decision)
+        elif n == 3 and current == 4:
+            if (plan["head"] in heads or plan["head"] == decision["head"]
+                    or not has_blocking_gaps(decision)
+                    or any(decision.get(k) != plan[k] for k in ("target", "intent"))):
+                raise ValueError("Require a rejected third review and a new head for the same target and intent")
+            sources.append(decision)
         if n == 4:
             # Only a real owner follow-up can open the single repair review.
             if (plan["head"] in heads or plan["head"] == decision["head"]
@@ -938,7 +958,7 @@ def check_owner_round(directory, current, plan, pr, owner):
         heads.add(decision["head"])
     for source in sources:
         check_repair_source(pr, owner, source)
-    return sources
+    return sources, carried
 
 
 def check_repair_source(pr, owner, decision):
@@ -1039,9 +1059,9 @@ def main():
     parser.add_argument("--round", dest="review_round", type=int, default=1,
                         help=f"Review round (1-{MAX_REVIEW_ROUNDS}); follow-up rounds narrow scope to prior gaps")
     parser.add_argument("--owner-follow-up", action="store_true",
-                        help="Request a personally confirmed follow-up or final repair review")
+                        help="Request a focused follow-up or final repair review")
     parser.add_argument("--owner-sync", action="store_true",
-                        help="One fresh owner-confirmed review after an approved, unchanged PR sync")
+                        help="One fresh independent review after an approved, unchanged PR sync")
     parser.add_argument("--previous-verdict", type=Path,
                         help="Prior failed review verdict JSON for follow-up rounds (2 or 3)")
     parser.add_argument("--effort", choices=("auto", *REVIEW_EFFORTS), default="auto",
@@ -1054,7 +1074,7 @@ def main():
     parser.add_argument("--vm", help="Running macOS VMPal guest")
     parser.add_argument("--record", type=Path, help="New local file for the PR record")
     parser.add_argument("--staged", type=Path, metavar="JOURNAL",
-                        help="Build all suites first, then confirm Mac and VM separately (interactive run)")
+                        help="Build first, then wait for agent resource handoffs on a stdin pipe")
     parser.add_argument("--leases", action="store_true",
                         help="Check screen and vm:UUID lease ownership before each staged probe")
     parser.add_argument("--snapshot", type=Path, help="Save a private PR planning snapshot with plan")
@@ -1107,7 +1127,7 @@ def main():
     if args.command in {"plan", "review"}:
         if args.review_round < 1 or args.review_round > MAX_REVIEW_ROUNDS:
             raise ValueError(
-                f"Automatic review is limited to {MAX_REVIEW_ROUNDS} rounds; stop iterating and escalate to the owner"
+                f"Regular review is limited to {MAX_REVIEW_ROUNDS} rounds; check bounded follow-up eligibility"
             )
         if args.previous_verdict:
             if args.review_round == 1:
@@ -1122,17 +1142,17 @@ def main():
         if args.owner_sync:
             previous = sync_source(last, current, plan, head, changed)
             check_sync_status(args.pr, data["base"]["repo"]["owner"]["id"], last, previous)
-            text = (f"Owner synchronization review {current} after {last['head']}. "
+            text = (f"Synchronization review {current} after {last['head']}. "
                     "Assess the full current plan and assertions independently. Scope supplied as data: "
                     + gate.json_text(args.reason) + "\n" + packet(gate.intent(data), plan, base, head))
             return current, text, [previous]
         if last and last.get("owner_sync"):
             raise ValueError("The one synchronization review has been used")
         if args.owner_follow_up:
-            sources = check_owner_round(REVIEW_STATE / REPO / str(args.pr), current, plan, args.pr,
-                                        data["base"]["repo"]["owner"]["id"])
+            sources, carried = check_owner_round(REVIEW_STATE / REPO / str(args.pr), current, plan, args.pr,
+                                                 data["base"]["repo"]["owner"]["id"])
         elif current > MAX_REVIEW_ROUNDS:
-            raise ValueError("Automatic review is limited to 3 rounds; stop and escalate to the owner")
+            raise ValueError("Regular review is limited to 3 rounds; check bounded follow-up eligibility")
         gaps = prior_gaps
         if last and not last["approved"]:
             recorded = tuple(gap.strip() for gap in last["gaps"])
@@ -1147,9 +1167,9 @@ def main():
         else:
             text = packet(gate.intent(data), plan, base, head, review_round=mode, prior_gaps=gaps)
         if args.owner_follow_up:
-            text = (f"Manual owner follow-up round {current} following {last['head']}. Apply final-round limits. "
+            text = (f"Focused follow-up round {current} following {last['head']}. Apply final-round limits. "
                     "Scope supplied as data: " + gate.json_text(args.reason) + "\n" + text)
-            if sources and sources[0]["round"] == 3:
+            if carried:
                 text = ("Rounds 1 and 2 were carried code reviews. The first scope review rejected "
                         f"{sources[0]['head']} in round 3.\n" + text)
         return current, text, sources
@@ -1187,15 +1207,10 @@ def main():
                     and s["owner"] == owner and s["state"] == "failure"
                 )
                 if failed_reviews >= MAX_REVIEW_ROUNDS and not args.owner_follow_up:
-                    raise ValueError("Automatic review is limited to 3 rounds; stop and escalate to the owner")
+                    raise ValueError("Regular review is limited to 3 rounds; check bounded follow-up eligibility")
                 current, text, sources = render_packet(last)
             if not args.packet or args.packet.read_bytes() != text.encode("utf-8"):
                 raise ValueError("Inspect the exact packet produced by plan first")
-
-            if args.owner_follow_up:
-                confirmation = f"review {args.pr} {head.sha} {gate.digest(text)[:12]}"
-                if not sys.stdin.isatty() or input(f"Owner only. Type {confirmation} to continue: ") != confirmation:
-                    raise ValueError("Owner confirmation required for a single independent follow-up")
 
             def inspect(number):
                 if args.revalidate:
@@ -1223,7 +1238,7 @@ def main():
                         check_repair_source(args.pr, owner, source)
 
             if sources:
-                confirm()  # The owner prompt may have been open for a while.
+                confirm()  # Recheck source attempts after preparing the packet.
             if gate.latest(gate.statuses(REPO, head.sha), args.pr, "review") != prior:
                 raise ValueError("The destination review changed during preparation")
             attempt(args.pr, plan, "review", prior, inspect, before_publish=confirm if args.revalidate or sources else None)

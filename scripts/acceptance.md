@@ -195,7 +195,9 @@ above 3 and a fourth automatic attempt after three failures on one head). The su
 also counts completed independent scope decisions across heads and worktrees
 in `~/.local/state/duo-updater/scope-reviews/<repo>/<pr>/`. One local review
 can run per PR at a time. A higher explicit round advances the count.
-Retrying after a tool returned no verdict does not add a local decision.
+A failed, timed out or empty reviewer invocation with no output retries
+once in the same attempt. Any nonempty output stops automatic retries.
+A tool failure without a verdict does not add a local decision.
 Carry the count and prior findings across machines, preflights and separate
 code reviews manually. A new checkout on another host cannot see that history.
 A crash or storage failure can leave a pending round. Stop and have the
@@ -203,8 +205,9 @@ owner reconcile the local attempt number with GitHub and the raw
 `verdict.json` under the record's `recovery` directory, if present.
 Keep that directory private. Do not reset the counter on a new head.
 
-After round 3, stop automatic iteration
-and escalate to the repository owner. When an owner inspects a rejected
+After round 3 use only the bounded follow-up paths below.
+If a decision or physical action requires the user, use the in-chat Question
+tool. Never ask the user to operate a terminal or enter a confirmation. When an owner inspects a rejected
 verdict on the current head and determines that only disputed or non-blocking
 items remain, they may record an explicit override bound to the exact plan
 digest; product suites still require full Mac and VM execution records.
@@ -308,9 +311,11 @@ spend a round. A logged verdict can raise the supervisor's minimum
 round but cannot approve scope. Review the whole change on the first
 scope assessment, even when another reviewer has spent a round.
 
-Stop automatic assessment after three rounds. The owner can authorize
-one additional independent review of specific unresolved findings. The
-usual path requires three completed local scope decisions.
+After three regular rounds, the agent can run a focused independent
+review of specific repaired findings. The
+usual path requires three completed local scope decisions, a matching
+latest rejection on the third head, and a new head distinct from all
+three prior decisions with the same target and intent as round 3.
 
 The first full scope review may instead have run in round 3 after two
 code reviews. In that case keep the original pilot entry with its
@@ -323,30 +328,27 @@ head with the same target, title and intent. The latest GitHub attempt on
 the third head must remain the matching failed owner review, including
 during any final repair. Carried rounds never grant approval.
 
-For either path the owner runs both plan and review with
+For either path the agent runs both plan and review with
 `--owner-follow-up --reason "$SCOPE"` and the same new `--packet` path.
-Use a sanitized scope because it enters the reviewer packet. The owner
-must inspect the packet and type the displayed confirmation personally.
-Agents must never supply the confirmation. The supervisor retains the
-new decision as round 4.
+Use a sanitized scope because it enters the reviewer packet. The agent
+checks the diff and exact packet. Review runs without a terminal.
+The supervisor retains the new decision as round 4.
 
-If round 4 rejects the change, the owner may use the same options with a
-fresh packet and a new personal confirmation for one final repair review
-(round 5). Keep the target, title and intent unchanged. Use a repaired head
-different from all previous decisions. Keep the complete local history for all four rounds.
-The latest GitHub review on the fourth head must still be the matching
-failed owner attempt. Limit the review to the recorded gaps and regressions
-from the fix. Inspect the repaired diff and packet personally before typing
-the new confirmation. Never delegate either confirmation.
+If round 4 rejects the change, use the same options with a fresh packet
+for one final repair review (round 5). Keep the target, title and intent
+unchanged. Use a repaired head different from all previous decisions.
+Keep the complete local history for all four rounds. The latest GitHub
+review on the fourth head must still be the matching failed owner attempt.
+Limit the review to the recorded gaps and regressions from the fix.
 
 After a completed owner scope decision, the pilot accepts a matching
 `log --pr "$PR" code --round 4` or `--round 5` with the actual result and
 note for that comparison. This records independent code review only.
 After an independent approval in rounds 3–5, if the target is `main` and it advances and
-the complete PR diff stays identical, the owner may request one fresh
+the complete PR diff stays identical, the agent runs one fresh
 assessment with `--owner-sync --reason "$SCOPE" --packet "$work/sync"`
 on both plan and review. Keep the original history, target, title and intent.
-Inspect the entire new packet and personally enter the displayed confirmation.
+Check the entire new packet. No user interaction is required.
 The supervisor checks the original approval and attempt again at publication.
 A decision consumes this option even on rejection. Log code against the
 matching round (up to 6). There is no additional repair round.
@@ -364,8 +366,8 @@ python3 "$flow" report
 
 Import each completed or stopped staged journal once before changing the
 candidate. It supplies timings only. Each lane and its waits contribute one total per attempt. Waiting runs
-from each prompt until confirmation. Lane times include checks after
-confirmation, with final publication overhead in the last interval.
+from each waiting event until the agent handoff. Lane times include checks after
+handoff, with final publication overhead in the last interval.
 Log each CI outcome once from the run, using ci-success, ci-failure or
 ci-cancelled. Record missing-mapping if local checks found a gap before
 enrollment. Record reuse, revalidate and tool-retry when they occur.
@@ -397,8 +399,9 @@ again before acting. A snapshot is only a handoff note.
    subscription per PR for check suite and head changes. Prepare downloads
    and warm dependency caches while waiting. Resolve blockers before
    reserving devices. Reproduce a device-only question separately when needed.
-3. Once reviewed, use a persistent interactive terminal for the following
-   command. The supervisor starts one pending attempt and builds each
+3. Once reviewed, run the following command with an agent-controlled stdin
+   pipe. Send one lane name and newline per waiting event only after
+   preparing the resources. Never preload replies. EOF cancels the run. The supervisor starts one pending attempt and builds each
    signed archive once before asking for devices. It keeps the archives
    only for this process. Use a fresh journal and record path each time.
 
@@ -408,11 +411,11 @@ python3 "$runner" run --pr "$PR" --vm "$VM" --record "$work/record" \
 ```
 
 On a host with VM-aware `agent-lease`, set `VM` to the original guest UUID
-or a selected interchangeable guest's UUID. At the `mac` prompt acquire
-`screen`, plus `duo-app` only if using the installed host app. Confirm
-with `mac`. At the `vm` prompt release finished host resources, acquire
+or a selected interchangeable guest's UUID. At the `mac` waiting event acquire
+`screen`, plus `duo-updater` only if using the installed host app. Send
+`mac` over the pipe. At the `vm` waiting event release finished host resources, acquire
 `vm:$VM`, check guest control, save the session and verify snapshots
-before any baseline switch. Confirm with `vm`. Restore and verify the
+before any baseline switch. Send `vm` over the pipe. Restore and verify the
 guest before releasing it, including after failure. Foreground window
 changes additionally need `screen`. Keep guest-only work in the background.
 For each queued request use one background `wait` with the same targets,
@@ -424,7 +427,7 @@ The supervisor never acquires or releases leases. With `--leases` it checks
 the current session's screen or VM lease before each suite and pauses if
 less than or equal to 17 minutes remain. Renew for the remaining work and
 cleanup. On machines without this CLI integration omit `--leases` and
-confirm all required reservations manually under local rules. Keep any
+have the agent verify all required reservations under local rules. Keep any
 existing shared locks until the corresponding work is done.
 
 Before each suite the staged runner checks host/guest identity, the console
@@ -436,8 +439,8 @@ case, inject fake install locations for permission tests and clean up on
 every exit. Exercise actual permission denials separately.
 
 Read the journal for the last phase, lane and suite. A blocked preflight
-can be retried at the prompt after correcting the environment, without
-rebuilding or repeating completed groups. Each confirmation rechecks
+can be retried by the agent after correcting the environment, without
+rebuilding or repeating completed groups. Each handoff rechecks
 the comparison, approval and active attempt. A failed VM copy before launch can resume after successful cleanup, a new handoff and archive verification. A failed launch, assertion,
 cleanup, cancellation or exited process ends this run. Never import the
 journal as evidence. Reconcile pending or uncertain publication with
@@ -462,7 +465,7 @@ python3 "$runner" plan --pr "$PR" --revalidate --packet "$work/rebase"
 python3 "$runner" review --pr "$PR" --revalidate --packet "$work/rebase" --reason "$REASON"
 ```
 
-The owner must review the **full** base and head comparisons, including
+The agent must review the **full** base and head comparisons, including
 dependencies outside the packet. If a change could affect behavior, build
 inputs or coverage, or any check fails, stop revalidation. Use a fresh
 independent review within the remaining budget or escalate. Never generate

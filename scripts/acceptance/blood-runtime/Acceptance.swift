@@ -210,6 +210,74 @@ enum BloodRuntimeProbe {
         }
         print("CASE rust-legacy-tauri")
 
+        // Two valid backend paths nested under another crate's src/
+        // cannot count a second time as core records.
+        for cargo in [false, true] {
+            try checkRust("vendored", .native, cargo: cargo)
+            try checkRust("vendoredForeign", .native, cargo: cargo)
+            try checkRust("vendoredPair", .tauri, cargo: cargo)
+        }
+        try checkRust("unownedVersion", .native, cargo: true)
+        print("CASE rust-vendored-paths")
+
+        // Replace the image after the initial string-table read but
+        // before opening the descriptor for the compiler records.
+        func replaceAfterPrefilter(_ before: String, _ after: String, cargo: Bool, expected: AppRuntime?) throws {
+            let app = try sample(before, cargo: cargo)
+            let other = try sample(after, cargo: cargo)
+            precondition(app.runtime == .native && other.runtime == expected)
+            let copy = home.appendingPathComponent(UUID().uuidString + ".app")
+            try fm.copyItem(at: app.path, to: copy)
+            let file = "Contents/MacOS/blood"
+            let target = copy.appendingPathComponent(file)
+            let staged = home.appendingPathComponent(UUID().uuidString)
+            try fm.copyItem(at: other.path.appendingPathComponent(file), to: staged)
+            let data = try Data(contentsOf: copy.appendingPathComponent("Contents/Info.plist"))
+            let info = try PropertyListSerialization.propertyList(from: data, format: nil) as! [String: Any]
+            var swapped = false
+            let during = AppRuntimeDetector.read(bundleAt: copy, isiOSAppOnMac: false,
+                infoPlist: info, cstrings: { url in
+                    let strings = AppRuntimeDetector.cstrings(at: url)
+                    if !swapped {
+                        precondition(strings != nil && rename(staged.path, target.path) == 0)
+                        swapped = true
+                    }
+                    return strings
+                })
+            precondition(swapped && during.runtime == .native)
+            let rescan = scanner.scan(bundlesAt: [copy])
+            precondition(rescan.count == 1 && rescan[0].runtime == expected)
+            precondition(AppRuntimeDetector.detect(
+                bundleAt: copy, isiOSAppOnMac: false, infoPlist: info) == expected)
+        }
+        try replaceAfterPrefilter("pathOnly", "conflict", cargo: false, expected: nil)
+        try replaceAfterPrefilter("noTauriVersion", "fakeBackend", cargo: true, expected: .native)
+        print("CASE rust-prefilter-replacement")
+
+        // Keep both the file length and the timestamp constant while
+        // replacing the only registry versions with workspace paths.
+        let legacy = try sample("tauriOnly", cargo: true)
+        let legacyBinary = legacy.path.appendingPathComponent("Contents/MacOS/blood")
+        let original = try Data(contentsOf: legacyBinary)
+        var unversioned = original
+        while let range = unversioned.range(of: Data("tauri-2.13.1".utf8)) {
+            unversioned.replaceSubrange(range, with: "vendor/tauri".utf8)
+        }
+        precondition(unversioned != original && unversioned.count == original.count)
+        let legacyInfo: [String: Any] = ["CFBundleExecutable": "blood", "LSRequiresCarbon": true,
+                                          "CSResourcesFileMapped": true]
+        for (data, version) in [(original, "2.13.1" as String?), (unversioned, nil), (original, "2.13.1")] {
+            try data.write(to: legacyBinary, options: .atomic)
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)],
+                                 ofItemAtPath: legacyBinary.path)
+            let expected: AppRuntime = version == nil ? .native : .tauri
+            precondition(scanner.scan(bundlesAt: [legacy.path]).first?.runtime == expected)
+            precondition(AppRuntimeDetector.detect(
+                bundleAt: legacy.path, isiOSAppOnMac: false, infoPlist: legacyInfo) == expected)
+            precondition(RuntimeVersion.read(.tauri, bundleAt: legacy.path, scanningBinaries: true) == version)
+        }
+        print("CASE rust-version-replacement")
+
         // Neither image is a framework on its own. Return the real constants
         // of the first image as its path changes to the second image.
         for replacement in [pathOnly, wrongImpl] {

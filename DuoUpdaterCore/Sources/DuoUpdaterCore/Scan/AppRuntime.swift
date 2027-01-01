@@ -552,7 +552,8 @@ public enum AppRuntimeDetector {
         if let executable, let matches = markers(executable) {
             let crates = RustSourceLocations.confirmed(at: executable, candidates: matches, constants: constants) {
                 // Older cargo-bundle packages can lack window-runtime paths.
-                // A cached version is supplementary to real core locations.
+                // The current image must already have versioned core locations.
+                // A separate version lookup can only veto that proof.
                 infoPlist["LSRequiresCarbon"] as? Bool == true
                     && infoPlist["CSResourcesFileMapped"] as? Bool == true
                     && MachOImports.links(libraries, framework: "WebKit")
@@ -889,8 +890,19 @@ public enum AppRuntimeDetector {
     static func containsCratePath(
         _ raw: UnsafeRawBufferPointer, _ name: String, source: String = "", carried: Int = 0
     ) -> Bool {
+        crateSource(raw, name, source: source, carried: carried) != nil
+    }
+
+    struct CrateSource {
+        let file: String
+        let versioned: Bool
+    }
+
+    static func crateSource(
+        _ raw: UnsafeRawBufferPointer, _ name: String, source: String = "", carried: Int = 0
+    ) -> CrateSource? {
         let needle = Array(name.utf8)
-        guard let base = raw.baseAddress else { return false }
+        guard let base = raw.baseAddress else { return nil }
         var offset = 0
         while offset < raw.count,
               let hit = memmem(base + offset, raw.count - offset, needle, needle.count) {
@@ -908,7 +920,7 @@ public enum AppRuntimeDetector {
             guard (begin > 0 || carried == 0), end - begin < limit else { continue }
             let prefix = String(decoding: raw[begin..<start], as: UTF8.self)
             guard !prefix.hasPrefix("//"), !prefix.contains(":"),
-                  !prefix.contains(/[\s=]\/\//) else { continue }
+                  !prefix.contains(/[\s="'(<\[\x60]\/\//) else { continue }
             let suffix = String(decoding: raw[offset..<slash], as: UTF8.self)
             var version = suffix[...]
             if name == "gpui" {
@@ -920,21 +932,28 @@ public enum AppRuntimeDetector {
             // src, are preserved in rustc panic locations.
             var file = String(decoding: raw[slash..<end], as: UTF8.self)
                 .replacing(/\/{2,}/, with: "/")[...]
+            var registryVersion = false
             if version.wholeMatch(of: /-[0-9a-f]{16}/) != nil {
                 // Cargo git dependencies can be workspace roots themselves.
                 // Require the checkout directory and revision, not just a hex suffix.
                 guard prefix.replacing(/\/{2,}/, with: "/").hasSuffix("/git/checkouts/"),
                       let revision = file.prefixMatch(of: /\/[0-9a-f]{7,40}\//) else { continue }
                 file = file.dropFirst(revision.0.count - 1)
-            } else if !version.isEmpty && version.wholeMatch(of: /-[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?/) == nil {
-                continue
+            } else if !version.isEmpty {
+                guard version.wholeMatch(of: /-[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?/) != nil else { continue }
+                registryVersion = true
             }
             let expected = "/src/" + source
-            guard file.hasSuffix(".rs"),
-                  expected.hasSuffix("/") ? file.hasPrefix(expected) : file == expected else { continue }
-            return true
+            // Only the nearest src/ can own this file. For example, a
+            // vendored tauri-runtime-wry below tauri/src/ is not Tauri core.
+            // Count aliases of the same source as one file.
+            guard file.hasPrefix("/src/"), file.hasSuffix(".rs"),
+                  !file.dropFirst(4).contains("/src/"), !file.contains("/../") else { continue }
+            let normalized = "/" + file.split(separator: "/").filter { $0 != "." }.joined(separator: "/")
+            guard expected.hasSuffix("/") ? normalized.hasPrefix(expected) : normalized == expected else { continue }
+            return CrateSource(file: normalized, versioned: registryVersion)
         }
-        return false
+        return nil
     }
 
     private static func isQtComponent(_ name: String) -> Bool {

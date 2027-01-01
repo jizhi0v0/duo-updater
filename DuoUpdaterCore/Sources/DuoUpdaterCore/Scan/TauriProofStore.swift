@@ -20,7 +20,7 @@ import Foundation
 /// why Electron and Chromium's `nil` is not a verdict in the same sense and
 /// must not be persisted past the process that reached it. This type has no
 /// opinion about that; it just remembers whatever `record` is given, against
-/// the same size-and-modification-date identity `RuntimeVersion` already uses,
+/// the same resolved executable identity `RuntimeVersion` already uses,
 /// so a rewritten binary (an update, or a scan racing an install) is silently a
 /// new question rather than a stale hit.
 ///

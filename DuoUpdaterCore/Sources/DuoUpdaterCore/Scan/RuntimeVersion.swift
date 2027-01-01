@@ -73,17 +73,9 @@ public enum RuntimeVersion {
         let bundleURL = runtime == .tauri
             ? inputBundleURL
             : AppRuntimeDetector.interfaceBundle(at: inputBundleURL)
-        // Some of these readers walk a whole binary, so the answer is remembered —
-        // against the *executable's own identity*, its size and modification date,
-        // rather than against a version string.
-        //
-        // A version string was the first key and it was the wrong one twice over.
-        // Plenty of apps ship a new build under an unchanged marketing version
-        // (Amp: ten builds in a day, all `1.0`), so that key cannot see an update
-        // it is supposed to invalidate on; and it cannot see a bundle rewritten
-        // underneath it either, which is exactly what an install does while a scan
-        // may be running. Size-and-mtime changes whenever the bytes this answer was
-        // read from change, which is the only thing that can make it stale.
+        // Installers may preserve both the marketing version and the
+        // executable's modification time. Reuse the expensive scan only
+        // while the identity of the actual file remains unchanged.
         //
         // The lookup deliberately sits *above* the `scanningBinaries` guard, so a
         // caller that forbade scanning still gets an answer someone else paid for.
@@ -141,6 +133,9 @@ public enum RuntimeVersion {
             case .absent:           version = nil
             case .unreadable:       return nil
             }
+            // An install racing the version walk must not populate either
+            // cache with a different image's result.
+            guard identity == executableIdentity(of: executable) else { return nil }
         case .chromium:
             guard scanningBinaries else { return nil }
             version = chromiumVersion(bundleAt: bundleURL)
@@ -191,34 +186,15 @@ public enum RuntimeVersion {
         return version
     }
 
-    /// What the answer was read from, as far as staleness is concerned: the main
-    /// executable's size and modification date. Nil when it cannot be stat-ed, and
-    /// a nil identity means the answer is simply not cached — better to re-read
-    /// than to remember something under a key that cannot expire.
-    ///
-    /// The main executable stands in for the whole bundle, including for Electron,
-    /// where the bytes actually read live in a framework. An update that changes a
-    /// bundled framework and leaves the app's own binary byte-identical would go
-    /// unnoticed; no packager produces that, since the executable is re-signed
-    /// either way.
-    ///
-    /// Two places where it stands in rather than measures: `attributesOfItem` does
-    /// not follow symlinks while `FileHandle` does, so a bundle whose executable is
-    /// a symlink would be keyed on the link (whose size is the length of its path)
-    /// rather than on the bytes read; and a filesystem with coarse timestamps could
-    /// in principle hold two same-sized binaries under one key. Neither shape
-    /// appears in `/Applications`.
-    ///
-    /// Internal rather than `private`, for the same reason as `scanOverlap` and
-    /// `scanChunkSize`: the disk-cache tests need to seed `TauriProofStore` under
-    /// the exact identity `read` will look up, and hand-computing that string a
-    /// second time in test code would drift the moment this format changes.
+    /// Follow links like FileHandle. A replacement can retain size and
+    /// mtime. Its inode changes on rename and ctime on an in-place write.
+    /// Old disk keys contain only size and mtime and cannot match.
     static func executableIdentity(of executable: URL) -> String? {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: executable.path),
-              let size = attributes[.size] as? NSNumber,
-              let modified = attributes[.modificationDate] as? Date
-        else { return nil }
-        return "\(size.int64Value)-\(modified.timeIntervalSince1970)"
+        var value = stat()
+        guard stat(executable.path, &value) == 0, value.st_mode & S_IFMT == S_IFREG else { return nil }
+        return "\(value.st_dev):\(value.st_ino):\(value.st_size):"
+            + "\(value.st_mtimespec.tv_sec):\(value.st_mtimespec.tv_nsec):"
+            + "\(value.st_ctimespec.tv_sec):\(value.st_ctimespec.tv_nsec)"
     }
 
     /// Remembered answers, keyed by bundle path, runtime, and what the executable

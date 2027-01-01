@@ -20,6 +20,7 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan/MyGoUpdateConfig.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan/RuntimeComposition.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan/RuntimeVersion.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Scan/TauriProofStore.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Support/RuntimeArtwork.swift"
   ],
   "presubmit": [
@@ -31,6 +32,9 @@
     "rust-documentation-links",
     "rust-atomic-replacement",
     "rust-legacy-tauri",
+    "rust-vendored-paths",
+    "rust-prefilter-replacement",
+    "rust-version-replacement",
     "nsh-standalone",
     "framework-rescan",
     "native-ui",

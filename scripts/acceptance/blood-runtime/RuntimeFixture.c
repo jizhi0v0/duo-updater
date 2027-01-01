@@ -139,7 +139,15 @@ RECORDS browser[] = { FILE_PAIR("crates/browser/src/render.rs"), FILE_PAIR("crat
 
 #define TAURI "registry/tauri-2.13.1/src/"
 #define BACKEND "registry/tauri-runtime-wry-2.14.0/src/lib.rs"
-#ifdef FIXTURE_noTauriVersion
+#if defined(FIXTURE_vendored) || defined(FIXTURE_vendoredPair)
+#define NESTED "/build/tauri/src/vendor/tauri-runtime-wry/src/"
+RECORDS vendor[] = { FILE_PAIR(NESTED "lib.rs"), FILE_PAIR(NESTED "window.rs") };
+#endif
+#ifdef FIXTURE_vendoredForeign
+#define FOREIGN "/build/tauri-2.13.1/src/vendor/foreign/src/"
+RECORDS vendor[] = { FILE_PAIR(FOREIGN "lib.rs"), FILE_PAIR(FOREIGN "window.rs") };
+#endif
+#if defined(FIXTURE_noTauriVersion) || defined(FIXTURE_vendoredPair) || defined(FIXTURE_unownedVersion)
 RECORDS workspace[] = { FILE_PAIR("crates/tauri/src/app.rs"), FILE_PAIR("crates/tauri/src/lib.rs") };
 #endif
 #if defined(FIXTURE_custom) || defined(FIXTURE_noKit) || defined(FIXTURE_tauriOnly) || \
@@ -218,7 +226,9 @@ int main(void) {
     puts(WINDOW);
     puts(SCENE);
 #endif
-#ifdef FIXTURE_fakeCore
+#ifdef FIXTURE_unownedVersion
+    puts("documentation/tauri-2.13.1/src/lib.rs");
+#elif defined(FIXTURE_fakeCore)
     puts(TAURI "webview/plugin.rs");
     puts(TAURI "app.rs");
 #elif defined(FIXTURE_fakeBackend)
@@ -243,6 +253,7 @@ int main(void) {
     puts("/cargo/git/checkouts/wry-0123456789abcdef/123abcd/src/wkwebview/mod.rs");
 #else
     puts("app/src/wkwebview/mod.rs");
+    puts("href=\"//docs.example.org/wry-0.55.1/src/wkwebview/mod.rs");
 #endif
 #elif defined(FIXTURE_wgpu) || defined(FIXTURE_unsupported)
     puts("registry/egui-0.33.3/src/context.rs");
@@ -272,6 +283,7 @@ int main(void) {
 #elif defined(FIXTURE_gpuiOnly)
     puts("crates/gpui/src/app.rs");
     puts("app/src/wkwebview/mod.rs");
+    puts("href=\"//docs.example.org/wry-0.55.1/src/wkwebview/mod.rs");
 #endif
     return 0;
 }

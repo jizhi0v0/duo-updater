@@ -92,27 +92,30 @@ enum RustSourceLocations {
         // WebKit, implementation names, paths, fixups and records all come
         // from this descriptor. A supplied filter can veto but never add one.
         let extra = constants?(url)
-        var crates: Set<Marker>
-        if let hit = cache.withLock({ $0[url.path] }),
-           hit.identity == identity, hit.candidates == candidates {
-            crates = hit.crates
+        let proof: Proof
+        if let hit = cache.withLock({ $0[url.path] }), hit.identity == identity {
+            proof = hit
         } else {
-            guard let proof = read(file, candidates: candidates), identity == Identity(file) else { return [] }
-            crates = proof
-            if !proof.isEmpty {
+            guard let result = read(file, identity: identity), identity == Identity(file) else { return [] }
+            proof = result
+            if !proof.crates.isEmpty {
                 cache.withLock {
                     if $0.count >= 128 { $0.removeAll(keepingCapacity: true) }
-                    $0[url.path] = Proof(identity: identity, candidates: candidates, crates: proof)
+                    $0[url.path] = proof
                 }
             }
         }
+        // A replaced file can add a conflicting UI, a higher-priority runner
+        // or an incomplete Tauri backend. Never decide from a partial set.
+        guard proof.candidates.isSubset(of: candidates) else { return [] }
+        var crates = proof.crates
         if constants != nil {
             for (marker, value) in implementations where crates.contains(marker) {
                 if !RuntimeComposition.contains(extra ?? Data(), value.rawValue) { crates.remove(marker) }
             }
         }
         if crates.contains(.tauri), !crates.contains(.tauriWry),
-           candidates.contains(.tauriWry) || !legacyTauri() {
+           proof.candidates.contains(.tauriWry) || !legacyTauri() {
             crates.remove(.tauri)
         }
         return identity.stillAt(url) ? crates : []
@@ -122,7 +125,7 @@ enum RustSourceLocations {
         .gpui: .gpui, .egui: .egui, .nshPlatform: .nsh,
     ]
 
-    private static func read(_ file: FileHandle, candidates: Set<Marker>) -> Set<Marker>? {
+    private static func read(_ file: FileHandle, identity: Identity) -> Proof? {
         guard let commands = MachOImports.loadCommands(from: file),
               let strings = commands.section("__TEXT", "__cstring"),
               strings.range.offset > 0, strings.range.size > 0,
@@ -136,7 +139,8 @@ enum RustSourceLocations {
               let names = CLIRuntimeDetector.readBytes(from: file, strings.range.offset, Int(strings.range.size))
         else { return nil }
 
-        var pending = candidates.subtracting([.bloodWindow, .bloodRuntime])
+        let candidates = names.withUnsafeBytes(Marker.found).subtracting([.bloodWindow, .bloodRuntime])
+        var pending = candidates
         if !MachOImports.links(Set(commands.dylibs.keys), framework: "WebKit") {
             pending.subtract([.tauri, .tauriWry])
         }
@@ -145,7 +149,7 @@ enum RustSourceLocations {
                   AppRuntimeDetector.containsConstant(in: file, section: section.range, value: value)
             else { pending.remove(marker); continue }
         }
-        guard !pending.isEmpty else { return [] }
+        guard !pending.isEmpty else { return nil }
         let records = locations.range
         guard let end = try? file.seekToEnd(), records.offset <= end, records.size <= end - records.offset,
               (try? file.seek(toOffset: records.offset)) != nil else { return nil }
@@ -154,7 +158,7 @@ enum RustSourceLocations {
         // u32 column). Each crate must independently own its records. Tauri's
         // Wry runtime often concentrates all but one location in src/lib.rs.
         var lines: [Data: UInt32] = [:]
-        var confirmed: [Marker: Set<Data>] = [:]
+        var confirmed: [Marker: Set<String>] = [:]
         let needles = pending.map { ($0, Array($0.rawValue.utf8)) }
         let complete = names.withUnsafeBytes { (paths: UnsafeRawBufferPointer) in
             let size = UInt64(paths.count)
@@ -177,12 +181,16 @@ enum RustSourceLocations {
                     let path = UnsafeRawBufferPointer(rebasing: paths[range.lowerBound...range.upperBound])
                     for (marker, needle) in needles where pending.contains(marker) {
                         guard memmem(path.baseAddress!, path.count, needle, needle.count) != nil,
-                              !paths[range].contains(0), AppRuntimeDetector.containsCratePath(path, marker.rawValue),
-                              String(bytes: paths[range], encoding: .utf8) != nil else { continue }
+                              !paths[range].contains(0), String(bytes: paths[range], encoding: .utf8) != nil,
+                              let source = AppRuntimeDetector.crateSource(path, marker.rawValue) else { continue }
+                        // Core-only packages need versioned Cargo locations on
+                        // this descriptor. A version elsewhere in the file or
+                        // remembered for another executable cannot supply one.
+                        if marker == .tauri, !candidates.contains(.tauriWry), !source.versioned { continue }
                         let key = Data(paths[range])
                         if let first = lines[key] {
                             guard first != line else { continue }
-                            confirmed[marker, default: []].insert(key)
+                            confirmed[marker, default: []].insert(source.file)
                             if confirmed[marker]?.count == (marker == .tauriWry ? 1 : 2) {
                                 pending.remove(marker)
                                 if pending.isEmpty { return false }
@@ -195,6 +203,7 @@ enum RustSourceLocations {
                 return true
             }
         }
-        return complete ? Set(needles.map { $0.0 }).subtracting(pending) : nil
+        guard complete else { return nil }
+        return Proof(identity: identity, candidates: candidates, crates: Set(needles.map { $0.0 }).subtracting(pending))
     }
 }

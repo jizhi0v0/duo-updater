@@ -2203,6 +2203,8 @@ class FollowUpReviewRounds(unittest.TestCase):
     def sync_comparison(self, approve):
         path = "App/Sources/Demo.swift"
         self.write(path, "v2")
+        guide = "docs/demo.md"
+        self.write(guide, "approved guide")
         first = self.plan()
         data = dict(state="open", title="Demo", body="## Intent\nCheck demo.",
                     base=dict(ref="main", sha=self.base, repo={"owner": {"id": 1}}),
@@ -2220,9 +2222,10 @@ class FollowUpReviewRounds(unittest.TestCase):
         prior = [success, pending]
         posted = []
         packet = self.root / ".git/sync"
-        self.git("checkout", "-q", "--detach", self.base)
+        self.git("switch", "-q", "--detach", self.base)
         self.write("scripts/acceptance/demo/build.sh", "swiftc -O -whole-module-optimization")
         data["base"]["sha"] = self.commit()
+        self.write(guide, "approved guide")
         self.write(path, "v3")
         data["head"]["sha"] = self.commit()
 
@@ -2236,7 +2239,7 @@ class FollowUpReviewRounds(unittest.TestCase):
             with patch("sys.argv", ["acceptance", action, "--pr", str(PR), "--packet", str(packet),
                                     mode, "--reason", "Check updated assertions"]), patch("builtins.print"), \
                     patch.object(local, "ROOT", self.root), patch.object(local, "GIT", ["git", "-C", self.root]), \
-                    patch.object(gate, "request", return_value=(data, [path])), \
+                    patch.object(gate, "request", return_value=(data, [path, guide])), \
                     patch.object(gate, "statuses", side_effect=lambda _, sha: prior if sha == first["head"] else posted), \
                     patch.object(gate, "gh", side_effect=lambda key, *_: "1" if key == "user" else json.dumps(data)), \
                     patch.object(local, "publish", side_effect=post):
@@ -2244,13 +2247,21 @@ class FollowUpReviewRounds(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "changes differ"):
             command("plan")
-        self.git("checkout", "-q", "--detach", first["head"])
+        self.git("switch", "-q", "--detach", first["head"])
         self.write("other", "not synchronized")
         data["head"]["sha"] = self.commit()
         with self.assertRaisesRegex(ValueError, "advanced target"):
             command("plan")
-        self.git("checkout", "-q", "--detach", data["base"]["sha"])
+        self.git("switch", "-q", "--detach", data["base"]["sha"])
         self.write(path, "v2")
+        self.write(guide, "different guide")
+        data["head"]["sha"] = self.commit()
+        with patch.object(local, "review") as reviewer, self.assertRaisesRegex(ValueError, "changes differ"):
+            command("plan")
+        reviewer.assert_not_called()
+        self.assertFalse(posted)
+        self.assertFalse((directory / "round-4.json").exists())
+        self.write(guide, "approved guide")
         data["head"]["sha"] = self.commit()
         for change in (dict(owner=2), dict(state="failure"), dict(id=12)):
             prior[1] = dict(pending, **change)

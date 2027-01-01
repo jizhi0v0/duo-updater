@@ -90,10 +90,23 @@ static const struct {
 } pcln = {0xfffffff1, 0x08040000, 3, 0, 0, 72, 72+sizeof(NAMES), 0, 0, 0, NAMES};
 #endif
 
+// Model Rust's implementation strings separately from its panic locations.
+// Keep the wrong-section and missing-path cases independent.
+#if defined(FIXTURE_rust) || defined(FIXTURE_gpuiOnly) || defined(FIXTURE_seam) || defined(FIXTURE_wrongImpl) || defined(FIXTURE_conflict) || defined(FIXTURE_docOnly)
+__attribute__((used,section("__TEXT,__const")))
+static const char app[] = "gpui::app::App";
+#endif
+#if defined(FIXTURE_painter) || defined(FIXTURE_wgpu) || defined(FIXTURE_unsupported) || defined(FIXTURE_conflict) || defined(FIXTURE_docOnly)
+__attribute__((used,section("__TEXT,__const")))
+static const char context[] = "egui::context::Context";
+#endif
+
 int main(void) {
     puts("/build/gpui-migration/Window.m");
     puts("https://example.org/egui-guide");
     puts("/images/gpui-logo.png");
+    puts("Documentation: //docs.example.org/gpui-0.3.0/src/app.rs");
+    puts("See //docs.example.org/egui-0.33.3/src/context.rs");
     puts("//docs.example.org/gpui-0.3.0/src/app.rs");
     puts("//docs.example.org/egui-0.33.3/src/context.rs");
     puts("https://example.org/gpui-0.3.0/src/app.rs");
@@ -127,6 +140,18 @@ int main(void) {
     puts("registry/egui-0.33.3/src/context.rs");
     puts("eframe/src/native/glow_integration.rs");
     puts("app/src/native/wgpu_integration.rs");
+#elif defined(FIXTURE_seam)
+    puts("/build/project/gpui-0.3.0//src/window.rs");
+#elif defined(FIXTURE_conflict)
+    puts("crates/gpui/src/app.rs");
+    puts("registry/egui-0.33.3/src/context.rs");
+#elif defined(FIXTURE_pathOnly)
+    puts("crates/gpui/src/app.rs");
+    puts("gpui::app::App");
+#elif defined(FIXTURE_wrongImpl)
+    puts("registry/egui-0.33.3/src/context.rs");
+    puts("egui::context::Context");
+    puts("gpui::app::App");
 #elif defined(FIXTURE_gpuiOnly)
     puts("crates/gpui/src/app.rs");
     puts("app/src/wkwebview/mod.rs");

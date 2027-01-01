@@ -22,7 +22,7 @@ cp "$testdir/Acceptance.swift" "$stage/Sources/"
 ditto DuoUpdaterCore "$stage/DuoUpdaterCore"
 cp "$testdir/ProviderProbe.swift" "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/"
 mkdir "$stage/Fixtures"
-for kind in old new native partial nsh nsgo fyne gio moduleOnly cross both mygoLoop collision rust painter gpuiOnly custom wry \
+for kind in old new native partial nsh nsgo fyne gio moduleOnly cross both mygoLoop collision rust painter gpuiOnly seam pathOnly wrongImpl conflict docOnly custom wry \
     fyneOnly gioOnly nsgoEntry fyneEntry gioEntry corePair plainPair noLoop owned dual v1 v3 v3Both noKit tauriOnly backendOnly nshWeb nshLocal wgpu unsupported; do
     case "$kind" in
         old|new|native|partial|nsh) fixture=Fixture.c ;;

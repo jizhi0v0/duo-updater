@@ -286,6 +286,23 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     #expect(read(bytes.count + 1) == nil)
 }
 
+@Test func implementationEvidenceStaysWithinTheDeclaredConstantSection() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let needle = "gpui::app::"
+    let start = 37
+    var data = Data(repeating: 0, count: start + ExecutableBytes.sectionChunkSize - 3)
+    data.append(contentsOf: needle.utf8)
+    try data.write(to: file)
+    func matches(_ count: Int) -> Bool {
+        AppRuntimeDetector.containsConstant(
+            at: file, section: .init(offset: UInt64(start), size: UInt64(count - start)), value: .gpui)
+    }
+    #expect(matches(data.count))
+    #expect(!matches(data.count - 1))
+    #expect(!matches(data.count + 1))
+}
+
 @Test func gpuiIsReadFromTheCratePathsInTheExecutable() throws {
     // The three shapes found in the installed apps: Zed's own workspace, a git
     // checkout of Zed's repo (Reviu, Waku), and the crates.io fork (Herdr, disktree).
@@ -294,12 +311,15 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     for path in [
         "crates/gpui/src/app.rs",
         "/build/project//crates/gpui/src/window.rs",
+        "/build/project/gpui-0.3.0//src/window.rs",
+        "/build/my project/gpui-0.3.0///src//window.rs",
         "registry/gpui-0.3.0/src/app/async_context.rs",
         "registry/gpui-fast-0.1.9/src/scene.rs",
         "/Users/ci/.cargo/git/checkouts/zed-0123456789abcdef/f5ee27f/crates/gpui/src/window.rs",
         "/Users/ci/.cargo/registry/src/index.crates.io-0123456789abcdef/gpui-pre-0.3.6/src/app.rs",
     ] {
-        #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(path)) == .gpui, "\(path)")
+        #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(path),
+                       constants: cstrings("gpui::app::App")) == .gpui, "\(path)")
     }
 }
 
@@ -311,8 +331,25 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
         "/Users/ci/.cargo/registry/src/index.crates.io-0123456789abcdef/egui-0.36.2/src/context.rs",
         "/Users/ci/.cargo/git/checkouts/egui-0123456789abcdef/ba6790f/crates/egui/src/ui.rs",
     ] {
-        #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(path)) == .egui, "\(path)")
+        #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(path),
+                       constants: cstrings("egui::context::Context")) == .egui, "\(path)")
     }
+}
+
+@Test func aSourcePathAndItsUIImplementationMustAgree() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.app("SourceBrowser")
+    let gpui = "crates/gpui/src/app.rs", egui = "/registry/egui-0.33.3/src/context.rs"
+    let app = "gpui::app::App", context = "egui::context::Context"
+    for (path, other) in [(gpui, context), (egui, app)] {
+        #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(path)) == .native)
+        #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(path, app, context),
+                       constants: cstrings(other)) == .native)
+    }
+    #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(gpui, egui),
+                   constants: cstrings(context)) == .egui)
+    #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(gpui, egui),
+                   constants: cstrings(app, context)) == nil)
 }
 
 @Test func lookalikeCratePathsStayNative() throws {
@@ -333,6 +370,8 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let bundle = try builder.app("Shell")
     for path in [
+        "Documentation: //docs.example.org/gpui-0.3.0/src/app.rs",
+        "See //docs.example.org/gpui/src/app.rs",
         "//docs.example.org/gpui-0.3.0/src/app.rs", "//docs.example.org/egui/src/context.rs",
         "/images/gpui-logo.png", "https://example.org/egui-guide",
         "https://example.org/gpui-0.3.0/src/app.rs", "/build/gpui-demo/src/main.rs",
@@ -342,7 +381,8 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
         #expect(detect(bundle, plist: cargoBundlePlist(), libraries: reader(appKit, webKit),
                        tauriProof: { _ in true }, cstrings: cstrings(path)) == .tauri, "\(path)")
         #expect(detect(bundle, libraries: reader(appKit),
-                       cstrings: cstrings(path, "/registry/egui-0.33.3/src/context.rs")) == .egui, "\(path)")
+                       cstrings: cstrings(path, "/registry/egui-0.33.3/src/context.rs"),
+                       constants: cstrings("egui::context::Context", "gpui::app::App")) == .egui, "\(path)")
     }
 }
 
@@ -415,7 +455,7 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
     }
     // Merely embedding AppView does not link run_app's panic message.
     #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(
-        core, platform, "crates/gpui/src/scene.rs")) == .gpui)
+        core, platform, "crates/gpui/src/scene.rs"), constants: cstrings("gpui::app::App")) == .gpui)
 }
 
 @Test func nshNeedsBothItsPayloadAndItsCrate() throws {
@@ -423,7 +463,8 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
     // A GPUI app embedding NSH's `AppView` links the crate and ships no payload:
     // it is a GPUI app.
     let embedding = try builder.app("Host")
-    #expect(detect(embedding, libraries: reader(appKit), cstrings: nshGPUIRunner()) == .gpui)
+    #expect(detect(embedding, libraries: reader(appKit), cstrings: nshGPUIRunner(),
+                   constants: cstrings("gpui::app::App")) == .gpui)
     #expect(detect(embedding, libraries: reader(appKit), cstrings: nshAppKitRunner()) == .native)
     // A directory of that name with no NSH in the binary says nothing.
     let lookalike = try builder.app("Other", files: ["Resources/nsh/app.json"])

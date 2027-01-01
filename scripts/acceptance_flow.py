@@ -257,14 +257,14 @@ def record(key, row, args, now):
         previous = getattr(args, "previous_verdict", None)
         if previous:
             info = summary(key, row)
-            # Reconstruct the same handoff position as the runner. The next
-            # comparison can already have a peer review before scope starts.
+            # A diagnosis may concern the imported decision itself or a
+            # later peer. The queue can still point at either comparison.
+            imported_round = getattr(args, "imported_round", None)
+            if imported_round is None:
+                imported_round = args.round
             last_scope = max((r["round"] for r in info["scope"]), default=0)
-            current_peer = any(r["round"] == args.round and r.get("kind") in ("code", "preflight")
-                               and r["head"] == rev["head"] and r["base"] == rev["base"] for r in records)
-            imported_round = (args.round or 0) - int(current_peer)
-            if (args.kind != "diagnosis" or imported_round <= last_scope
-                    or imported_round > info["used"] + 1
+            if (args.kind != "diagnosis" or not args.round or imported_round not in (args.round, args.round - 1)
+                    or imported_round <= last_scope or imported_round > info["used"] + 1
                     or imported_round + 1 < acceptance.shared_round(key, rev, row=row)):
                 raise ValueError("Use the next imported verdict for diagnosis only")
             records.append(dict(acceptance.load_prior_decision(previous, rev), round=imported_round))
@@ -371,9 +371,12 @@ def main():
             command.add_argument("--note", default="")
             command.add_argument("--round", type=int)
             command.add_argument("--previous-verdict", type=Path, help="Imported decision for a stalled handoff")
+            command.add_argument("--imported-round", type=int, help="Round of the imported rejection (defaults to --round)")
             command.add_argument("--cause", nargs=2, action="append", default=[], metavar=("KIND", "KEY"))
             command.add_argument("--result", choices=("approved", "blocked"))
     args = parser.parse_args()
+    if getattr(args, "imported_round", None) is not None and not args.previous_verdict:
+        parser.error("--imported-round requires --previous-verdict")
     action = args.action
     if action == "check":
         if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=all"]):

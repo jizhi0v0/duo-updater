@@ -361,7 +361,11 @@ ask the user via Question with the evidence and proposed resolution.
 If the user decides to continue after a stall, record their decision with
 `python3 "$flow" log --pr "$PR" diagnosis --round "$N" --note "$DECISION"`.
 For an imported decision pending its first local review, also pass its
-`--previous-verdict` file to diagnosis. Only the exact stalled round,
+`--previous-verdict` file to diagnosis. By default it belongs to the round
+being diagnosed. If an imported rejection in round 2 causes a recurrence
+in a round 3 peer, use `--round 3 --imported-round 2 --previous-verdict "$FILE"`.
+The queue position does not determine the imported round.
+Only the exact stalled round,
 recurring cause set and disputed keys resume. This grants no approval.
 An unresolved dispute blocks scope even if a peer logged it before the
 first scope decision or a newer handoff has already arrived.

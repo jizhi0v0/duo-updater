@@ -1113,7 +1113,8 @@ def peer_source(pr, number, plan, *, allow_approval=False):
         blockers = blocking_reviews(pr, source)
         if blockers:
             return dict(source, findings=[e["causes"] for e in blockers])
-        if number < 3 and peers and all(e.get("result") == "approved" and e.get("note", "").strip() for e in peers):
+        if (number < 3 and rev.get("requires_scope") is not False and peers
+                and all(e.get("result") == "approved" and e.get("note", "").strip() for e in peers)):
             return dict(source, findings=[])
         if (allow_approval and any(e["kind"] == "code" for e in peers)
                 and all(e.get("result") == "approved" and e.get("note", "").strip() for e in peers)):

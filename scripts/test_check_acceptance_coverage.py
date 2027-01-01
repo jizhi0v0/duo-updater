@@ -2688,10 +2688,10 @@ class FollowUpReviewRounds(unittest.TestCase):
 
         invalidate_source = False
 
-        def command(action, file, *extra, checkout=self.root, publish=post):
+        def command(action, file, *extra, worktree=self.root, publish=post):
             with patch("sys.argv", ["acceptance", action, "--pr", str(PR), "--packet",
                                     str(self.root / ".git" / file), *extra]), patch("builtins.print"), \
-                    patch.object(local, "ROOT", checkout), patch.object(local, "GIT", ["git", "-C", checkout]), \
+                    patch.object(local, "ROOT", worktree), patch.object(local, "GIT", ["git", "-C", worktree]), \
                     patch.object(gate, "request", return_value=(data, [path])), \
                     patch.object(gate, "statuses", side_effect=lambda repo, sha: history.get(sha, [])), \
                     patch.object(gate, "gh", side_effect=refresh), \
@@ -2713,7 +2713,7 @@ class FollowUpReviewRounds(unittest.TestCase):
             command("review", "initial")
 
         def rebase(name, content):
-            self.git("checkout", "-q", "--detach", first["base"])
+            self.git("switch", "-q", "--detach", first["base"])
             self.write(name, content)
             data["base"]["sha"] = self.commit()
             self.write(path, "v2\n")
@@ -2883,8 +2883,8 @@ class FollowUpReviewRounds(unittest.TestCase):
             self.git("worktree", "add", "-q", "--detach", str(linked), data["head"]["sha"])
             with patch.object(local, "ROOT", self.root), local.review_history(PR):
                 with self.assertRaisesRegex(ValueError, "Another scope review is active"):
-                    command("plan", "followup", checkout=linked)
-            command("plan", "followup", checkout=linked)
+                    command("plan", "followup", worktree=linked)
+            command("plan", "followup", worktree=linked)
             followup = (self.root / ".git/followup").read_text()
             self.assertIn(f"Follow-up round 2 after approval of {first['head']}", followup)
             self.assertIn("Check the current diff and assertions for changed coverage or regressions", followup)
@@ -2892,7 +2892,7 @@ class FollowUpReviewRounds(unittest.TestCase):
             self.assertIn(data["head"]["sha"], followup)
             self.assertIn("-v2\n+v3", followup)
             with patch.object(subprocess, "run", side_effect=reviewer):
-                command("review", "followup", checkout=linked)
+                command("review", "followup", worktree=linked)
             with local.review_history(PR) as (_, last):
                 self.assertEqual(last["round"], 2)
                 self.assertEqual(last["head"], data["head"]["sha"])

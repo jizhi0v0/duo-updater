@@ -785,11 +785,11 @@ class Commands(unittest.TestCase):
         refused([second])
         refused([dict(second, causes=[dict(key="other", kind="proof")]), dict(second, round=3, kind="code")])
 
-    def log_decision(self, row, kind, number, key=None, previous=None):
+    def log_decision(self, row, kind, number, key=None, previous=None, imported_round=None):
         folder = local.REVIEW_STATE / local.REPO / str(self.pr)
         ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
         ledger.parent.mkdir(exist_ok=True)
-        args = argparse.Namespace(kind=kind, round=number, result=None, seconds=None, previous_verdict=previous,
+        args = argparse.Namespace(kind=kind, round=number, result=None, seconds=None, previous_verdict=previous, imported_round=imported_round,
                                   cause=[("defect", key)], note="User specified expected behavior")
         with patch.object(flow, "scope", return_value=local.read_rounds(folder)):
             flow.record(str(self.pr), row, args, 10)
@@ -854,9 +854,11 @@ class Commands(unittest.TestCase):
             local.save_round(folder / "round-1.json", dict(prior, round=1, attempt=1))
         event = dict(rev, head="a"*40, kind="code", round=2, result="blocked", note="Peer",
                      causes=[dict(key="row", kind="defect")])
-        row = dict(status="active", revisions=[rev], events=[event])
+        # The pilot can still be on H2 while the runner plans H3.
+        row = dict(status="active", revisions=[dict(rev, head=event["head"])], events=[event])
         ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
         if later:
+            row["revisions"].append(rev)
             row["events"].append(dict(rev, kind="preflight", round=3, result="blocked", note="New cause",
                                       causes=[dict(key="other", kind="proof")]))
         ledger.parent.mkdir(exist_ok=True)
@@ -877,7 +879,7 @@ class Commands(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ask the user.*other"):
                 self.command("plan", *opts)
             self.assertFalse(self.status)
-            self.log_decision(row, "diagnosis", 3, previous=previous)
+            self.log_decision(row, "diagnosis", 3, previous=previous, imported_round=2)
             self.assertEqual(row["events"][-1]["keys"], ["other"])
             self.assertEqual(row["events"][1]["round"], 3)
         self.render = lambda goal, *_, **kw: gate.json_text(kw)
@@ -986,6 +988,32 @@ class Commands(unittest.TestCase):
         self.assertEqual(local.read_rounds(folder)[0], first)
         self.assertEqual(local.read_rounds(folder)[1]["round"], 3)
         self.assertEqual(local.pilot_entry(self.pr)["events"], [event])
+
+    def test_early_code_only_approval_requires_verified_sync(self):
+        rev = gate.revision(self.data)
+        revisions = [dict(rev, head=str(n)*40, requires_scope=False) for n in range(1, 4)]
+        events = [dict(old, kind="code", round=n, result="blocked", note="Peer",
+                       causes=[dict(key=f"row-{n}", kind="defect")]) for n, old in enumerate(revisions, 1)]
+        events[1].update(result="approved", causes=[])
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        def save():
+            ledger.write_text(json.dumps({str(self.pr): dict(revisions=revisions + [rev], events=events)}))
+        save()
+        opts = ("--packet", str(self.work / "scope"))
+        with self.assertRaisesRegex(ValueError, "unchanged approved"):
+            self.command("plan", *opts)
+        self.assertFalse(self.status)
+        revisions[1]["base"] = events[1]["base"] = "a"*40
+        save()
+        self.tree = Mock(sha=self.head)
+        self.tree.git.side_effect = lambda op, *args: args[0] if op == "merge-base" else ""
+        self.tree.raw.side_effect = lambda *args: str(args).encode()
+        with self.assertRaisesRegex(ValueError, "unchanged approved"):
+            self.command("plan", *opts)
+        self.tree.raw.side_effect = lambda *args: b"new" if args[-1].endswith(self.head) else b"old"
+        self.approve_packet(*opts)
+        self.assertEqual(local.pilot_entry(self.pr)["events"], events)
 
     def test_code_only_history_keeps_approved_sync_source(self):
         rev = gate.revision(self.data)

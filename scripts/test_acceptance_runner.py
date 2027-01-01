@@ -801,13 +801,19 @@ class Commands(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "failed owner"):
                 self.command("plan", *opts)
             earlier["id"] = 3
-            if n >= 6:
-                local.save_round(path, dict(record, progress_repair=False))
+            for tracked in range(6, n + 1):
+                source = folder / f"round-{tracked}.json"
+                original = json.loads(source.read_text())
+                missing = dict(original)
+                del missing["progress_repair"]
+                local.save_round(source, missing)
                 with patch.object(local, "review") as model, self.assertRaisesRegex(ValueError, "Missing tracked"):
                     self.command("review", *opts)
                 model.assert_not_called()
                 self.assertFalse(self.status)
-                local.save_round(path, record)
+                self.assertFalse(packet.exists())
+                self.assertFalse((folder / f"round-{n+1}.json").exists())
+                local.save_round(source, original)
             self.command("plan", *opts)
             self.assertIn("Checked 1", packet.read_text())
             self.assertIn(f"Checked {n}", packet.read_text())
@@ -1390,6 +1396,34 @@ class Commands(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Interrupted review"):
             self.command("review", "--packet", str(packet))
         self.assertFalse(self.status)
+
+    def test_newer_handoff_after_local_decision_replays_identical_packet(self):
+        prior = dict(gate.revision(self.data), approved=False, gaps=["[P1] missing proof"])
+        with local.review_history(self.pr) as (folder, _):
+            local.save_round(folder / "round-1.json", dict(prior, round=1, attempt=5, analysis="First decision"))
+        imported = dict(prior, head="a"*40, causes=[dict(key="missing-backup", kind="proof")])
+        previous = self.work / "second"
+        previous.write_text(json.dumps(imported))
+        packet = self.work / "third"
+        opts = ("--round", "3", "--previous-verdict", str(previous), "--packet", str(packet))
+        self.command("plan", *opts)
+        self.assertIn("First decision", packet.read_text())
+        self.assertIn(gate.json_text(imported["causes"]), packet.read_text())
+        with patch.object(local, "review", side_effect=TimeoutError) as model, self.assertRaises(TimeoutError):
+            self.command("review", *opts)
+        self.assertEqual(model.call_args.args[1], packet.read_text())
+        with local.review_history(self.pr) as (_, saved):
+            self.assertEqual(saved["round"], 2)
+            self.assertEqual(saved["causes"], imported["causes"])
+            self.assertNotIn("attempt", saved)
+        retry = self.work / "retry"
+        self.command("plan", "--packet", str(retry))
+        self.assertEqual(packet.read_bytes(), retry.read_bytes())
+        self.data["title"] = "New goal"
+        changed = self.work / "changed"
+        self.command("plan", "--packet", str(changed))
+        self.assertNotIn("missing-backup", changed.read_text())
+        self.assertNotIn("First decision", changed.read_text())
 
     def test_interrupted_handoff_binds_the_goal_and_carries_causes(self):
         self.render = lambda goal, *_, **kw: gate.json_text(kw)

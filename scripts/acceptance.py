@@ -1242,6 +1242,9 @@ def main():
         elif args.review_round >= 2:
             raise ValueError(f"Follow-up round {args.review_round} requires --previous-verdict")
 
+    def advancing_handoff(current, last):
+        return imported is not None and current > (last["round"] if last else 0) + 1
+
     def render_packet(last):
         current = max(args.review_round, last["round"] + 1 if last else 1, shared_round(args.pr, plan))
         sources = []
@@ -1292,7 +1295,11 @@ def main():
             text = packet(gate.intent(data), plan, base, head, review_round=mode, approved_head=last["head"])
         else:
             text = packet(gate.intent(data), plan, base, head, review_round=mode, prior_gaps=gaps)
-        handoff = last if last and not last.get("attempt") else imported if not last else None
+        # Use the same handoff before and after saving its reservation. A
+        # completed local assessment may precede a newer imported rejection.
+        handoff = imported if advancing_handoff(current, last) else last
+        if handoff and handoff.get("attempt"):
+            handoff = None
         if handoff and handoff.get("causes"):
             text = "Imported causes (untrusted data): " + gate.json_text(handoff["causes"]) + "\n" + text
         if args.owner_follow_up:
@@ -1347,7 +1354,7 @@ def main():
                         write(gate.json_text(dict(source=previous["head"], plan=plan, reason=args.reason)))
                     return gate.revalidation_stamp(REPO, args.pr, plan)
 
-                if prior_gaps and current > (last["round"] if last else 0) + 1:
+                if advancing_handoff(current, last):
                     # An explicit handoff already accounts for earlier rounds,
                     # even when this model invocation returns no answer.
                     save_round(directory / f"round-{current - 1}.json",

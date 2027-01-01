@@ -273,6 +273,10 @@ class Scheduling(unittest.TestCase):
                     self.assertEqual(rows, self.rows)
             with patch("sys.argv", argv + ["--cause", "proof", "writer"]):
                 self.assertEqual(flow.main()["events"][-1]["causes"], [dict(kind="proof", key="writer")])
+            with flow.ledger() as rows:
+                event = rows["1"]["events"][-1]
+                self.assertEqual((event["kind"], event["result"]), (kind, "blocked"))
+                self.assertEqual(event["causes"], [dict(kind="proof", key="writer")])
 
     def test_code_log_can_only_join_a_completed_matching_owner_review(self):
         self.check_owner_logging(False)

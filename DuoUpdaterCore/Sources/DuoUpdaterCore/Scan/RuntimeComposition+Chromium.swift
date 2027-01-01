@@ -34,4 +34,46 @@ extension RuntimeComposition {
     static func electron(_ context: Context) -> [RuntimeComponent] {
         []
     }
+
+    /// Facts about a separately packaged application. Nothing here enters the
+    /// parent's badge, version, SDK, update eligibility or runtime filter.
+    public enum EmbeddedApp: Hashable, Sendable {
+        case electron
+        case links(LinkedFrameworks)
+    }
+
+    /// Inspect direct children only when the detail is open. Framework helpers
+    /// (including Chromium's renderers) are part of the parent's own engine.
+    public static func embeddedApps(_ runtime: AppRuntime, bundleAt bundle: URL) -> [EmbeddedApp] {
+        let owner = runtime == .electron ? AppRuntimeDetector.interfaceBundle(at: bundle) : bundle
+        let contents = owner.appendingPathComponent("Contents")
+        var found: [EmbeddedApp] = []
+        var budget = 16
+        for location in ["MacOS", "Helpers", "Resources"] {
+            let directory = contents.appendingPathComponent(location)
+            guard AppRuntimeDetector.DesktopBundle.contains(directory, in: contents),
+                  let entries = FileManager.default.enumerator(
+                    at: directory, includingPropertiesForKeys: [],
+                    options: [.skipsSubdirectoryDescendants, .skipsHiddenFiles])
+            else { continue }
+            for case let url as URL in entries.prefix(512) where url.pathExtension.lowercased() == "app" {
+                guard budget > 0 else { return found }
+                budget -= 1
+                guard let child = AppRuntimeDetector.DesktopBundle.child(
+                    at: url, in: contents, linkedLibraries: { MachOImports.linkedLibraries(at: $0) })
+                else { continue }
+                let evidence: EmbeddedApp
+                if child.engine()?.runtime == .electron {
+                    evidence = .electron
+                } else {
+                    guard runtime == .electron else { continue }
+                    let frameworks = AppRuntimeDetector.frameworks(in: child.libraries)
+                    guard !frameworks.isEmpty else { continue }
+                    evidence = .links(frameworks)
+                }
+                if !found.contains(evidence) { found.append(evidence) }
+            }
+        }
+        return found
+    }
 }

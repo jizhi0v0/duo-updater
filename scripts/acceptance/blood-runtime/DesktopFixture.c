@@ -1,0 +1,69 @@
+// The probe scans these images on disk. It never runs the sample applications.
+#include <dlfcn.h>
+
+#if defined(ENGINE)
+__attribute__((used)) static const char ua[] = "ua Electron/" VERSION " Chrome/152.0.7977.65";
+int ElectronMain(void) { return 1; }
+int ChromeMain(void) { return 2; }
+int Other(void) { return 3; }
+#elif defined(ChromeReference) || defined(CefReference) || defined(ChromeLoader) || defined(CefLoader)
+#include <stdio.h>
+#ifdef ChromeLoader
+static const char path[] __attribute__((used,section("__TEXT,__const"))) =
+    "../Frameworks/Browser Framework.framework/Browser Framework";
+#endif
+int main(void) {
+#ifdef ChromeLoader
+    void *lib = dlopen(path, RTLD_LAZY);
+    return lib && dlsym(lib, "ChromeMain") != NULL;
+#elif defined(CefLoader)
+    void *lib = dlopen("../Frameworks/Chromium Embedded Framework.framework/Chromium Embedded Framework", RTLD_LAZY);
+    return lib && dlsym(lib, "cef_initialize") && dlsym(lib, "cef_execute_process") && dlsym(lib, "cef_shutdown");
+#else
+    void *lib = dlopen(NULL, RTLD_LAZY);
+    if (!lib || !dlsym(lib, "getpid")) return 1;
+#ifdef ChromeReference
+    return puts("ChromeMain");
+#else
+    return puts("cef_initialize");
+#endif
+#endif
+}
+#elif defined(GoHost)
+// Give the MyGo host a valid built-in feed so that an accidental change
+// in eligibility when Electron resources appear is observable.
+#include <stdint.h>
+#define MODULES "dep\tgithub.com/egoist/mygo\tv0.11.1\n"
+#define ENTRY "github.com/egoist/mygo.(*Application).Run"
+__attribute__((used,section("__TEXT,__rodata")))
+static const char update[] = "https://example.org/app/update-darwin-arm64.json\0"
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
+#define NAMES "runtime.main\0" ENTRY "\0main.main"
+_Static_assert(sizeof(MODULES) <= 128, "requires a varint");
+__attribute__((used,section("__DATA,__go_buildinfo")))
+static const struct {
+    unsigned char header[32], length;
+    char version[6];
+    unsigned char size;
+    char modules[sizeof(MODULES)];
+} info = { {0xff,' ','G','o',' ','b','u','i','l','d','i','n','f',':',8,2},
+           6, "go1.27", sizeof(MODULES)-1, MODULES };
+
+__attribute__((used,section("__DATA_CONST,__gopclntab")))
+static const struct {
+    uint32_t magic, flags;
+    uint64_t count, files, start, names, cu, file, pc, pcln;
+    char table[sizeof(NAMES)];
+} pcln = {0xfffffff1, 0x08040000, 3, 0, 0, 72, 72+sizeof(NAMES), 0, 0, 0, NAMES};
+int main(void) { return 0; }
+#elif defined(DYNAMIC)
+int main(void) {
+    void *lib = dlopen("Contents/Frameworks/Renamed.framework/Renamed", RTLD_LAZY);
+    int (*entry)(void) = lib ? dlsym(lib, "ElectronMain") : 0;
+    return entry ? entry() : 0;
+}
+#else
+extern int ENTRY(void);
+int main(void) { return ENTRY(); }
+#endif

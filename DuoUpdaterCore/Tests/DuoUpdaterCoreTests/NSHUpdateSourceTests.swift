@@ -52,6 +52,20 @@ struct NSHUpdateSourceTests {
                             buildVersion: "3", path: root, isMASApp: false, sparkleFeedURL: nil, runtime: runtime)
     }
 
+    @Test func aCorrectedBadgeCannotEnableAPreviouslyExcludedFeed() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let installed = try app(["github": "org/demo"])
+        #expect(NSHUpdateSource.Config.read(installed)?.feed != nil)
+        try DesktopFixture.write(Data(), in: root, at: "Resources/app-update.yml")
+        #expect(NSHUpdateSource.Config.read(installed) == nil)
+        try FileManager.default.removeItem(at: root.appendingPathComponent("Contents/Resources/app-update.yml"))
+        let child = root.appendingPathComponent("Contents/MacOS/Optional.app")
+        try DesktopFixture.electron(in: child)
+        #expect(NSHUpdateSource.Config.read(installed) == nil)
+        try DesktopFixture.write(Data(), in: root, at: "Frameworks/README")
+        #expect(NSHUpdateSource.Config.read(installed)?.feed != nil)
+    }
+
     @Test func signedFeedChecksOriginalBytesAndInstalledConfiguration() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let key = Curve25519.Signing.PrivateKey()

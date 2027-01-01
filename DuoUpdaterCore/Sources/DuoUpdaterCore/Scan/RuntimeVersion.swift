@@ -17,7 +17,7 @@ import Foundation
 /// own says the Chrome version (152.0.7977.65), Spotify's embedded CEF says the CEF
 /// version (146.0.10.0), and Helium's fork says *Helium's app version* (0.16.2.1),
 /// so printing that after the word "Chromium" would be wrong for two apps in three.
-/// `chromiumVersion` reads no plist: it takes the `Chrome/<version>` token out of
+/// The Chromium reader takes the `Chrome/<version>` token out of
 /// the framework's user-agent string, which is the engine describing itself and
 /// agrees for all three.
 public enum RuntimeVersion {
@@ -40,68 +40,33 @@ public enum RuntimeVersion {
         bundleAt inputBundleURL: URL,
         scanningBinaries: Bool
     ) -> String? {
-        // Read from wherever the runtime actually is. For a wrapper whose interface
-        // is a nested bundle — Docker's `Contents/MacOS/Docker Desktop.app` — every
-        // reader below would look in a `Contents/Frameworks` that does not exist and
-        // report no version for a bundle that carries one. For the ordinary bundle it
-        // returns the bundle it was given and nothing changes. See #208.
-        //
-        // The cache key follows, because it is derived from `bundleURL` below: the
-        // entry is keyed on the nested executable, which is the one whose bytes the
-        // answer was read from and the one an update rewrites.
-        //
-        // `.tauri` is deliberately exempt, for two reasons that happen to want the
-        // same thing. It is the one runtime that is *compiled into the executable*
-        // rather than shipped beside it, so a crate path found in a nested binary
-        // is a fact about that binary and about nothing else — following the
-        // redirect would let a nested bundle lend its identity to its wrapper,
-        // which is the error this whole rule exists to prevent.
-        //
-        // And it is the edge that would close a cycle. `carriesTauriCrate` is this
-        // function; `AppRuntimeDetector` calls it, `interfaceBundle` calls the
-        // detector, so a redirect here would run detector → proof → detector. The
-        // detector's own `followingNestedBundle` guard does not cover that, because
-        // the path leaves the detector and comes back in. On a bundle whose
-        // `Contents/MacOS` holds a symlink to itself the descent then terminates
-        // only when the path outgrows PATH_MAX, having walked the executable once
-        // per level: 0.38s of CPU against 0.02s for the same bundle without the
-        // symlink, ~26 walks of a 60 MB binary where one was intended. (Measured
-        // after #216 made `probe` use `Data.range(of:)`; against the byte loop it
-        // replaced the same pair read 1.48s against 0.05s.) Nothing ships that
-        // layout; the guard is here so the invariant is stated in code rather than
-        // left to the shape of what happens to be installed.
-        let bundleURL = runtime == .tauri
-            ? inputBundleURL
-            : AppRuntimeDetector.interfaceBundle(at: inputBundleURL)
-        // Some of these readers walk a whole binary, so the answer is remembered —
-        // against the *executable's own identity*, its size and modification date,
-        // rather than against a version string.
-        //
-        // A version string was the first key and it was the wrong one twice over.
-        // Plenty of apps ship a new build under an unchanged marketing version
-        // (Amp: ten builds in a day, all `1.0`), so that key cannot see an update
-        // it is supposed to invalidate on; and it cannot see a bundle rewritten
-        // underneath it either, which is exactly what an install does while a scan
-        // may be running. Size-and-mtime changes whenever the bytes this answer was
-        // read from change, which is the only thing that can make it stale.
+        // Only a proven interface delegate can supply an Electron version (#208).
+        // Other versions (including Tauri's detection proof) belong to this entry.
+        let bundleURL = runtime == .electron
+            ? AppRuntimeDetector.interfaceBundle(at: inputBundleURL)
+            : inputBundleURL
+        // Marketing versions can survive a rebuild. Key the answer to the
+        // file that carries the evidence, including the selected framework
+        // when the launcher itself did not change.
         //
         // The lookup deliberately sits *above* the `scanningBinaries` guard, so a
         // caller that forbade scanning still gets an answer someone else paid for.
         // It is not free — building the key parses `Contents/Info.plist` and stats
         // the executable — but that is microseconds against a walk of the file.
-        //
-        // Nil is cached too: "no Tauri crate in here" is an answer, and the
-        // expensive one to reach. An *unreadable* binary is not — but only `.tauri`
-        // gets that distinction, because only there is the nil a verdict. The
-        // Electron and Chromium readers go through `scan`, which flattens
-        // `.unreadable` into the same nil as a real absence, so a framework binary
-        // that is briefly unreadable pins "no version" for the process. The key is
-        // the *main* executable's stat, which can still succeed while the framework
-        // binary does not, so this is reachable — and it costs a missing version
-        // label, not a wrong runtime.
-        let executable = executableURL(bundleAt: bundleURL)
-        let identity = executable.flatMap { executableIdentity(of: $0) }
-        let key = identity.map { "\(bundleURL.path)|\(runtime.rawValue)|\($0)" }
+        let executable: URL?
+        if runtime == .electron || runtime == .chromium {
+            // Revalidate the same framework as the detector. A sibling can
+            // have a perfectly good Electron ID and still be the wrong one.
+            guard let engine = AppRuntimeDetector.DesktopBundle.installed(at: bundleURL)?.engine(),
+                  engine.runtime == runtime else { return nil }
+            if let version = engine.electronVersion { return version }
+            executable = engine.binary
+        } else {
+            executable = executableURL(bundleAt: bundleURL)
+        }
+        let owner = runtime == .electron || runtime == .chromium ? executable?.path : nil
+        let identity = executable.flatMap { owner == nil ? executableIdentity(of: $0) : engineIdentity(of: $0) }
+        let key = identity.map { "\(owner ?? bundleURL.path)|\(runtime.rawValue)|\($0)" }
         if let key, let remembered = cached(key) { return remembered }
 
         // `.tauri`'s verdict also outlives *this* process — see
@@ -121,10 +86,18 @@ public enum RuntimeVersion {
 
         let version: String?
         switch runtime {
-        case .electron:
-            // The re-signed case needs a scan; the ordinary one does not, and
-            // `electronVersion` takes the cheap path first either way.
-            version = electronVersion(bundleAt: bundleURL, scanning: scanningBinaries)
+        case .electron, .chromium:
+            // Re-signed Electron frameworks can report the app's version,
+            // and CEF and Chrome forks may report their own. Read the engine
+            // token from the selected binary, never from a sibling framework.
+            guard scanningBinaries, let executable else { return nil }
+            let electron = runtime == .electron
+            switch probe(executable, for: electron ? "Electron/" : "Chrome/", components: electron ? 3 : 4) {
+            case .found(let found): version = found
+            case .absent:           version = nil
+            case .unreadable:       return nil
+            }
+            guard identity == engineIdentity(of: executable) else { return nil }
         case .qt:       version = qtVersion(bundleAt: bundleURL, executable: executable)
         case .java:     version = javaVersion(bundleAt: bundleURL)
         case .tauri:
@@ -141,9 +114,6 @@ public enum RuntimeVersion {
             case .absent:           version = nil
             case .unreadable:       return nil
             }
-        case .chromium:
-            guard scanningBinaries else { return nil }
-            version = chromiumVersion(bundleAt: bundleURL)
         case .mygo:
             // The module version the detector's evidence carries anyway — a
             // section read, not a walk, so `scanningBinaries` does not apply.
@@ -157,20 +127,7 @@ public enum RuntimeVersion {
         case .flutter, .native, .catalyst, .iOSApp, .reactNative, .gpui, .egui, .nsh, .blood:
             version = nil
         }
-        // A nil reached under `scanningBinaries: false` is not an answer about the
-        // app, it is an answer about the caller — and both callers share a key. So
-        // no nil is remembered from such a read, for any runtime: for `.electron`
-        // it would be actively wrong (a single such read of a re-signed framework
-        // would pin "no version" for the life of the process, since its cheap path
-        // and its scanning path are one function), and for `.qt`, `.java` and the
-        // unversioned runtimes it costs nothing, because their nil is reached
-        // without walking anything.
-        //
-        // No production caller passes false today — `RuntimeTag` and
-        // `carriesTauriCrate` both pass true. This closes the trap rather than a
-        // live bug, and the trap is newly unconditional: the caller-supplied
-        // `appVersion` used to be the one thing that could vary between two callers
-        // of the same bundle.
+        // A caller who skipped the scan cannot establish absence.
         if let key, version != nil || scanningBinaries { remember(version, for: key) }
         // Reached only when `scanningBinaries` was true — the guard at the top
         // of `case .tauri` above already returned for a caller that forbade
@@ -182,28 +139,21 @@ public enum RuntimeVersion {
         return version
     }
 
+    /// A replacement framework can have the original size and timestamp.
+    /// The resolved engine also changes identity on an atomic replacement
+    /// and changes its status time on an in-place rewrite.
+    private static func engineIdentity(of executable: URL) -> String? {
+        var value = stat()
+        guard lstat(executable.path, &value) == 0, value.st_mode & S_IFMT == S_IFREG else { return nil }
+        return "\(value.st_dev):\(value.st_ino):\(value.st_size):"
+            + "\(value.st_mtimespec.tv_sec):\(value.st_mtimespec.tv_nsec):"
+            + "\(value.st_ctimespec.tv_sec):\(value.st_ctimespec.tv_nsec)"
+    }
+
     /// What the answer was read from, as far as staleness is concerned: the main
     /// executable's size and modification date. Nil when it cannot be stat-ed, and
     /// a nil identity means the answer is simply not cached — better to re-read
     /// than to remember something under a key that cannot expire.
-    ///
-    /// The main executable stands in for the whole bundle, including for Electron,
-    /// where the bytes actually read live in a framework. An update that changes a
-    /// bundled framework and leaves the app's own binary byte-identical would go
-    /// unnoticed; no packager produces that, since the executable is re-signed
-    /// either way.
-    ///
-    /// Two places where it stands in rather than measures: `attributesOfItem` does
-    /// not follow symlinks while `FileHandle` does, so a bundle whose executable is
-    /// a symlink would be keyed on the link (whose size is the length of its path)
-    /// rather than on the bytes read; and a filesystem with coarse timestamps could
-    /// in principle hold two same-sized binaries under one key. Neither shape
-    /// appears in `/Applications`.
-    ///
-    /// Internal rather than `private`, for the same reason as `scanOverlap` and
-    /// `scanChunkSize`: the disk-cache tests need to seed `TauriProofStore` under
-    /// the exact identity `read` will look up, and hand-computing that string a
-    /// second time in test code would drift the moment this format changes.
     static func executableIdentity(of executable: URL) -> String? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: executable.path),
               let size = attributes[.size] as? NSNumber,
@@ -245,74 +195,6 @@ public enum RuntimeVersion {
         defer { cacheLock.unlock() }
         cache[key] = version
     }
-
-    // MARK: - Electron
-
-    /// Electron's version, from its framework — by plist where that can be
-    /// trusted, and from the framework's user-agent string where it cannot.
-    ///
-    /// Three shapes, found by asking three questions in order. The plist is only
-    /// trustworthy for the first:
-    ///
-    /// - **Renamed, identifier intact.** QQ ships it as `QQNT.framework` and still
-    ///   declares `com.github.Electron.framework` with the real version. Found by
-    ///   identifier rather than by directory name, so the rename costs nothing.
-    /// - **Re-signed under the app's own prefix.** Kiro's declares
-    ///   `dev.kiro.desktop.com.github.Electron.framework` and its `CFBundleVersion`
-    ///   is `1.0.411` — *Kiro's* version. Its real Electron is 39.6.0, which only
-    ///   the binary knows.
-    /// - **Re-identified entirely.** ChatGPT ships `Codex Framework.framework` as
-    ///   `com.openai.codex.framework`; nothing says Electron anywhere in the plist.
-    ///   The `<product> Framework.framework` naming is the last thread, and it is a
-    ///   sound one — it is Chromium's own convention, and `Sparkle.framework`
-    ///   sitting beside it does not match.
-    ///
-    /// Only the first is free. The other two pay for a scan, cached against the
-    /// app's version. Verified against six installed Electron apps: VS Code 42.8.1,
-    /// Notion 42.4.1, Claude 42.10.0, Cursor 40.10.3 and QQ 40.0.0 take the instant
-    /// path and agree with their user-agent to the digit; Kiro needs the scan and
-    /// yields 39.6.0.
-    ///
-    /// ChatGPT is the one that yields nothing, and it is worth writing down so the
-    /// next person does not go looking again. It *is* Electron — its Info.plist
-    /// carries `ElectronAsarIntegrity`, which only Electron writes — but OpenAI has
-    /// rebranded the framework completely: renamed to `Codex Framework.framework`,
-    /// re-identified as `com.openai.codex.framework`, versioned by directory the way
-    /// Chrome does (`Versions/151.0.7922.174/`), and with the `Electron/` token
-    /// stripped from the user-agent, which reads only `Chrome/151.0.7922.174`. The
-    /// runtime identifies itself as `owl` rather than as Electron, which is why the
-    /// token is missing rather than merely hidden. That number is the Chromium
-    /// build, not the Electron release, and turning one into the other needs a
-    /// mapping table this does not have. No version is the honest answer.
-    private static func electronVersion(bundleAt bundleURL: URL, scanning: Bool) -> String? {
-        let frameworks = bundleURL.appendingPathComponent("Contents/Frameworks")
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: frameworks.path)) ?? []
-        var resigned: URL?
-        var unmarked: URL?
-        for name in names where name.hasSuffix(".framework") {
-            let framework = frameworks.appendingPathComponent(name)
-            if name.hasSuffix(" Framework.framework") { unmarked = framework }
-            guard let plist = frameworkPlist(framework),
-                  let identifier = plist["CFBundleIdentifier"] as? String,
-                  identifier.hasSuffix(electronFrameworkID)
-            else { continue }
-            if identifier == electronFrameworkID,
-               let version = VersionSide.plistVersionField(plist["CFBundleVersion"]) {
-                return version
-            }
-            resigned = framework
-        }
-        guard scanning, let framework = resigned ?? unmarked else { return nil }
-        let executableName = String(framework.lastPathComponent.dropLast(".framework".count))
-        for path in ["Versions/A/\(executableName)", executableName] {
-            let binary = framework.appendingPathComponent(path)
-            guard FileManager.default.fileExists(atPath: binary.path) else { continue }
-            return scan(binary, for: "Electron/", components: 3)
-        }
-        return nil
-    }
-
-    private static let electronFrameworkID = "com.github.Electron.framework"
 
     // MARK: - Qt
 
@@ -573,15 +455,6 @@ public enum RuntimeVersion {
         return .absent
     }
 
-    /// The version alone, for the readers where a failure to read and a genuine
-    /// absence lead to the same place — nothing is shown either way.
-    private static func scan(_ binary: URL, for prefix: String, components: Int) -> String? {
-        if case .found(let version) = probe(binary, for: prefix, components: components) {
-            return version
-        }
-        return nil
-    }
-
     /// The first `<needle><major>.<minor>.<patch>` in `bytes`, where the character
     /// before the needle is not part of a longer identifier.
     ///
@@ -684,36 +557,6 @@ public enum RuntimeVersion {
             // are in the next chunk.
             if !isFinal, cursor == bytes.endIndex { continue }
             if dots == components - 1, let last = version.last, last.isNumber { return version }
-        }
-        return nil
-    }
-
-    // MARK: - Chromium
-
-    /// The Chromium build an app embeds, read from the user-agent string its
-    /// framework carries: `Chrome/152.0.7977.65`.
-    ///
-    /// The framework's `CFBundleShortVersionString` is the obvious place and it is
-    /// only sometimes the right number. Measured across four apps: Chrome's own
-    /// framework reports the Chrome version (which is the Chromium version), an
-    /// embedded CEF reports the *CEF* version (146.0.10.0 — the leading number is
-    /// the Chromium major and the rest is CEF's own), and Helium, a Chrome fork,
-    /// reports **its own app version** (0.16.2.1). The user-agent is the one field
-    /// that means the same thing in all three: Helium's says 152.0.7977.64, which
-    /// is the Chromium it actually ships.
-    ///
-    /// It costs a walk of the framework binary — about a second — which is why this
-    /// only runs on demand and why the answer is cached against the app's version.
-    private static func chromiumVersion(bundleAt bundleURL: URL) -> String? {
-        let frameworks = bundleURL.appendingPathComponent("Contents/Frameworks")
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: frameworks.path)) ?? []
-        guard let name = names.first(where: { $0.hasSuffix(" Framework.framework") }) else { return nil }
-        let framework = frameworks.appendingPathComponent(name)
-        let executableName = String(name.dropLast(".framework".count))
-        for path in ["Versions/A/\(executableName)", executableName] {
-            let binary = framework.appendingPathComponent(path)
-            guard FileManager.default.fileExists(atPath: binary.path) else { continue }
-            return scan(binary, for: "Chrome/", components: 4)
         }
         return nil
     }

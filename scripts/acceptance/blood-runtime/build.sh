@@ -18,7 +18,7 @@ generator=$(HOME="$stage" DUO_XCODEGEN_TEST_URL="file://$archive" scripts/pinned
 ditto App/Sources "$stage/Sources"
 ditto App/Shared "$stage/Shared"
 sed -i '' '/^@main$/d' "$stage/Sources/DuoUpdaterApp.swift"
-cp "$testdir/Acceptance.swift" "$stage/Sources/"
+cp "$testdir/Acceptance.swift" "$testdir/DesktopProbe.swift" "$stage/Sources/"
 ditto DuoUpdaterCore "$stage/DuoUpdaterCore"
 cp "$testdir/ProviderProbe.swift" "$stage/DuoUpdaterCore/Sources/DuoUpdaterCore/"
 mkdir "$stage/Fixtures"
@@ -27,6 +27,26 @@ for kind in old new native partial nsh; do
         -Wl,-needed_framework,AppKit "$testdir/Fixture.c" -o "$stage/blood"
     /usr/bin/tar -czf "$stage/Fixtures/$kind.tgz" -C "$stage" blood
 done
+
+mkdir "$stage/desktop"
+desktop="$testdir/DesktopFixture.c"
+for item in "Electron Framework" "Browser Framework" "Chromium Embedded Framework" "Renamed"; do
+    clang -O2 -arch arm64 -mmacosx-version-min=15.0 -dynamiclib -DENGINE '-DVERSION="41.4.1"' \
+        -install_name "@rpath/$item.framework/$item" "$desktop" -o "$stage/desktop/$item.dylib"
+done
+clang -O2 -arch arm64 -mmacosx-version-min=15.0 -dynamiclib -DENGINE '-DVERSION="42.10.2"' \
+    -install_name "@rpath/Electron Framework.framework/Electron Framework" "$desktop" -o "$stage/desktop/Replacement.dylib"
+for entry in ElectronMain ChromeMain Other; do
+    engine="Electron Framework"
+    if [[ "$entry" == ChromeMain ]]; then engine="Browser Framework"; fi
+    clang -O2 -arch arm64 -mmacosx-version-min=15.0 -Wl,-needed_framework,AppKit "-DENTRY=$entry" \
+        "$desktop" "$stage/desktop/$engine.dylib" -o "$stage/desktop/$entry"
+done
+for mode in GoHost DYNAMIC ChromeReference CefReference ChromeLoader CefLoader; do
+    clang -O2 -arch arm64 -mmacosx-version-min=15.0 -Wl,-needed_framework,AppKit "-D$mode" \
+        "$desktop" -o "$stage/desktop/$mode"
+done
+/usr/bin/tar -czf "$stage/Fixtures/desktop.tgz" -C "$stage/desktop" .
 
 cat > "$stage/project.yml" <<'YAML'
 name: Acceptance

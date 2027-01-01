@@ -57,32 +57,6 @@ public enum AppRuntime: String, Sendable, Hashable, CaseIterable, Codable {
     /// A native Mac app — AppKit and/or SwiftUI, whatever language it is written in.
     case native
 
-    /// Whether this case was decided by something the packager had to *ship* — a
-    /// framework, a runtime directory, a payload archive, a crate compiled in —
-    /// rather than by which of Apple's frameworks a binary links.
-    ///
-    /// The distinction matters in exactly one place: attributing a nested bundle's
-    /// runtime to the app that wraps it. A bundled runtime is evidence about that
-    /// bundle and nothing else, so it travels; "links AppKit" is true of a helper
-    /// process and of the interface alike, so it does not. `.iOSApp` and
-    /// `.reactNative` are decided inside a wrapper layout that cannot occur one
-    /// level down inside `Contents/MacOS`.
-    ///
-    /// `.tauri` is the case that looks like it belongs here and does not. It is not
-    /// shipped beside the binary, it is *compiled into* it, which is why
-    /// `RuntimeVersion` refuses to follow the redirect for it — see the note there.
-    /// A nested bundle that may not lend its version must not lend its name either,
-    /// or the row would be labelled from a binary the popover is forbidden to read.
-    /// `.mygo` and `.wails` are compiled in the same way and stay out for the first
-    /// half of that reason: a Go module list describes the one binary it is in. So
-    /// do `.gpui` and `.egui`, read from the strings of the one binary they are in,
-    /// and `.nsh`, which needs those strings too.
-    var isBundled: Bool {
-        switch self {
-        case .electron, .flutter, .qt, .java, .chromium: true
-        case .tauri, .mygo, .wails, .gpui, .egui, .nsh, .blood, .native, .catalyst, .iOSApp, .reactNative: false
-        }
-    }
 }
 
 /// Which of Apple's UI frameworks a bundle's executable actually links.
@@ -128,30 +102,12 @@ public struct LinkedFrameworks: OptionSet, Sendable, Hashable, Codable {
 
 /// Reads an installed bundle and says which runtime it was built with.
 ///
-/// Three evidence sources, cheapest first:
-///
-/// 1. **Bundle layout.** A packager cannot hide the runtime it bundles: Electron
-///    ships `Electron Framework.framework` (or an `app.asar`), Flutter ships
-///    `FlutterMacOS.framework`, Qt ships its own frameworks, a JVM app ships a
-///    runtime directory. One `contentsOfDirectory` on `Contents/Frameworks`
-///    answers all of the framework rules at once.
-/// 2. **Load commands.** "This is a native app" is not visible in the layout at
-///    all — nothing on disk says AppKit. The executable's linked dylibs do, and
-///    they also separate a Catalyst app (links out of `/System/iOSSupport/`) from
-///    an AppKit one. See `MachOImports`.
-/// 3. **Binary contents.** Tauri writes nothing to either — its only trace is a
-///    Cargo path inside the executable. Reading a whole binary is far too
-///    expensive to do for every app, so it runs only for the bundles the first
-///    two sources have already narrowed to a handful. See the `tauri` rule below.
-///    MyGo is read from a binary too, but from one section the load commands
-///    locate — Go's module list — rather than by a search. See `GoBuildInfo`.
-///
-/// Source 2 is asked at most twice. Where a bundle's declared executable is a
-/// launcher rather than the app — Audacity's `Wrapper` sets a dylib path and execs
-/// the binary beside it — the load commands describe the stub, so the rules are
-/// retried against `Contents/MacOS/<bundle name>`. That is the only place any
-/// source is consulted about a file the plist did not name; see the rule at the
-/// end of `read`.
+/// Bundle layout narrows the candidates. Inspect the entry's load commands
+/// and, where necessary, its imports or bounded binary sections. An Electron
+/// payload or Chromium resource on its own cannot identify the entry point.
+/// Docker's known desktop delegate and a launcher stub's verified sibling
+/// executable are the two cases where a different binary can own the badge.
+/// The installed bundle continues to own its update configuration.
 ///
 /// Returns nil when none of them recognizes anything, which is the honest answer
 /// for a launcher shell script, a Python app, or a C++ app that links neither
@@ -294,12 +250,8 @@ public enum AppRuntimeDetector {
     /// most once here — the scan calls this for every app on the machine, and the
     /// runtime and the framework set are two questions about the same list.
     ///
-    /// - Parameter followingNestedBundle: whether a wrapper that ships no runtime
-    ///   of its own may be answered from the single `.app` nested inside it. False
-    ///   only in that recursive call, so the descent this function makes is one
-    ///   level deep. It is not the whole story about termination — the proof this
-    ///   passes down re-enters through `RuntimeVersion`, which is why that side
-    ///   declines the redirect for `.tauri`.
+    /// - Parameter followingNestedBundle: whether a verified desktop
+    ///   launcher may use its explicitly paired interface. Never recursive.
     public static func read(
         bundleAt bundleURL: URL,
         isiOSAppOnMac: Bool,
@@ -326,6 +278,7 @@ public enum AppRuntimeDetector {
         goBuildInfo: GoBuildInfoReader,
         markers: (URL) -> Set<BinaryMarker>?,
         constants: ConstantReader = { AppRuntimeDetector.constants(at: $0) },
+        commands: (URL) -> MachOImports.LoadCommands? = MachOImports.loadCommands(at:),
         followingNestedBundle: Bool = true
     ) -> Reading {
         // A wrapped iOS app has no `Contents/` at all, so every rule below would
@@ -365,29 +318,17 @@ public enum AppRuntimeDetector {
             Reading(runtime: runtime, frameworks: frameworks, binary: executable)
         }
 
-        // Electron. The framework name is the obvious marker and the wrong one to
-        // stop at: QQ ships it renamed to `QQNT.framework`, and the renamed case is
-        // not rare enough to ignore. What an Electron app cannot do without is its
-        // JavaScript payload, so the packaged (`app.asar`) and unpacked
-        // (`Resources/app/package.json`, which is what VS Code and QQ both ship)
-        // forms are checked too, along with electron-builder's own update
-        // descriptor — the same file `ElectronUpdateConfig` reads.
-        //
-        // Deliberately NOT the helper processes: `<name> Helper (Renderer).app` in
-        // `Contents/Frameworks` looks like the perfect Electron marker and is not
-        // one — CEF lays its helpers out identically (Spotify, CapCut), so keying
-        // on it would file every embedded-Chromium app under Electron.
-        let electronMarkers = [
-            "Resources/app.asar",
-            "Resources/app-update.yml",
-            "Resources/app/package.json",
-        ]
-        if frameworkNames.contains("Electron Framework.framework")
-            || electronMarkers.contains(where: {
-                fm.fileExists(atPath: contents.appendingPathComponent($0).path)
-            }) {
-            return reading(.electron)
+        if followingNestedBundle,
+           let interface = DesktopBundle.delegatedInterface(
+            in: contents, info: infoPlist, linkedLibraries: linkedLibraries) {
+            return Reading(runtime: .electron, frameworks: Self.frameworks(in: interface.libraries),
+                           binary: interface.executable)
         }
+
+        // Keep Chromium as a component when the entry belongs to a Qt app.
+        let engine = DesktopBundle(contents: contents, info: infoPlist, frameworks: frameworkNames,
+                                   executable: executable, libraries: libraries)?.engine(commands: commands)?.runtime
+        if engine == .electron { return reading(.electron) }
 
         if frameworkNames.contains("FlutterMacOS.framework") { return reading(.flutter) }
 
@@ -409,64 +350,7 @@ public enum AppRuntimeDetector {
 
         if isJavaBundle(contents: contents, infoPlist: infoPlist, fm: fm) { return reading(.java) }
 
-        // A Chromium shell that isn't Electron. Chrome, its forks and CEF all name
-        // the framework "<product> Framework.framework" — Google Chrome Framework,
-        // Helium Framework, Chromium Embedded Framework. Electron's follows the
-        // same convention, which is why it is matched by name above first.
-        if frameworkNames.contains(where: { $0.hasSuffix(" Framework.framework") }) {
-            return reading(.chromium)
-        }
-
-        // A wrapper whose interface lives in a nested bundle. Docker's shape: the
-        // outer `Docker.app` declares `com.docker.backend` — a 218 MB Go daemon
-        // that links AppKit — ships no `Contents/Frameworks` at all, and keeps the
-        // actual GUI at `Contents/MacOS/Docker Desktop.app`, where the Electron
-        // framework and the `app.asar` are. Every rule above is correct about the
-        // file it was pointed at and none of them is looking at the app. See #208.
-        //
-        // `Contents/MacOS/*.app` is also where *subprocesses* live, so recursing
-        // into any nested bundle would start attributing a helper's runtime to its
-        // host. Three conditions keep the two apart. Measured over the 146 bundles
-        // `AppScanner.defaultLocations` actually reads — /Applications, its
-        // Utilities, ~/Applications and the two Input Methods folders, minus
-        // anything resolving under /System — seven nest an `.app` and only Docker
-        // passes:
-        //
-        // 1. **The outer bundle ships no framework of its own.** The weakest of the
-        //    three and worth saying so: 35 of those 146 ship none, and they are
-        //    ordinary apps drawing their own windows — MarkEdit, Keka, Figma,
-        //    IntelliJ. This condition does not identify a wrapper. What it does is
-        //    hold the one near-miss on this machine: `/Applications/WeChat.app`
-        //    nests exactly one `.app`, and that one ships
-        //    `WeChatAppEx Framework.framework`, which satisfies the Chromium rule
-        //    above — so WeChat passes conditions 2 and 3, and its own 28 frameworks
-        //    are the only thing between it and a label read off its web-view
-        //    subprocess. Do not weaken this one.
-        // 2. **Exactly one nested `.app`.** Helpers come in sets — Parallels ships
-        //    three, QQ four, WeType two. A lone nested bundle is not proof, but a
-        //    crowd of them is proof of the opposite.
-        // 3. **The nested bundle names a runtime it *bundled*.** OrbStack's sole
-        //    nested `scli.app` is a CLI helper and would pass 1 and 2 if OrbStack
-        //    shipped no frameworks; it reads as nothing, so nothing is claimed.
-        //    Only the cases decided by positive, bundled evidence are adopted —
-        //    `.native` and `.catalyst` are read off a binary's load commands, which
-        //    a helper links exactly like an interface, and adopting those would be
-        //    guessing. See `AppRuntime.isBundled` for why `.tauri` is excluded too.
-        //    The outer bundle's own answer stands in all of those cases.
-        //
-        // Placed after the layout rules and before the ones that read a binary, so
-        // a nested runtime never overrides a runtime the outer bundle proved it
-        // ships — but it does take precedence over the outer's Tauri/Catalyst/native
-        // verdicts, which are read from a launcher's load commands. That is the
-        // intent: when the wrapper brings nothing and the bundle inside it brings a
-        // whole runtime, the load commands describe the launcher, not the app.
-        if followingNestedBundle,
-           let nested = nestedInterface(
-            in: contents, linkedLibraries: linkedLibraries,
-            carriesTauriCrate: carriesTauriCrate, goBuildInfo: goBuildInfo,
-            markers: markers, constants: constants, fm: fm) {
-            return nested.reading
-        }
+        if engine == .chromium { return reading(.chromium) }
 
         // Everything left is decided by what the binary links, so an unreadable one
         // ends the enquiry — including for the launcher-stub retry below, which is
@@ -632,8 +516,7 @@ public enum AppRuntimeDetector {
         // evidence rather than a search: `Contents/MacOS` is otherwise full of
         // helpers and command-line tools — LibreOffice keeps ten beside `soffice`
         // — and adopting any of their load commands would attribute a subprocess's
-        // runtime to its host. That is the same trap `nestedInterface` documents
-        // one level up.
+        // runtime to its host. Nested apps have the same ownership boundary.
         //
         // Which also fixes the shape and not the class, so: LibreOffice itself is
         // still unlabelled after this. Its launcher is the same 53 KB shape as
@@ -763,79 +646,54 @@ public enum AppRuntimeDetector {
         return leftID.isEqual(rightID)
     }
 
-    /// The bundle whose contents describe the app's interface: the bundle itself
-    /// for everything ordinary, and the single nested `.app` for a wrapper that
-    /// ships no runtime of its own — see the rule in `read`.
-    ///
-    /// Exists so that the runtime's *version* is read from the same place as the
-    /// runtime's *name*. `RuntimeVersion` looks for an Electron framework under
-    /// `Contents/Frameworks`, which for Docker is a directory that does not exist;
-    /// without this the row would say Electron and the popover would have no
-    /// version to show, from a bundle that plainly carries one.
+    /// Only a proven delegate owns the interface version. The enclosing
+    /// bundle retains all update metadata.
     public static func interfaceBundle(at bundleURL: URL) -> URL {
-        guard let nested = nestedInterface(
-            in: bundleURL.appendingPathComponent("Contents"),
-            linkedLibraries: { MachOImports.linkedLibraries(at: $0) },
-            carriesTauriCrate: RuntimeVersion.carriesTauriCrate(bundleAt:),
-            goBuildInfo: { GoBuildInfo.read(at: $0) },
-            markers: { cstrings(at: $0)?.withUnsafeBytes(BinaryMarker.found) },
-            constants: { AppRuntimeDetector.constants(at: $0) },
-            fm: FileManager.default)
+        let contents = bundleURL.appendingPathComponent("Contents")
+        guard let info = NSDictionary(contentsOf: contents.appendingPathComponent("Info.plist")) as? [String: Any],
+              let delegate = DesktopBundle.delegatedInterface(
+                in: contents, info: info, linkedLibraries: { MachOImports.linkedLibraries(at: $0) })
         else { return bundleURL }
-        return nested.bundle
+        return delegate.contents.deletingLastPathComponent()
     }
 
-    /// The sole nested `.app` under `Contents/MacOS`, read one level deep, when it
-    /// names a runtime it had to bundle. Nil for every other shape — no nested
-    /// bundle, more than one, or one that proves nothing about itself.
-    ///
-    /// All three conditions live here, in one copy, because `read` and
-    /// `interfaceBundle` have to reach the same verdict for the runtime's name and
-    /// its version to describe the same bundle.
-    private static func nestedInterface(
-        in contents: URL,
-        linkedLibraries: LibraryReader,
-        carriesTauriCrate: TauriProof,
-        goBuildInfo: GoBuildInfoReader,
-        markers: (URL) -> Set<BinaryMarker>?,
-        constants: ConstantReader,
-        fm: FileManager
-    ) -> (bundle: URL, reading: Reading)? {
-        // Condition 1, and the one place in this file where "no frameworks" has to
-        // mean more than an empty list. Every rule above reads `Contents/Frameworks`
-        // as `(try? …) ?? []`, where a directory that cannot be *listed* is
-        // indistinguishable from one that is not there — harmless for those, since
-        // an unreadable directory simply fails to match a framework name. Here it
-        // would flip the answer the other way and hand the label to a subprocess, so
-        // the absence has to be established rather than assumed: an empty listing
-        // counts, a failed listing counts only if the directory really is gone.
-        let frameworks = contents.appendingPathComponent("Frameworks")
-        let listing = try? fm.contentsOfDirectory(atPath: frameworks.path)
-        guard listing?.isEmpty ?? !fm.fileExists(atPath: frameworks.path) else { return nil }
-
-        // A bundle is a directory, and the tally has to say so: `Contents/MacOS` is
-        // mostly executables, and a plain file named `uninstall.app` counting as a
-        // second bundle would take the count to two and turn the rule off with
-        // nothing anywhere saying why. `isDirectory` follows symlinks, so a nested
-        // bundle reached through one still counts and a broken link does not.
-        let macOS = contents.appendingPathComponent("MacOS")
-        let nested = ((try? fm.contentsOfDirectory(atPath: macOS.path)) ?? [])
-            .filter { name in
-                guard name.hasSuffix(".app") else { return false }
-                var isDirectory: ObjCBool = false
-                return fm.fileExists(atPath: macOS.appendingPathComponent(name).path,
-                                     isDirectory: &isDirectory) && isDirectory.boolValue
+    /// These layouts previously excluded the built-in MyGo and NSH feeds.
+    /// Tightening the display rules must never turn a badge correction into
+    /// permission to contact a new feed. Keep the exclusions at the protocol
+    /// boundary, separate from the evidence needed to display a badge.
+    static func permitsBundledFeed(at bundle: URL) -> Bool {
+        let fm = FileManager.default
+        let contents = bundle.appendingPathComponent("Contents")
+        func competingPackage(_ root: URL, _ names: [String]) -> Bool {
+            if names.contains(where: { $0.hasSuffix(" Framework.framework") ||
+                $0 == "FlutterMacOS.framework" || isQtComponent($0) }) { return true }
+            if ["Resources/app.asar", "Resources/app-update.yml", "Resources/app/package.json"]
+                .contains(where: { fm.fileExists(atPath: root.appendingPathComponent($0).path) }) { return true }
+            if names.contains("Python.framework"), shipsPyQt(contents: root, frameworkNames: names, fm: fm) {
+                return true
             }
-            .map(macOS.appendingPathComponent)
-        guard nested.count == 1, let nested = nested.first else { return nil }
-        let plist = NSDictionary(
-            contentsOf: nested.appendingPathComponent("Contents/Info.plist")) as? [String: Any]
-        let reading = read(
-            bundleAt: nested, isiOSAppOnMac: false, infoPlist: plist ?? [:],
-            linkedLibraries: linkedLibraries, carriesTauriCrate: carriesTauriCrate,
-            goBuildInfo: goBuildInfo, markers: markers, constants: constants, followingNestedBundle: false)
-        guard let runtime = reading.runtime, runtime.isBundled else { return nil }
-        return (nested, reading)
+            let info = NSDictionary(contentsOf: root.appendingPathComponent("Info.plist")) as? [String: Any]
+            return isJavaBundle(contents: root, infoPlist: info ?? [:], fm: fm)
+        }
+        let frameworks = contents.appendingPathComponent("Frameworks")
+        let names = try? fm.contentsOfDirectory(atPath: frameworks.path)
+        guard !competingPackage(contents, names ?? []) else { return false }
+        // The previous wrapper rule only applied with no outer frameworks
+        // and one app directory in MacOS. Do not expand this exclusion.
+        guard names?.isEmpty ?? !fm.fileExists(atPath: frameworks.path) else { return true }
+        let macOS = contents.appendingPathComponent("MacOS")
+        let children = ((try? fm.contentsOfDirectory(atPath: macOS.path)) ?? []).filter { name in
+            var directory: ObjCBool = false
+            return name.hasSuffix(".app")
+                && fm.fileExists(atPath: macOS.appendingPathComponent(name).path, isDirectory: &directory)
+                && directory.boolValue
+        }
+        guard children.count == 1, let name = children.first else { return true }
+        let child = macOS.appendingPathComponent(name).appendingPathComponent("Contents")
+        guard DesktopBundle.contains(child.deletingLastPathComponent(), in: contents),
+              DesktopBundle.contains(child, in: child.deletingLastPathComponent()) else { return false }
+        let inner = try? fm.contentsOfDirectory(atPath: child.appendingPathComponent("Frameworks").path)
+        return !competingPackage(child, inner ?? [])
     }
 
     /// The engine frameworks a React Native iOS app can ship: React itself, as

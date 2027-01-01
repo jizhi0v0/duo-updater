@@ -5,7 +5,7 @@ import Foundation
 /// Builds a thin 64-bit arm64 Mach-O header with exactly the load commands a test
 /// names, so every SDK case here is a fact about bytes the test wrote — not about
 /// whichever SDK the binaries on the machine running it happen to carry.
-private struct MachO {
+struct MachO {
     enum Command {
         /// `LC_BUILD_VERSION` with a `PLATFORM_*` code and a packed SDK.
         case buildVersion(platform: UInt32, sdk: UInt32)
@@ -22,7 +22,8 @@ private struct MachO {
         major << 16 | minor << 8 | patch
     }
 
-    static func image(_ commands: [Command], cpuType: UInt32 = 0x0100_000c) -> Data {
+    static func image(_ commands: [Command], cpuType: UInt32 = 0x0100_000c,
+                      importing symbol: String? = nil, ordinal: Int? = nil) -> Data {
         var body = Data()
         for command in commands {
             switch command {
@@ -43,9 +44,18 @@ private struct MachO {
                 body.append(contentsOf: bytes)
             }
         }
+        var payload = Data()
+        if let symbol {
+            let index = ordinal ?? commands.filter { if case .loadDylib = $0 { true } else { false } }.count
+            let offset = UInt32(32 + body.count + 24)
+            let strings = Data(("\0" + symbol + "\0").utf8)
+            body.le(2, 24, offset, 1, offset + 16, UInt32(strings.count))
+            payload.le(1, UInt32(index) << 24 | 1, 0, 0)
+            payload.append(strings)
+        }
         var header = Data()
-        header.le(0xfeed_facf, cpuType, 0, 2, UInt32(commands.count), UInt32(body.count), 0, 0)
-        return header + body
+        header.le(0xfeed_facf, cpuType, 0, 2, UInt32(commands.count + (symbol == nil ? 0 : 1)), UInt32(body.count), 0, 0)
+        return header + body + payload
     }
 
     /// A universal file of the given thin images, each paired with its CPU type.
@@ -287,16 +297,13 @@ private func nativeBundle(
     // SDK has to as well.
     let scratch = try Scratch(); defer { scratch.cleanUp() }
     let wrapper = try nativeBundle(
-        scratch, name: "ZZFixtureDock", executable: "backend",
+        scratch, name: "ZZFixtureDock", executable: "com.docker.backend",
         image: MachO.image([.loadDylib(appKit),
-                            .buildVersion(platform: MachO.macOS, sdk: MachO.packed(14, 0))]))
-    let nested = "ZZFixtureDock.app/Contents/MacOS/ZZFixture Desktop.app/Contents"
-    try FileManager.default.createDirectory(
-        at: scratch.root.appendingPathComponent("\(nested)/Frameworks/Electron Framework.framework"),
-        withIntermediateDirectories: true)
-    try scratch.plist(["CFBundleExecutable": "ZZFixture Desktop"], at: "\(nested)/Info.plist")
-    try scratch.write(MachO.image([.buildVersion(platform: MachO.macOS, sdk: MachO.packed(26, 2))]),
-                      to: "\(nested)/MacOS/ZZFixture Desktop")
+                            .buildVersion(platform: MachO.macOS, sdk: MachO.packed(14, 0))]),
+        extraPlist: DesktopFixture.dockerInfo)
+    try DesktopFixture.desktop(in: wrapper, commands: [
+        .buildVersion(platform: MachO.macOS, sdk: MachO.packed(26, 2)),
+    ])
     let app = try #require(AppScanner(testflight: TestFlightInventory(macRows: [])).scan(bundlesAt: [wrapper]).first)
     #expect(app.runtime == .electron)
     #expect(app.buildSDK == BuildSDK(platform: .macOS, version: "26.2"))

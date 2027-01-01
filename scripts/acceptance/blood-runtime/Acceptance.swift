@@ -4,8 +4,22 @@ import DuoUpdaterCore
 
 @main @MainActor
 enum BloodRuntimeProbe {
-    static func main() async throws {
-        _ = NSApplication.shared
+    static func main() {
+        let application = NSApplication.shared
+        application.setActivationPolicy(.accessory)
+        Task { @MainActor in
+            do {
+                try await run()
+                exit(0)
+            } catch {
+                FileHandle.standardError.write(Data("Runtime probe failed during fixture I/O.\n".utf8))
+                exit(1)
+            }
+        }
+        application.run()
+    }
+
+    private static func run() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: root, withIntermediateDirectories: false)
@@ -84,7 +98,7 @@ enum BloodRuntimeProbe {
             try fm.createDirectory(at: bin, withIntermediateDirectories: true)
             let info = ["CFBundleIdentifier": "local.sample." + kind,
                         "CFBundleName": kind, "CFBundleExecutable": "blood",
-                        "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "1.0"]
+                        "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "1.0.0"]
             try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
                 .write(to: contents.appendingPathComponent("Info.plist"))
             let tar = Process()
@@ -130,6 +144,7 @@ enum BloodRuntimeProbe {
             precondition(mark.colorAt(x: x, y: y)!.alphaComponent < 0.1)
         }
         print("CASE nsh-mark")
+        try await DesktopProbe.run(home: home.resolvingSymlinksInPath(), fixtures: fixtures, native: native, nsh: nsh)
 
         let row = try await BloodAcceptance.run(home: home, fixtures: fixtures)
         precondition(CLIToolPresentation.title(of: row, home: home.path) == "~/.blood/bin/blood")

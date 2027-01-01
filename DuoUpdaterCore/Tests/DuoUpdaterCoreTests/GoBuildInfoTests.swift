@@ -491,8 +491,10 @@ private let otherGoApp = GoBuildInfo.parse(goVersion: "go1.26.0", modinfo: """
 @Test func aBundledRuntimeOutranksTheModuleList() throws {
     let scratch = try Scratch(); defer { scratch.cleanUp() }
     let bundle = try scratch.app(Data())
-    _ = try scratch.write(Data(), to: "\(bundle.lastPathComponent)/Contents/Resources/app.asar")
-    #expect(detect(bundle, libraries: [coreFoundation], goBuildInfo: myGoApp) == .electron)
+    try DesktopFixture.electron(in: bundle, executable: "demo", commands: [.loadDylib(coreFoundation)])
+    #expect(AppRuntimeDetector.detect(
+        bundleAt: bundle, isiOSAppOnMac: false, infoPlist: ["CFBundleExecutable": "demo"],
+        goBuildInfo: { _ in myGoApp }) == .electron)
 }
 
 /// An unreadable executable ends the enquiry before any binary-read rule, this

@@ -150,11 +150,10 @@ import Foundation
     defer { try? fm.removeItem(at: root) }
 
     let wrapper = root.appendingPathComponent("Docker.app")
-    let nested = wrapper.appendingPathComponent("Contents/MacOS/Docker Desktop.app")
+    try DesktopFixture.write(MachO.image([.loadDylib(DesktopFixture.appKit)]),
+                             in: wrapper, at: "MacOS/com.docker.backend")
+    let nested = try DesktopFixture.desktop(in: wrapper)
     let nestedFrameworks = nested.appendingPathComponent("Contents/Frameworks")
-    try fm.createDirectory(
-        at: nestedFrameworks.appendingPathComponent("Electron Framework.framework"),
-        withIntermediateDirectories: true)
     try fm.createDirectory(
         at: nestedFrameworks.appendingPathComponent("Squirrel.framework"),
         withIntermediateDirectories: true)
@@ -167,47 +166,40 @@ import Foundation
         to: nestedResources.appendingPathComponent("app-update.yml"),
         atomically: true, encoding: .utf8)
 
-    let outerPlist: [String: Any] = [
+    let outerPlist: [String: String] = [
         "CFBundleDisplayName": "Docker",
-        "CFBundleIdentifier": "com.docker.docker",
         "CFBundleShortVersionString": "4.89.0",
         "CFBundleVersion": "238018",
         "CFBundleExecutable": "com.docker.backend",
     ]
-    // `SUFeedURL` on the nested plist is a belt-and-suspenders addition, not a
-    // mutation witness: `sparkleFeedURL` reads the SHARED `plist` this test
-    // parses once from `wrapper`'s own Info.plist (see `AppScanner.readApp`,
-    // which loads `infoURL` from `bundleURL` before either bundle's identity
-    // is known), never a plist re-read from `interfaceBundle`. A path-swap
-    // mutation analogous to the other three probes' therefore has nothing to
-    // move — the address would have to come from swapping `bundleID` itself
-    // (SparkleFeedCatalog looks up by bundle id, not by path), which is a
-    // change to a different, shared fact and not a faithful analog of "this
-    // one probe descended a level". Confirmed by hand (#290): rerouting the
-    // `SUFeedURL` read through a plist loaded from `interfaceBundle(at:)`
-    // left this test green, because neither plist here sets `SUFeedURL` and
-    // the `SparkleFeedCatalog` fallback still keys off the outer bundle id.
-    let nestedPlist: [String: Any] = [
+    let nestedPlist: [String: String] = [
         "CFBundleDisplayName": "Docker Desktop",
+        "CFBundleExecutable": "Docker Desktop",
         "CFBundleIdentifier": "com.electron.dockerdesktop",
         "CFBundleShortVersionString": "4.89.0",
         "CFBundleVersion": "4.89.0.9",
         "SUFeedURL": "https://example.com/nested-appcast.xml",
     ]
-    for (bundle, plist) in [(wrapper, outerPlist), (nested, nestedPlist)] {
-        let info = bundle.appendingPathComponent("Contents/Info.plist")
-        try fm.createDirectory(at: info.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try PropertyListSerialization
-            .data(fromPropertyList: plist, format: .xml, options: 0)
-            .write(to: info)
-    }
+    try DesktopFixture.plist(nestedPlist, in: nested)
 
-    let app = try #require(AppScanner(testflight: TestFlightInventory(macRows: [])).scan(bundlesAt: [wrapper]).first)
-    #expect(app.runtime == .electron)
-    #expect(!app.hasSelfUpdater)
-    #expect(!app.hasSparkleUpdater)
-    #expect(app.electronUpdate == nil)
-    #expect(app.sparkleFeedURL == nil)
+    let scanner = AppScanner(testflight: TestFlightInventory(macRows: []))
+    let child = try #require(scanner.scan(bundlesAt: [nested]).first)
+    #expect(child.runtime == .electron)
+    #expect(child.hasSelfUpdater)
+    #expect(child.hasSparkleUpdater)
+    #expect(child.electronUpdate != nil)
+
+    for (id, runtime) in [("com.docker.docker", AppRuntime.electron), ("org.example.host", .native)] {
+        var info = outerPlist
+        info["CFBundleIdentifier"] = id
+        try DesktopFixture.plist(info, in: wrapper)
+        let app = try #require(scanner.scan(bundlesAt: [wrapper]).first)
+        #expect(app.runtime == runtime)
+        #expect(!app.hasSelfUpdater)
+        #expect(!app.hasSparkleUpdater)
+        #expect(app.electronUpdate == nil)
+        #expect(app.sparkleFeedURL == nil)
+    }
 }
 
 /// Helium ships Sparkle inside its Chromium framework, reached the way a real

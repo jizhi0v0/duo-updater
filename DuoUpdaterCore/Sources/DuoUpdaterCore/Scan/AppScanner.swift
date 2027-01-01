@@ -999,13 +999,14 @@ public struct AppScanner: Sendable {
             bundleAt: bundleURL, isiOSAppOnMac: isiOSAppOnMac, infoPlist: plist,
             linkedLibraries: loadCommands.linkedLibraries,
             goBuildInfo: loadCommands.goBuildInfo,
-            markers: loadCommands.markers)
+            markers: loadCommands.markers,
+            commands: loadCommands.commands)
         let buildSDK = runtimeReading.binary.flatMap(loadCommands.buildSDK)
         // A MyGo app's update feed and key live in its binary, not in a file
         // (`MyGoUpdateConfig`), so they are read from the binary the detector
         // just proved to be MyGo, and only from that one: one section, located by
         // the load commands already parsed.
-        let myGoUpdate = runtimeReading.runtime == .mygo
+        let myGoUpdate = runtimeReading.runtime == .mygo && AppRuntimeDetector.permitsBundledFeed(at: bundleURL)
             ? runtimeReading.binary.flatMap(loadCommands.myGoUpdate) : nil
 
         return InstalledApp(
@@ -1056,7 +1057,7 @@ public struct AppScanner: Sendable {
     private final class LoadCommandMemo {
         private var parsed: [String: MachOImports.LoadCommands?] = [:]
 
-        private func commands(at url: URL) -> MachOImports.LoadCommands? {
+        func commands(at url: URL) -> MachOImports.LoadCommands? {
             if let hit = parsed[url.path] { return hit }
             let read = MachOImports.loadCommands(at: url)
             parsed[url.path] = .some(read)

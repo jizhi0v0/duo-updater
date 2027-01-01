@@ -3,9 +3,8 @@ import Foundation
 @testable import DuoUpdaterCore
 
 /// Assemble a throwaway `.app` whose *layout* carries the markers under test.
-/// The executable is a stub file — every rule that needs a real Mach-O goes
-/// through the injected library reader instead, so these tests never depend on
-/// what happens to be installed on the machine running them.
+/// Most tests inject a library reader. Desktop fixtures install synthetic
+/// Mach-O headers so detection and version lookup see the same evidence.
 private struct BundleBuilder {
     let root: URL
 
@@ -63,8 +62,21 @@ private struct BundleBuilder {
         return bundle
     }
 
-    /// Move a built bundle into another's `Contents/MacOS`, where a wrapper keeps
-    /// its interface and where helper processes live too.
+    func electron(_ name: String, stem: String = "Electron Framework") throws -> URL {
+        let bundle = try app(name)
+        try DesktopFixture.electron(in: bundle, stem: stem)
+        return bundle
+    }
+
+    func docker() throws -> URL {
+        let wrapper = try app("Docker", executable: "com.docker.backend")
+        try DesktopFixture.plist(DesktopFixture.dockerInfo, in: wrapper)
+        try DesktopFixture.write(MachO.image([.loadDylib(appKit), .loadDylib(swiftUI)]),
+                                 in: wrapper, at: "MacOS/com.docker.backend")
+        try DesktopFixture.desktop(in: wrapper)
+        return wrapper
+    }
+
     @discardableResult
     func nest(_ inner: URL, in outer: URL) throws -> URL {
         let destination = outer
@@ -115,25 +127,27 @@ private func cargoBundlePlist() -> [String: Any] {
 
 // MARK: - Layout rules
 
-@Test func detectsElectronFromItsFramework() throws {
-    let builder = try BundleBuilder(); defer { builder.cleanUp() }
-    let bundle = try builder.app("Editor", frameworks: ["Electron Framework.framework"])
-    #expect(detect(bundle) == .electron)
+private func imports(_ executable: URL) -> Set<String>? {
+    MachOImports.linkedLibraries(at: executable)
 }
 
-@Test func detectsElectronFromItsPayloadWhenTheFrameworkIsRenamed() throws {
-    // QQ ships Electron as `QQNT.framework`, so the framework-name rule alone reads
-    // it as a native app — which is what it did until this case was found. Each of
-    // these three is on its own enough: the packed archive, electron-builder's
-    // update descriptor, and the unpacked payload VS Code and QQ both ship.
+@Test func detectsElectronFromItsLinkedFrameworkAndPayload() throws {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
-    for (name, marker) in [
-        ("Packed", "Resources/app.asar"),
-        ("Builder", "Resources/app-update.yml"),
-        ("Unpacked", "Resources/app/package.json"),
-    ] {
-        let bundle = try builder.app(name, frameworks: ["QQNT.framework"], files: [marker])
-        #expect(detect(bundle) == .electron, "\(marker) should be enough on its own")
+    for stem in ["Electron Framework", "QQNT"] {
+        let bundle = try builder.electron(stem, stem: stem)
+        #expect(detect(bundle, libraries: imports) == .electron)
+    }
+}
+
+@Test func isolatedDesktopMarkersLeaveAnAppKitHostNative() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    for marker in ["Resources/app.asar", "Resources/app-update.yml", "Resources/app/package.json"] {
+        let bundle = try builder.app(URL(fileURLWithPath: marker).lastPathComponent, files: [marker])
+        #expect(detect(bundle, libraries: reader(appKit)) == .native)
+    }
+    for framework in ["Electron Framework.framework", "Chromium Embedded Framework.framework"] {
+        let bundle = try builder.app(framework, frameworks: [framework])
+        #expect(detect(bundle, libraries: reader(appKit)) == .native)
     }
 }
 
@@ -145,7 +159,8 @@ private func cargoBundlePlist() -> [String: Any] {
     let bundle = try builder.app("Player", frameworks: [
         "Chromium Embedded Framework.framework", "Player Helper (Renderer).app",
     ])
-    #expect(detect(bundle) == .chromium)
+    try DesktopFixture.chromium(in: bundle)
+    #expect(detect(bundle, libraries: imports) == .chromium)
 }
 
 @Test func detectsFlutter() throws {
@@ -169,7 +184,8 @@ private func cargoBundlePlist() -> [String: Any] {
     let bundle = try builder.app("CapCutish", frameworks: [
         "QtCore.framework", "Chromium Embedded Framework.framework",
     ])
-    #expect(detect(bundle) == .qt)
+    try DesktopFixture.chromium(in: bundle)
+    #expect(detect(bundle, libraries: imports) == .qt)
 }
 
 @Test func detectsJavaFromABundledRuntime() throws {
@@ -185,9 +201,11 @@ private func cargoBundlePlist() -> [String: Any] {
 @Test func detectsANonElectronChromiumShell() throws {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let chrome = try builder.app("Browser", frameworks: ["Google Chrome Framework.framework"])
-    #expect(detect(chrome) == .chromium)
+    try DesktopFixture.chromium(in: chrome, stem: "Google Chrome Framework")
+    #expect(detect(chrome, libraries: imports) == .chromium)
     let cef = try builder.app("Embedder", frameworks: ["Chromium Embedded Framework.framework"])
-    #expect(detect(cef) == .chromium)
+    try DesktopFixture.chromium(in: cef)
+    #expect(detect(cef, libraries: imports) == .chromium)
 }
 
 @Test func wrappedIOSAppsAreReadFromTheWrapperNotTheLayout() throws {
@@ -329,8 +347,8 @@ private func cstrings(_ paths: String...) -> AppRuntimeDetector.CStringReader {
 @Test func aRuntimeTheBundleShipsOutranksCratePaths() throws {
     // An Electron app whose helper binary happened to carry egui is still Electron.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
-    let bundle = try builder.app("Shell", frameworks: ["Electron Framework.framework"])
-    #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings("/egui-0.36.2/src/lib.rs")) == .electron)
+    let bundle = try builder.electron("Shell")
+    #expect(detect(bundle, libraries: imports, cstrings: cstrings("/egui-0.36.2/src/lib.rs")) == .electron)
 }
 
 // MARK: - NSH, from its payload directory and the runner's crate paths
@@ -483,8 +501,8 @@ private func nshSourceRunner() -> AppRuntimeDetector.CStringReader {
 
     // An Electron app, a Qt app, a plain native one, and a cargo-bundled app that
     // links no WebView: four shapes, none of them a candidate.
-    _ = detect(try builder.app("Editor", frameworks: ["Electron Framework.framework"]),
-               libraries: reader(appKit), tauriProof: proof)
+    _ = detect(try builder.electron("Editor"), plist: cargoBundlePlist(),
+               libraries: imports, tauriProof: proof)
     _ = detect(try builder.app("Viewer", frameworks: ["QtCore.framework"]),
                libraries: reader(appKit), tauriProof: proof)
     _ = detect(try builder.app("Plain"), libraries: reader(appKit, swiftUI), tauriProof: proof)
@@ -607,14 +625,11 @@ func theProofIsPaidForOncePerBinaryNotOncePerScan() throws {
     #expect(reading.frameworks.contains(.uiKit))
 }
 
-@Test func aBundleSettledByItsLayoutStillReportsWhatItLinks() throws {
-    // Electron is decided without looking at the binary, but its shell links AppKit
-    // like anything else — and the read happens once, so the answer is there.
+@Test func anElectronBundleStillReportsWhatItLinks() throws {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
-    let bundle = try builder.app("Editor", frameworks: ["Electron Framework.framework"])
+    let bundle = try builder.electron("Editor")
     let reading = AppRuntimeDetector.read(
-        bundleAt: bundle, isiOSAppOnMac: false,
-        infoPlist: ["CFBundleExecutable": "Stub"], linkedLibraries: reader(appKit))
+        bundleAt: bundle, isiOSAppOnMac: false, infoPlist: ["CFBundleExecutable": "Stub"])
     #expect(reading.runtime == .electron)
     #expect(reading.frameworks == .appKit)
 }
@@ -633,58 +648,47 @@ func theProofIsPaidForOncePerBinaryNotOncePerScan() throws {
 
 // MARK: - A wrapper whose interface is a nested bundle
 
-@Test func aWrapperThatShipsNothingIsReadFromTheOneBundleNestedInIt() throws {
-    // Docker's shape (#208): the outer bundle declares a daemon that links AppKit,
-    // ships no `Contents/Frameworks` at all, and keeps the GUI one level down. Every
-    // rule is correct about the launcher and none of them is looking at the app.
+@Test func dockerDelegatesToItsDesktopWithNoFrameworksDirectory() throws {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
-    let wrapper = try builder.app("Docker", executable: "com.docker.backend")
-    // Docker's outer bundle has no `Contents/Frameworks` at all, which is not the
-    // same thing as an empty one — the rule has to accept both, and only this test
-    // constructs the shape that actually ships.
+    let wrapper = try builder.docker()
     try FileManager.default.removeItem(at: wrapper.appendingPathComponent("Contents/Frameworks"))
-    let gui = try builder.app("Docker Desktop", frameworks: ["Electron Framework.framework"])
-    try builder.nest(gui, in: wrapper)
-    #expect(detect(wrapper, plist: ["CFBundleExecutable": "com.docker.backend"],
-                   libraries: reader(appKit)) == .electron)
+    #expect(detect(wrapper, plist: DesktopFixture.dockerInfo, libraries: imports) == .electron)
 }
 
 @Test func aWrapperThatShipsFrameworksOfItsOwnIsNotReadFromANestedBundle() throws {
-    // WeChat's shape, and the live near-miss: `/Applications/WeChat.app` nests
-    // exactly one `.app`, and that one ships `WeChatAppEx Framework.framework`,
-    // which satisfies the Chromium rule. Conditions 2 and 3 both pass. Its own 28
-    // frameworks are the only thing keeping the row from being labelled off a
-    // web-view subprocess.
-    //
-    // The host ships `Sparkle.framework` deliberately: it has to fall through every
-    // rule above the nested one, or `read` returns before reaching the condition
-    // under test and the test proves nothing. With `frameworkNames.isEmpty` deleted
-    // from the rule, this is what fails.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
     let host = try builder.app("WeChatish", frameworks: ["Sparkle.framework"])
-    let subprocess = try builder.app("AppEx", frameworks: ["AppEx Framework.framework"])
+    try DesktopFixture.write(MachO.image([.loadDylib(appKit)]), in: host, at: "MacOS/Stub")
+    let subprocess = try builder.app("AppEx")
+    try DesktopFixture.chromium(in: subprocess, stem: "AppEx Framework")
+    #expect(detect(subprocess, libraries: imports) == .chromium)
     try builder.nest(subprocess, in: host)
-    #expect(detect(host, libraries: reader(appKit)) == .native)
+    #expect(detect(host, libraries: imports) == .native)
     #expect(AppRuntimeDetector.interfaceBundle(at: host) == host)
 }
 
-@Test func severalNestedBundlesReadAsHelpersRatherThanAsAnInterface() throws {
-    // Parallels ships three, QQ four, WeChat two. One nested bundle is not proof of
-    // an interface, but a crowd of them is proof of the opposite.
+@Test func optionalElectronChildrenCannotDonateTheirRuntimeOrVersion() throws {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
-    let wrapper = try builder.app("Wrapper")
-    for name in ["Helper One", "Helper Two"] {
-        try builder.nest(try builder.app(name, frameworks: ["Electron Framework.framework"]),
-                         in: wrapper)
+    let host = try builder.app("Host")
+    try DesktopFixture.write(MachO.image([.loadDylib(appKit)]), in: host, at: "MacOS/Stub")
+    let child = try builder.nest(builder.electron("Optional"), in: host)
+    #expect(RuntimeVersion.read(.electron, bundleAt: child, scanningBinaries: true) == "42.5.0")
+    func checkHost() {
+        #expect(detect(host, libraries: imports) == .native)
+        #expect(AppRuntimeDetector.interfaceBundle(at: host) == host)
+        #expect(RuntimeVersion.read(.electron, bundleAt: host, scanningBinaries: true) == nil)
     }
-    #expect(detect(wrapper, libraries: reader(appKit)) == .native)
+    checkHost()
+    try DesktopFixture.write(Data([1]), in: host, at: "Frameworks/README")
+    checkHost()
+    try FileManager.default.removeItem(at: host.appendingPathComponent("Contents/Frameworks"))
+    checkHost()
+    try builder.nest(builder.electron("Another"), in: host)
+    checkHost()
 }
 
 @Test func aNestedBundleThatProvesNothingLeavesTheLabelWhereItWas() throws {
-    // OrbStack's `scli.app` is a command-line helper: it would pass the other two
-    // conditions and has nothing to say about itself. `.native` and `.catalyst` are
-    // read off load commands, which a helper carries exactly like an interface, so
-    // neither is adopted — only a runtime the nested bundle had to *ship*.
+    // A command-line helper may link a different set of UI frameworks.
     //
     // The two bundles have to link *different* things or this cannot fail: with one
     // reader answering the same list for both, adopting the nested reading and
@@ -713,132 +717,90 @@ func theProofIsPaidForOncePerBinaryNotOncePerScan() throws {
 }
 
 @Test func theNestedReadingIsAdoptedWholeIncludingWhatItLinks() throws {
-    // Both halves of the reading have to come from the same bundle, because
-    // `InstalledApp.linkedFrameworks` is documented as the link list of whichever
-    // executable `runtime` describes. Docker's are two different binaries: its
-    // launcher is a Go daemon linking AppKit, its Electron stub links only the
-    // framework. `RuntimeTag.linkedLine` draws this only for `.native` and
-    // `.catalyst`, so nothing renders it for Docker either way — the contract is
-    // what is being kept here, ahead of the first consumer that relies on it.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
-    let wrapper = try builder.app("Docker", executable: "com.docker.backend")
-    try builder.nest(try builder.app("Docker Desktop", frameworks: ["Electron Framework.framework"]),
-                     in: wrapper)
+    let wrapper = try builder.docker()
     let reading = AppRuntimeDetector.read(
-        bundleAt: wrapper, isiOSAppOnMac: false,
-        infoPlist: ["CFBundleExecutable": "com.docker.backend"],
-        linkedLibraries: reader(byPath: [
-            "com.docker.backend": [appKit, swiftUI],
-            "Docker Desktop.app": [],
-        ]))
+        bundleAt: wrapper, isiOSAppOnMac: false, infoPlist: DesktopFixture.dockerInfo)
     #expect(reading.runtime == .electron)
     #expect(reading.frameworks.names == [])
+    #expect(reading.binary?.lastPathComponent == "Docker Desktop")
+    let outer = AppRuntimeDetector.read(
+        bundleAt: wrapper, isiOSAppOnMac: false, infoPlist: DesktopFixture.dockerInfo,
+        followingNestedBundle: false)
+    #expect(outer.runtime == .native)
+    #expect(outer.frameworks == [.appKit, .swiftUI])
 }
 
 @Test func theDescentStopsAfterOneLevel() throws {
-    // A wrapper inside a wrapper is not a shape anything ships, and the guard that
-    // keeps it out is the same one that makes a bundle nesting a link to itself
-    // terminate. Nothing about the verdicts of real apps would change if it were
-    // lost, so only this notices.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
-    let inner = try builder.app("Inner")
-    try builder.nest(try builder.app("Deep", frameworks: ["Electron Framework.framework"]),
-                     in: inner)
-    let outer = try builder.app("Outer")
-    try builder.nest(inner, in: outer)
-    #expect(detect(outer, libraries: reader(appKit)) == .native)
+    let wrapper = try builder.docker()
+    let child = wrapper.appendingPathComponent("Contents/MacOS/Docker Desktop.app")
+    try FileManager.default.removeItem(at: child.appendingPathComponent("Contents/Frameworks"))
+    try builder.nest(builder.electron("Deep"), in: child)
+    #expect(detect(wrapper, plist: DesktopFixture.dockerInfo, libraries: imports) == .native)
+    #expect(AppRuntimeDetector.interfaceBundle(at: wrapper) == wrapper)
+}
+
+@Test func aDesktopLinkBackToTheLauncherCannotDelegate() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let wrapper = try builder.docker()
+    let child = wrapper.appendingPathComponent("Contents/MacOS/Docker Desktop.app")
+    try FileManager.default.removeItem(at: child)
+    try FileManager.default.createSymbolicLink(at: child, withDestinationURL: wrapper)
+    #expect(detect(wrapper, plist: DesktopFixture.dockerInfo, libraries: imports) == .native)
+    #expect(AppRuntimeDetector.interfaceBundle(at: wrapper) == wrapper)
 }
 
 @Test func theRuntimeVersionIsReadFromTheSameBundleAsTheRuntimeName() throws {
-    // Otherwise the row says Electron and the popover has no version to show, out of
-    // a bundle that plainly carries one — `RuntimeVersion` would be reading a
-    // `Contents/Frameworks` that does not exist. Docker's real answer is 42.5.0.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
-    let wrapper = try builder.app("Docker", executable: "com.docker.backend")
-    let gui = try builder.app("Docker Desktop", frameworks: ["Electron Framework.framework"])
-    let framework = gui.appendingPathComponent("Contents/Frameworks/Electron Framework.framework")
-    try FileManager.default.createDirectory(
-        at: framework.appendingPathComponent("Resources"), withIntermediateDirectories: true)
-    try PropertyListSerialization
-        .data(fromPropertyList: ["CFBundleIdentifier": "com.github.Electron.framework",
-                                 "CFBundleVersion": "42.5.0"],
-              format: .xml, options: 0)
-        .write(to: framework.appendingPathComponent("Resources/Info.plist"))
-    try builder.nest(gui, in: wrapper)
-
-    #expect(AppRuntimeDetector.interfaceBundle(at: wrapper).lastPathComponent
-            == "Docker Desktop.app")
+    let wrapper = try builder.docker()
+    #expect(AppRuntimeDetector.interfaceBundle(at: wrapper).lastPathComponent == "Docker Desktop.app")
     #expect(RuntimeVersion.read(.electron, bundleAt: wrapper, scanningBinaries: true) == "42.5.0")
 }
 
 @Test func anOrdinaryBundleIsItsOwnInterface() throws {
-    // The redirection has to be invisible to the 209 bundles in 210 that are not
-    // wrappers — including the ones that do nest a helper.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
-    let plain = try builder.app("Plain", frameworks: ["Electron Framework.framework"])
+    let plain = try builder.electron("Plain")
     #expect(AppRuntimeDetector.interfaceBundle(at: plain) == plain)
     let host = try builder.app("Suite", frameworks: ["QtCore.framework"])
-    try builder.nest(try builder.app("Helper", frameworks: ["Electron Framework.framework"]),
-                     in: host)
+    try builder.nest(builder.electron("Helper"), in: host)
     #expect(AppRuntimeDetector.interfaceBundle(at: host) == host)
 }
 
 @Test func aPlainFileNamedLikeABundleDoesNotCountAsOne() throws {
-    // `Contents/MacOS` is mostly executables. A file called `uninstall.app` beside
-    // the real interface would take the tally to two and turn the rule off, and
-    // nothing anywhere would say why — the app would simply keep the wrong label.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
-    let wrapper = try builder.app("Docker", executable: "com.docker.backend")
-    try builder.nest(try builder.app("Docker Desktop", frameworks: ["Electron Framework.framework"]),
-                     in: wrapper)
+    let wrapper = try builder.docker()
     try Data().write(to: wrapper.appendingPathComponent("Contents/MacOS/uninstall.app"))
-    #expect(detect(wrapper, plist: ["CFBundleExecutable": "com.docker.backend"],
-                   libraries: reader(appKit)) == .electron)
+    #expect(detect(wrapper, plist: DesktopFixture.dockerInfo, libraries: imports) == .electron)
 }
 
 @Test func aTauriVersionIsNeverReadFromANestedBundle() throws {
-    // Tauri is compiled into the executable rather than shipped beside it, so a
-    // crate path found one level down is a fact about that binary and nothing else.
-    // Following the redirect would let a nested bundle lend its identity to its
-    // wrapper — the error the rest of this rule exists to prevent.
-    //
-    // It is also the edge that would close a cycle: `carriesTauriCrate` is
-    // `RuntimeVersion.read`, the detector calls it, and `interfaceBundle` calls the
-    // detector. That consequence is deliberately not tested by timing a bundle
-    // whose `Contents/MacOS` links to itself — the re-entrant call goes through the
-    // production proof, so a counter cannot see it, and the only signal left is a
-    // clock. The exemption below is the thing that has to hold; the loop follows
-    // from it. Measured while it did not hold: 0.38s of CPU against 0.02s, ~26
-    // walks of a 60 MB binary, terminating only when the path outgrew PATH_MAX.
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
-    let wrapper = try builder.app("Wrapper")
-    let inner = try builder.app(
-        "Inner", executableContents: "registry/src/index/tauri-2.11.5/src/lib.rs",
-        frameworks: ["Electron Framework.framework"])
-    try builder.nest(inner, in: wrapper)
-    #expect(AppRuntimeDetector.interfaceBundle(at: wrapper).lastPathComponent == "Inner.app")
+    let wrapper = try builder.docker()
+    let child = wrapper.appendingPathComponent("Contents/MacOS/Docker Desktop.app")
+    let executable = child.appendingPathComponent("Contents/MacOS/Docker Desktop")
+    var image = try Data(contentsOf: executable)
+    image.append(Data("registry/src/index/tauri-2.11.5/src/lib.rs".utf8))
+    try image.write(to: executable)
+    #expect(AppRuntimeDetector.interfaceBundle(at: wrapper).lastPathComponent == "Docker Desktop.app")
+    #expect(RuntimeVersion.read(.tauri, bundleAt: child, scanningBinaries: true) == "2.11.5")
     #expect(RuntimeVersion.read(.tauri, bundleAt: wrapper, scanningBinaries: true) == nil)
 }
 
-@Test(.enabled(if: geteuid() != 0, "chmod 000 does not stop root, and this turns on a read failing"))
-func aFrameworksDirectoryThatCannotBeListedIsNotReadAsAnAbsentOne() throws {
-    // Everywhere else in this file `Contents/Frameworks` is read as
-    // `(try? …) ?? []`, and a directory that cannot be listed simply fails to match
-    // a framework name — harmless. For this rule the same collapse would flip the
-    // answer the other way and hand the label to a subprocess, so the absence has
-    // to be established rather than assumed.
+@Test func competingOrUnlistableOuterFrameworksPreventDelegation() throws {
     let builder = try BundleBuilder(); defer { builder.cleanUp() }
-    let host = try builder.app("Guarded")
-    try builder.nest(try builder.app("Inner", frameworks: ["Electron Framework.framework"]),
-                     in: host)
-    let frameworks = host.appendingPathComponent("Contents/Frameworks")
-    try FileManager.default.setAttributes([.posixPermissions: 0o000],
-                                          ofItemAtPath: frameworks.path)
-    defer {
-        try? FileManager.default.setAttributes([.posixPermissions: 0o755],
-                                               ofItemAtPath: frameworks.path)
+    let wrapper = try builder.docker()
+    let frameworks = wrapper.appendingPathComponent("Contents/Frameworks")
+    try FileManager.default.createDirectory(at: frameworks.appendingPathComponent("Sparkle.framework"),
+                                            withIntermediateDirectories: true)
+    func checkHost() {
+        #expect(detect(wrapper, plist: DesktopFixture.dockerInfo, libraries: imports) == .native)
+        #expect(AppRuntimeDetector.interfaceBundle(at: wrapper) == wrapper)
     }
-    #expect(detect(host, libraries: reader(appKit)) == .native)
+    checkHost()
+    try FileManager.default.removeItem(at: frameworks)
+    try Data([1]).write(to: frameworks)
+    checkHost()
 }
 
 // MARK: - A launcher stub in front of the payload
@@ -1191,4 +1153,78 @@ private func binaryName(
     #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(runtime, "")) == .native)
     #expect(detect(bundle, libraries: reader(appKit), cstrings: cstrings(window, "")) == .native)
     #expect(detect(bundle, cstrings: both) != .blood)
+}
+
+@Test func desktopImportsMustBelongToTheEngineAndHaveAnApplication() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let host = try builder.electron("Mixed")
+    let link = "@rpath/Electron Framework.framework/Electron Framework"
+    let commands: [MachO.Command] = [.loadDylib(appKit), .loadDylib(link)]
+    for bytes in [MachO.image(commands),
+                  MachO.image(commands, importing: "_ElectronMain", ordinal: 1),
+                  MachO.image(commands, importing: "_ElectronMain", ordinal: 3),
+                  MachO.image(commands, importing: "_ElectronMainExtra"),
+                  MachO.image(commands, importing: "_ElectronMain").dropLast()] {
+        try DesktopFixture.write(bytes, in: host, at: "MacOS/Stub")
+        #expect(detect(host, libraries: imports) == .native)
+        #expect(RuntimeVersion.read(.electron, bundleAt: host, scanningBinaries: false) == nil)
+    }
+    let confirmed = MachO.image(commands, importing: "_ElectronMain")
+    let universal = MachO.fat([(0x0100_0007, MachO.image(commands, cpuType: 0x0100_0007)),
+                               (0x0100_000c, confirmed)])
+    try DesktopFixture.write(universal, in: host, at: "MacOS/Stub")
+    #expect(detect(host, libraries: imports) == .electron)
+    try FileManager.default.removeItem(at: host.appendingPathComponent("Contents/Resources/app/index.js"))
+    try DesktopFixture.write(Data("app".utf8), in: host, at: "Resources/app.asar")
+    #expect(detect(host, libraries: imports) == .native)
+}
+
+@Test func embeddedAppsAreDetailsInBothDirectionsAndAreNotFollowedRecursively() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let host = try builder.app("Parent")
+    let desktop = try builder.electron("Desktop")
+    let child = try builder.app("Document")
+    try DesktopFixture.write(MachO.image([.loadDylib(appKit), .loadDylib(swiftUI)]), in: child, at: "MacOS/Stub")
+    try builder.nest(child, in: desktop)
+    #expect(RuntimeComposition.embeddedApps(.electron, bundleAt: desktop) == [.links([.appKit, .swiftUI])])
+    try builder.nest(desktop, in: host)
+    #expect(RuntimeComposition.embeddedApps(.native, bundleAt: host) == [.electron])
+    try builder.nest(builder.electron("Other"), in: host)
+    #expect(RuntimeComposition.embeddedApps(.native, bundleAt: host) == [.electron])
+    let wrapper = try builder.docker()
+    #expect(RuntimeComposition.embeddedApps(.electron, bundleAt: wrapper).isEmpty)
+}
+
+@Test func aChildCannotSupplyMissingResourcesThroughALink() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let host = try builder.electron("Outer")
+    let child = try builder.nest(builder.electron("Inner"), in: host)
+    let fm = FileManager.default
+    let path = "Contents/Resources/app"
+    try fm.removeItem(at: host.appendingPathComponent(path))
+    try fm.createSymbolicLink(at: host.appendingPathComponent(path),
+                              withDestinationURL: child.appendingPathComponent(path))
+    #expect(detect(host, libraries: imports) == .native)
+    #expect(RuntimeComposition.embeddedApps(.native, bundleAt: host) == [.electron])
+    let external = try builder.electron("Separate")
+    try fm.removeItem(at: child)
+    try fm.createSymbolicLink(at: child, withDestinationURL: external)
+    #expect(RuntimeComposition.embeddedApps(.native, bundleAt: host).isEmpty)
+}
+
+@Test func anUnpackedElectronDirectoryNeedsItsOwnIndexScript() throws {
+    let builder = try BundleBuilder(); defer { builder.cleanUp() }
+    let bundle = try builder.electron("Directory")
+    let source = bundle.appendingPathComponent("Contents/Resources/app")
+    try DesktopFixture.write(Data(#"{"main":"dist"}"#.utf8), in: bundle, at: "Resources/app/package.json")
+    #expect(detect(bundle, libraries: imports) == .native)
+    let entry = source.appendingPathComponent("dist/index.js")
+    try FileManager.default.createDirectory(at: entry.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let helper = try builder.electron("Other")
+    try FileManager.default.createSymbolicLink(at: entry, withDestinationURL:
+        helper.appendingPathComponent("Contents/Resources/app/index.js"))
+    #expect(detect(bundle, libraries: imports) == .native)
+    try FileManager.default.removeItem(at: entry)
+    try Data("require('electron')".utf8).write(to: entry)
+    #expect(detect(bundle, libraries: imports) == .electron)
 }

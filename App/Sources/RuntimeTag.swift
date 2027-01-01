@@ -21,6 +21,7 @@ struct RuntimeTag: View {
     /// runtime's own version lives inside it. Nil where there is no real app behind
     /// the mark.
     var bundle: URL?
+    var lastScan: Date?
     /// What the app's binary actually links, shown in the click-through detail for
     /// the cases where the runtime label alone is not the whole answer. Empty is
     /// normal — nothing is claimed when nothing was read.
@@ -41,19 +42,27 @@ struct RuntimeTag: View {
     var interactive: Bool = true
 
     @State private var showingDetail = false
-    @State private var version: String?
-    /// Separate from `version` being nil, which is a real answer: Flutter and the
-    /// Apple-platform runtimes have no version worth printing, and a rebranded
-    /// Electron framework can hide the one it has. A Tauri mark can reach it too,
-    /// though it is now rare rather than ordinary — the binary was unreadable at
-    /// this moment, or it changed between the scan that produced the verdict and
-    /// this read. Without this the nil answer is never remembered and every re-open
-    /// pays for the search again.
-    @State private var versionLoaded = false
-    /// What the bundle ships beside its runtime, read with the version and for the
-    /// same reason: only once someone opens the detail. Empty until then, and
-    /// empty is also the answer for most apps.
-    @State private var components: [RuntimeComponent] = []
+    struct Target: Hashable, Sendable {
+        let bundle: URL
+        let runtime: AppRuntime
+        let lastScan: Date?
+    }
+
+    struct Details: Sendable {
+        let target: Target
+        let version: String?
+        let components: [RuntimeComponent]
+        let embedded: [RuntimeComposition.EmbeddedApp]
+
+        nonisolated static func read(_ target: Target) -> Details {
+            Details(target: target,
+                    version: RuntimeVersion.read(target.runtime, bundleAt: target.bundle, scanningBinaries: true),
+                    components: RuntimeComposition.read(target.runtime, bundleAt: target.bundle),
+                    embedded: RuntimeComposition.embeddedApps(target.runtime, bundleAt: target.bundle))
+        }
+    }
+
+    @State private var loaded: Details?
 
     var body: some View {
         if interactive {
@@ -103,13 +112,17 @@ struct RuntimeTag: View {
     /// appears — long enough that the answer arrives after the question has been
     /// abandoned. The tooltip is still there for anyone who does hover.
     private var detail: some View {
-        HStack(alignment: .top, spacing: 12) {
+        let target = bundle.map { Target(bundle: $0, runtime: runtime, lastScan: lastScan) }
+        let current = loaded?.target == target ? loaded : nil
+        let components = current?.components ?? []
+        let embedded = current?.embedded ?? []
+        return HStack(alignment: .top, spacing: 12) {
             RuntimeMark(runtime: runtime, size: 30)
                 .foregroundStyle(Self.tint(runtime).opacity(Self.intensity))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(Self.displayName(runtime)).font(.headline)
-                    if let version {
+                    if let version = current?.version {
                         Text(version)
                             .font(.subheadline).monospacedDigit()
                             .foregroundStyle(.secondary)
@@ -133,6 +146,12 @@ struct RuntimeTag: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, Self.linkedLine(runtime, frameworks) == nil ? 2 : 0)
                 }
+                ForEach(embedded, id: \.self) { evidence in
+                    Text(Self.embeddedLine(evidence))
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let sdk = Self.sdkLine(buildSDK) {
                     Text(sdk)
                         .font(.caption)
@@ -141,29 +160,19 @@ struct RuntimeTag: View {
                         // The same gap below the description the frameworks line
                         // takes, whichever line comes first.
                         .padding(.top, Self.linkedLine(runtime, frameworks) == nil
-                                 && Self.shipsLine(components) == nil ? 2 : 0)
+                                 && components.isEmpty && embedded.isEmpty ? 2 : 0)
                 }
             }
         }
         .padding(14)
         .frame(width: 300, alignment: .leading)
-        .task {
-            // Off the main thread and only once the detail is actually open: a
-            // rebranded Electron framework is found by walking a binary, which is
-            // fine for a single app someone asked about and would be indefensible
-            // during a scan of the whole library. Tauri's walk is already paid for
-            // — the scan had to do it to reach the verdict at all, and this reads
-            // the same cached entry back out.
-            //
-            // The components are read in the same task: a directory listing or
-            // one section of the executable, never the whole file. Too cheap to
-            // cache — `runtimeCompositionBench` measures it on every installed app.
-            guard !versionLoaded, let bundle else { return }
-            (version, components) = await Task.detached(priority: .utility) {
-                (RuntimeVersion.read(runtime, bundleAt: bundle, scanningBinaries: true),
-                 RuntimeComposition.read(runtime, bundleAt: bundle))
-            }.value
-            versionLoaded = true
+        .task(id: target) {
+            // A refresh can replace the engine at the same URL, or the row can
+            // be reused during a slow read. Never publish the old target's result.
+            guard let target else { return }
+            let details = await Task.detached(priority: .utility) { Details.read(target) }.value
+            guard !Task.isCancelled else { return }
+            loaded = details
         }
     }
 
@@ -297,6 +306,16 @@ struct RuntimeTag: View {
         let list = ListFormatter.localizedString(byJoining: components.map(\.name))
         return String(localized: "Ships \(list).",
                       comment: "Detail line: which UI technologies the app's bundle ships beside its runtime, e.g. “Qt Widgets, Qt Quick and CEF”. The names stay Latin.")
+    }
+
+    static func embeddedLine(_ evidence: RuntimeComposition.EmbeddedApp) -> String {
+        switch evidence {
+        case .electron:
+            return String(localized: "Includes an Electron app.")
+        case .links(let frameworks):
+            let list = ListFormatter.localizedString(byJoining: frameworks.names)
+            return String(localized: "An embedded app links \(list).")
+        }
     }
 
     /// The SDK line under the frameworks line, or nil when the binary recorded

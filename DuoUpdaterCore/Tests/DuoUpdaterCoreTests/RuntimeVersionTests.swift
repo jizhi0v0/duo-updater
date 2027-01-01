@@ -31,6 +31,26 @@ private struct VersionBundle {
         try data.write(to: resources.appendingPathComponent("Info.plist"))
     }
 
+    func engine(_ stem: String, userAgent: String) throws {
+        let image = MachO.image([.loadDylib("/usr/lib/libSystem.B.dylib")])
+        try DesktopFixture.write(image + Data(userAgent.utf8), in: bundle,
+                                at: "Frameworks/\(stem).framework/\(stem)")
+    }
+
+    func resignedElectron() throws {
+        try DesktopFixture.electron(in: bundle, executable: "Kiro")
+        try DesktopFixture.plist(["CFBundleIdentifier": "dev.kiro.desktop.com.github.Electron.framework",
+                                  "CFBundleVersion": "1.0.411"], in: bundle,
+                                 at: "Frameworks/Electron Framework.framework/Resources/Info.plist")
+        try engine("Electron Framework", userAgent: "ua Chrome/136.0.0.0 Electron/39.6.0 Safari/537.36")
+    }
+
+    func chromium() throws {
+        try DesktopFixture.chromium(in: bundle, stem: "Acme Framework")
+        try DesktopFixture.plist(["CFBundleExecutable": "Stub"], in: bundle)
+        try engine("Acme Framework", userAgent: "filler Mozilla/5.0 (Macintosh) Chrome/152.0.7977.65 Safari/537.36")
+    }
+
     func file(_ path: String, _ contents: String) throws {
         let url = bundle.appendingPathComponent("Contents/\(path)")
         try FileManager.default.createDirectory(
@@ -75,11 +95,12 @@ private struct VersionBundle {
 @Test func electronIsFoundByBundleIdEvenWhenTheFrameworkIsRenamed() throws {
     // QQ's shape: the framework is called QQNT and still declares Electron's id.
     let b = try VersionBundle("QQ"); defer { b.cleanUp() }
-    try b.framework("QQNT.framework", plist: [
+    try DesktopFixture.electron(in: b.bundle, executable: "QQ", stem: "QQNT")
+    try DesktopFixture.plist([
         "CFBundleIdentifier": "com.github.Electron.framework",
         "CFBundleVersion": "40.0.0",
-    ])
-    #expect(b.version(.electron) == "40.0.0")
+    ], in: b.bundle, at: "Frameworks/QQNT.framework/Resources/Info.plist")
+    #expect(b.version(.electron, scanning: false) == "40.0.0")
 }
 
 @Test func aResignedElectronFrameworkIsReadFromItsBinaryNotItsPlist() throws {
@@ -87,13 +108,7 @@ private struct VersionBundle {
     // prefix, and rewrote the version to the app's while it was there. Trusting the
     // plist here reports 1.0.411 — Kiro's version — for an app running Electron 39.
     let b = try VersionBundle("Kiro"); defer { b.cleanUp() }
-    try b.framework("Electron Framework.framework", plist: [
-        "CFBundleIdentifier": "dev.kiro.desktop.com.github.Electron.framework",
-        "CFBundleVersion": "1.0.411",
-    ])
-    let binary = b.bundle.appendingPathComponent(
-        "Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework")
-    try Data("ua Chrome/136.0.0.0 Electron/39.6.0 Safari/537.36".utf8).write(to: binary)
+    try b.resignedElectron()
     #expect(b.version(.electron) == "39.6.0")
 }
 
@@ -102,14 +117,34 @@ private struct VersionBundle {
     // to a caller that forbade scanning — free is free, and that is what would let
     // a later scan pick up a version the detail view already paid for.
     let b = try VersionBundle("Kiro"); defer { b.cleanUp() }
-    try b.framework("Electron Framework.framework", plist: [
-        "CFBundleIdentifier": "dev.kiro.desktop.com.github.Electron.framework",
-        "CFBundleVersion": "1.0.411",
-    ])
-    let binary = b.bundle.appendingPathComponent(
-        "Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework")
-    try Data("ua Electron/39.6.0".utf8).write(to: binary)
+    try b.resignedElectron()
     #expect(b.version(.electron, scanning: false) == nil)
+}
+
+@Test func aSiblingFrameworkCannotDonateItsVersionOrHideAnEngineReplacement() throws {
+    let b = try VersionBundle("Kiro"); defer { b.cleanUp() }
+    try b.resignedElectron()
+    try b.framework("Decoy.framework", plist: [
+        "CFBundleIdentifier": "com.github.Electron.framework", "CFBundleVersion": "55.1.0",
+    ])
+    #expect(b.version(.electron, scanning: false) == nil)
+    #expect(b.version(.electron) == "39.6.0")
+    #expect(b.version(.electron, scanning: false) == "39.6.0")
+    let file = b.bundle.appendingPathComponent("Contents/Frameworks/Electron Framework.framework/Electron Framework")
+    let stamp = Date(timeIntervalSince1970: 1_700_000_000)
+    let manager = FileManager.default
+    let original = try Data(contentsOf: file)
+    try manager.setAttributes([.modificationDate: stamp], ofItemAtPath: file.path)
+    #expect(b.version(.electron) == "39.6.0")
+    var replacement = original
+    let token = try #require(original.range(of: Data("39.6.0".utf8)))
+    replacement.replaceSubrange(token, with: Data("40.5.2".utf8))
+    #expect(original.count == replacement.count)
+    try replacement.write(to: file, options: .atomic)
+    try manager.setAttributes([.modificationDate: stamp], ofItemAtPath: file.path)
+    #expect(b.version(.electron, scanning: false) == nil)
+    #expect(b.version(.electron) == "40.5.2")
+    #expect(b.version(.chromium) == nil)
 }
 
 @Test func aFrameworkThatIsNotElectronIsNotMistakenForIt() throws {
@@ -184,18 +219,13 @@ private struct VersionBundle {
     // and a fork reports its own app version — the user-agent is the one field that
     // means the same thing in all three.
     let b = try VersionBundle("Browser"); defer { b.cleanUp() }
-    let frameworks = b.bundle.appendingPathComponent("Contents/Frameworks/Acme Framework.framework/Versions/A")
-    try FileManager.default.createDirectory(at: frameworks, withIntermediateDirectories: true)
-    try Data("filler Mozilla/5.0 (Macintosh) Chrome/152.0.7977.65 Safari/537.36 filler".utf8)
-        .write(to: frameworks.appendingPathComponent("Acme Framework"))
+    try b.chromium()
     #expect(b.version(.chromium) == "152.0.7977.65")
 }
 
 @Test func theChromiumScanIsSkippedWhenScanningIsNotAllowed() throws {
     let b = try VersionBundle("Browser"); defer { b.cleanUp() }
-    let frameworks = b.bundle.appendingPathComponent("Contents/Frameworks/Acme Framework.framework/Versions/A")
-    try FileManager.default.createDirectory(at: frameworks, withIntermediateDirectories: true)
-    try Data("Chrome/152.0.7977.65".utf8).write(to: frameworks.appendingPathComponent("Acme Framework"))
+    try b.chromium()
     #expect(b.version(.chromium, scanning: false) == nil)
 }
 
@@ -488,13 +518,7 @@ func anUnreadableBinaryLeavesNoDiskRecordBehind() throws {
     // it also walks a whole binary — and the one most likely to end up on
     // disk by mistake if the `runtime == .tauri` guard were ever loosened.
     let b = try VersionBundle("Kiro"); defer { b.cleanUp() }
-    try b.framework("Electron Framework.framework", plist: [
-        "CFBundleIdentifier": "dev.kiro.desktop.com.github.Electron.framework",
-        "CFBundleVersion": "1.0.411",
-    ])
-    let binary = b.bundle.appendingPathComponent(
-        "Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework")
-    try Data("ua Chrome/136.0.0.0 Electron/39.6.0 Safari/537.36".utf8).write(to: binary)
+    try b.resignedElectron()
     #expect(b.version(.electron) == "39.6.0")
 
     let executable = b.bundle.appendingPathComponent("Contents/MacOS/Kiro")

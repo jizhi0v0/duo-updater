@@ -3,6 +3,10 @@ import CryptoKit
 
 // This file is compiled inside the exported Core target to exercise its internal provider.
 public enum BloodAcceptance {
+    public static func hasNSHFeed(_ app: InstalledApp) -> Bool {
+        NSHUpdateSource.Config.read(app)?.feed != nil
+    }
+
     private static func sha(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }

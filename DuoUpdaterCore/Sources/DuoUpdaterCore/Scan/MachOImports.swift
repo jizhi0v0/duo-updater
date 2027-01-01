@@ -9,12 +9,13 @@ import Foundation
 /// so. The load commands do, and they are the linker's own record rather than
 /// anything we infer.
 ///
-/// Only the header region is read: the Mach-O header names how many bytes of load
+/// Reading load commands touches only the header region: the Mach-O header names how many bytes of load
 /// commands follow (`sizeofcmds`), and that is all we fetch. A `FileHandle` is
 /// used rather than `Data(contentsOf:.mappedIfSafe)` on purpose — "ifSafe" is
 /// allowed to fall back to reading the whole file, and app executables here run to
 /// hundreds of megabytes (Warp is 795 MB, Zed 403 MB). Two bounded reads cost the
-/// same for those as for a 200 KB launcher.
+/// same for those as for a 200 KB launcher. Only explicit import queries
+/// read the separate symbol and string tables.
 ///
 /// Anything unexpected — a big-endian image, a truncated header, a load-command
 /// region larger than `maxLoadCommandBytes` — returns nil rather than a partial
@@ -35,6 +36,7 @@ public enum MachOImports {
     /// The four load commands that name a linked dylib. `LC_REQ_DYLD` (0x8000_0000)
     /// is set on the weak/reexport/upward variants.
     private enum LoadCommand {
+        static let symtab: UInt32 = 0x0000_0002
         static let loadDylib: UInt32 = 0x0000_000c
         static let loadWeakDylib: UInt32 = 0x8000_0018
         static let reexportDylib: UInt32 = 0x8000_001f
@@ -115,11 +117,46 @@ public enum MachOImports {
         /// and which reads one bounded section rather than a whole binary. Like
         /// `goBuildInfo`, it costs nothing but the headers already in hand.
         public let sections: [Section]
+        fileprivate let symbols: SymbolTable?
+
+        /// Match only undefined external symbols and keep their library ordinal.
+        /// A matching name in a string, local definition or sibling library is
+        /// not an import from the selected framework.
+        func imports(at url: URL, matching names: Set<String>) -> [String: Set<String>] {
+            guard let symbols, let file = try? FileHandle(forReadingFrom: url) else { return [:] }
+            defer { try? file.close() }
+            let entries = symbols.entries, strings = symbols.strings
+            guard entries.size > 0, entries.size <= 8 << 20, strings.size > 0, strings.size <= 16 << 20,
+                  let table = read(file, at: entries.offset, count: Int(entries.size)),
+                  table.count == entries.size,
+                  let data = read(file, at: strings.offset, count: Int(strings.size)),
+                  data.count == strings.size else { return [:] }
+            var result: [String: Set<String>] = [:]
+            let limit = (names.map { $0.utf8.count }.max() ?? 0) + 1
+            for offset in stride(from: 0, to: table.count, by: 16) {
+                // nlist_64: n_strx, n_type, n_sect, n_desc, n_value.
+                guard table[offset + 4] == 1, table[offset + 5] == 0,
+                      let index = table.u32(at: offset), index > 0, index < data.count else { continue }
+                let ordinal = Int(table[offset + 7])
+                guard ordinal > 0, ordinal <= symbols.libraries.count, ordinal < 0xfe,
+                      let name = data.cString(from: Int(index), upTo: min(data.count, Int(index) + limit)),
+                      names.contains(name), Int(index) + name.utf8.count < data.count,
+                      data[Int(index) + name.utf8.count] == 0 else { continue }
+                result[name, default: []].insert(symbols.libraries[ordinal - 1])
+            }
+            return result
+        }
 
         /// The section named `name` in segment `segment`, if the image has one.
         public func section(_ segment: String, _ name: String) -> Section? {
             sections.first { $0.segment == segment && $0.name == name }
         }
+    }
+
+    fileprivate struct SymbolTable: Sendable, Equatable {
+        let entries: FileRange
+        let strings: FileRange
+        let libraries: [String]
     }
 
     /// One `section_64` header: its segment and section names (each at most 16
@@ -280,6 +317,8 @@ public enum MachOImports {
         else { return nil }
 
         var names: [String: String] = [:]
+        var libraries: [String] = []
+        var symbolRanges: (FileRange, FileRange)?
         var sdks: [BuildSDK] = []
         var goBuildInfo: FileRange?
         var sections: [Section] = []
@@ -296,6 +335,7 @@ public enum MachOImports {
             if LoadCommand.namesADylib(cmd), let nameOffset = region.u32(at: cursor + 8) {
                 // `dylib.name` is a `lc_str` union: an offset from the start of the
                 // command to a NUL-terminated string that runs to the command's end.
+                libraries.append("")
                 let start = cursor + Int(nameOffset)
                 let end = cursor + Int(size)
                 if nameOffset >= 8, start < end, let name = region.cString(from: start, upTo: end) {
@@ -303,8 +343,14 @@ public enum MachOImports {
                     // current_version, compatibility_version — the version is a
                     // packed X.Y.Z, one byte each for Y and Z.
                     let packed = region.u32(at: cursor + 16) ?? 0
+                    libraries[libraries.count - 1] = name
                     names[name] = "\(packed >> 16).\((packed >> 8) & 0xff).\(packed & 0xff)"
                 }
+            } else if cmd == LoadCommand.symtab, is64Bit, size >= 24,
+                      let symoff = region.u32(at: cursor + 8), let nsyms = region.u32(at: cursor + 12),
+                      let stroff = region.u32(at: cursor + 16), let strsize = region.u32(at: cursor + 20) {
+                symbolRanges = (FileRange(offset: sliceOffset + UInt64(symoff), size: 16 * UInt64(nsyms)),
+                                FileRange(offset: sliceOffset + UInt64(stroff), size: UInt64(strsize)))
             } else if cmd == LoadCommand.buildVersion, size >= 24,
                       let platform = region.u32(at: cursor + 8),
                       let sdk = region.u32(at: cursor + 16) {
@@ -335,7 +381,10 @@ public enum MachOImports {
             cursor += Int(size)
         }
         return LoadCommands(dylibs: names, buildSDK: BuildSDK.preferred(among: sdks),
-                            goBuildInfo: goBuildInfo, sections: sections)
+                            goBuildInfo: goBuildInfo, sections: sections,
+                            symbols: symbolRanges.map {
+                                SymbolTable(entries: $0.0, strings: $0.1, libraries: libraries)
+                            })
     }
 
     /// One segment's section headers. Offsets are relative to the slice.

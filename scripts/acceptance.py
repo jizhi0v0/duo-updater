@@ -1024,9 +1024,23 @@ def review_context(records, plan, head):
     return "\n".join(parts) + "\n"
 
 
-def progress_records(records, plan, before=None):
-    return [r for r in records if "round" in r and (before is None or r["round"] < before)
-            and all(r.get(k) == plan[k] for k in ("target", "intent"))]
+def progress_records(records, plan, before=None, *, pr=None):
+    matching = [r for r in records if "round" in r and (before is None or r["round"] < before)
+                and all(r.get(k) == plan[k] for k in ("target", "intent"))]
+    # Older ledger entries have no goal fields. Only their original PR and
+    # exact scope/code history can establish which findings were diagnosed.
+    for event in records:
+        if pr is None or event.get("kind") != "diagnosis" or "diagnosed_round" not in event:
+            continue
+        number = event["diagnosed_round"]
+        prior = [r for r in matching if r["round"] <= number]
+        scope = [r for r in prior if "kind" not in r]
+        code = [r for r in prior if r.get("kind") == "code"]
+        legacy = hashlib.sha256(gate.json_text([str(pr), scope, code]).encode()).hexdigest()
+        if (event.get("history") == legacy and not any(r.get("kind") == "preflight" and r.get("causes")
+                                                        for r in prior)):
+            matching.append(dict(event, round=number, disputes=[], history=diagnosis_history(prior)))
+    return matching
 
 
 def stalled_keys(records):
@@ -1054,9 +1068,10 @@ def stalled_keys(records):
 
 def diagnosis_history(records):
     """Bind the decision to its findings, independent of import order or later approvals."""
+    _, repeated, disputed = stalled_keys(records)
+    keys = set(repeated + disputed)
     evidence = sorted(gate.json_text(r) for r in records
-                      if r.get("kind") == "dispute" or r.get("causes") or r.get("gaps")
-                      or r.get("result") == "blocked")
+                      if r.get("kind") == "dispute" or any(c["key"] in keys for c in r.get("causes", [])))
     return hashlib.sha256(gate.json_text(evidence).encode()).hexdigest()
 
 
@@ -1080,10 +1095,10 @@ def check_progress(records):
 
 def check_review_progress(pr, plan, current, history):
     events = (pilot_entry(pr) or {}).get("events", [])
-    prior = progress_records(history + events, plan, before=current)
+    prior = progress_records(history + events, plan, before=current, pr=pr)
     check_progress(prior)
     # Code or preflight can finish before scope on the same comparison.
-    peers = [e for e in progress_records(events, plan) if e["round"] == current]
+    peers = [e for e in progress_records(history + events, plan, pr=pr) if e["round"] == current and e.get("kind")]
     if peers:
         check_progress(prior + peers)
 
@@ -1113,21 +1128,25 @@ def peer_source(pr, number, plan, *, allow_approval=False):
     row = pilot_entry(pr) or {}
     peers = [e for e in row.get("events", []) if e.get("round") == number
              and e["kind"] in ("code", "preflight")]
-    for rev in row.get("revisions", []):
-        if ((number >= 3 and rev.get("requires_scope") is not False) or not rev.get("head") or not rev.get("base")
+    for rev in reversed(row.get("revisions", [])):
+        if (not rev.get("head") or not rev.get("base")
                 or any(rev.get(k) != plan[k] for k in ("target", "intent"))
                 or any(e.get(k) != rev[k] for e in peers for k in ("head", "base", "target", "intent"))):
             continue
+        if number >= 3 and rev.get("requires_scope") is not False:
+            break
         source = dict(round=number, peer_only=True, **{k: rev[k] for k in ("head", "base", "target", "intent")})
         blockers = blocking_reviews(pr, source)
         if blockers:
             return dict(source, findings=[e["causes"] for e in blockers])
-        if (number < 3 and rev.get("requires_scope") is not False and peers
-                and all(e.get("result") == "approved" and e.get("note", "").strip() for e in peers)):
-            return dict(source, findings=[])
-        if (allow_approval and any(e["kind"] == "code" for e in peers)
-                and all(e.get("result") == "approved" and e.get("note", "").strip() for e in peers)):
-            return dict(source, sync_approval=True)
+        if peers and all(e.get("result") == "approved" and e.get("note", "").strip() for e in peers):
+            if number < 3:
+                # A later full scope decision stands on its own. A peer-only
+                # sync still has to prove an unchanged patch on advanced main.
+                return dict(source, findings=[], sync_approval=rev.get("requires_scope") is not True)
+            if allow_approval and any(e["kind"] == "code" for e in peers):
+                return dict(source, sync_approval=True)
+        break
     raise ValueError(f"Require the preceding completed scope decision for round {number} or a queued code-only blocker")
 
 
@@ -1158,6 +1177,7 @@ def check_owner_round(records, current, plan, pr, owner):
     by_round = {r["round"]: r for r in records}
     # An independently assessed sync starts a new chain for this baseline.
     sync = max((r["round"] for r in records if r.get("owner_sync")
+                and all(r.get(k) == plan[k] for k in ("target", "intent"))
                 and (r["round"] >= 3 or not r["approved"])), default=0)
     carried = (not sync and not any(n in by_round for n in (1, 2))
                and any(e["kind"] == "carry" and e.get("round") == 2
@@ -1274,7 +1294,7 @@ def revalidation(pr, owner, last, plan, base, head, goal, effort):
     if not last or not last["approved"] or last["head"] == plan["head"]:
         raise ValueError("Require a previous independent approval on a different head")
     check_progress(progress_records(read_rounds(REVIEW_STATE / REPO / str(pr))
-                                    + (pilot_entry(pr) or {}).get("events", []), plan))
+                                    + (pilot_entry(pr) or {}).get("events", []), plan, pr=pr))
     if REVIEW_EFFORTS.index(last["effort"]) < REVIEW_EFFORTS.index(review_effort(plan, effort)):
         raise ValueError("Previous review effort is insufficient")
     previous = dict(plan, head=last["head"], base=last["base"])
@@ -1565,7 +1585,7 @@ def main():
             def confirm():
                 if args.revalidate:
                     check_source(args.pr, owner, previous)
-                    check_progress(progress_records(read_rounds(directory) + (pilot_entry(args.pr) or {}).get("events", []), plan))
+                    check_progress(progress_records(read_rounds(directory) + (pilot_entry(args.pr) or {}).get("events", []), plan, pr=args.pr))
                 else:
                     check_review_progress(args.pr, plan, current, read_rounds(directory))
                 for source in sources:

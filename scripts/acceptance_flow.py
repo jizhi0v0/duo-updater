@@ -313,7 +313,7 @@ def record(key, row, args, now):
         elif args.round < info["used"] or args.round > info["used"] + 1:
             raise ValueError("Follow the existing round history")
         if args.round > info["used"]:
-            prior = acceptance.progress_records(info["scope"] + row["events"], rev)
+            prior = acceptance.progress_records(info["scope"] + row["events"], rev, pr=key)
             acceptance.check_progress(prior)
             if args.round >= acceptance.TRACKED_FROM:
                 decisions = [r for r in prior if r.get("kind") not in ("dispute", "diagnosis")]

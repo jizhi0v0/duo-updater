@@ -5,6 +5,7 @@
   ],
   "presubmit": [
     "baidu-publisher",
+    "baidu-official-package",
     "baidu-privileged-exchange"
   ]
 }

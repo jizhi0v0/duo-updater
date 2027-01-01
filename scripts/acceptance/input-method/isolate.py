@@ -87,3 +87,10 @@ replace("InputMethodRestore.swift", "NestedAppGuard.liveProcesses(includeUninspe
         "BaiduLab.snapshot()")
 replace("../Support/ChildProcess.swift", "        let request = Request(\n            executablePath: executablePath, arguments: arguments,",
         "        try BaiduWriter.observe(executablePath, arguments)\n        let request = Request(\n            executablePath: executablePath, arguments: arguments,")
+
+# The probe supplies the same signed local offer at the CLI recheck boundary.
+# Keep classification, reconsideration, backup, settlement and install intact.
+cli = install.parents[3] / "CLI/Sources/DuoKit/Install.swift"
+start = "        let apps = AppScanner(toolbox: toolbox, testflight: testflight)"
+replace(cli, start, """        if BaiduLab.isFixture(result) { return result }
+""" + start)

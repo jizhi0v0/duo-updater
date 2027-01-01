@@ -122,6 +122,42 @@ public enum BaiduRestore {
                   InputMethodDataBackup.pendingRestoreRefusal(.baidu) == nil else { throw Failure.profile }
         }
 
+        // Make the first entry independently restorable. A per-entry refusal
+        // would overwrite it before reaching the protected Baidu profile.
+        let legacy = root.appending(path: "Legacy")
+        try files.copyItem(at: selected.bundlePath.deletingLastPathComponent().appending(path: "UserData"), to: legacy)
+        let manifest = legacy.appending(path: "userdata.json")
+        var object = try JSONSerialization.jsonObject(with: Data(contentsOf: manifest)) as! [String: Any]
+        let entries = object["entries"] as! [[String: String]]
+        let leading = unrelated[1]
+        let name = "Preferences-" + leading.lastPathComponent
+        let first = ["originalPath": leading.path, "storedName": name]
+        try Data("legacy".utf8).write(to: legacy.appending(path: name))
+        guard entries.count == 2 else { throw Failure.profile }
+        for owner in [true, false] {
+            for group in owner ? [[], entries] : entries.map({ [$0] }) {
+                object["entries"] = [first] + group
+                try JSONSerialization.data(withJSONObject: object).write(to: manifest)
+                do {
+                    if owner {
+                        _ = try await InputMethodDataBackup.restore(forKey: key, from: legacy,
+                            bundleName: "BaiduIM", bundleID: BaiduLab.id)
+                    } else {
+                        _ = try await InputMethodDataBackup.restore(forKey: key, from: legacy)
+                    }
+                    throw Failure.profile
+                } catch is InputMethodDataBackup.UnavailableSnapshot {}
+                try verify(applied: false)
+            }
+        }
+        object["entries"] = [first]
+        try JSONSerialization.data(withJSONObject: object).write(to: manifest)
+        let restored = try await InputMethodDataBackup.restore(forKey: key, from: legacy)
+        guard restored.count == 1, try Data(contentsOf: leading) == Data("legacy".utf8) else { throw Failure.profile }
+        try Data(("BaiduNew" + leading.lastPathComponent).utf8).write(to: leading)
+        try verify(applied: false)
+        print("CASE baidu-legacy-refusal")
+
         let archived = selected.bundlePath.deletingLastPathComponent()
             .appending(path: "UserData/Preferences-" + preferences.lastPathComponent)
         let parked = root.appending(path: "parked-preference")
@@ -177,6 +213,14 @@ public enum BaiduRestore {
         try BaiduWriter.verify(applied: false)
         try verify(applied: false)
         print("CASE baidu-restore-refusal")
+
+        BaiduWriter.reset()
+        try await BaiduLab.withRestoreWriter {
+            _ = try await BackupStore.restoreReportingUserData(forKey: key, over: target, matching: selected)
+        }
+        try BaiduWriter.verify(applied: false)
+        try verify(applied: false)
+        print("CASE baidu-restore-writer")
 
         BaiduWriter.reset()
         let outcome = try await BackupStore.restoreReportingUserData(forKey: key, over: target, matching: selected)

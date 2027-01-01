@@ -21,9 +21,10 @@ if [[ "${2:-}" == baidu-exchange ]]; then
     cp scripts/acceptance/baidu-exchange/BaiduPrivileged.swift "$core/"
     flags=(-Xswiftc -DBAIDU_EXCHANGE)
 fi
-cp "$suite/BaiduAcquisition.swift" "$suite/BaiduWriter.swift" "$suite/BaiduRestore.swift" "$core/"
+cp "$suite/BaiduOffer.swift" "$suite/BaiduAcquisition.swift" "$suite/BaiduWriter.swift" "$suite/BaiduRestore.swift" "$core/"
 cp "$suite/InputMethodCore.swift" "$core/QianwenAcceptance.swift"
 cp "$suite/BaiduCore.swift" "$core/BaiduAcceptance.swift"
+cp "$suite/BaiduCLI.swift" "$root/CLI/Sources/DuoKit/"
 cp "$suite/Probe.swift" "$root/CLI/Sources/duo/main.swift"
 swift build --package-path "$root/CLI" -c release -j 4 --force-resolved-versions --product duo ${flags[@]+"${flags[@]}"}
 bin=$(swift build --package-path "$root/CLI" -c release --force-resolved-versions --show-bin-path)
@@ -93,6 +94,7 @@ mv "$stub" "$root/linked.app"
 
 if [[ "${2:-}" == baidu-exchange ]]; then
     source scripts/acceptance/baidu-exchange/publisher.sh
+    source scripts/acceptance/baidu-exchange/registered.sh
 fi
 fixture QianwenOld QianwenIME 1.2.26 1.2.26.41
 fixture QianwenIME QianwenIME 1.3.10 1.3.10.76

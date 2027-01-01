@@ -9,9 +9,14 @@ public enum BaiduLab {
     static let root = DuoStateDirectory.base.appending(path: "BaiduLab")
     static let target = root.appending(path: "Library/Input Methods/BaiduIM.app")
     static var files: FileManager { .default }
+    public static func isFixture(_ row: UpdateResult) -> Bool {
+        active && row.app.path == target && row.app.bundleID == id
+    }
+    public typealias CLI = @Sendable (UpdateResult, Bool) async throws -> Void
+    @TaskLocal static var cliRunner: CLI?
     private static let concurrent = root.appending(path: "Other.app")
     private enum Scenario: String, Sendable {
-        case success, cli, linkedPayload, linkedTarget, publisherOuter, publisherInner, otherCopy, unlinked, service, replaced, changed, wrongOuter, foreignOuter, wrongInner, otherSigner
+        case success, mainWriter, cli, cliFailure, linkedPayload, linkedTarget, publisherOuter, publisherInner, otherCopy, unlinked, service, replaced, changed, wrongOuter, foreignOuter, wrongInner, otherSigner
         case wrongShort, wrongBuild, badStage, writable, badService
     }
     private struct State: Sendable {
@@ -23,46 +28,6 @@ public enum BaiduLab {
     static var vendorBaseline: Bool { state.withLock { $0.scenario == .publisherOuter } }
     static var active: Bool { state.withLock { $0.scenario != nil } }
 
-    private final class BaiduServer: URLProtocol, @unchecked Sendable {
-        static let archive = Mutex(Data())
-        static let endpoint = "https://srf.baidu.com/?c=j&e=pkg&path=/imeres/imeres/ime-res/guanwang/dl/online/BaiduIMInstaller.zip"
-        static let artifact = URL(string: "https://imeresvrf.baidu.com/imeres/imeres/ime-res/guanwang/dl/online/BaiduIMInstaller.zip")!
-
-        override class func canInit(with request: URLRequest) -> Bool { true }
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-        override func stopLoading() {}
-
-        override func startLoading() {
-            let data = Self.archive.withLock { $0 }
-            var headers = ["Content-Length": String(data.count)]
-            if request.httpMethod == "HEAD", request.url?.absoluteString == Self.endpoint {
-                reply(200, headers, Data())
-                return
-            }
-            guard request.url == Self.artifact, let range = request.value(forHTTPHeaderField: "Range"),
-                  range.hasPrefix("bytes=") else {
-                reply(400, [:], Data())
-                return
-            }
-            let parts = range.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
-            guard parts.count == 2, let end = Int(parts[1]) else { reply(416, [:], Data()); return }
-            let lower = parts[0].isEmpty ? max(0, data.count - end) : (Int(parts[0]) ?? -1)
-            let upper = parts[0].isEmpty ? data.count - 1 : min(end, data.count - 1)
-            guard lower >= 0, lower <= upper else { reply(416, [:], Data()); return }
-            let bytes = data.subdata(in: lower..<(upper + 1))
-            headers["Content-Length"] = String(bytes.count)
-            headers["Content-Range"] = "bytes \(lower)-\(upper)/\(data.count)"
-            reply(206, headers, bytes)
-        }
-
-        private func reply(_ status: Int, _ headers: [String: String], _ bytes: Data) {
-            let response = HTTPURLResponse(url: Self.artifact, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: bytes)
-            client?.urlProtocolDidFinishLoading(self)
-        }
-    }
-
     static func installFixture(_ name: String) async throws {
         guard let archive = Bundle.main.url(forResource: name, withExtension: "zip") else { throw Failure.setup }
         let work = root.appending(path: UUID().uuidString)
@@ -73,6 +38,17 @@ public enum BaiduLab {
         try files.removeItem(at: work)
         for url in [root.appending(path: "Library"), target.deletingLastPathComponent(), target, target.appending(path: "Contents")] {
             try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+    }
+
+    static func withRestoreWriter(_ restore: () async throws -> Void) async throws {
+        state.withLock { $0 = State(scenario: .mainWriter) }
+        defer { state.withLock { $0 = State(scenario: .success) } }
+        do {
+            try await restore()
+            throw Failure.wrongOutcome
+        } catch InPlaceSwap.SwapError.invalidTarget(let message) {
+            guard message.contains("before restoring"), state.withLock({ $0.late }) else { throw Failure.missingCheck }
         }
     }
 
@@ -94,6 +70,9 @@ public enum BaiduLab {
         case .otherCopy, .unlinked:
             rows.append(.init(pid: 71, parentPID: 1, executablePath: scenario == .unlinked ? nil : other,
                               launchedPath: other, isRegularApp: false, startedAt: Date(), userID: geteuid()))
+        case .mainWriter:
+            rows.append(.init(pid: getpid(), parentPID: 1, executablePath: target.path + "/Contents/MacOS/BaiduIM",
+                              isRegularApp: true, startedAt: Date(), userID: geteuid()))
         case .service:
             rows.append(.init(pid: 72, parentPID: 1, executablePath: target.path + "/Contents/baiduService",
                               isRegularApp: false, startedAt: Date(), userID: 0))
@@ -103,7 +82,7 @@ public enum BaiduLab {
     }
 
     static func transport(_ url: URL, into work: URL) throws -> URL {
-        guard url.absoluteString == BaiduServer.endpoint else { throw Failure.wrongOffer }
+        guard url.absoluteString == com_baidu_inputmethod_BaiduIM.archiveURL.absoluteString else { throw Failure.wrongOffer }
         let scenario = state.withLock { $0.downloads += 1; return $0.scenario }
         let name: String = switch scenario {
         case .linkedPayload: "LinkedPayload"
@@ -123,20 +102,8 @@ public enum BaiduLab {
     }
 
     private static func discover(_ resource: String = "Website") async throws -> RemoteVersion {
-        guard let zip = Bundle.main.url(forResource: resource, withExtension: "zip"),
-              let recipe = VendorProbeRegistry.recipes.first(where: { $0.bundleID == id && $0.channel == .stable })
-        else { throw Failure.setup }
-        let bytes = try Data(contentsOf: zip)
-        BaiduServer.archive.withLock { $0 = bytes }
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [BaiduServer.self]
-        let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
-        guard let remote = await VendorProbeSource(session: session).probeOutcome(recipe).remote,
-              remote.shortVersion == "6.2", remote.version == "6.2.1.9", remote.requiresExactPackageVersion,
-              remote.downloadURL?.absoluteString == BaiduServer.endpoint, remote.nestedArchivePath == "Contents/Resources/BaiduIM.app"
-        else { throw Failure.wrongOffer }
-        return remote
+        guard let zip = Bundle.main.url(forResource: resource, withExtension: "zip") else { throw Failure.setup }
+        return try await BaiduOffer.discover(zip)
     }
 
     static func result(_ remote: RemoteVersion, path: URL = target, build: String = "6.0.3.66") -> UpdateResult {
@@ -265,15 +232,59 @@ public enum BaiduLab {
         guard let old = try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: expected),
               let outer = try BaiduBundleExchange.Identity.read(expected),
               let before = try BaiduBundleExchange.Identity.read(expected.appending(path: "Contents")),
-              let request = InputMethodHandoff.Request(for: row, observed: [], permits: { true }),
+              let request = InputMethodHandoff.Request(for: row, observed: scenario == .mainWriter ? [getpid()] : [], permits: {
+                  if scenario == .mainWriter { BaiduWriter.processAction() }
+                  return true
+              }),
               !request.mayQuit else { throw Failure.setup }
         let coordinator = InstallCoordinator(runningProcesses: snapshot, agentProcesses: { [] },
                                              signalAgent: { _, _ in BaiduWriter.processAction() })
-        let applied = scenario == .success || scenario == .cli
-        let race = [.otherCopy, .unlinked, .service].contains(scenario)
+        if scenario == .cli || scenario == .cliFailure {
+            guard let cliRunner else { throw Failure.setup }
+            let failed = scenario == .cliFailure
+            if failed {
+                let support = profile[0].deletingLastPathComponent()
+                let moved = root.appending(path: "Redirected")
+                try files.moveItem(at: support, to: moved)
+                try files.createSymbolicLink(at: support, withDestinationURL: moved)
+            }
+            try await BackupStore.$rootOverride.withValue(root.appending(path: "CLIStore")) {
+                try await BackupStore.$destinationOverride.withValue(.local) {
+                    try await InstallJournal.$rootOverride.withValue(root.appending(path: "CLIJournal")) {
+                        try await cliRunner(row, failed)
+                    }
+                    let key = BackupStore.key(bundleID: id, path: target)
+                    if failed {
+                        guard BackupStore.backup(forKey: key) == nil, BaiduWriter.attempts == 0,
+                              try BaiduBundleExchange.Identity.read(target) == outer,
+                              try BaiduBundleExchange.Identity.read(live) == before,
+                              try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: target) == old
+                        else { throw Failure.unexpectedWrite }
+                    } else {
+                        try BaiduWriter.verify(applied: true)
+                        guard let saved = BackupStore.backup(forKey: key),
+                              try SignatureVerifier.verifyCodeSignatureCapturingCdhash(appAt: saved.bundlePath) == old,
+                              SignatureVerifier.infoPlist(of: target)["CFBundleVersion"] as? String == "6.2.1.9"
+                        else { throw Failure.missingCheck }
+                        let data = saved.bundlePath.deletingLastPathComponent().appending(path: "UserData")
+                        for (file, relative) in zip(profile, ["Application_Support-BaiduInput/words", "Preferences-" + profile[1].lastPathComponent]) {
+                            guard try Data(contentsOf: data.appending(path: relative)) == Data(file.lastPathComponent.utf8)
+                            else { throw Failure.missingCheck }
+                        }
+                    }
+                }
+            }
+            try BaiduAcquisition.verify(downloads: failed ? 0 : 1)
+            guard !BaiduWriter.attemptedProcessAction,
+                  try profile.allSatisfy({ try Data(contentsOf: $0) == Data($0.lastPathComponent.utf8) })
+            else { throw Failure.unexpectedWrite }
+            return
+        }
+        let applied = scenario == .success
+        let race = [.mainWriter, .otherCopy, .unlinked, .service].contains(scenario)
         do {
             let outcome = try await coordinator.perform(row, route: .vendor, installedPopulation: [row.app],
-                digestOnlyAllowed: false, inputMethodRequest: scenario == .cli ? nil : request, progress: { _ in })
+                digestOnlyAllowed: false, inputMethodRequest: request, progress: { _ in })
             guard applied, outcome.applied, outcome.appNotRestored == nil else { throw Failure.wrongOutcome }
         } catch is AppMustQuitBeforeUpdate where race {
         } catch InPlaceSwap.SwapError.invalidTarget where scenario == .changed || scenario == .replaced {
@@ -360,13 +371,17 @@ public enum BaiduLab {
     }
     #endif
 
-    @MainActor public static func run() async throws {
+    @MainActor public static func run(cli: @escaping CLI) async throws {
+        try await $cliRunner.withValue(cli) { try await runScenarios() }
+    }
+
+    @MainActor private static func runScenarios() async throws {
         state.withLock { $0 = State(scenario: .success) }
         defer { state.withLock { $0 = State() } }
         let remote = try await discover()
         try await InPlaceSwap.$elevatedShellOverride.withValue(BaiduWriter.run) {
             try await InputMethodDataBackup.$homeOverride.withValue(root) {
-                for scenario: Scenario in [.success, .cli, .linkedTarget, .linkedPayload,
+                for scenario: Scenario in [.success, .mainWriter, .cli, .cliFailure, .linkedTarget, .linkedPayload,
                                             .otherCopy, .unlinked, .service, .changed, .replaced, .wrongOuter,
                                             .foreignOuter, .wrongInner, .otherSigner, .wrongShort, .wrongBuild,
                                             .badStage, .writable, .badService] {
@@ -379,6 +394,7 @@ public enum BaiduLab {
             }
             print("CASE baidu-linked-paths")
             print("CASE baidu-cli")
+            print("CASE baidu-main-writer")
             print("CASE baidu-running-writers")
             print("CASE baidu-signed-payload")
             print("CASE baidu-exchange-refusal")

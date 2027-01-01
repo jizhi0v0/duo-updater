@@ -70,23 +70,21 @@ CI and the real-machine and local adversarial-review records remain required.
 
 ## Review limits
 
-- Count acceptance scope reviews and code reviews together for one change.
-  Round 1 reviews the full diff against the PR intent. Round 2 verifies
-  fixes, regressions and missing required evidence without widening scope.
-  Round 3 checks only unresolved blockers and regressions from the latest
-  fix.
-- Stop automatic iteration after round 3 (`scripts/acceptance.py` caps
-  completed scope rounds per PR on this machine as well as failed attempts
-  on one head). Track code review and preflight rounds alongside them.
-  For a rebase, check [scope revalidation](scripts/acceptance.md#scope-revalidation)
-  before spending another full review. Follow the bounded repair and
-  unchanged-sync exceptions in the local pilot when eligible. Inspect the baseline changes and
-  retain all current-head requirements. For CI-only drift check
-  [equivalent machine inputs](scripts/acceptance.md#equivalent-machine-inputs)
-  before queuing for machines. Leave remaining gaps or disputed findings for the
-  repository owner to decide; see [REVIEW.md](REVIEW.md#follow-up-reviews)
-  and [scripts/acceptance.md](scripts/acceptance.md). All required checks
-  still apply to the latest head.
+- Start both code reviews, scope and CI on the same comparison. Count
+  their decisions as one round. Review the full change first. For each
+  follow-up give both independent reviewers the same inspected prior
+  [context and repair diff](scripts/acceptance.md#follow-up-context).
+  Verify fixes, preserved behavior, new evidence and integration effects.
+- After three regular rounds, continue eligible [focused repairs](scripts/acceptance.md#follow-up-context)
+  autonomously while making progress. Pause recurring causes, oscillation
+  or exhausted budgets without granting approval. Keep every current-head
+  check. For an unchanged patch try [scope revalidation](scripts/acceptance.md#scope-revalidation)
+  and [equivalent machine inputs](scripts/acceptance.md#equivalent-machine-inputs)
+  before scheduling a full review or reserving machines.
+- Explain the user impact, confirmed behavior versus missing proof,
+  attempted fixes and next action in plain language. Ask a single in-chat
+  question only for a real product decision, authorization or unresolved
+  tradeoff. Keep unrelated work moving.
 
 ## PR completion
 

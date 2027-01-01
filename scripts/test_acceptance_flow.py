@@ -111,6 +111,28 @@ class Offline(unittest.TestCase):
                 self.assertIn((self.root / source).read_text(), packet)
             base = head
 
+    def test_review_context_separates_repair_from_baseline_and_filters_private_notes(self):
+        self.file.write_text("repair")
+        head = self.commit()
+        rev = dict(target="main", intent="keep selection", head=head.sha, base=self.base.sha)
+        prior = dict(rev, head=self.base.sha, round=1, kind="code", note="Previous finding")
+        row = dict(revisions=[rev], events=[prior, dict(prior, intent="different", note="Wrong goal"),
+                                           dict(prior, target="next", note="Wrong target"),
+                                           dict(prior, **rev, note="Peer decision"),
+                                           dict(prior, kind="pause", note="Private note")])
+        with patch.object(flow, "STATE", self.root):
+            with self.assertRaisesRegex(ValueError, "Requeue"):
+                flow.context("1", row, self.base)
+            data = flow.context("1", row, head)
+            self.assertEqual([r["note"] for r in data["prior"]], ["Previous finding"])
+            self.assertIn("+repair", data["repair_diff"])
+            rev["base"] = head.sha
+            row["events"] = [prior]
+            data = flow.context("1", row, head)
+            self.assertNotIn("repair_diff", data)
+            for field in ("baseline_paths", "combined_paths"):
+                self.assertIn("Example.swift", data[field])
+
     def test_unrelated_change_needs_no_machine_plan(self):
         (self.root / "README.md").write_text("example")
         self.assertIsNone(flow.check(self.base, self.commit())["plan"])
@@ -217,6 +239,19 @@ class Scheduling(unittest.TestCase):
         with flow.ledger() as rows:
             self.assertEqual(rows, self.rows)
 
+    def test_blocked_code_requires_typed_causes(self):
+        argv = ["flow", "log", "--pr", "1", "code", "--round", "1", "--result", "blocked",
+                "--note", "Possible overwrite"]
+        with flow.ledger() as rows:
+            rows.update(self.rows)
+        with patch.object(flow.gate, "Tree") as tree:
+            tree.return_value.sha = self.rev["head"]
+            for suffix in ([], ["--cause", "typo", "writer"], ["--cause", "proof", "writer"] * 2):
+                with patch("sys.argv", argv + suffix), self.assertRaises(ValueError):
+                    flow.main()
+            with patch("sys.argv", argv + ["--cause", "proof", "writer"]):
+                self.assertEqual(flow.main()["events"][-1]["causes"], [dict(kind="proof", key="writer")])
+
     def test_code_log_can_only_join_a_completed_matching_owner_review(self):
         self.check_owner_logging(False)
 
@@ -230,7 +265,7 @@ class Scheduling(unittest.TestCase):
             rows.update(self.rows)
         with patch.object(flow.gate, "Tree") as tree:
             tree.return_value.sha = self.rev["head"]
-            for n in (4, 5, 6, 7):
+            for n in (4, 5, 6, 7, 8):
                 argv = ["flow", "log", "--pr", "1", "code", "--round", str(n),
                         "--result", "approved", "--note", "checked"]
                 record = dict(self.rev, round=n, attempt=10+n, owner_follow_up="Check path", approved=False, gaps=["path"])
@@ -245,7 +280,13 @@ class Scheduling(unittest.TestCase):
                             flow.main()
                         with flow.ledger() as rows:
                             self.assertFalse(any(e.get("round") == 7 for e in rows["1"]["events"]))
-                    record["owner_sync" if n == 6 and not sixth_repair else "sync_repair"] = True
+                    if n == 8:
+                        path.write_text(json.dumps(dict(record, sync_repair=True)))
+                        with patch("sys.argv", argv), self.assertRaises(ValueError):
+                            flow.main()
+                        record["progress_repair"] = True
+                    else:
+                        record["owner_sync" if n == 6 and not sixth_repair else "sync_repair"] = True
                 for change in (dict(owner_follow_up=None), dict(owner_follow_up=" "), dict(pending=True),
                                dict(intent="other"), dict(attempt=None), dict(approved=None)):
                     path.write_text(json.dumps(dict(record, **change)))

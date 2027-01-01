@@ -1530,6 +1530,7 @@ cp Generated/name "$1/Acceptance"
             result = command[command.index("--output-last-message") + 1]
             result.write_text(json.dumps(dict(head=head, approved=approved, analysis="Reviewed protocol.",
                                               gaps=[] if approved else ["[P1] missing path"], notes=[],
+                                              causes=[] if approved else [dict(key="path", kind="proof")],
                                               coverage=[dict(case="@policy/" + name, observation="checked " + name)
                                                         for name in ("selection", "allow", "block", "freshness", "cleanup")])))
 
@@ -2225,7 +2226,8 @@ class FollowUpReviewRounds(unittest.TestCase):
         directory = local.REVIEW_STATE / local.REPO / str(PR)
         directory.mkdir(parents=True)
         source = directory / f"round-{start}.json"
-        record = dict(first, round=start, attempt=9, approved=True, gaps=[])
+        record = dict(first, round=start, attempt=9, approved=True, gaps=[], causes=[],
+                      analysis="Old trigger verified", coverage=[dict(case="demo/ok", observation="Old row")])
         local.save_round(source, record)
         original = source.read_bytes()
         success = dict(context=gate.context(PR, "review"), owner=1, state="success",
@@ -2289,6 +2291,10 @@ class FollowUpReviewRounds(unittest.TestCase):
         source.write_bytes(original)
         command("plan")
         text = packet.read_text()
+        self.assertIn("Old trigger verified", text)
+        self.assertIn("Old row", text)
+        self.assertIn("Changed base paths", text)
+        self.assertIn("Changed head paths", text)
         self.assertIn("swiftc -O -whole-module-optimization", text)
         self.assertIn("+v2", text)
         original_check = local.check_sync_status
@@ -2681,7 +2687,7 @@ class FollowUpReviewRounds(unittest.TestCase):
         self.assertIn("missing error path", p2)
         p3 = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
                           review_round=3, prior_gaps=("missing error path",))
-        self.assertIn("Final follow-up round 3 of 3", p3)
+        self.assertIn("Focused follow-up", p3)
         self.assertIn("block ONLY on unresolved prior gaps or regressions introduced by the latest fix", p3)
         self.assertIn("missing error path", p3)
         for rendered in (p1, p2, p3, missing):
@@ -2740,7 +2746,7 @@ class FollowUpReviewRounds(unittest.TestCase):
                                         "--previous-verdict", str(prev), "--packet", str(pkt)]):
                     local.main()
             self.assertEqual(len(seen), 1)
-            self.assertIn("Final follow-up round 3 of 3", seen[0])
+            self.assertIn("Focused follow-up", seen[0])
             self.assertIn("missing error path", seen[0])
             self.assertIn(head_b, seen[0])
             self.assertIn("report these in notes, NOT gaps, and do not reject for them", seen[0])

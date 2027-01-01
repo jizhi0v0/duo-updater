@@ -1036,10 +1036,22 @@ def progress_records(records, plan, before=None, *, pr=None):
         prior = [r for r in matching if r["round"] <= number]
         scope = [r for r in prior if "kind" not in r]
         code = [r for r in prior if r.get("kind") == "code"]
-        legacy = hashlib.sha256(gate.json_text([str(pr), scope, code]).encode()).hexdigest()
-        if (event.get("history") == legacy and not any(r.get("kind") == "preflight" and r.get("causes")
-                                                        for r in prior)):
-            matching.append(dict(event, round=number, disputes=[], history=diagnosis_history(prior)))
+        # Scope and code can finish in either order. Compare the original
+        # snapshot as well as the complete history. Never discard a finding
+        # about the diagnosed keys when checking the later evidence.
+        snapshots = [(scope, code)]
+        if scope and scope[-1]["round"] == number:
+            snapshots.append((scope[:-1], code))
+        if code and code[-1]["round"] == number:
+            snapshots.append((scope, code[:-1]))
+        for earlier_scope, earlier_code in snapshots:
+            original = earlier_scope + earlier_code
+            if not original or max(r["round"] for r in original) != number:
+                continue
+            legacy = hashlib.sha256(gate.json_text([str(pr), earlier_scope, earlier_code]).encode()).hexdigest()
+            if event.get("history") == legacy:
+                matching.append(dict(event, round=number, disputes=[], history=diagnosis_history(original)))
+                break
     return matching
 
 
@@ -1066,12 +1078,16 @@ def stalled_keys(records):
     return latest, sorted(repeated), sorted(disputes.get(latest, set()))
 
 
-def diagnosis_history(records):
+def diagnosis_history(records, *, all_findings=False):
     """Bind the decision to its findings, independent of import order or later approvals."""
     _, repeated, disputed = stalled_keys(records)
     keys = set(repeated + disputed)
-    evidence = sorted(gate.json_text(r) for r in records
-                      if r.get("kind") == "dispute" or any(c["key"] in keys for c in r.get("causes", [])))
+    def relevant(r):
+        if all_findings:
+            # Earlier round-based records covered every blocking observation.
+            return r.get("causes") or r.get("gaps") or r.get("result") == "blocked"
+        return any(c["key"] in keys for c in r.get("causes", []))
+    evidence = sorted(gate.json_text(r) for r in records if r.get("kind") == "dispute" or relevant(r))
     return hashlib.sha256(gate.json_text(evidence).encode()).hexdigest()
 
 
@@ -1086,7 +1102,7 @@ def check_progress(records):
             continue
         if any(r.get("kind") == "diagnosis" and r.get("round") == latest
                and r.get("keys") == repeated and r.get("disputes") == disputed
-               and r.get("history") == diagnosis_history(history)
+               and r.get("history") in (diagnosis_history(history), diagnosis_history(history, all_findings=True))
                and r.get("note", "").strip() for r in history):
             continue
         raise ValueError(f"Pause and ask the user in chat about recurring causes or disputes in round {latest}: "
@@ -1186,11 +1202,19 @@ def check_owner_round(records, current, plan, pr, owner):
     heads = {r.get("head") for r in records if r["round"] < sync}
     for n in range(sync or (3 if carried else 1), current):
         if n not in by_round:
-            # An approval can support only the next unchanged code-only sync.
-            source = peer_source(pr, n, plan, allow_approval=n + 1 < current and n + 1 not in by_round)
+            # The first two rounds establish history, not approval. A full
+            # assessment can follow a goal change, so validate earlier peers
+            # against their own queued comparison just like early scope files.
+            goal = plan
+            if n < 3:
+                goal = next((e for e in (pilot_entry(pr) or {}).get("events", [])
+                             if e.get("round") == n and e["kind"] in ("code", "preflight")
+                             and e.get("target") and e.get("intent")), plan)
+            source = peer_source(pr, n, goal, allow_approval=n + 1 < current and n + 1 not in by_round)
             if carried and n == 3:
                 check_carried_reviews(pr, source, plan)
-            if sources and sources[-1].get("sync_approval"):
+            if (sources and sources[-1].get("sync_approval") and sources[-1]["round"] == n - 1
+                    and all(sources[-1][k] == source[k] for k in ("target", "intent"))):
                 if not unchanged_code_sync(gate.Tree(ROOT, source["head"]), sources[-1], source):
                     raise ValueError("Require an unchanged approved patch on an advanced target")
             if source["head"] in heads or plan["head"] in heads or source["head"] == plan["head"]:

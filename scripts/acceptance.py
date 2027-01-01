@@ -1401,7 +1401,9 @@ def main():
         return
 
     if args.command == "approve-override":
-        with review_history(args.pr):
+        with review_history(args.pr) as (_, last):
+            if last and last.get("override_sync"):
+                raise ValueError("A disputed synchronization decision cannot be overridden")
             history = gate.statuses(REPO, head.sha)
             prior = gate.latest(history, args.pr, "review")
             if not args.verdict or not args.reason:

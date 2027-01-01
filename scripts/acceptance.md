@@ -396,7 +396,8 @@ advanced, use `--owner-sync` for one fresh independent assessment (round
 owner override must match the prior plan and immediately follow the
 recorded failed attempt through publication. Split scopes are ineligible.
 The packet includes the dispute and prior gaps. No approval transfers.
-The decision is final and cannot serve as a revalidation source. Log code for that same round.
+The decision is final. It cannot be overridden or used for revalidation.
+Log code for that same round.
 
 All CI, code review and applicable machine evidence
 remain required for the current comparison.

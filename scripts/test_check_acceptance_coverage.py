@@ -2471,9 +2471,19 @@ class FollowUpReviewRounds(unittest.TestCase):
             old = directory / f"round-{start+2}.json"
             original_repair = old.read_bytes()
             next_round = directory / f"round-{start+3}.json"
+
+            def override():
+                verdict_file = self.root / ".git/rejected.json"
+                verdict_file.write_text(json.dumps(dict(verdict, head=data["head"]["sha"])))
+                command("approve-override", "--verdict=" + str(verdict_file))
+
+            override()
             first = dict(first, **gate.revision(data))
             stamp = gate.override_stamp(local.REPO, PR, first)
-            prior[:] = [dict(success, description=stamp), dict(pending, id=33), *posted]
+            self.assertEqual([s["state"] for s in posted], ["success", "pending", "failure", "pending"])
+            self.assertEqual(posted[0]["description"], stamp)
+            self.assertEqual(old.read_bytes(), original_repair)
+            prior[:] = posted
             posted.clear()
             self.git("switch", "-q", "--detach", data["base"]["sha"])
             self.write("upstream", "new base")
@@ -2563,6 +2573,13 @@ class FollowUpReviewRounds(unittest.TestCase):
             self.assertTrue(decision["override_sync"] and decision["owner_sync"])
             self.assertEqual(decision["approved"], dispute != "reject")
             packet.unlink()
+            if dispute == "reject":
+                before_status = json.dumps(posted)
+                before_history = {p.name: p.read_bytes() for p in directory.glob("round-*.json")}
+                with self.assertRaisesRegex(ValueError, "cannot be overridden"):
+                    override()
+                self.assertEqual(json.dumps(posted), before_status)
+                self.assertEqual({p.name: p.read_bytes() for p in directory.glob("round-*.json")}, before_history)
             if dispute == "approve":
                 first = dict(first, **gate.revision(data))
                 prior[:] = posted

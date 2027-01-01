@@ -289,6 +289,42 @@ class Commands(unittest.TestCase):
                     self.assertFalse(dest.exists())
                 self.assertEqual(process.call_count, 2 if errors else 1)
 
+    def test_empty_success_retries_inside_one_attempt(self):
+        packet = self.work / "packet"
+        self.command("plan", "--packet", str(packet))
+        with local.review_history(self.pr) as (directory, _):
+            first = directory / "round-1.json"
+
+        def empty(command, **kwargs):
+            # A successful CLI can either omit the output or leave a zero-byte file.
+            if process.call_count == 2:
+                (kwargs["cwd"] / "verdict.json").touch()
+
+        with patch.object(subprocess, "run", side_effect=empty) as process, \
+                self.assertRaisesRegex(ValueError, "no output after retry"):
+            self.command("review", "--packet", str(packet))
+        self.assertEqual(process.call_count, 2)
+        self.assertEqual([s["state"] for s in self.status], ["failure", "pending"])
+        self.assertFalse(list(directory.glob("round-*.json")))
+        self.assertFalse(list(self.work.glob("packet.*.review.json")))
+
+        def recover(command, **kwargs):
+            output = kwargs["cwd"] / "verdict.json"
+            if process.call_count == 1:
+                output.touch()
+                return
+            output.write_text(json.dumps(dict(head=self.head, approved=True, analysis="Checked", gaps=[], notes=[],
+                coverage=[dict(case="folders/add", observation="Row visible"),
+                          dict(case="@release/folders", observation="Optimized build")])))
+
+        with patch.object(subprocess, "run", side_effect=recover) as process:
+            self.command("review", "--packet", str(packet))
+        self.assertEqual(process.call_count, 2)
+        self.assertEqual([s["state"] for s in self.status], ["success", "pending", "failure", "pending"])
+        self.assertEqual(list(directory.glob("round-*.json")), [first])
+        decision = json.loads(first.read_text())
+        self.assertEqual((decision["round"], decision["attempt"], decision["approved"]), (1, self.status[1]["id"], True))
+
     def test_multiline_packet_to_independent_review(self):
         path = self.work / "input"
         self.command("plan", "--packet", str(path))
@@ -742,6 +778,30 @@ class Commands(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "new head"):
             self.command("plan", *opts)
 
+    def test_ordinary_fourth_review_requires_fresh_head_and_matching_blockers(self):
+        with local.review_history(self.pr) as (directory, _):
+            for n in range(1, 4):
+                record = dict(gate.revision(self.data), round=n, attempt=n, approved=False, gaps=["[P1] missing"])
+                record["head"] = str(n)*40
+                local.save_round(directory / f"round-{n}.json", record)
+        failed = dict(context=gate.context(self.pr, "review"), state="failure", owner=1, id=4)
+        self.previous_status = {record["head"]: [failed, dict(failed, state="pending", id=3)]}
+        packet = self.work / "repair"
+        opts = ("--owner-follow-up", "--reason", "Verify fix", "--packet", str(packet))
+        self.command("plan", *opts)
+        fresh = self.head
+        for head, change in [("1"*40, {}), ("2"*40, {}), ("3"*40, {}),
+                             (fresh, dict(approved=True)), (fresh, dict(gaps=[])),
+                             (fresh, dict(target="other")), (fresh, dict(intent="changed"))]:
+            self.data["head"]["sha"] = self.head = head
+            local.save_round(directory / "round-3.json", dict(record, **change))
+            with self.subTest(head=head, change=change), patch.object(local, "review") as reviewer, \
+                    self.assertRaisesRegex(ValueError, "rejected third review"):
+                self.command("review", *opts)
+            reviewer.assert_not_called()
+            self.assertFalse(self.status)
+            self.assertFalse((directory / "round-4.json").exists())
+
     def carried_history(self):
         # Exercise the first full scope assessment after two code-only rounds.
         rev = gate.revision(self.data)
@@ -868,10 +928,16 @@ class Commands(unittest.TestCase):
             source.insert(0, dict(source[0], id=42, state="pending"))
             return value
 
-        supersede(None)
-        with patch.object(local, "review", side_effect=AssertionError("Stale source reached the reviewer")) as review, \
+        render = self.render
+
+        def replace_during_render(*args, **kwargs):
+            return supersede(render(*args, **kwargs))
+
+        with patch.object(self, "render", side_effect=replace_during_render) as packet_render, \
+                patch.object(local, "review", side_effect=AssertionError("Stale source reached the reviewer")) as review, \
                 self.assertRaisesRegex(ValueError, "failed owner"):
             self.command("review", *opts)
+        packet_render.assert_called_once()
         review.assert_not_called()
         self.assertFalse(self.status)
         self.assertFalse(destination.exists())
@@ -1535,7 +1601,7 @@ class Commands(unittest.TestCase):
 
 
 class Staging(unittest.TestCase):
-    def exercise(self, *, guest="CASE case\n", messages="mac\nvm\nvm\nvm\n"):
+    def exercise(self, *, guest="CASE case\n", messages=None):
         self.events = []
         plan = dict(head="a" * 40, suites={"one": ["case"], "two": ["case"]})
 
@@ -1545,15 +1611,40 @@ class Staging(unittest.TestCase):
                 output.writestr("Acceptance", "probe")
             return archive, local.archive_digest(archive), "Acceptance", "Acceptance"
 
+        expected = [("mac", None), ("vm", None), ("vm", "one"), ("vm", "two")]
+        replies = []
+        confirmed = []
+
         def event(phase, **detail):
-            self.events.append((phase, detail.get("lane"), detail.get("suite")))
+            lane, suite = detail.get("lane"), detail.get("suite")
+            if phase == "waiting":
+                self.assertEqual((lane, suite), expected[len(confirmed)])
+                self.assertFalse(replies)
+                replies.append(lane + "\n" if messages is None else messages)
+            if phase == "confirmed":
+                self.assertEqual(self.events[-1], ("waiting", lane, suite))
+                self.assertFalse(replies)
+                confirmed.append((lane, suite))
+            self.events.append((phase, lane, suite))
+
+        def read_reply():
+            self.assertEqual(self.events[-1][0], "waiting")
+            self.assertEqual(len(replies), 1)
+            return replies.pop()
+
+        def probe(lane, work):
+            suite = work.name
+            count = 1 if lane == "mac" else (3 if suite == "one" else 4)
+            self.assertEqual(confirmed, expected[:count])
+            self.assertFalse(replies)
+            return "CASE case\n" if lane == "mac" else guest
 
         with patch.object(local, "check_host"), patch.object(local, "build_suite") as build, \
-                patch.object(local, "package", side_effect=package), patch("sys.stdin", io.StringIO(messages)), \
+                patch.object(local, "package", side_effect=package), patch("sys.stdin", Mock(isatty=lambda: False, readline=read_reply)), \
                 patch.object(local, "lease_ready", side_effect=[True, True, False, True, True, True]) as leases, \
                 patch.object(local, "preflight", side_effect=[True, True, True, False, True]) as ready, \
-                patch.object(local, "host_probe", return_value="CASE case\n") as host, \
-                patch.object(local, "guest_probe", return_value=guest) as remote, patch("builtins.print"):
+                patch.object(local, "host_probe", side_effect=lambda b, w, **kw: probe("mac", w)) as host, \
+                patch.object(local, "guest_probe", side_effect=lambda b, vm, **kw: probe("vm", b[0].parent)) as remote, patch("builtins.print"):
             check = Mock()
             evidence = local.staged(plan, "guest", 3, check, event, leases=True)
             self.assertEqual([x.args[0] for x in leases.call_args_list], ["screen"] * 2 + ["vm:guest"] * 4)

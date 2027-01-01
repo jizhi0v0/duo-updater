@@ -75,15 +75,18 @@ CI and the real-machine and local adversarial-review records remain required.
   follow-up give both independent reviewers the same inspected prior
   [context and repair diff](scripts/acceptance.md#follow-up-context).
   Verify fixes, preserved behavior, new evidence and integration effects.
-- After three regular rounds, continue eligible [focused repairs](scripts/acceptance.md#follow-up-context)
-  autonomously while making progress. Pause recurring causes, oscillation
-  or exhausted budgets without granting approval. Keep every current-head
+- Continue [focused repairs](scripts/acceptance.md#follow-up-context)
+  without a fixed round limit while verified blockers change. A blocked
+  code review, preflight or scope decision can require another repair.
+  Count each cause once per round across reviewers. Pause and use Question
+  for the same cause in consecutive rounds, an A/B/A recurrence, or a
+  substantive dispute. Never turn a pause into approval. Keep every current-head
   check. For an unchanged patch try [scope revalidation](scripts/acceptance.md#scope-revalidation)
   and [equivalent machine inputs](scripts/acceptance.md#equivalent-machine-inputs)
   before scheduling a full review or reserving machines.
 - Explain the user impact, confirmed behavior versus missing proof,
   attempted fixes and next action in plain language. Ask a single in-chat
-  question only for a real product decision, authorization or unresolved
+  question for a stalled repair, product decision, authorization or unresolved
   tradeoff. Keep unrelated work moving.
 
 ## PR completion

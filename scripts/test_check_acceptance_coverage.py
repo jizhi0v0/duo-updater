@@ -2296,7 +2296,7 @@ class FollowUpReviewRounds(unittest.TestCase):
 
         def command(action, mode="--owner-sync"):
             with patch("sys.argv", ["acceptance", action, "--pr", str(PR), "--packet", str(packet),
-                                    mode, "--reason", "Check updated assertions"]), patch("builtins.print"), \
+                                    *([mode, "--reason", "Check updated assertions"] if mode else [])]), patch("builtins.print"), \
                     patch.object(local, "ROOT", self.root), patch.object(local, "GIT", ["git", "-C", self.root]), \
                     patch.object(gate, "request", return_value=(data, [path, guide])), \
                     patch.object(gate, "statuses", side_effect=lambda _, sha: prior if sha == first["head"] else posted), \
@@ -2331,8 +2331,9 @@ class FollowUpReviewRounds(unittest.TestCase):
             command("plan")
         source.rename(directory / "round-2.json")
         local.save_round(directory / "round-2.json", dict(record, round=2))
-        with self.assertRaisesRegex(ValueError, "prior independent"):
-            command("plan")
+        command("plan")
+        self.assertIn("Synchronization review 3", packet.read_text())
+        packet.unlink()
         source.write_bytes(original)
         command("plan")
         text = packet.read_text()
@@ -2358,6 +2359,7 @@ class FollowUpReviewRounds(unittest.TestCase):
         pending["id"] = 9
         gaps = [] if approve else ["[P1] Missing observation"]
         verdict = dict(head=data["head"]["sha"], approved=approve, analysis="Checked", gaps=gaps, notes=[],
+                       causes=[] if approve else [dict(key="observation", kind="proof")],
                        coverage=[dict(case="demo/ok", observation="Visible demo"),
                                  dict(case="@release/demo", observation="swiftc -O")])
         with patch("sys.stdin", None), \
@@ -2377,7 +2379,7 @@ class FollowUpReviewRounds(unittest.TestCase):
         self.assertEqual(source.read_bytes(), original)
         packet.unlink()
         for mode in ("--owner-sync", "--owner-follow-up"):
-            with self.assertRaisesRegex(ValueError, "prior independent|has been used"):
+            with self.assertRaisesRegex(ValueError, "prior independent|has been used|recorded blocker"):
                 command("plan", mode)
         self.assertEqual(len(posted), 2)
 
@@ -2448,7 +2450,8 @@ class FollowUpReviewRounds(unittest.TestCase):
             if repair == "supersede":
                 prior[0]["state"] = "success"
             return dict(verdict, head=data["head"]["sha"], approved=repair != "reject",
-                        gaps=gaps if repair == "reject" else [])
+                        gaps=gaps if repair == "reject" else [],
+                        causes=[dict(key="repair-path", kind="proof")] if repair == "reject" else [])
 
         with patch.object(local, "review", side_effect=decide) as reviewer:
             if repair == "approve":
@@ -2602,8 +2605,7 @@ class FollowUpReviewRounds(unittest.TestCase):
             self.assertEqual(len(posted), 0 if dispute == "approve" else 2)
             return
         if repair == "approve" and start == 3:
-            # An ordinary approval in round five would authorize a sixth
-            # round here. Only the recorded repair makes this ineligible.
+            # Another actual base advance needs its own fresh assessment.
             first = current
             prior[:] = posted
             posted.clear()
@@ -2613,16 +2615,21 @@ class FollowUpReviewRounds(unittest.TestCase):
             self.git("switch", "-q", "--detach", first["head"])
             self.git("merge", "-q", "--no-edit", data["base"]["sha"])
             data["head"]["sha"] = self.git("rev-parse", "HEAD")
-            with self.assertRaisesRegex(ValueError, "prior independent"):
-                command("plan", "--owner-sync")
-            self.assertFalse(packet.exists())
-            self.assertFalse(posted)
+            command("plan", None)
+            self.assertIn("Synchronization review 6", packet.read_text())
             self.assertFalse((directory / "round-6.json").exists())
+            self.assertFalse(posted)
             return
         self.write(path, "another edit")
         data["head"]["sha"] = self.commit()
+        if repair == "reject":
+            command("plan", None)
+            self.assertIn("Focused follow-up round 6", packet.read_text())
+            self.assertIn("repair-path", packet.read_text())
+            self.assertEqual(len(posted), 2)
+            return
         for option in (mode, "--owner-follow-up", "--owner-sync"):
-            with self.assertRaisesRegex(ValueError, "rejected synchronization|has been used|prior independent"):
+            with self.assertRaisesRegex(ValueError, "rejected synchronization|recorded blocker|prior independent|tracked causes"):
                 command("plan", option)
         self.assertEqual(len(posted), 2)
 
@@ -2837,7 +2844,7 @@ class FollowUpReviewRounds(unittest.TestCase):
                     command("plan", "followup", checkout=linked)
             command("plan", "followup", checkout=linked)
             followup = (self.root / ".git/followup").read_text()
-            self.assertIn(f"Follow-up round 2 of 3 after approval of {first['head']}", followup)
+            self.assertIn(f"Follow-up round 2 after approval of {first['head']}", followup)
             self.assertIn("Check the current diff and assertions for changed coverage or regressions", followup)
             self.assertIn("Report only remaining blockers. Do not reopen optional observations", followup)
             self.assertIn(data["head"]["sha"], followup)
@@ -2848,7 +2855,7 @@ class FollowUpReviewRounds(unittest.TestCase):
                 self.assertEqual(last["round"], 2)
                 self.assertEqual(last["head"], data["head"]["sha"])
 
-    def test_follow_up_packet_locks_scope_and_enforces_three_round_cap(self):
+    def test_follow_up_packet_locks_scope_at_any_round(self):
         self.write("App/Sources/Demo.swift", "v2\n")
         p = self.plan()
         p1 = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]))
@@ -2860,7 +2867,7 @@ class FollowUpReviewRounds(unittest.TestCase):
         self.assertNotIn("Product changes since approval", missing)
         p2 = local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
                           review_round=2, prior_gaps=("missing error path",))
-        self.assertIn("Follow-up round 2 of 3", p2)
+        self.assertIn("Follow-up round 2", p2)
         self.assertIn("verify that the prior blocking gaps are resolved and check for regressions", p2)
         self.assertIn("instead of widening scope", p2)
         self.assertIn("missing error path", p2)
@@ -2933,7 +2940,7 @@ class FollowUpReviewRounds(unittest.TestCase):
             self.assertEqual(statuses[0]["state"], "success")
             expected_plan = dict(p_b, **gate.revision(data))
             self.assertEqual(statuses[0]["description"], gate.review_stamp(local.REPO, PR, expected_plan))
-        with self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+        with self.assertRaisesRegex(ValueError, "requires prior blocking gaps"):
             local.packet("Check demo", p, gate.Tree(self.root, self.base), gate.Tree(self.root, p["head"]),
                          review_round=4)
         with self.assertRaisesRegex(ValueError, "requires prior blocking gaps"):

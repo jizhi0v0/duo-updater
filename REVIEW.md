@@ -49,7 +49,10 @@ On a sync distinguish an interaction with upstream from a prior omission.
 Test the combined candidate against both PRs' expectations, especially
 shared state, callbacks and guards in different files. Unrelated changes
 do not invalidate evidence by themselves. Follow the [progress and
-freshness rules](scripts/acceptance.md#follow-up-context).
+freshness rules](scripts/acceptance.md#follow-up-context). Stop when verified.
+There is no fixed number of repair rounds. Pause for an in-chat decision
+on recurring causes or a substantive disagreement. A scope approval
+does not resolve a code blocker, and code approval cannot certify coverage.
 
 ## Checks by changed behavior
 

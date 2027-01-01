@@ -31,8 +31,7 @@ ROOT = Path.cwd()
 VMPAL = "/Applications/VMPal.app/Contents/Helpers/VMPalMachine.app/Contents/MacOS/VMPalMachine"
 GIT = ["git", "-C", ROOT]
 BUILD_TIMEOUT = 1800
-MAX_REVIEW_ROUNDS = 3
-REVIEW_BUDGET = 8
+TRACKED_FROM = 4  # Later rounds require a complete, verified repair history.
 REVIEW_STATE = Path.home() / ".local/state/duo-updater/scope-reviews"
 REVIEW_EFFORTS = ("medium", "high")
 HIGH_RISK_PREFIXES = (
@@ -141,10 +140,8 @@ def review_items(plan):
 
 def packet(goal, plan, base, head, *, review_round=1, prior_gaps=(), approved_head=None):
     """Show the reviewer the diff and the assertions that would actually run."""
-    if type(review_round) is not int or review_round < 1 or review_round > MAX_REVIEW_ROUNDS:
-        raise ValueError(
-            f"Regular review is limited to {MAX_REVIEW_ROUNDS} rounds; check bounded follow-up eligibility"
-        )
+    if type(review_round) is not int or review_round < 1:
+        raise ValueError("Require a positive review round")
     if review_round == 1 and prior_gaps:
         raise ValueError("Round 1 review cannot accept prior gaps")
     if review_round >= 2 and not prior_gaps and not approved_head:
@@ -199,17 +196,17 @@ def packet(goal, plan, base, head, *, review_round=1, prior_gaps=(), approved_he
                 parts.append("Product changes since approval in current PR files:\n"
                              + delta.stdout.decode(errors="backslashreplace"))
         parts.append(
-            f"Follow-up round {review_round} of 3 after approval of {approved_head}. "
+            f"Follow-up round {review_round} after approval of {approved_head}. "
             "Check the current diff and assertions for changed coverage or regressions. "
             "Report only remaining blockers. Do not reopen optional observations."
         )
     elif review_round == 2:
         parts.append(
-            "Follow-up round 2 of 3: verify that the prior blocking gaps are resolved and check for "
+            "Follow-up round 2: verify that the prior blocking gaps are resolved and check for "
             "regressions or broken checklist assertions introduced by those fixes. Put secondary "
             "observations in notes instead of widening scope."
         )
-    elif review_round == 3:
+    elif review_round >= 3:
         parts.append(
             "Focused follow-up: block ONLY on unresolved prior gaps or regressions "
             "introduced by the latest fix, or newly evidenced P0/P1 omissions. Explain why they were missed. "
@@ -345,10 +342,8 @@ def cause_keys(causes, count):
 
 
 def review(plan, text, destination, *, effort="auto", review_round=1, recovery=None):
-    if type(review_round) is not int or review_round < 1 or review_round > MAX_REVIEW_ROUNDS:
-        raise ValueError(
-            f"Regular review is limited to {MAX_REVIEW_ROUNDS} rounds; check bounded follow-up eligibility"
-        )
+    if type(review_round) is not int or review_round < 1:
+        raise ValueError("Require a positive review round")
     selected = review_effort(plan, effort)
     # A fresh review reads the inspected packet on stdin. Neither a PR section
     # nor a hand-written local verdict is an input to this command.
@@ -822,6 +817,16 @@ def confirm_success(pr, head, stage, message, number, data):
         raise UnconfirmedPublication("Check the latest attempt before using this result") from error
 
 
+def read_rounds(directory):
+    records = []
+    for path in sorted(directory.glob("round-*.json"), key=lambda p: int(p.stem.removeprefix("round-"))):
+        record = json.loads(path.read_text(), object_pairs_hook=gate.unique)
+        if path.name != f"round-{record['round']}.json":
+            raise ValueError("Round number does not match its history file")
+        records.append(record)
+    return records
+
+
 @contextmanager
 def review_history(pr):
     """Serialize supervised scope reviews across worktrees and CLI sessions."""
@@ -832,10 +837,10 @@ def review_history(pr):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ValueError("Another scope review is active for this PR") from None
-        records = sorted(directory.glob("round-*.json"))
-        last = json.loads(records[-1].read_text(), object_pairs_hook=gate.unique) if records else None
+        records = read_rounds(directory)
+        last = records[-1] if records else None
         if last and last.get("pending"):
-            raise ValueError(f"Interrupted review. Reconcile {records[-1]} with the verdict and GitHub before retrying")
+            raise ValueError(f"Interrupted review. Reconcile round {last['round']} with the verdict and GitHub before retrying")
         yield directory, last
 
 
@@ -888,13 +893,13 @@ def check_turn(pr, plan):
 
 
 def shared_round(pr, plan):
-    """A local code review can advance the budget, never grant scope approval."""
+    """A local code review advances the shared round but cannot grant scope approval."""
     row = pilot_entry(pr)
     if not row:
         return 1
     floor = 1
     for event in row["events"]:
-        if "round" in event:
+        if "round" in event and event["kind"] != "diagnosis":
             same = all(event.get(k) == plan[k] for k in ("head", "base", "target", "intent"))
             floor = max(floor, event["round"] + int(not same))
     return floor
@@ -903,7 +908,7 @@ def shared_round(pr, plan):
 def check_carried_reviews(pr, decision, plan):
     """The first scope decision can follow two code reviews carried into the pilot."""
     row = pilot_entry(pr) or {}
-    reviews = [e for e in row.get("events", ()) if e.get("round", 0) in range(1, MAX_REVIEW_ROUNDS + 1)]
+    reviews = [e for e in row.get("events", ()) if e.get("round", 0) in range(1, TRACKED_FROM)]
     third = reviews[1:]
     kinds = [e["kind"] for e in third]
     if (not reviews or reviews[0]["kind"] != "carry" or reviews[0]["round"] != 2
@@ -916,12 +921,14 @@ def check_carried_reviews(pr, decision, plan):
     def matches(record):
         return all(value and record.get(key) == value for key, value in revision.items())
 
-    if (any(e["round"] != 3 or e.get("result") != "approved" or not matches(e) for e in third)
+    blockers = blocking_reviews(pr, decision)
+    if (any(e["round"] != 3 or (e.get("result") != "approved" and e not in blockers)
+            or not matches(e) for e in third)
             or not any(matches(rev) for rev in row.get("revisions", ()))
-            or not has_blocking_gaps(decision) or "owner_follow_up" in decision
+            or not (has_blocking_gaps(decision) or (decision["approved"] and blockers)) or "owner_follow_up" in decision
             or plan["head"] == decision["head"]
             or any(decision[k] != plan[k] for k in ("target", "intent"))):
-        raise ValueError("Require a new head after code approval and scope rejection on the same comparison")
+        raise ValueError("Require a new head after a recorded blocker on the same comparison")
 
 
 def patch_changes(head, rev):
@@ -931,12 +938,12 @@ def patch_changes(head, rev):
 
 def sync_source(last, current, plan, head, changed):
     """Reconstruct the source comparison without transferring a decision."""
-    ordinary = (last and not last.get("sync_repair") and last.get("approved") is True
-                and last.get("gaps") == [] and current in (4, 5, 6))
+    ordinary = (last and last.get("approved") is True
+                and last.get("gaps") == [] and current >= 2)
     disputed = (last and last.get("sync_repair") is True and has_blocking_gaps(last)
-                and current in (6, 7, 8))
+                and current >= 3)
     if (not (ordinary or disputed) or last.get("pending") or not last.get("attempt")
-            or last.get("owner_sync") or plan["target"] != "main" or current != last["round"] + 1
+            or last.get("override_sync") or plan["target"] != "main" or current != last["round"] + 1
             or any(last.get(k) != plan[k] for k in ("target", "intent"))
             or last["base"] == plan["base"] or last["head"] == plan["head"]):
         raise ValueError("Require a prior independent approval and a new synchronized comparison")
@@ -955,7 +962,7 @@ def sync_source(last, current, plan, head, changed):
 def check_sync_status(pr, owner, last, previous):
     records = [s for s in gate.statuses(REPO, last["head"])
                if s["context"].casefold() == gate.context(pr, "review")]
-    if last.get("sync_repair"):
+    if last.get("sync_repair") and not last["approved"]:
         # The override must immediately follow this exact failed review.
         if (previous.get("split") or [s["state"] for s in records[:4]] != ["success", "pending", "failure", "pending"]
                 or any(s["owner"] != owner for s in records[:4])
@@ -975,7 +982,7 @@ def check_sync_repair(last, current, plan, head):
     if (not last or last.get("owner_sync") is not True or last.get("sync_repair") or last.get("override_sync")
             or not has_blocking_gaps(last) or not last.get("attempt") or last.get("pending")
             or not isinstance(last.get("owner_follow_up"), str) or not last["owner_follow_up"].strip()
-            or current not in (5, 6, 7) or current != last["round"] + 1
+            or current != last["round"] + 1
             or plan["target"] != "main" or any(last.get(k) != plan[k] for k in ("target", "intent"))
             or last["head"] == plan["head"]):
         raise ValueError("Require a rejected synchronization and a new repair for the same goal")
@@ -1013,56 +1020,103 @@ def review_context(records, plan, head):
     return "\n".join(parts) + "\n"
 
 
+def recurring_causes(records):
+    """Combine independent observations once per round, including preflights."""
+    rounds = {}
+    for index, r in enumerate(records, 1):
+        keys = rounds.setdefault(r.get("round", index), set())
+        if "causes" in r:
+            keys.update(cause_keys(r["causes"], len(r.get("gaps", r["causes"]))))
+    numbers = sorted(rounds)
+    if len(numbers) < 2:
+        return set()
+    latest = numbers[-1]
+    previous = rounds.get(latest - 1, set())
+    repeated = rounds[latest] & previous
+    if previous:
+        repeated |= rounds[latest] & rounds.get(latest - 2, set())
+    return repeated
+
+
 def check_progress(records):
-    """Three sightings mean two unsuccessful repairs. A/B/A also needs a different approach."""
-    if len(records) < 3 or not all("causes" in r for r in records[-3:]):
+    repeated = recurring_causes(records)
+    latest = max((r.get("round", 0) for r in records), default=0)
+    if repeated and any(r.get("kind") == "diagnosis" and r.get("round") == latest
+                        and r.get("keys") == sorted(repeated) and r.get("note", "").strip() for r in records):
         return
-    first, middle, latest = (cause_keys(r["causes"], len(r.get("gaps", r["causes"]))) for r in records[-3:])
-    repeated = first & latest
-    if repeated and middle:
-        raise ValueError("Pause for independent diagnosis of recurring causes: " + ", ".join(sorted(repeated)))
+    if repeated:
+        raise ValueError("Pause and ask the user in chat about recurring causes: " + ", ".join(sorted(repeated)))
 
 
-def check_owner_round(directory, current, plan, pr, owner):
-    if not 4 <= current <= REVIEW_BUDGET:
+def blocking_reviews(pr, decision):
+    """Only recorded findings on this exact comparison can reopen approved scope."""
+    row = pilot_entry(pr) or {}
+    def matches(item):
+        return all(item.get(k) == decision[k] for k in ("base", "head", "target", "intent"))
+    if not any(matches(rev) for rev in row.get("revisions", [])):
+        return []
+    return [e for e in row.get("events", []) if e["kind"] in ("code", "preflight")
+            and e.get("result") == "blocked" and e.get("round") == decision["round"]
+            and matches(e) and e.get("note", "").strip() and e.get("causes")
+            and cause_keys(e["causes"], len(e["causes"]))]
+
+
+def check_repair_evidence(pr, owner, decision):
+    if not decision["approved"]:
+        check_repair_source(pr, owner, decision)
+        return
+    if not blocking_reviews(pr, decision):
+        raise ValueError("Require matching blocked code or preflight evidence")
+    base, head = gate.Tree(ROOT, decision["base"]), gate.Tree(ROOT, decision["head"])
+    changed = head.git("diff", "--name-only", "--no-renames", "-z",
+                       decision["base"] + "..." + decision["head"], "--").split("\0")
+    original = gate.plan(base, head, sorted(set(changed) - {""}))
+    if not original:
+        raise ValueError("Missing original scope")
+    check_sync_status(pr, owner, decision, dict(original, **{k: decision[k] for k in ("target", "intent", "head", "base")}))
+
+
+def check_owner_round(records, current, plan, pr, owner):
+    if current < TRACKED_FROM:
         raise ValueError("No further owner follow-up is available")
     # A carry accounts for a complete prefix only. Never replace an existing
     # scope record, including an interrupted attempt or a handoff placeholder.
-    carried = not any((directory / f"round-{n}.json").exists() for n in (1, 2))
+    by_round = {r["round"]: r for r in records}
+    # An independently assessed sync starts a new chain for this baseline.
+    sync = max((r["round"] for r in records if r.get("owner_sync")), default=0)
+    carried = not sync and not any(n in by_round for n in (1, 2))
     sources = []
-    heads = set()
-    for n in range(3 if carried else 1, current):
-        path = directory / f"round-{n}.json"
-        decision = json.loads(path.read_text(), object_pairs_hook=gate.unique) if path.exists() else {}
+    heads = {r.get("head") for r in records if r["round"] < sync}
+    for n in range(sync or (3 if carried else 1), current):
+        decision = by_round.get(n, {})
         if not (decision.get("round") == n and decision.get("head") and decision.get("attempt")
                 and type(decision.get("approved")) is bool and not decision.get("pending")):
             raise ValueError(f"Require a completed scope decision for round {n}")
+        if n < 3 and not sync:
+            heads.add(decision["head"])
+            continue
         if carried and n == 3:
             check_carried_reviews(pr, decision, plan)
-            sources.append(decision)
-        elif n == 3:
-            if (plan["head"] in heads or plan["head"] == decision["head"]
-                    or not has_blocking_gaps(decision)
-                    or any(decision.get(k) != plan[k] for k in ("target", "intent"))):
-                raise ValueError("Require a rejected third review and a new head for the same target and intent")
-            sources.append(decision)
-        if n >= 4:
-            # Legacy histories retain their original limit. Further decisions
-            # need a tracked rejection and all preceding failed owner attempts.
-            if n >= 5:
-                cause_keys(decision.get("causes", []), len(decision.get("gaps", [])))
-            if n >= 6 and decision.get("progress_repair") is not True:
+        if n >= TRACKED_FROM:
+            if not isinstance(decision.get("owner_follow_up"), str) or not decision["owner_follow_up"].strip():
+                raise ValueError("Missing follow-up reason")
+            if n >= 6 and not any(decision.get(k) is True for k in ("progress_repair", "owner_sync", "sync_repair")):
                 raise ValueError("Missing tracked repair")
-            if (plan["head"] in heads or plan["head"] == decision["head"]
-                    or decision["head"] in heads
-                    or decision.get("owner_sync") or not has_blocking_gaps(decision)
-                    or not isinstance(decision.get("owner_follow_up"), str) or not decision["owner_follow_up"].strip()
-                    or any(decision.get(k) != plan[k] for k in ("target", "intent"))):
-                raise ValueError("Require a rejected owner follow-up and a new head for the same target and intent")
-            sources.append(decision)
+        if decision["approved"]:
+            blocked = decision.get("gaps") == [] and blocking_reviews(pr, decision)
+        else:
+            blocked = has_blocking_gaps(decision)
+            if blocked and n >= 5:
+                cause_keys(decision.get("causes", []), len(decision["gaps"]))
+        if (not blocked or plan["head"] in heads or plan["head"] == decision["head"]
+                or (n >= TRACKED_FROM and decision["head"] in heads)
+                or decision.get("override_sync")
+                or any(decision.get(k) != plan[k] for k in ("target", "intent"))):
+            raise ValueError("Require a recorded blocker and a new head for the same target and intent")
+        sources.append(decision)
         heads.add(decision["head"])
     for source in sources:
-        check_repair_source(pr, owner, source)
+        check_repair_evidence(pr, owner, source)
     return sources, carried
 
 
@@ -1093,7 +1147,7 @@ def independent_round(directory, current, args, plan, text, number):
     save_round(path, dict(record, pending=True, recovery=work.name))
     try:
         verdict = review(plan, text, args.packet.with_name(f"{args.packet.name}.{number}.review.json"),
-                         effort=args.effort, review_round=min(current, MAX_REVIEW_ROUNDS), recovery=work)
+                         effort=args.effort, review_round=current, recovery=work)
         if not rejected(plan, verdict):
             assess(plan, verdict)
     except BaseException as error:
@@ -1174,15 +1228,15 @@ def main():
     parser.add_argument("--pr", type=int, required=True)
     parser.add_argument("--packet", type=Path, help="Local review input, generated by plan and inspected before review")
     parser.add_argument("--round", dest="review_round", type=int, default=1,
-                        help=f"Review round (1-{MAX_REVIEW_ROUNDS}); follow-up rounds narrow scope to prior gaps")
+                        help="Positive review round; follow-up rounds narrow scope to prior gaps")
     parser.add_argument("--owner-follow-up", action="store_true",
-                        help="Request a focused follow-up or final repair review")
+                        help="Request a focused follow-up or repair review")
     parser.add_argument("--owner-sync-repair", action="store_true",
                         help="One focused repair following sync rejection")
     parser.add_argument("--owner-sync", action="store_true",
                         help="Fresh assessment after synchronization of an unchanged PR patch")
     parser.add_argument("--previous-verdict", type=Path,
-                        help="Prior failed review verdict JSON for follow-up rounds (2 or 3)")
+                        help="Prior failed review verdict JSON for a follow-up round")
     parser.add_argument("--effort", choices=("auto", *REVIEW_EFFORTS), default="auto",
                         help="Reasoning effort for independent review (default: auto by risk)")
     parser.add_argument("--revalidate", action="store_true",
@@ -1245,13 +1299,11 @@ def main():
     imported = None
     prior_gaps = ()
     if args.command in {"plan", "review"}:
-        if args.review_round < 1 or args.review_round > MAX_REVIEW_ROUNDS:
-            raise ValueError(
-                f"Regular review is limited to {MAX_REVIEW_ROUNDS} rounds; check bounded follow-up eligibility"
-            )
+        if args.review_round < 1:
+            raise ValueError("Require a positive review round")
         if args.previous_verdict:
             if args.review_round == 1:
-                raise ValueError("--previous-verdict requires --round 2 or 3")
+                raise ValueError("--previous-verdict requires --round 2 or later")
             imported = load_prior_decision(args.previous_verdict, plan)
             prior_gaps = tuple(imported["gaps"])
         elif args.review_round >= 2:
@@ -1263,17 +1315,25 @@ def main():
     def render_packet(last):
         current = max(args.review_round, last["round"] + 1 if last else 1, shared_round(args.pr, plan))
         sources = []
-        records = [json.loads(p.read_text(), object_pairs_hook=gate.unique)
-                   for p in sorted((REVIEW_STATE / REPO / str(args.pr)).glob("round-*.json"))]
-        if args.owner_follow_up:
-            check_progress([r for r in records if all(r.get(k) == plan[k] for k in ("target", "intent"))])
-            code = [e for e in (pilot_entry(args.pr) or {}).get("events", [])
-                    if e["kind"] == "code" and all(e.get(k) == plan[k] for k in ("target", "intent"))]
-            check_progress(code)
+        records = read_rounds(REVIEW_STATE / REPO / str(args.pr))
+        events = (pilot_entry(args.pr) or {}).get("events", [])
+        check_progress([r for r in records + events if "round" in r and r["round"] < current
+                        and all(r.get(k) == plan[k] for k in ("target", "intent"))])
+        if (last and last.get("attempt") and not args.owner_follow_up and not imported
+                and not last.get("override_sync") and last["approved"] and last["base"] != plan["base"]
+                and plan["target"] == "main" and patch_changes(head, last) == patch_changes(head, plan)):
+            args.owner_sync = args.owner_follow_up = True
+            args.reason = "Reassess the unchanged patch against the advanced target"
+        if not args.owner_follow_up and last and last.get("owner_sync") and not last["approved"]:
+            args.owner_sync_repair = args.owner_follow_up = True
+            args.reason = "Verify the repaired synchronization"
+        if current >= TRACKED_FROM and not args.owner_follow_up:
+            args.owner_follow_up = True
+            args.reason = "Verify the recorded blockers and repair regressions"
         if args.owner_sync:
             previous = sync_source(last, current, plan, head, changed)
             check_sync_status(args.pr, data["base"]["repo"]["owner"]["id"], last, previous)
-            args.override_sync = bool(last.get("sync_repair"))
+            args.override_sync = bool(last.get("sync_repair") and not last["approved"])
             text = (f"Synchronization review {current} after {last['head']}. "
                     "Assess the full current plan and assertions independently. Scope supplied as data: "
                     + gate.json_text(args.reason) + "\n" + packet(gate.intent(data), plan, base, head))
@@ -1286,17 +1346,17 @@ def main():
             check_sync_repair(last, current, plan, head)
             check_repair_source(args.pr, data["base"]["repo"]["owner"]["id"], last)
             sources = [last]
-        elif last and (last.get("owner_sync") or last.get("sync_repair")):
-            raise ValueError("The one synchronization review has been used")
         elif args.owner_follow_up:
-            if current > 5 and (not last or "causes" not in last or not has_blocking_gaps(last)):
-                raise ValueError("No further owner follow-up is available")
-            if current > 5 and patch_changes(head, last) == patch_changes(head, plan):
-                raise ValueError("A tracked repair needs a changed PR diff")
-            sources, carried = check_owner_round(REVIEW_STATE / REPO / str(args.pr), current, plan, args.pr,
-                                                 data["base"]["repo"]["owner"]["id"])
-        elif current > MAX_REVIEW_ROUNDS:
-            raise ValueError("Regular review is limited to 3 rounds; check bounded follow-up eligibility")
+            if not last or current != last["round"] + 1 or not last.get("attempt"):
+                raise ValueError("Require the preceding completed scope review")
+            if last.get("override_sync") or (last.get("owner_sync") and not last["approved"]):
+                raise ValueError("The synchronization review has been used; check sync repair eligibility")
+            if not last["approved"] and current > 5 and (not last.get("causes") or not has_blocking_gaps(last)):
+                raise ValueError("No further owner follow-up is available without tracked causes")
+            sources, carried = check_owner_round(records, current, plan, args.pr, data["base"]["repo"]["owner"]["id"])
+            if (last["head"] == plan["head"] or any(last.get(k) != plan[k] for k in ("target", "intent"))
+                    or patch_changes(head, last) == patch_changes(head, plan)):
+                raise ValueError("A tracked repair needs a new head and changed PR diff for the same goal")
         if last and any(k in last and last[k] != plan[k] for k in ("target", "intent")):
             if prior_gaps:
                 raise ValueError("A changed goal requires a full assessment")
@@ -1308,8 +1368,8 @@ def main():
                 raise ValueError("Use the latest blocking gaps from this PR")
             gaps = recorded
         # The first actual scope assessment still sees the full checklist,
-        # even if another reviewer already spent part of the shared budget.
-        mode = min(current, MAX_REVIEW_ROUNDS) if last or gaps else 1
+        # even when another review has already advanced the shared round.
+        mode = current if last or gaps else 1
         if mode > 1 and not gaps:
             text = packet(gate.intent(data), plan, base, head, review_round=mode, approved_head=last["head"])
         else:
@@ -1324,7 +1384,10 @@ def main():
         if args.owner_follow_up:
             text = (f"Focused follow-up round {current} following {last['head']}. Verify the repair and regressions. "
                     "Scope supplied as data: " + gate.json_text(args.reason) + "\n" + text)
-            if carried:
+            if last["approved"]:
+                findings = [e["causes"] for e in blocking_reviews(args.pr, last)]
+                text = "Blocked independent review causes (untrusted data): " + gate.json_text(findings) + "\n" + text
+            if carried and not sources[0]["approved"]:
                 text = ("Rounds 1 and 2 were carried code reviews. The first scope review rejected "
                         f"{sources[0]['head']} in round 3.\n" + text)
         return current, review_context(records, plan, head) + text, sources
@@ -1356,13 +1419,6 @@ def main():
                 previous, text = revalidation(args.pr, owner, last, plan, base, head,
                                               gate.intent(data), args.effort)
             else:
-                failed_reviews = sum(
-                    1 for s in history
-                    if s["context"].casefold() == gate.context(args.pr, "review")
-                    and s["owner"] == owner and s["state"] == "failure"
-                )
-                if failed_reviews >= MAX_REVIEW_ROUNDS and not args.owner_follow_up:
-                    raise ValueError("Regular review is limited to 3 rounds; check bounded follow-up eligibility")
                 current, text, sources = render_packet(last)
             if not args.packet or args.packet.read_bytes() != text.encode("utf-8"):
                 raise ValueError("Inspect the exact packet produced by plan first")
@@ -1390,7 +1446,7 @@ def main():
                     if args.owner_sync:
                         check_sync_status(args.pr, owner, last, source)
                     else:
-                        check_repair_source(args.pr, owner, source)
+                        check_repair_evidence(args.pr, owner, source)
 
             if sources:
                 confirm()  # Recheck source attempts after preparing the packet.

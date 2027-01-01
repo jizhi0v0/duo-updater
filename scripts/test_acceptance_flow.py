@@ -240,7 +240,7 @@ class Scheduling(unittest.TestCase):
             self.assertEqual(acceptance.shared_round(1, self.rev), 3)
         with self.assertRaises(ValueError):
             flow.record("1", row, args, 16)
-        self.assertEqual(flow.summary("1", row)["remaining"], 1)
+        self.assertIsNone(flow.summary("1", row)["remaining"])
         self.assertEqual(flow.scope("1"), [])
         self.assertEqual(flow.report(self.rows)["after_approval"], 0)
 
@@ -294,7 +294,7 @@ class Scheduling(unittest.TestCase):
             rows.update(self.rows)
         with patch.object(flow.gate, "Tree") as tree:
             tree.return_value.sha = self.rev["head"]
-            for n in (4, 5, 6, 7, 8):
+            for n in range(4, 13):
                 argv = ["flow", "log", "--pr", "1", "code", "--round", str(n),
                         "--result", "approved", "--note", "checked"]
                 record = dict(self.rev, round=n, attempt=10+n, owner_follow_up="Check path", approved=False, gaps=["path"])
@@ -303,21 +303,9 @@ class Scheduling(unittest.TestCase):
                     path.write_text(json.dumps(record))
                     with patch("sys.argv", argv), self.assertRaises(ValueError):
                         flow.main()
-                    if n == 7:
-                        path.write_text(json.dumps(dict(record, owner_sync=True)))
-                        with patch("sys.argv", argv), self.assertRaises(ValueError):
-                            flow.main()
-                        with flow.ledger() as rows:
-                            self.assertFalse(any(e.get("round") == 7 for e in rows["1"]["events"]))
                     if disputed and n >= 7:
-                        path.write_text(json.dumps(dict(record, override_sync=True)))
-                        with patch("sys.argv", argv), self.assertRaises(ValueError):
-                            flow.main()
                         record.update(owner_sync=True, override_sync=True)
-                    elif n == 8:
-                        path.write_text(json.dumps(dict(record, sync_repair=True)))
-                        with patch("sys.argv", argv), self.assertRaises(ValueError):
-                            flow.main()
+                    elif n >= 8:
                         record["progress_repair"] = True
                     else:
                         record["owner_sync" if n == 6 and not sixth_repair else "sync_repair"] = True
@@ -330,15 +318,51 @@ class Scheduling(unittest.TestCase):
                 with patch("sys.argv", argv), self.assertRaises(ValueError):
                     flow.main()
                 path.write_text(json.dumps(record))
-                with patch("sys.argv", [*argv[:4], "preflight", *argv[5:]]), self.assertRaises(ValueError):
-                    flow.main()
+                with patch("sys.argv", [*argv[:4], "preflight", *argv[5:]]):
+                    self.assertEqual(flow.main()["used"], n)
                 with patch("sys.argv", argv):
-                    self.assertEqual(flow.main()["remaining"], 0)
+                    self.assertIsNone(flow.main()["remaining"])
                     with self.assertRaises(ValueError):
                         flow.main()
                 with flow.ledger() as rows:
                     event = rows["1"]["events"][-1]
                     self.assertEqual((event["kind"], event["round"], event["result"]), ("code", n, "approved"))
+
+    def test_diagnosis_is_limited_to_the_stalled_round_and_cause_set(self):
+        row = self.rows["1"]
+        first = dict(self.rev, kind="preflight", result="blocked", round=1,
+                     causes=[dict(key="missing-row", kind="proof")])
+        row["events"] = [first, dict(first, kind="code")]
+        flow.acceptance.check_progress(row["events"])
+        row["events"].append(dict(first, kind="code", round=2, causes=[dict(key="missing-row", kind="defect")]))
+        with self.assertRaisesRegex(ValueError, "missing-row"):
+            flow.acceptance.check_progress(row["events"])
+        args = argparse.Namespace(kind="diagnosis", result=None, round=1, seconds=None, note="User clarified expected row")
+        with self.assertRaises(ValueError):
+            flow.record("1", row, args, 16)
+        args.round = 2
+        flow.record("1", row, args, 17)
+        flow.acceptance.check_progress(row["events"])
+        self.assertEqual(flow.summary("1", row)["used"], 2)
+        self.assertFalse(flow.scope("1"))
+        row["events"].append(dict(first, round=3))
+        with self.assertRaisesRegex(ValueError, "missing-row"):
+            flow.acceptance.check_progress(row["events"])
+
+    def test_code_only_reviews_continue_with_distinct_blockers(self):
+        row = self.rows["1"]
+        with patch.object(flow.gate, "Tree") as tree:
+            for n in range(1, 12):
+                rev = dict(self.rev, requires_scope=False, head=f"{n:040x}")
+                flow.enqueue(self.rows, "1", rev, n)
+                tree.return_value.sha = rev["head"]
+                args = argparse.Namespace(kind="code", round=n, result="blocked", note="Broken path",
+                                          cause=[("defect", f"path-{n}")], seconds=None)
+                flow.record("1", row, args, n)
+            args.round += 1
+            with self.assertRaisesRegex(ValueError, "new revision"):
+                flow.record("1", row, args, 12)
+        self.assertEqual(flow.summary("1", row)["used"], 11)
 
     def test_scope_and_code_share_one_round_without_reset(self):
         directory = flow.STATE / "scope-reviews" / flow.REPO / "1"
@@ -352,7 +376,7 @@ class Scheduling(unittest.TestCase):
         self.addCleanup(tree.stop)
         mock.return_value.sha = self.rev["head"]
         flow.record("1", row, args, 15)
-        self.assertEqual(flow.summary("1", row)["remaining"], 2)
+        self.assertIsNone(flow.summary("1", row)["remaining"])
         with self.assertRaises(ValueError):
             flow.record("1", row, args, 16)
         flow.enqueue(self.rows, "1", dict(self.rev, head="c"*40), 17)
@@ -362,7 +386,7 @@ class Scheduling(unittest.TestCase):
             flow.record("1", row, args, 18)
         args.round = 2
         flow.record("1", row, args, 19)
-        self.assertEqual(flow.summary("1", row)["remaining"], 1)
+        self.assertIsNone(flow.summary("1", row)["remaining"])
         args.round = 4
         with self.assertRaises(ValueError):
             flow.record("1", row, args, 20)

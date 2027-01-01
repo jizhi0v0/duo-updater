@@ -22,7 +22,7 @@ FIELDS = ("entry", "positive", "negative", "preserve", "mac", "vm")
 UI = ("during_refresh", "after_refresh", "restart")
 KINDS = ("code", "preflight", "carry")
 EVENTS = ("build", "mac", "vm", "ci-success", "ci-cancelled", "ci-failure",
-          "tool-retry", "revalidate", "reuse", "missing-mapping", "pause")
+          "tool-retry", "revalidate", "reuse", "missing-mapping", "pause", "diagnosis")
 
 
 def compare(base, head):
@@ -102,7 +102,8 @@ def candidate(pr, parents):
     if compare(base, head) != sorted(changed):
         raise ValueError("Local and remote changes differ")
     plan = gate.plan(base, head, changed)
-    return dict(**rev, files=changed, parents=sorted(set(parents)), dual=bool(plan and plan["suites"]))
+    return dict(**rev, files=changed, parents=sorted(set(parents)), dual=bool(plan and plan["suites"]),
+                requires_scope=bool(plan))
 
 
 def enqueue(rows, key, snapshot, now):
@@ -139,7 +140,7 @@ def claim(rows, key, snapshot, now):
 
 def scope(pr):
     directory = STATE / "scope-reviews" / REPO / str(pr)
-    return [json.loads(p.read_text()) for p in sorted(directory.glob("round-*.json"))]
+    return acceptance.read_rounds(directory)
 
 
 def context(key, row, head):
@@ -172,7 +173,7 @@ def summary(key, row):
     records = scope(key)
     rounds = [e["round"] for e in row["events"] if e["kind"] in KINDS]
     used = max([0, *rounds, *(r["round"] for r in records)])
-    return dict(status=row["status"], used=used, remaining=max(0, 3-used),
+    return dict(status=row["status"], used=used, remaining=None,
                 scope=records, revisions=row["revisions"], events=row["events"])
 
 
@@ -251,6 +252,17 @@ def record(key, row, args, now):
     if row["status"] == "merged":
         raise ValueError("Closed trial")
     event = dict(kind=args.kind, time=now, head=rev["head"], base=rev["base"])
+    if args.kind == "diagnosis":
+        # A user decision can resume this stalled round, never grant approval.
+        records = [r for r in scope(key) + row["events"] if "round" in r
+                   and all(r.get(k) == rev[k] for k in ("target", "intent"))]
+        keys = acceptance.recurring_causes(records)
+        if (not keys or args.round != max(r["round"] for r in records)
+                or not args.note.strip() or args.result or args.seconds is not None):
+            raise ValueError("Record the user decision for the latest stalled round")
+        row["events"].append(dict(event, target=rev["target"], intent=rev["intent"],
+                                  keys=sorted(keys), round=args.round, note=args.note))
+        return
     if args.kind == "carry":
         if (not args.round or not summary(key, row)["used"] < args.round <= 3
                 or not args.note.strip() or args.result or args.seconds is not None):
@@ -264,21 +276,28 @@ def record(key, row, args, now):
         if not args.round or not args.result or not args.note.strip():
             raise ValueError("Supply --round, --result and --note for a review")
         info = summary(key, row)
-        if 4 <= args.round <= acceptance.REVIEW_BUDGET:
-            if (args.kind != "code" or args.round != info["used"]
+        if args.round >= acceptance.TRACKED_FROM and rev.get("requires_scope", True):
+            if (args.round != info["used"]
                     or not any(r["round"] == args.round and r.get("attempt")
                                and (args.round <= 5 or r.get("progress_repair") is True
-                                    or (args.round <= 7 and r.get("sync_repair") is True)
-                                    or (r.get("owner_sync") is True and
-                                        (args.round == 6 or r.get("override_sync") is True)))
+                                    or r.get("sync_repair") is True or r.get("owner_sync") is True)
                                and isinstance(r.get("owner_follow_up"), str) and r["owner_follow_up"].strip()
                                and not r.get("pending") and type(r.get("approved")) is bool
                                and all(r.get(k) == rev[k] for k in ("head", "base", "target", "intent"))
                                for r in info["scope"])):
-                raise ValueError("Log code only after the corresponding owner follow-up")
-        elif args.round < info["used"] or args.round > min(info["used"] + 1, 3):
-            raise ValueError("Follow the existing round history; stop after round three")
-        if any(e.get("round") == args.round and
+                raise ValueError("Log only after the corresponding completed follow-up")
+        elif args.round < info["used"] or args.round > info["used"] + 1:
+            raise ValueError("Follow the existing round history")
+        if args.round > info["used"] and not rev.get("requires_scope", True):
+            prior = [e for e in row["events"] if e["kind"] in ("code", "preflight")
+                     and all(e.get(k) == rev[k] for k in ("target", "intent"))]
+            acceptance.check_progress(prior + [e for e in row["events"] if e["kind"] == "diagnosis"
+                                               and all(e.get(k) == rev[k] for k in ("target", "intent"))])
+            if args.round >= acceptance.TRACKED_FROM and not any(
+                    e["round"] == args.round - 1 and e["result"] == "blocked" and e.get("causes")
+                    and e["head"] != rev["head"] for e in prior):
+                raise ValueError("Require a new revision after recorded blockers")
+        if any(e["kind"] in KINDS and e.get("round") == args.round and
                (e["kind"] in ("carry", args.kind) or any(e[k] != rev[k] for k in ("head", "base", "intent", "target")))
                for e in row["events"]):
             raise ValueError("Only distinct same-comparison reviews share a round")
@@ -321,7 +340,7 @@ def main():
             command.add_argument("kind", choices=KINDS+EVENTS)
             command.add_argument("--seconds", type=float)
             command.add_argument("--note", default="")
-            command.add_argument("--round", type=int, choices=range(1, acceptance.REVIEW_BUDGET + 1))
+            command.add_argument("--round", type=int)
             command.add_argument("--cause", nargs=2, action="append", default=[], metavar=("KIND", "KEY"))
             command.add_argument("--result", choices=("approved", "blocked"))
     args = parser.parse_args()

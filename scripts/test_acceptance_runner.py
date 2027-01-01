@@ -224,7 +224,7 @@ class Commands(unittest.TestCase):
         def api(path, *opts):
             if path == "user":
                 return self.authenticated
-            self.assertTrue(path.endswith("/pulls/4"))
+            self.assertTrue(path.endswith(f"/pulls/{self.pr}"))
             return json.dumps(self.data)
 
         def history(*args):
@@ -234,7 +234,7 @@ class Commands(unittest.TestCase):
 
         with patch("sys.argv", ["acceptance", *args, "--pr", str(self.pr)]), \
                 patch("builtins.print", side_effect=on_print), \
-                patch.object(gate, "Tree", return_value=Mock(sha=self.head, raw=Mock(return_value=b""))), \
+                patch.object(gate, "Tree", return_value=Mock(sha=self.head, raw=Mock(side_effect=lambda *a: str(a).encode()), git=Mock(return_value=""))), \
                 patch.object(gate, "request", return_value=(self.data, ["App/Sources/Test.swift"])), \
                 patch.object(local, "require_protocol"), \
                 patch.object(gate, "plan", return_value=dict(self.scope)), \
@@ -725,23 +725,23 @@ class Commands(unittest.TestCase):
             with local.review_history(self.pr):
                 with self.assertRaisesRegex(ValueError, "already|active"):
                     self.command("review", "--packet", str(packet))
-            for i in range(4):
+            for i in range(3):
                 self.head = str(i) * 40
                 self.data["head"]["sha"] = self.head
                 self.status.clear()
                 # Independent GitHub attempts have different packet filenames.
                 current = self.work / f"input-{i}"
-                if i == 3:
-                    with self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+                if i == 2:
+                    with self.assertRaisesRegex(ValueError, "recurring"):
                         self.command("plan", "--packet", str(current))
-                    with self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+                    with self.assertRaisesRegex(ValueError, "recurring"):
                         self.command("review", "--packet", str(packet))
                     break
                 self.command("plan", "--packet", str(current))
                 with self.assertRaisesRegex(ValueError, "did not approve"):
                     self.command("review", "--packet", str(current))
-        self.assertEqual([c["review_round"] for c in calls], [1, 2, 3])
-        self.assertEqual([c["prior_gaps"] for c in calls], [[], ["[P1] error path"], ["[P1] error path"]])
+        self.assertEqual([c["review_round"] for c in calls], [1, 2])
+        self.assertEqual([c["prior_gaps"] for c in calls], [[], ["[P1] error path"]])
         self.assertFalse(self.status)
 
     def test_cross_round_cause_validation_and_stalls(self):
@@ -758,7 +758,64 @@ class Commands(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "wrong-copy"):
                 local.check_progress([a, middle, dict(a, gaps=["[P1] reworded finding"])])
 
-    def test_progress_repairs_and_hard_stop(self):
+    def test_approved_scope_can_follow_exact_blocked_code_or_preflight(self):
+        for kind in ("code", "preflight"):
+            with self.subTest(kind=kind):
+                self.pr += 1
+                self.status = []
+                self.check_split_decision(kind)
+
+    def check_split_decision(self, kind):
+        old = dict(self.scope, head="3"*40)
+        with local.review_history(self.pr) as (directory, _):
+            for n in (1, 2, 3):
+                local.save_round(directory / f"round-{n}.json", dict(old, head=str(n)*40, round=n, attempt=n,
+                                 approved=n == 3, gaps=[] if n == 3 else ["old gap"]))
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir(exist_ok=True)
+        block = dict(old, kind=kind, round=3, result="blocked", note="private note",
+                     causes=[dict(key="path-separator", kind="defect")])
+        def save(event):
+            ledger.write_text(json.dumps({str(self.pr): dict(revisions=[old], events=[event])}))
+        success = dict(context=gate.context(self.pr, "review"), owner=1, state="success",
+                       description=gate.review_stamp(local.REPO, self.pr, old))
+        pending = dict(success, state="pending", id=3)
+        self.previous_status = {old["head"]: [success, pending]}
+        packet = self.work / kind
+        opts = ("--packet", str(packet))
+        for change in (dict(base="wrong"), dict(head="wrong"), dict(intent="changed"), dict(target="other"),
+                       dict(round=2), dict(causes=[]), dict(result="approved"), dict(note=" ")):
+            save(dict(block, **change))
+            with self.assertRaises(ValueError):
+                self.command("plan", *opts)
+            self.assertFalse(packet.exists())
+        save(block)
+        with patch.dict(success, description="other"), self.assertRaisesRegex(ValueError, "matching independent"):
+            self.command("plan", *opts)
+        with patch.object(local, "patch_changes", return_value=b"same"), self.assertRaisesRegex(ValueError, "changed PR diff"):
+            self.command("plan", *opts)
+        self.command("plan", *opts)
+        self.assertIn("path-separator", packet.read_text())
+        self.assertNotIn("private note", packet.read_text())
+        self.assertFalse(self.status)
+        def decide(*args, **kwargs):
+            if kind == "preflight":
+                pending["id"] += 1
+            return dict(head=self.head, approved=True, analysis="Verified", gaps=[], notes=[], causes=[],
+                        coverage=[dict(case="folders/add", observation="Row visible"),
+                                  dict(case="@release/folders", observation="Optimized build")])
+        with patch.object(local, "review", side_effect=decide) as reviewer:
+            if kind == "preflight":
+                with self.assertRaisesRegex(ValueError, "matching independent"):
+                    self.command("review", *opts)
+            else:
+                self.command("review", *opts)
+        reviewer.assert_called_once()
+        self.assertEqual(reviewer.call_args.kwargs["review_round"], 4)
+        self.assertEqual(self.status[0]["state"], "success" if kind == "code" else "failure")
+        self.assertTrue(json.loads((directory / "round-4.json").read_text())["approved"])
+
+    def test_progress_repairs_continue_through_double_digits(self):
         rev = gate.revision(self.data)
         folder = local.REVIEW_STATE / local.REPO / str(self.pr)
         folder.mkdir(parents=True)
@@ -766,7 +823,7 @@ class Commands(unittest.TestCase):
         patches = patch.object(local, "patch_changes", side_effect=lambda _, r: r["head"])
         patches.start()
         self.addCleanup(patches.stop)
-        for n in range(1, 9):
+        for n in range(1, 12):
             old = str(n) * 40
             failed = dict(context=gate.context(self.pr, "review"), owner=1, state="failure")
             self.previous_status[old] = [failed, dict(failed, id=n, state="pending")]
@@ -782,10 +839,6 @@ class Commands(unittest.TestCase):
                 continue
             packet = self.work / f"follow-{n}"
             opts = ("--owner-follow-up", "--reason", "Verify repair", "--packet", str(packet))
-            if n == 8:
-                with self.assertRaisesRegex(ValueError, "No further"):
-                    self.command("plan", *opts)
-                break
             local.save_round(path, dict(record, causes=[dict(key=f"path-{n-2}", kind="proof")]))
             with self.assertRaisesRegex(ValueError, "recurring"):
                 self.command("plan", *opts)
@@ -932,7 +985,7 @@ class Commands(unittest.TestCase):
             self.data["head"]["sha"] = self.head = head
             local.save_round(directory / "round-3.json", dict(record, **change))
             with self.subTest(head=head, change=change), patch.object(local, "review") as reviewer, \
-                    self.assertRaisesRegex(ValueError, "rejected third review"):
+                    self.assertRaisesRegex(ValueError, "recorded blocker"):
                 self.command("review", *opts)
             reviewer.assert_not_called()
             self.assertFalse(self.status)
@@ -968,10 +1021,11 @@ class Commands(unittest.TestCase):
         original = (directory / "round-3.json").read_bytes()
         packet = self.work / "fourth"
         opts = ("--owner-follow-up", "--reason", "Check repaired path", "--packet", str(packet))
-        with self.assertRaisesRegex(ValueError, "limited to 3"):
-            self.command("plan", "--packet", str(packet))
+        self.command("plan", "--packet", str(packet))
+        self.assertIn("Focused follow-up", packet.read_text())
+        packet.unlink()
         self.command("plan", *opts)
-        self.assertEqual(self.render.call_args.kwargs, dict(review_round=3, prior_gaps=("[P1] missing path",)))
+        self.assertEqual(self.render.call_args.kwargs, dict(review_round=4, prior_gaps=("[P1] missing path",)))
         self.assertIn("carried code reviews", packet.read_text())
         self.assertNotIn(row["events"][0]["note"], packet.read_text())
         self.assertFalse(self.status)
@@ -1134,7 +1188,7 @@ class Commands(unittest.TestCase):
         self.assertEqual([s["state"] for s in self.status], ["success", "pending"])
         self.assertEqual(json.loads(destination.read_bytes())["owner_follow_up"], "Verify final repair")
         packet.unlink()
-        with self.assertRaisesRegex(ValueError, "No further"):
+        with self.assertRaisesRegex(ValueError, "No further|recorded blocker|tracked repair"):
             self.command("plan", *opts)
 
     def test_final_repair_requires_a_matching_rejection_without_terminal(self):
@@ -1178,12 +1232,13 @@ class Commands(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.command("plan", *opts)
         self.previous_status[old] = [failed, pending]
-        with self.assertRaisesRegex(ValueError, "limited to 3"):
-            self.command("plan", "--packet", str(packet))
+        self.command("plan", "--packet", str(packet))
+        self.assertIn("Focused follow-up", packet.read_text())
+        packet.unlink()
         history = {p: p.read_bytes() for p in directory.glob("round-*.json")}
         self.render = Mock(return_value="review input")
         self.command("plan", *opts)
-        self.assertEqual(self.render.call_args.kwargs, dict(review_round=3, prior_gaps=("missing path",)))
+        self.assertEqual(self.render.call_args.kwargs, dict(review_round=5, prior_gaps=("missing path",)))
         self.assertIn("round 5", packet.read_text())
         self.assertFalse(self.status)
         self.assertFalse((directory / "round-5.json").exists())
@@ -1214,7 +1269,7 @@ class Commands(unittest.TestCase):
         self.data["head"]["sha"] = self.head = "e"*40
         for approved in (True, False):
             local.save_round(directory / "round-5.json", dict(fifth, approved=approved, gaps=[] if approved else ["path"]))
-            with self.assertRaisesRegex(ValueError, "No further"):
+            with self.assertRaisesRegex(ValueError, "No further|recorded blocker|tracked repair"):
                 self.command("plan", *opts)
 
     def test_sync_requires_advanced_base_and_identical_raw_changes(self):
@@ -1229,7 +1284,7 @@ class Commands(unittest.TestCase):
         tree.git.side_effect = lambda *args: "other"
         with self.assertRaisesRegex(ValueError, "advanced target"):
             local.sync_source(old, 6, self.scope, tree, [])
-        for change in (dict(approved=False), dict(owner_sync=True), dict(intent="changed"),
+        for change in (dict(approved=False), dict(override_sync=True), dict(intent="changed"),
                        dict(target="other"), dict(base=self.scope["base"]), dict(pending=True)):
             with self.assertRaisesRegex(ValueError, "prior independent"):
                 local.sync_source(dict(old, **change), 6, self.scope, tree, [])
@@ -1357,7 +1412,7 @@ class Commands(unittest.TestCase):
         self.command("plan", "--packet", str(self.work / "same"))
         self.assertFalse(self.status)
         for changed in (dict(title="New goal"), dict(head=dict(sha="2"*40))):
-            with patch.dict(self.data, changed), self.assertRaisesRegex(ValueError, "limited to 3"):
+            with patch.dict(self.data, changed), self.assertRaisesRegex(ValueError, "preceding completed"):
                 self.command("plan", "--packet", str(self.work / "later"))
 
     def test_interrupted_round_and_failed_decision_storage(self):
@@ -1544,18 +1599,18 @@ class Commands(unittest.TestCase):
             self.command("approve-override", "--verdict", "verdict", "--reason", "disputed")
         self.assertFalse(self.status)
 
-    def test_review_round_cap_and_follow_up_previous_verdict(self):
+    def test_explicit_follow_up_requires_previous_verdict(self):
         packet_path = self.work / "input-r2"
         prev = self.work / "prev.review.json"
         prev.write_text(json.dumps(dict(head=self.head, approved=False, analysis="Missing case",
                                         gaps=["missing resume assertion"], notes=[], coverage=[])), encoding="utf-8")
-        # Round 4 is rejected before touching GitHub statuses or Codex.
-        with patch.object(subprocess, "run") as proc, self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+        # An explicit round cannot skip the evidence handoff.
+        with patch.object(subprocess, "run") as proc, self.assertRaisesRegex(ValueError, "--previous-verdict"):
             self.command("review", "--round", "4", "--packet", str(packet_path))
         proc.assert_not_called()
         self.assertFalse(self.status)
         # Round 1 cannot accept --previous-verdict.
-        with self.assertRaisesRegex(ValueError, "round 2 or 3"):
+        with self.assertRaisesRegex(ValueError, "round 2 or later"):
             self.command("plan", "--round", "1", "--previous-verdict", str(prev), "--packet", str(packet_path))
         # Rounds 2 and 3 require --previous-verdict before creating a packet or calling Codex.
         for follow_round in ("2", "3"):
@@ -1591,7 +1646,7 @@ class Commands(unittest.TestCase):
         self.assertEqual(seen, {"round": 2, "gaps": ("missing resume assertion",)})
         # End-to-end round-1 rejection -> saved verdict -> round-2 review command with narrowed packet and mismatch refusal.
         self.render = lambda goal, *_, review_round=1, prior_gaps=(): (
-            f"{goal}\nFollow-up round {review_round} of 3\nPrior blocking gaps: {gate.json_text(list(prior_gaps))}"
+            f"{goal}\nFollow-up round {review_round}\nPrior blocking gaps: {gate.json_text(list(prior_gaps))}"
         )
         p1 = self.work / "r1-packet"
         self.command("plan", "--packet", str(p1))
@@ -1622,7 +1677,7 @@ class Commands(unittest.TestCase):
             p2.write_bytes(p2_bytes)
             self.command("review", "--round", "2", "--previous-verdict", str(saved), "--packet", str(p2))
         self.assertEqual(len(received), 2)
-        self.assertIn("Follow-up round 2 of 3", received[1])
+        self.assertIn("Follow-up round 2", received[1])
         self.assertIn("[P1] missing resume assertion", received[1])
         self.assertNotIn("extra spelling", received[1])
         self.assertEqual(self.status[0]["state"], "success")
@@ -1647,17 +1702,18 @@ class Commands(unittest.TestCase):
         self.assertEqual(len(third_calls), 1)
         self.assertEqual(self.status[0]["state"], "success")
 
-    def test_same_head_failure_limit_without_completed_rounds(self):
+    def test_no_verdict_failures_do_not_consume_review_rounds(self):
         packet = self.work / "first-packet"
         self.command("plan", "--packet", str(packet))
-        for _ in range(local.MAX_REVIEW_ROUNDS):
+        for _ in range(10):
             self.post(self.pr, self.head, "review", "failure", "Incomplete review")
-        before_count = len(self.status)
-        with patch.object(subprocess, "run", side_effect=AssertionError("Unexpected review")) as proc, \
-                self.assertRaisesRegex(ValueError, "limited to 3 rounds"):
+        with patch.object(local, "review", side_effect=subprocess.TimeoutExpired("review", 1)) as reviewer, \
+                self.assertRaises(subprocess.TimeoutExpired):
             self.command("review", "--packet", str(packet))
-        proc.assert_not_called()
-        self.assertEqual(len(self.status), before_count)
+        reviewer.assert_called_once()
+        self.assertEqual(reviewer.call_args.kwargs["review_round"], 1)
+        with local.review_history(self.pr) as (_, last):
+            self.assertIsNone(last)
 
     def test_owner_override_requires_prior_failure_and_valid_verdict_and_still_requires_run(self):
         verdict = self.work / "rejected.json"

@@ -337,7 +337,10 @@ goal and target, use a new head with a changed PR diff and keep previous
 decisions intact. From round four, the supervisor verifies the repair chain
 including the earlier attempts on GitHub through publication. Log code and
 preflight results on the matching completed scope round. A PR without a
-scope plan records its independent code decisions directly. The pilot
+scope plan records its independent code decisions directly. If a repair
+returns to scoped work, keep the queued code-only blocker in the chain
+and submit the complete current scope for fresh independent assessment.
+The pilot
 reports the highest round in `used` and `null` in `remaining`.
 
 A rejected scope review or a recorded blocking code or preflight decision
@@ -360,6 +363,8 @@ If the user decides to continue after a stall, record their decision with
 For an imported decision pending its first local review, also pass its
 `--previous-verdict` file to diagnosis. Only the exact stalled round,
 recurring cause set and disputed keys resume. This grants no approval.
+An unresolved dispute blocks scope even if a peer logged it before the
+first scope decision or a newer handoff has already arrived.
 Tool failures without a verdict do not count. Stop when verified.
 
 When main advances and the complete PR patch stays identical, check

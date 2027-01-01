@@ -256,9 +256,14 @@ def record(key, row, args, now):
         records = acceptance.progress_records(scope(key) + row["events"], rev)
         previous = getattr(args, "previous_verdict", None)
         if previous:
-            if args.kind != "diagnosis" or args.round != summary(key, row)["used"] + 1:
+            info = summary(key, row)
+            peer = (args.round == info["used"] and not any(r["round"] == args.round for r in info["scope"])
+                    and any(r["round"] == args.round and r.get("kind") in ("code", "preflight") for r in records))
+            if args.kind != "diagnosis" or not (peer or args.round == info["used"] + 1):
                 raise ValueError("Use the next imported verdict for diagnosis only")
             records.append(dict(acceptance.load_prior_decision(previous, rev), round=args.round))
+        if args.kind == "diagnosis" and args.round:
+            records = [r for r in records if r["round"] <= args.round]
         latest, repeated, disputes = acceptance.stalled_keys(records)
         if (not latest or args.round != latest or not args.note.strip() or args.result or args.seconds is not None):
             raise ValueError("Record the decision for the latest review round")

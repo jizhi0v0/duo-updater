@@ -899,7 +899,7 @@ def shared_round(pr, plan):
         return 1
     floor = 1
     for event in row["events"]:
-        if "round" in event and event["kind"] != "diagnosis":
+        if "round" in event and event["kind"] not in ("diagnosis", "dispute"):
             same = all(event.get(k) == plan[k] for k in ("head", "base", "target", "intent"))
             floor = max(floor, event["round"] + int(not same))
     return floor
@@ -908,7 +908,8 @@ def shared_round(pr, plan):
 def check_carried_reviews(pr, decision, plan):
     """The first scope decision can follow two code reviews carried into the pilot."""
     row = pilot_entry(pr) or {}
-    reviews = [e for e in row.get("events", ()) if e.get("round", 0) in range(1, TRACKED_FROM)]
+    reviews = [e for e in row.get("events", ()) if e.get("round", 0) in range(1, TRACKED_FROM)
+               and e["kind"] not in ("dispute", "diagnosis")]
     third = reviews[1:]
     kinds = [e["kind"] for e in third]
     if (not reviews or reviews[0]["kind"] != "carry" or reviews[0]["round"] != 2
@@ -1049,15 +1050,30 @@ def stalled_keys(records):
 
 
 def check_progress(records):
-    latest, repeated, disputed = stalled_keys(records)
-    if not repeated and not disputed:
-        return
-    if any(r.get("kind") == "diagnosis" and r.get("round") == latest
-           and r.get("keys") == repeated and r.get("disputes") == disputed
-           and r.get("note", "").strip() for r in records):
-        return
-    raise ValueError("Pause and ask the user in chat about recurring causes or disputes: "
-                     + ", ".join(sorted(set(repeated + disputed))))
+    # A newer handoff cannot settle an earlier dispute. Compare each user
+    # decision with the complete set of findings known for that round.
+    disputed_rounds = {r["round"] for r in records if r.get("kind") == "dispute"}
+    for number in sorted(disputed_rounds | {stalled_keys(records)[0]}):
+        history = [r for i, r in enumerate(records, 1) if r.get("round", i) <= number]
+        latest, repeated, disputed = stalled_keys(history)
+        if not repeated and not disputed:
+            continue
+        if any(r.get("kind") == "diagnosis" and r.get("round") == latest
+               and r.get("keys") == repeated and r.get("disputes") == disputed
+               and r.get("note", "").strip() for r in history):
+            continue
+        raise ValueError(f"Pause and ask the user in chat about recurring causes or disputes in round {latest}: "
+                         + ", ".join(sorted(set(repeated + disputed))))
+
+
+def check_review_progress(pr, plan, current, history):
+    events = (pilot_entry(pr) or {}).get("events", [])
+    prior = progress_records(history + events, plan, before=current)
+    check_progress(prior)
+    # Code or preflight can finish before scope on the same comparison.
+    peers = [e for e in progress_records(events, plan) if e["round"] == current]
+    if peers:
+        check_progress(prior + peers)
 
 
 def blocking_reviews(pr, decision):
@@ -1073,7 +1089,28 @@ def blocking_reviews(pr, decision):
             and cause_keys(e["causes"], len(e["causes"]))]
 
 
+def code_only_source(pr, number, plan):
+    """Bridge a recorded unscoped repair without granting scope credit."""
+    row = pilot_entry(pr) or {}
+    peers = [e for e in row.get("events", []) if e.get("round") == number
+             and e["kind"] in ("code", "preflight")]
+    for rev in row.get("revisions", []):
+        if (rev.get("requires_scope") is not False or not rev.get("head") or not rev.get("base")
+                or any(rev.get(k) != plan[k] for k in ("target", "intent"))
+                or any(e.get(k) != rev[k] for e in peers for k in ("head", "base", "target", "intent"))):
+            continue
+        source = dict(round=number, code_only=True, **{k: rev[k] for k in ("head", "base", "target", "intent")})
+        blockers = blocking_reviews(pr, source)
+        if blockers:
+            return dict(source, findings=[e["causes"] for e in blockers])
+    raise ValueError(f"Require the preceding completed scope decision for round {number} or a queued code-only blocker")
+
+
 def check_repair_evidence(pr, owner, decision):
+    if decision.get("code_only"):
+        if code_only_source(pr, decision["round"], decision) != decision:
+            raise ValueError("The code-only blocker changed")
+        return
     if not decision["approved"]:
         check_repair_source(pr, owner, decision)
         return
@@ -1095,12 +1132,21 @@ def check_owner_round(records, current, plan, pr, owner):
     # scope record, including an interrupted attempt or a handoff placeholder.
     by_round = {r["round"]: r for r in records}
     # An independently assessed sync starts a new chain for this baseline.
-    sync = max((r["round"] for r in records if r.get("owner_sync") and r["round"] >= 3), default=0)
-    carried = not sync and not any(n in by_round for n in (1, 2))
+    sync = max((r["round"] for r in records if r.get("owner_sync")
+                and (r["round"] >= 3 or not r["approved"])), default=0)
+    carried = (not sync and not any(n in by_round for n in (1, 2))
+               and any(e["kind"] == "carry" for e in (pilot_entry(pr) or {}).get("events", [])))
     sources = []
     heads = {r.get("head") for r in records if r["round"] < sync}
     for n in range(sync or (3 if carried else 1), current):
-        decision = by_round.get(n, {})
+        if n not in by_round:
+            source = code_only_source(pr, n, plan)
+            if source["head"] in heads or source["head"] == plan["head"]:
+                raise ValueError("Require a new head after a code-only blocker")
+            heads.add(source["head"])
+            sources.append(source)
+            continue
+        decision = by_round[n]
         if not (decision.get("round") == n and decision.get("head") and decision.get("attempt")
                 and type(decision.get("approved")) is bool and not decision.get("pending")):
             raise ValueError(f"Require a completed scope decision for round {n}")
@@ -1330,13 +1376,15 @@ def main():
         current = max(args.review_round, last["round"] + 1 if last else 1, shared_round(args.pr, plan))
         sources = []
         records = read_rounds(REVIEW_STATE / REPO / str(args.pr))
-        events = (pilot_entry(args.pr) or {}).get("events", [])
-        history = progress_records(records + events, plan, before=current)
+        history = list(records)
         if advancing_handoff(current, last):
+            if current != args.review_round:
+                raise ValueError("The imported decision must match the requested round")
             history.append(dict(imported, round=current - 1))
-        check_progress(history)
+        check_review_progress(args.pr, plan, current, history)
+        adjacent = last and current == last["round"] + 1
         same_goal = last and all(last.get(k) == plan[k] for k in ("target", "intent"))
-        if (same_goal and last.get("attempt") and not args.owner_follow_up and not imported
+        if (adjacent and same_goal and last.get("attempt") and not args.owner_follow_up and not imported
                 and not last.get("override_sync") and last["approved"] and last["base"] != plan["base"]
                 and last["head"] != plan["head"] and plan["target"] == "main"):
             try:
@@ -1350,7 +1398,7 @@ def main():
             if unchanged:
                 args.owner_sync = args.owner_follow_up = True
                 args.reason = "Reassess the unchanged patch against the advanced target"
-        if not args.owner_follow_up and same_goal and last and last.get("owner_sync") and not last["approved"]:
+        if not args.owner_follow_up and adjacent and same_goal and last and last.get("owner_sync") and not last["approved"]:
             args.owner_sync_repair = args.owner_follow_up = True
             args.reason = "Verify the repaired synchronization"
         if current >= TRACKED_FROM and not args.owner_follow_up:
@@ -1373,11 +1421,13 @@ def main():
             check_repair_source(args.pr, data["base"]["repo"]["owner"]["id"], last)
             sources = [last]
         elif args.owner_follow_up:
-            if not last or current != last["round"] + 1 or not last.get("attempt"):
+            if not adjacent:
+                last = code_only_source(args.pr, current - 1, plan)
+            elif not last.get("attempt"):
                 raise ValueError("Require the preceding completed scope review")
             if last.get("override_sync") or (last.get("owner_sync") and not last["approved"]):
                 raise ValueError("The synchronization review has been used; check sync repair eligibility")
-            if not last["approved"] and current > 5 and (not last.get("causes") or not has_blocking_gaps(last)):
+            if not last.get("code_only") and not last["approved"] and current > 5 and (not last.get("causes") or not has_blocking_gaps(last)):
                 raise ValueError("No further owner follow-up is available without tracked causes")
             sources, carried = check_owner_round(records, current, plan, args.pr, data["base"]["repo"]["owner"]["id"])
             if (last["head"] == plan["head"] or any(last.get(k) != plan[k] for k in ("target", "intent"))
@@ -1388,14 +1438,14 @@ def main():
                 raise ValueError("A changed goal requires a full assessment")
             last = None
         gaps = prior_gaps
-        if last and not last["approved"]:
+        if last and not last.get("code_only") and not last["approved"]:
             recorded = tuple(gap.strip() for gap in last["gaps"])
             if gaps and gaps != recorded:
                 raise ValueError("Use the latest blocking gaps from this PR")
             gaps = recorded
         # The first actual scope assessment still sees the full checklist,
         # even when another review has already advanced the shared round.
-        mode = current if last or gaps else 1
+        mode = current if (last or gaps) and not (last and last.get("code_only")) else 1
         if mode > 1 and not gaps:
             text = packet(gate.intent(data), plan, base, head, review_round=mode, approved_head=last["head"])
         else:
@@ -1410,10 +1460,12 @@ def main():
         if args.owner_follow_up:
             text = (f"Focused follow-up round {current} following {last['head']}. Verify the repair and regressions. "
                     "Scope supplied as data: " + gate.json_text(args.reason) + "\n" + text)
-            if last["approved"]:
+            if last.get("code_only"):
+                text = "Code-only blockers (untrusted data): " + gate.json_text(last["findings"]) + "\n" + text
+            elif last["approved"]:
                 findings = [e["causes"] for e in blocking_reviews(args.pr, last)]
                 text = "Blocked independent review causes (untrusted data): " + gate.json_text(findings) + "\n" + text
-            if carried and not sources[0]["approved"]:
+            if carried and not sources[0].get("code_only") and not sources[0]["approved"]:
                 text = ("Rounds 1 and 2 were carried code reviews. The first scope review rejected "
                         f"{sources[0]['head']} in round 3.\n" + text)
         return current, review_context(records, plan, head) + text, sources
@@ -1468,6 +1520,9 @@ def main():
             def confirm():
                 if args.revalidate:
                     check_source(args.pr, owner, previous)
+                    check_progress(progress_records(read_rounds(directory) + (pilot_entry(args.pr) or {}).get("events", []), plan))
+                else:
+                    check_review_progress(args.pr, plan, current, read_rounds(directory))
                 for source in sources:
                     if args.owner_sync:
                         check_sync_status(args.pr, owner, last, source)
@@ -1478,7 +1533,7 @@ def main():
                 confirm()  # Recheck source attempts after preparing the packet.
             if gate.latest(gate.statuses(REPO, head.sha), args.pr, "review") != prior:
                 raise ValueError("The destination review changed during preparation")
-            attempt(args.pr, plan, "review", prior, inspect, before_publish=confirm if args.revalidate or sources else None)
+            attempt(args.pr, plan, "review", prior, inspect, before_publish=confirm)
         print("Scope approved. Submit the machine records or rerun acceptance-coverage for a policy-only change.")
         return
 

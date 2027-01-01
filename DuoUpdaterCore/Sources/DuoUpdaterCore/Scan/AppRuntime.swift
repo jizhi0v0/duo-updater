@@ -211,13 +211,17 @@ public enum AppRuntimeDetector {
         }
 
         private static func found(in bytes: UnsafeRawBufferPointer, carried: Int) -> Set<BinaryMarker> {
-            Set(allCases.filter { marker in
+            guard let base = bytes.baseAddress else { return [] }
+            // Every accepted crate path ends here. Reject a non-Rust window
+            // once instead of searching it separately for every crate name.
+            let suffix = Array(".rs\0".utf8)
+            let hasSource = memmem(base, bytes.count, suffix, suffix.count) != nil
+            return Set(allCases.filter { marker in
                 switch marker {
                 case .bloodWindow, .bloodRuntime:
                     let needle = Array((marker.rawValue + "\0").utf8)
-                    guard let base = bytes.baseAddress else { return false }
                     return memmem(base, bytes.count, needle, needle.count) != nil
-                default: return containsCratePath(bytes, marker.rawValue, carried: carried)
+                default: return hasSource && containsCratePath(bytes, marker.rawValue, carried: carried)
                 }
             })
         }

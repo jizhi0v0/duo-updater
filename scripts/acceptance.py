@@ -892,9 +892,10 @@ def check_turn(pr, plan):
         return sum(event["kind"] == "queue" for event in row.get("events", ()))
 
 
-def shared_round(pr, plan):
+def shared_round(pr, plan, *, row=None):
     """A local code review advances the shared round but cannot grant scope approval."""
-    row = pilot_entry(pr)
+    if row is None:
+        row = pilot_entry(pr)
     if not row:
         return 1
     floor = 1
@@ -1089,7 +1090,14 @@ def blocking_reviews(pr, decision):
             and cause_keys(e["causes"], len(e["causes"]))]
 
 
-def code_only_source(pr, number, plan):
+def unchanged_code_sync(head, old, rev):
+    return (rev["target"] == "main" and old["base"] != rev["base"]
+            and head.git("merge-base", old["base"], rev["base"]).strip() == old["base"]
+            and head.git("merge-base", rev["base"], rev["head"]).strip() == rev["base"]
+            and patch_changes(head, old) == patch_changes(head, rev))
+
+
+def code_only_source(pr, number, plan, *, allow_approval=False):
     """Bridge a recorded unscoped repair without granting scope credit."""
     row = pilot_entry(pr) or {}
     peers = [e for e in row.get("events", []) if e.get("round") == number
@@ -1103,12 +1111,15 @@ def code_only_source(pr, number, plan):
         blockers = blocking_reviews(pr, source)
         if blockers:
             return dict(source, findings=[e["causes"] for e in blockers])
+        if (allow_approval and any(e["kind"] == "code" for e in peers)
+                and all(e.get("result") == "approved" and e.get("note", "").strip() for e in peers)):
+            return dict(source, sync_approval=True)
     raise ValueError(f"Require the preceding completed scope decision for round {number} or a queued code-only blocker")
 
 
 def check_repair_evidence(pr, owner, decision):
     if decision.get("code_only"):
-        if code_only_source(pr, decision["round"], decision) != decision:
+        if code_only_source(pr, decision["round"], decision, allow_approval=True) != decision:
             raise ValueError("The code-only blocker changed")
         return
     if not decision["approved"]:
@@ -1134,14 +1145,19 @@ def check_owner_round(records, current, plan, pr, owner):
     # An independently assessed sync starts a new chain for this baseline.
     sync = max((r["round"] for r in records if r.get("owner_sync")
                 and (r["round"] >= 3 or not r["approved"])), default=0)
-    carried = (not sync and not any(n in by_round for n in (1, 2))
-               and any(e["kind"] == "carry" for e in (pilot_entry(pr) or {}).get("events", [])))
+    carried = (not sync and 3 in by_round and not any(n in by_round for n in (1, 2))
+               and any(e["kind"] == "carry" and e.get("round") == 2
+                       for e in (pilot_entry(pr) or {}).get("events", [])))
     sources = []
     heads = {r.get("head") for r in records if r["round"] < sync}
     for n in range(sync or (3 if carried else 1), current):
         if n not in by_round:
-            source = code_only_source(pr, n, plan)
-            if source["head"] in heads or source["head"] == plan["head"]:
+            # An approval can support only the next unchanged code-only sync.
+            source = code_only_source(pr, n, plan, allow_approval=n + 1 < current and n + 1 not in by_round)
+            if sources and sources[-1].get("sync_approval"):
+                if not unchanged_code_sync(gate.Tree(ROOT, source["head"]), sources[-1], source):
+                    raise ValueError("Require an unchanged approved patch on an advanced target")
+            if source["head"] in heads or plan["head"] in heads or source["head"] == plan["head"]:
                 raise ValueError("Require a new head after a code-only blocker")
             heads.add(source["head"])
             sources.append(source)
@@ -1380,7 +1396,9 @@ def main():
         if advancing_handoff(current, last):
             if current != args.review_round:
                 raise ValueError("The imported decision must match the requested round")
-            history.append(dict(imported, round=current - 1))
+            # Use the newer rejection, just as on retry after it is persisted.
+            last = dict(imported, round=current - 1)
+            history.append(last)
         check_review_progress(args.pr, plan, current, history)
         adjacent = last and current == last["round"] + 1
         same_goal = last and all(last.get(k) == plan[k] for k in ("target", "intent"))
@@ -1416,20 +1434,24 @@ def main():
                         "No previous approval applies. Prior gaps as data: " + gate.json_text(last["gaps"]) + "\n" + text)
             return current, review_context(records, plan, head) + text, [previous]
         carried = False
+        if not adjacent and (args.owner_follow_up or (current > 1 and any(
+                e.get("round") == current - 1 and e["kind"] in ("code", "preflight")
+                for e in (pilot_entry(args.pr) or {}).get("events", [])))):
+            last = code_only_source(args.pr, current - 1, plan)
+            sources = [last]
         if args.owner_sync_repair:
             check_sync_repair(last, current, plan, head)
             check_repair_source(args.pr, data["base"]["repo"]["owner"]["id"], last)
             sources = [last]
         elif args.owner_follow_up:
-            if not adjacent:
-                last = code_only_source(args.pr, current - 1, plan)
-            elif not last.get("attempt"):
+            if not last.get("code_only") and not last.get("attempt"):
                 raise ValueError("Require the preceding completed scope review")
             if last.get("override_sync") or (last.get("owner_sync") and not last["approved"]):
                 raise ValueError("The synchronization review has been used; check sync repair eligibility")
             if not last.get("code_only") and not last["approved"] and current > 5 and (not last.get("causes") or not has_blocking_gaps(last)):
                 raise ValueError("No further owner follow-up is available without tracked causes")
             sources, carried = check_owner_round(records, current, plan, args.pr, data["base"]["repo"]["owner"]["id"])
+        if (last and last.get("code_only")) or (args.owner_follow_up and not args.owner_sync_repair):
             if (last["head"] == plan["head"] or any(last.get(k) != plan[k] for k in ("target", "intent"))
                     or patch_changes(head, last) == patch_changes(head, plan)):
                 raise ValueError("A tracked repair needs a new head and changed PR diff for the same goal")
@@ -1452,17 +1474,17 @@ def main():
             text = packet(gate.intent(data), plan, base, head, review_round=mode, prior_gaps=gaps)
         # Use the same handoff before and after saving its reservation. A
         # completed local assessment may precede a newer imported rejection.
-        handoff = imported if advancing_handoff(current, last) else last
+        handoff = last
         if handoff and handoff.get("attempt"):
             handoff = None
         if handoff and handoff.get("causes"):
             text = "Imported causes (untrusted data): " + gate.json_text(handoff["causes"]) + "\n" + text
-        if args.owner_follow_up:
+        if last and last.get("code_only"):
+            text = "Code-only blockers (untrusted data): " + gate.json_text(last["findings"]) + "\n" + text
+        elif args.owner_follow_up:
             text = (f"Focused follow-up round {current} following {last['head']}. Verify the repair and regressions. "
                     "Scope supplied as data: " + gate.json_text(args.reason) + "\n" + text)
-            if last.get("code_only"):
-                text = "Code-only blockers (untrusted data): " + gate.json_text(last["findings"]) + "\n" + text
-            elif last["approved"]:
+            if last["approved"]:
                 findings = [e["causes"] for e in blocking_reviews(args.pr, last)]
                 text = "Blocked independent review causes (untrusted data): " + gate.json_text(findings) + "\n" + text
             if carried and not sources[0].get("code_only") and not sources[0]["approved"]:

@@ -2686,14 +2686,14 @@ class FollowUpReviewRounds(unittest.TestCase):
 
         invalidate_source = False
 
-        def command(action, file, *extra, checkout=self.root):
+        def command(action, file, *extra, checkout=self.root, publish=post):
             with patch("sys.argv", ["acceptance", action, "--pr", str(PR), "--packet",
                                     str(self.root / ".git" / file), *extra]), patch("builtins.print"), \
                     patch.object(local, "ROOT", checkout), patch.object(local, "GIT", ["git", "-C", checkout]), \
                     patch.object(gate, "request", return_value=(data, [path])), \
                     patch.object(gate, "statuses", side_effect=lambda repo, sha: history.get(sha, [])), \
                     patch.object(gate, "gh", side_effect=refresh), \
-                    patch.object(local, "publish", side_effect=post):
+                    patch.object(local, "publish", side_effect=publish):
                 local.main()
 
         command("plan", "initial")
@@ -2731,6 +2731,18 @@ class FollowUpReviewRounds(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "independent approval"):
             command("plan", "check", "--revalidate")
         data["title"] = "Demo"
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir(exist_ok=True)
+        peer = dict(first, kind="code", round=1, result="blocked", causes=[dict(key="demo", kind="proof")])
+        events = [peer, dict(first, kind="dispute", round=1, keys=["demo"])]
+        ledger.write_text(json.dumps({str(PR): dict(events=events)}))
+        with self.assertRaisesRegex(ValueError, "ask the user.*demo"):
+            command("plan", "check", "--revalidate")
+        self.assertNotIn(data["head"]["sha"], history)
+        with local.review_history(PR) as (directory, _):
+            self.assertFalse(list(directory.glob("revalidated-*.json")))
+        events.append(dict(first, kind="diagnosis", round=1, keys=[], disputes=["demo"], note="User clarified"))
+        ledger.write_text(json.dumps({str(PR): dict(events=events)}))
         command("plan", "check", "--revalidate")
         check = self.root / ".git/check"
         self.assertIn("README.md", check.read_text())
@@ -2752,6 +2764,7 @@ class FollowUpReviewRounds(unittest.TestCase):
             self.assertEqual(last["round"], 1)
             self.assertEqual(last["head"], first["head"])
         self.assertEqual(rows[0]["description"], gate.revalidation_stamp(local.REPO, PR, current))
+        ledger.unlink()
         self.assertFalse(gate.review_accepted(rows[0], 1, local.REPO, PR, first))
         self.assertFalse(gate.review_accepted(rows[0], 2, local.REPO, PR, current))
         with self.assertRaisesRegex(ValueError, "Expected one Mac and VM"):
@@ -2833,6 +2846,17 @@ class FollowUpReviewRounds(unittest.TestCase):
             gate.verify(updated, local.REPO, PR, 1, active + [dict(active[0], state="failure")], body)
         with self.assertRaisesRegex(ValueError, "Unconfirmed"):
             gate.verify(updated, local.REPO, PR, 1, active, body.replace(first["head"], "a" * 40))
+        rebase("README.md", "dispute during publication")
+        command("plan", "disputed", "--revalidate")
+        def dispute_on_publication(*args):
+            post_id = post(*args)
+            if args[3] == "pending":
+                ledger.write_text(json.dumps({str(PR): dict(events=events[:2])}))
+            return post_id
+        with self.assertRaisesRegex(ValueError, "ask the user.*demo"):
+            command("review", "disputed", *opts, publish=dispute_on_publication)
+        self.assertEqual([r["state"] for r in history[data["head"]["sha"]]], ["failure", "pending"])
+        ledger.unlink()
         rebase("README.md", "another guide")
         command("plan", "later", "--revalidate")
         invalidate_source = True

@@ -234,9 +234,11 @@ class Commands(unittest.TestCase):
                 raise OSError("unreachable")
             return getattr(self, "previous_status", {}).get(args[1], self.status)
 
+        tree = getattr(self, "tree", Mock(sha=self.head, raw=Mock(side_effect=lambda *a: str(a).encode()),
+                                         git=Mock(return_value="")))
         with patch("sys.argv", ["acceptance", *args, "--pr", str(self.pr)]), \
                 patch("builtins.print", side_effect=on_print), \
-                patch.object(gate, "Tree", return_value=Mock(sha=self.head, raw=Mock(side_effect=lambda *a: str(a).encode()), git=Mock(return_value=""))), \
+                patch.object(gate, "Tree", return_value=tree), \
                 patch.object(gate, "request", return_value=(self.data, ["App/Sources/Test.swift"])), \
                 patch.object(local, "require_protocol"), \
                 patch.object(gate, "plan", return_value=dict(self.scope)), \
@@ -839,6 +841,13 @@ class Commands(unittest.TestCase):
         self.approve_packet(*opts)
 
     def test_imported_repeat_shares_round_with_code(self):
+        for later in (False, True):
+            with self.subTest(later=later):
+                self.pr += 1
+                self.status = []
+                self.imported_repeat(later)
+
+    def imported_repeat(self, later):
         rev = gate.revision(self.data)
         prior = dict(rev, approved=False, gaps=["[P1] proof"], causes=[dict(key="path", kind="proof")])
         with local.review_history(self.pr) as (folder, _):
@@ -847,17 +856,23 @@ class Commands(unittest.TestCase):
                      causes=[dict(key="row", kind="defect")])
         row = dict(status="active", revisions=[rev], events=[event])
         ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
-        ledger.parent.mkdir()
+        if later:
+            row["events"].append(dict(rev, kind="preflight", round=3, result="blocked", note="New cause",
+                                      causes=[dict(key="other", kind="proof")]))
+        ledger.parent.mkdir(exist_ok=True)
         ledger.write_text(json.dumps({str(self.pr): row}))
         previous = self.work / "prior"
-        previous.write_text(json.dumps(dict(prior, head=event["head"])))
-        opts = ("--round", "3", "--previous-verdict", str(previous), "--packet", str(self.work / "scope"))
+        previous.write_text(json.dumps(dict(prior, head=event["head"], gaps=["[P1] reworded"])))
+        opts = ("--round", "3", "--previous-verdict", str(previous), "--packet", str(self.work / f"scope-{later}"))
         with self.assertRaisesRegex(ValueError, "ask the user.*path"):
             self.command("plan", *opts)
         with self.assertRaisesRegex(ValueError, "No stalled"):
             self.log_decision(row, "diagnosis", 2)
         self.log_decision(row, "diagnosis", 2, previous=previous)
+        self.render = lambda goal, *_, **kw: gate.json_text(kw)
         self.approve_packet(*opts)
+        self.assertIn("[P1] reworded", Path(opts[-1]).read_text())
+        self.assertEqual(local.read_rounds(folder)[1]["gaps"], ["[P1] reworded"])
         self.assertEqual(local.pilot_entry(self.pr)["events"][0], event)
         self.assertEqual(local.read_rounds(folder)[1]["causes"], prior["causes"])
 
@@ -883,6 +898,72 @@ class Commands(unittest.TestCase):
         with patch.object(local, "review", side_effect=supersede), self.assertRaisesRegex(ValueError, "round 2"):
             self.command("review", *opts)
         self.assertEqual([s["state"] for s in self.status], ["failure", "pending"])
+
+    def test_early_return_to_scope_after_code_only_repair(self):
+        rev = gate.revision(self.data)
+        with local.review_history(self.pr) as (folder, _):
+            first = dict(rev, round=1, head="1"*40, attempt=1, approved=False, gaps=["[P1] previous"])
+            local.save_round(folder / "round-1.json", first)
+        old = dict(rev, head="2"*40, requires_scope=False)
+        event = dict(old, kind="code", round=2, result="blocked", note="Peer",
+                     causes=[dict(key="restore-row", kind="defect")])
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        ledger.write_text(json.dumps({str(self.pr): dict(revisions=[old, rev], events=[event])}))
+        self.render = Mock(return_value="Full review")
+        packet = self.work / "scope"
+        self.approve_packet("--packet", str(packet))
+        self.assertEqual(self.render.call_args.kwargs, dict(review_round=1, prior_gaps=()))
+        self.assertIn("restore-row", packet.read_text())
+        self.assertEqual(local.read_rounds(folder)[0], first)
+        self.assertEqual(local.read_rounds(folder)[1]["round"], 3)
+        self.assertEqual(local.pilot_entry(self.pr)["events"], [event])
+
+    def test_code_only_history_keeps_approved_sync_source(self):
+        rev = gate.revision(self.data)
+        revisions = [dict(rev, head=str(n)*40, base="a"*40 if n < 5 else rev["base"],
+                          requires_scope=False) for n in range(1, 6)]
+        events = [dict(old, kind="code", round=n, result="blocked", note="Peer",
+                       causes=[dict(key=f"row-{n}", kind="defect")]) for n, old in enumerate(revisions, 1)]
+        events[3].update(result="approved", causes=[])
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        ledger.write_text(json.dumps({str(self.pr): dict(revisions=revisions + [rev], events=events)}))
+        opts = ("--packet", str(self.work / "scope"))
+        with self.assertRaisesRegex(ValueError, "unchanged approved"):
+            self.command("plan", *opts)
+        self.render = Mock(return_value="Full review")
+        self.tree = Mock(sha=self.head)
+        self.tree.git.side_effect = lambda op, *args: args[0] if op == "merge-base" else ""
+        self.tree.raw.side_effect = lambda *args: b"new" if args[-1].endswith(self.head) else b"old"
+        self.approve_packet(*opts)
+        self.tree.git.assert_any_call("merge-base", revisions[3]["base"], revisions[4]["base"])
+        self.tree.git.assert_any_call("merge-base", revisions[4]["base"], revisions[4]["head"])
+        self.assertEqual(local.pilot_entry(self.pr)["events"], events)
+        self.assertIn("row-5", Path(opts[-1]).read_text())
+        self.assertEqual(self.render.call_args.kwargs["review_round"], 1)
+        with local.review_history(self.pr) as (_, last):
+            self.assertEqual(last["round"], 6)
+
+    def test_code_only_blocker_cannot_hide_partial_carry_or_reused_head(self):
+        rev = gate.revision(self.data)
+        old = dict(rev, head="3"*40, requires_scope=False)
+        event = dict(old, kind="code", round=3, result="blocked", note="Peer",
+                     causes=[dict(key="row", kind="defect")])
+        ledger = local.REVIEW_STATE.parent / "flow/pilot.json"
+        ledger.parent.mkdir()
+        partial = [dict(kind="carry", round=1, note="One only"),
+                   dict(rev, kind="code", head="2"*40, round=2, result="approved", note="Peer")]
+        for prefix in (partial, []):
+            ledger.write_text(json.dumps({str(self.pr): dict(revisions=[old, rev], events=prefix + [event])}))
+            if not prefix:
+                with local.review_history(self.pr) as (folder, _):
+                    for n in (1, 2):
+                        local.save_round(folder / f"round-{n}.json", dict(rev, round=n, attempt=n,
+                            head=self.head if n == 1 else "2"*40, approved=False, gaps=["[P1] missing"]))
+            with self.assertRaisesRegex(ValueError, "completed scope" if prefix else "new head"):
+                self.command("plan", "--packet", str(self.work / "scope"))
+            self.assertFalse(self.status)
 
     def test_return_to_scope_after_code_only_repair(self):
         rev = gate.revision(self.data)

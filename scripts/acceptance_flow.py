@@ -257,9 +257,11 @@ def record(key, row, args, now):
         previous = getattr(args, "previous_verdict", None)
         if previous:
             info = summary(key, row)
-            peer = (args.round == info["used"] and not any(r["round"] == args.round for r in info["scope"])
-                    and any(r["round"] == args.round and r.get("kind") in ("code", "preflight") for r in records))
-            if args.kind != "diagnosis" or not (peer or args.round == info["used"] + 1):
+            # Reconstruct the same handoff position as the runner. The next
+            # comparison can already have a peer review before scope starts.
+            last_scope = max((r["round"] for r in info["scope"]), default=0)
+            if (args.kind != "diagnosis" or not args.round or args.round <= last_scope
+                    or args.round > info["used"] + 1 or args.round + 1 < acceptance.shared_round(key, rev, row=row)):
                 raise ValueError("Use the next imported verdict for diagnosis only")
             records.append(dict(acceptance.load_prior_decision(previous, rev), round=args.round))
         if args.kind == "diagnosis" and args.round:
@@ -314,14 +316,11 @@ def record(key, row, args, now):
                     raise ValueError("Require a new revision after recorded blockers")
                 head = gate.Tree(Path.cwd(), "HEAD")
                 old = sources[0]
-                same_patch = acceptance.patch_changes(head, old) == acceptance.patch_changes(head, rev)
                 if any(r.get("result") == "blocked" or acceptance.has_blocking_gaps(r) for r in sources):
-                    if same_patch:
+                    if acceptance.patch_changes(head, old) == acceptance.patch_changes(head, rev):
                         raise ValueError("A code repair needs a changed PR diff")
-                elif (not same_patch or rev["target"] != "main" or old["base"] == rev["base"]
-                      or not any(r.get("kind") == "code" and r.get("result") == "approved" for r in sources)
-                      or head.git("merge-base", old["base"], rev["base"]).strip() != old["base"]
-                      or head.git("merge-base", rev["base"], rev["head"]).strip() != rev["base"]):
+                elif (not any(r.get("kind") == "code" and r.get("result") == "approved" for r in sources)
+                      or not acceptance.unchanged_code_sync(head, old, rev)):
                     raise ValueError("Require an unchanged approved patch on an advanced target")
         if any(e["kind"] in KINDS and e.get("round") == args.round and
                (e["kind"] in ("carry", args.kind) or any(e[k] != rev[k] for k in ("head", "base", "intent", "target")))

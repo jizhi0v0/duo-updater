@@ -77,14 +77,19 @@ enum BloodRuntimeProbe {
         let fixtures = Bundle.main.resourceURL!.appendingPathComponent("Fixtures")
         let fm = FileManager.default
         let scanner = AppScanner(locations: [home])
-        func sample(_ kind: String) throws -> InstalledApp {
-            let app = home.appendingPathComponent(kind + ".app")
+        func sample(_ kind: String, cargo: Bool = false) throws -> InstalledApp {
+            let name = kind + (cargo ? "Cargo" : "")
+            let app = home.appendingPathComponent(name + ".app")
             let contents = app.appendingPathComponent("Contents")
             let bin = contents.appendingPathComponent("MacOS")
             try fm.createDirectory(at: bin, withIntermediateDirectories: true)
-            let info = ["CFBundleIdentifier": "local.sample." + kind,
-                        "CFBundleName": kind, "CFBundleExecutable": "blood",
+            var info: [String: Any] = ["CFBundleIdentifier": "local.sample." + name,
+                        "CFBundleName": name, "CFBundleExecutable": "blood",
                         "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "1.0"]
+            if cargo {
+                info["LSRequiresCarbon"] = true
+                info["CSResourcesFileMapped"] = true
+            }
             try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
                 .write(to: contents.appendingPathComponent("Info.plist"))
             let tar = Process()
@@ -169,6 +174,85 @@ enum BloodRuntimeProbe {
             precondition(candidate.runtime == expected && direct == expected, kind)
         }
         print("CASE rust-compiler-locations")
+        func checkRust(_ kind: String, _ expected: AppRuntime, cargo: Bool = false) throws {
+            let candidate = try sample(kind, cargo: cargo)
+            let plist = try Data(contentsOf: candidate.path.appendingPathComponent("Contents/Info.plist"))
+            let info = try PropertyListSerialization.propertyList(from: plist, format: nil) as! [String: Any]
+            let direct = AppRuntimeDetector.detect(bundleAt: candidate.path, isiOSAppOnMac: false, infoPlist: info)
+            precondition(candidate.runtime == expected && direct == expected, "\(kind) cargo=\(cargo)")
+        }
+        try checkRust("gpuiOnly", .gpui)
+        try checkRust("foreignRecords", .native)
+        try checkRust("eguiDecoy", .egui)
+        for kind in ["fakeCore", "fakeBackend", "fakePlatform", "fakeNSHCore",
+                     "noKit", "tauriOnly", "backendOnly", "plainPair"] {
+            try checkRust(kind, .native)
+        }
+        print("CASE rust-location-ownership")
+
+        for cargo in [false, true] {
+            try checkRust("corePair", .tauri, cargo: cargo)
+            for kind in ["tauriDocs", "tauriAssigned", "tauriLinks"] {
+                try checkRust(kind, .native, cargo: cargo)
+            }
+            try checkRust("gpuiLinks", .gpui, cargo: cargo)
+        }
+        try checkRust("nsh", .nsh)
+        try checkRust("nshDocs", .native)
+        try checkRust("standaloneDocs", .native)
+        print("CASE rust-documentation-links")
+        // Legacy packaging can omit the Wry backend. Confirm the cargo
+        // version and actual core records. A failed backend must never
+        // fall through to the legacy branch.
+        try checkRust("tauriOnly", .tauri, cargo: true)
+        for kind in ["fakeCore", "fakeBackend", "noKit", "noTauriVersion"] {
+            try checkRust(kind, .native, cargo: true)
+        }
+        print("CASE rust-legacy-tauri")
+
+        // Neither image is a framework on its own. Return the real constants
+        // of the first image as its path changes to the second image.
+        for replacement in [pathOnly, wrongImpl] {
+            let copy = home.appendingPathComponent(UUID().uuidString + ".app")
+            let staged = home.appendingPathComponent(UUID().uuidString)
+            let executable = "Contents/MacOS/blood"
+            let destination = copy.appendingPathComponent(executable)
+            try fm.copyItem(at: docOnly.path, to: copy)
+            try fm.copyItem(at: replacement.path.appendingPathComponent(executable), to: staged)
+            func read(_ constants: AppRuntimeDetector.ConstantReader? = nil) -> AppRuntime? {
+                AppRuntimeDetector.read(bundleAt: copy, isiOSAppOnMac: false,
+                    infoPlist: ["CFBundleExecutable": "blood"], constants: constants).runtime
+            }
+            precondition(read() == .native && scanner.scan(bundlesAt: [copy]).first?.runtime == .native)
+            var original: Data?
+            let during = read { url in
+                if let original { return original }
+                let bytes = AppRuntimeDetector.constants(at: url)
+                precondition(bytes != nil)
+                let status = rename(staged.path, destination.path)
+                precondition(status == 0)
+                original = bytes
+                return bytes
+            }
+            precondition(original != nil && during == .native)
+            precondition(read() == .native && scanner.scan(bundlesAt: [copy]).first?.runtime == .native)
+        }
+        // A previous positive proof must also expire at an unchanged URL
+        // if a replacement retains the crate strings and modification date.
+        let cached = try sample("gpuiOnly")
+        let binary = cached.path.appendingPathComponent("Contents/MacOS/blood")
+        let stamp = Date(timeIntervalSince1970: 1_700_000_000)
+        try fm.setAttributes([.modificationDate: stamp], ofItemAtPath: binary.path)
+        let good = try Data(contentsOf: binary)
+        let missing = try Data(contentsOf: pathOnly.path.appendingPathComponent("Contents/MacOS/blood"))
+        for (bytes, runtime) in [(good, AppRuntime.gpui), (missing, .native), (good, .gpui)] {
+            try bytes.write(to: binary, options: .atomic)
+            try fm.setAttributes([.modificationDate: stamp], ofItemAtPath: binary.path)
+            precondition(scanner.scan(bundlesAt: [cached.path]).first?.runtime == runtime)
+            precondition(AppRuntimeDetector.detect(bundleAt: cached.path, isiOSAppOnMac: false,
+                infoPlist: ["CFBundleExecutable": "blood"]) == runtime)
+        }
+        print("CASE rust-atomic-replacement")
         for (kind, expected) in [("standaloneNSH", AppRuntime.nsh), ("noAssertion", .native)] {
             let candidate = try sample(kind)
             precondition(!fm.fileExists(atPath: candidate.path.appendingPathComponent("Contents/Resources/nsh/app.json").path))

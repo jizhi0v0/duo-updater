@@ -383,6 +383,11 @@ public enum CLIRuntimeDetector {
     static func readBytes(_ url: URL, _ offset: UInt64, _ count: Int) -> Data? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
+        return readBytes(from: handle, offset, count)
+    }
+
+    /// Share one open image when several sections must agree.
+    static func readBytes(from handle: FileHandle, _ offset: UInt64, _ count: Int) -> Data? {
         guard (try? handle.seek(toOffset: offset)) != nil else { return nil }
         if count < 1 << 20 {
             guard let data = try? handle.read(upToCount: count), data.count == count else { return nil }

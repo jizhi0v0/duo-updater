@@ -999,7 +999,7 @@ public struct AppScanner: Sendable {
             bundleAt: bundleURL, isiOSAppOnMac: isiOSAppOnMac, infoPlist: plist,
             linkedLibraries: loadCommands.linkedLibraries,
             goBuildInfo: loadCommands.goBuildInfo,
-            markers: loadCommands.markers, containsConstant: loadCommands.containsConstant)
+            markers: loadCommands.markers)
         let buildSDK = runtimeReading.binary.flatMap(loadCommands.buildSDK)
         // A MyGo app's update feed and key live in its binary, not in a file
         // (`MyGoUpdateConfig`), so they are read from the binary the detector
@@ -1078,11 +1078,6 @@ public struct AppScanner: Sendable {
         func markers(at url: URL) -> Set<AppRuntimeDetector.BinaryMarker>? {
             commands(at: url)?.section("__TEXT", "__cstring")
                 .flatMap { AppRuntimeDetector.BinaryMarker.read(at: url, section: $0.range) }
-        }
-
-        func containsConstant(at url: URL, value: AppRuntimeDetector.RustConstant) -> Bool {
-            guard let section = commands(at: url)?.section("__TEXT", "__const") else { return false }
-            return AppRuntimeDetector.containsConstant(at: url, section: section.range, value: value)
         }
 
         func myGoUpdate(at url: URL) -> MyGoUpdateConfig? {

@@ -113,7 +113,7 @@ struct location {
 #define WINDOW "crates/gpui/src/window.rs"
 #endif
 #define SCENE "crates/gpui/src/scene.rs"
-#if defined(FIXTURE_rust) || defined(FIXTURE_gpuiOnly) || defined(FIXTURE_seam) || defined(FIXTURE_conflict) || defined(FIXTURE_pathOnly) || defined(FIXTURE_mixed)
+#if defined(FIXTURE_rust) || defined(FIXTURE_gpuiOnly) || defined(FIXTURE_seam) || defined(FIXTURE_conflict) || defined(FIXTURE_pathOnly) || defined(FIXTURE_mixed) || defined(FIXTURE_gpuiLinks)
 RECORDS gui[] = { FILE_PAIR(WINDOW), FILE_PAIR(SCENE) };
 #elif defined(FIXTURE_badAddress)
 RECORDS gui[] = { FILE_PAIR(WINDOW), LOC(SCENE, 19), {&SCENE[1], sizeof(SCENE) - 2, 57, 6} };
@@ -126,11 +126,55 @@ RECORDS gui[] = { FILE_PAIR(WINDOW), LOC(SCENE, 19), LOC(SCENE, 0) };
 #elif defined(FIXTURE_duplicate)
 RECORDS gui[] = { FILE_PAIR(WINDOW), LOC(SCENE, 19), LOC(SCENE, 19) };
 #endif
-#if defined(FIXTURE_oldData) || defined(FIXTURE_painter) || defined(FIXTURE_wgpu) || defined(FIXTURE_unsupported) || defined(FIXTURE_conflict) || defined(FIXTURE_wrongImpl) || defined(FIXTURE_mixed)
+#if defined(FIXTURE_oldData) || defined(FIXTURE_painter) || defined(FIXTURE_wgpu) || defined(FIXTURE_unsupported) || defined(FIXTURE_conflict) || defined(FIXTURE_wrongImpl) || defined(FIXTURE_mixed) || defined(FIXTURE_eguiDecoy)
 RECORDS immediate[] = { FILE_PAIR("registry/egui-0.33.3/src/context.rs"),
                         FILE_PAIR("registry/egui-0.33.3/src/ui.rs") };
 #endif
-#if defined(FIXTURE_standaloneNSH)
+// A source browser may display a crate's paths without owning any of its
+// locations. Give its own code two fully valid, independent location pairs.
+#if defined(FIXTURE_foreignRecords) || defined(FIXTURE_fakeCore) || defined(FIXTURE_fakeBackend) || \
+    defined(FIXTURE_fakePlatform) || defined(FIXTURE_fakeNSHCore)
+RECORDS browser[] = { FILE_PAIR("crates/browser/src/render.rs"), FILE_PAIR("crates/browser/src/main.rs") };
+#endif
+
+#define TAURI "registry/tauri-2.13.1/src/"
+#define BACKEND "registry/tauri-runtime-wry-2.14.0/src/lib.rs"
+#ifdef FIXTURE_noTauriVersion
+RECORDS workspace[] = { FILE_PAIR("crates/tauri/src/app.rs"), FILE_PAIR("crates/tauri/src/lib.rs") };
+#endif
+#if defined(FIXTURE_custom) || defined(FIXTURE_noKit) || defined(FIXTURE_tauriOnly) || \
+    defined(FIXTURE_corePair) || defined(FIXTURE_plainPair) || defined(FIXTURE_fakeBackend)
+RECORDS tauri[] = { FILE_PAIR(TAURI "webview/plugin.rs"), FILE_PAIR(TAURI "app.rs") };
+#endif
+#if defined(FIXTURE_custom) || defined(FIXTURE_noKit) || defined(FIXTURE_backendOnly) || \
+    defined(FIXTURE_corePair) || defined(FIXTURE_fakeCore)
+RECORDS backend[] = { FILE_PAIR(BACKEND) };
+#endif
+
+// Even fully formed records must not promote documentation links into paths.
+#ifdef FIXTURE_tauriLinks
+#define DOC "//docs.example.org/"
+#else
+#define DOC "source=//docs.example.org/"
+#endif
+#define DOC_CORE DOC "tauri-2.13.1/src/"
+#define DOC_WRY DOC "tauri-runtime-wry-2.14.0/src/lib.rs"
+#if defined(FIXTURE_tauriLinks) || defined(FIXTURE_tauriAssigned) || defined(FIXTURE_gpuiLinks)
+RECORDS linked[] = { FILE_PAIR(DOC_CORE "webview/plugin.rs"), FILE_PAIR(DOC_CORE "app.rs"), FILE_PAIR(DOC_WRY) };
+#endif
+
+#if defined(FIXTURE_nsh) || defined(FIXTURE_nshWeb) || defined(FIXTURE_nshLocal) || \
+    defined(FIXTURE_standaloneNSH) || defined(FIXTURE_noAssertion) || defined(FIXTURE_fakePlatform)
+RECORDS core[] = { FILE_PAIR("crates/nsh-core/src/core/mod.rs"), FILE_PAIR("crates/nsh-core/src/lib.rs") };
+#endif
+#if defined(FIXTURE_standaloneNSH) || defined(FIXTURE_noAssertion) || defined(FIXTURE_fakeNSHCore)
+RECORDS platform[] = { FILE_PAIR("crates/nsh-platform-macos/src/app.rs"), FILE_PAIR("crates/nsh-platform-macos/src/lib.rs") };
+#endif
+#if defined(FIXTURE_nshDocs) || defined(FIXTURE_standaloneDocs)
+RECORDS linkedNSH[] = { FILE_PAIR(DOC "nsh-core/src/core/mod.rs"), FILE_PAIR(DOC "nsh-core/src/lib.rs"),
+                        FILE_PAIR(DOC "nsh-platform-macos/src/app.rs"), FILE_PAIR(DOC "nsh-platform-macos/src/lib.rs") };
+#endif
+#if defined(FIXTURE_standaloneNSH) || defined(FIXTURE_standaloneDocs) || defined(FIXTURE_fakePlatform) || defined(FIXTURE_fakeNSHCore)
 __attribute__((used,section("__TEXT,__const")))
 static const char entry[] = "run_app must be called on the main thread";
 #endif
@@ -139,11 +183,12 @@ static const char entry[] = "run_app must be called on the main thread";
 // Keep the wrong-section and missing-path cases independent.
 #if defined(FIXTURE_rust) || defined(FIXTURE_gpuiOnly) || defined(FIXTURE_seam) || defined(FIXTURE_wrongImpl) || \
     defined(FIXTURE_conflict) || defined(FIXTURE_docOnly) || defined(FIXTURE_badAddress) || defined(FIXTURE_badLength) || \
-    defined(FIXTURE_badColumn) || defined(FIXTURE_badLine) || defined(FIXTURE_duplicate)
+    defined(FIXTURE_badColumn) || defined(FIXTURE_badLine) || defined(FIXTURE_duplicate) || \
+    defined(FIXTURE_foreignRecords) || defined(FIXTURE_eguiDecoy) || defined(FIXTURE_gpuiLinks)
 __attribute__((used,section("__TEXT,__const")))
 static const char app[] = "gpui::app::App";
 #endif
-#if defined(FIXTURE_oldData) || defined(FIXTURE_painter) || defined(FIXTURE_wgpu) || defined(FIXTURE_unsupported) || defined(FIXTURE_conflict) || defined(FIXTURE_docOnly) || defined(FIXTURE_mixed)
+#if defined(FIXTURE_oldData) || defined(FIXTURE_painter) || defined(FIXTURE_wgpu) || defined(FIXTURE_unsupported) || defined(FIXTURE_conflict) || defined(FIXTURE_docOnly) || defined(FIXTURE_mixed) || defined(FIXTURE_eguiDecoy)
 __attribute__((used,section("__TEXT,__const")))
 static const char context[] = "egui::context::Context";
 #endif
@@ -169,13 +214,27 @@ int main(void) {
     puts("//docs.example.org/egui-0.33.3/src/context.rs");
     puts("https://example.org/gpui-0.3.0/src/app.rs");
     puts("https://example.org/egui-0.33.3/src/context.rs");
-#if defined(FIXTURE_custom) || defined(FIXTURE_noKit) || defined(FIXTURE_tauriOnly) || defined(FIXTURE_corePair) || defined(FIXTURE_plainPair)
-    puts("registry/tauri-2.13.1/src/webview/plugin.rs");
+#if defined(FIXTURE_foreignRecords) || defined(FIXTURE_eguiDecoy)
+    puts(WINDOW);
+    puts(SCENE);
 #endif
-#if defined(FIXTURE_custom) || defined(FIXTURE_noKit) || defined(FIXTURE_backendOnly) || defined(FIXTURE_corePair)
-    puts("registry/tauri-runtime-wry-2.14.0/src/lib.rs");
+#ifdef FIXTURE_fakeCore
+    puts(TAURI "webview/plugin.rs");
+    puts(TAURI "app.rs");
+#elif defined(FIXTURE_fakeBackend)
+    puts(BACKEND);
+#elif defined(FIXTURE_fakePlatform)
+    puts("crates/nsh-platform-macos/src/app.rs");
+    puts("crates/nsh-platform-macos/src/lib.rs");
+#elif defined(FIXTURE_fakeNSHCore)
+    puts("crates/nsh-core/src/core/mod.rs");
+    puts("crates/nsh-core/src/lib.rs");
+#elif defined(FIXTURE_tauriDocs)
+    puts(DOC_CORE "webview/plugin.rs");
+    puts(DOC_WRY);
 #endif
-#if defined(FIXTURE_wry) || defined(FIXTURE_custom) || defined(FIXTURE_plainPair)
+#if defined(FIXTURE_wry) || defined(FIXTURE_custom) || defined(FIXTURE_plainPair) || defined(FIXTURE_tauriDocs) || \
+    defined(FIXTURE_tauriAssigned) || defined(FIXTURE_tauriLinks) || defined(FIXTURE_gpuiLinks)
     puts("registry/wry-0.55.1/src/wkwebview/mod.rs");
 #elif defined(FIXTURE_nshWeb) || defined(FIXTURE_nshLocal)
     puts("crates/nsh-core/src/core/mod.rs");

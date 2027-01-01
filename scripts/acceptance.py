@@ -589,7 +589,7 @@ def preflight(vm, scratch, required_kib):
 def handoff(lane, check_current, event, suite=None):
     event("waiting", lane=lane, suite=suite)
     print(f"Waiting for agent resource handoff: {lane}", flush=True)
-    if sys.stdin.readline().strip() != lane:
+    if sys.stdin.readline() != lane + "\n":
         raise ValueError("Resource handoff cancelled")
     event("confirmed", lane=lane, suite=suite)
     check_current()
@@ -941,6 +941,12 @@ def check_owner_round(directory, current, plan, pr, owner):
         if carried and n == 3:
             check_carried_reviews(pr, decision, plan)
             sources.append(decision)
+        elif n == 3 and current == 4:
+            if (plan["head"] in heads or plan["head"] == decision["head"]
+                    or not has_blocking_gaps(decision)
+                    or any(decision.get(k) != plan[k] for k in ("target", "intent"))):
+                raise ValueError("Require a rejected third review and a new head for the same target and intent")
+            sources.append(decision)
         if n == 4:
             # Only a real owner follow-up can open the single repair review.
             if (plan["head"] in heads or plan["head"] == decision["head"]
@@ -952,7 +958,7 @@ def check_owner_round(directory, current, plan, pr, owner):
         heads.add(decision["head"])
     for source in sources:
         check_repair_source(pr, owner, source)
-    return sources
+    return sources, carried
 
 
 def check_repair_source(pr, owner, decision):
@@ -1143,8 +1149,8 @@ def main():
         if last and last.get("owner_sync"):
             raise ValueError("The one synchronization review has been used")
         if args.owner_follow_up:
-            sources = check_owner_round(REVIEW_STATE / REPO / str(args.pr), current, plan, args.pr,
-                                        data["base"]["repo"]["owner"]["id"])
+            sources, carried = check_owner_round(REVIEW_STATE / REPO / str(args.pr), current, plan, args.pr,
+                                                 data["base"]["repo"]["owner"]["id"])
         elif current > MAX_REVIEW_ROUNDS:
             raise ValueError("Regular review is limited to 3 rounds; check bounded follow-up eligibility")
         gaps = prior_gaps
@@ -1163,7 +1169,7 @@ def main():
         if args.owner_follow_up:
             text = (f"Focused follow-up round {current} following {last['head']}. Apply final-round limits. "
                     "Scope supplied as data: " + gate.json_text(args.reason) + "\n" + text)
-            if sources and sources[0]["round"] == 3:
+            if carried:
                 text = ("Rounds 1 and 2 were carried code reviews. The first scope review rejected "
                         f"{sources[0]['head']} in round 3.\n" + text)
         return current, text, sources

@@ -313,7 +313,9 @@ scope assessment, even when another reviewer has spent a round.
 
 After three regular rounds, the agent can run a focused independent
 review of specific repaired findings. The
-usual path requires three completed local scope decisions.
+usual path requires three completed local scope decisions, a matching
+latest rejection on the third head, and a new head distinct from all
+three prior decisions with the same target and intent as round 3.
 
 The first full scope review may instead have run in round 3 after two
 code reviews. In that case keep the original pilot entry with its

@@ -702,7 +702,7 @@ class Commands(unittest.TestCase):
         with local.review_history(self.pr) as (directory, _):
             for i in range(1, 4):
                 local.save_round(directory / f"round-{i}.json",
-                                 dict(round=i, head="c"*40, attempt=i, approved=False, gaps=["missing path"]))
+                                 dict(gate.revision(self.data), round=i, attempt=i, approved=False, gaps=["missing path"]))
         packet = self.work / "manual"
         opts = ("--owner-follow-up", "--reason", "Verify missing path", "--packet", str(packet))
         first = directory / "round-1.json"
@@ -711,7 +711,19 @@ class Commands(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "completed scope"):
             self.command("plan", *opts)
         first.write_bytes(record)
+        with patch.object(local, "review") as reviewer, self.assertRaisesRegex(ValueError, "new head"):
+            self.command("review", *opts)
+        reviewer.assert_not_called()
+        self.assertFalse(self.status)
+        failed = dict(context=gate.context(self.pr, "review"), state="failure", owner=1, id=4)
+        pending = dict(failed, state="pending", id=2)
+        self.previous_status = {self.head: [failed, pending]}
+        self.data["head"]["sha"] = self.head = "d"*40
+        with self.assertRaisesRegex(ValueError, "failed owner"):
+            self.command("plan", *opts)
+        pending["id"] = 3
         self.command("plan", *opts)
+        self.assertNotIn("carried code reviews", packet.read_text())
         self.authenticated = "2"
         with self.assertRaisesRegex(ValueError, "owner"):
             self.command("review", *opts)
@@ -1073,7 +1085,7 @@ class Commands(unittest.TestCase):
             self.post(self.pr, self.head, "review", "success", gate.review_stamp(local.REPO, self.pr, self.scope))
             def supersede(*args):
                 self.post(self.pr, self.head, stage, "pending", "superseded")
-                return "mac"
+                return "mac\n"
             with patch.object(local, "check_host"), patch.object(local, "build_suite"), \
                     patch.object(local, "package", return_value=(None, "a"*64)), \
                     patch("sys.stdin", Mock(isatty=lambda: False, readline=supersede)), patch.object(local, "host_probe") as probe, \
@@ -1523,7 +1535,7 @@ class Commands(unittest.TestCase):
 
 
 class Staging(unittest.TestCase):
-    def exercise(self, *, guest="CASE case\n", answers=("mac", "vm", "vm", "vm")):
+    def exercise(self, *, guest="CASE case\n", messages="mac\nvm\nvm\nvm\n"):
         self.events = []
         plan = dict(head="a" * 40, suites={"one": ["case"], "two": ["case"]})
 
@@ -1537,7 +1549,7 @@ class Staging(unittest.TestCase):
             self.events.append((phase, detail.get("lane"), detail.get("suite")))
 
         with patch.object(local, "check_host"), patch.object(local, "build_suite") as build, \
-                patch.object(local, "package", side_effect=package), patch("sys.stdin", io.StringIO("\n".join(answers))), \
+                patch.object(local, "package", side_effect=package), patch("sys.stdin", io.StringIO(messages)), \
                 patch.object(local, "lease_ready", side_effect=[True, True, False, True, True, True]) as leases, \
                 patch.object(local, "preflight", side_effect=[True, True, True, False, True]) as ready, \
                 patch.object(local, "host_probe", return_value="CASE case\n") as host, \
@@ -1570,7 +1582,7 @@ class Staging(unittest.TestCase):
 
         with patch.object(local, "check_host"), patch.object(local, "build_suite"), \
                 patch.object(local, "package", side_effect=package), patch("builtins.print"), \
-                patch("sys.stdin", io.StringIO("\n".join(["mac", "mac", "mac", "vm"]))), \
+                patch("sys.stdin", io.StringIO("mac\nmac\nmac\nvm\n")), \
                 patch.object(local, "lease_ready", side_effect=[True, False, True, True, True]), \
                 patch.object(local, "preflight", side_effect=[True, False, True, True]), \
                 patch.object(local, "host_probe", side_effect=host), \
@@ -1598,7 +1610,7 @@ class Staging(unittest.TestCase):
         check = Mock()
         with patch.object(local, "check_host"), patch.object(local, "build_suite") as build, \
                 patch.object(local, "package", side_effect=package), patch("builtins.print"), \
-                patch("sys.stdin", io.StringIO("\n".join(["mac", "vm", "vm"]))), \
+                patch("sys.stdin", io.StringIO("mac\nvm\nvm\n")), \
                 patch.object(local, "preflight", return_value=True) as ready, \
                 patch.object(local, "host_probe", return_value="CASE case\n") as host, \
                 patch.object(local, "guest_probe", side_effect=[local.TransferInterrupted(), "CASE case\n"]) as vm:
@@ -1617,9 +1629,10 @@ class Staging(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incorrect observations"):
             self.exercise(guest="CASE other\n")
         self.assertEqual(self.events[-1], ("probing", "vm", "one"))
-        with self.assertRaisesRegex(ValueError, "cancelled"):
-            self.exercise(answers=["vm"])
-        self.assertNotIn("probing", [e[0] for e in self.events])
+        for messages in ("", "mac", "vm\n"):
+            with self.subTest(messages=messages), self.assertRaisesRegex(ValueError, "cancelled"):
+                self.exercise(messages=messages)
+            self.assertEqual([e[0] for e in self.events], ["building", "building", "waiting"])
 
     @unittest.skipUnless(os.uname().sysname == "Darwin", "macOS plist tools")
     def test_console_lock_user_and_disk_preflight(self):

@@ -315,9 +315,15 @@ private let antigravityIDEUpdateFixture = #"""
         nonisolated(unsafe) private static var rolls = 0
         nonisolated(unsafe) private static var sentCohorts: [String?] = []
         nonisolated(unsafe) private static var replyOverride: String?
+        nonisolated(unsafe) private static var delayFirstAssignment = false
 
-        static func reset(reply: String? = nil) {
-            lock.lock(); rolls = 0; sentCohorts = []; replyOverride = reply; lock.unlock()
+        static func reset(reply: String? = nil, overlap: Bool = false) {
+            lock.lock()
+            defer { lock.unlock() }
+            rolls = 0
+            sentCohorts = []
+            replyOverride = reply
+            delayFirstAssignment = overlap
         }
         static func sent() -> [String?] { lock.lock(); defer { lock.unlock() }; return sentCohorts }
 
@@ -361,7 +367,7 @@ private let antigravityIDEUpdateFixture = #"""
                 Self.rolls += 1
                 assigned = Self.rolls % 2 == 1 ? GeminiCohortEchoTests.rolloutCohort : GeminiCohortEchoTests.prodCohort
             }
-            let first = Self.sentCohorts.count == 1
+            let delay = Self.delayFirstAssignment && Self.sentCohorts.count == 1
             let override = Self.replyOverride
             Self.lock.unlock()
 
@@ -373,11 +379,18 @@ private let antigravityIDEUpdateFixture = #"""
             """#
             let response = HTTPURLResponse(
                 url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
-            // Leave the first assignment in flight while another client starts.
-            DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(first ? 60 : 0)) { [self] in
+            // Sequential probes need no scheduling hop. Even a zero-delay
+            // global queue callback can outlive the request in a busy suite.
+            let deliver: @Sendable () -> Void = { [self] in
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: Data(reply.utf8))
                 client?.urlProtocolDidFinishLoading(self)
+            }
+            if delay {
+                // Only the overlapping clients need an assignment in flight.
+                DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(60), execute: deliver)
+            } else {
+                deliver()
             }
         }
 
@@ -395,7 +408,13 @@ private let antigravityIDEUpdateFixture = #"""
     }
 
     private static func version(_ source: VendorProbeSource, _ recipe: VendorProbeRecipe) async -> String? {
-        await source.probeDiagnostic(recipe).remote?.shortVersion
+        let outcome = await source.probeDiagnostic(recipe)
+        if case .transport(let code, _) = outcome.failure {
+            Issue.record("Gemini fixture transport failed with URL error \(code)")
+        } else if let failure = outcome.failure {
+            Issue.record("Gemini fixture probe failed: \(failure.kind)")
+        }
+        return outcome.remote?.shortVersion
     }
 
     /// The failure as reported: no memory of the cohort, so the offer and the
@@ -449,7 +468,7 @@ private let antigravityIDEUpdateFixture = #"""
 
     @Test(arguments: ["", "1:expired:"])
     func overlappingClientsKeepTheFirstAssignment(initial: String) async throws {
-        RolloutOmaha.reset()
+        RolloutOmaha.reset(overlap: true)
         let recipe = try Self.gemini()
         let (store, url) = Self.scratchStore()
         await store.record(initial, for: recipe.recipeID)

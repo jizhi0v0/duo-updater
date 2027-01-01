@@ -1,5 +1,6 @@
 import Foundation
 import DuoUpdaterCore
+import DuoKit
 
 // Run the probe in an empty home before Foundation first resolves any
 // support directories. Keep the child in the supervisor's process group.
@@ -31,5 +32,18 @@ if CommandLine.arguments.count == 1 {
 } else {
     guard CommandLine.arguments.dropFirst() == ["exercise"], NSHomeDirectory() == home.path,
           DuoStateDirectory.base.path == home.path else { throw Failure.isolation }
+    #if BAIDU_EXCHANGE
+    try await BaiduLab.runExchange()
+    let registered = Process()
+    registered.executableURL = Bundle.main.bundleURL.appending(path: "Contents/Helpers/Registered")
+    registered.arguments = [Bundle.main.resourceURL!.path]
+    try registered.run()
+    registered.waitUntilExit()
+    guard registered.terminationReason == .exit, registered.terminationStatus == 0 else { throw Failure.failed }
+    print("CASE baidu-official-package")
+    #else
+    try await BaiduLab.run(cli: BaiduCLI.apply)
+    try await BaiduProfileAcceptance.run()
     try await QianwenAcceptance.run()
+    #endif
 }

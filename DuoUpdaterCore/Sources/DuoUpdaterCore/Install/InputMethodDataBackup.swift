@@ -128,6 +128,14 @@ public enum InputMethodDataBackup {
         discover(bundleName: bundleName, bundleID: bundleID, requireComplete: false) ?? []
     }
 
+    // Baidu's dictionary is named differently from its app. Match both
+    // locations literally, never a container or another Baidu product's plist.
+    private static func baiduProfile(in home: URL) -> [URL] {
+        let library = home.appendingPathComponent("Library")
+        return [library.appendingPathComponent("Application Support/BaiduInput", isDirectory: true),
+                library.appendingPathComponent("Preferences/\(com_baidu_inputmethod_BaiduIM.bundleID).plist")]
+    }
+
     /// A failed lookup is not evidence that the location is absent. Only
     /// ENOENT proves absence. A preference already seen in the listing must
     /// still be captured, even if it disappears before the next lookup.
@@ -156,6 +164,18 @@ public enum InputMethodDataBackup {
             found.append(Location(original: url, storedName: name))
         }
 
+        if bundleID == com_baidu_inputmethod_BaiduIM.bundleID {
+            guard bundleName == InputMethodHandoff.Method.baidu.rawValue else { return nil }
+            for url in baiduProfile(in: home) {
+                let parent = url.deletingLastPathComponent()
+                guard parent.resolvingSymlinksInPath().path == home.resolvingSymlinksInPath()
+                    .appendingPathComponent("Library/\(parent.lastPathComponent)").path else { return nil }
+                if absent(url) { continue }
+                guard type(url) == expectedType(url) else { return nil }
+                add(url, listed: true)
+            }
+            return complete ? found : nil
+        }
         let names = dataNames(for: bundleName)
         for name in names {
             add(library.appendingPathComponent("Application Support/\(name)", isDirectory: true))
@@ -181,7 +201,7 @@ public enum InputMethodDataBackup {
     }
 
     private static func hasNoUserData(_ method: InputMethodHandoff.Method, bundleID: String) -> Bool {
-        discover(bundleName: method.rawValue, bundleID: bundleID, requireComplete: method == .qianwen)?.isEmpty == true
+        discover(bundleName: method.rawValue, bundleID: bundleID, requireComplete: method.requiresStoppedCopy)?.isEmpty == true
     }
 
     // A different input method can be renamed SogouInput.app. Its own
@@ -472,6 +492,13 @@ public enum InputMethodDataBackup {
               (0...(Int.max - manifest.entries.count)).contains(manifest.uncaptured ?? 0)
         else { throw BackupStore.BackupError.noBackup(key) }
 
+        // Baidu snapshots require the process guard and a journaled
+        // exchange. The legacy per-file restore has neither.
+        if owner?.id == com_baidu_inputmethod_BaiduIM.bundleID || manifest.entries.contains(where: { entry in
+            let leaf = URL(fileURLWithPath: entry.originalPath).lastPathComponent
+            return baiduProfile(in: home).contains { $0.lastPathComponent.caseInsensitiveCompare(leaf) == .orderedSame }
+        }) { throw UnavailableSnapshot() }
+
         // Old snapshots may include the entire shared Sogou directory and
         // unrelated preferences. Reject the whole generation before entry one,
         // including callers that have only the manifest and no bundle identity.
@@ -549,6 +576,11 @@ public enum InputMethodDataBackup {
         let target = URL(fileURLWithPath: path)
         guard entry.storedName == storedName(for: target) else { return nil }
         let leaf = target.lastPathComponent
+        if owner?.id == com_baidu_inputmethod_BaiduIM.bundleID {
+            guard owner?.name == InputMethodHandoff.Method.baidu.rawValue,
+                  baiduProfile(in: home).contains(where: { $0.path == path }) else { return nil }
+            return target
+        }
         let names = owner.map { dataNames(for: $0.name) }
         if isParent(of: target, named: "Application Support") {
             guard names?.contains(leaf) ?? true else { return nil }
@@ -692,7 +724,7 @@ public enum InputMethodDataBackup {
             }
         }
 
-        func publish(over app: URL, placement: URL? = nil) throws -> (Journal, URL) {
+        func publish(over app: URL, placement: URL? = nil, stagedContents: URL? = nil) throws -> (Journal, URL) {
             let directory = Self.pending(method, home: userHome)
             let fm = FileManager.default
             let parent = directory.deletingLastPathComponent()
@@ -700,7 +732,10 @@ public enum InputMethodDataBackup {
             try fm.createDirectory(at: parent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try Self.checkParent(method, home: userHome)
             let before = try Identity.read(app.appendingPathComponent("Contents"))
-            let replacement = placement?.appendingPathComponent("Contents")
+            // The privileged Baidu exchange prepares Contents outside the
+            // live bundle. Journal its actual inode before moving any data.
+            guard stagedContents == nil || (method == .baidu && placement == nil) else { throw UnavailableSnapshot() }
+            let replacement = stagedContents ?? placement?.appendingPathComponent("Contents")
                 ?? app.appendingPathComponent(InPlaceSwap.rotationStagedName)
             guard let staging = items.first?.staged.deletingLastPathComponent(),
                   (placement == nil) == (before != nil), let after = try Identity.read(replacement)
@@ -729,10 +764,21 @@ public enum InputMethodDataBackup {
             }
         }
 
-        func exchange<T>(over app: URL, placement: URL? = nil, check: () throws -> Void, finish: () throws -> T) throws -> T {
-            let support = userHome.appendingPathComponent("Library/Application Support/\(method.rawValue)")
-            guard items.contains(where: { $0.target.path == support.path }) || InPlaceSwap.isAbsent(support)
-            else { throw UnavailableSnapshot() }
+        // A generation predating a dictionary cannot downgrade over it.
+        // For Baidu the preference file is a second, fixed profile location.
+        func coversLiveProfile() -> Bool {
+            let required = method == .baidu ? baiduProfile(in: userHome)
+                : [userHome.appendingPathComponent("Library/Application Support/\(method.rawValue)")]
+            return required.allSatisfy { url in
+                if items.contains(where: { $0.target.path == url.path }) { return true }
+                if method == .baidu { return (try? Identity.read(url) == nil) == true }
+                return InPlaceSwap.isAbsent(url)
+            }
+        }
+
+        func exchange<T>(over app: URL, placement: URL? = nil, stagedContents: URL? = nil,
+                         check: () throws -> Void, finish: () throws -> T) throws -> T {
+            guard coversLiveProfile() else { throw UnavailableSnapshot() }
             guard let staging = items.first?.staged.deletingLastPathComponent() else {
                 let empty = $homeOverride.withValue(userHome) {
                     hasNoUserData(method, bundleID: bundleID)
@@ -740,7 +786,7 @@ public enum InputMethodDataBackup {
                 guard empty else { throw UnavailableSnapshot() }
                 return try finish()
             }
-            let (journal, directory) = try publish(over: app, placement: placement)
+            let (journal, directory) = try publish(over: app, placement: placement, stagedContents: stagedContents)
             var settled = false
             defer {
                 // Return the displaced copy to the caller's normal scratch
@@ -765,6 +811,12 @@ public enum InputMethodDataBackup {
                 settled = true
                 return result
             } catch {
+                // A lost privileged reply cannot prove that the old bundle
+                // survived. Leave an ambiguous exchange for the launch sweep.
+                if stagedContents != nil,
+                   (try? Identity.read(app.appendingPathComponent("Contents")) == journal.before) != true {
+                    throw RecoveryRequired(directory: directory, names: journal.entries.map(\.stored))
+                }
                 try journal.reverse(in: directory)
                 settled = true
                 throw error
@@ -791,6 +843,7 @@ public enum InputMethodDataBackup {
             guard journal.before == nil, try Plan.Identity.read(app) == nil else { throw UnavailableSnapshot() }
         }
         guard InputMethodHandoff.Method(bundleID: id) == method,
+              method != .baidu || InputMethodHandoff.isSystemCopy(app, method: method),
               !journal.entries.isEmpty,
               Set(journal.entries.map { $0.stored.lowercased() }).count == journal.entries.count,
               journal.entries.allSatisfy({ entry in
@@ -896,7 +949,7 @@ public enum InputMethodDataBackup {
         let pendingDirectory: String? = switch method {
         case .doubao: "Updates"
         case .qianwen: "updates"
-        case .weType: nil
+        case .weType, .baidu: nil
         }
         var items: [PreparedRestore.Item] = []
         for entry in entries {
@@ -921,9 +974,9 @@ public enum InputMethodDataBackup {
             }
             items.append(.init(staged: staged, target: target))
         }
-        let hasSupport = items.contains { $0.target.path == support.path }
-        guard hasSupport || InPlaceSwap.isAbsent(support) else { throw invalid }
-        return PreparedRestore(items: items, method: method, bundleID: bundleID, userHome: home)
+        let plan = PreparedRestore(items: items, method: method, bundleID: bundleID, userHome: home)
+        guard plan.coversLiveProfile() else { throw invalid }
+        return plan
     }
 
     // MARK: - Copying

@@ -13,11 +13,34 @@
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Engine/UpdatePolicy.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-qianwen-inputmethod-desktopime.swift",
     "DuoUpdaterCore/Sources/DuoUpdaterCore/Sources/OneClickGate.swift",
-    "CLI/Sources/DuoKit/Install.swift"
+    "CLI/Sources/DuoKit/Install.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/BaiduBundleExchange.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/InputMethodRestore.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Install/BackupStore.swift",
+    "DuoUpdaterCore/Sources/DuoUpdaterCore/Recipes/com-baidu-inputmethod-BaiduIM.swift"
   ],
   "presubmit": [
     "qianwen-cli-rejections",
     "qianwen-cli-pin",
-    "qianwen-nested-dmg"
+    "qianwen-nested-dmg",
+    "baidu-offer",
+    "baidu-restore-incomplete",
+    "baidu-recovery",
+    "baidu-cli",
+    "baidu-linked-paths",
+    "baidu-running-writers",
+    "baidu-main-writer",
+    "baidu-restore-writer",
+    "baidu-legacy-refusal",
+    "baidu-signed-payload",
+    "baidu-profile-restore",
+    "baidu-profile-failure",
+    "baidu-exchange-refusal",
+    "baidu-exchange",
+    "baidu-acquisition",
+    "baidu-backup-generations",
+    "baidu-restore-declined",
+    "baidu-restore-refusal",
+    "baidu-restore-pair"
   ]
 }

@@ -37,6 +37,7 @@ public enum QianwenAcceptance {
     }
 
     static func team(at url: URL) throws -> String? {
+        if BaiduLab.active { return try SignatureVerifier.teamIdentifier(at: url) }
         guard let signer = try SignatureVerifier.teamIdentifier(at: url),
               signer == (try SignatureVerifier.teamIdentifier(at: Bundle.main.bundleURL)) else { return nil }
         return "8T9NQJXDU3"
@@ -66,16 +67,19 @@ public enum QianwenAcceptance {
     }
 
     static func refuseProcessAction() -> Bool {
+        if BaiduLab.active { BaiduWriter.processAction() }
         state.withLock { $0.attemptedProcessAction = true }
         return false
     }
 
     static func instances() -> [pid_t] {
+        if BaiduLab.active { BaiduWriter.processAction() }
         state.withLock { $0.attemptedProcessAction = true }
         return []
     }
 
     static func snapshot() -> [NestedAppGuard.RunningProcess] {
+        if BaiduLab.active { return BaiduLab.snapshot() }
         func process(_ pid: pid_t, _ path: String, regular: Bool = false) -> NestedAppGuard.RunningProcess {
             .init(pid: pid, parentPID: 1, executablePath: path, isRegularApp: regular,
                   startedAt: Date(), userID: geteuid())
@@ -204,5 +208,79 @@ public enum QianwenAcceptance {
         try await DiskImageMount.$toolOverride.withValue(.hdiutil) {
             try await check("qianwen-nested-dmg", [.stopped, .cli, .startedWhileStaged, .settings, .writer])
         }
+    }
+}
+
+public enum BaiduProfileAcceptance {
+    private enum Failure: Error { case snapshot, profile, exchange, refused }
+
+    public static func run() async throws {
+        for commit in [true, false] {
+            let files = FileManager.default
+            let home = DuoStateDirectory.base.appending(path: "BaiduProfile-" + UUID().uuidString)
+            try files.createDirectory(at: home, withIntermediateDirectories: false)
+            defer { try? files.removeItem(at: home) }
+            try await InputMethodDataBackup.$homeOverride.withValue(home) {
+                try await exercise(in: home, commit: commit)
+            }
+            print(commit ? "CASE baidu-profile-restore" : "CASE baidu-profile-failure")
+        }
+    }
+
+    private static func exercise(in home: URL, commit: Bool) async throws {
+        let files = FileManager.default
+        let id = BaiduLab.id
+        let app = home.appending(path: "Library/Input Methods/BaiduIM.app")
+        let live = app.appending(path: "Contents")
+        let stage = home.appending(path: "Staged/BaiduIM.app/Contents")
+        let generation = home.appending(path: "Backup")
+        let words = home.appending(path: "Library/Application Support/BaiduInput/words")
+        let prefs = home.appending(path: "Library/Preferences/\(id).plist")
+        let unrelated = [home.appending(path: "Library/Application Support/BaiduIM/words"),
+                         home.appending(path: "Library/Preferences/\(id).installer.plist")]
+        for folder in [live, stage, generation] {
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let saved = Data("saved".utf8)
+        let current = Data("current".utf8)
+        try current.write(to: live.appending(path: "build"))
+        try saved.write(to: stage.appending(path: "build"))
+        for url in [words, prefs] + unrelated {
+            try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try saved.write(to: url)
+        }
+        guard await InputMethodDataBackup.stageCompleteSnapshot(
+            bundleName: "BaiduIM", bundleID: id, key: "BaiduIM", in: generation)
+        else { throw Failure.snapshot }
+        let snapshot = generation.appending(path: "UserData")
+        guard try Set(files.contentsOfDirectory(atPath: snapshot.path)) ==
+                ["Application_Support-BaiduInput", "Preferences-\(id).plist", "userdata.json"]
+        else { throw Failure.snapshot }
+        for url in [words, prefs] + unrelated { try current.write(to: url) }
+        let plan = try await InputMethodDataBackup.prepareRestore(
+            from: snapshot, in: home, method: .baidu, bundleID: id)
+        func verify(_ profile: Data, build: Data) throws {
+            guard try Data(contentsOf: words) == profile, try Data(contentsOf: prefs) == profile,
+                  try Data(contentsOf: live.appending(path: "build")) == build,
+                  try unrelated.allSatisfy({ try Data(contentsOf: $0) == current })
+            else { throw Failure.profile }
+        }
+        try verify(current, build: current)
+        do {
+            // Inject the refusal after both profile locations have moved.
+            try plan.exchange(over: app, stagedContents: stage, check: {
+                try verify(saved, build: current)
+            }, finish: {
+                guard commit else { throw Failure.refused }
+                guard renamex_np(stage.deletingLastPathComponent().path, app.path, UInt32(RENAME_SWAP)) == 0 else { throw Failure.exchange }
+            })
+            guard commit else { throw Failure.exchange }
+        } catch Failure.refused where !commit {}
+        let expected = commit ? saved : current
+        try verify(expected, build: expected)
+        guard InputMethodDataBackup.pendingRestoreRefusal(.baidu) == nil,
+              try Data(contentsOf: snapshot.appending(path: "Application_Support-BaiduInput/words")) == saved,
+              try Data(contentsOf: snapshot.appending(path: "Preferences-\(id).plist")) == saved
+        else { throw Failure.snapshot }
     }
 }

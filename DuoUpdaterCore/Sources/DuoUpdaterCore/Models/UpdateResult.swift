@@ -388,8 +388,8 @@ public struct RemoteVersion: Sendable, Hashable {
     public let myGoSignature: MyGoSignature?
     var nshArchive: NSHUpdateSource.Archive?
 
-    /// Path inside the unpacked download of a second archive holding the real
-    /// app, for vendors who ship an installer stub. See
+    /// Path inside the unpacked download of the real app or its
+    /// archive, for vendors who ship an installer stub. See
     /// `VendorInstallSpec.nestedArchivePath`. Nil for every ordinary download.
     public let nestedArchivePath: String?
 

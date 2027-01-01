@@ -121,8 +121,8 @@ public struct VendorInstallSpec: Sendable {
     /// challenge unless a `Referer` is present.
     public let requestHeaders: [String: String]
 
-    /// Path, relative to the `.app` the download unpacks to, of a SECOND archive
-    /// that holds the real payload — for a vendor whose download is an installer
+    /// Path, relative to the `.app` the download unpacks to, of the payload
+    /// (a second archive or a direct app directory) — for a vendor whose download is an installer
     /// stub carrying the app inside itself.
     ///
     /// DoubaoIme is the case in hand: `DoubaoImeInstaller_v90703_release.zip`

@@ -35,7 +35,13 @@ import Testing
     @Test func baiduRequiresTheOfficialRollingInstaller() throws {
         let recipe = try #require(com_baidu_inputmethod_BaiduIM.set.probes.first)
         #expect(recipe.url.absoluteString == "https://srf.baidu.com/?c=j&e=pkg&path=/imeres/imeres/ime-res/guanwang/dl/online/BaiduIMInstaller.zip")
-        #expect(recipe.install == nil)
+        guard case .fixed(let url) = recipe.install?.urlSource else {
+            Issue.record("Expected the public Baidu ZIP")
+            return
+        }
+        #expect(url == recipe.url)
+        #expect(recipe.install?.kind == .zip)
+        #expect(recipe.install?.nestedArchivePath == "Contents/Resources/BaiduIM.app")
         #expect(VendorProbeRecipe.extractVersion(from: "BaiduIMInstaller.zip", pattern: recipe.versionPattern) != nil)
         for decoy in ["BaiduIMInstaller.zip.dmg", "OtherBaiduIMInstaller.zip", "baiduinput_mac_v6.0.3.66_1000e.dmg"] {
             #expect(VendorProbeRecipe.extractVersion(from: decoy, pattern: recipe.versionPattern) == nil)

@@ -162,6 +162,12 @@ public actor VendorInstaller {
             throw InstallError.unknownKind  // pkg goes through PackageInstaller
         }
 
+        // Only the official full installer carries Baidu's signed outer
+        // bundle. Check its offer before consulting a cache or fetching bytes.
+        let baidu = result.app.bundleID == com_baidu_inputmethod_BaiduIM.bundleID
+        if baidu && !InputMethodHandoff.supports(result) { throw InstallError.packageEditionMismatch }
+        let allowDelta = preferDelta && !baidu
+
         // Bytes this app's OWN updater has already fetched for exactly this release.
         //
         // Asked BEFORE the delta patch is resolved, not just before it is used: the
@@ -180,7 +186,7 @@ public actor VendorInstaller {
         // to verify or unpack (`LocalStashFailure`): the same file would be picked
         // again until the app's own updater replaced it.
         let digestOnly = remote.installTrust == .publishedDigestOnly
-        let stash = digestOnly || remote.sourceName == NSHUpdateSource.sourceName || !useLocalStash
+        let stash = baidu || digestOnly || remote.sourceName == NSHUpdateSource.sourceName || !useLocalStash
             ? nil : await SelfUpdaterStash.resolve(
                 for: result, population: population, cachesDirectory: stashCachesDirectory,
                 applicationSupportDirectory: stashApplicationSupportDirectory)
@@ -193,7 +199,7 @@ public actor VendorInstaller {
         // this build can apply the patch is asked of the patch's format, not up
         // front: a MyGo patch needs no `BinaryDelta`. (Kept out of
         // `patch(for:in:)`, which stays a pure function of the app and the feed.)
-        let patch = stash == nil && !digestOnly && preferDelta
+        let patch = stash == nil && !digestOnly && allowDelta
             ? DeltaApplier.patch(for: result.app, in: remote).flatMap {
                 DeltaApplier.canApply($0.format) ? $0 : nil
             }
@@ -205,7 +211,7 @@ public actor VendorInstaller {
             let saving = remote.downloadSize.map { " instead of \($0) B" } ?? ""
             let patchSize = patch.size.map(String.init) ?? "unknown"
             Log.install.info("delta route: \(result.app.name, privacy: .public) build \(patch.fromBuild, privacy: .public) → \(remote.version ?? remote.shortVersion ?? "?", privacy: .public), patch \(patchSize, privacy: .public) B\(saving, privacy: .public)")
-        } else if stash == nil, preferDelta, !remote.deltas.isEmpty {
+        } else if stash == nil, allowDelta, !remote.deltas.isEmpty {
             Log.install.info("delta unavailable: \(result.app.name, privacy: .public) build \(result.app.buildVersion ?? "?", privacy: .public) not among \(remote.deltas.count, privacy: .public) published patches — taking the full archive")
         }
 
@@ -237,7 +243,7 @@ public actor VendorInstaller {
             // `text/html`) — corkmac.app did about one in two until its fix
             // (2026-10-17, buresdv/Cork#687). A patch answered with HTML
             // falls back to the full archive instead of retrying the patch.
-            let differential = patch == nil && preferDelta
+            let differential = patch == nil && allowDelta
                 ? try await ElectronZIPDownload.prepare(
                     app: result.app, remote: remote, workDir: workDir,
                     onProgress: { onStage(.downloading(fraction: $0)) })
@@ -618,6 +624,15 @@ public actor VendorInstaller {
         onStage: @Sendable @escaping (InstallStage) -> Void,
         vetStub: @Sendable @escaping (URL) throws -> Void
     ) async throws -> URL {
+        if recipeBundleID == com_baidu_inputmethod_BaiduIM.bundleID {
+            // Only the public rolling ZIP has the layout and version pair
+            // read by this probe. A client stash may carry a preview build.
+            guard download.localStash == nil, remote.requiresExactPackageVersion,
+                  remote.downloadURL == com_baidu_inputmethod_BaiduIM.archiveURL,
+                  remote.nestedArchivePath == com_baidu_inputmethod_BaiduIM.payloadPath,
+                  com_baidu_inputmethod_BaiduIM.validVersion(short: remote.shortVersion, build: remote.version)
+            else { throw InstallError.packageEditionMismatch }
+        }
         if recipeBundleID == app_uniclipboard_desktop.bundleID {
             guard download.localStash == nil, let size = remote.downloadSize,
                   try download.archiveURL.resourceValues(forKeys: [.fileSizeKey]).fileSize == Int(exactly: size)
@@ -715,7 +730,16 @@ public actor VendorInstaller {
             // pins this one; `LocalStashInstallWiringTests` says why.
             if let nested = remote.nestedArchivePath, download.localStash == nil {
                 let outer = newApp
-                try await offCooperativePool { try vetStub(outer) }
+                try await offCooperativePool {
+                    try vetStub(outer)
+                    if recipeBundleID == com_baidu_inputmethod_BaiduIM.bundleID {
+                        guard outer.lastPathComponent == "BaiduIMInstaller.app",
+                              CLIToolTrust.signature(
+                                of: outer, teamIdentifier: InputMethodHandoff.Method.baidu.team,
+                                signingIdentifier: "com.baidu.baiduiminstaller") == .vendor
+                        else { throw InstallError.packageEditionMismatch }
+                    }
+                }
                 newApp = try await unwrapNestedPayload(at: nested, inside: newApp, workDir: download.workDir)
             }
         }
@@ -739,8 +763,7 @@ public actor VendorInstaller {
         }
     }
 
-    /// Extract the archive at `relativePath` inside the installer stub `stub`, and
-    /// return the `.app` it holds.
+    /// Return a direct app directory or extract the archive that holds it.
     ///
     /// The path is resolved and then checked to still be inside `stub`, the same
     /// containment check `ArchiveExtractor` makes about the bundle it returns: a
@@ -759,6 +782,16 @@ public actor VendorInstaller {
               FileManager.default.fileExists(atPath: nested.path) else {
             throw InstallError.nestedPayloadMissing(
                 "“\(stub.lastPathComponent)” does not hold \(relativePath).")
+        }
+        if nested.pathExtension == "app" {
+            // Baidu ships the app itself. A sealed link in the installer
+            // would cover the link text, not the directory it points at.
+            let base = stub.resolvingSymlinksInPath()
+            let contents = nested.appendingPathComponent("Contents")
+            guard contents.resolvingSymlinksInPath().path == base.path + "/" + relativePath + "/Contents",
+                  try contents.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+            else { throw InstallError.nestedPayloadMissing(relativePath) }
+            return nested
         }
         // Its own scratch directory: `extractApp` unpacks into `workDir`, and
         // pointing it there a second time would have it choose between the stub it

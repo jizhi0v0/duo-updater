@@ -172,6 +172,8 @@ public enum UpdatePolicy {
         osVersion: String = HostOS.numericVersion()
     ) -> Bool {
         if result.remote?.homebrewIncompatibility != nil { return false }
+        if result.app.bundleID == com_baidu_inputmethod_BaiduIM.bundleID,
+           !InputMethodHandoff.supports(result) { return false }
         if manualDeskPortUpdateReason(result, environment: environment) != nil { return false }
         // The user was asked for an administrator password for this exact install
         // and said no. Keeping the Update button would re-raise that panel on every
